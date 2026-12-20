@@ -1,0 +1,4 @@
+doc,lang,status,review_range,remaining_work
+guide.md,en,CHECKED,1-4,
+guide.ar.md,ar,CHECKED,1-2,
+archive.md,en,PARTIAL,1-2,Confirm the applicable release

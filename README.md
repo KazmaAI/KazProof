@@ -4,7 +4,20 @@
 
 A limit changes from 30 to 14 days. Which support answers, command examples, translations and live pages still say 30? Which statements describe older releases and should stay unchanged? KazProof will trace each answer to its governing source and show reviewers the evidence.
 
-**Planning stage.** The development tracker works today. The audit CLI, integrations and examples in the design are planned. No installation or account is required to read this repository. This repository is private during development. Distribution and licensing await the owner's decision.
+**Local development preview.** The package can inspect existing audit ledgers, review changed evidence and compare two files. It uses Python 3.11+ with no runtime packages. Automatic claim extraction, source acquisition and persistent baselines are upcoming work. Distribution and licensing await the owner's decision.
+
+## Try the read-only commands
+
+From the checkout in PowerShell, run these commands separately.
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path ./src).Path
+python -B -m kazproof verify examples/retention
+python -B -m kazproof impact examples/retention --lines settings.toml:2,1
+python -B -m kazproof find examples/retention "الاحتفاظ"
+```
+
+The fictional ledger has two open findings and one withdrawn finding. The change touches one citation, one other direct dependency and three related claims. [CLI and bundle guide](docs/PREVIEW.md) covers installation, expected results, the Python review API and limits.
 
 ## Start here
 
@@ -12,6 +25,7 @@ A limit changes from 30 to 14 days. Which support answers, command examples, tra
 | --- | --- |
 | Understand the product, priorities and delivery stages | [Comprehensive plan](docs/PLAN.md) |
 | Build or resume work | [Agent rules](AGENTS.md) and [handoff procedure](work/README.md) |
+| Continue development in a new session | [Foundation handoff](work/FOUNDATION.md) |
 | Choose an implementation task | [Stage and task register](work/ROADMAP.md) |
 | Understand the data, algorithms and interfaces | [Technical design](docs/DESIGN.md) |
 | Test an implementation or approve a release | [Verification and release plan](docs/QUALITY.md) |

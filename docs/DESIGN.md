@@ -1,6 +1,6 @@
 # Implementation contracts
 
-Proposed design for S01–S12. Examples below describe the future product. Only the development tracker under `tools/` runs today. Changes to persisted meanings require a version and migration test.
+Proposed design for S01–S12. Examples below describe the future product. See [the local preview](PREVIEW.md) for implemented behavior and limitations. Changes to persisted meanings require a version and migration test.
 
 ## 1. Runtime and ownership
 

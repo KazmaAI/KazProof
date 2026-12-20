@@ -1,0 +1,79 @@
+"""Build and install only in temporary locations. Requires local setuptools and pip."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import venv
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def verify(temp: Path) -> None:
+    build = temp / "source"
+    build.mkdir()
+    for filename in ("pyproject.toml", "README.md"):
+        shutil.copyfile(ROOT / filename, build / filename)
+    shutil.copytree(ROOT / "src", build / "src", ignore=shutil.ignore_patterns("*.egg-info", "__pycache__"))
+    wheelhouse = temp / "wheels"
+    runtime = temp / "outside checkout"
+    runtime.mkdir()
+    sample = temp / "demo"
+    shutil.copytree(ROOT / "examples/retention", sample)
+    env = {k: v for k, v in os.environ.items()
+           if not k.upper().startswith(("PIP_", "PYTHON", "VIRTUAL_ENV"))}
+    env.update(PIP_CONFIG_FILE=os.devnull, PIP_NO_INDEX="1", PIP_DISABLE_PIP_VERSION_CHECK="1",
+               PIP_NO_CACHE_DIR="1", PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1")
+
+    def run(*args, expected=0):
+        result = subprocess.run(args, cwd=runtime, env=env, capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=120)
+        if result.returncode != expected:
+            raise RuntimeError(f"Exit {result.returncode} for {args!r}\n{result.stdout}\n{result.stderr}")
+        return result.stdout
+
+    pip = (sys.executable, "-I", "-B", "-m", "pip")
+    run(*pip, "wheel", "--no-deps", "--no-index", "--no-build-isolation",
+        "--wheel-dir", wheelhouse, build)
+    wheel, = wheelhouse.glob("kazproof-*.whl")
+    with zipfile.ZipFile(wheel) as archive:
+        for name in archive.namelist():
+            if name.startswith("kazproof/") and name.endswith(".py"):
+                continue
+            if name.split("/")[0].endswith(".dist-info"):
+                continue
+            raise RuntimeError(f"Unexpected wheel member {name}")
+
+    location = temp / "venv"
+    venv.EnvBuilder(with_pip=False).create(location)
+    windows = os.name == "nt"
+    scripts = location / ("Scripts" if windows else "bin")
+    python = scripts / ("python.exe" if windows else "python")
+    exe = scripts / ("kazproof.exe" if windows else "kazproof")
+    run(*pip, "--python", python, "install", "--no-index", "--no-deps", wheel)
+    version = run(exe, "--version").strip()
+    if version != run(python, "-I", "-B", "-m", "kazproof", "--version").strip():
+        raise RuntimeError("Installed entry points disagree")
+    if "impact" not in run(exe, "--help"):
+        raise RuntimeError("Missing help")
+    run(exe, "invalid-command", expected=2)
+    run(exe, "gate", sample, expected=1)
+    result = json.loads(run(exe, "verify", sample, "--json"))
+    impacted = json.loads(run(exe, "impact", sample, "--lines", "settings.toml:2,1", "--json"))
+    if result["claims"] != 5 or len(impacted["citation"]) != 1:
+        raise RuntimeError("Unexpected demo results")
+    if "guide.ar.md" not in run(exe, "find", sample, "الاحتفاظ"):
+        raise RuntimeError("Arabic search failed")
+    if list(runtime.iterdir()):
+        raise RuntimeError("CLI modified the caller's working directory")
+    print(f"OK  {wheel.name}  {version}  offline install and external CLI smoke passed")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="kazproof-wheel-") as scratch:
+        verify(Path(scratch))

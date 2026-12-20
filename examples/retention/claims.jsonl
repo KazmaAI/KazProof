@@ -1,0 +1,5 @@
+{"claim":"Retention is 30 days.","doc":"guide.md","evidence":["settings.toml:2"],"evidence_files":["settings.toml"],"id":"guide.md#2e5bb8321b5fc23e","lang":"en","line":2,"severity":"High","verdict":"FALSE"}
+{"claim":"مدة الاحتفاظ ٣٠ يومًا.","doc":"guide.ar.md","english_claim_id":"guide.md#2e5bb8321b5fc23e","evidence":["policy.txt:1"],"evidence_files":["settings.toml"],"id":"guide.ar.md#f0630f55d9ef377b","lang":"ar","line":2,"severity":"High","verdict":"FALSE"}
+{"claim":"Run the export command.","doc":"guide.md","evidence":["commands.txt:1"],"evidence_files":["commands.txt"],"id":"guide.md#37a2b8a3fff2c65b","lang":"en","line":3,"severity":null,"verdict":"TRUE"}
+{"claim":"Old text.","doc":"guide.md","evidence":["commands.txt:1"],"evidence_files":["commands.txt"],"id":"guide.md#285382ea16090983","lang":"en","line":4,"severity":"Low","verdict":"STALE"}
+{"claim":"Run the export command.","doc":"archive.md","evidence":["commands.txt:1"],"evidence_files":["commands.txt"],"id":"archive.md#37a2b8a3fff2c65b","lang":"en","line":2,"severity":null,"verdict":"TRUE"}

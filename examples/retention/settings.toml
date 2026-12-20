@@ -1,0 +1,3 @@
+[account]
+retention_days = 14
+export_enabled = true

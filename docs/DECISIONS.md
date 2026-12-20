@@ -26,6 +26,10 @@ Prioritize a deterministic end-to-end observer on imported and hand-authored rec
 
 Version a single work order and per-task event histories inside Git. Record work commits before their receipts. Use full-history merges and review branch state on arrival. The tracker is a contributor tool and is not the product's findings database. Applies to S00 onward.
 
+## D007 · Reuse the local audit engine · initial design
+
+S01-01 includes the owner's requested portable extraction of existing audit code. Keep the legacy ID formula, grouping, ledger checks, line-impact analysis, page review and numeric comparisons executable on fictional inputs. Drop installation-specific paths, pins, release rules, source discovery and writes. The [preview contract](PREVIEW.md) is deliberately narrower than the planned persistent engine. Preserve compatibility tests as S01–S04 add project configuration, native identities, storage and snapshots. No changes to the original archive or its historical decisions.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

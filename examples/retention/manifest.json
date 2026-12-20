@@ -1,0 +1,9 @@
+{
+  "files": {
+    "claims.jsonl": "f4a0bade2b4d2c1025f1a8960a83f9d2226493116f4bef67ec429153fff59440",
+    "coverage.csv": "728463f1c0499c4ce81fd02f18b5dfa94adb8bdb7f27cce8c3111fdf43c503d5",
+    "dependencies.json": "99bddb8164bfde1b262cbabf05f3f7a8aa82aa72f7c3fa43e25f3b7bf9f5653f",
+    "findings.jsonl": "c9dfe6d3a9195ae0b14893f05733f21290233968f5001dd5daa72e54ca4e84b0",
+    "withdrawn.jsonl": "4bfc60aae08f4b21abe93c71b21b86378995c1fa94b693f9453a974dd5f7789d"
+  }
+}
