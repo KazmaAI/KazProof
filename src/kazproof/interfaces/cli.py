@@ -12,6 +12,7 @@ from ..app import find, focus, summary
 from ..compare.pages import compare
 from ..domain.ledger import Row
 from ..observe.impact import Hunk, impact
+from ..project import doctor
 from ..sources.bundle import read_bundle
 
 
@@ -20,6 +21,7 @@ def parser() -> argparse.ArgumentParser:
     root.add_argument("--version", action="version", version="%(prog)s " + __version__)
     commands = root.add_subparsers(dest="command", required=True)
     for name, help_text in (
+        ("doctor", "validate a local project without acquiring sources"),
         ("verify", "check ledger consistency and any supplied file digests"),
         ("gate", "return 1 for open ledger issues or incomplete review"),
         ("find", "search claims, findings and facts"),
@@ -29,7 +31,10 @@ def parser() -> argparse.ArgumentParser:
     ):
         cmd = commands.add_parser(name, help=help_text, description=help_text, allow_abbrev=False)
         cmd.add_argument("--json", action="store_true", help="return full results as JSON")
-        if name == "compare":
+        if name == "doctor":
+            cmd.add_argument("config", type=Path)
+            cmd.add_argument("--state-dir", type=Path, help="absolute local state override")
+        elif name == "compare":
             cmd.add_argument("left", type=Path)
             cmd.add_argument("right", type=Path)
         else:
@@ -48,6 +53,8 @@ def parser() -> argparse.ArgumentParser:
 
 
 def run(args: argparse.Namespace) -> Row:
+    if args.command == "doctor":
+        return doctor(args.config, state_dir=args.state_dir)
     if args.command == "compare":
         return compare(args.left.read_text(encoding="utf-8-sig"),
                        args.right.read_text(encoding="utf-8-sig"))

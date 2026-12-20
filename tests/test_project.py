@@ -49,7 +49,7 @@ class ProjectTests(unittest.TestCase):
             *((k + " = false", k + " = true", k)
               for k in ("network", "execute_examples", "remote_models")),
         ]:
-            with self.subTest(new=new), patch.object(Path, "lstat", side_effect=AssertionError):
+            with self.subTest(new=new), patch("kazproof.project._directories", side_effect=AssertionError):
                 with self.assertRaises(ValueError) as error:
                     self.load(SAMPLE.replace(old, new))
                 self.assertIn(field, str(error.exception))
@@ -59,6 +59,35 @@ class ProjectTests(unittest.TestCase):
                      "https://example.invalid", "NUL", "rendered/sub", ".kazproof", "REPORTS"):
             with self.subTest(root=root), self.assertRaises(ValueError):
                 self.load(SAMPLE.replace('"approved"', "'" + root + "'"))
+
+    def test_state_override_and_output_overlap(self):
+        with self.assertRaisesRegex(ValueError, "overlaps"):
+            self.load('reports = ".kazproof/out"\n' + SAMPLE)
+        self.load(SAMPLE)
+        with tempfile.TemporaryDirectory() as outside:
+            state = Path(outside).resolve() / "scratch"
+            self.assertEqual(load_project(self.file, state_dir=state).state, state)
+            self.assertFalse(state.exists())
+        for state in (Path("relative"), self.base, self.base / "approved/cache"):
+            with self.assertRaises(ValueError):
+                load_project(self.file, state_dir=state)
+
+    def test_precedence_is_scoped(self):
+        reverse = SAMPLE[SAMPLE.index("[[rules]]"):SAMPLE.index("[access]")]
+        reverse = reverse.replace("support-policy", "reverse").replace(
+            '["policy"]', '["help"]').replace('targets = ["help"]', 'targets = ["policy"]')
+        with self.assertRaisesRegex(ValueError, "cycle"):
+            self.load(SAMPLE + reverse)
+        self.assertEqual(len(self.load(SAMPLE + reverse.replace("support", "other")).rules), 2)
+
+    def test_bad_input_and_non_directory(self):
+        (self.base / "approved").write_bytes(b"unread")
+        with self.assertRaisesRegex(ValueError, "directory"):
+            self.load(SAMPLE)
+        for value in (b"\xff", b"schema =", b"#" * (256 * 1024 + 1)):
+            self.file.write_bytes(value)
+            with self.assertRaises(ValueError):
+                load_project(self.file)
 
     def test_link_in_parent(self):
         try:

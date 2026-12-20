@@ -12,6 +12,7 @@ From the checkout in PowerShell, run these commands separately.
 
 ```powershell
 $env:PYTHONPATH = (Resolve-Path ./src).Path
+python -B -m kazproof doctor examples/project.toml
 python -B -m kazproof verify examples/retention
 python -B -m kazproof impact examples/retention --lines settings.toml:2,1
 python -B -m kazproof find examples/retention "الاحتفاظ"

@@ -24,6 +24,7 @@ Run each separately. The example `gate` intentionally exits 1. To exercise a rea
 
 | Operation | Result | Limits |
 | --- | --- | --- |
+| `doctor CONFIG` | Validate a workspace declaration and display effective policy | No acquisition or workspace creation. |
 | `verify DIR` | Structural validity, coverage totals, active vs withdrawn, heuristic groups, missing references and verdict disagreements | Status 0 means the ledger was parsed and reconciled. It may contain open findings. |
 | `gate DIR` | Same summary, exit 1 for a provisional state | Empty claims, partial pages, open findings, missing references or conflicting wording block this limited gate. It never grants clean release status. |
 | `find DIR TEXT` | Normalized substring search across serialized facts, claims and findings | If multiple records with the same ID match, the last matching record is shown. |
@@ -32,6 +33,18 @@ Run each separately. The example `gate` intentionally exits 1. To exercise a rea
 | `compare LEFT RIGHT` | One-based line edits, matching lines and numeric differences including Arabic digits and percent signs | Whole-file hints only. Equal tokens do not prove equivalent meaning or rendered visibility. |
 
 All commands support `--json` after the subcommand. Invalid arguments or malformed inputs return 2. Search, focus and change reports can include original text and identifiers. Keep console output and redirections inside the authorized audience. Do not publish raw records.
+
+## Check a project before acquisition
+
+Run `python -B -m kazproof doctor examples/project.toml --json` with the [fictional configuration](../examples/project.toml). The command accepts an explicit local UTF-8 TOML file up to 256 KiB. It prints project identifiers, source kinds and roles, rules, UTC time and effective access. Paths stay out of the report. A valid declaration returns 0 with `acquired` false. Invalid input returns 2 with a diagnostic on stderr.
+
+Schema 1 requires the fields shown in the example except that access defaults to all false. Network, example execution and remote models cannot be enabled here. Use a quoted UTC time in whole seconds ending in Z. Use unique language tags and ASCII identifiers containing letters, digits, dots, underscores or hyphens, starting with a letter or digit. Names are limited to 128 characters. Source and rule IDs must each be unique even across case differences.
+
+Declare 1–256 sources and 1–256 rules. Only local `files` and pre-captured `html` are supported. Roles and questions use `behavior`, `obligation`, `publication`, `measurement` or `translation`. Each rule names a scope in `within` and references exact source IDs. Precedence must be acyclic per question and scope, with at most 65,536 authority-target pairs overall. Approval requirements are declarations. Doctor makes no evidence or approval decisions.
+
+Source roots and optional top-level `state` and `reports` directories default to resolution beside the resolved config file. State defaults to `.kazproof` and reports to `reports`. Use separate, non-overlapping relative paths with forward slashes, up to 64 components and no dot segments. For a read-only checkout pass an absolute local path with `--state-dir` or use `kazproof.project.load_project(path, state_dir=outside)` with pathlib paths.
+
+Doctor checks existing directory metadata for links and non-directories after schema validation. Missing directories are allowed. It never enumerates source contents or creates directories. Use trusted local storage for the configuration and override. This dry run cannot guarantee availability or prevent subsequent filesystem changes. Future acquisition and storage operations must recheck boundaries when opening files.
 
 ## Walkthrough
 
