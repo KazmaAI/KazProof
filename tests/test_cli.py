@@ -37,6 +37,21 @@ class CliTests(unittest.TestCase):
             self.assertTrue(result.stderr)
         return result
 
+    def test_doctor_outside_project(self):
+        self.data.mkdir()
+        config = self.data / "project.toml"
+        shutil.copyfile(ROOT / "examples/project.toml", config)
+        result = json.loads(self.run_cli("doctor", config, "--json").stdout)
+        self.assertEqual(result["languages"], ["en", "ar"])
+        self.assertFalse(any(result["access"].values()))
+        self.assertEqual(result["rules"][0]["authority"], ["policy"])
+        self.assertNotIn(str(self.cwd), str(result))
+        self.assertEqual(list(self.data.iterdir()), [config])
+        config.write_text("schema = 1\nsecret = 'hidden'", encoding="utf8")
+        error = self.run_cli("doctor", config, code=2).stderr
+        self.assertIn("secret", error)
+        self.assertNotIn("hidden", error)
+
     def test_entry_points(self):
         self.assertIn("impact", self.run_cli("--help").stdout)
         self.assertRegex(self.run_cli("--version").stdout, r"^kazproof \d+\.\d+\.\d+")

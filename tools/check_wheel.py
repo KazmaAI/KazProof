@@ -62,6 +62,10 @@ def verify(temp: Path) -> None:
     if "impact" not in run(exe, "--help"):
         raise RuntimeError("Missing help")
     run(exe, "invalid-command", expected=2)
+    config = temp / "project.toml"
+    shutil.copyfile(ROOT / "examples/project.toml", config)
+    if json.loads(run(exe, "doctor", config, "--json"))["access"]["network"] is not False:
+        raise RuntimeError("Unexpected doctor policy")
     run(exe, "gate", sample, expected=1)
     result = json.loads(run(exe, "verify", sample, "--json"))
     impacted = json.loads(run(exe, "impact", sample, "--lines", "settings.toml:2,1", "--json"))

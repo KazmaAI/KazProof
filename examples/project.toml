@@ -1,0 +1,29 @@
+schema = 1
+project = "sample-help"
+languages = ["en", "ar"]
+as_of = "2027-07-02T00:00:00Z"
+
+[[sources]]
+id = "policy"
+kind = "files"
+root = "approved"
+role = "obligation"
+
+[[sources]]
+id = "help"
+kind = "html"
+root = "rendered"
+role = "publication"
+
+[[rules]]
+id = "support-policy"
+question = "obligation"
+within = "support"
+authority = ["policy"]
+targets = ["help"]
+require_approval = true
+
+[access]
+network = false
+execute_examples = false
+remote_models = false
