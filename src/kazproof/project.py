@@ -1,11 +1,16 @@
 """Validate local workspace declarations without acquiring sources."""
-from dataclasses import asdict, dataclass
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 import re
 import stat
 import tomllib
+
+from .domain.errors import InvalidInput
+from .domain.scope import Scope
+from .sources import select
 
 
 @dataclass(frozen=True)
@@ -21,6 +26,16 @@ class Source:
     kind: str
     root: Path
     role: str
+    include: tuple[str, ...] = ("**",)
+    exclude: tuple[str, ...] = ()
+    revision: str | None = None
+    max_file_bytes: int = 20 * 1024 * 1024
+    language: str | None = None
+    locales: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    owner: str | None = None
+    approval: str = "unstated"
+    scope: Scope = field(default_factory=Scope)
+    readers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -47,79 +62,142 @@ class Project:
 
 
 QUESTIONS = {"behavior", "obligation", "publication", "measurement", "translation"}
+KINDS = ("files", "html", "git")
+APPROVALS = ("approved", "draft", "unstated")
 LIMIT = 256 * 1024
+SOURCE_OPTIONS = ("include", "exclude", "revision", "max_file_bytes", "language", "locales", "owner", "approval",
+                  "scope", "effective_from", "effective_to", "readers")
 
 
 def _table(value, location, required, optional=()):
     if not isinstance(value, dict):
-        raise ValueError(f"{location} expected table")
+        raise InvalidInput(f"{location} expected table")
     for key in value:
         if key not in required and key not in optional:
-            raise ValueError(f"unknown key {location}.{ascii(key)[1:-1]}")
+            raise InvalidInput(f"unknown key {location}.{ascii(key)[1:-1]}")
     for key in required:
         if key not in value:
-            raise ValueError(f"missing {location}.{key}")
+            raise InvalidInput(f"missing {location}.{key}")
     return value
 
 
 def _name(value, location):
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", value):
-        raise ValueError(f"{location} expected identifier")
+        raise InvalidInput(f"{location} expected identifier")
     return value
 
 
 def _names(values, location, allowed=None):
     if not isinstance(values, list) or not values:
-        raise ValueError(f"{location} expected nonempty list")
+        raise InvalidInput(f"{location} expected nonempty list")
     names = tuple(_name(v, location) for v in values)
     if len(set(map(str.casefold, names))) != len(names):
-        raise ValueError(f"{location} duplicate name")
+        raise InvalidInput(f"{location} duplicate name")
     if allowed is not None and not set(names) <= allowed:
-        raise ValueError(f"{location} unknown source")
+        raise InvalidInput(f"{location} unknown source")
     return names
 
 
-def _records(data, section, fields):
+def _patterns(values, location):
+    if not isinstance(values, list) or not values:
+        raise InvalidInput(f"{location} expected nonempty list of path patterns")
+    for value in values:
+        try:
+            select.check(value)
+        except InvalidInput as error:
+            raise InvalidInput(f"{location} {error}") from None
+    return tuple(values)
+
+
+def _options(row, loc, languages):
+    """Optional source settings. Each has a safe default and a named error."""
+    result = {}
+    for key in ("include", "exclude"):
+        if key in row:
+            result[key] = _patterns(row[key], f"{loc}.{key}")
+    if "max_file_bytes" in row:
+        size = row["max_file_bytes"]
+        if type(size) is not int or not 1 <= size <= 1024 ** 3:
+            raise InvalidInput(f"{loc}.max_file_bytes expected 1 to 1073741824")
+        result["max_file_bytes"] = size
+    if "revision" in row:
+        revision = row["revision"]
+        if row["kind"] != "git":
+            raise InvalidInput(f"{loc}.revision only applies to git sources")
+        if not isinstance(revision, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./~^@{}+-]{0,199}", revision):
+            raise InvalidInput(f"{loc}.revision expected a branch, tag or commit")
+        result["revision"] = revision
+    elif row["kind"] == "git":
+        result["revision"] = "HEAD"
+    if "language" in row:
+        if row["language"] not in languages:
+            raise InvalidInput(f"{loc}.language expected one of the project languages")
+        result["language"] = row["language"]
+    if "locales" in row:
+        table = _table(row["locales"], f"{loc}.locales", (), languages)
+        result["locales"] = {k: _patterns(v, f"{loc}.locales.{k}") for k, v in table.items()}
+    if "owner" in row:
+        result["owner"] = _name(row["owner"], f"{loc}.owner")
+    if "approval" in row:
+        if row["approval"] not in APPROVALS:
+            raise InvalidInput(f"{loc}.approval expected approved, draft or unstated")
+        result["approval"] = row["approval"]
+    if "readers" in row:
+        result["readers"] = _names(row["readers"], f"{loc}.readers")
+    if row.keys() & {"scope", "effective_from", "effective_to"}:
+        dims = row.get("scope", {})
+        if not isinstance(dims, dict):
+            raise InvalidInput(f"{loc}.scope expected table")
+        try:
+            result["scope"] = Scope(dims=dims, effective_from=row.get("effective_from"),
+                                    effective_to=row.get("effective_to"))
+        except InvalidInput as error:
+            raise InvalidInput(f"{loc} {error}") from None
+    return result
+
+
+def _records(data, section, fields, optional=()):
     rows = data[section]
     if not isinstance(rows, list) or not 1 <= len(rows) <= 256:
-        raise ValueError(f"{section} expected 1 to 256 tables")
+        raise InvalidInput(f"{section} expected 1 to 256 tables")
     seen = set()
     for index, row in enumerate(rows):
         loc = f"{section}[{index}]"
-        _table(row, loc, fields)
+        _table(row, loc, fields, optional)
         key = _name(row["id"], loc + ".id").casefold()
         if key in seen:
-            raise ValueError(f"{loc}.id duplicate identifier")
+            raise InvalidInput(f"{loc}.id duplicate identifier")
         seen.add(key)
         yield loc, row
 
 
 def _root(base, value, location):
     if not isinstance(value, str) or not value.isprintable():
-        raise ValueError(f"{location} expected local path")
+        raise InvalidInput(f"{location} expected local path")
     parts = value.split("/")
     if len(parts) > 64:
-        raise ValueError(f"{location} too deep")
+        raise InvalidInput(f"{location} too deep")
     for part in parts:
         if (not part or part.endswith((" ", ".")) or re.search(r'[\\:*?"<>|]', part)
                 or re.fullmatch(r"(?i:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)",
                                 part.split(".")[0].rstrip())):
-            raise ValueError(f"{location} invalid relative directory")
+            raise InvalidInput(f"{location} invalid relative directory")
     return base.joinpath(*parts)
 
 
-def _directories(base, roots):
+def _directories(base, roots, committed=()):
+    """Separate directories. Committed trees are read from Git objects, so they may contain the others."""
     seen = []
     for loc, path in roots:
         parts = tuple(p.casefold() for p in path.parts)
         for other, prior in seen:
             length = min(len(parts), len(prior))
             if parts[:length] == prior[:length]:
-                raise ValueError(f"{loc} overlaps {other}")
+                raise InvalidInput(f"{loc} overlaps {other}")
         seen.append((loc, parts))
 
     # Check each ancestor before descending, including Windows junctions.
-    for loc, path in roots:
+    for loc, path in [*roots, *committed]:
         current = base if path.is_relative_to(base) else Path(path.anchor)
         for part in path.relative_to(current).parts:
             current /= part
@@ -128,67 +206,69 @@ def _directories(base, roots):
             except FileNotFoundError:
                 break
             except OSError:
-                raise ValueError(f"{loc} cannot inspect directory") from None
+                raise InvalidInput(f"{loc} cannot inspect directory") from None
             if (not stat.S_ISDIR(info.st_mode)
                     or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
-                raise ValueError(f"{loc} expected directory without links")
+                raise InvalidInput(f"{loc} expected directory without links")
 
 
 def _validate(data, base, state_dir):
-    _table(data, "project", ("schema", "project", "languages", "as_of", "sources", "rules"),
-           ("access", "state", "reports"))
+    _table(data, "project", ("schema", "project", "languages", "as_of", "sources"),
+           ("rules", "access", "state", "reports"))
     if type(data["schema"]) is not int or data["schema"] != 1:
-        raise ValueError("unsupported schema, expected 1")
+        raise InvalidInput("unsupported schema, expected 1")
     name = _name(data["project"], "project")
     languages = _names(data["languages"], "languages")
     if any(not re.fullmatch(r"[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*", lang) for lang in languages):
-        raise ValueError("languages expected language tags")
+        raise InvalidInput("languages expected language tags")
     instant = data["as_of"]
     if not isinstance(instant, str) or not re.fullmatch(r"[0-9]{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", instant):
-        raise ValueError("as_of expected UTC timestamp ending in Z")
+        raise InvalidInput("as_of expected UTC timestamp ending in Z")
     try:
         as_of = datetime.fromisoformat(instant)
     except ValueError:
-        raise ValueError("as_of invalid UTC date or time") from None
+        raise InvalidInput("as_of invalid UTC date or time") from None
     access = _table(data.get("access", {}), "access", (), asdict(Access()))
     for key, value in access.items():
         if value is not False:
-            raise ValueError(f"access.{key} only false is permitted")
+            raise InvalidInput(f"access.{key} only false is permitted")
 
     state = _root(base, data.get("state", ".kazproof"), "state")
     if state_dir is not None:
         if not state_dir.is_absolute() or ".." in state_dir.parts or state_dir.drive.startswith("\\"):
-            raise ValueError("state override requires an absolute local directory")
+            raise InvalidInput("state override requires an absolute local directory")
         state = state_dir
     reports = _root(base, data.get("reports", "reports"), "reports")
     roots = [("state", state), ("reports", reports)]
     sources = []
-    for loc, row in _records(data, "sources", ("id", "kind", "root", "role")):
-        if row["kind"] not in ("files", "html"):
-            raise ValueError(f"{loc}.kind expected files or html")
+    committed = []
+    for loc, row in _records(data, "sources", ("id", "kind", "root", "role"), SOURCE_OPTIONS):
+        if row["kind"] not in KINDS:
+            raise InvalidInput(f"{loc}.kind expected files, html or git")
         if _name(row["role"], loc + ".role") not in QUESTIONS:
-            raise ValueError(f"{loc}.role unsupported role")
-        root = _root(base, row["root"], loc + ".root")
-        roots.append((loc + ".root", root))
-        sources.append(Source(row["id"], row["kind"], root, row["role"]))
+            raise InvalidInput(f"{loc}.role unsupported role")
+        whole = row["kind"] == "git" and row["root"] == "."
+        root = base if whole else _root(base, row["root"], loc + ".root")
+        (committed if row["kind"] == "git" else roots).append((loc + ".root", root))
+        sources.append(Source(row["id"], row["kind"], root, row["role"], **_options(row, loc, languages)))
 
     ids = {source.id for source in sources}
     rules = []
     graphs = {}
     edges = 0
     fields = ("id", "question", "within", "authority", "targets", "require_approval")
-    for loc, row in _records(data, "rules", fields):
+    for loc, row in _records(data, "rules", fields) if "rules" in data else ():
         question = _name(row["question"], loc + ".question")
         if question not in QUESTIONS:
-            raise ValueError(f"{loc}.question unsupported question")
+            raise InvalidInput(f"{loc}.question unsupported question")
         scope = _name(row["within"], loc + ".within")
         authority = _names(row["authority"], loc + ".authority", ids)
         targets = _names(row["targets"], loc + ".targets", ids)
         if type(row["require_approval"]) is not bool:
-            raise ValueError(f"{loc}.require_approval expected boolean")
+            raise InvalidInput(f"{loc}.require_approval expected boolean")
         edges += len(targets) * len(authority)
         if edges > 65536:
-            raise ValueError("rules exceed 65536 precedence edges")
+            raise InvalidInput("rules exceed 65536 precedence edges")
         graph = graphs.setdefault((question, scope), TopologicalSorter())
         for target in targets:
             graph.add(target, *authority)
@@ -197,28 +277,28 @@ def _validate(data, base, state_dir):
         for graph in graphs.values():
             graph.prepare()
     except CycleError:
-        raise ValueError("rules precedence cycle within question and scope") from None
-    _directories(base, roots)
+        raise InvalidInput("rules precedence cycle within question and scope") from None
+    _directories(base, roots, committed)
     return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports)
 
 
 def load_project(config: Path, *, state_dir: Path | None = None) -> Project:
     if config.drive.startswith("\\"):
-        raise ValueError("expected local project file")
+        raise InvalidInput("expected local project file")
     try:
         path = config.resolve(strict=True)
         if not path.is_file():
-            raise ValueError("expected a project file")
+            raise InvalidInput("expected a project file")
         with path.open("rb") as stream:
             raw = stream.read(LIMIT + 1)
     except (OSError, RuntimeError):
-        raise ValueError("cannot read project file") from None
+        raise InvalidInput("cannot read project file") from None
     if len(raw) > LIMIT:
-        raise ValueError("project exceeds 256 KiB")
+        raise InvalidInput("project exceeds 256 KiB")
     try:
         data = tomllib.loads(raw.decode("utf-8-sig"))
     except (ValueError, RecursionError):
-        raise ValueError("invalid UTF-8 TOML project") from None
+        raise InvalidInput("invalid UTF-8 TOML project") from None
     return _validate(data, path.parent, state_dir)
 
 

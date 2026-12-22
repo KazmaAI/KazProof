@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import workspace
+from ..app import capture, workspace
 from ..app.outcome import Outcome
 
 
@@ -38,6 +38,15 @@ def register(commands) -> None:
     cmd = _add(group, "restore", "rebuild missing state from a backup",
                lambda a: workspace.recover(a.config, a.source, state_dir=a.state_dir))
     cmd.add_argument("source", type=Path)
+
+    cmd = _add(commands, "snapshot", "capture configured sources as immutable revisions",
+               lambda a: capture.snapshot(a.config, a.source, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("--source", action="append", default=[], metavar="ID", help="limit to a source, repeatable")
+    cmd.add_argument("--actor", default="operator")
+    cmd = _add(commands, "sources", "list sources with their newest capture and gaps",
+               lambda a: capture.list_sources(a.config, a.source, entries=a.entries, state_dir=a.state_dir))
+    cmd.add_argument("--source", action="append", default=[], metavar="ID")
+    cmd.add_argument("--entries", action="store_true", help="include every file, ignored path and gap in the JSON result")
 
 
 def execute(args: argparse.Namespace) -> Outcome:

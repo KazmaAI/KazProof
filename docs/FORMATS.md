@@ -47,3 +47,22 @@ The state directory holds `kazproof.sqlite3`, `blobs/`, `backups/` and a `.gitig
 One writer works at a time. Readers keep the last committed view. An interrupted change, migration, backup or restore leaves the previous state. `kazproof workspace check` reports every inconsistency, `workspace backup` writes a verified copy, `workspace restore` accepts only a complete one and `workspace upgrade` saves the old database before it migrates.
 
 The event chain detects edits and gaps. It cannot detect that the newest events were cut off together with their index, unless you compare with the last event digest in a backup or baseline. The chain is not a signature, so somebody with write access could rebuild all of it.
+
+## Project file, schema 1
+
+[PREVIEW](PREVIEW.md) explains the required fields and path rules. A source accepts these optional keys. `rules` is optional too.
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `include`, `exclude` | Path patterns. `*` stays in one directory, `**` crosses directories | everything, nothing |
+| `revision` | Branch, tag or commit of a `git` source. Only committed content is read | `HEAD` |
+| `max_file_bytes` | Larger files become a gap | 20 MiB |
+| `language`, `locales` | Language of the source, and patterns per language | first project language |
+| `scope`, `effective_from`, `effective_to` | Applicability inherited by everything in the source | unknown |
+| `approval`, `owner`, `readers` | Approval state, responsible person or team, permitted principals | unstated, none, unrestricted |
+
+A `git` source may use the root `.`, because it reads committed objects and never the working copy.
+
+## Snapshot manifest, schema 1
+
+One capture of one source. `entries` lists every selected file with status, content digest, size, media type and language. `ignored` lists skipped paths with the responsible rule. `gaps` lists what was selected but not read: links, submodules, large file pointers, oversized, unreadable and unstable files, and unsafe paths. A capture with gaps is `partial`, and the command exits with 3 until you fix the cause or exclude the path on purpose. Links are never followed. A missing source is reported and never treated as deleted. The same content always produces the same snapshot.
