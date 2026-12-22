@@ -1,0 +1,200 @@
+"""Describe what changed between two snapshots in terms of keys, symbols and visible text, not only files."""
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from ..compare.values import show
+from ..domain.errors import InvalidInput
+from ..domain.wire import digest
+from ..evidence.view import View
+from ..extract.align import align
+from ..extract.text import text_digest
+from ..sources.manifest import diff
+
+LIMIT = 400  # Characters of a passage kept in a change.
+
+
+@dataclass(frozen=True)
+class Change:
+    """`effect` separates changes of meaning from layout, comments and pure moves."""
+
+    source: str
+    path: str
+    kind: str  # added, removed, renamed, modified, moved, unknown, layout or metadata
+    entity: str  # file, key, symbol, text or heading
+    name: str = ""
+    before: str | None = None
+    after: str | None = None
+    detail: str = ""
+
+    @property
+    def effect(self) -> bool:
+        return self.kind not in ("moved", "layout")
+
+
+@dataclass(frozen=True)
+class SourceChange:
+    source: str
+    before: str | None
+    after: str | None
+    paths: frozenset[str]  # every path whose entry differs in any way
+    trees: bool  # the listing itself or its gaps changed
+    changes: tuple[Change, ...]
+
+    @property
+    def changed(self) -> bool:
+        return bool(self.paths or self.trees)
+
+
+def _pairs(before: Mapping[str, Any], after: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
+    for name in before.keys() - after.keys():
+        yield "removed", name
+    for name in after.keys() - before.keys():
+        yield "added", name
+    for name in before.keys() & after.keys():
+        if before[name] != after[name]:
+            yield "modified", name
+
+
+def _keys(view: View, path: str) -> dict[str, tuple[str, Any]]:
+    """Equal keys, for example in repeated CSV rows, are numbered so that none is lost."""
+    result: dict[str, tuple[str, Any]] = {}
+    for name, node in view.node(path).leaves():
+        unique, number = name or "(value)", 1
+        while unique in result:
+            number += 1
+            unique = f"{name} #{number}"
+        value = node.plain()
+        result[unique] = (digest(value), value)
+    return result
+
+
+def _data(old: View, new: View, before: str, after: str) -> Iterator[Change]:
+    left, right = _keys(old, before), _keys(new, after)
+    for kind, name in _pairs({k: v[0] for k, v in left.items()}, {k: v[0] for k, v in right.items()}):
+        yield Change(new.source, after, kind, "key", name, show(left[name][1]) if name in left else None,
+                     show(right[name][1]) if name in right else None)
+
+
+def _code(old: View, new: View, before: str, after: str) -> Iterator[Change]:
+    left = {s.name: s for s in old.module(before).symbols}
+    right = {s.name: s for s in new.module(after).symbols}
+    for kind, name in _pairs({k: v.digest for k, v in left.items()}, {k: v.digest for k, v in right.items()}):
+        values = [show(side[name].observed) if name in side and side[name].form == "value" else side[name].form if name in side else None
+                  for side in (left, right)]
+        yield Change(new.source, after, kind, "symbol", name, *values)
+
+
+def _text(old: View, new: View, before: str, after: str) -> Iterator[Change]:
+    """Align the visible blocks. Their formatting and position in the file do not matter here."""
+    sides = []
+    for view, path in ((old, before), (new, after)):
+        blocks = [b for b in view.document(path).blocks if b.text.strip() or b.status != "parsed"]
+        sides.append((blocks, [f"{b.form} {b.status} {text_digest(b.text)}" for b in blocks]))
+    (left, one), (right, two) = sides
+    for tag, i1, i2, j1, j2 in align(one, two):
+        if tag == "equal":
+            for a, b in zip(left[i1:i2], right[j1:j2]):
+                if a.heading != b.heading:
+                    yield Change(new.source, after, "modified", "heading", " > ".join(b.heading), " > ".join(a.heading), " > ".join(b.heading),
+                                 f"applies to: {b.text[:120]}")
+            continue
+        olds, news = left[i1:i2], right[j1:j2]
+        for index in range(max(len(olds), len(news))):
+            a, b = olds[index] if index < len(olds) else None, news[index] if index < len(news) else None
+            kind = "modified" if a and b else "added" if b else "removed"
+            place = b or a
+            yield Change(new.source, after, kind, "text", " > ".join(place.heading), a.text[:LIMIT] if a else None, b.text[:LIMIT] if b else None,
+                         place.form)
+
+
+def _within(old: View, new: View, before: str, after: str) -> Iterator[Change]:
+    kind = new.media_type(after)
+    if kind == "text/x-python":
+        found = list(_code(old, new, before, after))
+    elif new.is_document(after):
+        found = list(_text(old, new, before, after))
+        if kind == "text/markdown" and old.document(before).data is not None and new.document(after).data is not None:
+            found += _data(old, new, before, after)
+    else:
+        try:
+            found = list(_data(old, new, before, after))
+        except InvalidInput:  # No structure to read. The changed lines are still facts.
+            found = []
+            one, two = (view.text(path).text.splitlines() for view, path in ((old, before), (new, after)))
+            for tag, i1, i2, j1, j2 in align(one, two):
+                if tag != "equal":
+                    name = f"lines {j1 + 1}-{j2}" if j2 > j1 else f"after line {j1}"
+                    yield Change(new.source, after, "modified", "text", name, "\n".join(one[i1:i2])[:LIMIT] or None, "\n".join(two[j1:j2])[:LIMIT] or None)
+                    found.append(tag)
+            return
+    yield from found
+    if not found:
+        yield Change(new.source, after, "layout", "file", detail="only comments, formatting or order changed")
+
+
+def _file(old: View, new: View, before: str, after: str) -> Iterator[Change]:
+    a, b = old.entries[before], new.entries[after]
+    if (a.media_type, a.language) != (b.media_type, b.language):
+        yield Change(new.source, after, "metadata", "file", "type or language", f"{a.media_type} {a.language}", f"{b.media_type} {b.language}")
+    if (a.blob, a.status) == (b.blob, b.status):
+        return
+    try:
+        yield from _within(old, new, before, after)
+    except InvalidInput as error:
+        yield Change(new.source, after, "modified", "file", detail=f"the content changed and could not be compared: {error}")
+
+
+def compare_views(old: View | None, new: View | None, source: str) -> SourceChange:
+    if old is None or new is None:
+        known = new or old
+        paths = frozenset(known.entries) if known else frozenset()
+        change = Change(source, "", "added" if new else "removed", "file", "whole source") if known else None
+        return SourceChange(source, old.snapshot if old else None, new.snapshot if new else None, paths, known is not None, (change,) if change else ())
+    if old.snapshot == new.snapshot:
+        return SourceChange(source, old.snapshot, new.snapshot, frozenset(), False, ())
+    left, right = old.entries, new.entries
+    paths = {p for p in left.keys() | right.keys() if left.get(p) != right.get(p)}
+    found: list[Change] = []
+    difference = diff(old.manifest, new.manifest)
+    found += [Change(source, p, "added", "file") for p in difference.added]
+    found += [Change(source, p, "removed", "file") for p in difference.removed]
+    found += [Change(source, b, "renamed", "file", b, a, b) for a, b in difference.renamed]
+    found += [Change(source, a, "removed", "file", detail=f"the same content is now in {', '.join(b)}") for a, b in difference.ambiguous]
+    found += [Change(source, p, "unknown", "file", detail=new.hidden(p) or f"was not read ({right[p].status})" if p in right or new.hidden(p) else
+                     "was not listed") for p in difference.unknown]
+    for path in sorted(paths & left.keys() & right.keys() - set(difference.unknown)):
+        found += _file(old, new, path, path)
+    trees = left.keys() != right.keys() or old.manifest.gaps != new.manifest.gaps
+    return SourceChange(source, old.snapshot, new.snapshot, frozenset(paths), trees, tuple(_moves(found, old, new)))
+
+
+def _moves(found: list[Change], old: View, new: View) -> list[Change]:
+    """A definition that left one file and appears unchanged in another one moved. Two candidates stay separate."""
+    places: dict[str, dict[str, list[tuple[str, str]]]] = {"removed": defaultdict(list), "added": defaultdict(list)}
+    for change in found:
+        if change.kind not in places:
+            continue
+        view = old if change.kind == "removed" else new
+        try:
+            if change.entity == "symbol":
+                symbols = [s for s in view.module(change.path).symbols if s.name == change.name]
+            elif change.entity == "file" and view.media_type(change.path) == "text/x-python":
+                symbols = view.module(change.path).symbols
+            else:
+                continue
+        except InvalidInput:
+            continue
+        for symbol in symbols:
+            places[change.kind][symbol.name + symbol.digest].append((change.path, symbol.name))
+    moved = []
+    for key, sources in places["removed"].items():
+        targets = places["added"].get(key, [])
+        if len(sources) == len(targets) == 1 and sources[0][0] != targets[0][0]:
+            moved.append((sources[0], targets[0]))
+    gone = {("removed", *a) for a, _ in moved} | {("added", *b) for _, b in moved}
+    result = [c for c in found if not (c.entity == "symbol" and (c.kind, c.path, c.name) in gone)]
+    return result + [Change(new.source, b[0], "moved", "symbol", b[1], a[0], b[0]) for a, b in sorted(moved)]
