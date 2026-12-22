@@ -230,7 +230,7 @@ def present(result: dict[str, Any], affected: Affected) -> tuple[list[str], int]
     hidden = 0
     if result["comparisons"]:
         listed, hidden = comparing.grouped(result["comparisons"])
-        lines += ["", f"Between documents: {count(len(result['comparisons']), 'new difference')}", *(f"  {x}" for x in listed)]
+        lines += ["", f"In documents: {count(len(result['comparisons']), 'new point')}", *(f"  {x}" for x in listed)]
     if gaps:
         lines += ["", f"Not covered: {len(gaps)}"]
         lines += [f"  {x['source']}/{x['path']}{':' + str(x['line']) if x['line'] else ''}  {x['reason']}  {(x['name'] or '')[:60]}".rstrip() for x in gaps[:GAPS]]

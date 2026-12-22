@@ -69,7 +69,7 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
     lines = [f"{count(len(kinds['recheck']) + len(kinds['undecided']), 'statement')} waiting for a person"]
     hidden = 0
     if pairs:
-        lines[0] += f", {count(len(pairs), 'difference')} between documents"
+        lines[0] += f", {count(len(pairs), 'point')} in documents"
     if kinds["unclassified"]:
         lines[0] += f", {len(kinds['unclassified'])} not classified"
     for row in kinds["recheck"] + kinds["undecided"]:
@@ -77,7 +77,7 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
                   f"  {'was ' + row['earlier'] + ' by ' + row['decided_by'] + '. ' if row['earlier'] else ''}{row['reason'][:300]}"]
     if pairs:
         listed, hidden = comparing.grouped(pairs)
-        lines += ["", "Between documents. Use kazproof review accept or dismiss", *(f"  {x}" for x in listed)]
+        lines += ["", "In documents. Use kazproof review accept or dismiss", *(f"  {x}" for x in listed)]
         if hidden:
             lines.append(f"  {hidden} more groups in --json")
     if kinds["unclassified"]:

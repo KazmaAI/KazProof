@@ -70,6 +70,7 @@ class Project:
     state: Path
     reports: Path
     terms: tuple[Term, ...] = ()
+    max_age_days: int | None = None  # after which a measured figure or a recorded run counts as old
 
 
 QUESTIONS = {"behavior", "obligation", "publication", "measurement", "translation"}
@@ -245,7 +246,7 @@ def _terms(data, languages):
 
 def _validate(data, base, state_dir):
     _table(data, "project", ("schema", "project", "languages", "as_of", "sources"),
-           ("rules", "terms", "access", "state", "reports"))
+           ("rules", "terms", "figures", "access", "state", "reports"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("unsupported schema, expected 1")
     name = _name(data["project"], "project")
@@ -310,7 +311,10 @@ def _validate(data, base, state_dir):
     except CycleError:
         raise InvalidInput("rules precedence cycle within question and scope") from None
     _directories(base, roots, committed)
-    return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports, _terms(data, languages))
+    age = _table(data.get("figures", {}), "figures", (), ("max_age_days",)).get("max_age_days")
+    if age is not None and (type(age) is not int or not 1 <= age <= 36500):
+        raise InvalidInput("figures.max_age_days expected a number of days from 1 to 36500")
+    return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports, _terms(data, languages), age)
 
 
 def load_project(config: Path, *, state_dir: Path | None = None) -> Project:

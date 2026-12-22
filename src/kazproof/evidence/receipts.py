@@ -68,16 +68,12 @@ def _native(text: Text) -> list[Result]:
             raise Malformed(f"receipts[{index}] has unknown fields", node.start)
         scope = row.get("scope", {})
         try:  # The record type owns the rules. Nothing is stored here.
-            Receipt(id="receipt:check", rev=1, project="check", **{**row, "scope": _scope(scope), "limitations": tuple(row.get("limitations", ()))})
+            Receipt(id="receipt:check", rev=1, project="check", **{**row, "scope": Scope.of(scope), "limitations": tuple(row.get("limitations", ()))})
         except (InvalidInput, TypeError) as error:
             raise Malformed(f"receipts[{index}] {error}", node.start) from None
         results.append(Result(row["name"], text.line_of(node.start), {**{k: None for k in FIELDS if k not in ("scope", "limitations")},
                                                                       **row, "limitations": list(row.get("limitations", ()))}))
     return results
-
-
-def _scope(value: Any) -> Scope:
-    return Scope(dims={k: tuple(v) if isinstance(v, (list, tuple)) else (v,) for k, v in value.items()})
 
 
 def read_receipts(data: bytes, media_type: str | None) -> list[Result]:

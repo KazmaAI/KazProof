@@ -1,0 +1,104 @@
+# Written after the rules were finished. The first run is recorded in evidence/S05.md, and known differences stay listed in the test.
+moment = "2027-09-15T00:00:00Z"
+max_age_days = 180
+
+[[page]]
+path = "impact.md"
+text = """
+# Customer stories
+
+Nine in ten nurses finish their handover on time.
+
+Our scheduling tool cut waiting times by 22%.
+
+Clinics that switched saw 18% fewer missed appointments than in 2026 (14 clinics, January to June 2027).
+
+We interviewed 85 pharmacists in August 2027. 71% of pharmacists check stock on their phone.
+
+A third of all visits are booked online.
+
+Two thirds of the 640 visits in May 2027 were booked online.
+
+The reminder service sends messages 5 times a day.
+
+You save 10% when you pay for a full year.
+
+# Reliability
+
+The booking service has a median latency of 90 ms.
+
+The booking service has a median latency of 90 ms (version 7.2, August 2027).
+
+Version 7.2 needs 30% less storage than version 7.1, measured in July 2027.
+
+The forecast has an error rate of 6%.
+
+The upload stops at 95% battery.
+
+Each clinic gets 25% of the shared budget.
+
+Backups finish in 4 hours at most.
+"""
+expect = [
+  ["Nine in ten nurses finish their handover on time.", ["population", "date"]],
+  ["Our scheduling tool cut waiting times by 22%.", ["reference", "date"]],
+  ["A third of all visits are booked online.", ["population", "date"]],
+  ["The booking service has a median latency of 90 ms.", ["revision", "date"]],
+  ["The forecast has an error rate of 6%.", ["population", "date"]],
+]
+
+[[page]]
+path = "notices.md"
+text = """
+# Notices
+
+The summer price applies until 31 August 2027.
+
+The winter price applies until 28 February 2028.
+
+Version 6 was supported until 1 May 2027.
+
+Send your feedback by 10 September 2027.
+
+The survey closes on 1 October 2027.
+
+Last updated on 3 January 2027: the clinic has 12 rooms.
+
+Accounts created before 1 January 2027 keep the old limit.
+"""
+expect = [
+  ["The summer price applies until 31 August 2027.", ["ended"]],
+  ["Send your feedback by 10 September 2027.", ["ended"]],
+  ["Last updated on 3 January 2027: the clinic has 12 rooms.", ["age"]],
+]
+
+[[page]]
+path = "ar/impact.md"
+text = """
+# قصص العملاء
+
+ينهي 90% من الممرضين التسليم في الوقت المحدد.
+
+قللت أداة الجدولة أوقات الانتظار بنسبة 22%.
+
+قابلنا 85 صيدليًا في أغسطس 2027. يتحقق 71% من الصيادلة من المخزون عبر الهاتف.
+
+يبلغ وسيط زمن الاستجابة 90 مللي ثانية في الإصدار 7.2 (أغسطس 2027).
+
+يبلغ معدل الخطأ في التوقعات 6%.
+
+يتوقف الرفع عند 95% من سعة القرص.
+
+يسري سعر الصيف حتى 31 أغسطس 2027.
+
+تحتفظ الحسابات المنشأة قبل 1 يناير 2027 بالحد القديم.
+
+أرسل ملاحظاتك قبل 10 سبتمبر 2027.
+"""
+expect = [
+  ["ينهي 90% من الممرضين التسليم في الوقت المحدد.", ["population", "date"]],
+  ["قللت أداة الجدولة أوقات الانتظار بنسبة 22%.", ["reference", "date"]],
+  ["يبلغ معدل الخطأ في التوقعات 6%.", ["population", "date"]],
+  ["يسري سعر الصيف حتى 31 أغسطس 2027.", ["ended"]],
+  ["أرسل ملاحظاتك قبل 10 سبتمبر 2027.", ["ended"]],
+]

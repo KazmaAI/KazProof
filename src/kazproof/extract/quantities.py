@@ -232,8 +232,9 @@ def _suffix(text: str, at: int, value: Decimal, unit: str | None, pack: Language
                 break
             unit = unit_name(after["mark"])
             return value, unit, after.end()
-        if unit is None and (phrase := re.compile(rf"[\s-]+(?:{pack.workdays})(?!\w)", re.I).match(text, at)):
-            return value, "workday", phrase.end()  # Nobody can convert it to days without a calendar.
+        for pattern, named in ((pack.workdays, "workday"), *pack.compound) if unit is None else ():  # Nobody can convert business days without a calendar.
+            if phrase := re.compile(rf"[\s-]+(?:{pattern})(?!\w)", re.I).match(text, at):
+                return value, named, phrase.end()
         word = after["word"]
         attached = after.start("word") == at
         scale = pack.word(pack.scales, word)

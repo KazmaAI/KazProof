@@ -34,6 +34,26 @@ def folded(text: str) -> tuple[str, list[int]]:
 
 
 @dataclass(frozen=True)
+class Measures:
+    """How a language states measured results, and what they rest on. Patterns match folded text."""
+
+    share: str = r"(?!)"  # ends right before the group, as in `82% of`
+    skipped: str = r"(?!)"  # words between a share and its group
+    group: str = r"(?!)"  # a word that names a group of countable things
+    things: str = r"(?!)"  # words that name an amount, such as a price or a limit
+    change: str = r"(?!)"  # `40% faster`, `reduced by 35%`
+    score: str = r"(?!)"
+    performance: str = r"(?!)"  # makes a time or a rate a measured one
+    promised: str = r"(?!)"  # targets, thresholds, prices and settings that nobody measures
+    reference: str = r"(?!)"  # what a change is compared with
+    basis: str = r"(?!)"  # a sentence that says how something was measured
+    environment: str = r"(?!)"
+    asof: str = r"(?!)"  # ends right before the date on which a statement was true
+    ends: str = r"(?!)"  # ends right before the last date of an offer or a period, beyond the words of `until`
+    past: str = r"(?!)"  # the sentence tells history
+
+
+@dataclass(frozen=True)
 class Language:
     """Words that carry meaning for verification. Patterns match text after `key` folding."""
 
@@ -63,6 +83,8 @@ class Language:
     separator: str = r"(?!)"  # what may stand between two assertions of one sentence
     contrast: str = r"(?!)"  # starts a second assertion even if neither has a verb
     sequence: str = r"(?!)"
+    fronted: str = r"(?!)"  # `Measured in May, ` describes the assertion behind it
+    compound: tuple[tuple[str, str], ...] = ()  # units of two words
     since: str = r"(?!)"  # ends right before the first day on which a statement applies
     until: str = r"(?!)"  # ends right before the last day on which it applies
     before: str = r"(?!)"  # ends right before the first day on which it no longer applies
@@ -71,6 +93,8 @@ class Language:
     prohibition: str = r"(?!)"  # an instruction not to do something
     narrative: str = r"(?!)"  # greetings, references and descriptions of the page itself
     neutral: str = r"(?!)"  # phrases with a negative word that state something positive
+    attached: str = r"(?!)"  # ends right before a date phrase that describes a thing, as in `accounts created` before a day
+    measures: Measures = field(default_factory=Measures)
     limits: str = r"(?!)"  # `after` or `until` before a value state the value, not a condition
     verbs: frozenset[str] = frozenset()  # forms that make a clause a sentence
     verb: str = r"(?!)"  # further words that are verbs by their form

@@ -1,0 +1,123 @@
+# Written before the rules ran on it. The first result is recorded in evidence/S05.md.
+moment = "2027-07-02T00:00:00Z"
+max_age_days = 365
+
+[[page]]
+path = "blog.md"
+text = """
+# Why teams switch
+
+Three out of four administrators prefer the new editor.
+
+Teams reduce their support requests by 35%.
+
+After moving to version 4, support requests fell by 35% within three months (February to April 2027, 60 teams).
+
+Our uptime was 99.98% in 2026.
+
+We guarantee an uptime of 99.9%.
+
+Reports load 2x faster.
+
+The new parser uses half as much memory as version 3.2.
+
+On average, a report needs 4 seconds.
+
+97% precision on the public test set.
+
+A batch of 10,000 rows takes about 12 seconds on a server with 8 cores (version 4.1, May 2027).
+
+## Billing
+
+Save 15% with a yearly plan.
+
+A late fee of 2% applies after 30 days.
+
+The refund covers 50% of the invoice.
+
+Up to 20% of your quota can be shared.
+
+Alerts start when 90% of the disk is used.
+
+## Dates
+
+This discount is available until 31 May 2027.
+
+The beta programme ended on 1 February 2027.
+
+The next maintenance window starts on 1 August 2027.
+
+Prices were last checked in February 2026: Pro costs €30 per month.
+
+Applications must be submitted by 20 June 2027.
+
+Support for version 2 ends on 1 January 2028.
+"""
+expect = [
+  ["Three out of four administrators prefer the new editor.", ["population", "date"]],
+  ["Teams reduce their support requests by 35%.", ["reference", "date"]],
+  ["Reports load 2x faster.", ["reference", "date"]],
+  ["The new parser uses half as much memory as version 3.2.", ["date"]],
+  ["On average, a report needs 4 seconds.", ["revision", "date"]],
+  ["97% precision on the public test set.", ["population", "date"]],
+  ["This discount is available until 31 May 2027.", ["ended"]],
+  ["Prices were last checked in February 2026: Pro costs €30 per month.", ["age"]],
+  ["Applications must be submitted by 20 June 2027.", ["ended"]],
+]
+
+[[page]]
+path = "table.md"
+text = """
+# Benchmarks
+
+Measured in April 2027 with version 4.1 on a server with 8 cores.
+
+| Task | Average time |
+| --- | --- |
+| Import | 4 s |
+| Export | 9 s |
+
+# Older benchmarks
+
+| Task | Average time |
+| --- | --- |
+| Import | 6 s |
+| Export | 11 s |
+"""
+expect = [
+  ["Older/Import", ["revision", "date"]],
+  ["Older/Export", ["revision", "date"]],
+]
+
+[[page]]
+path = "ar/blog.md"
+text = """
+# لماذا تنتقل الفرق
+
+يفضل ثلاثة أرباع المشرفين المحرر الجديد.
+
+انخفضت طلبات الدعم بنسبة 35%.
+
+بلغت الدقة 97% على 5000 رسالة في أبريل 2027.
+
+تستغرق المعالجة 4 ثوانٍ في المتوسط.
+
+نضمن توفر الخدمة بنسبة 99.9%.
+
+يغطي الاسترداد 50% من قيمة الفاتورة.
+
+يسري هذا العرض حتى 31 مايو 2027.
+
+انتهى البرنامج التجريبي في 1 فبراير 2027.
+
+يجب تقديم الطلبات قبل 20 يونيو 2027.
+
+تبدأ التنبيهات عند استخدام 90% من القرص.
+"""
+expect = [
+  ["يفضل ثلاثة أرباع المشرفين المحرر الجديد.", ["population", "date"]],
+  ["انخفضت طلبات الدعم بنسبة 35%.", ["reference", "date"]],
+  ["تستغرق المعالجة 4 ثوانٍ في المتوسط.", ["revision", "date"]],
+  ["يسري هذا العرض حتى 31 مايو 2027.", ["ended"]],
+  ["يجب تقديم الطلبات قبل 20 يونيو 2027.", ["ended"]],
+]

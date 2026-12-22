@@ -1,0 +1,124 @@
+# Figures that a page states, and what each one lacks. Written before the rules. Development set.
+# `expect` names every statement with a problem. Any other result on these pages is wrong.
+moment = "2027-07-02T00:00:00Z"
+max_age_days = 365
+
+[[page]]
+path = "results.md"
+text = """
+# Results
+
+## Survey
+
+82% of customers renew their plan.
+
+In March 2027 we asked 400 teams. 64% of teams export data every week.
+
+91% of 1,200 requests were answered on the first day in May 2027.
+
+## Speed
+
+Exports are 40% faster than in version 2.
+
+Imports are now 3 times faster.
+
+Search is twice as fast as before.
+
+The median response time is 180 ms.
+
+With version 3.1, a search takes 120 ms on average. We measured this in June 2027.
+
+Measured on version 3.1 in January 2025, an export takes 9 seconds on average.
+
+## Quality
+
+The classifier reaches an accuracy of 94%.
+
+The classifier reaches an accuracy of 94% on 5,000 labelled messages (version 3.0, April 2027).
+
+## Not measured
+
+The warning appears at 80% of the storage limit.
+
+Annual billing saves 20%.
+
+VAT is 5%.
+
+At least 95% of requests must be answered within two days.
+
+You can set the threshold to 75%.
+
+If more than 10% of requests fail, an alert is sent.
+
+Pro includes 5% of the price as credit.
+
+Exports are kept for 30 days.
+"""
+expect = [
+  ["82% of customers renew their plan.", ["population", "date"]],
+  ["Imports are now 3 times faster.", ["reference", "date"]],
+  ["Search is twice as fast as before.", ["reference", "date"]],
+  ["The median response time is 180 ms.", ["revision", "date"]],
+  ["Exports are 40% faster than in version 2.", ["date"]],
+  ["Measured on version 3.1 in January 2025, an export takes 9 seconds on average.", ["age"]],
+  ["The classifier reaches an accuracy of 94%.", ["population", "date"]],
+]
+
+[[page]]
+path = "offers.md"
+text = """
+# Offers
+
+Until 30 June 2027, new teams get two free months.
+
+The offer ends on 31 December 2027.
+
+The old price was valid until 1 March 2026.
+
+As of January 2025, Basic costs $12 per month.
+
+As of June 2027, Pro costs $29 per month.
+
+Registration closes on 15 May 2027.
+"""
+expect = [
+  ["Until 30 June 2027, new teams get two free months.", ["ended"]],
+  ["As of January 2025, Basic costs $12 per month.", ["age"]],
+  ["Registration closes on 15 May 2027.", ["ended"]],
+]
+
+[[page]]
+path = "ar/results.md"
+text = """
+# النتائج
+
+## الاستطلاع
+
+يجدد 82% من العملاء اشتراكهم.
+
+في مارس 2027 سألنا 400 فريق. يصدّر 64% من الفرق بياناتهم كل أسبوع.
+
+## السرعة
+
+أصبح التصدير أسرع بنسبة 40%.
+
+أصبح التصدير أسرع بنسبة 40% من الإصدار 2 في مايو 2027.
+
+يبلغ متوسط زمن الاستجابة 180 مللي ثانية.
+
+## غير مقيس
+
+يظهر التحذير عند 80% من حد التخزين.
+
+يوفر الدفع السنوي 20%.
+
+حتى 30 يونيو 2027 تحصل الفرق الجديدة على شهرين مجانًا.
+
+كان السعر القديم ساريًا حتى 1 مارس 2026.
+"""
+expect = [
+  ["يجدد 82% من العملاء اشتراكهم.", ["population", "date"]],
+  ["أصبح التصدير أسرع بنسبة 40%.", ["reference", "date"]],
+  ["يبلغ متوسط زمن الاستجابة 180 مللي ثانية.", ["revision", "date"]],
+  ["حتى 30 يونيو 2027 تحصل الفرق الجديدة على شهرين مجانًا.", ["ended"]],
+]

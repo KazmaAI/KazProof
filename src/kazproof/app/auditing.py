@@ -33,7 +33,7 @@ def cancelled() -> bool:
 def assessor(store: Store, project: Project, moment: str, *, reuse: bool = False) -> Assessor:
     return Assessor(store, [source_record(project, s) for s in project.sources], project.rules, moment,
                     current=lambda source: current_view(store, source), older=lambda ident: view_of(store, store.get(ident)), reuse=reuse,
-                    looked={r.named_id("source", k): v for k, v in (evaluated(store) or {}).get("snapshots", {}).items() if v})
+                    looked={r.named_id("source", k): v for k, v in (evaluated(store) or {}).get("snapshots", {}).items() if v}, max_age=project.max_age_days)
 
 
 def finding_for(store: Store, item: Assessment) -> r.Finding | None:
@@ -125,7 +125,7 @@ def inputs(store: Store, project: Project, moment: str) -> dict[str, Any]:
     return {"engine": ENGINE, "policy": policy_digest(project), "moment": moment, "snapshots": snapshots,
             "statements": store.last_change(affected.AUTHORED, ignoring=affected.EVALUATION),
             "sources": {s.id: {k: v for k, v in plain(source_record(project, s)).items() if k not in ("id", "rev", "project")} for s in project.sources},
-            "rules": [rule_wire(x) for x in project.rules]}
+            "rules": [rule_wire(x) for x in project.rules], **({"max_age_days": project.max_age_days} if project.max_age_days else {})}
 
 
 def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: bool = False, only: Mapping[str, Any] | None = None,
@@ -246,7 +246,7 @@ def summary_line(state: dict[str, Any]) -> str:
     verdicts = {k: n - (state["undecided"] if k == "insufficient" else 0) for k, n in state["verdicts"].items()}
     parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else [])
     return ", ".join([*parts, f"{state['review'] + state['undecided']} waiting for a person", count(open_findings(state), "open finding"),
-                      *([count(sum(state["comparisons"].values()), "difference") + " to review between documents"] if state["comparisons"] else [])])
+                      *([count(sum(state["comparisons"].values()), "point") + " to review in documents"] if state["comparisons"] else [])])
 
 
 def open_findings(state: dict[str, Any]) -> int:
@@ -269,7 +269,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     opened = open_findings(state)
     lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), ("open findings", opened), ("not linked", state["unlinked"]),
                                                ("waiting for a person", state["review"] + state["undecided"]),
-                                               *((f"{relation} between documents", n) for relation, n in state["comparisons"].items())])]
+                                               *((f"{relation} in documents", n) for relation, n in state["comparisons"].items())])]
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     if partial:
         lines.append("Incomplete. Use kazproof explain with a claim, or --json for every gap.")

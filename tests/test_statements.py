@@ -11,6 +11,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.extract.documents import read
 from kazproof.extract.languages import Language, language, register
+from kazproof.extract.quantities import facts
 from kazproof.extract.statements import Reading, Statement, analyse, extract
 from kazproof.extract.text import squash
 
@@ -102,6 +103,20 @@ class MeaningTests(unittest.TestCase):
         self.assertEqual([[fact(f) for f in p.facts] for p in item.parts], [["le 100 row"], ["eq 7 day"]])
         item = analyse("Members can export reports and delete drafts, except on trial plans.", "en")
         self.assertEqual([(p.modality, p.exceptions) for p in item.parts], [("can", ("except on trial plans",))] * 2)
+
+    def test_the_month_of_may_permits_nothing(self):
+        for text, expected in (("Guests in May 2027 stayed for 3 days.", "is"), ("Prices of 3 May apply.", "is"), ("May 2027 brought 3 changes.", "is"), ("You may export 3 files.", "may"),
+                               ("You may not export 3 files.", "must_not"), ("Reports may be kept.", "may")):
+            self.assertEqual(analyse(text, "en").modality, expected, text)
+
+    def test_how_something_was_measured_stays_with_the_figure(self):
+        for text, parts in (("Measured on version 3.1 in May 2027, an export takes 9 seconds.", 0), ("Version 7.2 needs 30% less storage than version 7.1, measured in July 2027.", 0),
+                            ("Exports take 9 seconds, imports take 4 seconds.", 2)):
+            self.assertEqual(len(analyse(text, "en").parts), parts, text)
+
+    def test_units_of_two_words(self):
+        for text, unit in (("180 مللي ثانية", "millisecond"), ("5 ميغا بايت", "megabyte"), ("5 ثوان", "second")):
+            self.assertEqual([f.unit for f in facts(text, "ar")], [unit], text)
 
     def test_opposite_sentences_differ(self):
         for tag, positive, negative in (("en", "Owners can delete exports.", "Owners cannot delete exports."),

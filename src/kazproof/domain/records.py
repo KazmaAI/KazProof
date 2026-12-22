@@ -473,12 +473,12 @@ class Contrast(Structure):
 @_register("comparison")
 @dataclass(frozen=True)
 class Comparison(Record):
-    """What two statements about the same subject have to do with each other. A proposal for a person, never a verdict."""
+    """What two statements about the same subject have to do with each other, or what one figure or date lacks. A proposal for a person, never a verdict."""
 
-    rule: Text
     question: Question
-    relation: Literal["same", "agrees", "conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order", "disagreement"]
+    relation: Literal["same", "agrees", "conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order", "disagreement", "basis", "stale"]
     key: Digest  # over both statements, so an answer holds until one of them changes
+    rule: Text | None = None  # none if no rule says what governs, as between two pages
     governing: _reference("occurrence", False) | None = None
     other: _reference("occurrence", False) | None = None
     also: _reference("occurrence", False) | None = None  # the statement that governs until the other one takes effect

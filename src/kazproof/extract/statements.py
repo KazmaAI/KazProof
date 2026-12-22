@@ -264,6 +264,12 @@ def _segments(clause: _Clause, start: int, end: int, phrases: list[tuple[int, in
             continue
         first, last = kept[-1]
         left, right = _Clause(text[first:last], pack), _Clause(text[a:b], pack)
+        if number == 1 and joined[1] and re.match(pack.fronted, left.plain.strip()):
+            kept[-1], spoken = (first, b), True
+            continue
+        if joined[number] and re.match(pack.measures.basis, right.plain.strip()):  # `, measured in July` tells how the first part is known.
+            kept[-1] = (first, b)
+            continue
         verb, own = verbal(left), verbal(right)
         if own == 0 and right.named:
             own = 1
@@ -312,7 +318,7 @@ def window(text: str, tag: str) -> tuple[str | None, str | None]:
             continue
         before = folded(text[:fact.start])[0].rstrip()
         for name, pattern in (("since", pack.since), ("until", pack.until), ("before", pack.before)):
-            if found := re.search(rf"(?:^|(?<=[\s(]))(?:{pattern})", before):
+            if (found := re.search(rf"(?:^|(?<=[\s(]))(?:{pattern})", before)) and not re.search(pack.attached, before[:found.start()].rstrip()):
                 phrases.append((folded(text)[1][found.start()], fact.end, name, str(fact.value)))
                 break
         else:
@@ -327,7 +333,7 @@ def window(text: str, tag: str) -> tuple[str | None, str | None]:
     since = until = None
     for run in runs:
         rest = text[run[-1][1]:].strip()
-        if rest.strip(" .!)؛;") and (text[:run[0][0]].strip(" (") or rest[0] not in ",،"):
+        if rest.strip(" .!)؛;") and (text[:run[0][0]].strip(" (") or not re.match(r"[,،]|\w{3,}", rest)):
             continue
         for _, _, name, value in run:
             if name == "since":

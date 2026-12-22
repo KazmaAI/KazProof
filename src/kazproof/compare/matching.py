@@ -108,10 +108,10 @@ class Passage:
 
     @cached_property
     def main(self) -> str:
-        """The assertion without its conditions and exceptions."""
+        """The assertion without its conditions and exceptions. Every other character keeps its position."""
         text = self.text
         for phrase in (*self.conditions, *self.exceptions):
-            text = text.replace(phrase, " ")
+            text = text.replace(phrase, " " * len(phrase))
         return text if _TOKEN.search(text) else self.text
 
     @cached_property

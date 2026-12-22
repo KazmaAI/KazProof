@@ -18,7 +18,7 @@ Defined in [records.py](../src/kazproof/domain/records.py). A record is one JSON
 | Unknown field | Refused with its name. Fields of an imported row that have no counterpart stay in `extra` |
 | Origin | `namespace` and `id` keep the identifier of the earlier system verbatim, with the digest and row of the raw record |
 
-The kinds are `source`, `snapshot`, `artifact`, `region`, `coverage`, `claim`, `occurrence`, `selector`, `binding`, `evidence`, `receipt`, `decision`, `finding`, `cause`, `remediation`, `baseline`, `run`, `packet` and `event`.
+The kinds are `source`, `snapshot`, `artifact`, `region`, `coverage`, `claim`, `occurrence`, `selector`, `binding`, `evidence`, `receipt`, `decision`, `finding`, `cause`, `remediation`, `baseline`, `run`, `packet`, `comparison` and `event`.
 
 Some rules hold for every writer, including imports and tests.
 
@@ -128,7 +128,7 @@ Statements of a source with the role `obligation` are evidence for others. They 
 
 ## Comparisons between documents
 
-`kazproof compare CONFIG` compares the pages of each rule with its governing documents. It reads pages that were not read before. Only rules with a source of the role `obligation`, `publication` or `translation` as authority take part. `within` counts for either side of a pair. Once a workspace has a comparison, `audit`, `watch` and `impact` repeat it when a statement, a rule, a term or an effective date changed it.
+`kazproof compare CONFIG` compares the pages of each rule with its governing documents. It reads pages that were not read before. Only rules with a source of the role `obligation`, `publication` or `translation` as authority take part. `within` counts for either side of a pair. Pages that no rule covers are compared with each other, and their `rule` is null. The command also works in a project without any rule. Once a workspace has a comparison, `audit`, `watch` and `impact` repeat it when a statement, a rule, a term or an effective date changed it.
 
 | `relation` | Meaning |
 | --- | --- |
@@ -141,6 +141,8 @@ Statements of a source with the role `obligation` are evidence for others. They 
 | `qualifier` | Another condition, exception, bound or strength, such as `should` for `must` |
 | `missing` | A governing statement or step without a counterpart on a page that covers its neighbors |
 | `extra`, `order` | A step that the governing list does not have, or a step at another position |
+| `basis` | A measured figure on a published page that does not say how it was measured. See [figures and dates](#figures-and-dates) |
+| `stale` | A statement that reads as current although its date has passed, or a figure that is too old |
 
 A comparison has a `status`: `open`, `accepted`, `dismissed`, or `closed` when its pair no longer exists. `differences` lists each `aspect` with both sides. The result also names statements without a counterpart on either side, repeated sentences, and why statements were left out, for example because their page is a draft.
 
@@ -148,6 +150,29 @@ A comparison has a `status`: `open`, `accepted`, `dismissed`, or `closed` when i
 - `kazproof review dismiss CONFIG ID… --reason TEXT --actor NAME` sets a difference aside until one of its statements changes. For an accepted pair it takes the acceptance back.
 
 An answer also holds for the next edition of a document if its sentence is unchanged. An accepted pair with the relation `same` or `agrees` is supported as long as neither statement changes. After a change, the rules decide again, and a pair without a comparable value goes back to a person.
+
+### Figures and dates
+
+`compare` also looks at each statement of the sources with the role `publication` or `translation` alone. It judges what the text tells, never whether the number is right.
+
+| Figure | Has to name |
+| --- | --- |
+| A share of a group, such as `82% of customers`, and a score such as an accuracy | `population` and `date` |
+| A change, such as `40% faster` or `reduced by 35%` | `reference` and `date` |
+| An average, a median, a latency or a throughput | `revision`, which is a version or an environment, and `date` |
+
+The sentence can name them itself, or a sentence such as `In March 2027 we asked 400 teams` in the same section or above it. A survey of teams is no basis for a share of invoices. Prices, discounts, taxes, limits, thresholds, promises and duties are not measured and need no basis. The `differences` of a `basis` entry name what is lacking.
+
+A `stale` entry has one of three aspects. `ended` is a last day in the sentence, `page` is the end of the whole page, and `age` is a figure that was measured, or a statement that was checked, too long ago. Sentences about the past are left alone, and so is a page with a later edition. The age is only checked if the project file sets a limit:
+
+```toml
+[figures]
+max_age_days = 365
+```
+
+These entries can be dismissed with a reason. They close when the text states what was missing. A statement with a linked `receipt` is not listed, because the evaluation judges the recorded run.
+
+A recorded run supports a figure only if it measured the same thing. If the sentence names a population, a period or a version, the run has to name it too. The run's own `scope` has to fit as well. Otherwise the answer is `insufficient`, even if both values are equal. After `max_age_days` a run no longer counts.
 
 ## Hand-written claims
 
@@ -196,7 +221,7 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 | `changes` | Per source: `kind` (`added`, `removed`, `renamed`, `modified`, `moved`, `layout`, `metadata`, `unknown`), `entity` (`file`, `key`, `symbol`, `text`, `heading`), `path`, `name`, `before`, `after`, `line` |
 | `policy` | Changed rules and changed meaning of sources |
 | `direct` | Every statement whose answer changed, in order of urgency. `before`, `after`, `state` (`new`, `revised`, `stale`, `gone`), `reason`, `severity`, `place`, `question`, and `path` with each step from the change to the statement |
-| `comparisons` | New differences between documents, as described under [comparisons](#comparisons-between-documents) |
+| `comparisons` | New differences, figures and dates in documents, as described under [comparisons](#comparisons-between-documents) |
 | `gaps` | New or changed content that no recorded statement or evidence covers, and content that could not be read |
 | `related` | Groups of statements that share a text, translation, cause, parent or subject with a direct effect. They were not rechecked |
 | `standing` | Totals of the current state |
@@ -205,7 +230,7 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 
 The order of `direct` is: now wrong, lost its place, needs a new review, not proven, still wrong for another reason, now supported. The console view groups equal effects and prints every place. It shows ten gaps and five related groups, with totals. JSON holds everything.
 
-Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lost answers and new differences between documents, 3 for incomplete input, which outweighs 1. An interrupted run is continued with `kazproof resume CONFIG`, which uses the same snapshots and time.
+Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lost answers and new entries about documents, 3 for incomplete input, which outweighs 1. An interrupted run is continued with `kazproof resume CONFIG`, which uses the same snapshots and time.
 
 `kazproof review list` shows what waits for a person: `recheck` (evidence of a reviewed or imported answer changed), `undecided` (no rule can decide it), `comparison` and `unclassified`. `review decide` records an answer with its reason and the person who gave it.
 

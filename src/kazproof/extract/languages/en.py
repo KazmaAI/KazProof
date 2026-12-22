@@ -1,5 +1,5 @@
 """English."""
-from . import Language, register
+from . import Language, Measures, register
 
 _VERBS = """accept access add affect allow answer appear apply archive ask assign authorize back backup begin belong bill block buy call cancel change charge check
     choose clear click close compare complete compress configure confirm connect contact contain continue contract copy cost count cover create customize decide default
@@ -47,6 +47,13 @@ _AUXILIARY = "(?:is|are|was|were|has|have|had|does|do|did|can|could|will|would|m
 _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
 _ONES = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9}
 
+_RATIO = r"\d+(?:[.,]\d+)?\s?(?:%|percent\b)"
+_SMALL = "one|two|three|four|five|six|seven|eight|nine|ten"
+_MORE = "faster|slower|quicker|more|less|fewer|higher|lower|better|cheaper|smaller|larger|shorter|longer|increase|decrease|reduction|improvement|drop|growth|gain"
+_MOVED = "reduces?|reduced|cuts?|increases?|increased|improves?|improved|raises?|raised|lowers?|lowered|boosts?|boosted|drops?|dropped|falls?|fell|rises?|rose|grows?|grew|shrinks?|shrank|decreases?|decreased"
+_MAY = r"(?<!\d )(?<!\bin )(?<!\bof )(?<!\bby )(?<!\bsince )(?<!\buntil )(?<!\bfrom )(?<!\bto )(?<!\bearly )(?<!\blate )\bmay\b(?! \d)"  # not the month
+_VAGUE = r"(?:before|ever|usual|normal|others?|other \w+|competitors|the competition|any)\b"
+
 EN = register(Language(
     tag="en",
     units={**{w: u for u, words in {
@@ -84,7 +91,7 @@ EN = register(Language(
     modality=((r"\b(?:must|shall|may) not\b|\bcannot\b|\bcan(?: not|'t)\b|\bmustn't\b|\bprohibited\b|\bnot (?:allowed|permitted)\b|\bforbidden\b", "must_not"),
               (r"\b(?:must|shall|required|have to|has to|needs?|mandatory|obligatory)\b", "must"),
               (r"\b(?:should|recommended|ought to|we recommend)\b", "should"),
-              (r"\b(?:may|optional|optionally|might|(?:is|are) (?:allowed|permitted) to)\b", "may"),
+              (rf"{_MAY}|\b(?:optional|optionally|might|(?:is|are) (?:allowed|permitted) to)\b", "may"),
               (r"\b(?:can|able to|lets you|allows you)\b", "can"), (r"\b(?:will|won't|going to)\b", "will")),
     negation=r"\b(?:not|no|never|none|neither|nor|cannot|unavailable|unsupported)\b|n't\b",
     neutral=r"\bnot only\b|\bbut also\b|\bno matter\b|\bwhether or not\b|\bno later than\b|\bno more than\b|\bnot more than\b|\bno less than\b|\bnot less than\b|\bno fewer than\b|\bno limits?\b",
@@ -94,6 +101,7 @@ EN = register(Language(
     exceptions=r"\b(?:except(?: for| when| if| that| on| in)?|unless|excluding|other than|apart from|but not|with the exception of)\b",
     separator=r"\s*;\s*|,?\s+(?:and|but|while|whereas)\s+|,\s+",
     sequence=r"^(?:first|second|third|next|then|finally|lastly|after that|afterwards)\b,?\s*",
+    fronted=r"^(?:\w+ed|built|made|written|given|seen|taken|sold|sent) (?:on|in|with|by|for|from|at|using|over|across|as)\b",
     since=r"(?:(?:effective|starting|beginning|applicable|valid)(?: from| on| as of)?|as of|from|since)$",
     until=r"(?:until|till|through|ending on|ends on|up to)$", before=r"(?:before|prior to)$",
     declared=((r"(?:effective(?: date| from| as of| on)?|valid from|applies from|in force (?:from|since)|start date)", "since"),
@@ -104,6 +112,25 @@ EN = register(Language(
               r"|read (?:more|on)\b|more (?:details|information)\b|(?:this|the following) (?:guide|page|article|section|chapter|document|tutorial|topic|table|list|manual)s?\s+(?:\w+ly\s+)?"
               r"(?:explain|describe|show|cover|help|list|introduce|walk|contain|give|outline|summarize|teache?)s?\b|in this (?:guide|page|article|section|chapter|tutorial|topic)\b|we hope\b|let's\b)",
     limits=r"^(?:after|before|until|once)\b",
+    attached=r"(?<!\bis )(?<!\bare )(?<!\bbe )(?<!\bwas )(?<!\bwere )(?<!\bbeen )(?<!\bnot )(?<!\bonly )(?<!\balso )(?<!\bstill )(?<!\bhave )(?<!\bhas )"
+             r"\b(?:created|opened|signed|registered|purchased|made|issued|placed|dated|released|published|received|submitted|bought|sent|paid|joined|uploaded|installed)$",
+    measures=Measures(
+        share=rf"{_RATIO} of|\b(?:{_SMALL}|\d+) (?:out of|in) (?:every )?(?:{_SMALL}|\d+)|\b(?:half|(?:one|a|two) thirds?|(?:one|a|three) quarters?)(?: of)?",
+        skipped=r"all|our|the|its|their|these|those|any|active|new|your|every|[\d,.]+", group=r"(?!\w*(?:ss|us|is)$)[a-z-]{3,}s",
+        things=r"(?:price|fee|cost|limit|amount|resource|saving|credit|earning|tax|tax)(?:e?s)?|sales|revenues|proceeds|contents|minutes|hours|days|weeks|months|years",
+        change=rf"{_RATIO} (?:{_MORE})\b|\b(?:{_MOVED})\b[^.;]{{0,60}}?\bby (?:(?:about|over|up to|nearly|almost|more than|around) )?{_RATIO}"
+               rf"|\b(?:\d+(?:[.,]\d+)?(?:x| times)|(?:two|three|four|five|ten) times|twice|double|triple) (?:{_MORE}|as \w+)\b|\bhalf as (?:much|many|\w+)\b",
+        score=r"\b(?:accuracy|precision|recall|f1|success rate|error rate|failure rate|conversion rate|hit rate|satisfaction|false positives?)\b",
+        performance=r"\b(?:averages?|averaged|mean|median|typical|typically|p(?:50|90|95|99)|percentile|throughput|latency|benchmark(?:s|ed)?)\b",
+        promised=rf"{_MAY}|\b(?:must|shall|should|might|required|ha(?:ve|s) to|guarantee[sd]?|targets?|goals?|aims?|sla|threshold|limits?|limited|quota|prices?|pricing|discounts?|vat|tax(?:es)?|fees?|billing|billed|refunds?|commission|"
+                 r"interest|deposit|averages? (?:of|over) the (?:last|past|previous)|calculat(?:e|es|ed)|is shown|shows)\b",
+        reference=rf"\bthan (?!{_VAGUE})|\bcompared (?:to|with) (?!{_VAGUE})|\bversus\b|\bvs\b|\brelative to\b|\bas (?:\w+ ){{1,3}}as (?!{_VAGUE})"
+                  r"|\bfrom \S*\d\S* .{0,20}?\bto \S*\d|\b(?:after|since) (?:moving|upgrading|switching|updating)\b",
+        basis=r"\b(?:asked|surveyed|interviewed|polled|sampled|tested|measured|benchmarked|analy[sz]ed|based on|sample of|survey of|data from)\b|\bn ?= ?\d",
+        environment=r"\b(?:v?cpus?|cores?|ram|gpus?|laptop|instance|machine|hardware|workstation)\b",
+        asof=r"\b(?:as of|as at|last (?:checked|updated|reviewed|measured|verified)(?: in| on)?)$",
+        ends=r"\b(?:closes?|expires?|ends?|due)(?: on| by| in)?$|\bby$|\bno later than$|\bdeadline(?: is)?$",
+        past=r"\b(?:was|were|had|did|ended|closed|expired|used to|took|fell|rose|grew|stopped)\b"),
     verbs=frozenset("logs logged clicks clicked pastes pasted types typed is are was were be been being am has have had do does did can could will would may might shall should must cannot can't won't isn't aren't doesn't don't didn't".split())
     | {f for v in _VERBS for f in _forms(v)} | set(_PAST),
     noun=rf"^(?:an?|the|its|your|our|their|my) |^\S+ (?!{_AUXILIARY} )\S*[^s\s]s $|^(?!\S*(?:s|ly) |(?:also|then|still|never|always|you|we|they|i|who|which|that|people|everyone|data) )\S+ (?!{_AUXILIARY} |\S*(?:[^s\s]s|ed) )",

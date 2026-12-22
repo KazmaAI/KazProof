@@ -110,6 +110,8 @@ def eligible(candidate: Candidate, scope: Scope, question: str, rules: Sequence[
         return f"{source.name} is not marked as approved"
     if not candidate.scope.effective(at):
         since, until = candidate.scope.effective_from, candidate.scope.effective_to
+        if candidate.form == "receipt" and until and at >= until:
+            return f"the recorded run is too old since {until[:10]}"
         return f"it takes effect on {since}" if since and at < since else f"it ended on {until}"
     match = candidate.scope.applies_to(scope)
     if match.state != "yes":

@@ -58,6 +58,10 @@ S01-01 includes the owner's requested portable extraction of existing audit code
 
 23 December 2026. A comparison between two texts is a proposal, because equal words do not prove an equal subject. It never opens a finding. A person confirms the subject once, and from then on the evaluation decides by rule and follows both statements. The match uses words, values, scope and time with fixed thresholds, so it is reproducible and can explain itself. Words of other languages are matched through a table in their language pack and through project terms. An unknown word lowers the score and is never guessed. An answer is bound to both texts. It is carried to the next edition only for unchanged sentences. Two alternatives were rejected: deciding from a similarity score alone, because it would open false findings, and asking again for every edition, because reviewers would confirm unchanged text without reading it. Applies to S05, S06 and S08.
 
+## D015 · Figures and dates · initial design
+
+23 December 2026. A figure is doubted for what it leaves out, never for its value. A page that states a share, an improvement or a speed has to say how it was measured, because nobody can check or renew it otherwise. KazProof lists what is lacking as a proposal that a person can dismiss, and opens no finding. The alternative of asking for evidence for every number was rejected, because prices, limits and duties are decided and not measured. A recorded run has to name the same population, period and version as the sentence. Equal values are not enough, because a current run could otherwise certify an old claim. A version that the run only knows as a commit does not count, unless its `scope` names the version. The strict reading costs a few extra answers of `insufficient` and never a false `supported`. No age limit is set by default, since only the owner knows how fast a figure gets old. Applies to S05, S07 and S09.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

@@ -214,8 +214,12 @@ class CoverageTests(ComparingCase):
     def test_code_is_no_governing_document(self):
         self.write("code/settings.json", '{"days": 30}\n')
         self.configure(source_toml("code", role="behavior"), source_toml("help"), rules=rule_toml("defaults", "behavior", "all", ["code"], ["help"]))
+        report = self.result("compare", self.config, code=None)
+        self.assertEqual((report["totals"], report["uncovered"]), ({}, {}))  # The pages are only compared with each other.
+        self.assertIn("No document governs these pages", self.cli("compare", self.config, code=None))
+        self.configure(source_toml("code", role="behavior"))
         self.cli("compare", self.config, code=2)
-        self.assertIn("nothing says what governs", self.stderr)
+        self.assertIn("nothing to compare", self.stderr)
 
     def test_two_files_are_still_compared_by_line(self):
         self.write("a.txt", "one 1\n")

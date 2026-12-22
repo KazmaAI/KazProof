@@ -73,7 +73,7 @@ def blockers(store: Store, basis: dict[str, Any], now: str) -> list[dict[str, An
     add((o.id for o in occurrences if o.status != "resolved"), "statements without an exact place")
     add((e.id for e in store.heads("evidence") if e.status not in ("resolved", "moved")), "evidence that could not be located")
     add((p.id for p in store.heads("packet") if p.status in ("open", "claimed")), "changes that wait for a review")
-    add((c.id for c in comparing.work(store)), "differences between documents that nobody reviewed")
+    add((c.id for c in comparing.work(store)), "differences, figures or dates in documents that nobody reviewed")
     pages = [c for c in store.heads("coverage") if c.status != "checked" and not (c.method == extracting.METHOD_COVERAGE and c.status == "not_inspected")]
     add((c.path for c in pages), "pages with an incomplete review")
     add(unreviewed(store, store.heads("source")), "pages that nobody reviewed")
@@ -130,7 +130,7 @@ def replay(store: Store, frozen: baseline.Frozen) -> list[str]:
         waiting = {i for p in past.heads("packet") if p.status in ("open", "claimed") for i in p.items}
         worker = Assessor(past, (), rules, frozen.basis["moment"], older=lambda ident: view_of(past, past.get(ident)),
                           current=lambda source: view_of(past, past.get(names[source])) if names.get(source) else None,
-                          looked={k: v for k, v in names.items() if v})
+                          looked={k: v for k, v in names.items() if v}, max_age=frozen.basis.get("max_age_days"))
         for occurrence in past.heads("occurrence"):
             for item in worker.assess(occurrence.id):
                 if item.decision is None:

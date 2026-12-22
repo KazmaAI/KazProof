@@ -4,9 +4,10 @@ from __future__ import annotations
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from typing import Any
 
-from ..compare import values
+from ..compare import figures, values
 from ..compare.documents import VERSION as COMPARISON
 from ..compare.documents import relate
 from ..compare.matching import SURE
@@ -23,7 +24,7 @@ from .resolve import Prior, Resolution, quotes, resolve, wording
 from .stated import Glossary, passage_of
 from .view import Unreadable, View
 
-ENGINE = f"assess-3.{AUTHORITY}.{values.VERSION}.{COMPARISON}.{documents.VERSION}"
+ENGINE = f"assess-3.{AUTHORITY}.{values.VERSION}.{COMPARISON}.{documents.VERSION}.{figures.VERSION}"
 OBSERVED_LIMIT = 20_000
 SEVERITIES = ("Critical", "High", "Medium", "Low")
 
@@ -49,9 +50,9 @@ def decision_id(occurrence: str, question: str) -> str:
 
 class Assessor:
     def __init__(self, store: Store, sources: Iterable[r.SourceRecord], rules: Iterable[Any], moment: str, *,
-                 current: Callable[[str], View | None], older: Callable[[str], View], reuse: bool = False, looked: Mapping[str, str] | None = None):
-        """`looked` names the snapshot of each source that the last evaluation of the whole workspace used."""
-        self.store, self.moment, self.reuse = store, moment, reuse
+                 current: Callable[[str], View | None], older: Callable[[str], View], reuse: bool = False, looked: Mapping[str, str] | None = None, max_age: int | None = None):
+        """`max_age` ends recorded runs after that many days. `looked` names the snapshot of each source that the last evaluation of the whole workspace used."""
+        self.store, self.moment, self.reuse, self.max_age = store, moment, reuse, max_age
         self.authority = Authority(tuple(rules))
         self.sources = {s.id: s for s in store.heads("source")} | {s.id: s for s in sources}
         self._current, self._older = current, older
@@ -192,6 +193,13 @@ class Assessor:
         until = min(ends, default=None)
         return replace(claim.scope, effective_to=until if not (since and until and since >= until) else since) if until else claim.scope
 
+    def _measured(self, run: Mapping[str, Any]) -> Scope:
+        """Where a recorded run holds, and until when it counts."""
+        until = None
+        if self.max_age is not None and run.get("performed_at"):
+            until = utc_text(datetime.fromisoformat(run["performed_at"]) + timedelta(days=self.max_age))
+        return replace(Scope.of(run.get("scope") or {}), effective_to=until)
+
     def _compared(self, claim: r.Claim, selector: r.Selector, binding: r.Binding) -> values.Judgment:
         """A person said that both statements are about the same subject. The rules say whether they agree."""
         _, governing = self._governing(selector)
@@ -295,6 +303,8 @@ class Assessor:
             scope = selector.scope.inherit(source.scope)
             if selector.form == "statement":
                 scope = selector.scope.inherit(self._reach(*self._governing(selector))).inherit(source.scope)
+            elif selector.form == "receipt" and evidence is not None and evidence.observed:
+                scope = selector.scope.inherit(self._measured(evidence.observed)).inherit(source.scope)
             status = evidence.status if evidence else "unavailable"
             at = statement_time(claim.scope, self.moment)
             # A place that moved with unchanged content proves the same as before.
@@ -309,7 +319,9 @@ class Assessor:
                 judgment = self._compared(claim, selector, binding)
             elif evidence is not None and evidence.status in ("resolved", "moved") and claim.predicate is not None:
                 language = view.entries[evidence.locator.path].language if (view := self.view(selector.source)) and evidence.locator.path else None
-                judgment = values.judge(claim.predicate, evidence.observed, form=selector.form, name=selector.key, language=language or claim.language)
+                other = figures.unlike(passage_of(claim.id, claim, Glossary(()), source="", path=""), evidence.observed) if selector.form == "receipt" else ""
+                judgment = values.Judgment("unknown", other) if other else values.judge(claim.predicate, evidence.observed, form=selector.form, name=selector.key,
+                                                                                        language=language or claim.language)
             name = selector.origin.id if selector.origin else selector.id
             if selector.form == "statement":
                 place = self._governing(selector)[0]

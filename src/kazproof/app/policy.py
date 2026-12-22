@@ -29,4 +29,4 @@ def rule_wire(rule: Rule) -> dict[str, Any]:
 def policy_digest(project: Project) -> str:
     """Rules and source meaning. Local paths are left out, so another machine computes the same value."""
     return digest([plain(project.languages), [plain(source_record(project, s)) for s in project.sources],
-                   [rule_wire(x) for x in project.rules]])
+                   [rule_wire(x) for x in project.rules], *([{"max_age_days": project.max_age_days}] if project.max_age_days else [])])

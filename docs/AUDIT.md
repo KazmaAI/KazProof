@@ -54,4 +54,4 @@ Numbers are compared exactly. A setting without a unit takes the unit in its own
 
 ## Results of recorded runs
 
-A `receipt` selector reads JUnit XML or a JSON file with `"format": "kazproof.receipts"`, `"schema": 1` and a list of `receipts`. A run supports a statement only when it passed and names its date and revision. A percentage also needs its population. A test that was only defined, skipped or stopped proves nothing.
+A `receipt` selector reads JUnit XML or a JSON file with `"format": "kazproof.receipts"`, `"schema": 1` and a list of `receipts`. A run supports a statement only when it passed and names its date and revision. A percentage also needs its population. A population, period or version in the sentence has to match the run, and so does the `scope` of the run. `max_age_days` under `[figures]` in the project file ends a run after that many days. A test that was only defined, skipped or stopped proves nothing.

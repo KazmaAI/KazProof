@@ -123,6 +123,11 @@ class Scope(Structure):
             raise InvalidInput("effective interval must end after it starts")
 
     @classmethod
+    def of(cls, dims: Mapping[str, Any]) -> Scope:
+        """Dimensions with one value or a list of values each."""
+        return cls(dims={k: tuple(v) if isinstance(v, (list, tuple)) else (v,) for k, v in dims.items()})
+
+    @classmethod
     def written(cls, row: Mapping[str, Any]) -> Scope:
         """Read the hand-written form, where one value needs no list."""
         dims = row.get("scope", {})
