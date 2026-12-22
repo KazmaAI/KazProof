@@ -1,0 +1,11 @@
+# Engineering evidence
+
+Reproducible results for each stage, written by the builder. This is not an independent review. The matching acceptance task in the [register](../work/ROADMAP.md) stays pending until somebody else repeats the check and records a decision.
+
+Each stage file names the tasks, commits, commands, counts, negative controls, failures, limits and open risks. Raw attempts are in the [task histories](../work/events/). Only fictional data is used. Machine paths, accounts and private datasets stay out.
+
+| Check | Command |
+| --- | --- |
+| All tests, modules in parallel | `python -B tools/run_tests.py` |
+| Build, offline install and external use | `python -B tools/check_wheel.py` |
+| Register, histories and links | `python -B tools/work.py check --refs --base origin/main` |

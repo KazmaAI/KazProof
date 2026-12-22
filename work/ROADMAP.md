@@ -2,7 +2,7 @@
 
 This is the machine-readable work order. Run `python -B tools/work.py next` for live priorities. Each row is an independently resumable task. Dependencies are space-separated IDs in earlier rows. A dash means none. Keep the five columns, put new dependencies first and never reuse a retired ID. See [workflow](README.md), [plan](../docs/PLAN.md), [design](../docs/DESIGN.md) and [quality gates](../docs/QUALITY.md).
 
-Each stage ends with an explicit review task. The next stage requires that review. A review records the exact revision, scope, test results, residual risks and return path. A failed review opens corrective work before the exit can pass. The ordered register is the default priority within a stage.
+Each stage ends with an engineering exit and a separate independent acceptance ([D008](../docs/DECISIONS.md)). The builder performs the exit: it records the exact revision, scope, test results, residual risks and return path, and the next stage requires it. A failed exit opens corrective work before it can pass. The acceptance belongs to a reviewer who did not build the stage. It stays pending until that reviewer records a decision, and the final readiness decision requires every one of them. The ordered register is the default priority within a stage.
 
 ## S00 · Handoff foundation
 
@@ -19,6 +19,7 @@ Each stage ends with an explicit review task. The next stage requires that revie
 | S01-03 | S01-01 | Domain records and versioned wire schema | Specify IDs, occurrence lineage, evidence revisions, scopes and verdicts | English and Arabic round trips, invalid references and unsupported major versions tested |
 | S01-04 | S01-02 S01-03 | Durable storage, event log, migrations and run cursor | Build an isolated SQLite store and immutable content directory | Forced cancellation, simultaneous writers, interrupted migration and restoration exercise the previous state |
 | S01-05 | S01-04 | Foundation review | Install and initialize a temporary external workspace | Repeated init is safe, offline tests pass and no source or user configuration was mutated |
+| S01-06 | S01-05 | Independent acceptance of S01 | A reviewer who did not build the stage checks out the commit named by S01-05 and repeats evidence/S01.md | Reviewer identity, revision, scope, own negative controls, findings and an accept or reject decision |
 
 ## S02 · Inputs and reuse
 
@@ -29,6 +30,7 @@ Each stage ends with an explicit review task. The next stage requires that revie
 | S02-03 | S02-02 | Transactional import, export and resume | Stage an archive and interrupt at a packet boundary | Repeated import is idempotent. Reimport into a fresh workspace matches. Corrupt or incomplete input cannot activate |
 | S02-04 | S02-01 | Hand-authored claim and selector manifest | Map one policy and one setting to two occurrences without historical data | A first-time user can create the same records as an import. Ambiguous locators are unresolved |
 | S02-05 | S02-03 S02-04 | Ingestion review | Replay the two paths from untouched fixtures | Run the reconciliation matrix and record remaining fidelity limits. Keep private replay optional and external |
+| S02-06 | S02-05 | Independent acceptance of S02 | A reviewer who did not build the stage checks out the commit named by S02-05 and repeats evidence/S02.md | Reviewer identity, revision, scope, own negative controls, findings and an accept or reject decision |
 
 ## S03 · Evidence and baselines
 
@@ -39,6 +41,7 @@ Each stage ends with an explicit review task. The next stage requires that revie
 | S03-03 | S03-02 | Reverse dependency indexes | Add selector, context, copy, time, inventory and scope edges | Every direct consumer has an explanation. Cyclic links terminate. Rebuilt indexes match |
 | S03-04 | S03-03 | Immutable audit baseline and verification | Bind revision sets, policy, scope and decisions to a manifest | Repeated freeze is reproducible. Modified members fail validation. Open issues prevent clean promotion |
 | S03-05 | S03-04 | Baseline review | Restore on a new path without the original cache | Verify manifest and deterministic decisions, including unresolved inherited evidence |
+| S03-06 | S03-05 | Independent acceptance of S03 | A reviewer who did not build the stage checks out the commit named by S03-05 and repeats evidence/S03.md | Reviewer identity, revision, scope, own negative controls, findings and an accept or reject decision |
 
 ## S04 · Observer milestone
 
@@ -49,6 +52,7 @@ Each stage ends with an explicit review task. The next stage requires that revie
 | S04-03 | S04-02 | Incremental recheck, expiry and reconciliation | Implement impact, one-shot watch and safe resume | Time alone triggers expiry. Lost base widens scope. Full and incremental decisions agree on replay |
 | S04-04 | S04-03 | Minimal end-to-end operator experience | Provide an offline walkthrough and machine-readable impact results | Imported and native fixtures both produce a quiet unchanged run and correct changed-source reports |
 | S04-05 | S04-04 | Observer review | Repeat the walkthrough from a clean checkout and compare to an exhaustive oracle | Zero missed seeded direct changes and reproducible receipts. Archive replay results are labeled by actual scope |
+| S04-06 | S04-05 | Independent acceptance of S04 | A reviewer who did not build the stage checks out the commit named by S04-05 and repeats evidence/S04.md | Reviewer identity, revision, scope, own negative controls, findings and an accept or reject decision |
 
 ## S05 · Claim extraction and document comparison
 
@@ -59,6 +63,7 @@ Each stage ends with an explicit review task. The next stage requires that revie
 | S05-03 | S05-02 | Collection matching and conflict checks | Match approved sources to a dated public export using scoped retrieval | Conflicts, duplicates, missing steps, edition differences and unknown matches reconcile to a labeled set |
 | S05-04 | S05-02 | Quantities, prices, dates and benchmark evidence | Bind units, revisions, effective dates and populations | Stale figures, currency changes and absent denominators are detected without equating incompatible scopes |
 | S05-05 | S05-03 S05-04 | Document-only review | Run the policy change scenario without Git or models | A scheduled change triggers only applicable comparisons. Missing evidence remains actionable |
+| S05-06 | S05-05 | Independent acceptance of S05 | A reviewer who did not build the stage checks out the commit named by S05-05 and repeats evidence/S05.md | Reviewer identity, revision, scope, own negative controls, findings and an accept or reject decision |
 
 ## S06 · Code, sites and languages
 
@@ -70,6 +75,7 @@ Each stage ends with an explicit review task. The next stage requires that revie
 | S06-04 | S06-03 | Multilingual alignment and catalogs | Build paired English and Arabic fixtures plus an unpaired locale | Negation, terminology, grammatical agreement, plural, fallback and scope checks retain per-language evidence |
 | S06-05 | S06-03 | Opt-in live snapshots | Add a bounded, permission-aware capture adapter against local fixtures | Redirect, inaccessible rendering, changed permissions and partial sampling cannot appear as complete coverage |
 | S06-06 | S06-02 S06-04 S06-05 | Cross-surface review | Execute the retention and missing-warning scenarios | Each current occurrence, old edition and publication has its expected disposition and owner |
+| S06-07 | S06-06 | Independent acceptance of S06 | A reviewer who did not build the stage checks out the commit named by S06-06 and repeats evidence/S06.md | Reviewer identity, revision, scope, own negative controls, findings and an accept or reject decision |
 
 ## S07 · Reports people can act on
 
@@ -79,6 +85,7 @@ Each stage ends with an explicit review task. The next stage requires that revie
 | S07-02 | S07-01 | Brief and detailed HTML and Markdown | Render both levels in English and Arabic from one snapshot | Every count drills down to evidence, including unknowns. Mixed direction, offline links and layout are reviewed |
 | S07-03 | S07-02 | Sharing policy, PDF, XLSX and SARIF | Implement explicit selection before rendering and safe output sinks | No restricted fields, active markup or spreadsheet formulas escape. Schemas, links and PDF pagination pass |
 | S07-04 | S07-03 | Report review | Reproduce all outputs from a restored snapshot | Cross-format parity for included rows and audience scope. A public-safe export passes disclosure review |
+| S07-05 | S07-04 | Independent acceptance of S07 | A reviewer who did not build the stage checks out the commit named by S07-04 and repeats evidence/S07.md | Reviewer identity, revision, scope, own negative controls, findings and an accept or reject decision |
 
 ## S08 · Remediation and verified baseline
 
@@ -89,6 +96,7 @@ Each stage ends with an explicit review task. The next stage requires that revie
 | S08-03 | S08-02 | Independent fix verification | Record editor, verifier, revisions, tests and every affected occurrence | Self-approval, missing publication and failed controls cannot close a group. Regression reopens it |
 | S08-04 | S08-03 | Promotion, exception and rollback rules | Implement clean, provisional and exception-bearing views | Missing scope or outstanding exceptions block a clean label. A superseded baseline remains reproducible |
 | S08-05 | S08-04 | Remediation review | Replay the journey from imported backlog to verified fixture release | Closure evidence accounts for all copies. Rollback preserves the audit and every review decision |
+| S08-06 | S08-05 | Independent acceptance of S08 | A reviewer who did not build the stage checks out the commit named by S08-05 and repeats evidence/S08.md | Reviewer identity, revision, scope, own negative controls, findings and an accept or reject decision |
 
 ## S09 · Optional model assistance and execution
 
@@ -99,6 +107,8 @@ Each stage ends with an explicit review task. The next stage requires that revie
 | S09-03 | S09-02 | Blinded 50-case evaluation | Lock independent labels before running the model under test | Publish internal per-slice errors, evidence quality, cost and a bounded decision on permitted roles |
 | S09-04 | S08-05 | Optional isolated example runner | Define disposable fixtures and explicit execution permission | A safe example and negative control pass. Missing isolation refuses execution. Cleanup is demonstrated |
 | S09-05 | S09-03 S09-04 | Assistance review | Reproduce the audit with assistance disabled and enabled | Baseline functions remain offline. Any enabled capability has receipts, limits and documented exclusions |
+| S09-06 | S09-03 | Measured pilot with an approved provider | Obtain the owner decision P03, then freeze independently made labels and run the 50 cases once | Raw denominators, per-slice errors, cost and a bounded role decision. A simulated provider never satisfies this task |
+| S09-07 | S09-05 | Independent acceptance of S09 | A reviewer who did not build the stage checks out the commit named by S09-05 and repeats evidence/S09.md | Reviewer identity, revision, scope, own negative controls, findings and an accept or reject decision |
 
 ## S10 · Agent and developer integrations
 
@@ -108,6 +118,7 @@ Each stage ends with an explicit review task. The next stage requires that revie
 | S10-02 | S09-05 | PR and local change checks | Add opt-in advisory integration with a trusted base policy | Fork, missing base, duplicate notification, cancellation and stale head controls pass on fixtures |
 | S10-03 | S10-02 | Policy gates and release comparisons | Configure explicit thresholds for newly introduced findings | Existing debt remains visible. Errors are distinguishable from policy results. Disable path is documented |
 | S10-04 | S10-01 S10-03 | Integration review | Replay the same revision through CLI, agent and CI | Identical IDs and priorities, bounded comments, no duplicated findings or unauthorized actions |
+| S10-05 | S10-04 | Independent acceptance of S10 | A reviewer who did not build the stage checks out the commit named by S10-04 and repeats evidence/S10.md | Reviewer identity, revision, scope, own negative controls, findings and an accept or reject decision |
 
 ## S11 · Large knowledge collections
 
@@ -118,11 +129,13 @@ Each stage ends with an explicit review task. The next stage requires that revie
 | S11-03 | S11-02 | Access-scoped jobs, review inbox and dashboard | Expose local summary, owner queues, history and optional service boundaries | Cross-principal and stale-cache tests cover counts, excerpts, exports, job cancellation and retention |
 | S11-04 | S11-01 S11-03 | Capacity and recovery trial | Generate the documented multi-collection workload and simulate restarts | Record time, memory, storage, queue depth, retrieval recall and full-versus-incremental parity |
 | S11-05 | S11-04 | Operations review | Run restore, permission revocation and scheduled expiry exercises | Document supported capacity and unresolved operational limits without extrapolation |
+| S11-06 | S11-05 | Independent acceptance of S11 | A reviewer who did not build the stage checks out the commit named by S11-05 and repeats evidence/S11.md | Reviewer identity, revision, scope, own negative controls, findings and an accept or reject decision |
 
 ## S12 · Release readiness
 
 | ID | Needs | Deliverable | First move | Acceptance evidence |
 | --- | --- | --- | --- | --- |
 | S12-01 | S11-05 | Reproducible public-safe sample and guides | Build a fictional bilingual example with two revisions, expected outputs and corrections | A new operator reproduces the full journey without private data, accounts or a conversation |
-| S12-02 | S12-01 | Packaging and publication review | Verify artifacts, dependencies, license choices, maintenance policy and disclosure checklist | Clean install, upgrade, uninstall and archive restoration tested. Owner decisions recorded before distribution |
-| S12-03 | S12-02 | Final readiness decision | Obtain independent release review and record the owner's explicit scope decision | Record go or hold with evidence, artifact digests, known limitations and recovery steps. Publishing requires separate authorization |
+| S12-02 | S12-01 | Packaging and release engineering | Verify artifacts, dependencies, provenance, contents and the disclosure checklist | Clean install, upgrade, uninstall, rollback and archive restoration tested. Every open owner decision is listed with its safe default |
+| S12-04 | S12-02 | Owner decisions for distribution | Present P01, P04 and P06 with the prepared options | License, name clearance, channels, supported versions, disclosure contact and rollback owner are recorded as owner-confirmed decisions |
+| S12-03 | S12-02 S12-04 S09-06 S01-06 S02-06 S03-06 S04-06 S05-06 S06-07 S07-05 S08-06 S09-07 S10-05 S11-06 | Final readiness decision | Obtain independent release review and record the owner's explicit scope decision | Record go or hold with evidence, artifact digests, known limitations and recovery steps. Publishing requires separate authorization |

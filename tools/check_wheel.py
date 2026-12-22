@@ -73,9 +73,33 @@ def verify(temp: Path) -> None:
         raise RuntimeError("Unexpected demo results")
     if "guide.ar.md" not in run(exe, "find", sample, "الاحتفاظ"):
         raise RuntimeError("Arabic search failed")
+    workspace_journey(run, exe, temp)
     if list(runtime.iterdir()):
         raise RuntimeError("CLI modified the caller's working directory")
     print(f"OK  {wheel.name}  {version}  offline install and external CLI smoke passed")
+
+
+def workspace_journey(run, exe, temp: Path) -> None:
+    """Initialize twice, check, back up and restore outside the checkout. Inputs must stay byte identical."""
+    project = temp / "customer project"
+    (project / "approved").mkdir(parents=True)
+    (project / "rendered").mkdir()
+    (project / "approved/policy.md").write_text("Keep data for 30 days.\n", encoding="utf-8")
+    shutil.copyfile(ROOT / "examples/project.toml", project / "project.toml")
+    before = {p.relative_to(project): p.read_bytes() for p in project.rglob("*") if p.is_file()}
+    config, state = project / "project.toml", temp / "external state"
+
+    def call(*args):
+        return json.loads(run(exe, *args, "--state-dir", state, "--json"))["result"]
+    if [call("init", config)["created"], call("init", config)["created"]] != [True, False]:
+        raise RuntimeError("Repeated init is not safe")
+    call("workspace", "backup", config, temp / "copy")
+    shutil.rmtree(state)
+    if call("workspace", "restore", config, temp / "copy")["events"] != 1 or call("workspace", "check", config)["problems"]:
+        raise RuntimeError("Restored workspace is not sound")
+    after = {p.relative_to(project): p.read_bytes() for p in project.rglob("*") if p.is_file()}
+    if after != before:
+        raise RuntimeError("A command changed the project")
 
 
 if __name__ == "__main__":

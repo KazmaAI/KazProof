@@ -30,6 +30,18 @@ Version a single work order and per-task event histories inside Git. Record work
 
 S01-01 includes the owner's requested portable extraction of existing audit code. Keep the legacy ID formula, grouping, ledger checks, line-impact analysis, page review and numeric comparisons executable on fictional inputs. Drop installation-specific paths, pins, release rules, source discovery and writes. The [preview contract](PREVIEW.md) is deliberately narrower than the planned persistent engine. Preserve compatibility tests as S01–S04 add project configuration, native identities, storage and snapshots. No changes to the original archive or its historical decisions.
 
+## D008 · Separate engineering exits from independent acceptance · owner-directed
+
+22 December 2026. The owner asked for one continuous implementation mission, with an independent audit by another agent afterwards, and allowed implementation and acceptance to be tracked as separate tasks. Each stage review is now two rows. The builder's engineering exit unlocks the next stage. The independent acceptance stays pending, is never recorded by the builder and is required by S12-03. The measured model pilot (S09-06) and the owner's distribution decisions (S12-04) are separate rows for the same reason. No gate was removed. Supersedes the single review row per stage. Applies to S01–S12.
+
+## D009 · Permissions stay outside the project file · initial design
+
+22 December 2026. `access` in a project file accepts only `false`, as before. A branch under review can edit that file, so it can never grant itself network, execution, external tools or model access. The operator grants a permission through a separate policy file named on the command line. New optional keys may be added to project schema 1 as long as no existing key changes its meaning. An older release refuses a file with keys it does not know. Applies to S02, S06, S09–S11.
+
+## D010 · Workspace format · initial design
+
+22 December 2026. SQLite in rollback-journal mode with full synchronization, one writer, append-only revisions and an event digest chain. Content sits beside it in files named by digest. Derived tables can always be rebuilt from history. The workspace format number and the wire schema are independent. Upgrades are explicit and save the old database first. Alternatives were a write-ahead log, which adds files that a copy can miss, and one JSON file per record, which has no transaction. Applies to S01–S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |
