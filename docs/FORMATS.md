@@ -32,7 +32,7 @@ Some rules hold for every writer, including imports and tests.
 
 `dims` maps a dimension to its values. The dimensions are product, plan, version, edition, region, jurisdiction, language, audience, tenant and platform. `*` means any. A version can be `2`, `2.x` or a range such as `>=2 <3`. A missing dimension is unknown and never counts as a match. `effective_from` is included and `effective_to` is excluded.
 
-## Workspace state, format 1
+## Workspace state, format 2
 
 The state directory holds `kazproof.sqlite3`, `blobs/`, `backups/` and a `.gitignore` that excludes everything. Its format number is separate from the wire schema.
 
@@ -66,3 +66,31 @@ A `git` source may use the root `.`, because it reads committed objects and neve
 ## Snapshot manifest, schema 1
 
 One capture of one source. `entries` lists every selected file with status, content digest, size, media type and language. `ignored` lists skipped paths with the responsible rule. `gaps` lists what was selected but not read: links, submodules, large file pointers, oversized, unreadable and unstable files, and unsafe paths. A capture with gaps is `partial`, and the command exits with 3 until you fix the cause or exclude the path on purpose. Links are never followed. A missing source is reported and never treated as deleted. The same content always produces the same snapshot.
+
+## Audit archive, schema 1
+
+A directory or ZIP file with `archive.json` and JSON Lines or CSV members. [The test builder](../tests/support/archive.py) is a complete small example. The archive is opened read-only and never extracted. Unsafe names, links, encryption, oversized or extremely compressed members are refused.
+
+| Field of `archive.json` | Meaning |
+| --- | --- |
+| `format`, `schema`, `archive` | `kazproof.audit-archive`, `1`, and a short name that becomes the namespace of every original ID |
+| `passes` | Ordered audit runs with `id`, `scope` (`full` or `sample`), `members`, and optional `performed_at`, `predecessor`, `limits`, `revisions`, `question` and `declared` totals |
+| `files` | Byte count and SHA-256 of every member. An unlisted, unused or altered member stops the import |
+| `namespaces` | Binds `documents`, `evidence` or a citation prefix to a source of the project. `--map` overrides it. Anything else gets a placeholder source |
+| `verdicts`, `owners`, `fields` | Maps for the vocabulary and column names of the earlier tool |
+
+A claim row needs `id`, `doc`, `lang`, `line`, `claim`, `verdict` and `evidence`, with citations as `PATH:LINE`, `PATH:START-END` or `NAMESPACE:PATH:LINE`. `also_at` adds locations, `inherited_from` names an earlier pass. Findings, withdrawals, coverage and groups refer to those IDs. Fields without a counterpart are kept in `extra`, and the raw row stays reachable through its content digest and row number.
+
+What the import guarantees and what it does not:
+
+- Repeated passes become revisions of the same record. A withdrawn finding keeps its history. A claim that a later pass skipped keeps its last result and is listed under `not_repeated`.
+- Every declared total is compared with the rows. One broken row, unknown verdict or unresolved ID keeps the whole import out of the active view, with member and line of each problem.
+- The import is staged in batches. An interrupted import continues from its cursor. A changed archive starts a linked new run. The same archive is recognized and changes nothing.
+- A record that was reviewed here since the last import stops the next one. `--keep-local` keeps the local history of those records and lists them.
+- Imported verdicts have `basis` set to `imported`. Nothing is verified until the evidence is resolved against a snapshot.
+
+The flat ledger from the [preview](PREVIEW.md) is accepted too. It has no pass date, which stays unknown.
+
+## Portable export, schema 1
+
+`kazproof export` writes one ZIP file with every revision, the event log, all needed content and `export.json` with sizes and digests. Equal states give identical bytes. `kazproof import` loads it into a fresh workspace of the same project and keeps every ID and revision. The original event log is stored as content, and the new workspace records its own import event. Use `workspace backup` to keep the event chain itself.

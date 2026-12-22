@@ -399,7 +399,7 @@ class Decision(Record):
     reason: Text
     method: Text
     actor: Text
-    decided_at: Time
+    decided_at: Time | None = None
     evidence: tuple[_reference("evidence", True), ...] = ()
     citations: tuple[Text, ...] = ()
     policy: Text | None = None
@@ -416,6 +416,8 @@ class Decision(Record):
 
     def check(self) -> None:
         if self.basis != "imported":
+            if self.decided_at is None:
+                raise InvalidInput("a decision made here needs its time, only an imported one may leave it unknown")
             if self.verdict in ("supported", "contradicted") and not self.evidence:
                 raise InvalidInput(f"a {self.verdict} verdict needs positive evidence")
             if self.verdict == "conflict" and len(self.evidence) < 2:

@@ -96,6 +96,14 @@ class FileCaptureTests(ProjectCase):
         with patch.object(files.os, "fstat", moving), self.assertRaises(files.Unstable):
             files._read(path, 1000)
 
+    def test_small_files_do_not_reserve_the_limit(self):
+        import tracemalloc
+        path = self.write("help/guide.md", "x" * 100)
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        files._read(path, 500_000_000)
+        self.assertLess(tracemalloc.get_traced_memory()[1], 1_000_000)
+
     def test_missing_root_keeps_other_sources_and_infers_no_deletion(self):
         self.write("help/guide.md", "Text\n")
         self.configure(source_toml("help"), source_toml("policy", role="obligation"))

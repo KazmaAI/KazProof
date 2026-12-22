@@ -4,8 +4,9 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import capture, workspace
+from ..app import capture, importing, workspace
 from ..app.outcome import Outcome
+from ..domain.errors import InvalidInput
 
 
 def _common(cmd: argparse.ArgumentParser, *, config: bool = True) -> argparse.ArgumentParser:
@@ -20,6 +21,16 @@ def _add(group, name: str, text: str, handler, *, config: bool = True) -> argpar
     cmd = group.add_parser(name, help=text, description=text, allow_abbrev=False)
     cmd.set_defaults(handler=handler)
     return _common(cmd, config=config)
+
+
+def _pairs(values: list[str], option: str) -> dict[str, str]:
+    result = {}
+    for value in values:
+        left, sep, right = value.partition("=")
+        if not (sep and left and right) or left in result:
+            raise InvalidInput(f"{option} expects unique NAME=VALUE pairs")
+        result[left] = right
+    return result
 
 
 def register(commands) -> None:
@@ -47,6 +58,21 @@ def register(commands) -> None:
                lambda a: capture.list_sources(a.config, a.source, entries=a.entries, state_dir=a.state_dir))
     cmd.add_argument("--source", action="append", default=[], metavar="ID")
     cmd.add_argument("--entries", action="store_true", help="include every file, ignored path and gap in the JSON result")
+
+    cmd = _add(commands, "import", "stage, reconcile and activate an earlier audit or a portable export",
+               lambda a: importing.run_import(a.config, a.archive, mapping=_pairs(a.map, "--map"), name=a.name, dry_run=a.dry_run,
+                                              keep_local=a.keep_local, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("archive", type=Path, help="directory or ZIP file, opened read-only")
+    cmd.add_argument("--map", action="append", default=[], metavar="NAMESPACE=SOURCE",
+                     help="bind documents, evidence or a citation prefix to a configured source")
+    cmd.add_argument("--name", default="ledger", help="namespace for a flat ledger that does not name itself")
+    cmd.add_argument("--dry-run", action="store_true", help="check and reconcile without writing")
+    cmd.add_argument("--keep-local", action="store_true", help="skip records that were reviewed here since the last import")
+    cmd.add_argument("--actor", default="operator")
+    cmd = _add(commands, "export", "write all history and content to one portable ZIP file",
+               lambda a: importing.export(a.config, a.target, state_dir=a.state_dir))
+    cmd.add_argument("target", type=Path)
+    _add(commands, "runs", "list imports and other resumable work", lambda a: importing.runs(a.config, state_dir=a.state_dir))
 
 
 def execute(args: argparse.Namespace) -> Outcome:

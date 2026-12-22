@@ -329,6 +329,29 @@ class MigrationTests(Workspace):
         self.assertFalse(self.store.problems())
         self.assertEqual(self.store.get("claim:retention"), claim())
 
+    def test_real_upgrade_from_format_one(self):
+        """A workspace written by the first storage release keeps its history, runs and references."""
+        self.store.close()
+        old = self.base / "first"
+        with patch.object(database, "VERSION", 1), patch.object(database, "MIGRATIONS", {1: database.MIGRATIONS[1]}):
+            with Store.create(old, PROJECT, actor="tester", clock=self.clock) as store:
+                with store.change("seed", actor="tester") as change:
+                    change.save(source())
+                    change.save(claim())
+                    change.save(occurrence())
+                expected = list(store.events())
+                store.db.execute("INSERT INTO run VALUES('run:old','import',?,'0','completed',1,5,NULL,NULL,NULL,?,?,'{}','[]')",
+                                 ("a" * 64, "2027-07-01T00:00:00Z", "2027-07-01T00:00:01Z"))
+        report = Store.upgrade(old)
+        self.assertEqual((report["from"], report["to"]), (1, database.VERSION))
+        with Store.open(old, clock=self.clock) as store:
+            self.assertEqual(list(store.events()), expected)
+            self.assertFalse(store.problems())
+            self.assertEqual([x.id for x in store.runs()], ["run:old"])
+            later = store.start_run("import", "b" * 64, owner="job")
+            self.assertEqual([x.id for x in store.runs()], ["run:old", later.id])
+        self.store = Store.open(self.root)
+
     def test_successful_migration_keeps_history_and_a_backup(self):
         self.seed()
         self.store.close()

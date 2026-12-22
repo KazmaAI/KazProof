@@ -58,6 +58,20 @@ class RunHandle:
                          (cursor, status, until, canonical({} if stats is None else stats)))
         self.cursor = cursor
 
+    def stage(self, items: Iterable[tuple[int, r.Record]], cursor: int, stats: Any = None) -> None:
+        """Persist one batch outside the active view together with the cursor behind it."""
+        rows, links = [], []
+        for ordinal, record in items:
+            body = r.dump(record)
+            origin = getattr(record, "origin", None)
+            rows.append((self.id, ordinal, record.id, record.rev, record.kind, digest_bytes(body.encode("utf-8")), body,
+                         origin.id if origin else None))
+            links += [(self.id, record.id, record.rev, role, target, pin) for role, target, pin, _ in r.references(record)]
+        with self.store.writing():
+            self.advance(cursor, stats)
+            self.store.db.executemany("INSERT INTO stage VALUES(?,?,?,?,?,?,?,?)", rows)
+            self.store.db.executemany("INSERT INTO stage_reference VALUES(?,?,?,?,?,?)", links)
+
     def finish(self, status: str, stats: Any = None, diagnostics: Iterable[r.Gap] = ()) -> None:
         if status not in ("completed", "failed", "cancelled"):
             raise InvalidInput("a run finishes as completed, failed or cancelled")
@@ -116,6 +130,53 @@ class Change:
         if r.dump(candidate) == row[1]:
             return candidate
         return self.put(replace(record, rev=row[0] + 1))
+
+    def adopt(self, run: str, *, keep_local: bool = False) -> dict[str, Any]:
+        """Activate staged revisions. Existing history must be a prefix of the staged history."""
+        if not self.open:
+            raise InvalidInput("this change already ended, start a new one")
+        db = self.store.db
+        diverged = db.execute(
+            "SELECT DISTINCT s.id, coalesce(s.origin, s.id) FROM stage s JOIN revision v ON v.id=s.id AND v.rev=s.rev"
+            " WHERE s.run=? AND v.digest<>s.digest ORDER BY s.id", (run,)).fetchall()
+        if diverged and not keep_local:
+            names = ", ".join(name for _, name in diverged[:10])
+            raise Conflict(f"{len(diverged)} records changed in this workspace since the earlier import: {names}."
+                           " Review them, or repeat with --keep-local to keep the local history of these records")
+        db.execute("CREATE TEMP TABLE IF NOT EXISTS adopted(id TEXT, rev INTEGER, PRIMARY KEY(id, rev)) WITHOUT ROWID")
+        db.execute("DELETE FROM adopted")
+        kept = [ident for ident, _ in diverged]
+        db.execute("INSERT INTO adopted SELECT s.id, s.rev FROM stage s LEFT JOIN head h ON h.id=s.id"
+                   " WHERE s.run=?1 AND s.rev > coalesce(h.rev, 0) AND s.id NOT IN (SELECT value FROM json_each(?2))",
+                   (run, json.dumps(kept)))
+        gap = db.execute("SELECT a.id FROM adopted a LEFT JOIN head h ON h.id=a.id GROUP BY a.id"
+                         " HAVING min(a.rev)<>coalesce(max(h.rev), 0)+1 OR max(a.rev)-min(a.rev)+1<>count(*) LIMIT 1").fetchone()
+        if gap:
+            raise InvalidInput(f"{gap[0]} has a gap in its staged revisions")
+        db.execute("INSERT INTO identity SELECT DISTINCT s.id, s.kind, ?2 FROM stage s JOIN adopted a ON a.id=s.id AND a.rev=s.rev"
+                   " WHERE s.run=?1 AND NOT EXISTS (SELECT 1 FROM identity i WHERE i.id=s.id)", (run, self.sequence))
+        db.execute("INSERT INTO revision(id, rev, event, digest, body) SELECT s.id, s.rev, ?2, s.digest, s.body FROM stage s"
+                   " JOIN adopted a ON a.id=s.id AND a.rev=s.rev WHERE s.run=?1 ORDER BY s.ordinal", (run, self.sequence))
+        db.execute("INSERT INTO reference SELECT s.id, s.rev, s.role, s.target, s.target_rev FROM stage_reference s"
+                   " JOIN adopted a ON a.id=s.id AND a.rev=s.rev WHERE s.run=?", (run,))
+        db.execute("INSERT INTO head SELECT s.id, max(s.kind), max(s.rev) FROM stage s JOIN adopted a ON a.id=s.id AND a.rev=s.rev"
+                   " WHERE s.run=? GROUP BY s.id ON CONFLICT(id) DO UPDATE SET rev=excluded.rev", (run,))
+        broken = db.execute(
+            "SELECT f.id, f.rev, f.role, f.target, f.target_rev FROM stage_reference f JOIN adopted a ON a.id=f.id AND a.rev=f.rev"
+            " WHERE f.run=?1 AND NOT EXISTS (SELECT 1 FROM revision v WHERE v.id=f.target"
+            " AND (f.target_rev IS NULL OR v.rev=f.target_rev)) LIMIT 1", (run,)).fetchone()
+        if broken:
+            ident, rev, role, target, pin = broken
+            raise InvalidInput(f"{ident}@{rev} {role} points to missing {target}{'' if pin is None else f'@{pin}'}")
+        rows = db.execute("SELECT s.id, s.rev, s.digest, s.kind FROM stage s JOIN adopted a ON a.id=s.id AND a.rev=s.rev"
+                          " WHERE s.run=?", (run,)).fetchall()
+        self.written += [(f"{i}@{v}", d) for i, v, d, _ in rows]
+        db.execute("DELETE FROM stage_reference WHERE run=?", (run,))
+        db.execute("DELETE FROM stage WHERE run=?", (run,))
+        counts: dict[str, int] = {}
+        for *_, kind in rows:
+            counts[kind] = counts.get(kind, 0) + 1
+        return {"written": dict(sorted(counts.items())), "kept_local": [name for _, name in diverged]}
 
     def check(self) -> None:
         for (target, rev), owner in self._targets.items():
@@ -334,20 +395,22 @@ class Store:
         with self.writing():
             for ident, found, attempt, cursor, holder, lease in self.db.execute(
                     "SELECT id, input_digest, attempt, cursor, owner, lease_until FROM run"
-                    " WHERE operation=? AND status IN ('running','staged') ORDER BY started_at, id", (operation,)).fetchall():
+                    " WHERE operation=? AND status IN ('running','staged') ORDER BY number", (operation,)).fetchall():
                 if lease and lease > now and holder != owner:
                     raise Conflict(f"{operation} is already running for {holder} until {lease}")
                 if found == input_digest:
                     self.db.execute("UPDATE run SET attempt=attempt+1, owner=?, lease_until=? WHERE id=?",
                                     (owner, until, ident))
                     return RunHandle(self, ident, attempt + 1, cursor)
+                self.db.execute("DELETE FROM stage_reference WHERE run=?", (ident,))
+                self.db.execute("DELETE FROM stage WHERE run=?", (ident,))
                 self.db.execute("UPDATE run SET status='abandoned', finished_at=?, owner=NULL, lease_until=NULL WHERE id=?",
                                 (now, ident))
                 predecessor = predecessor or ident
             number = self.db.execute("SELECT count(*) FROM run").fetchone()[0] + 1
             ident = r.make_id("run", operation, input_digest, number)
-            self.db.execute("INSERT INTO run VALUES(?,?,?,?,'running',1,0,?,?,?,?,NULL,'{}','[]')",
-                            (ident, operation, input_digest, __version__, predecessor, owner, until, now))
+            self.db.execute("INSERT INTO run VALUES(?,?,?,?,'running',1,0,?,?,?,?,NULL,'{}','[]',?)",
+                            (ident, operation, input_digest, __version__, predecessor, owner, until, now, number))
         return RunHandle(self, ident, 1, 0)
 
     def run(self, ident: str) -> r.Run:
@@ -361,8 +424,13 @@ class Store:
                      predecessor=predecessor, stats=loads(stats),
                      diagnostics=tuple(r.Gap(**d) for d in json.loads(diagnostics)))
 
+    def completed_run(self, operation: str, input_digest: str) -> r.Run | None:
+        row = self.db.execute("SELECT id FROM run WHERE operation=? AND input_digest=? AND status='completed'"
+                              " ORDER BY number DESC LIMIT 1", (operation, input_digest)).fetchone()
+        return self.run(row[0]) if row else None
+
     def runs(self, operation: str | None = None) -> list[r.Run]:
-        rows = self.db.execute("SELECT id FROM run WHERE ?1 IS NULL OR operation=?1 ORDER BY started_at, id", (operation,))
+        rows = self.db.execute("SELECT id FROM run WHERE ?1 IS NULL OR operation=?1 ORDER BY number", (operation,))
         return [self.run(row[0]) for row in rows.fetchall()]
 
     # Integrity -----------------------------------------------------------------------------

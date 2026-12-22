@@ -34,10 +34,9 @@ def _read(path: Path, limit: int) -> bytes:
         before = os.fstat(stream.fileno())
         if before.st_size > limit:
             raise TooLarge
-        data = stream.read(limit + 1)
+        # One extra byte reveals growth. A larger request would reserve the whole limit for every file.
+        data = stream.read(before.st_size + 1)
         after = os.fstat(stream.fileno())
-    if len(data) > limit:
-        raise TooLarge
     if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or len(data) != after.st_size:
         raise Unstable
     return data

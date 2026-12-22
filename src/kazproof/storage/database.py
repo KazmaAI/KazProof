@@ -45,6 +45,17 @@ MIGRATIONS = {
     CREATE TRIGGER revision_update BEFORE UPDATE ON revision BEGIN SELECT RAISE(ABORT, 'revision is append only'); END;
     CREATE TRIGGER revision_delete BEFORE DELETE ON revision BEGIN SELECT RAISE(ABORT, 'revision is append only'); END;
     """,
+    2: """
+    CREATE TABLE stage(
+        run TEXT NOT NULL REFERENCES run(id), ordinal INTEGER NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL,
+        kind TEXT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, origin TEXT,
+        PRIMARY KEY(run, ordinal), UNIQUE(run, id, rev));
+    CREATE TABLE stage_reference(
+        run TEXT NOT NULL REFERENCES run(id), id TEXT NOT NULL, rev INTEGER NOT NULL, role TEXT NOT NULL,
+        target TEXT NOT NULL, target_rev INTEGER);
+    CREATE INDEX stage_reference_run ON stage_reference(run);
+    ALTER TABLE run ADD COLUMN number INTEGER NOT NULL DEFAULT 0;
+    """,
 }
 VERSION = max(MIGRATIONS)
 
