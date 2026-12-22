@@ -1,0 +1,6 @@
+{
+  "plans": [
+    {"id": "basic", "price": 5, "currency": "USD"},
+    {"id": "enterprise", "price": 40, "currency": "USD", "retention_days": 30}
+  ]
+}

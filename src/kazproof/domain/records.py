@@ -307,6 +307,7 @@ class Occurrence(Record):
     translation_of: _reference("occurrence", False) | None = None
     status: Literal["resolved", "ambiguous", "missing", "unresolved", "inaccessible"] = "unresolved"
     origin: Origin | None = None
+    page: Text | None = None  # new path of the document if it was renamed after the statement was lost
 
 
 @_register("selector")
@@ -358,6 +359,7 @@ class Evidence(Record):
     excerpt: str = ""
     limitations: tuple[Text, ...] = ()
     receipt: _reference("receipt", False) | None = None
+    page: Text | None = None  # new path of the file if it was renamed after the content was lost
 
     def check(self) -> None:
         if self.status in ("resolved", "moved") and (self.locator is None or self.content_digest is None):

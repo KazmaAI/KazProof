@@ -1,0 +1,69 @@
+schema = 1
+project = "sample-help"
+as_of = "2027-07-15T00:00:00Z"
+languages = ["en", "ar"]
+
+[[sources]]
+id = "product"
+kind = "files"
+root = "product"
+role = "behavior"
+scope = { version = "2" }
+
+[[sources]]
+id = "product-v1"
+kind = "files"
+root = "product-v1"
+role = "behavior"
+scope = { version = "1" }
+
+[[sources]]
+id = "policy"
+kind = "files"
+root = "policy"
+role = "obligation"
+approval = "approved"
+
+[[sources]]
+id = "drafts"
+kind = "files"
+root = "drafts"
+role = "obligation"
+approval = "draft"
+
+[[sources]]
+id = "help"
+kind = "files"
+root = "help"
+role = "publication"
+locales = { ar = ["ar/**"] }
+scope = { version = "2" }
+
+[[sources]]
+id = "help-v1"
+kind = "files"
+root = "help-v1"
+role = "publication"
+scope = { version = "1" }
+
+[[sources]]
+id = "site"
+kind = "html"
+root = "site"
+role = "publication"
+scope = { version = "2" }
+
+[[sources]]
+id = "measurements"
+kind = "files"
+root = "measurements"
+role = "measurement"
+scope = { version = "2" }
+
+[[rules]]
+id = "retention-policy"
+question = "obligation"
+within = "retention"
+authority = ["policy", "drafts"]
+targets = ["help", "site"]
+require_approval = true

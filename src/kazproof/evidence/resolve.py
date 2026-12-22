@@ -31,6 +31,7 @@ class Resolution:
     excerpt: str = ""
     dependencies: Mapping[str, str] = field(default_factory=dict)
     candidates: tuple[str, ...] = ()
+    page: str | None = None  # the file that was searched, when it is not where the content was last found
 
     @property
     def found(self) -> bool:
@@ -39,11 +40,20 @@ class Resolution:
 
 @dataclass(frozen=True)
 class Prior:
-    """The last accepted resolution and the snapshot it was made in."""
+    """The last accepted resolution and a snapshot in which it holds.
+
+    `latest` is the newest snapshot looked at since the place was lost. Only content that is new since then can be the lost one.
+    """
 
     view: View
     locator: Locator
     content: str | None
+    latest: View | None = None
+    page: str | None = None  # path in `latest`, if the file was renamed after the loss
+
+    @property
+    def seen(self) -> View:
+        return self.latest or self.view
 
     @classmethod
     def of(cls, view: View, evidence: Evidence) -> Prior | None:
@@ -81,9 +91,9 @@ def carried(prior: Prior, view: View, path: str, start: int, end: int) -> tuple[
 
 def changes(prior: Prior, view: View) -> Difference:
     cache = view.differences
-    if prior.view.snapshot not in cache:
-        cache[prior.view.snapshot] = diff(prior.view.manifest, view.manifest)
-    return cache[prior.view.snapshot]
+    if prior.seen.snapshot not in cache:
+        cache[prior.seen.snapshot] = diff(prior.seen.manifest, view.manifest)
+    return cache[prior.seen.snapshot]
 
 
 # One function per selector form. Each yields every place that matches ------------------------
@@ -100,13 +110,13 @@ def _chain(document: Document, position: int) -> tuple[str, ...]:
 def quotes(view: View, path: str, quote: str) -> list[Hit]:
     """A quote as a reader sees it. Markup inside the sentence does not hide it, comments do not count."""
     text = view.text(path)
-    content = text_digest(quote)
+    content, wanted = text_digest(quote), squash(quote)
     if not view.is_document(path):
-        return [Hit(a, b, text.text[a:b], content) for a, b in text.find(quote)]
+        return [Hit(a, b, text.text[a:b], content) for a, b in text.find(quote)] if wanted in view.searchable(path)[0] else []
     document = view.document(path)
     hits: list[Hit] = []
-    for block in document.blocks:
-        if block.status != "parsed" or block.form in ("link", "metadata"):
+    for block, plain_text in zip(document.blocks, view.searchable(path), strict=True):
+        if wanted not in plain_text or block.status != "parsed" or block.form in ("link", "metadata"):
             continue
         for a, b in find(block.text, quote):
             start, end = block.source(a, b)
@@ -304,7 +314,7 @@ def _path(selector_path: str, view: View, prior: Prior | None) -> str | Resoluti
     if selector_path in view.entries:
         return selector_path
     if prior is not None:
-        old = prior.locator.path
+        old = prior.page or prior.locator.path
         if old in view.entries:
             return old
         difference = changes(prior, view)
@@ -338,17 +348,25 @@ def _narrow(hits: list[Hit], selector: Selector, view: View, path: str, prior: P
 
 
 def _elsewhere(selector: Selector, view: View, prior: Prior | None) -> list[tuple[str, Hit]]:
-    """A definition or long quote that moved to another changed file without a change in content."""
+    """A definition or long quote that moved to another changed file without a change in content.
+
+    A file that had it before is no destination, for example another page with the same sentence.
+    """
     if prior is None or selector.form not in ("symbol", "quote") or selector.form == "quote" and len(squash(selector.quote or "")) < 20:
         return []
-    difference = changes(prior, view)
-    result = []
-    for path in sorted({*difference.added, *difference.modified, *(b for _, b in difference.renamed)}):
+    def same(where: View, path: str) -> list[Hit]:
         try:
-            hits = list(FORMS[selector.form](selector, view, path, None))
+            return [h for h in FORMS[selector.form](selector, where, path, None) if h.content == prior.content]
         except InvalidInput:
-            continue  # A file this form cannot read is no candidate.
-        result += [(path, h) for h in hits if h.content == prior.content]
+            return []  # A file this form cannot read is no candidate.
+
+    difference = changes(prior, view)
+    before = {**{p: p for p in difference.modified}, **{b: a for a, b in difference.renamed}}
+    result = []
+    for path in sorted({*difference.added, *before}):
+        hits = same(view, path)
+        if hits and len(hits) > (len(same(prior.seen, before[path])) if path in before else 0):
+            result += [(path, h) for h in hits]
     return result
 
 
@@ -371,6 +389,13 @@ def resolve(selector: Selector, view: View, prior: Prior | None = None) -> Resol
     if selector.form in ("inventory", "absence"):
         return _across(selector, view)
     path = _path(selector.path, view, prior)
+    result = _resolve(selector, view, prior, path)
+    if result.found or not isinstance(path, str) or path == (prior.locator.path if prior else selector.path):
+        return result
+    return replace(result, page=path)
+
+
+def _resolve(selector: Selector, view: View, prior: Prior | None, path: str | Resolution) -> Resolution:
     problem = path if isinstance(path, Resolution) else None
     hits: list[Hit] = []
     if problem is None:

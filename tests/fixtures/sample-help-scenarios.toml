@@ -1,0 +1,138 @@
+# Expected results of the reference workspace, written by hand from the files.
+# The engine never reads this file. Only the test harness does.
+#
+# Before every scenario all statements are supported. A person approved the export example.
+# `effects` lists every direct effect as "claim  place  question  before  after". Anything else is a failure.
+# "review" means that a person has to decide again. `gaps` lists changed content without a statement.
+
+[[scenario]]
+name = "nothing changes"
+effects = []
+
+[[scenario]]
+name = "the default becomes 14 days"
+why = "Basic plan texts of version 2 are wrong now. Version 1 and the Enterprise override keep 30 days. The policy still promises 30."
+replace = [{ file = "product/settings.toml", old = "days = 30", new = "days = 14" }]
+effects = [
+  "retention-basic     help/guide.md    behavior  supported  contradicted",
+  "retention-basic     site/index.html  behavior  supported  contradicted",
+  "retention-basic-ar  help/ar/guide.md behavior  supported  contradicted",
+]
+
+[[scenario]]
+name = "the Enterprise override changes"
+replace = [{ file = "product/plans.json", old = '"retention_days": 30', new = '"retention_days": 60' }]
+effects = ["retention-enterprise  help/guide.md  behavior  supported  contradicted"]
+
+[[scenario]]
+name = "the policy of August takes effect at midnight"
+why = "Only the date moves. No file changes. The draft with 90 days stays out."
+as_of = "2027-08-01T00:00:00Z"
+effects = [
+  "retention-basic     help/guide.md    obligation  supported  contradicted",
+  "retention-basic     site/index.html  obligation  supported  contradicted",
+  "retention-basic-ar  help/ar/guide.md obligation  supported  contradicted",
+]
+
+[[scenario]]
+name = "one second before midnight"
+as_of = "2027-07-31T23:59:59Z"
+effects = []
+
+[[scenario]]
+name = "the draft changes"
+replace = [{ file = "drafts/retention.md", old = "90", new = "60" }]
+why = "The quote that the draft selector names is gone, and a draft never decides."
+effects = []
+
+[[scenario]]
+name = "a comment and a docstring change"
+replace = [
+  { file = "product/cli.py", old = "Write the records of the last days to a file.", new = "Save records." },
+  { file = "product/settings.toml", old = "# Defaults of version 2.", new = "# Defaults." },
+]
+effects = []
+
+[[scenario]]
+name = "the meaning of the export parameter changes"
+replace = [{ file = "product/cli.py", old = "r.day >= first", new = "r.day > first" }]
+effects = ["export-example  help/guide.md  behavior  supported  review"]
+
+[[scenario]]
+name = "the export function moves to another module"
+move = [{ from = "product/cli.py", to = "product/commands.py" }]
+effects = []
+
+[[scenario]]
+name = "the export function is removed"
+replace = [{ file = "product/cli.py", old = "def export(", new = "def save(" }]
+effects = ["export-example  help/guide.md  behavior  supported  review"]
+gaps = ["product/cli.py save"]
+
+[[scenario]]
+name = "the measurement loses its revision"
+replace = [{ file = "measurements/results.json", old = '"revision": "2.0.0", ', new = "" }]
+effects = ["export-speed  help/guide.md  measurement  supported  insufficient"]
+
+[[scenario]]
+name = "a price changes in the product"
+replace = [{ file = "product/plans.json", old = '"price": 5', new = '"price": 6' }]
+effects = ["price-basic  site/index.html  behavior  supported  contradicted"]
+
+[[scenario]]
+name = "a page is rewritten without its statement"
+replace = [{ file = "help/guide.md", old = "Exports contain at most 5000 rows.", new = "Exports are limited." }]
+effects = ["export-limit  help/guide.md  behavior  supported  gone"]
+gaps = ["help/guide.md text"]
+
+[[scenario]]
+name = "a setting appears that no text mentions"
+replace = [{ file = "product/settings.toml", old = "max_rows = 5000", new = "max_rows = 5000\nmax_size_mb = 20" }]
+effects = []
+gaps = ["product/settings.toml export.max_size_mb"]
+
+[[scenario]]
+name = "the settings disappear"
+delete = ["product/settings.toml"]
+effects = [
+  "retention-basic     help/guide.md    behavior  supported  insufficient",
+  "retention-basic     site/index.html  behavior  supported  insufficient",
+  "retention-basic-ar  help/ar/guide.md behavior  supported  insufficient",
+  "export-limit        help/guide.md    behavior  supported  insufficient",
+]
+
+[[scenario]]
+name = "a source cannot be read"
+why = "The last known state stays. Nothing counts as deleted and the run is incomplete."
+delete = ["product"]
+effects = []
+incomplete = true
+
+[[scenario]]
+name = "a page moves"
+move = [{ from = "help/guide.md", to = "help/start/guide.md" }]
+effects = []
+
+[[scenario]]
+name = "a sentence is only reformatted"
+replace = [{ file = "help/guide.md", old = "Exports contain at most 5000 rows.", new = "Exports  contain at most\n**5000** rows." }]
+effects = []
+
+[[scenario]]
+name = "approval of the policy is withdrawn"
+replace = [{ file = "project.toml", old = 'approval = "approved"', new = 'approval = "draft"' }]
+effects = [
+  "retention-basic     help/guide.md    obligation  supported  insufficient",
+  "retention-basic     site/index.html  obligation  supported  insufficient",
+  "retention-basic-ar  help/ar/guide.md obligation  supported  insufficient",
+]
+
+[[scenario]]
+name = "the text is corrected together with the product"
+replace = [
+  { file = "product/settings.toml", old = "max_rows = 5000", new = "max_rows = 1000" },
+  { file = "help/guide.md", old = "at most 5000 rows", new = "at most 1000 rows" },
+]
+why = "The recorded statement is gone from the page. The new sentence needs its own record."
+effects = ["export-limit  help/guide.md  behavior  supported  gone"]
+gaps = ["help/guide.md text"]

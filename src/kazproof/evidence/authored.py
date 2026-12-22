@@ -39,14 +39,6 @@ class Authored:
     bindings: list[r.Binding] = field(default_factory=list)
 
 
-def _scope(row: Mapping[str, Any]) -> Scope:
-    dims = row.get("scope", {})
-    if not isinstance(dims, dict):
-        raise InvalidInput("scope expected a table")
-    dims = {k: [v] if isinstance(v, str) else v for k, v in dims.items()}
-    return Scope(dims=dims, effective_from=row.get("effective_from"), effective_to=row.get("effective_to"))
-
-
 def _rows(data: Mapping[str, Any], section: str) -> Iterator[tuple[str, dict[str, Any]]]:
     rows = data.get(section, [])
     if not isinstance(rows, list):
@@ -110,7 +102,7 @@ def parse(raw: bytes, project: Project, name: str) -> Authored:
         record = _located(where, lambda: r.Selector(
             id=r.named_id("selector", row["id"]), source=source(row["source"], f"{where}.source"), form=form, path=row["path"],
             key=row.get("key"), lines=_list(lines, f"{where}.lines"), quote=row.get("quote"),
-            context=_list(row.get("context", []), f"{where}.context"), scope=_scope(row), dependency=row.get("dependency", "value"),
+            context=_list(row.get("context", []), f"{where}.context"), scope=Scope.written(row), dependency=row.get("dependency", "value"),
             origin=origin(row["id"]), **common))
         selectors[row["id"]] = record
         result.selectors.append(record)
@@ -134,7 +126,7 @@ def parse(raw: bytes, project: Project, name: str) -> Authored:
             raise InvalidInput(f"{where}.severity expected {', '.join(get_args(r.Severity))} and impact expected text")
         lists = {k: _list(row[k], f"{where}.{k}") for k in ("conditions", "exceptions", "context") if k in row}
         claim = _located(where, lambda: r.Claim(id=r.named_id("claim", row["id"]), text=row["text"], language=language,
-                                                 predicate=predicate, scope=_scope(row), origin=origin(row["id"]), extra=extra or None,
+                                                 predicate=predicate, scope=Scope.written(row), origin=origin(row["id"]), extra=extra or None,
                                                  **keep, **lists, **common))
         result.claims.append(claim)
         questions = _list(row.get("questions", row.get("question", "behavior")), f"{where}.question")

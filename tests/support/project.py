@@ -63,7 +63,7 @@ class ProjectCase(unittest.TestCase):
             except SystemExit as stop:
                 result = stop.code
         self.stderr = err.getvalue()
-        self.assertEqual(result, code, f"{args}\n{out.getvalue()}\n{self.stderr}")
+        self.assertEqual(result, result if code is None else code, f"{args}\n{out.getvalue()}\n{self.stderr}")
         return out.getvalue()
 
     def run_json(self, *args, code: int = 0) -> dict:

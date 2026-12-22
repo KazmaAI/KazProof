@@ -1,0 +1,190 @@
+schema = 1
+
+[[selectors]]
+id = "default-days"
+source = "product"
+path = "settings.toml"
+key = "retention.days"
+scope = { plan = "basic" }
+
+[[selectors]]
+id = "enterprise-days"
+source = "product"
+path = "plans.json"
+key = "plans[id=enterprise].retention_days"
+scope = { plan = "enterprise" }
+
+[[selectors]]
+id = "v1-days"
+source = "product-v1"
+path = "settings.toml"
+key = "retention.days"
+
+[[selectors]]
+id = "policy-days"
+source = "policy"
+path = "retention.md"
+quote = "Records on the Basic plan are kept for 30 days."
+scope = { plan = "basic", version = "*" }
+effective_to = "2027-08-01T00:00:00Z"
+
+[[selectors]]
+id = "policy-days-august"
+source = "policy"
+path = "retention-2027-08.md"
+quote = "Records on the Basic plan are kept for 14 days."
+scope = { plan = "basic", version = "*" }
+effective_from = "2027-08-01T00:00:00Z"
+
+[[selectors]]
+id = "draft-days"
+source = "drafts"
+path = "retention.md"
+quote = "Records on the Basic plan are kept for 90 days."
+scope = { plan = "basic", version = "*" }
+
+[[selectors]]
+id = "max-rows"
+source = "product"
+path = "settings.toml"
+key = "export.max_rows"
+
+[[selectors]]
+id = "export-command"
+source = "product"
+path = "cli.py"
+key = "export"
+form = "symbol"
+
+[[selectors]]
+id = "export-speed"
+source = "measurements"
+path = "results.json"
+key = "export.speed"
+form = "receipt"
+
+[[selectors]]
+id = "basic-price"
+source = "product"
+path = "plans.json"
+key = "plans[id=basic].price"
+scope = { plan = "basic" }
+
+[[claims]]
+id = "retention-basic"
+text = "Records on the Basic plan are kept for 30 days."
+subject = "retention.days"
+operator = "eq"
+value = 30
+unit = "day"
+scope = { plan = "basic" }
+questions = ["behavior", "obligation"]
+evidence = ["default-days", "policy-days", "policy-days-august", "draft-days"]
+severity = "High"
+
+[[claims.occurrences]]
+source = "help"
+path = "guide.md"
+
+[[claims.occurrences]]
+source = "site"
+path = "index.html"
+
+[[claims]]
+id = "retention-basic-ar"
+text = "تُحفظ السجلات في الخطة الأساسية لمدة 30 يومًا."
+language = "ar"
+subject = "retention.days"
+operator = "eq"
+value = 30
+unit = "day"
+scope = { plan = "basic" }
+questions = ["behavior", "obligation"]
+evidence = ["default-days", "policy-days", "policy-days-august", "draft-days"]
+severity = "High"
+
+[[claims.occurrences]]
+source = "help"
+path = "ar/guide.md"
+
+[[claims]]
+id = "retention-enterprise"
+text = "Records on the Enterprise plan are kept for 30 days."
+subject = "retention.days"
+operator = "eq"
+value = 30
+unit = "day"
+scope = { plan = "enterprise" }
+question = "behavior"
+evidence = ["enterprise-days"]
+
+[[claims.occurrences]]
+source = "help"
+path = "guide.md"
+
+[[claims]]
+id = "retention-v1"
+text = "Records are kept for 30 days."
+subject = "retention.days"
+operator = "eq"
+value = 30
+unit = "day"
+question = "behavior"
+evidence = ["v1-days"]
+
+[[claims.occurrences]]
+source = "help-v1"
+path = "guide.md"
+
+[[claims]]
+id = "export-example"
+text = "Run `sample export --days 7` to save the records of the last 7 days."
+disposition = "procedure"
+question = "behavior"
+evidence = ["export-command"]
+
+[[claims.occurrences]]
+source = "help"
+path = "guide.md"
+
+[[claims]]
+id = "export-limit"
+text = "Exports contain at most 5000 rows."
+subject = "export.rows"
+operator = "le"
+value = 5000
+question = "behavior"
+evidence = ["max-rows"]
+
+[[claims.occurrences]]
+source = "help"
+path = "guide.md"
+
+[[claims]]
+id = "export-speed"
+text = "An export of 1000 records takes 12 seconds."
+subject = "export.duration"
+operator = "eq"
+value = 12
+unit = "second"
+question = "measurement"
+evidence = ["export-speed"]
+
+[[claims.occurrences]]
+source = "help"
+path = "guide.md"
+
+[[claims]]
+id = "price-basic"
+text = "The Basic plan costs $5 per month."
+subject = "price.basic"
+operator = "eq"
+value = 5
+unit = "USD"
+scope = { plan = "basic" }
+question = "behavior"
+evidence = ["basic-price"]
+
+[[claims.occurrences]]
+source = "site"
+path = "index.html"

@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..compare import values
 from ..domain import records as r
-from ..domain.errors import InvalidInput
+from ..domain.errors import IntegrityError, InvalidInput, NotFound
 from ..domain.wire import digest, plain, utc_text
 from ..extract import documents
 from ..extract.text import text_digest
@@ -18,7 +18,7 @@ from .authority import Authority, Candidate, Ruling, scope_key, statement_time, 
 from .resolve import Prior, Resolution, quotes, resolve
 from .view import Unreadable, View
 
-ENGINE = f"assess-1.{AUTHORITY}.{values.VERSION}.{documents.VERSION}"
+ENGINE = f"assess-2.{AUTHORITY}.{values.VERSION}.{documents.VERSION}"
 OBSERVED_LIMIT = 20_000
 SEVERITIES = ("Critical", "High", "Medium", "Low")
 
@@ -35,6 +35,7 @@ class Assessment:
     reasons: tuple[str, ...] = ()
     records: list[r.Record] = field(default_factory=list)
     ruling: Ruling | None = None
+    key: str = ""
 
 
 def decision_id(occurrence: str, question: str) -> str:
@@ -43,7 +44,8 @@ def decision_id(occurrence: str, question: str) -> str:
 
 class Assessor:
     def __init__(self, store: Store, sources: Iterable[r.SourceRecord], rules: Iterable[Any], moment: str, *,
-                 current: Callable[[str], View | None], older: Callable[[str], View], reuse: bool = False):
+                 current: Callable[[str], View | None], older: Callable[[str], View], reuse: bool = False, looked: Mapping[str, str] | None = None):
+        """`looked` names the snapshot of each source that the last evaluation of the whole workspace used."""
         self.store, self.moment, self.reuse = store, moment, reuse
         self.authority = Authority(tuple(rules))
         self.sources = {s.id: s for s in store.heads("source")} | {s.id: s for s in sources}
@@ -51,8 +53,10 @@ class Assessor:
         self._views: dict[str, View | None] = {}
         self._old: OrderedDict[str, View] = OrderedDict()
         self._evidence: dict[str, tuple[r.Selector, r.Evidence | None, str]] = {}
-        self._revisions: dict[str, int] = {}
+        self._looked, self._order = dict(looked or {}), {}
+        self.lost: set[str] = set()  # earlier snapshots that cannot be read any more
         self.now = utc_text(store.clock())
+        self.confirmed: frozenset[tuple[str, str]] = frozenset()  # source and revision name that the current view was taken at
 
     # Inputs ---------------------------------------------------------------------------------
 
@@ -71,6 +75,45 @@ class Assessor:
                 self._old.popitem(last=False)
         self._old.move_to_end(snapshot)
         return self._old[snapshot]
+
+    def follow(self, selector: r.Selector, record: r.Evidence | r.Occurrence, content: str | None, page: str | None = None) -> Prior | None:
+        """The last known place, brought forward to the newest snapshot before the current one.
+
+        A place keeps the snapshot in which it was found, although its file changes elsewhere. A later rename or move
+        can only be recognized against the newest bytes. Captures that no evaluation has used yet are followed one by one.
+        """
+        if record.locator is None or record.snapshot is None:
+            return None
+        try:
+            prior = Prior(self.old_view(record.snapshot), record.locator, content, page=page)
+            prior.view.data(prior.locator.path)
+        except (NotFound, IntegrityError):
+            self.lost.add(record.snapshot)
+            return None
+        if selector.source not in self._order:
+            self._order[selector.source] = {s: n for n, s in enumerate(self.store.recorded("snapshot", source=selector.source))}
+        order, base = self._order[selector.source], self._looked.get(selector.source)
+        found, now = order[record.snapshot], order[self.view(selector.source).snapshot]
+        looked = order.get(base, -1)
+        for snapshot in [s for s, n in order.items() if n > found and n >= looked and (n < now or n == looked == now)]:
+            try:
+                prior = self._step(selector, prior, self.old_view(snapshot), kept=snapshot == base)
+            except (NotFound, IntegrityError):
+                self.lost.add(snapshot)
+        return prior
+
+    @staticmethod
+    def _step(selector: r.Selector, prior: Prior, view: View, *, kept: bool) -> Prior:
+        """`kept` says that the record was confirmed unchanged in this snapshot, so equal bytes at its place are that place."""
+        path, start, end = prior.locator.path, prior.locator.start_byte, prior.locator.end_byte
+        before, after = prior.view.entries.get(path), view.entries.get(path)
+        if before and after and after.blob:
+            if before.blob == after.blob or kept and start is not None and prior.view.data(path)[start:end] == view.data(path)[start:end]:
+                return Prior(view, prior.locator, prior.content)
+        found = resolve(selector, view, prior)
+        if found.found and found.locator and found.locator.path:
+            return Prior(view, found.locator, found.content)
+        return replace(prior, latest=view, page=found.page)
 
     def _next(self, record: r.Record, *, ignore: tuple[str, ...] = ()) -> tuple[Any, bool]:
         """Give the record its revision. Returns the stored one when only ignored fields differ."""
@@ -104,8 +147,8 @@ class Assessor:
             located = prior_record
             if prior_record is not None and prior_record.locator is None:
                 located = next((e for e in reversed(self.store.history(name)) if e.locator is not None), None)
-            prior = Prior.of(self.old_view(located.snapshot), located) if located else None
-            if self.reuse and prior is not None and located is prior_record and self._unchanged(selector, prior, view):
+            prior = self.follow(selector, located, located.content_digest, prior_record.page) if located and located.locator.path else None
+            if self.reuse and prior is not None and located is prior_record and prior.locator is located.locator and self._unchanged(selector, prior, view):
                 result = selector, prior_record, ""
             else:
                 record, _ = self._next(self._record(name, selector, view, resolve(selector, view, prior)), ignore=("snapshot",))
@@ -122,7 +165,7 @@ class Assessor:
             observed, limits = None, [*limits, f"the observed value cannot be stored: {error}"]
         return r.Evidence(id=name, rev=1, project=self.store.project, selector=selector.id, snapshot=view.snapshot, status=found.status,
                           locator=found.locator, content_digest=found.content, dependencies=found.dependencies, observed=observed,
-                          excerpt=found.excerpt, limitations=tuple(limits))
+                          excerpt=found.excerpt, limitations=tuple(limits), page=found.page)
 
     # Occurrences ----------------------------------------------------------------------------
 
@@ -134,33 +177,41 @@ class Assessor:
         located = occurrence.locator.start_byte is not None and occurrence.snapshot is not None
         if located and occurrence.snapshot == view.snapshot and occurrence.status in ("resolved", "unresolved"):
             return occurrence, ""
-        prior = Prior(self.old_view(occurrence.snapshot), replace(occurrence.locator, path=occurrence.locator.path or occurrence.path),
-                      occurrence.quote_digest) if located else None
-        anchored = prior is not None and occurrence.status == "unresolved"  # by line only, the wording was a paraphrase
+        anchored = located and occurrence.status == "unresolved"  # by line only, the wording was a paraphrase
         common = dict(id="selector:occurrence", rev=1, project=self.store.project, source=occurrence.source, path=occurrence.path)
-        if prior is not None:
-            entry = prior.view.entries[prior.locator.path]
-            now = view.entries.get(prior.locator.path)
-            if now is not None and now.blob == entry.blob and occurrence.status in ("resolved", "unresolved"):
-                return occurrence, ""  # Same bytes, same place. The older snapshot still proves it.
-            lines = (occurrence.locator.start_line, occurrence.locator.end_line)
-            data = prior.view.data(prior.locator.path)[occurrence.locator.start_byte:occurrence.locator.end_byte]
-            quote = data.decode(prior.view.text(prior.locator.path).encoding, "replace")
+        place = occurrence if occurrence.locator.path else replace(occurrence, locator=replace(occurrence.locator, path=occurrence.path))
+        prior = selector = None
+        if located and (quote := self._quoted(place)) is not None:
+            lines = (place.locator.start_line, place.locator.end_line)
             selector = r.Selector(form="lines", lines=lines, **common) if anchored else r.Selector(form="quote", quote=quote, **common)
+            prior = self.follow(selector, place, occurrence.quote_digest, occurrence.page)
+        if prior is not None:
+            entry, now = prior.view.entries[prior.locator.path], view.entries.get(prior.locator.path)
+            if now is not None and now.blob == entry.blob and prior.locator is place.locator and occurrence.status in ("resolved", "unresolved"):
+                return occurrence, ""  # Same bytes, same place. The older snapshot still proves it.
             found = resolve(selector, view, prior)
         else:
             found = self._first(occurrence, claim, view, common)
             anchored = found.status == "moved" and found.detail == "line"
         if not found.found:
             status = found.status if prior is not None or found.status != "missing" else "missing"
-            return self._next(replace(occurrence, status=status))[0], found.detail
+            return self._next(replace(occurrence, status=status, page=found.page))[0], found.detail
         content = text_digest(found.excerpt) if anchored else found.content
         changed = replace(occurrence, locator=found.locator, status="unresolved" if anchored else "resolved", snapshot=view.snapshot,
-                          quote_digest=content)
+                          quote_digest=content, page=None)
         if prior is not None and changed.quote_digest == occurrence.quote_digest and _place(changed) == _place(occurrence):
             return occurrence, ""
         note = "only its line is known, the wording differs from the recorded statement" if anchored else found.detail
         return self._next(changed)[0], note
+
+    def _quoted(self, occurrence: r.Occurrence) -> str | None:
+        """The statement exactly as it was found, or nothing if that snapshot is lost."""
+        try:
+            view, where = self.old_view(occurrence.snapshot), occurrence.locator
+            return view.data(where.path)[where.start_byte:where.end_byte].decode(view.text(where.path).encoding, "replace")
+        except (NotFound, IntegrityError):
+            self.lost.add(occurrence.snapshot)
+            return None
 
     def _first(self, occurrence: r.Occurrence, claim: r.Claim, view: View, common: dict[str, Any]) -> Resolution:
         """First look at an imported or authored statement."""
@@ -194,7 +245,8 @@ class Assessor:
             scope = selector.scope.inherit(source.scope)
             status = evidence.status if evidence else "unavailable"
             at = statement_time(claim.scope, self.moment)
-            key.append([selector.id, binding.role, status, evidence.content_digest if evidence else None,
+            # A place that moved with unchanged content proves the same as before.
+            key.append([selector.id, binding.role, "resolved" if status == "moved" else status, evidence.content_digest if evidence else None,
                         plain(evidence.dependencies) if evidence else None, source.name, source.role, source.approval, scope_key(scope, at)])
             if evidence is not None:
                 records.append(evidence)
@@ -245,7 +297,7 @@ class Assessor:
         name = decision_id(occurrence.id, question)
         prior = self.store.find(name)
         ruling = weigh(claim, occurrence, target, question, candidates, self.authority, self.moment)
-        result = Assessment(occurrence, claim, question, prior, "fresh", records=list(records), ruling=ruling)
+        result = Assessment(occurrence, claim, question, prior, "fresh", records=list(records), ruling=ruling, key=key)
         if prior is not None and prior.dependency_key == key:
             return result
         common = dict(id=name, rev=1, project=self.store.project, occurrence=occurrence.ref, question=question, dependency_key=key,
@@ -255,16 +307,18 @@ class Assessor:
             decision = r.Decision(verdict=ruling.verdict, reason=ruling.reason, method="structured", actor="kazproof", decided_at=self.now,
                                   evidence=tuple(c.ref for c in ruling.used if c.ref) or proof, policy=self._policy(claim, question, target),
                                   breakdown=ruling.breakdown, decision_owner=ruling.owner,
-                                  supersedes=imported.ref if imported else None, **common)
+                                  supersedes=imported.ref if imported else None,
+                                  extra={"replaces_review": prior.ref} if prior and prior.basis == "reviewed" else None, **common)
         elif prior is not None and prior.basis in ("reviewed", "imported") and (imported is None or prior.supersedes == imported.ref):
             result.state, result.reasons = "stale", self._differences(prior, records)
             return result
         elif imported is not None:
-            open_places = [c.name for c in candidates if c.status not in ("resolved", "moved")]
-            decision = r.Decision(verdict=imported.verdict, reason=imported.reason, method="carried", actor=imported.actor, role=imported.role,
+            doubt, unread = self._confirm(imported, candidates)
+            verdict = "insufficient" if doubt else imported.verdict
+            reason = f"The earlier audit recorded {imported.verdict}. {'. '.join(doubt[:5])}." if doubt else imported.reason
+            decision = r.Decision(verdict=verdict, reason=reason, method="carried", actor=imported.actor, role=imported.role,
                                   decided_at=imported.decided_at, basis="imported", evidence=proof, citations=imported.citations,
-                                  policy=imported.policy, supersedes=imported.ref,
-                                  extra={"unlocated": open_places} if open_places else None, **common)
+                                  policy=imported.policy, supersedes=imported.ref, extra={"unconfirmed_revision": unread} if unread else None, **common)
         else:
             decision = r.Decision(verdict="insufficient", reason="The statement has no value that can be checked by rule. A reviewer has to decide.",
                                   method="unjudged", actor="kazproof", decided_at=self.now, evidence=proof, **common)
@@ -273,6 +327,20 @@ class Assessor:
         result.reasons = self._differences(prior, records) if prior else ()
         result.records.append(decision)
         return result
+
+    def _confirm(self, imported: r.Decision, candidates: list[Candidate]) -> tuple[list[str], list[str]]:
+        """Why an earlier verdict cannot be carried, and sources whose revision cannot be compared with that audit."""
+        doubt = [f"{c.name} cannot be read here ({c.status})" for c in candidates if c.status not in ("resolved", "moved")]
+        unread, revisions = [], (imported.extra or {}).get("revisions") or {}
+        for source in sorted({c.source.id: c.source for c in candidates}.values(), key=lambda s: s.id):
+            wanted, view = revisions.get(source.id), self.view(source.id)
+            if view is None:
+                continue
+            if wanted is None or source.connector != "git":
+                unread.append(source.name)
+            elif (source.id, wanted) not in self.confirmed and not view.manifest.revision.startswith(wanted):
+                doubt.append(f"It read {source.name} at {wanted}, here only {view.manifest.revision} was captured")
+        return doubt, unread
 
     def _policy(self, claim: r.Claim, question: str, target: r.SourceRecord) -> str | None:
         return ", ".join(x.id for x in self.authority.applicable(claim, question, target.name)) or None

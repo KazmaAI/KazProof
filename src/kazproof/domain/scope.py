@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 import re
-from typing import Literal
+from typing import Any, Literal
 
 from .errors import InvalidInput
 from .wire import Structure, Text, Time
@@ -121,6 +121,15 @@ class Scope(Structure):
                     Versions.parse(value)
         if self.effective_from and self.effective_to and self.effective_from >= self.effective_to:
             raise InvalidInput("effective interval must end after it starts")
+
+    @classmethod
+    def written(cls, row: Mapping[str, Any]) -> Scope:
+        """Read the hand-written form, where one value needs no list."""
+        dims = row.get("scope", {})
+        if not isinstance(dims, Mapping):
+            raise InvalidInput("scope expected a table")
+        return cls(dims={k: (v,) if isinstance(v, str) else tuple(v) if isinstance(v, list) else v for k, v in dims.items()},
+                   effective_from=row.get("effective_from"), effective_to=row.get("effective_to"))
 
     def applies_to(self, target: Scope) -> Match:
         """Can evidence with this scope answer for `target`? One certain exclusion decides."""

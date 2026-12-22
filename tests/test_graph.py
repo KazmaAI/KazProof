@@ -95,10 +95,10 @@ class GraphTests(unittest.TestCase):
     def test_related_edges_terminate_and_stay_apart(self):
         self.assertNotIn("occ:faq", self.reach("occ:help-en"))
         found = self.reach("occ:help-en", kinds=DIRECT | RELATED)
-        self.assertEqual((found["occ:help-ar"], found["occ:faq"]), (["translation"], ["duplicate"]))
+        self.assertEqual((found["occ:help-ar"], found["occ:faq"]), (["translation"], ["duplicate", "duplicate"]))
         self.assertEqual(found["finding:two"], ["decision", "decision", "cause", "cause"])
         found = self.reach("claim:retention", kinds=DIRECT | RELATED)
-        self.assertEqual((found["claim:part"], found["claim:limit"]), (["parent"], ["topic"]))
+        self.assertEqual((found["claim:part"], found["claim:limit"]), (["parent"], ["topic", "topic"]))
 
     def test_every_stored_reference_between_consumers_has_an_edge(self):
         """The exhaustive check: scan all records and compare with the edges the graph offers."""

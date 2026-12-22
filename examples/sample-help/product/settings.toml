@@ -1,0 +1,7 @@
+# Defaults of version 2.
+[retention]
+days = 30
+
+[export]
+max_rows = 5000
+formats = ["csv", "json"]

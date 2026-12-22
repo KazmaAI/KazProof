@@ -29,6 +29,8 @@ class Change:
     before: str | None = None
     after: str | None = None
     detail: str = ""
+    line: int | None = None  # in the new file, or in the old one for a removal
+    end_line: int | None = None
 
     @property
     def effect(self) -> bool:
@@ -59,16 +61,22 @@ def _pairs(before: Mapping[str, Any], after: Mapping[str, Any]) -> Iterator[tupl
             yield "modified", name
 
 
-def _keys(view: View, path: str) -> dict[str, tuple[str, Any]]:
+def _lines(view: View, path: str, start: int, end: int) -> dict[str, int]:
+    text = view.text(path)
+    return {"line": text.line_of(start), "end_line": text.line_of(max(start, end - 1))}
+
+
+def _keys(view: View, path: str) -> dict[str, tuple[str, Any, int, int]]:
     """Equal keys, for example in repeated CSV rows, are numbered so that none is lost."""
-    result: dict[str, tuple[str, Any]] = {}
+    shift = view.document(path).text.starts[1] if view.media_type(path) == "text/markdown" else 0
+    result: dict[str, tuple[str, Any, int, int]] = {}
     for name, node in view.node(path).leaves():
         unique, number = name or "(value)", 1
         while unique in result:
             number += 1
             unique = f"{name} #{number}"
         value = node.plain()
-        result[unique] = (digest(value), value)
+        result[unique] = (digest(value), value, node.start + shift, node.end + shift)
     return result
 
 
@@ -76,7 +84,8 @@ def _data(old: View, new: View, before: str, after: str) -> Iterator[Change]:
     left, right = _keys(old, before), _keys(new, after)
     for kind, name in _pairs({k: v[0] for k, v in left.items()}, {k: v[0] for k, v in right.items()}):
         yield Change(new.source, after, kind, "key", name, show(left[name][1]) if name in left else None,
-                     show(right[name][1]) if name in right else None)
+                     show(right[name][1]) if name in right else None,
+                     **(_lines(new, after, *right[name][2:]) if name in right else _lines(old, before, *left[name][2:])))
 
 
 def _code(old: View, new: View, before: str, after: str) -> Iterator[Change]:
@@ -85,7 +94,8 @@ def _code(old: View, new: View, before: str, after: str) -> Iterator[Change]:
     for kind, name in _pairs({k: v.digest for k, v in left.items()}, {k: v.digest for k, v in right.items()}):
         values = [show(side[name].observed) if name in side and side[name].form == "value" else side[name].form if name in side else None
                   for side in (left, right)]
-        yield Change(new.source, after, kind, "symbol", name, *values)
+        where = _lines(new, after, right[name].start, right[name].end) if name in right else _lines(old, before, left[name].start, left[name].end)
+        yield Change(new.source, after, kind, "symbol", name, *values, **where)
 
 
 def _text(old: View, new: View, before: str, after: str) -> Iterator[Change]:
@@ -100,7 +110,7 @@ def _text(old: View, new: View, before: str, after: str) -> Iterator[Change]:
             for a, b in zip(left[i1:i2], right[j1:j2]):
                 if a.heading != b.heading:
                     yield Change(new.source, after, "modified", "heading", " > ".join(b.heading), " > ".join(a.heading), " > ".join(b.heading),
-                                 f"applies to: {b.text[:120]}")
+                                 f"applies to: {b.text[:120]}", **_lines(new, after, b.start, b.end))
             continue
         olds, news = left[i1:i2], right[j1:j2]
         for index in range(max(len(olds), len(news))):
@@ -108,7 +118,7 @@ def _text(old: View, new: View, before: str, after: str) -> Iterator[Change]:
             kind = "modified" if a and b else "added" if b else "removed"
             place = b or a
             yield Change(new.source, after, kind, "text", " > ".join(place.heading), a.text[:LIMIT] if a else None, b.text[:LIMIT] if b else None,
-                         place.form)
+                         place.form, **(_lines(new, after, b.start, b.end) if b else _lines(old, before, a.start, a.end)))
 
 
 def _within(old: View, new: View, before: str, after: str) -> Iterator[Change]:
@@ -128,7 +138,8 @@ def _within(old: View, new: View, before: str, after: str) -> Iterator[Change]:
             for tag, i1, i2, j1, j2 in align(one, two):
                 if tag != "equal":
                     name = f"lines {j1 + 1}-{j2}" if j2 > j1 else f"after line {j1}"
-                    yield Change(new.source, after, "modified", "text", name, "\n".join(one[i1:i2])[:LIMIT] or None, "\n".join(two[j1:j2])[:LIMIT] or None)
+                    yield Change(new.source, after, "modified", "text", name, "\n".join(one[i1:i2])[:LIMIT] or None, "\n".join(two[j1:j2])[:LIMIT] or None,
+                                 line=max(1, j1 + 1 if j2 > j1 else j1), end_line=max(1, j2))
                     found.append(tag)
             return
     yield from found

@@ -51,8 +51,13 @@ def _place(store: Store, authored: Authored) -> tuple[list[r.Occurrence], list[d
             views[source] = current_view(store, source)
         view = views[source]
         locator, status, reason = locate(place, view)
-        records.append(replace(place.record, locator=locator, status=status, quote_digest=text_digest(place.quote),
-                               snapshot=view.snapshot if view else None))
+        found, known = text_digest(place.quote), store.find(place.record.id)
+        if status != "resolved" and known is not None and (known.path, known.quote_digest) == (place.record.path, found) and known.snapshot:
+            # The observer followed the statement to another file or saw it disappear. The file of claims knows less.
+            records.append(replace(place.record, **{k: getattr(known, k) for k in ("locator", "status", "quote_digest", "snapshot", "page")}))
+            status, reason = known.status, "" if known.status == "resolved" else reason
+        else:
+            records.append(replace(place.record, locator=locator, status=status, quote_digest=found, snapshot=view.snapshot if view else None))
         if reason:
             problems.append({"occurrence": place.record.id, "path": place.record.path, "status": status, "reason": reason})
     return records, problems

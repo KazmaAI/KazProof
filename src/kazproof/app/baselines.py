@@ -119,7 +119,8 @@ def replay(store: Store, frozen: baseline.Frozen) -> list[str]:
         names = {r.named_id("source", name): ident for name, ident in current.items()}
         waiting = {i for p in past.heads("packet") if p.status in ("open", "claimed") for i in p.items}
         worker = Assessor(past, (), rules, frozen.basis["moment"], older=lambda ident: view_of(past, past.get(ident)),
-                          current=lambda source: view_of(past, past.get(names[source])) if names.get(source) else None)
+                          current=lambda source: view_of(past, past.get(names[source])) if names.get(source) else None,
+                          looked={k: v for k, v in names.items() if v})
         for occurrence in past.heads("occurrence"):
             for item in worker.assess(occurrence.id):
                 if item.decision is None:

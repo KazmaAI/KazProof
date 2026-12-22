@@ -145,12 +145,8 @@ def _options(row, loc, languages):
     if "readers" in row:
         result["readers"] = _names(row["readers"], f"{loc}.readers")
     if row.keys() & {"scope", "effective_from", "effective_to"}:
-        dims = row.get("scope", {})
-        if not isinstance(dims, dict):
-            raise InvalidInput(f"{loc}.scope expected table")
         try:
-            result["scope"] = Scope(dims=dims, effective_from=row.get("effective_from"),
-                                    effective_to=row.get("effective_to"))
+            result["scope"] = Scope.written(row)
         except InvalidInput as error:
             raise InvalidInput(f"{loc} {error}") from None
     return result

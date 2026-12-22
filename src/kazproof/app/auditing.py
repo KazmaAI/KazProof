@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -10,7 +10,8 @@ from typing import Any
 from ..domain import records as r
 from ..domain.errors import Cancelled, InvalidInput
 from ..domain.wire import digest, is_time, plain, utc_text
-from ..evidence.assess import ENGINE, SEVERITIES, Assessment, Assessor
+from ..evidence.assess import ENGINE, SEVERITIES, Assessment, Assessor, decision_id
+from ..observe import affected
 from ..project import Project, Rule, load_project
 from ..storage.store import Change, Clock, Store, system_clock
 from .capture import completeness, current_view, latest_snapshot, source_record, take, view_of
@@ -50,7 +51,8 @@ def policy_digest(project: Project) -> str:
 
 def assessor(store: Store, project: Project, moment: str, *, reuse: bool = False) -> Assessor:
     return Assessor(store, [source_record(project, s) for s in project.sources], project.rules, moment,
-                    current=lambda source: current_view(store, source), older=lambda ident: view_of(store, store.get(ident)), reuse=reuse)
+                    current=lambda source: current_view(store, source), older=lambda ident: view_of(store, store.get(ident)), reuse=reuse,
+                    looked={r.named_id("source", k): v for k, v in (evaluated(store) or {}).get("snapshots", {}).items() if v})
 
 
 def finding_for(store: Store, item: Assessment) -> r.Finding | None:
@@ -61,7 +63,8 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
     extra = plain(item.claim.extra) if item.claim.extra else {}
     if item.state == "gone":
         if found is not None and found.status not in (*CLOSED, "awaiting_verification"):
-            return replace(found, status="awaiting_verification", reason=item.reasons[0], extra={"key": decision.dependency_key})
+            # Without the key of the decision, the finding opens again if the same wrong statement returns.
+            return replace(found, status="awaiting_verification", reason=item.reasons[0], extra={"key": "gone"})
         return None
     if decision.verdict in ("contradicted", "conflict"):
         if found is not None and (found.extra or {}).get("key") == decision.dependency_key:
@@ -89,9 +92,9 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
 def packet_id(item: Assessment) -> str | None:
     if item.state not in ("stale", "gone"):
         return None
-    proof = [e.ref for e in item.records if e.kind == "evidence"] if item.state == "stale" else None
-    return r.make_id("packet", item.decision.id if item.decision else item.occurrence.id, item.decision.ref if item.decision else None,
-                     item.state, proof)
+    if item.state == "gone":  # One loss, one packet, whatever its evidence or its page does afterwards.
+        return r.make_id("packet", item.occurrence.id, item.question, "gone", item.occurrence.snapshot, plain(item.occurrence.locator))
+    return r.make_id("packet", item.decision.ref, "stale", [e.ref for e in item.records if e.kind == "evidence"])
 
 
 def packet_for(store: Store, item: Assessment, run: str, ordinal: int) -> r.Packet | None:
@@ -138,36 +141,44 @@ def write(store: Store, change: Change, items: Iterable[Assessment], run: str, o
 def inputs(store: Store, project: Project, moment: str) -> dict[str, Any]:
     """Everything that decides the outcome of an evaluation. Equal inputs give equal decisions."""
     snapshots = {s.id: v.id if (v := latest_snapshot(store, r.named_id("source", s.id))) else None for s in project.sources}
-    version = store.last_change(("claim", "selector", "binding"))
-    return {"engine": ENGINE, "policy": policy_digest(project), "moment": moment, "snapshots": snapshots, "statements": version}
+    return {"engine": ENGINE, "policy": policy_digest(project), "moment": moment, "snapshots": snapshots,
+            "statements": store.last_change(affected.AUTHORED, ignoring=affected.EVALUATION),
+            "sources": {s.id: {k: v for k, v in plain(source_record(project, s)).items() if k not in ("id", "rev", "project")} for s in project.sources},
+            "rules": [rule_wire(x) for x in project.rules]}
 
 
-def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: bool = False, only: Iterable[str] | None = None,
-             operation: str = "audit", seen: Callable[[Assessment], None] | None = None) -> str:
-    """Assess occurrences in durable batches. Repeating an interrupted run continues behind the last batch."""
+def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: bool = False, only: Mapping[str, Any] | None = None,
+             operation: str = "audit", describe: Callable[[Assessment], dict[str, Any] | None] | None = None,
+             confirmed: Iterable[tuple[str, str]] = ()) -> r.Run:
+    """Assess occurrences in durable batches. Repeating an interrupted run continues behind the last batch.
+
+    `describe` turns an assessment into a report row before it is written. Rows are saved with their batch.
+    """
     idents = sorted(only) if only is not None else store.ids("occurrence")
     with store.change("sources", actor=actor, reason="Configured sources") as change:
         for source in project.sources:
             change.save(source_record(project, source))
     basis = inputs(store, project, moment)
     run = store.start_run(operation, digest([basis, operation, reuse, idents if only is not None else None]), owner=actor)
+    saved = store.run(run.id).stats or {}
+    rows, total = list(plain(saved.get("rows", ()))), saved.get("assessed", 0)
+    run.advance(run.cursor, {**basis, "assessed": total, "rows": rows})
     worker, pending = assessor(store, project, moment, reuse=reuse), waiting(store)
-    for start in range(0, len(idents), BATCH):
-        batch = idents[start:start + BATCH]
-        if seen is None and start + len(batch) <= run.cursor:
-            continue
+    worker.confirmed = frozenset(confirmed)
+    for start in range(run.cursor, len(idents), BATCH):
         if cancelled():
             raise Cancelled(f"stopped after {run.cursor} of {len(idents)} statements, repeat the command to continue")
+        batch = idents[start:start + BATCH]
         items = [a for ident in batch for a in worker.assess(ident)]
+        if describe is not None:
+            rows += [row for item in items if (row := describe(item)) is not None]
+        total += len(items)
         with store.change(operation, actor=actor, reason=f"Evaluated at {moment}") as change:
             write(store, change, items, run.id, start + 1, pending)
-            run.advance(max(run.cursor, start + len(batch)), {"evaluated": start + len(batch)})
-        for item in items:
-            if seen is not None:
-                seen(item)
-    # The rules are kept with the result, so a later run can tell which of them changed.
-    run.finish("completed", {"evaluated": len(idents), **basis, "rules": [rule_wire(x) for x in project.rules]})
-    return run.id
+            run.advance(start + len(batch), {**basis, "assessed": total, "rows": rows})
+    # The inputs are kept with the result, so a later run can tell which of them changed.
+    run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents)})
+    return store.run(run.id)
 
 
 def ensure(store: Store, project: Project, moment: str, *, actor: str) -> None:
@@ -176,12 +187,36 @@ def ensure(store: Store, project: Project, moment: str, *, actor: str) -> None:
         evaluate(store, project, moment, actor=actor)
 
 
+INPUTS = ("engine", "policy", "moment", "snapshots", "statements", "sources", "rules")
+
+
 def evaluated(store: Store) -> dict[str, Any] | None:
-    """Inputs of the newest completed evaluation."""
+    """Inputs of the newest completed evaluation of the whole workspace."""
     for run in reversed(store.runs()):
         if run.status == "completed" and run.operation in ("audit", "watch"):
-            return {k: plain(run.stats[k]) for k in ("engine", "policy", "moment", "snapshots", "statements")}
+            return {k: plain(run.stats[k]) for k in INPUTS}
     return None
+
+
+def anchor(store: Store, project: Project, *, actor: str) -> list[str]:
+    """Read imported evidence at the revision that the earlier audit used, before anything newer is compared with it."""
+    waiting_for: dict[tuple[tuple[str, str], ...], list[str]] = {}
+    for decision in store.heads("decision"):
+        ident = r.split_ref(decision.occurrence)[0]
+        if decision.basis == "imported" and decision.method == "import" and store.find(decision_id(ident, decision.question)) is None:
+            wanted = (decision.extra or {}).get("revisions") or {}
+            waiting_for.setdefault(tuple(sorted(wanted.items())), []).append(ident)
+    configured = {r.named_id("source", s.id): s for s in project.sources if s.kind == "git"}
+    notes = []
+    for revisions, idents in sorted(waiting_for.items()):
+        chosen = [replace(configured[name], revision=revision) for name, revision in revisions if name in configured]
+        if not chosen:
+            continue
+        failed = {x["source"]: x["gaps"][0]["detail"] for x in take(store, project, chosen, actor=actor) if x["snapshot"] is None}
+        notes += [f"{name}: {detail}" for name, detail in failed.items()]
+        read = [(r.named_id("source", s.id), s.revision) for s in chosen if s.id not in failed]
+        evaluate(store, project, utc_text(project.as_of), actor=actor, only=dict.fromkeys(idents), operation="anchor", confirmed=read)
+    return notes
 
 
 def standing(store: Store) -> dict[str, Any]:
@@ -228,14 +263,16 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     project = load_project(config, state_dir=state_dir)
     moment = moment_of(project, as_of, clock)
     with open_store(project, readonly=False, clock=clock) as store:
+        notes = anchor(store, project, actor=actor) if capture else []
         reports = take(store, project, project.sources, actor=actor) if capture else []
-        run = evaluate(store, project, moment, actor=actor)
+        run = evaluate(store, project, moment, actor=actor).id
         state = standing(store)
     gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]]
     partial = incomplete(state) or completeness(reports) != "complete"
     opened = open_findings(state)
     lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), ("open findings", opened), ("not linked", state["unlinked"]),
                                                ("waiting for review", state["review"])])]
+    lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     if partial:
         lines.append("Incomplete. Use kazproof explain with a claim, or --json for every gap.")
     return Outcome("audit", {"moment": moment, "state": state, "gaps": gaps}, lines, "findings" if opened else "ok",

@@ -7,7 +7,7 @@ from typing import Any
 from ..domain import records as r
 from ..domain.errors import InvalidInput, NotFound
 from ..domain.wire import plain
-from ..observe.graph import DIRECT, RELATED, Edge, Graph, path_node
+from ..observe.graph import DIRECT, RELATED, Edge, Graph, is_record, path_node
 from ..project import Project, load_project
 from ..storage.store import Store
 from .capture import latest_snapshot, manifest_of
@@ -34,6 +34,8 @@ def start_node(store: Store, project: Project, value: str) -> str:
 def title(store: Store, node: str) -> str:
     if node.startswith("path:"):
         return node.partition(":")[2].replace(" ", "/", 1)
+    if not is_record(node):
+        return "the same text" if node.startswith("text:") else node.partition(":")[2]
     record = store.get(node)
     if record.kind == "selector":
         return f"{record.source.partition(':')[2]}/{record.path} {record.key or record.quote or ''}".strip()[:160]
@@ -55,7 +57,7 @@ def uses(config: Path, value: str, *, related: bool = False, state_dir: Path | N
         graph = Graph(store)
         found = graph.walk([node], kinds=DIRECT | RELATED if related else DIRECT)
         rows = [{"id": n, "title": title(store, n), "distance": len(edges), "direct": all(e.direct for e in edges),
-                 "path": steps(store, edges)} for n, edges in found.items() if edges]
+                 "path": steps(store, edges)} for n, edges in found.items() if edges and is_record(n)]
     lines = [f"{title_line(value)} has {len(rows)} dependents"]
     for row in rows:
         lines.append(f"{'  ' * row['distance']}{row['title']}  {row['id']}  {row['path'][-1]['reason']}")

@@ -28,7 +28,7 @@ def parser() -> argparse.ArgumentParser:
         ("gate", "return 1 for open ledger issues or incomplete review"),
         ("find", "search claims, findings and facts"),
         ("focus", "inspect a page or the first partial coverage entry"),
-        ("impact", "rank review candidates for explicit changed paths"),
+        ("impact", "show what changed sources affect, or rank review candidates of a ledger for explicit paths"),
         ("compare", "compare two UTF-8 files for line and number changes"),
     ):
         cmd = commands.add_parser(name, help=help_text, description=help_text, allow_abbrev=False)
@@ -40,7 +40,7 @@ def parser() -> argparse.ArgumentParser:
             cmd.add_argument("left", type=Path)
             cmd.add_argument("right", type=Path)
         else:
-            cmd.add_argument("folder", type=Path, help="local ledger directory")
+            cmd.add_argument("folder", type=Path, help="local ledger directory" + (" or project configuration" if name == "impact" else ""))
         if name == "find":
             cmd.add_argument("query")
         if name == "focus":
@@ -51,6 +51,10 @@ def parser() -> argparse.ArgumentParser:
                              help="old-side changed lines, zero count indicates insertion")
             cmd.add_argument("--related-limit", type=int, default=5,
                              help="maximum related IDs in the text view only")
+            cmd.add_argument("--as-of", metavar="TIME", help="project: evaluation time in UTC, or now")
+            cmd.add_argument("--no-snapshot", action="store_true", help="project: compare the snapshots that already exist")
+            cmd.add_argument("--full", action="store_true", help="project: recheck everything")
+            cmd.add_argument("--state-dir", type=Path, help="project: absolute local state override")
     workspace_commands.register(commands)
     return root
 
@@ -135,6 +139,8 @@ def workspace_main(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
+    if args.command == "impact" and args.folder.is_file():
+        args.handler = workspace_commands.workspace_impact
     if hasattr(args, "handler"):
         return workspace_main(args)
     try:

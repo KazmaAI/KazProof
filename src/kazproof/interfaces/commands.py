@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import auditing, authoring, baselines, capture, importing, tracing, workspace
+from ..app import auditing, authoring, baselines, capture, importing, observing, reviewing, tracing, workspace
 from ..app.outcome import Outcome
 from ..domain.errors import InvalidInput
 
@@ -37,6 +37,12 @@ def _pairs(values: list[str], option: str) -> dict[str, str]:
             raise InvalidInput(f"{option} expects unique NAME=VALUE pairs")
         result[left] = right
     return result
+
+
+def workspace_impact(args: argparse.Namespace) -> Outcome:
+    if args.change or args.lines:
+        raise InvalidInput("--change and --lines describe a ledger directory, a project configuration is compared with its sources")
+    return observing.observe(args.folder, as_of=args.as_of, capture=not args.no_snapshot, full=args.full, record=False, state_dir=args.state_dir)
 
 
 def register(commands) -> None:
@@ -75,6 +81,26 @@ def register(commands) -> None:
                lambda a: auditing.audit(a.config, as_of=a.as_of, capture=not a.no_snapshot, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("--no-snapshot", action="store_true", help="evaluate the snapshots that already exist")
     _moment(cmd)
+    cmd = _add(commands, "watch", "capture sources once, recheck what changed and record the result",
+               lambda a: observing.observe(a.config, as_of=a.as_of, capture=not a.no_snapshot, full=a.full, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("--no-snapshot", action="store_true", help="compare the snapshots that already exist")
+    cmd.add_argument("--full", action="store_true", help="recheck everything and still report only differences")
+    _moment(cmd)
+    cmd = _add(commands, "resume", "continue an interrupted audit or watch",
+               lambda a: observing.resume(a.config, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("--actor", default="operator")
+    group = commands.add_parser("review", help="list open review work and record a person's decision",
+                                description="Decide what no rule can decide.").add_subparsers(dest="action", required=True)
+    cmd = _add(group, "list", "show statements that wait for a person", lambda a: reviewing.queue(a.config, state_dir=a.state_dir))
+    cmd = _add(group, "decide", "record a decision on the current evidence of a claim or one of its places",
+               lambda a: reviewing.decide(a.config, a.id, verdict=a.verdict, reason=a.reason, question=a.question, as_of=a.as_of,
+                                          state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", help="claim, occurrence or decision")
+    cmd.add_argument("--verdict", required=True, choices=["supported", "contradicted", "insufficient", "conflict"])
+    cmd.add_argument("--reason", required=True)
+    cmd.add_argument("--question", choices=["behavior", "obligation", "publication", "measurement", "translation"])
+    cmd.add_argument("--as-of", metavar="TIME")
+    cmd.add_argument("--actor", required=True, help="the person who decides")
     cmd = _add(commands, "explain", "show passages, evidence, alternatives and history of one statement",
                lambda a: auditing.explain(a.config, a.id, as_of=a.as_of, state_dir=a.state_dir))
     cmd.add_argument("id", help="claim, occurrence, decision or finding")

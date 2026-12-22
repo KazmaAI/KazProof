@@ -30,6 +30,10 @@ def path_node(source: str, path: str) -> str:
     return f"path:{source.partition(':')[2]} {path}"
 
 
+def is_record(node: str) -> bool:
+    return node.partition(":")[0] not in ("path", "topic", "text")
+
+
 def _split(node: str) -> tuple[str, str]:
     source, _, path = node.partition(":")[2].partition(" ")
     return r.named_id("source", source), path
@@ -51,7 +55,7 @@ class Graph:
         self._trees: dict[str, list[r.Selector]] = {}
         self._steps: dict[str, Callable[[str], Iterator[Edge]]] = {
             "path": self._path, "source": self._source, "selector": self._selector, "claim": self._claim, "occ": self._occurrence,
-            "decision": self._decision, "finding": self._finding, "cause": self._cause}
+            "decision": self._decision, "finding": self._finding, "cause": self._cause, "topic": self._topic, "text": self._text}
 
     def record(self, ident: str) -> r.Record:
         if ident not in self._records:
@@ -109,9 +113,18 @@ class Graph:
         if claim.parent:
             yield Edge("parent", node, claim.parent, "is a part of the larger statement")
         if claim.predicate:
-            for ident in self.store.lookup("subject", claim.predicate.subject, kind="claim"):
-                if ident != node:
-                    yield Edge("topic", node, ident, f"also describes {claim.predicate.subject}")
+            yield Edge("topic", node, f"topic:{claim.predicate.subject}", f"describes {claim.predicate.subject}")
+
+    # Thousands of statements can share a subject or a sentence. A node for each keeps the number of edges linear.
+
+    def _topic(self, node: str) -> Iterator[Edge]:
+        subject = node.partition(":")[2]
+        for ident in self.store.lookup("subject", subject, kind="claim"):
+            yield Edge("topic", node, ident, f"also describes {subject}")
+
+    def _text(self, node: str) -> Iterator[Edge]:
+        for ident in self.store.lookup("quote", node.partition(":")[2], kind="occurrence"):
+            yield Edge("duplicate", node, ident, "has the same text")
 
     def _occurrence(self, node: str) -> Iterator[Edge]:
         item = self.record(node)
@@ -123,9 +136,7 @@ class Graph:
             if getattr(item, name):
                 yield Edge(kind, node, getattr(item, name), f"{item.path} is a {kind} of it")
         if item.quote_digest:
-            for ident in self.store.lookup("quote", item.quote_digest, kind="occurrence"):
-                if ident != node:
-                    yield Edge("duplicate", node, ident, "has the same text")
+            yield Edge("duplicate", node, f"text:{item.quote_digest}", "consists of this text")
 
     def _decision(self, node: str) -> Iterator[Edge]:
         for item in self.store.referrers(node, kind="finding", role="decisions"):

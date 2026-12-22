@@ -14,6 +14,7 @@ _BREAK = re.compile(r"\r\n|\r|\n")
 _SPACE = re.compile(r"\s+")
 # Invisible direction and joining marks never change what a sentence states.
 _MARKS = dict.fromkeys(map(ord, "\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff\u200b"))
+_MARK = re.compile("[" + "".join(map(chr, _MARKS)) + "]")
 
 
 class Undecodable(InvalidInput):
@@ -90,9 +91,12 @@ def find(text: str, quote: str) -> Iterator[tuple[int, int]]:
     words = squash(quote).split(" ")
     if not words[0]:
         return
-    marks = "[" + "".join(map(chr, _MARKS)) + "]*"
-    gap = rf"(?:{marks}\s+)+{marks}"
-    pattern = gap.join(marks.join(map(re.escape, word)) if len(quote) < 400 else re.escape(word) for word in words)
+    if _MARK.search(text):
+        marks = f"{_MARK.pattern}*"
+        gap = rf"(?:{marks}\s+)+{marks}"
+        pattern = gap.join(marks.join(map(re.escape, word)) if len(quote) < 400 else re.escape(word) for word in words)
+    else:
+        pattern = r"\s+".join(map(re.escape, words))
     for found in re.finditer(pattern, text):
         yield found.span()
 

@@ -1,0 +1,8 @@
+{
+  "format": "kazproof.receipts",
+  "schema": 1,
+  "receipts": [
+    {"name": "export.speed", "outcome": "measured", "value": 12, "unit": "second", "population": "1000 records",
+     "performed_at": "2027-06-20T10:00:00Z", "revision": "2.0.0", "method": "median of 5 runs"}
+  ]
+}

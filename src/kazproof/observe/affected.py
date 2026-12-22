@@ -1,0 +1,127 @@
+"""Find every statement that a change of sources, rules, statements or time can touch, with the reason for each."""
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..domain import records as r
+from ..domain.errors import IntegrityError, NotFound
+from ..evidence.authority import Authority
+from ..evidence.view import View
+from ..project import Rule
+from ..storage.store import Store
+from .changes import SourceChange, compare_views
+from .graph import Edge, Graph, path_node
+
+AUTHORED = ("claim", "selector", "binding", "occurrence")
+EVALUATION = ("audit", "watch", "anchor")  # Events that only follow statements and never add any.
+
+
+@dataclass
+class Affected:
+    """`full` names the reason why everything has to be assessed. Then `occurrences` is not a limit."""
+
+    full: str = ""
+    occurrences: dict[str, tuple[Edge, ...]] = field(default_factory=dict)
+    sources: list[SourceChange] = field(default_factory=list)
+    policy: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def quiet(self) -> bool:
+        return not (self.full or self.occurrences or self.policy or any(s.changes for s in self.sources))
+
+
+def rule_from(data: Mapping[str, Any]) -> Rule:
+    return Rule(**{**data, "authority": tuple(data["authority"]), "targets": tuple(data["targets"])})
+
+
+def _policy(base: Mapping[str, Any], now: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Changed meaning of sources and changed rules."""
+    found = []
+    for name in sorted({*base["sources"], *now["sources"]}):
+        before, after = base["sources"].get(name), now["sources"].get(name)
+        if before != after:
+            fields = sorted(k for k in {*(before or {}), *(after or {})} if (before or {}).get(k) != (after or {}).get(k))
+            found.append({"kind": "source", "name": name, "change": "removed" if after is None else "added" if before is None else "modified",
+                          "fields": fields if before and after else []})
+    left, right = ({x["id"]: x for x in side["rules"]} for side in (base, now))
+    for name in sorted({*left, *right}):
+        if left.get(name) != right.get(name):
+            found.append({"kind": "rule", "name": name, "change": "removed" if name not in right else "added" if name not in left else "modified",
+                          "before": left.get(name), "after": right.get(name)})
+    return found
+
+
+def _ruled(store: Store, graph: Graph, item: Mapping[str, Any]) -> list[Edge]:
+    """Statements that a changed rule covers in its old or new form."""
+    edges = {}
+    for data in (item["before"], item["after"]):
+        if data is None:
+            continue
+        rule = rule_from(data)
+        claims = {graph.record(i).claim for i in store.lookup("question", rule.question, kind="binding")}
+        claims |= {r.split_ref(graph.record(r.split_ref(graph.record(i).occurrence)[0]).claim)[0]
+                   for i in store.lookup("question", rule.question, kind="decision")}
+        for ident in claims:
+            if Authority.covers(rule, graph.record(ident)):
+                edges[ident] = Edge("scope", f"rule:{rule.id}", ident, f"rule {rule.id} about {rule.question} was {item['change']}")
+    return list(edges.values())
+
+
+def find(store: Store, base: Mapping[str, Any] | None, now: Mapping[str, Any], *, older: Callable[[str], View],
+         current: Callable[[str], View | None]) -> Affected:
+    if base is None:
+        return Affected(full="no earlier evaluation exists")
+    result = Affected(policy=_policy(base, now))
+    if base["engine"] != now["engine"]:
+        result.full = "this release evaluates differently from the one before"
+    elif now["moment"] < base["moment"]:
+        result.full = "the evaluation time moved back"
+    graph = Graph(store)
+    starts: dict[str, tuple[Edge, ...]] = {}
+    unsettled: dict[str, list[str]] = {}
+    for name in sorted({*base["snapshots"], *now["snapshots"]}):
+        source, before = r.named_id("source", name), base["snapshots"].get(name)
+        if name not in now["snapshots"] or before == now["snapshots"][name]:
+            continue
+        try:
+            old = older(before) if before else None
+        except (NotFound, IntegrityError) as error:
+            result.full = result.full or f"the earlier snapshot of {name} is not available: {error}"
+            continue
+        change = compare_views(old, current(source), source)
+        result.sources.append(change)
+        starts.update({path_node(source, p): () for p in change.paths})
+        if old is None or change.after is None:
+            starts.setdefault(source, (Edge("scope", f"source:{name}", source, "the source was captured for the first time"),))
+        if change.trees:
+            starts.update({s.id: (Edge("inventory", f"source:{name}", s.id, "the list of files or its gaps changed"),) for s in graph.trees(source)})
+        if change.changed:
+            unsettled[source] = []
+    if unsettled:
+        # What was not found before can appear in any changed file of the same source.
+        for status in ("missing", "ambiguous", "inaccessible"):
+            for ident in store.lookup("unsettled", status):
+                record = graph.record(ident)
+                node = record if record.kind == "occurrence" else graph.record(record.selector)
+                if node.source in unsettled:
+                    starts.setdefault(node.id, (Edge("place", node.source, node.id, f"its place was {status} before this source changed"),))
+    for item in result.policy:
+        if item["kind"] == "source":
+            node = r.named_id("source", item["name"])
+            starts.setdefault(node, (Edge("scope", f"source:{item['name']}", node, f"the meaning of {item['name']} changed: {', '.join(item['fields']) or item['change']}"),))
+        elif not result.full:
+            starts.update({e.target: (e,) for e in _ruled(store, graph, item)})
+    for ident in store.changed_since(base["statements"], AUTHORED, ignoring=EVALUATION):
+        starts.setdefault(ident if not ident.startswith("binding:") else graph.record(ident).claim,
+                          (Edge("statement", "event", ident, "the statement or its evidence was recorded or edited"),))
+    for ident in store.due(now["moment"]):
+        decision = graph.record(ident)
+        target = r.split_ref(decision.occurrence)[0]
+        starts.setdefault(target, (Edge("time", f"time:{decision.expires_at}", target, f"a date passed on {decision.expires_at}"),))
+    for node, edges in graph.walk(starts).items():
+        if node.startswith("occ:"):
+            first = starts.get(edges[0].origin if edges else node, ())
+            result.occurrences[node] = (*first, *edges)
+    return result

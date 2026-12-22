@@ -119,6 +119,8 @@ class Converter:
                 position += 1
             question = data.get("question", "behavior")
             cited = [a.citation(token) for token in data.get("evidence", [])]
+            spaces = {space or EVIDENCE for space, *_ in cited} | {DOCUMENTS}
+            read_at = {self.source(name): item.revisions[name] for name in sorted(spaces & item.revisions.keys())}
             for space, path, start, end in dict.fromkeys(cited):
                 yield from self._selector(ident, question, space, path, "lines", (start, end))
             for path in dict.fromkeys(data.get("evidence_files", [])):
@@ -137,7 +139,7 @@ class Converter:
                     basis="imported", citations=tuple(dict.fromkeys(data.get("evidence", []))),
                     policy="imported" if verdict == "out_of_scope" else None,
                     supersedes=prior.ref if prior is not None and prior.verdict != verdict else None,
-                    origin=self.origin(row, name, item), extra={"verdict": data["verdict"], "scope": item.scope}, **common), False
+                    origin=self.origin(row, name, item), extra={"verdict": data["verdict"], "scope": item.scope, "revisions": read_at}, **common), False
         yield from self._findings(item, withdrawn, groups, common)
         for row in item.groups:
             data = row.data

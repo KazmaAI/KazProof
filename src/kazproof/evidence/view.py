@@ -11,7 +11,7 @@ from ..extract.html import Page
 from ..extract.python import Module
 from ..extract.regions import Document
 from ..extract.structured import Malformed, Node, parse
-from ..extract.text import Text
+from ..extract.text import Text, squash
 from ..sources.manifest import Entry, Manifest
 
 KEPT = 256
@@ -80,6 +80,11 @@ class View:
 
     def document(self, path: str) -> Document:
         return self._parsed("document", path, lambda: read(self.data(path), self.media_type(path), path))
+
+    def searchable(self, path: str) -> list[str]:
+        """Squashed text of each block, or of the whole file, to rule out most places before an exact search."""
+        return self._parsed("search", path, lambda: [squash(b.text) for b in self.document(path).blocks] if self.is_document(path)
+                            else [squash(self.text(path).text)])
 
     def node(self, path: str) -> Node:
         def build() -> Node:

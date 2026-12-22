@@ -400,10 +400,18 @@ class Store:
             " (SELECT 1 FROM reference f WHERE f.id=h.id AND f.rev=h.rev AND f.role='source' AND f.target=?2)) ORDER BY v.event, v.rowid",
             (kind, source))]
 
-    def last_change(self, kinds: Iterable[str]) -> int:
-        """Number of the newest event that wrote one of these kinds."""
-        return self.db.execute("SELECT coalesce(max(v.event), 0) FROM revision v JOIN identity i ON i.id=v.id"
-                               " WHERE i.kind IN (SELECT value FROM json_each(?))", (json.dumps(list(kinds)),)).fetchone()[0]
+    def last_change(self, kinds: Iterable[str], *, ignoring: Iterable[str] = ()) -> int:
+        """Number of the newest event that wrote one of these kinds. Some operations can be left out."""
+        return self.db.execute(
+            "SELECT coalesce(max(e.seq), 0) FROM event e WHERE e.operation NOT IN (SELECT value FROM json_each(?2)) AND EXISTS"
+            " (SELECT 1 FROM revision v JOIN identity i ON i.id=v.id WHERE v.event=e.seq AND i.kind IN (SELECT value FROM json_each(?1)))",
+            (json.dumps(list(kinds)), json.dumps(list(ignoring)))).fetchone()[0]
+
+    def changed_since(self, event: int, kinds: Iterable[str], *, ignoring: Iterable[str] = ()) -> list[str]:
+        return [row[0] for row in self.db.execute(
+            "SELECT DISTINCT v.id FROM event e JOIN revision v ON v.event=e.seq JOIN identity i ON i.id=v.id WHERE e.seq>?1"
+            " AND i.kind IN (SELECT value FROM json_each(?2)) AND e.operation NOT IN (SELECT value FROM json_each(?3)) ORDER BY v.id",
+            (event, json.dumps(list(kinds)), json.dumps(list(ignoring))))]
 
     def author(self, ref: str) -> str:
         """Actor of the event that wrote a revision."""
