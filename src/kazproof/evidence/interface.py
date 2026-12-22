@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import difflib
 import re
@@ -20,7 +20,7 @@ from ..extract.quantities import facts as facts_in
 from ..extract.regions import Document
 from ..extract.structured import Node
 
-VERSION = f"1.{INTERFACE}.{lines.VERSION}"
+VERSION = f"2.{INTERFACE}.{lines.VERSION}"
 _OPTION = re.compile(r"(?<![\w-])--?[A-Za-z][\w-]*")
 _NAME = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[a-z][\w-]*(?:\.[\w-]+)+")
 ANY = "*"
@@ -66,7 +66,7 @@ class Snapshot(Protocol):
     def node(self, path: str) -> Node: ...
 
 
-def _label(option: Option) -> str:
+def label(option: Option) -> str:
     return f"<{option.name}>" if option.positional else option.name
 
 
@@ -124,7 +124,7 @@ class Interface:
     def _option(self, head: str, name: str) -> Found:
         program, command = self.commands[head]
         for level in reversed(command.chain):
-            option = next((o for o in level.options if name in o.names or name in o.off or o.positional and _label(o) == name), None)
+            option = next((o for o in level.options if name in o.names or name in o.off or o.positional and label(o) == name), None)
             if option is not None:
                 return Found("resolved", "", facts(level, option), option.place, program.files)
         unsure = [reason for c in command.chain for reason in c.open]
@@ -166,10 +166,34 @@ class Interface:
             return Found("ambiguous", f"several files define a program {program.root.name}")
         result = lines.check(line, program, at)
         observed: dict[str, Any] = {"command": result.command.path, "accepted": not result.problems}
-        for name, value in (("problems", result.problems), ("open", result.open if not result.problems else []), ("used", result.used)):
+        for name, value in (("problems", result.problems), ("lacks", result.lacks), ("open", result.open if not result.problems else []), ("used", result.used)):
             if value:
                 observed[name] = value
         return Found("resolved", "", observed, result.command.place or program.root.place, program.files)
+
+    def about(self, form: str, name: str) -> list[str]:
+        """Every command and option that evidence with this key tells about."""
+        if form == "invocation":
+            started = [(line, at) for line in lines.lines(name) if (at := lines.program_of(line, self.programs))]
+            if len(started) != 1:
+                return []
+            line, (program, at) = started[0]
+            result = lines.check(line, program, at)
+            found = [(level, o) for level in result.command.chain for o in level.options if o.name in result.used]
+            return [*(c.path for c in result.command.chain), *(self._key(level, o) for level, o in found)]
+        words = name.split(" ")
+        if not words[-1].startswith(("-", "<")):
+            return [c.path for c in self.commands[name][1].chain] if name in self.commands else []
+        if words[-2:-1] == [ANY]:
+            head = " ".join(words[:-2])
+            places = [(c, o) for _, c, o in self.options.get(words[-1], ()) if c.path == head or c.path.startswith(head + " ")]
+            return [x for c, o in places for x in (*(level.path for level in c.chain), self._key(c, o))]
+        head = " ".join(words[:-1])
+        if head not in self.commands:
+            return []
+        command = self.commands[head][1]
+        option = next(((level, o) for level in reversed(command.chain) for o in level.options if words[-1] in (*o.names, *o.off) or o.positional and label(o) == words[-1]), None)
+        return [*(c.path for c in command.chain), self._key(*option)] if option else []
 
     # What a statement is about -------------------------------------------------------------------------------
 
@@ -202,7 +226,7 @@ class Interface:
         return None, False
 
     def _key(self, command: Command, option: Option) -> str:
-        return f"{command.path} {_label(option)}"
+        return f"{command.path} {label(option)}"
 
     def link(self, said: Said, codes: Iterable[str], *, form: str = "paragraph", earlier: str | None = None, mentioned: frozenset[str] | None = None) -> list[Link]:
         """Parts of the interface this statement describes. `earlier` is the option that its paragraph spoke about before.
@@ -213,15 +237,19 @@ class Interface:
         if form == "command":
             found = self.try_command(said.text)
             return [self._invocation(said.text)] if found.status == "resolved" else []
-        examples = [c for c in codes if " " in c and self.try_command(c).status == "resolved" and self._command_in(c) is not None
+        named = {c for c in codes if self._reference(c)}
+        examples = [c for c in codes if " " in c and c not in named and self.try_command(c).status == "resolved" and self._command_in(c) is not None
                     and " ".join(c.split()) not in self.commands]
         if examples:
             return [self._invocation(c) for c in dict.fromkeys(examples)]
+        if form == "cell" and " \u203a " in said.text:  # The first cell of a row names its subject.
+            label = said.text.partition(" \u203a ")[0]
+            codes = [label, *(c for c in codes if c != label)] if label in self.variables or self._command_in(label, mentioned) is not None else codes
         command = next((c for code in codes if not code.startswith("-") and (c := self._command_in(code, mentioned))), None)
-        named = certain = command is not None
+        spoken_of = certain = command is not None
         if command is None:
             command, certain = self.topic(said.context, mentioned)
-        option = self._subject(said, codes, command) or (earlier if self._speaks_of_values(said) else None)
+        option = self._subject(said, codes, command, named) or (earlier if self._speaks_of_values(said) else None)
         if option is not None:
             return self._option_link(option, command, certain, mentioned)
         names = [c for c in codes if c in self.variables]
@@ -235,7 +263,7 @@ class Interface:
             fitting = [o for o in command.options if not o.ends and {key(w) for w in re.findall(r"[^\W_]+", o.dest.replace("_", " "))} <= spoken]
             if len(fitting) == 1:
                 return [Link("interface", self._key(command, fitting[0]), self._program(command).root.place.path)]
-        if named and command.parent and not names:
+        if spoken_of and command.parent and not names:
             return [Link("interface", command.path, self._program(command).root.place.path)]
         return []
 
@@ -282,13 +310,26 @@ class Interface:
         usage, text = language(said.language).usage, folded(said.text)[0]
         return any(re.search(p, text) for p in (usage.default, usage.required, usage.optional, usage.omitted))
 
-    def _subject(self, said: Said, codes: list[str], command: Command | None) -> str | None:
+    def _reference(self, code: str) -> bool:
+        """`records export --days` or `records export --days N` in a sentence names an option. It is no command to run."""
+        read = [(line, found) for line in lines.lines(code) if (found := lines.program_of(line, self.programs))]
+        if len(read) != 1:
+            return False
+        line, (program, at) = read[0]
+        command, words = program.root, line.words[at:]
+        while words and (inner := command.command(words[0].text)) is not None:
+            command, words = inner, words[1:]
+        name, sep, value = words[0].text.partition("=") if words else ("", "", "")
+        rest = [w.text for w in words[1:] if not w.open] + ([value] if sep and not words[0].open else [])
+        return name.startswith("-") and all(lines.stands_for(w) for w in rest)
+
+    def _subject(self, said: Said, codes: list[str], command: Command | None, named: Collection[str] = ()) -> str | None:
         """The option that the sentence is about. An option in a condition, or one with a value, only says when."""
         text = said.text
         places: dict[str, int] = {}
         for match in _OPTION.finditer(text):
             code = next((c for c in codes if match[0] in c and c in text), None)
-            if code is not None and not code.startswith("-"):
+            if code is not None and not code.startswith("-") and code not in named:
                 continue  # Part of the command line of something else.
             if match[0].startswith("--") or code is not None or match[0] in self.options:
                 places.setdefault(match[0], match.start())
@@ -305,7 +346,7 @@ class Interface:
             if self._command_in(label) is not None:
                 return None
         if command is not None and (mark := re.search(r"<([\w-]+)>", text)):
-            return mark[0] if any(o.positional and _label(o) == mark[0] for o in command.options) else None
+            return mark[0] if any(o.positional and label(o) == mark[0] for o in command.options) else None
         return None
 
     def _option_link(self, name: str, command: Command | None, certain: bool, mentioned: frozenset[str] | None) -> list[Link]:
@@ -320,7 +361,7 @@ class Interface:
             return [Link("interface", f"{program.root.name} {ANY} {name}", program.root.place.path, False)]
         program = self._program(command)
         for level in reversed(command.chain):
-            option = next((o for o in level.options if name in o.names or name in o.off or o.positional and _label(o) == name), None)
+            option = next((o for o in level.options if name in o.names or name in o.off or o.positional and label(o) == name), None)
             if option is not None:
                 return [Link("interface", self._key(level, option), program.root.place.path)]
         inside = [(c, o) for _, c, o in self.options.get(name, ()) if command in c.chain]

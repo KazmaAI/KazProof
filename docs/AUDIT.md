@@ -44,6 +44,19 @@ An imported verdict is carried with the basis `imported`. A statement without a 
 
 A finding opens with a contradiction or conflict. If later evidence agrees, it becomes `awaiting_verification`. Only an independent verification closes it. If the evidence contradicts the statement again, it reopens.
 
+## Duties of the product
+
+A policy demands something and does not describe the product. Its statements are checked against the product like those of a guide, but a contradiction belongs to the owner `product`.
+
+| What changes | The finding about the duty |
+| --- | --- |
+| The guide, in any way | Stays open. No guide is evidence for a duty |
+| The policy asks for less, says it differently, or drops the sentence or the whole source, while the product stays the same | Stays open, with the reason that a person has to confirm that the duty was lifted |
+| A person confirms that with `review decide` or `review remove` | `awaiting_verification` |
+| The product meets the duty | `awaiting_verification` |
+
+`audit` counts duties that nobody compared with the product. Many duties bind people and not software, so this count alone does not make an audit incomplete.
+
 ## Evaluation time
 
 `as_of` in the configuration is the default. `--as-of TIME` or `--as-of now` overrides it. A statement about a closed period is judged inside that period.
@@ -63,6 +76,8 @@ An option with the right name proves nothing about a sentence. Each property tha
 | States one of several conditional defaults as the default | `contradicted`. With its condition, only that case is compared |
 | Says more than the rules compare | `insufficient`. The reason names what was confirmed and quotes the help text of the program |
 | Repeats the help text in other words | `supported`. The opposite word, such as `keep` for `delete`, or a denial makes it `contradicted` |
+| Names an option together with its command, such as `records export --days` | Judged as a sentence about that option |
+| Shows a part of a command, such as `records export --days 7` without its file name | `insufficient`, because prose may shorten. A code sample has to be complete |
 | Is a command in a code sample | `supported` if the program accepts it, `contradicted` with the reason if it refuses |
 
 The help text is a statement of the program about itself. An option whose value no code uses is never supported by its help text alone.
@@ -71,4 +86,21 @@ A command is checked against names, required values, choices, number formats, li
 
 ## Results of recorded runs
 
-A `receipt` selector reads JUnit XML or a JSON file with `"format": "kazproof.receipts"`, `"schema": 1` and a list of `receipts`. A run supports a statement only when it passed and names its date and revision. A percentage also needs its population. A population, period or version in the sentence has to match the run, and so does the `scope` of the run. `max_age_days` under `[figures]` in the project file ends a run after that many days. A test that was only defined, skipped or stopped proves nothing.
+A `receipt` selector reads JUnit XML or a JSON file with `"format": "kazproof.receipts"`, `"schema": 1` and a list of `receipts`. A run supports a statement only when it passed and names its date and revision. A percentage also needs its population. A population, period or version in the sentence has to match the run, and so does the `scope` of the run. `max_age_days` under `[figures]` in the project file ends a run after that many days. A test that was only defined, skipped or stopped proves nothing. A passed run that records no value does not confirm a number in the sentence. A failed one contradicts it.
+
+`review link --run NAME` says that a recorded test covers a statement. For a duty the run has to have tested the captured revision of the product, if its source is a `git` repository. A new revision makes the answer `insufficient` until the test runs again. A failed run of an earlier revision keeps the answer `contradicted`.
+
+## Public names without a statement
+
+Every sentence of a guide can be right while a new option is missing from it. After each audit the public names of the product are compared with the statements that readers see: programs, commands, options and arguments from the code, and the entries of registries that the project file names. `kazproof inventory` lists the result.
+
+| State | Meaning |
+| --- | --- |
+| `documented` | At least one current statement on a publication or translation page is about it |
+| `elsewhere` | Only described for another command that shares the same declaration |
+| `example` | Only used in a command of a code sample |
+| `undocumented` | None of these. A list of names, a link, a usage summary, a draft and a policy do not count |
+| `hidden` | The product does not show it itself, for example an option without help on purpose |
+| `internal` | Left out by a rule under `[[internal]]` that gives a reason |
+
+An undocumented name makes the audit incomplete, exit code 3, and prevents a clean baseline. `watch` reports each new one once. It is not a finding, because nothing that is written is wrong. A program or registry that could not be read completely is reported too, since its missing names are unknown.

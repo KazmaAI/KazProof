@@ -9,7 +9,7 @@ from ..domain import records as r
 from ..sources import select
 from ..storage.store import Store
 
-DIRECT = frozenset({"selector", "context", "inventory", "place", "statement", "binding", "occurrence", "decision", "scope", "time"})
+DIRECT = frozenset({"selector", "context", "inventory", "place", "statement", "binding", "occurrence", "decision", "scope", "time", "run"})
 RELATED = frozenset({"copy", "translation", "duplicate", "parent", "topic", "cause"})
 
 

@@ -68,6 +68,12 @@ S01-01 includes the owner's requested portable extraction of existing audit code
 
 Links between sentences and options are made automatically, because an audit where a person links thousands of sentences would not be done. They count as evidence only for what the code states. A person can replace or refuse every link. The rules for sentences are lists of patterns in the language packs. They recognize a limited way of writing, so unknown wording stays with a person. Tests compare the reader with the parsers that the same code builds, because labels alone could share a misunderstanding with the rules. Support is limited to Python until another language is requested, the facts themselves do not depend on it. Applies to S06 and S07.
 
+## D017 · Public names and duties · initial design
+
+23 December 2026. A page can only be checked for what it says. What it leaves out is found from the other side, by comparing the public names of the product with the statements that readers see. A gap makes an audit incomplete and opens no finding, because no written sentence is wrong and only the owner knows whether the omission is intended. An intended one is declared with a reason in the project file, where a review sees it. The alternative of guessing from names or comments what is internal was rejected. Mere appearance of a name does not count as documentation, since usage summaries and lists of links would hide most gaps. For registries only the name can be matched, so that check is weaker and the documentation says so.
+
+A finding about a duty rests on two sides, the policy and the product. It moves on only if the product changes or a person confirms that the duty was lifted. An edit of the policy alone keeps it open, even if both texts agree afterwards. Without this rule the easiest way to close a defect would be to rewrite the demand. Applies to S06 and S08.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

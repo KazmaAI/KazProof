@@ -1,0 +1,175 @@
+# A fourth set: sentences that name an option together with its command. The labels were written before the rules ever ran on it.
+
+[[command]]
+text = "ferry trips book F1 --name Noor --seats 3"
+is = "yes"
+
+[[command]]
+text = "ferry trips find --region west"
+is = "no"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "The default of `records export --days` is 30 days."
+is = "yes"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "The default of `records export --days` is 60 days."
+is = "no"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "`records export --limit N` accepts at most 5000 rows."
+is = "yes"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "`records export --limit N` accepts up to 8000 rows."
+is = "no"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "`records purge --yes` does not ask."
+is = "yes"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "`records export --format` accepts `csv` and `json`."
+is = "yes"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "`records export --format` accepts `csv`, `json` and `xml`."
+is = "no"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "Send the file to a colleague with `records export --mail`."
+is = "no"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "`records purge --before` is required."
+is = "yes"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "`records purge --before DATE` is optional."
+is = "no"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "`records export --days 7` gives you the last week."
+is = "open"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "Write a spreadsheet with `records export out.xls --format excel`."
+is = "no"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "Get everything from the last quarter with `records export q.csv --days 90`."
+is = "open"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "`records purge --yes` and `records purge --dry-run` cannot be combined."
+is = "yes"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "`records serve --port` defaults to 8080."
+is = "yes"
+
+[[sentence]]
+about = "Tips for daily work"
+text = "`records serve --port` defaults to 9000."
+is = "no"
+
+[[sentence]]
+about = "Planning a trip"
+text = "`ferry trips book --seats` is at most 9."
+is = "yes"
+
+[[sentence]]
+about = "Planning a trip"
+text = "With `ferry trips book --seats` you can reserve up to 12 seats."
+is = "no"
+
+[[sentence]]
+about = "Planning a trip"
+text = "`ferry trips find --within HOURS` searches 6 hours by default."
+is = "yes"
+
+[[sentence]]
+about = "Planning a trip"
+text = "`ferry trips find --within` searches 12 hours by default."
+is = "no"
+
+[[sentence]]
+about = "Planning a trip"
+text = "`ferry trips find --stop` can be repeated."
+is = "yes"
+
+[[sentence]]
+about = "Planning a trip"
+text = "`ferry trips book --seats` can be repeated."
+is = "no"
+
+[[sentence]]
+about = "Planning a trip"
+text = "`ferry cache --clear` deletes stored timetables."
+is = "yes"
+
+[[sentence]]
+about = "Planning a trip"
+text = "`ferry cache --clear` keeps stored timetables."
+is = "no"
+
+[[sentence]]
+about = "Planning a trip"
+text = "Cancel a trip with `ferry trips cancel`."
+is = "no"
+
+[[sentence]]
+about = "Planning a trip"
+text = "`ferry trips book --discount` and `--voucher` exclude each other."
+is = "yes"
+
+[[sentence]]
+about = "نصائح للعمل اليومي"
+lang = "ar"
+text = "القيمة الافتراضية للخيار `records export --days` هي 30 يوما."
+is = "yes"
+
+[[sentence]]
+about = "نصائح للعمل اليومي"
+lang = "ar"
+text = "القيمة الافتراضية للخيار `records export --days` هي 60 يوما."
+is = "no"
+
+[[sentence]]
+about = "نصائح للعمل اليومي"
+lang = "ar"
+text = "الخيار `records purge --before` مطلوب."
+is = "yes"
+
+[[sentence]]
+about = "نصائح للعمل اليومي"
+lang = "ar"
+text = "يقبل الخيار `records export --limit` حتى 8000 صف."
+is = "no"
+
+[[sentence]]
+about = "نصائح للعمل اليومي"
+lang = "ar"
+text = "الحد الأقصى للخيار `ferry trips book --seats` هو 9 مقاعد."
+is = "yes"
+
+[[sentence]]
+about = "نصائح للعمل اليومي"
+lang = "ar"
+text = "أرسل الملف باستخدام `records export --mail`."
+is = "no"

@@ -15,7 +15,7 @@ from typing import Any
 from .interface import Command, Option, Program, limits
 from .text import squash
 
-VERSION = "1"
+VERSION = "2"
 SHELLS = ("", "sh", "bash", "shell", "zsh", "console", "terminal", "powershell", "pwsh", "ps1", "bat", "cmd", "text", "txt", "shell-session", "shellsession")
 LONGEST = 2000  # characters of one command
 MOST = 200  # commands of one sample
@@ -226,7 +226,12 @@ class Check:
     problems: list[str] = field(default_factory=list)  # it refuses for certain
     open: list[str] = field(default_factory=list)  # a person or a run has to tell
     used: dict[str, str | None] = field(default_factory=dict)  # options and arguments with their values
+    lacks: list[str] = field(default_factory=list)  # the problems that more words would solve
     ended: bool = False
+
+    def lack(self, problem: str) -> None:
+        self.problems.append(problem)
+        self.lacks.append(problem)
 
     @property
     def state(self) -> str:
@@ -266,9 +271,13 @@ def _same_number(text: str, choices: Iterable[Any]) -> bool:
         return False
 
 
-def _placeholder(option: Option, text: str) -> bool:
+def stands_for(text: str) -> bool:
     """`FILE`, `N` or `YYYY-MM-DD` in the place of a value."""
-    if re.fullmatch(r"[A-Z][A-Z0-9_]*(?:[-|/=][A-Z][A-Z0-9_]*)*", text):
+    return re.fullmatch(r"[A-Z][A-Z0-9_]*(?:[-|/=][A-Z][A-Z0-9_]*)*", text) is not None
+
+
+def _placeholder(option: Option, text: str) -> bool:
+    if stands_for(text):
         return option.choices is None or text not in {str(c).upper() for c in option.choices}
     return text.strip("<>[]").casefold() in ((option.metavar or "\0").casefold(), option.dest.casefold())
 
@@ -361,7 +370,7 @@ def check(line: Line, program: Program, at: int) -> Check:
                 index += 1
             note(option, name, " ".join(v.text for v in values) or None)
             if len(values) < option.least:
-                result.problems.append(f"{name} needs a value")
+                result.lack(f"{name} needs a value")
             for item in values:
                 _check_value(result, option, item, command)
             continue
@@ -387,7 +396,7 @@ def check(line: Line, program: Program, at: int) -> Check:
         _positionals(result, command, positionals)
         _missing(result, command, seen, program)
         if command.commands and command.needs_command:
-            result.problems.append(f"{command.path} needs a command, such as {', '.join(list(command.commands)[:3])}")
+            result.lack(f"{command.path} needs a command, such as {', '.join(list(command.commands)[:3])}")
     if any(o.when for o in command.options if o.name in result.used):
         result.open.append("an option only exists under a condition")
     known = {v for c in command.chain for o in c.options for v in _variables(o, command)}
@@ -445,7 +454,7 @@ def _short(command: Command, result: Check, note: Any, word: Word, words: list[W
         value = Word(rest, word.start, word.end, word.open) if rest else words[index] if index < len(words) else None
         note(option, f"-{letter}", value.text if value else None)
         if value is None:
-            result.problems.append(f"-{letter} needs a value")
+            result.lack(f"-{letter} needs a value")
         else:
             _check_value(result, option, value, command)
         return index if rest else index + 1
@@ -485,7 +494,7 @@ def _positionals(result: Check, command: Command, groups: list[list[Word]]) -> N
         extra += words[at:]
     for slot in slots:
         if slot.required and slot.least:
-            result.problems.append(f"{command.path} needs {slot.name}")
+            result.lack(f"{command.path} needs {slot.name}")
     for word in extra:
         if any(c.open for c in command.chain):
             result.open.append(f"{word.text} may be an argument")
@@ -496,9 +505,9 @@ def _positionals(result: Check, command: Command, groups: list[list[Word]]) -> N
 def _missing(result: Check, command: Command, seen: Mapping[int, str], program: Program) -> None:
     for option in command.options:
         if option.names and option.required and not option.when and id(option) not in seen:
-            result.problems.append(f"{command.path} needs {option.name}")
+            result.lack(f"{command.path} needs {option.name}")
     groups = {o.group for o in command.options if o.group is not None and o.group_required}
     for group in groups:
         members = [o for o in command.options if o.group == group]
         if not any(id(o) in seen for o in members):
-            result.problems.append(f"{command.path} needs one of {', '.join(o.name for o in members)}")
+            result.lack(f"{command.path} needs one of {', '.join(o.name for o in members)}")

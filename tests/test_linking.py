@@ -296,7 +296,7 @@ class InterruptionTests(ProjectCase):
         self.cli("snapshot", self.config)
         self.cli("extract", self.config)
         twin = Path(shutil.copytree(self.base / "work", self.base / "twin")) / "project.toml"
-        self.cli("audit", twin, code=1)
+        self.cli("audit", twin, code=3)  # Most options of the program are in no document.
         original, calls = linking._save, iter(range(100))
 
         def failing(*args):
@@ -305,7 +305,7 @@ class InterruptionTests(ProjectCase):
             return original(*args)
         with patch.object(linking, "PAGES", 1), patch.object(linking, "_save", failing):
             self.cli("audit", self.config, code=130)
-        self.cli("audit", self.config, code=1)
+        self.cli("audit", self.config, code=3)
 
         def state(config: Path) -> list[tuple[str, str, str]]:
             with Store.open(load_project(config).state, readonly=True) as store:

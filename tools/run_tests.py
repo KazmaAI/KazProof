@@ -25,10 +25,12 @@ def units(path: Path) -> list[Unit]:
         tree = ast.parse(path.read_text(encoding="utf-8"))
     except SyntaxError:
         return [(path, "", ())]
-    found = []
+    found, own = [], {}
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
-            names = [i.name for i in node.body if isinstance(i, ast.FunctionDef) and i.name.startswith("test")]
+            inherited = [n for b in node.bases if isinstance(b, ast.Name) for n in own.get(b.id, ())]
+            names = list(dict.fromkeys([*inherited, *(i.name for i in node.body if isinstance(i, ast.FunctionDef) and i.name.startswith("test"))]))
+            own[node.name] = names
             parts = max(1, -(-len(names) // GROUP))
             # Taking every n-th test spreads neighbours, which are often equally slow.
             found += [(path, node.name, tuple(names[i::parts])) for i in range(parts) if names]

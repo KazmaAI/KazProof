@@ -14,7 +14,7 @@ from ..evidence.links import proofs
 from ..observe import baseline
 from ..project import Rule, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, extracting
+from . import comparing, extracting, surface
 from .auditing import CLOSED, ensure, exemption, inputs, moment_of, rule_wire, standing
 from .capture import current_view, view_of
 from .outcome import Outcome, table
@@ -74,9 +74,11 @@ def blockers(store: Store, basis: dict[str, Any], now: str) -> list[dict[str, An
     add((e.id for e in proofs(store) if e.status not in ("resolved", "moved")), "evidence that could not be located")
     add((p.id for p in store.heads("packet") if p.status in ("open", "claimed")), "changes that wait for a review")
     add((c.id for c in comparing.work(store)), "differences, figures or dates in documents that nobody reviewed")
-    pages = [c for c in store.heads("coverage") if c.status != "checked" and not (c.method == extracting.METHOD_COVERAGE and c.status == "not_inspected")]
+    pages = [c for c in store.heads("coverage") if c.status != "checked" and c.method != surface.METHOD and not (c.method == extracting.METHOD_COVERAGE and c.status == "not_inspected")]
     add((c.path for c in pages), "pages with an incomplete review")
     add(unreviewed(store, store.heads("source")), "pages that nobody reviewed")
+    add(surface.gaps(store), "public names that no document describes")
+    add((c.extra["name"] for c in surface.recorded(store) if c.inaccessible), "programs or registries that were not read completely")
     add((name for name, ident in basis["snapshots"].items() if ident is None), "sources without a snapshot")
     add((name for name, ident in basis["snapshots"].items() if ident and store.get(ident).completeness != "complete"), "sources with gaps")
     if not decisions:

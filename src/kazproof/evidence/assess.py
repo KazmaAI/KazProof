@@ -306,7 +306,21 @@ class Assessor:
 
     # Decisions ------------------------------------------------------------------------------
 
-    def candidates(self, claim: r.Claim, bindings: list[r.Binding]) -> tuple[list[Candidate], list[Any], list[r.Evidence]]:
+    def _tested(self, run: Mapping[str, Any]) -> bool:
+        """Whether a run tested the product as it was captured. Files without a history do not tell."""
+        revisions = [view.manifest.revision for s in self.sources.values() if s.role == "behavior" and s.connector == "git" and (view := self.view(s.id)) is not None]
+        tested = str(run.get("revision") or "")
+        return not revisions or len(tested) >= 7 and any(x.startswith(tested) or tested.startswith(x) for x in revisions)
+
+    def _run(self, claim: r.Claim, run: Mapping[str, Any], old: bool) -> values.Judgment:
+        if other := figures.unlike(passage_of(claim.id, claim, Glossary(()), source="", path=""), run):
+            return values.Judgment("unknown", other)
+        judgment = values.judge_run(claim.predicate, run)
+        if old and judgment.state == "agrees":
+            return values.Judgment("unknown", f"the recorded run {run['name']} tested another revision than the captured product")
+        return judgment
+
+    def candidates(self, claim: r.Claim, bindings: list[r.Binding], target: r.SourceRecord) -> tuple[list[Candidate], list[Any], list[r.Evidence]]:
         found, key, records = [], [], []
         for binding in sorted(bindings, key=lambda b: b.selector):
             selector, evidence, why = self.evidence(binding.selector)
@@ -316,11 +330,13 @@ class Assessor:
                 scope = selector.scope.inherit(self._reach(*self._governing(selector))).inherit(source.scope)
             elif selector.form == "receipt" and evidence is not None and evidence.observed:
                 scope = selector.scope.inherit(self._measured(evidence.observed)).inherit(source.scope)
+            # What a policy demands holds for the product as it is now. An old success does not show that.
+            old = target.role == "obligation" and selector.form == "receipt" and evidence is not None and bool(evidence.observed) and not self._tested(evidence.observed)
             status = evidence.status if evidence else "unavailable"
             at = statement_time(claim.scope, self.moment)
             # A place that moved with unchanged content proves the same as before.
             key.append([selector.id, binding.role, "resolved" if status == "moved" else status, evidence.content_digest if evidence else None,
-                        plain(surroundings(evidence)) if evidence else None, source.name, source.role, source.approval, scope_key(scope, at), *([binding.agreed] if binding.agreed else [])])
+                        plain(surroundings(evidence)) if evidence else None, source.name, source.role, source.approval, scope_key(scope, at), *([binding.agreed] if binding.agreed else []), *(["old"] if old else [])])
             if evidence is not None:
                 records.append(evidence)
             if binding.role != "decisive":
@@ -331,16 +347,18 @@ class Assessor:
             elif evidence is not None and evidence.status == "resolved" and selector.form in PROGRAM:
                 judgment = usage.judge(passage_of(claim.id, claim, Glossary(()), source="", path=""), evidence.observed) if evidence.observed is not None else \
                     values.Judgment("unknown", f"{selector.key} is too large to compare")
+            elif evidence is not None and evidence.status in ("resolved", "moved") and selector.form == "receipt":
+                judgment = self._run(claim, evidence.observed, old) if evidence.observed else values.Judgment("unknown", f"the recorded run {selector.key} is too large to compare")
             elif evidence is not None and evidence.status in ("resolved", "moved") and claim.predicate is not None:
                 language = view.entries[evidence.locator.path].language if (view := self.view(selector.source)) and evidence.locator.path else None
-                other = figures.unlike(passage_of(claim.id, claim, Glossary(()), source="", path=""), evidence.observed) if selector.form == "receipt" else ""
-                judgment = values.Judgment("unknown", other) if other else values.judge(claim.predicate, evidence.observed, form=selector.form, name=selector.key,
-                                                                                        language=language or claim.language)
-            name = selector.origin.id if selector.origin else f"{source.name}: {selector.key}" if selector.form in PROGRAM else selector.id
+                judgment = values.judge(claim.predicate, evidence.observed, form=selector.form, name=selector.key, language=language or claim.language)
+            name = selector.origin.id if selector.origin else f"{source.name}: {selector.key}" if selector.form in PROGRAM else \
+                f"{source.name}/{selector.path}" + (f" {selector.key or selector.quote or ''}".rstrip()[:80] if selector.form != "lines" else f":{selector.lines[0]}")
             if selector.form == "statement":
                 place = self._governing(selector)[0]
                 name = f"{source.name}/{place.locator.path or place.path}:{place.locator.start_line}"
-                status = ", ".join([status, *(evidence.limitations if evidence else ())])
+            if evidence is not None and (selector.form == "statement" or status not in ("resolved", "moved")):
+                status = ", ".join([status, *evidence.limitations])
             found.append(Candidate(evidence.ref if evidence else "", name, source, scope, judgment, status if evidence else why, selector.form))
         return found, key, records
 
@@ -377,7 +395,7 @@ class Assessor:
         target = self.sources[occurrence.source]
         if imported is None and all(b.role == "none" for b in bindings):
             return self._withdrawn(occurrence, claim, question)
-        candidates, parts, records = self.candidates(claim, [b for b in bindings if b.role != "none"])
+        candidates, parts, records = self.candidates(claim, [b for b in bindings if b.role != "none"], target)
         statement = [claim.text, *(plain(getattr(claim, n)) for n in r.MATERIAL), list(claim.context), occurrence.source, occurrence.edition,
                      occurrence.state]
         key = digest([ENGINE, statement, question, self.authority.key(claim, question), [target.name, target.role, plain(target.scope)],
@@ -391,7 +409,7 @@ class Assessor:
         common = dict(id=name, rev=1, project=self.store.project, occurrence=occurrence.ref, question=question, dependency_key=key,
                       expires_at=ruling.expires_at)
         proof = tuple(e.ref for e in records)
-        compared = any(c.form in ("statement", *PROGRAM) for c in candidates)
+        compared = any(c.form in ("statement", *PROGRAM) or c.form == "receipt" and claim.predicate is None for c in candidates)
         settled = any(c.judgment.state != "unknown" for c in ruling.used if c.judgment is not None)
         if settled or claim.predicate is not None and not compared:
             decision = r.Decision(verdict=ruling.verdict, reason=ruling.reason, method="structured", actor="kazproof", decided_at=self.now,

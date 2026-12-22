@@ -15,7 +15,7 @@ from ..evidence.links import WITHDRAWN, decisions, proofs
 from ..observe import affected
 from ..project import Project, Rule, load_project
 from ..storage.store import Change, Clock, Store, system_clock
-from . import comparing, extracting, linking
+from . import comparing, extracting, linking, surface
 from .capture import completeness, current_view, latest_snapshot, source_record, take, view_of
 from .outcome import Outcome, count, table
 from .policy import moment_of, policy_digest, rule_wire
@@ -37,18 +37,43 @@ def assessor(store: Store, project: Project, moment: str, *, reuse: bool = False
                     looked={r.named_id("source", k): v for k, v in (evaluated(store) or {}).get("snapshots", {}).items() if v}, max_age=project.max_age_days)
 
 
+def _rules(store: Store, item: Assessment) -> bool:
+    return store.get(item.occurrence.source).role == "obligation"
+
+
+def _product(item: Assessment) -> dict[str, str]:
+    """The state of the product that the decision rests on."""
+    return {e.id: e.content_digest or e.status for e in item.records if e.kind == "evidence"}
+
+
+def _same_product(store: Store, item: Assessment, found: r.Finding) -> r.Finding | None:
+    """A defect of the product stays open if only the policy was edited. A person has to confirm that the duty was lifted."""
+    before = (found.extra or {}).get("product")
+    if not before or not _rules(store, item):
+        return None
+    now = _product(item)
+    held = {i: now.get(i) or ((e := store.find(i)) and (e.content_digest or e.status)) for i in before}
+    if held != dict(before):
+        return None
+    done = "was removed from the policy" if item.state == "gone" else "was changed in the policy"
+    return replace(found, reason=f"The duty {done}, the product is the same. A person has to confirm that the duty was lifted.", extra={**plain(found.extra), "key": "policy"})
+
+
 def finding_for(store: Store, item: Assessment) -> r.Finding | None:
     """Open, reopen or move a finding with its decision. A correction never closes it here."""
     decision = item.decision
     ident = r.make_id("finding", decision.id)
     found = store.find(ident)
     extra = plain(item.claim.extra) if item.claim.extra else {}
+    waits = found is not None and found.status not in (*CLOSED, "awaiting_verification")
+    if waits and decision.method != "review" and (item.state == "gone" or decision.verdict not in ("contradicted", "conflict")) and (kept := _same_product(store, item, found)):
+        return kept
     if item.state == "gone":
-        if found is not None and found.status not in (*CLOSED, "awaiting_verification"):
+        if waits:
             # Without the key of the decision, the finding opens again if the same wrong statement returns.
             return replace(found, status="awaiting_verification", reason=item.reasons[0], extra={"key": "gone"})
         return None
-    if decision.method == WITHDRAWN and found is not None and found.status not in (*CLOSED, "awaiting_verification"):
+    if decision.method == WITHDRAWN and waits:
         return replace(found, status="awaiting_verification", reason=decision.reason, extra={"key": decision.dependency_key})
     if decision.verdict in ("contradicted", "conflict"):
         if found is not None and (found.extra or {}).get("key") == decision.dependency_key:
@@ -60,14 +85,14 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
         owner = decision.decision_owner or "unassigned"
         fields = dict(type=kind, severity=severity, title=item.claim.text[:300], owner=owner, actual=decision.reason,
                       impact=extra.get("impact") or "Not stated. Severity is the default until a reviewer sets it.",
-                      extra={"key": decision.dependency_key})
+                      extra={"key": decision.dependency_key, **({"product": _product(item)} if _rules(store, item) else {})})
         if found is None:
             return r.Finding(id=ident, rev=1, project=store.project, decisions=(decision.id,), status="open", **fields)
         reopened = found.status in (*CLOSED, "awaiting_verification")
         keep = {k: getattr(found, k) for k in ("severity", "impact", "owner")} if not reopened or found.severity != "Medium" else {}
         return replace(found, status="open" if reopened else found.status, reason="The evidence contradicts the statement again." if reopened else found.reason,
                        **{**fields, **keep})
-    if found is not None and found.status not in (*CLOSED, "awaiting_verification") and decision.verdict in ("supported", "partial"):
+    if waits and decision.verdict in ("supported", "partial"):
         return replace(found, status="awaiting_verification", reason="The newest evidence no longer contradicts the statement.",
                        extra={"key": decision.dependency_key})
     return None
@@ -133,10 +158,11 @@ def inputs(store: Store, project: Project, moment: str) -> dict[str, Any]:
 
 def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: bool = False, only: Mapping[str, Any] | None = None,
              operation: str = "audit", describe: Callable[[Assessment], dict[str, Any] | None] | None = None,
-             confirmed: Iterable[tuple[str, str]] = ()) -> r.Run:
+             confirmed: Iterable[tuple[str, str]] = (), noted: Mapping[str, Any] | None = None) -> r.Run:
     """Assess occurrences in durable batches. Repeating an interrupted run continues behind the last batch.
 
     `describe` turns an assessment into a report row before it is written. Rows are saved with their batch.
+    `noted` is kept with the finished run, so that the next one can tell what is new.
     """
     idents = sorted(only) if only is not None else store.ids("occurrence")
     with store.change("sources", actor=actor, reason="Configured sources") as change:
@@ -161,14 +187,15 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
             write(store, change, items, run.id, start + 1, pending)
             run.advance(start + len(batch), {**basis, "assessed": total, "rows": rows})
     # The inputs are kept with the result, so a later run can tell which of them changed.
-    run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents)})
+    run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents), **(noted or {})})
     return store.run(run.id)
 
 
 def ensure(store: Store, project: Project, moment: str, *, actor: str) -> None:
     """Evaluate unless a completed run already used exactly these inputs."""
     if evaluated(store) != inputs(store, project, moment):
-        evaluate(store, project, moment, actor=actor)
+        told = surface.reported(store)
+        evaluate(store, project, moment, actor=actor, noted=None if told is None else {surface.GAP: told})
 
 
 INPUTS = ("engine", "policy", "moment", "snapshots", "statements", "sources", "rules", "max_age_days")
@@ -229,9 +256,18 @@ def standing(store: Store) -> dict[str, Any]:
     undecided = sum(d.method == "unjudged" for d in current)
     sort = lambda c: dict(sorted(c.items()))  # noqa: E731
     pairs = Counter(c.relation for c in comparing.work(store))
+    shown = surface.recorded(store)
     return {"verdicts": sort(verdicts), "comparisons": sort(pairs), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"], "set_aside": linked["set aside"],
             "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
-            "undecided": undecided, "unclassified": unclassified}
+            "undecided": undecided, "unclassified": unclassified, "duties": duties(store, decided),
+            "undocumented": sum(len((c.extra or {}).get(surface.GAP, ())) for c in shown), "unread": sum(bool(c.inaccessible) for c in shown)}
+
+
+def duties(store: Store, decided: set[str]) -> int:
+    """What a policy demands and nobody compared with the product. Many duties bind people, so this alone is no gap."""
+    ruling = {s.id for s in store.heads("source") if s.role == "obligation"}
+    return sum(o.source in ruling and o.state == "current" and o.id not in decided and (c := store.get(o.claim)).disposition == "checkable" and c.modality in ("must", "must_not")
+               for o in store.heads("occurrence")) if ruling else 0
 
 
 def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]:
@@ -250,7 +286,7 @@ def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]
 
 def incomplete(state: dict[str, Any]) -> bool:
     """True while something required is unknown, unresolved or waiting for a reviewer."""
-    return bool(state["verdicts"].get("insufficient") or state["verdicts"].get("partial") or state["unlinked"] or state["review"] or state["comparisons"]
+    return bool(state["verdicts"].get("insufficient") or state["verdicts"].get("partial") or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"]
                 or any(n for k, n in state["occurrences"].items() if k != "resolved")
                 or any(n for k, n in state["evidence"].items() if k not in ("resolved", "moved")))
 
@@ -259,7 +295,8 @@ def summary_line(state: dict[str, Any]) -> str:
     verdicts = {k: n - (state["undecided"] if k == "insufficient" else 0) for k, n in state["verdicts"].items()}
     parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else [])
     return ", ".join([*parts, f"{state['review'] + state['undecided']} waiting for a person", count(open_findings(state), "open finding"),
-                      *([count(sum(state["comparisons"].values()), "point") + " to review in documents"] if state["comparisons"] else [])])
+                      *([count(sum(state["comparisons"].values()), "point") + " to review in documents"] if state["comparisons"] else []),
+                      *([count(state["undocumented"], "public name") + " in no document"] if state["undocumented"] else [])])
 
 
 def open_findings(state: dict[str, Any]) -> int:
@@ -275,18 +312,23 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         reports = take(store, project, project.sources, actor=actor) if capture else []
         read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
         links = linking.refresh(store, project, actor=actor)
+        public = surface.refresh(store, project, actor=actor)
         pairs = comparing.follow(store, project, moment, actor=actor)
-        run = evaluate(store, project, moment, actor=actor).id
+        run = evaluate(store, project, moment, actor=actor, noted={surface.GAP: surface.gaps(store)}).id
         state = standing(store)
-    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + pairs.notes
+    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + pairs.notes + (public.notes if public else [])
     partial = incomplete(state) or completeness(reports) != "complete"
     opened = open_findings(state)
     lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), ("open findings", opened), ("not linked", state["unlinked"]),
                                                ("waiting for a person", state["review"] + state["undecided"]),
-                                               *((f"{relation} in documents", n) for relation, n in state["comparisons"].items())])]
+                                               *((f"{relation} in documents", n) for relation, n in state["comparisons"].items()),
+                                               *([("public names in no document", state["undocumented"])] if state["undocumented"] else []),
+                                               *([("duties not compared with the product", state["duties"])] if state["duties"] else [])])]
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     if links.new:
         lines.append(f"Linked {count(links.new, 'statement')} to command lines in the code")
+    if state["undocumented"]:
+        lines.append("Use kazproof inventory to see the public names that no document describes")
     if partial:
         lines.append("Incomplete. Use kazproof explain with a claim, or --json for every gap.")
     return Outcome("audit", {"moment": moment, "state": state, "gaps": gaps}, lines, "findings" if opened else "ok",

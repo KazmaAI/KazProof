@@ -16,7 +16,7 @@ from .quantities import Fact, facts
 from .regions import PROSE, Block, Document
 from .text import squash
 
-VERSION = f"2.{DOCUMENTS}.{commands.VERSION}"
+VERSION = f"3.{DOCUMENTS}.{commands.VERSION}"
 LONGEST = 4000  # characters of one sentence, longer ones are kept whole and stay unclassified
 _END = re.compile(r"[.!?؟。！？]+[\"'\u201d\u2019\u00bb)\]]*(?=\s|$)")
 _OPEN = {"(": ")", "[": "]", "«": "»", "\u201c": "\u201d", '"': '"'}
@@ -95,6 +95,13 @@ class _Clause:
         for found in re.finditer(pattern, self.masked):
             if found.end() > found.start():
                 yield self.places[found.start()], self.places[found.end() - 1] + 1
+
+    def part(self, start: int, end: int) -> _Clause:
+        """The same text and protection, only shorter. A word inside code is no verb."""
+        result = _Clause(self.text[start:end], self.pack)
+        result.hidden[:end - start] = self.hidden[start:end]
+        result.masked = "".join("\0" if result.hidden[result.places[i]] else c for i, c in enumerate(result.plain))
+        return result
 
     @property
     def named(self) -> bool:
@@ -272,7 +279,7 @@ def _segments(clause: _Clause, start: int, end: int, phrases: list[tuple[int, in
         if joined[i] and i not in listed and not re.match(pack.contrast, folded(text[slice(*pieces[i])])[0].strip()):
             last = next((j for j in range(i, len(pieces)) if not joined[j]), len(pieces) - 1)
             run = range(i, last + 1)
-            if any(verbal(_Clause(text[slice(*pieces[j])], pack)) is None for j in run) and not any(
+            if any(verbal(clause.part(*pieces[j])) is None for j in run) and not any(
                     f.kind == "number" and f.unit for j in run for f in facts(text[slice(*pieces[j])], pack.tag)):
                 listed.update(run)
     kept, spoken = [pieces[0]], False
@@ -281,7 +288,7 @@ def _segments(clause: _Clause, start: int, end: int, phrases: list[tuple[int, in
             kept[-1] = (kept[-1][0], b)
             continue
         first, last = kept[-1]
-        left, right = _Clause(text[first:last], pack), _Clause(text[a:b], pack)
+        left, right = clause.part(first, last), clause.part(a, b)
         if number == 1 and joined[1] and re.match(pack.fronted, left.plain.strip()):
             kept[-1], spoken = (first, b), True
             continue

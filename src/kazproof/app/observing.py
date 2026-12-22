@@ -17,7 +17,7 @@ from ..observe.affected import Affected, find
 from ..observe.graph import Graph
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, extracting, linking
+from . import comparing, extracting, linking, surface
 from .auditing import anchor, audit, evaluate, evaluated, inputs, moment_of, packet_id, standing, summary_line
 from .capture import completeness, current_view, take, view_of
 from .outcome import Outcome, count
@@ -220,7 +220,7 @@ def _direct_lines(rows: list[dict[str, Any]]) -> list[str]:
 
 def present(result: dict[str, Any], affected: Affected) -> tuple[list[str], int]:
     direct, gaps, groups = result["direct"], result["gaps"], result["related"]
-    if result["quiet"] and not direct and not result["comparisons"]:
+    if result["quiet"] and not direct and not result["comparisons"] and not result["undocumented"]:
         return [f"No change since the evaluation at {result['base']}."], 0
     now = f", now at {result['moment']}" if result["moment"] != result["base"] else ""
     lines = [f"Compared with the evaluation at {result['base']}{now}" if result["base"] else f"First evaluation at {result['moment']}"]
@@ -232,6 +232,10 @@ def present(result: dict[str, Any], affected: Affected) -> tuple[list[str], int]
     if result["comparisons"]:
         listed, hidden = comparing.grouped(result["comparisons"])
         lines += ["", f"In documents: {count(len(result['comparisons']), 'new point')}", *(f"  {x}" for x in listed)]
+    if result["undocumented"]:
+        rows = surface.told(result["undocumented"])
+        lines += ["", f"In no document: {count(len(result['undocumented']), 'new public name')}", *(f"  {x}" for x in rows[:GAPS])]
+        hidden += max(0, len(rows) - GAPS)
     if gaps:
         lines += ["", f"Not covered: {len(gaps)}"]
         lines += [f"  {x['source']}/{x['path']}{':' + str(x['line']) if x['line'] else ''}  {x['reason']}  {(x['name'] or '')[:60]}".rstrip() for x in gaps[:GAPS]]
@@ -258,6 +262,9 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
             preview.enter_context(store.preview())
         read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
         links = linking.refresh(store, project, actor=actor)
+        public = surface.refresh(store, project, actor=actor)
+        told = surface.reported(store)
+        unnamed = surface.opened(store, project, told)
         pairs = comparing.follow(store, project, moment, actor=actor)
         opened = [comparing.row(store, c) for c in pairs.opened]
         base, now = evaluated(store), inputs(store, project, moment)
@@ -266,10 +273,11 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
         only = None if full or affected.full else affected.occurrences
         reporter = Reporter(store, affected, first=base is None, check=check)
         run = None
-        if affected.quiet and base == now and not full:
+        noted = surface.gaps(store)
+        if affected.quiet and base == now and not full and noted == told:
             rows, assessed = [], 0
         else:
-            done = evaluate(store, project, moment, actor=actor, reuse=only is not None, only=only, operation="watch", describe=reporter)
+            done = evaluate(store, project, moment, actor=actor, reuse=only is not None, only=only, operation="watch", describe=reporter, noted={surface.GAP: noted})
             rows, assessed, run = plain(done.stats["rows"]), done.stats["assessed"], done.id if record else None
         rows = order(rows)
         gaps = unlinked(store, affected) if base is not None else []
@@ -277,19 +285,19 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
         for group in groups:
             group["titles"] = [title(store, m) for m in group["members"]]
         state = standing(store)
-    missing = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + pairs.notes
+    missing = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + pairs.notes + (public.notes if public else [])
     missed = sum(x["unexplained"] for x in rows)
     if missed:
         missing.append({"source": "", "subject": "dependency index", "reason": "missed_invalidation",
                         "detail": f"{missed} answers changed that the incremental comparison would not have rechecked. This run corrected them"})
     result = {"base": base["moment"] if base else None, "moment": moment, "full": affected.full or ("requested" if full else ""), "assessed": assessed,
               "quiet": affected.quiet, "changes": plain([c for s in affected.sources for c in s.changes]), "policy": affected.policy,
-              "direct": rows, "comparisons": opened, "gaps": gaps, "related": groups, "standing": state, "recorded": record}
+              "direct": rows, "comparisons": opened, "undocumented": unnamed, "gaps": gaps, "related": groups, "standing": state, "recorded": record}
     lines, hidden = present(result, affected)
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     lines += [f"Incomplete: {x['source']} {x['subject']} ({x['reason']}) {x['detail']}".rstrip() for x in missing[:GAPS]]
     lines.append(f"Standing: {summary_line(state)}" if record else f"A watch would leave: {summary_line(state)}. Nothing was recorded")
-    worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows) or bool(opened)
+    worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows) or bool(opened) or bool(unnamed)
     return Outcome(command, result, lines, "findings" if worse else "ok", completeness="partial" if missed or completeness(reports) != "complete" else "complete", run=run,
                    revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=missing, suppressed=hidden + max(0, len(missing) - GAPS))
 

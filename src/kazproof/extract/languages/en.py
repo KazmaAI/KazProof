@@ -158,7 +158,7 @@ EN = register(Language(
         joins=("and", "or"),
         generic=frozenset("""option setting example more detail note argument parameter flag value default use set give specify define control choose select name pass provide command determine number amount count how many max
             maximum min minimum limit large small least mandatory optional require variable environment line omit leave unless otherwise mean stand give several exceed reach accept support allow take possible valid
-            one either between together cover each every time change adjust configure configuration valid override precedence priority repeat several multiple once more input enter tell say switch""".split()),
+            one either between together cover each every time change adjust configure configuration valid override precedence priority repeat several multiple once more input enter tell say switch description meaning purpose explanation function type""".split()),
         contrary={a: b for pair in ("older newer", "before after", "first last", "oldest newest", "early late", "ascending descending", "up down", "increase decrease", "hide show", "largest smallest",
                                     "maximum minimum", "max min", "longest shortest", "input output", "read write", "import export", "encrypt decrypt", "compress decompress", "begin end", "local remote",
                                     "include exclude", "keep delete", "skip process", "enable disable", "allow deny", "public private", "always never", "more less", "above below", "upload download",

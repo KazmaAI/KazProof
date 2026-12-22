@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import sys
 import tomllib
 import unittest
@@ -91,6 +92,14 @@ class MeaningTests(unittest.TestCase):
         found = extract(document, "en").statements
         self.assertEqual([s.text for s in found], [text[:46], text[47:]])
         self.assertEqual([(p.text, p.subject) for p in found[0].parts], [("It is reported", ""), ("sample remove confirms it", "")])
+
+    def test_a_word_inside_code_is_no_verb(self):
+        """`purge` belongs to the name of the option, so nothing is asserted before `and`."""
+        for text in ("`records purge --yes` and `records purge --dry-run` cannot be combined.", "`export start` and `export stop` need a name."):
+            with self.subTest(text):
+                self.assertEqual(analyse(text, "en", protected=[m.span() for m in re.finditer(r"`[^`]*`", text)]).parts, ())
+        text = "`export start` writes a file and `export stop` deletes it."
+        self.assertEqual(len(analyse(text, "en", protected=[m.span() for m in re.finditer(r"`[^`]*`", text)]).parts), 2)
 
     def test_contrast_without_a_verb(self):
         item = analyse("خطة الفريق متاحة للجميع، أما خطة الأعمال فهي للشركات.", "ar")

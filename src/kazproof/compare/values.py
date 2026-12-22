@@ -13,7 +13,7 @@ from ..extract.languages import language as pack_for
 from ..extract.quantities import Fact, convert, facts, unit_name
 from ..extract.text import squash
 
-VERSION = "3"
+VERSION = "4"
 _ORDER = {"eq": lambda a, b: a == b, "ne": lambda a, b: a != b, "lt": lambda a, b: a < b, "le": lambda a, b: a <= b,
           "gt": lambda a, b: a > b, "ge": lambda a, b: a >= b}
 _SIGN = {"eq": "", "ne": "not ", "lt": "less than ", "le": "at most ", "gt": "more than ", "ge": "at least ", "approx": "about "}
@@ -142,23 +142,29 @@ def _text(predicate: Predicate, observed: Any, *, prose: bool) -> Judgment:
     return _settle((seen == claimed) is (predicate.operator == "eq"), show(claimed), show(seen))
 
 
-def _receipt(predicate: Predicate, facts_: Mapping[str, Any]) -> Judgment:
-    """A recorded run supports a statement only with its outcome, date and revision."""
+def judge_run(predicate: Predicate | None, facts_: Mapping[str, Any]) -> Judgment:
+    """A recorded run supports a statement only with its outcome, date and revision. A person said which run tests which statement."""
     outcome = facts_["outcome"]
     lacking = [n for n in ("performed_at", "revision") if not facts_.get(n)]
     if outcome in ("skipped", "error"):
         return Judgment("unknown", f"the recorded run {facts_['name']} was {outcome}")
     if lacking:
         return Judgment("unknown", f"the recorded run does not state its {' and '.join(lacking).replace('performed_at', 'date')}")
-    claimed = _number(predicate.value)
+    claimed = _number(predicate.value) if predicate is not None else None
     if claimed is not None and predicate.operator in _ORDER:
         value = _number(facts_.get("value"))
+        if value is None and outcome == "failed":
+            return Judgment("disagrees", f"the recorded run {facts_['name']} failed at revision {facts_['revision']}")
         if value is None:
             return Judgment("unknown", "the recorded run has no value")
         if predicate.unit == "percent" and not facts_.get("population"):
             return Judgment("unknown", "a share needs the population it was measured on")
         return _compare(predicate, claimed, Fact("number", value, unit_name(str(facts_.get("unit") or "")) or facts_.get("unit"), 0, 0),
                         f" at revision {facts_['revision']}")
+    if outcome == "measured" and (predicate is None or predicate.value != outcome):
+        return Judgment("unknown", f"the recorded run {facts_['name']} measured something, the statement names no value")
+    if predicate is None:
+        return Judgment("agrees" if outcome == "passed" else "disagrees", f"the recorded run {facts_['name']} {outcome} at revision {facts_['revision']}")
     wanted = predicate.value if isinstance(predicate.value, str) else "passed"
     return _settle(outcome == wanted, wanted, outcome)
 
@@ -168,7 +174,7 @@ def judge(predicate: Predicate, observed: Any, *, form: str, name: str | None = 
     prose = form in ("quote", "lines", "bytes", "heading", "element", "page")
     operator = predicate.operator
     if form == "receipt":
-        return _receipt(predicate, observed)
+        return judge_run(predicate, observed)
     if operator in ("exists", "absent"):
         present = not observed if form == "absence" else predicate.value in observed if form == "inventory" else observed is not None
         state = present is (operator == "exists")

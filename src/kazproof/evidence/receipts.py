@@ -15,6 +15,7 @@ from ..extract.xml import Xml, parse_xml
 
 FORMAT = "kazproof.receipts"
 FIELDS = ("name", "method", "outcome", "performed_at", "revision", "environment", "population", "value", "unit", "limitations", "scope")
+REQUIRED = ("name", "method", "outcome", "performed_at")
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,8 @@ def _native(text: Text) -> list[Result]:
         row = node.plain()
         if not isinstance(row, dict) or set(row) - set(FIELDS):
             raise Malformed(f"receipts[{index}] has unknown fields", node.start)
+        if lacking := [n for n in REQUIRED if n not in row]:
+            raise Malformed(f"receipts[{index}] needs {', '.join(lacking)}", node.start)
         scope = row.get("scope", {})
         try:  # The record type owns the rules. Nothing is stored here.
             Receipt(id="receipt:check", rev=1, project="check", **{**row, "scope": Scope.of(scope), "limitations": tuple(row.get("limitations", ()))})

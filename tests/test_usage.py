@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import sys
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +39,48 @@ class LabelledSetTests(unittest.TestCase):
                    "records serve: The server listens on port 8080 unless `RECORDS_PORT` is set.: open instead of yes",
                    "records serve: `--timeout` defaults to half a minute.: open instead of yes",
                    "ferry trips find: Trips in the next 48 hours are the furthest `--within` can reach.: open instead of yes")
+
+    def test_fourth_set(self):
+        """A sentence names an option together with its command, as in `records export --days`."""
+        data = tomllib.loads((ROOT / "tests/fixtures/programs-named.toml").read_text(encoding="utf-8"))
+        self.assertEqual((programs.differences("programs-named.toml"), {x.get("lang") for x in data["sentence"]}), (([], 34), {None, "ar"}))
+
+    def test_help_texts_with_a_denial_or_an_order(self):
+        """Both sentences were contradicted wrongly on pages of this project."""
+        def state(meaning: str, text: str) -> str:
+            found = {"command": "notes tidy", "options": [], "meaning": meaning}
+            page = read(f"# notes tidy\n\n{text}\n".encode(), "text/markdown", "a.md")
+            claim = read_page(page, "en", Glossary(()), "notes").items[0].claim
+            return judge(passage_of("a", claim, Glossary(()), source="", path=""), found).state
+        for meaning, text, wanted in (
+                ("confirm that a statement which is no longer found was removed on purpose", "`notes tidy` confirms the removal.", "unknown"),
+                ("migrate the state format after a backup", "`notes tidy` saves the old database before it migrates.", "unknown"),
+                ("delete notes after the backup", "`notes tidy` deletes notes before the backup.", "disagrees"),
+                ("delete notes before the backup", "`notes tidy` deletes notes before the backup.", "unknown"),
+                ("do not delete notes", "`notes tidy` deletes notes.", "disagrees"), ("delete notes", "`notes tidy` does not delete notes.", "disagrees"),
+                ("delete notes that have no text", "`notes tidy` does not delete notes.", "unknown")):
+            with self.subTest(meaning, text=text):
+                self.assertEqual(state(meaning, text), wanted)
+
+    def test_a_part_of_a_command_is_no_mistake(self):
+        """Only a code sample promises that a command works as it stands."""
+        known = programs.fixtures()
+        for text, wanted in (("Write a week with `records export --days 7`.", "open"), ("Write a week with `records export --days seven`.", "no"),
+                             ("`records purge --yes --dry-run` asks nothing.", "no"), ("```console\n$ records export --days 7\n```", "no")):
+            with self.subTest(text):
+                self.assertEqual(programs.sentence_state(programs.said(f"# Tips for records\n\n{text}\n", "en", known)), wanted)
+
+    def test_tables_and_lists_of_options(self):
+        """The first cell of a row names its subject, whatever the other cells mention."""
+        known = programs.fixtures()
+        for page, wanted in (
+                ("# records export\n\n| Option | Default | Description |\n|---|---|---|\n| `--days` | 30 | Only records of the last days |\n| `--limit` | 500 | Largest number of rows |\n",
+                 {("--days", "agrees"), ("--limit", "disagrees"), ("--limit", "agrees")}),
+                ("# Commands of records\n\n| Command | Purpose |\n|---|---|\n| `export` | write records to a file |\n| `clean` | delete old records |\n", {("export", "agrees"), ("clean", "unknown")}),
+                ("# Settings of records\n\n| Variable | Default |\n|---|---|\n| `RECORDS_DAYS` | 30 |\n| `RECORDS_PORT` | 9090 |\n", {("--days", "agrees"), ("--port", "disagrees")}),
+                ("# records export\n\n- `--days`: only records of the last days (default: 30)\n- `--limit` - largest number of rows, 500 by default\n", {("--days", "agrees"), ("--limit", "disagrees")})):
+            with self.subTest(page):
+                self.assertEqual({(x[1].split(" ")[-1], x[2]) for x in programs.said(page, "en", known)}, wanted)
 
     def test_a_changed_program_changes_every_answer(self):
         """The same labels against programs with other values: agreement must not survive."""

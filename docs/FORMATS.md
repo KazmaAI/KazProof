@@ -63,6 +63,26 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 | `scope`, `effective_from`, `effective_to` | Applicability inherited by everything in the source | unknown |
 | `approval`, `owner`, `readers` | Approval state, responsible person or team, permitted principals | unstated, none, unrestricted |
 
+Optional tables name lists of public names and exceptions from them.
+
+| Table | Keys |
+| --- | --- |
+| `[[registries]]` | `id`, `source`, `path` (a pattern), `names` (`keys`, `symbols`, `headings` or `files`, default `keys`) and `key`, the table or list that holds the names. A list can hold strings, or rows with `name`, `id` or `key`. A row with `internal = true`, `hidden = true` or `public = false` is not public |
+| `[[internal]]` | `id`, `names` and `reason`. `records dump` covers the command and everything below it, `records * --trace` the option in every command, `settings retention` everything below that entry |
+
+```toml
+[[registries]]
+id = "settings"
+source = "product"
+path = "config/options.json"
+key = "options"
+
+[[internal]]
+id = "support"
+names = ["records dump", "records * --trace"]
+reason = "Only for the support team"
+```
+
 A `git` source may use the root `.`, because it reads committed objects and never the working copy.
 
 ## Snapshot manifest, schema 1
@@ -126,11 +146,11 @@ A claim is identified by its text, context and scope. The same sentence under an
 
 A page with a `document_id`, `doc_id` or `policy_id` is a controlled document. So is one with an `id` and a date or `supersedes`. Its `version` then counts its editions and says nothing about a version of the product. A later edition in the same source ends the earlier one on its effective date, or at once if neither names a date. Statements of the earlier edition carry that date in `ended`.
 
-Statements of a source with the role `obligation` are evidence for others. They are listed and compared, and they need no evidence themselves. Neither do statements on archived pages, drafts and earlier editions. `standing.set_aside` counts those.
+Statements of a source with the role `obligation` are evidence for others. They are listed and compared. Those that name a command or option are also checked against the product, as [duties](AUDIT.md#duties-of-the-product). The others need no evidence. Neither do statements on archived pages, drafts and earlier editions. `standing.set_aside` counts those.
 
 ## Commands and options in code
 
-`audit` and `watch` read the command lines of every source with the role `behavior` and link statements of publication and translation sources to them. Nothing is executed or imported. Python programs built with `argparse`, `click` or `typer` are supported. A program is found through `[project.scripts]` in `pyproject.toml`, through a `__main__` block or `__main__.py`.
+`audit` and `watch` read the command lines of every source with the role `behavior` and link statements of publication, translation and obligation sources to them. Nothing is executed or imported. Python programs built with `argparse`, `click` or `typer` are supported. A program is found through `[project.scripts]` in `pyproject.toml`, through a `__main__` block or `__main__.py`.
 
 For each option the reader records what decides whether a sentence about it is right.
 
@@ -146,6 +166,14 @@ For each option the reader records what decides whether a sentence about it is r
 The page decides which command a sentence is about: the names in the sentence, its headings, then the page. An option that several commands share is judged for each of them. A program name that two files of one source define is not guessed. A page that never mentions a program is left alone.
 
 A link that KazProof made has the binding `method` `derived`. It is made again when the page or the code changes. If a link no longer applies, its `role` becomes `none` and its history stays. `kazproof review link` sets the evidence by hand and replaces derived links for that question. `kazproof review unlink` refuses one, and it is not made again. The run that links has the operation `link`. It continues after an interruption and writes nothing if nothing changed.
+
+### Public names
+
+`kazproof inventory CONFIG` captures the sources, reads the pages and returns `catalogs`, one entry per program or registry, and `names`, one row per public name with `status`, `kind`, `source`, `path`, `line`, `languages`, the occurrences in `statements` and `examples`, and `reason`. The states are explained under [public names](AUDIT.md#public-names-without-a-statement). `--status` selects some of them. Exit codes: 0 without a gap, 1 for undocumented names, 3 if a program or registry could not be read completely.
+
+The result is stored as `coverage` records with the `method` `inventory`: `completed` lists the documented names, `excluded` the hidden and internal ones with their reason, `inaccessible` what could not be read, and `extra` the rest, with the names `missing` in each language that describes others. `audit` and `watch` update them. The run has the operation `inventory`, and nothing is written if nothing changed.
+
+A name of a registry is found in the text and headings of a statement as a whole word. This shows that a page speaks about it and not that it is right. A key such as `retention.days` is safe, a common word such as `name` is not.
 
 ## Comparisons between documents
 
@@ -247,7 +275,8 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 | `comparisons` | New differences, figures and dates in documents, as described under [comparisons](#comparisons-between-documents) |
 | `gaps` | New or changed content that no recorded statement or evidence covers, and content that could not be read |
 | `related` | Groups of statements that share a text, translation, cause, parent or subject with a direct effect. They were not rechecked |
-| `standing` | Totals of the current state |
+| `undocumented` | Public names that are in no document since this run, with `mentioned`, the lines that contain the name without a statement about it |
+| `standing` | Totals of the current state. `undocumented`, `unread` and `duties` count public names without a statement, incomplete inventories and duties that nobody compared |
 
 `unexplained` is true for an answer that a full recheck changed although the incremental comparison saw no reason. The run is then reported as incomplete, corrects the answer and names the problem under `diagnostics`.
 

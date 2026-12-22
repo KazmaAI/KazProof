@@ -73,6 +73,13 @@ def _ruled(store: Store, graph: Graph, item: Mapping[str, Any]) -> list[Edge]:
     return list(edges.values())
 
 
+def _tests(store: Store) -> list[str]:
+    """Recorded runs that show whether the product does what a policy demands."""
+    ruling = {s.id for s in store.heads("source") if s.role == "obligation"}
+    runs = [s for s in store.heads("selector") if s.form == "receipt"] if ruling else []
+    return [s.id for s in runs if any(o.source in ruling for b in store.referrers(s.id, kind="binding") if b.role != "none" for o in store.referrers(b.claim, kind="occurrence", role="claim"))]
+
+
 def find(store: Store, base: Mapping[str, Any] | None, now: Mapping[str, Any], *, older: Callable[[str], View],
          current: Callable[[str], View | None]) -> Affected:
     if base is None:
@@ -94,6 +101,8 @@ def find(store: Store, base: Mapping[str, Any] | None, now: Mapping[str, Any], *
         except (NotFound, IntegrityError) as error:
             result.full = result.full or f"the earlier snapshot of {name} is not available: {error}"
             continue
+        if store.get(source).role == "behavior":
+            starts.update({i: (Edge("run", f"source:{name}", i, "the product has another revision, which its recorded test may not cover"),) for i in _tests(store)})
         change = compare_views(old, current(source), source)
         result.sources.append(change)
         starts.update({path_node(source, p): () for p in change.paths})

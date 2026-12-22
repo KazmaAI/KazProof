@@ -254,7 +254,11 @@ def _page(selector: Selector, view: View, path: str, prior: Prior | None) -> Ite
 
 def _receipt(selector: Selector, view: View, path: str, prior: Prior | None) -> Iterable[Hit]:
     text = view.text(path)
-    for result in read_receipts(view.data(path), view.media_type(path)):
+    try:
+        results = read_receipts(view.data(path), view.media_type(path))
+    except InvalidInput as error:
+        raise Unreadable(str(error)) from None
+    for result in results:
         if result.name == selector.key:
             facts = {k: v for k, v in result.facts.items() if v is not None}
             start = text.starts[min(result.line, text.line_count) - 1]

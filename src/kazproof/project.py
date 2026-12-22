@@ -10,6 +10,7 @@ import tomllib
 
 from .domain.errors import InvalidInput
 from .domain.scope import Scope
+from .extract.structured import parse_key
 from .sources import select
 
 
@@ -59,6 +60,26 @@ class Term:
 
 
 @dataclass(frozen=True)
+class Registry:
+    """A file that lists public names, such as settings or the options of a program that no reader understands."""
+
+    id: str
+    source: str
+    path: str
+    names: str = "keys"
+    key: str | None = None  # the table or list that holds the names
+
+
+@dataclass(frozen=True)
+class Internal:
+    """Names of the product that no document has to describe, and why."""
+
+    id: str
+    names: tuple[str, ...]
+    reason: str
+
+
+@dataclass(frozen=True)
 class Project:
     schema: int
     project: str
@@ -71,11 +92,14 @@ class Project:
     reports: Path
     terms: tuple[Term, ...] = ()
     max_age_days: int | None = None  # after which a measured figure or a recorded run counts as old
+    registries: tuple[Registry, ...] = ()
+    internal: tuple[Internal, ...] = ()
 
 
 QUESTIONS = {"behavior", "obligation", "publication", "measurement", "translation"}
 KINDS = ("files", "html", "git")
 APPROVALS = ("approved", "draft", "unstated")
+LISTS = ("keys", "symbols", "headings", "files")  # what a registry can list
 LIMIT = 256 * 1024
 SOURCE_OPTIONS = ("include", "exclude", "revision", "max_file_bytes", "language", "locales", "owner", "approval",
                   "scope", "effective_from", "effective_to", "readers")
@@ -244,9 +268,39 @@ def _terms(data, languages):
     return tuple(result)
 
 
+def _registries(data, ids):
+    for loc, row in _records(data, "registries", ("id", "source", "path"), ("names", "key")) if "registries" in data else ():
+        if row["source"] not in ids:
+            raise InvalidInput(f"{loc}.source unknown source")
+        path, = _patterns([row["path"]], f"{loc}.path")
+        names, key = row.get("names", "keys"), row.get("key")
+        if names not in LISTS:
+            raise InvalidInput(f"{loc}.names expected one of {', '.join(LISTS)}")
+        if key is not None:
+            if names != "keys":
+                raise InvalidInput(f"{loc}.key only applies to names = \"keys\"")
+            if not isinstance(key, str):
+                raise InvalidInput(f"{loc}.key expected a key such as options or commands[name=export].options")
+            try:
+                parse_key(key)
+            except InvalidInput as error:
+                raise InvalidInput(f"{loc}.key {error}") from None
+        yield Registry(row["id"], row["source"], path, names, key)
+
+
+def _internal(data):
+    for loc, row in _records(data, "internal", ("id", "names", "reason")) if "internal" in data else ():
+        names = row["names"]
+        if not isinstance(names, list) or not names or any(not isinstance(n, str) or not n.strip() for n in names):
+            raise InvalidInput(f"{loc}.names expected a nonempty list of names")
+        if not isinstance(row["reason"], str) or not row["reason"].strip():
+            raise InvalidInput(f"{loc}.reason expected the reason why no document describes them")
+        yield Internal(row["id"], tuple(dict.fromkeys(" ".join(n.split()) for n in names)), " ".join(row["reason"].split()))
+
+
 def _validate(data, base, state_dir):
     _table(data, "project", ("schema", "project", "languages", "as_of", "sources"),
-           ("rules", "terms", "figures", "access", "state", "reports"))
+           ("rules", "terms", "figures", "registries", "internal", "access", "state", "reports"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("unsupported schema, expected 1")
     name = _name(data["project"], "project")
@@ -314,7 +368,8 @@ def _validate(data, base, state_dir):
     age = _table(data.get("figures", {}), "figures", (), ("max_age_days",)).get("max_age_days")
     if age is not None and (type(age) is not int or not 1 <= age <= 36500):
         raise InvalidInput("figures.max_age_days expected a number of days from 1 to 36500")
-    return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports, _terms(data, languages), age)
+    return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports, _terms(data, languages), age,
+                   tuple(_registries(data, ids)), tuple(_internal(data)))
 
 
 def load_project(config: Path, *, state_dir: Path | None = None) -> Project:

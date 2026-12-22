@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app import auditing
+from kazproof.compare import values
 from kazproof.compare.values import judge, key_unit
 from kazproof.domain.records import Predicate
 from kazproof.project import load_project
@@ -94,8 +95,11 @@ class ValueTests(unittest.TestCase):
         self.check("disagrees", say(15, "percent"), run, "receipt")
         for lost in ("revision", "performed_at", "population", "value"):
             self.check("unknown", say(12, "percent"), {k: v for k, v in run.items() if k != lost}, "receipt")
-        for outcome, wanted in (("passed", "agrees"), ("failed", "disagrees"), ("skipped", "unknown"), ("error", "unknown")):
+        for outcome, wanted in (("passed", "agrees"), ("failed", "disagrees"), ("skipped", "unknown"), ("error", "unknown"), ("measured", "unknown")):
             self.check(wanted, say(None, operator="exists"), {**run, "outcome": outcome}, "receipt")
+            self.assertEqual(values.judge_run(None, {**run, "outcome": outcome}).state, wanted)
+        for outcome, wanted in (("passed", "unknown"), ("failed", "disagrees")):  # It ran, but does not say which value it checked.
+            self.check(wanted, say(12, "percent"), {**{k: v for k, v in run.items() if k != "value"}, "outcome": outcome}, "receipt")
 
 
 CLAIMS = """schema = 1

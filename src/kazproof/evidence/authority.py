@@ -166,8 +166,8 @@ def _decide(claim: Claim, question: str, target: SourceRecord, top: list[Candida
     parts = [Part(subject=text, verdict="insufficient", reason=f"This {kind} was not tested by the linked evidence")
              for kind, items in (("condition", claim.conditions), ("exception", claim.exceptions)) for text in items]
     if parts:
-        value = Part(subject=claim.predicate.subject, verdict="supported", reason=tell(agrees))
-        return Ruling("partial", f"The value holds. {len(parts)} conditions or exceptions are not tested.", agrees, breakdown=(value, *parts))
+        value = Part(subject=claim.predicate.subject if claim.predicate else claim.text[:300], verdict="supported", reason=tell(agrees))
+        return Ruling("partial", f"{'The value holds' if claim.predicate else tell(agrees)}. {len(parts)} conditions or exceptions are not tested.", agrees, breakdown=(value, *parts))
     return Ruling("supported", f"{tell(agrees)}.", agrees)
 
 

@@ -16,10 +16,11 @@ from ..extract.text import squash
 from .matching import Passage, concepts
 from .values import Judgment, key_unit, show
 
-VERSION = "1"
+VERSION = "2"
 _OPTION = re.compile(r"(?<![\w-])--?[A-Za-z][\w-]*")
 _VARIABLE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
 _SETTING = re.compile(r"[a-z][\w-]*(?:\.[\w-]+)+")
+_ASIDE = re.compile(r"\b(?:that|which|who|whose|where|when|while|if|unless|until|because|so)\b")
 _FIXED = ("duration", "calendar", "data", "mass", "length", "ratio")
 
 
@@ -52,7 +53,8 @@ class _Sentence:
         self.own = {option["name"], *option.get("names", ()), *option.get("off", ())}
         # Names never carry a value of the sentence. Their places stay visible for the patterns as one mark.
         plain = self.text
-        for code in sorted({*self.codes, *_OPTION.findall(plain)}, key=len, reverse=True):
+        row = plain.partition(" \u203a ")[0] if passage.form == "cell" and " \u203a " in plain else ""
+        for code in sorted({*self.codes, *_OPTION.findall(plain), *_VARIABLE.findall(plain), *([row] if row else [])}, key=len, reverse=True):
             if not re.fullmatch(r"[-+]?[\d.,]+\s*[%\w]{0,3}", code):
                 plain = plain.replace(code, "\0" + " " * (len(code) - 1))
         self.plain = plain
@@ -101,6 +103,9 @@ def _elsewhere(passage: Passage, command: str) -> str | None:
 
 
 def _invocation(passage: Passage, observed: Mapping[str, Any]) -> Judgment:
+    lacks = observed.get("lacks", ())
+    if passage.form != "command" and lacks and len(lacks) == len(observed["problems"]):  # A sentence often names only the part that matters.
+        return Judgment("unknown", f"the text shows a part of a command: {'; '.join(lacks)}")
     if observed["accepted"] is False:
         return Judgment("disagrees", "; ".join(observed["problems"]))
     if observed.get("open"):
@@ -465,7 +470,11 @@ def _repeats(said: _Sentence) -> list[tuple[str, str]]:
 # What the option does -------------------------------------------------------------------------------------------
 
 def _claims(said: _Sentence) -> set[str]:
-    """Words that say more than the values and properties a rule has compared."""
+    """What the sentence says beyond names and the properties that a rule has compared."""
+    return _spoken(said) - _words(said.option["name"].lstrip("-").replace("-", " "), "en") - _words(said.option["command"], "en")
+
+
+def _spoken(said: _Sentence) -> frozenset[str]:
     plain, usage = said.plain, said.pack.usage
     if len(said.folded) == len(plain):
         for pattern in (usage.default, usage.omitted, usage.required, usage.optional, usage.accepts, usage.closed, usage.over, usage.under, usage.repeats, usage.apart, usage.most, usage.least, usage.alias, usage.counted, *(p for p, _ in said.pack.bounds)):
@@ -477,7 +486,7 @@ def _claims(said: _Sentence) -> set[str]:
     for match in reversed(list(re.finditer(r"[^\W\d_]+", plain))):  # A value that a rule has compared.
         if match[0].casefold() in told or _stem(match[0], said.passage.tag) in told or said.option.get("takes") == "flag" and isinstance(said.pack.word(said.pack.booleans, match[0]), bool):
             plain = plain[:match.start()] + " " * len(match[0]) + plain[match.end():]
-    return _words(plain, said.passage.tag) - _words(said.option["name"].lstrip("-").replace("-", " "), "en") - _words(said.option["command"], "en")
+    return _words(plain, said.passage.tag)
 
 
 @lru_cache(maxsize=16384)
@@ -503,6 +512,8 @@ def _meaning(passage: Passage, option: Mapping[str, Any], good: list[str]) -> Ju
     spoken = _raw(said.plain, passage.tag)
     described = _raw(help_, "en")
     against = sorted({(w, contrary[w]) for w in spoken if w in contrary and contrary[w] in described and (w not in described or contrary[w] == head) and contrary[w] not in spoken})
+    turned = {_stem(w, "en") for w in ("before", "after")}  # `saves before it migrates` and `migrate after a save` agree.
+    against = [(a, b) for a, b in against if a not in turned or _follows(said.plain, passage.tag, a) & _follows(help_, "en", b)]
     common = (spoken & described) - {w for pair in against for w in pair}
     if against and common:
         return Judgment("disagrees", f"the text says {', '.join(a for a, _ in against)}, the program describes {subject} as “{help_}”")
@@ -511,13 +522,23 @@ def _meaning(passage: Passage, option: Mapping[str, Any], good: list[str]) -> Ju
     if good:
         rest = f"“{help_}”" if help_ else "nothing about it"
         return Judgment("unknown", f"{'; '.join(dict.fromkeys(good))}; the rest has to be read, the program says {rest}")
-    denied = (passage.polarity == "negative") is not bool(re.search(language("en").negation, folded(help_)[0]))
-    if help_ and text and not text - known and not passage.conditions and not passage.exceptions:
-        if denied:
+    # `confirm that a page is no longer found` denies nothing that the program does.
+    main, aside = (re.search(language("en").negation, x) is not None for x in (*_ASIDE.split(folded(help_)[0], maxsplit=1), "")[:2])
+    denied = (passage.polarity == "negative") is not main
+    if help_ and _spoken(said) and not text - known and not passage.conditions and not passage.exceptions:
+        if denied and (main or not aside):
             return Judgment("disagrees", f"the program describes {subject} as “{help_}”")
-        if head in text and (len(text) * 2 >= len(known) or len(text) > 2):
+        shared = _spoken(said) & known
+        if not denied and head in shared and (len(shared) * 2 >= len(known) or len(shared) > 2):
             return Judgment("agrees", f"the program describes {subject} the same way: “{help_}”", complete=True)
     return Judgment("unknown", f"{subject} exists, what it does has to be read" + (f". The program says “{help_}”" if help_ else ""))
+
+
+def _follows(text: str, tag: str, word: str) -> set[str]:
+    """The first word with a meaning behind each place of a small word such as `before`."""
+    words = re.findall(r"[^\W\d_]+", text)
+    found = (next((m for w in words[i + 1:] if (m := _words(w, tag))), frozenset()) for i, x in enumerate(words) if _stem(x, tag) == word)
+    return {w for m in found for w in m}
 
 
 @lru_cache(maxsize=16384)

@@ -90,7 +90,7 @@ def refresh(store: Store, project: Project, *, actor: str) -> Linked:
     """Link again what a change of the pages or of the code can touch. A repeated call without a change writes nothing."""
     result = Linked()
     read = set(extracting.extracted(store))
-    pages = [i for s in project.sources if s.role in ("publication", "translation") and (i := r.named_id("source", s.id)) in read]
+    pages = [i for s in project.sources if s.role in extracting.ROLES and (i := r.named_id("source", s.id)) in read]
     code = [i for s in project.sources if s.role == QUESTION and latest_snapshot(store, i := r.named_id("source", s.id)) is not None]
     if not pages or not code:
         return result

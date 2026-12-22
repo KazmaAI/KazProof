@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import auditing, authoring, baselines, capture, comparing, extracting, importing, observing, reviewing, tracing, workspace
+from ..app import auditing, authoring, baselines, capture, comparing, extracting, importing, observing, reviewing, surface, tracing, workspace
 from ..app.outcome import Outcome
 from ..domain.errors import InvalidInput
 
@@ -112,6 +112,11 @@ def register(commands) -> None:
     cmd.add_argument("--name", help="origin name, default is the file name without its extension")
     cmd.add_argument("--dry-run", action="store_true")
     cmd.add_argument("--actor", default="operator")
+    cmd = _add(commands, "inventory", "list public commands, options and registry names that no document describes",
+               lambda a: surface.inventory(a.config, capture=not a.no_snapshot, status=a.status, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("--status", action="append", default=[], choices=surface.STATES, help="list the names with this status, repeatable")
+    cmd.add_argument("--no-snapshot", action="store_true", help="use the snapshots that already exist")
+    cmd.add_argument("--actor", default="operator")
     cmd = _add(commands, "audit", "capture sources, evaluate every linked statement and record decisions",
                lambda a: auditing.audit(a.config, as_of=a.as_of, capture=not a.no_snapshot, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("--no-snapshot", action="store_true", help="evaluate the snapshots that already exist")
@@ -152,13 +157,15 @@ def register(commands) -> None:
     cmd.add_argument("--reason", required=True)
     cmd.add_argument("--actor", required=True, help="the person who decides")
     cmd = _add(group, "link", "say which evidence answers a question about a statement",
-               lambda a: reviewing.link(a.config, a.id, source=a.source, path=a.path, key=a.key, lines=a.lines, quote=a.quote, option=a.option, question=a.question, context=a.context,
+               lambda a: reviewing.link(a.config, a.id, source=a.source, path=a.path, key=a.key, lines=a.lines, quote=a.quote, option=a.option, symbol=a.symbol, run=a.run, question=a.question, context=a.context,
                                         reason=a.reason, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("id", help="claim or occurrence")
     cmd.add_argument("--source", required=True, metavar="ID", help="source that holds the evidence")
     cmd.add_argument("--path", help="file in that source")
     where = cmd.add_mutually_exclusive_group()
     where.add_argument("--key", help="key of a structured file, such as limits.rows")
+    where.add_argument("--symbol", metavar="NAME", help="function, class or constant of a Python file")
+    where.add_argument("--run", metavar="NAME", help="recorded test or measurement of a results file")
     where.add_argument("--lines", type=_lines, default=(), metavar="FIRST-LAST")
     where.add_argument("--quote", metavar="TEXT", help="exact text in the file")
     where.add_argument("--option", metavar="COMMAND", help="command or option of a program, such as 'records export --days'")

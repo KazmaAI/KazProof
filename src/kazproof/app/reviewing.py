@@ -180,7 +180,7 @@ def _claim(store: Store, ident: str) -> r.Claim:
 
 
 def link(config: Path, ident: str, *, source: str, path: str | None = None, key: str | None = None, lines: tuple[int, ...] = (), quote: str | None = None, option: str | None = None,
-         question: str = "behavior", context: bool = False, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+         symbol: str | None = None, run: str | None = None, question: str = "behavior", context: bool = False, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """Say which evidence answers a question about a statement. It replaces links that kazproof found itself."""
     project = load_project(config, state_dir=state_dir)
     if not reason.strip():
@@ -200,7 +200,8 @@ def link(config: Path, ident: str, *, source: str, path: str | None = None, key:
             path, key = found.place.path, option
         elif path is None:
             raise InvalidInput("name the evidence with --path or --option")
-        form = "interface" if option else "key" if key else "lines" if lines else "quote" if quote else "file"
+        form = "interface" if option else "key" if key else "symbol" if symbol else "receipt" if run else "lines" if lines else "quote" if quote else "file"
+        key = key or symbol or run
         selector = r.Selector(id=r.make_id("selector", "reviewed", name, form, path, key, list(lines), quote), rev=1, project=store.project, source=name, form=form, path=path, key=key,
                               lines=lines, quote=quote)
         result = resolve(selector, view)
