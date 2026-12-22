@@ -3,58 +3,56 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
 
 from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..evidence.authored import LIMIT, Authored, Place, parse
-from ..extract.text import Text, Undecodable, text_digest
+from ..evidence.resolve import quotes
+from ..evidence.view import Unreadable, View
+from ..extract.text import text_digest
 from ..project import Project, load_project
-from ..sources.manifest import Manifest
 from ..storage.store import Clock, Store, system_clock
-from .capture import latest_snapshot, manifest_of, source_record
+from .capture import current_view, source_record
 from .outcome import Outcome
 from .workspace import open_store
 
 
-def locate(place: Place, manifest: Manifest | None, content: Any) -> tuple[r.Locator, str, str]:
+def locate(place: Place, view: View | None) -> tuple[r.Locator, str, str]:
     """Return a locator, a status and a reason. More than one match is never decided by position."""
-    asked = place.record.locator
-    if manifest is None:
+    asked, path = place.record.locator, place.record.path
+    if view is None:
         return asked, "unresolved", "the source has no snapshot yet"
-    entry = manifest.by_path().get(place.record.path)
+    entry = view.entry(path)
     if entry is None:
-        hidden = any(g.subject == "*" or g.subject.endswith("/") and place.record.path.startswith(g.subject) for g in manifest.gaps)
-        return asked, "inaccessible" if hidden else "missing", "the file is not in the snapshot"
-    if entry.status != "captured":
-        return asked, "inaccessible", f"the file was not read as text ({entry.status})"
+        hidden = view.hidden(path)
+        return asked, "inaccessible" if hidden else "missing", hidden or "the file is not in the snapshot"
     try:
-        text = Text(content(entry.blob))
-    except Undecodable as error:
+        text, found = view.text(path), quotes(view, path, place.quote)
+    except Unreadable as error:
         return asked, "inaccessible", str(error)
-    found = list(text.find(place.quote))
     if place.line is not None:
-        found = [span for span in found if text.line_of(span[0]) <= place.line <= text.line_of(span[1] - 1)]
+        found = [h for h in found if text.line_of(h.start) <= place.line <= text.line_of(h.end - 1)]
+    if place.heading:
+        found = [h for h in found if h.chain[-len(place.heading):] == place.heading]
     if len(found) == 1:
-        return text.locate(*found[0], path=place.record.path, heading=place.heading), "resolved", ""
+        return text.locate(found[0].start, found[0].end, path=path, heading=found[0].chain), "resolved", ""
     if not found:
         return asked, "missing", "the quoted text was not found"
-    lines = ", ".join(str(text.line_of(start)) for start, _ in found[:10])
-    return asked, "ambiguous", f"the quoted text appears {len(found)} times, on lines {lines}. Add line to choose one"
+    lines = ", ".join(str(text.line_of(h.start)) for h in found[:10])
+    return asked, "ambiguous", f"the quoted text appears {len(found)} times, on lines {lines}. Add line or heading to choose one"
 
 
 def _place(store: Store, authored: Authored) -> tuple[list[r.Occurrence], list[dict[str, str]]]:
-    manifests: dict[str, tuple[r.Snapshot | None, Manifest | None]] = {}
+    views: dict[str, View | None] = {}
     records, problems = [], []
     for place in authored.places:
         source = place.record.source
-        if source not in manifests:
-            snapshot = latest_snapshot(store, source)
-            manifests[source] = snapshot, manifest_of(store, snapshot) if snapshot else None
-        snapshot, manifest = manifests[source]
-        locator, status, reason = locate(place, manifest, store.blobs.get)
+        if source not in views:
+            views[source] = current_view(store, source)
+        view = views[source]
+        locator, status, reason = locate(place, view)
         records.append(replace(place.record, locator=locator, status=status, quote_digest=text_digest(place.quote),
-                               snapshot=snapshot.id if snapshot else None))
+                               snapshot=view.snapshot if view else None))
         if reason:
             problems.append({"occurrence": place.record.id, "path": place.record.path, "status": status, "reason": reason})
     return records, problems

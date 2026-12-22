@@ -1,0 +1,245 @@
+"""Numbers with units, prices, dates and versions as stated in prose. Values are exact, positions are kept."""
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
+from datetime import date
+from decimal import Decimal
+from functools import lru_cache
+import re
+import unicodedata
+
+from .languages import GENERIC, Language, key, language
+
+# Family and factor to the base of the family. Calendar months never convert to days.
+UNITS: dict[str, tuple[str, Decimal]] = {
+    **{n: ("duration", Decimal(f)) for n, f in (("millisecond", "0.001"), ("second", "1"), ("minute", "60"), ("hour", "3600"), ("day", "86400"), ("week", "604800"))},
+    "month": ("calendar", Decimal(1)), "year": ("calendar", Decimal(12)),
+    **{n: ("data", Decimal(f)) for n, f in (("byte", 1), ("kilobyte", 10**3), ("megabyte", 10**6), ("gigabyte", 10**9), ("terabyte", 10**12),
+                                            ("kibibyte", 2**10), ("mebibyte", 2**20), ("gibibyte", 2**30), ("tebibyte", 2**40))},
+    "percent": ("ratio", Decimal("0.01")), "ratio": ("ratio", Decimal(1)),
+}
+CURRENCIES = {"$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY", "₹": "INR", "﷼": "SAR", "ر.س": "SAR", "د.إ": "AED"}
+_CODES = {"USD", "EUR", "GBP", "JPY", "INR", "SAR", "AED", "CAD", "AUD", "CHF", "CNY", "EGP", "KWD", "QAR", "BHD", "OMR"}
+_WORD = r"[^\W\d_](?:[^\W\d_]|[\u0300-\u036f\u0610-\u061a\u064b-\u065f\u0670])*"
+_NUMBER = r"\d(?:[\d]|[.,\u066b\u066c\u00a0\u202f'](?=\d))*"
+_TOKEN = re.compile(rf"""(?P<iso>(?<![\w.])\d{{4}}-\d{{2}}-\d{{2}}(?![\w-]))
+    |(?P<slash>(?<![\w./])\d{{1,2}}[/.]\d{{1,2}}[/.]\d{{4}}(?![\w/]))
+    |(?P<version>(?<![\w.])[vV]\d+(?:\.\d+)*(?![\w])|(?<![\w.])\d+\.\d+\.\d+(?:\.\d+)*(?![\w]))
+    |(?P<number>(?:(?<![\w.])|(?<=\b[وبلف]))(?P<sign>[-\u2212+](?=[\d$€£]))?(?:(?P<symbol>[$€£¥₹﷼])\s?)?(?P<digits>{_NUMBER}))
+    |(?P<word>{_WORD}(?:-{_WORD})?)""", re.X)
+_AFTER = re.compile(r"[\s\u00a0-]*(?:(?P<mark>[%٪]|[$€£¥₹﷼]|ر\.س|د\.إ)|(?P<word>" + _WORD + "))")
+_RANGE = re.compile(rf"\s*(?:[-\u2013\u2014]|to|إلى|الى)\s*(?P<symbol>[$€£¥₹﷼])?(?P<digits>{_NUMBER})")
+
+
+@dataclass(frozen=True)
+class Fact:
+    """`operator` is the relation the sentence states between its subject and the value."""
+
+    kind: str  # number, date or version
+    value: Decimal | str
+    unit: str | None
+    start: int
+    end: int
+    operator: str = "eq"
+    high: Decimal | None = None
+    ambiguous: bool = False
+
+    @property
+    def family(self) -> str:
+        if self.kind != "number":
+            return self.kind
+        if self.unit in _CODES:
+            return "money"
+        return UNITS[self.unit][0] if self.unit in UNITS else f"count:{self.unit or ''}"
+
+    @property
+    def base(self) -> Decimal | str:
+        return self.value * UNITS[self.unit][1] if self.kind == "number" and self.unit in UNITS else self.value
+
+
+def convert(value: Decimal, unit: str | None, target: str | None) -> Decimal | None:
+    """Exact conversion inside one family, otherwise None."""
+    if unit == target:
+        return value
+    if unit in UNITS and target in UNITS and UNITS[unit][0] == UNITS[target][0]:
+        return value * UNITS[unit][1] / UNITS[target][1]
+    return None
+
+
+@lru_cache(maxsize=4096)
+def unit_name(text: str, tag: str = "en") -> str | None:
+    """Canonical unit for a word, symbol or code."""
+    if text in CURRENCIES:
+        return CURRENCIES[text]
+    if text.upper() in _CODES and text.isupper():
+        return text
+    if text in ("%", "٪"):
+        return "percent"
+    if text in UNITS:
+        return text
+    for pack in (language(tag), language("en")):
+        found = pack.word(pack.units, text)
+        if found:
+            return str(found)
+    return None
+
+
+def number(text: str, pack: Language) -> tuple[Decimal, bool]:
+    """Read digits of any script. Returns whether the separator could mean something else."""
+    digits = "".join(str(unicodedata.digit(c)) if c.isdigit() and not c.isascii() else c for c in text)
+    digits = digits.translate({0xA0: None, 0x202F: None, ord("'"): None, 0x066C: ",", 0x066B: "."})
+    comma, dot = digits.count(","), digits.count(".")
+    if pack.group == ".":
+        digits = digits.translate({ord(","): ".", ord("."): ","})
+        comma, dot = dot, comma
+    if comma and not re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{1,3}(?:,\d{2})*,\d{3}(?:\.\d+)?", digits):
+        # A single comma before other than three digits is a decimal comma in many locales.
+        return Decimal(digits.replace(",", ".")) if comma == 1 and not dot else Decimal(digits.replace(",", "")), True
+    if dot > 1:
+        return Decimal(digits.replace(".", "")), True
+    unknown = pack is GENERIC and bool(re.fullmatch(r"\d{1,3}[.,]\d{3}", digits))
+    return Decimal(digits.replace(",", "")), unknown
+
+
+def tidy(value: Decimal) -> Decimal:
+    """Drop trailing zeros that arithmetic leaves behind."""
+    whole = value.to_integral_value()
+    return whole if whole == value else value.normalize()
+
+
+def _comparator(text: str, fact: Fact, pack: Language) -> str:
+    """Words directly before or after a value that turn it into a bound."""
+    before = key(re.sub(r"\s+", " ", text[max(0, fact.start - 40):fact.start])).rstrip()
+    after = key(re.sub(r"\s+", " ", text[fact.end:fact.end + 20])).lstrip()
+    for phrase, operator in pack.comparators:
+        if re.search(rf"(?:^|[^\w])(?:و|ف)?{re.escape(phrase)}(?: (?:a|the|of))?$", before):
+            return operator
+        if phrase in pack.postfix and re.match(rf"{re.escape(phrase)}(?!\w| \d)", after):
+            return operator
+    return "eq"
+
+
+def facts(text: str, tag: str) -> list[Fact]:
+    """Every stated value in order. Ambiguous notation is kept and marked."""
+    pack = language(tag)
+    found = [replace(f, operator=_comparator(text, f, pack)) for f in _scan(text, pack)]
+    return found
+
+
+def _date(year: int, month: int, day: int) -> str | None:
+    try:
+        return date(year, month, day).isoformat()
+    except ValueError:
+        return None
+
+
+def _digits(text: str) -> int:
+    return int("".join(str(unicodedata.digit(c)) for c in text))
+
+
+def _month(text: str, at: int, end: int, digits: str, pack: Language) -> Fact | None:
+    """`1 July 2027`, `١ يوليو ٢٠٢٧`."""
+    named = re.compile(r"(?:st|nd|rd|th)?\s+(?:of\s+)?(" + _WORD + r")\.?,?\s+(\d{4})(?!\d)").match(text, end)
+    if named and digits.isdigit() and len(digits) <= 2 and (month := pack.word(pack.months, named[1])):
+        if value := _date(_digits(named[2]), int(month), _digits(digits)):
+            return Fact("date", value, None, at, named.end())
+    return None
+
+
+def _scan(text: str, pack: Language) -> Iterator[Fact]:
+    at = 0
+    while found := _TOKEN.search(text, at):
+        start, at = found.start(), found.end()
+        kind = found.lastgroup if found.lastgroup not in ("sign", "symbol", "digits") else "number"
+        if kind == "iso":
+            year, month, day = map(_digits, found[0].split("-"))
+            if value := _date(year, month, day):
+                yield Fact("date", value, None, start, at)
+        elif kind == "slash":
+            first, second, year = map(_digits, re.split(r"[/.]", found[0]))
+            value = _date(year, second, first) or _date(year, first, second)
+            if value:
+                yield Fact("date", value, None, start, at, ambiguous=first <= 12 and second <= 12 and first != second)
+        elif kind == "version":
+            yield Fact("version", found[0].lstrip("vV"), None, start, at)
+        elif kind == "number":
+            digits = found["digits"]
+            if dated := _month(text, start, found.end("digits"), digits, pack):
+                yield dated
+                at = dated.end
+                continue
+            if before := re.search(r"(?:\bversion|\brelease|الإصدار|إصدار)\s+$", text[:start], re.I):
+                yield Fact("version", str(number(digits, GENERIC)[0]) if "." not in digits else digits, None, start, at)
+                del before
+                continue
+            value, unsure = number(digits, pack)
+            if found["sign"] in ("-", "\u2212"):
+                value = -value
+            unit = CURRENCIES.get(found["symbol"] or "")
+            value, unit, at = _suffix(text, at, value, unit, pack)
+            high = None
+            if span := _RANGE.match(text, at if unit or text[at - 1:at].isdigit() else found.end()):
+                upper, _ = number(span["digits"], pack)
+                upper, second, stop = _suffix(text, span.end(), upper, CURRENCIES.get(span["symbol"] or ""), pack)
+                if upper > value and (unit is None or second in (None, unit)):
+                    high, unit, at = upper, unit or second, stop
+            yield Fact("number", value, unit, start, at, high=high, ambiguous=unsure)
+        else:
+            yield from _word(text, found, pack)
+            later = _word_end(text, found, pack)
+            at = max(at, later)
+
+
+def _suffix(text: str, at: int, value: Decimal, unit: str | None, pack: Language) -> tuple[Decimal, str | None, int]:
+    """Scale word and unit behind a number."""
+    for _ in range(3):
+        after = _AFTER.match(text, at)
+        if not after:
+            break
+        if after["mark"]:
+            if unit is not None and after["mark"] not in ("%", "٪"):
+                break
+            unit = unit_name(after["mark"])
+            return value, unit, after.end()
+        word = after["word"]
+        attached = after.start("word") == at
+        scale = pack.word(pack.scales, word)
+        if scale and (len(word) > 1 or attached):
+            value, at = tidy(value * int(scale)), after.end()
+            continue
+        if unit is not None or "-" in text[at:after.start("word")] and text[at:after.start("word")] != "-":
+            break
+        name = pack.word(pack.units, word)
+        if word.upper() in _CODES and word.isupper():
+            name = word
+        if name and (len(word) > 1 or attached or word in ("s", "h", "d")):
+            return value, str(name), after.end()
+        break
+    return value, unit, at
+
+
+def _word(text: str, found: re.Match[str], pack: Language) -> Iterator[Fact]:
+    """Numbers written as words, and month names that start a date."""
+    word = found["word"]
+    if unit := pack.word(pack.duals, word):
+        yield Fact("number", Decimal(2), str(unit), found.start(), found.end())
+        return
+    if month := pack.months.get(key(word)):
+        named = re.compile(r"\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?!\d)").match(text, found.end())
+        if named and (value := _date(_digits(named[2]), month, _digits(named[1]))):
+            yield Fact("date", value, None, found.start(), named.end())
+        return
+    value = pack.word(pack.numbers, word)
+    if value is None:
+        return
+    amount, unit, end = _suffix(text, found.end(), Decimal(value), None, pack)
+    if unit:  # A bare number word is usually grammar, such as "one of them".
+        yield Fact("number", amount, unit, found.start(), end)
+
+
+def _word_end(text: str, found: re.Match[str], pack: Language) -> int:
+    last = found.end()
+    for fact in _word(text, found, pack):
+        last = fact.end
+    return last

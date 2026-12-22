@@ -1,0 +1,102 @@
+"""Common shape of a parsed document: ordered blocks with visible text and exact source positions."""
+from __future__ import annotations
+
+from bisect import bisect_right
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from .structured import Node
+from .text import Text, squash
+
+# Blocks a reader sees as running text. Statements are extracted from these.
+PROSE = ("heading", "paragraph", "list_item", "cell", "caption", "alt", "footnote", "summary", "label", "title", "description")
+
+
+class Visible:
+    """Visible characters collected with the source position of every run."""
+
+    def __init__(self) -> None:
+        self.parts: list[str] = []
+        self.runs: list[tuple[int, int, int]] = []  # visible start, source start, source length
+        self.length = 0
+
+    def add(self, text: str, start: int, width: int | None = None) -> None:
+        if text:
+            self.runs.append((self.length, start, len(text) if width is None else width))
+            self.parts.append(text)
+            self.length += len(text)
+
+    @property
+    def text(self) -> str:
+        return "".join(self.parts)
+
+
+@dataclass
+class Block:
+    form: str
+    start: int
+    end: int
+    text: str = ""
+    heading: tuple[str, ...] = ()
+    status: str = "parsed"  # parsed, unsupported, malformed or excluded
+    detail: str = ""
+    attrs: Mapping[str, Any] = field(default_factory=dict)
+    runs: tuple[tuple[int, int, int], ...] = ()
+
+    def source(self, start: int, end: int) -> tuple[int, int]:
+        """Source range behind a visible range. A decoded entity maps to its whole notation."""
+        if not self.runs or start >= end:
+            return self.start, self.end
+        keys = [r[0] for r in self.runs]
+
+        def at(position: int, last: bool) -> int:
+            index = max(0, bisect_right(keys, position) - 1)
+            visible, source, width = self.runs[index]
+            following = keys[index + 1] if index + 1 < len(keys) else len(self.text)
+            if following - visible != width:
+                return source + width if last else source
+            return source + min(position - visible, width) + last
+        return at(start, False), at(end - 1, True)
+
+
+@dataclass
+class Document:
+    form: str
+    text: Text
+    blocks: list[Block]
+    data: Node | None = None
+    problems: list[Block] = field(default_factory=list)
+
+    def sections(self) -> list[tuple[tuple[str, ...], int, int, Block]]:
+        """Every heading with the range that belongs to it, up to the next heading of its level."""
+        heads = [b for b in self.blocks if b.form == "heading"]
+        result = []
+        for index, block in enumerate(heads):
+            level = block.attrs["level"]
+            end = next((b.start for b in heads[index + 1:] if b.attrs["level"] <= level), len(self.text.text))
+            result.append(((*block.heading, block.text), block.start, end, block))
+        return result
+
+    def visible(self, start: int, end: int) -> str:
+        """Readable text of all blocks inside a source range."""
+        return "\n".join(squash(b.text) for b in self.blocks if b.start >= start and b.end <= end and b.text.strip()
+                         and b.status == "parsed")
+
+
+class Outline:
+    """Tracks the chain of open headings."""
+
+    def __init__(self) -> None:
+        self.stack: list[tuple[int, str]] = []
+
+    def enter(self, level: int, text: str) -> tuple[str, ...]:
+        while self.stack and self.stack[-1][0] >= level:
+            self.stack.pop()
+        chain = self.chain
+        self.stack.append((level, text))
+        return chain
+
+    @property
+    def chain(self) -> tuple[str, ...]:
+        return tuple(t for _, t in self.stack)

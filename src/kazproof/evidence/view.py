@@ -1,0 +1,105 @@
+"""One captured snapshot with parsed content, read from the content store only."""
+from __future__ import annotations
+
+from collections import OrderedDict
+from collections.abc import Callable
+from typing import Any
+
+from ..domain.errors import InvalidInput
+from ..extract.documents import read, readable
+from ..extract.html import Page
+from ..extract.python import Module
+from ..extract.regions import Document
+from ..extract.structured import Malformed, Node, parse
+from ..extract.text import Text
+from ..sources.manifest import Entry, Manifest
+
+KEPT = 256
+
+
+class Unreadable(InvalidInput):
+    """The content is known but this reader cannot interpret it."""
+
+
+class View:
+    def __init__(self, source: str, snapshot: str, manifest: Manifest, content: Callable[[str], bytes]):
+        self.source, self.snapshot, self.manifest, self._content = source, snapshot, manifest, content
+        self.entries = manifest.by_path()
+        self.alignments: dict[tuple[str, str, str], list] = {}  # filled while selectors are followed
+        self.differences: dict[str, Any] = {}
+        self._kept: OrderedDict[tuple[str, str], Any] = OrderedDict()
+
+    def _parsed(self, kind: str, path: str, build: Callable[[], Any]) -> Any:
+        name = (kind, path)
+        if name in self._kept:
+            self._kept.move_to_end(name)
+            value = self._kept[name]
+        else:
+            try:
+                value = build()
+            except InvalidInput as error:
+                value = Unreadable(str(error))
+            self._kept[name] = value
+            if len(self._kept) > KEPT:
+                self._kept.popitem(last=False)
+        if isinstance(value, Unreadable):
+            raise value
+        return value
+
+    def hidden(self, path: str) -> str:
+        """Why an absent path cannot be called deleted, or nothing when the listing was complete."""
+        for gap in self.manifest.gaps:
+            if gap.subject == "*" or gap.subject.endswith("/") and path.startswith(gap.subject):
+                return f"{gap.subject} was not listed ({gap.reason})"
+        return ""
+
+    def entry(self, path: str) -> Entry | None:
+        return self.entries.get(path)
+
+    def data(self, path: str) -> bytes:
+        entry = self.entries.get(path)
+        if entry is None or entry.blob is None:
+            raise Unreadable(f"{path} was not read ({entry.status if entry else 'absent'})")
+        return self._content(entry.blob)
+
+    def text(self, path: str) -> Text:
+        def build() -> Text:
+            data = self.data(path)
+            if self.entries[path].status == "binary":
+                raise Unreadable("binary content has no lines")
+            return Text(data)
+        return self._parsed("text", path, build)
+
+    def media_type(self, path: str) -> str | None:
+        entry = self.entries.get(path)
+        return entry.media_type if entry else None
+
+    def is_document(self, path: str) -> bool:
+        return self.media_type(path) in ("text/markdown", "text/html", "text/plain", "text/x-rst") or (
+            readable(self.media_type(path)) and self.entries[path].status == "binary")
+
+    def document(self, path: str) -> Document:
+        return self._parsed("document", path, lambda: read(self.data(path), self.media_type(path), path))
+
+    def node(self, path: str) -> Node:
+        def build() -> Node:
+            document = self._kept.get(("document", path))
+            if isinstance(document, Document) and document.data is not None:
+                return document.data
+            if self.media_type(path) == "text/markdown":
+                data = self.document(path).data
+                if data is None:
+                    raise Malformed("this page has no front matter")
+                return data
+            return parse(self.text(path).text, self.media_type(path) or "unknown")
+        return self._parsed("node", path, build)
+
+    def module(self, path: str) -> Module:
+        if self.media_type(path) != "text/x-python":
+            raise Unreadable(f"{path} is not Python, use a quote, key or lines selector")
+        return self._parsed("module", path, lambda: Module(self.text(path)))
+
+    def page(self, path: str) -> Page:
+        if self.media_type(path) != "text/html":
+            raise Unreadable(f"{path} is not HTML")
+        return self._parsed("page", path, lambda: Page(self.text(path).text))

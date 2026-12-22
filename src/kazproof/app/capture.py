@@ -8,6 +8,7 @@ from typing import Any
 from ..domain import records as r
 from ..domain.errors import Incomplete, InvalidInput, NotFound
 from ..domain.wire import plain, utc_text
+from ..evidence.view import View
 from ..project import Project, Source, load_project
 from ..sources import files, git
 from ..sources.manifest import Manifest
@@ -46,6 +47,15 @@ def latest_snapshot(store: Store, source_id: str) -> r.Snapshot | None:
 
 def manifest_of(store: Store, snapshot: r.Snapshot) -> Manifest:
     return Manifest.decode(store.blobs.get(snapshot.manifest))
+
+
+def view_of(store: Store, snapshot: r.Snapshot) -> View:
+    return View(snapshot.source, snapshot.id, manifest_of(store, snapshot), store.blobs.get)
+
+
+def current_view(store: Store, source_id: str) -> View | None:
+    snapshot = latest_snapshot(store, source_id)
+    return view_of(store, snapshot) if snapshot else None
 
 
 def _report(source: Source, snapshot: r.Snapshot | None, changed: bool, gaps: tuple[r.Gap, ...]) -> dict[str, Any]:

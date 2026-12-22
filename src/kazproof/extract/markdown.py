@@ -1,0 +1,445 @@
+"""Read Markdown into blocks. Directives and components that this reader cannot expand stay visible as unsupported."""
+from __future__ import annotations
+
+from html import unescape
+import re
+from typing import Any
+
+from .html import Page
+from .regions import Block, Document, Outline, Visible
+from .structured import Malformed, Node, parse_toml, parse_yaml
+from .text import Text, squash
+
+Line = tuple[int, int]
+_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})[ \t]*([^`]*)$")
+_ATX = re.compile(r" {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
+_RULE = re.compile(r" {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
+_ITEM = re.compile(r"( {0,3})([-*+]|(\d{1,9})[.)])([ \t]+|$)")
+_SETEXT = re.compile(r" {0,3}(=+|-+)[ \t]*$")
+_DELIMITER = re.compile(r"\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
+_HTML = re.compile(r" {0,3}</?([a-z][a-z0-9-]*)(?=[\s/>]|$)")
+_COMPONENT = re.compile(r" {0,3}</?([A-Z][\w.]*)(?=[\s/>]|$)")
+_DEFINITION = re.compile(r" {0,3}\[(?!\^)([^\]]+)\]:[ \t]*(\S+)")
+_FOOTNOTE = re.compile(r" {0,3}\[\^([^\]]+)\]:[ \t]*")
+_DIRECTIVE = re.compile(r"[ \t]*(?::{3,}\s*(\{?[\w-]+)?.*|!!!\s*([\w-]+).*|\?\?\?\+?\s*([\w-]+).*)$")
+_TEMPLATE = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
+_ALERT = re.compile(r"\s*\[!(\w+)\]\s*$")
+_BLOCK_TAGS = {"address", "article", "aside", "blockquote", "body", "center", "details", "dialog", "dd", "div", "dl", "dt", "fieldset",
+               "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr", "html", "iframe", "li",
+               "link", "main", "menu", "meta", "nav", "ol", "p", "section", "summary", "table", "tbody", "td", "tfoot", "th", "thead",
+               "title", "tr", "ul", "pre", "script", "style", "textarea", "img", "picture", "video", "source", "svg"}
+_INLINE = re.compile(r"""(?P<escape>\\[!-/:-@\[-`{-~])|(?P<ticks>`+)|(?P<template>\{\{.*?\}\}|\{%.*?%\})|(?P<comment><!--.*?-->)
+    |(?P<auto><[A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*>)|(?P<tag></?[A-Za-z][^<>]*>)|(?P<entity>&(?:\#\d+|\#[xX][0-9a-fA-F]+|\w+);)
+    |(?P<note>\[\^[^\]\s]+\])|(?P<image>!\[)|(?P<open>\[)|(?P<close>\])|(?P<mark>\*{1,3}|_{1,3}|~~)""", re.X | re.S)
+_TARGET = re.compile(r"""\(\s*(<[^>]*>|[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+("[^"]*"|'[^']*'|\([^)]*\)))?\s*\)""")
+
+
+class _Reader:
+    def __init__(self, text: Text, *, components: bool):
+        self.text, self.components = text, components
+        self.source = text.text
+        self.outline = Outline()
+        self.blocks: list[Block] = []
+        self.problems: list[Block] = []
+        self.references: dict[str, str] = {}
+        self.tables = 0
+        self.data: Node | None = None
+        lines = [(s, e) for s, e in zip(text.starts, text.ends)]
+        lines = self.front(lines)
+        for start, end in lines:
+            if found := _DEFINITION.match(self.source, start, end):
+                self.references.setdefault(squash(found[1]).casefold(), found[2])
+        self.parse(lines, {})
+        self.blocks.sort(key=lambda b: (b.start, b.end))
+
+    # Structure ------------------------------------------------------------------------------
+
+    def front(self, lines: list[Line]) -> list[Line]:
+        mark = self.raw(lines[0]).rstrip() if lines else ""
+        if mark not in ("---", "+++"):
+            return lines
+        close = next((i for i in range(1, len(lines)) if self.raw(lines[i]).rstrip() == mark), None)
+        if close is None:
+            return lines
+        start, end = lines[0][0], lines[close][1]
+        first = lines[1][0] if close > 1 else lines[close][0]
+        body = self.source[first:lines[close][0]]
+        try:
+            self.data = (parse_yaml if mark == "---" else parse_toml)(body)
+        except Malformed as error:
+            self.problem("front_matter", first + error.position, end, str(error), "malformed")
+        else:
+            for key, node in self.data.leaves():
+                if isinstance(node.value, str) and node.value.strip():
+                    form = {"title": "title", "description": "description"}.get(key, "metadata")
+                    self.add(form, first + node.start, first + node.end, node.value, {"key": key})
+        self.add("front_matter", start, end, "", {}, status="excluded" if self.data else "malformed", detail="page settings")
+        return lines[close + 1:]
+
+    def raw(self, line: Line) -> str:
+        return self.source[line[0]:line[1]]
+
+    def add(self, form: str, start: int, end: int, text: str, attrs: dict[str, Any], runs=(), status: str = "parsed", detail: str = "") -> Block:
+        block = Block(form, start, end, text, self.outline.chain, status, detail, attrs, tuple(runs))
+        self.blocks.append(block)
+        return block
+
+    def problem(self, form: str, start: int, end: int, detail: str, status: str = "unsupported") -> None:
+        self.problems.append(Block(form, start, end, status=status, detail=detail, heading=self.outline.chain))
+
+    def starts_block(self, line: str) -> bool:
+        item = _ITEM.match(line)
+        return bool(_FENCE.match(line) or _ATX.match(line) or _RULE.match(line) or line.lstrip().startswith((">", "<!--"))
+                    or item and item[4] and (item[3] is None or item[3] == "1") or _DIRECTIVE.match(line)
+                    or (found := _HTML.match(line)) and found[1] in _BLOCK_TAGS or _COMPONENT.match(line))
+
+    def parse(self, lines: list[Line], attrs: dict[str, Any], form: str = "paragraph") -> None:
+        at = 0
+        while at < len(lines):
+            line = self.raw(lines[at])
+            if not line.strip():
+                at += 1
+                continue
+            start, end = lines[at]
+            indent = len(line) - len(line.lstrip(" "))
+            if line[0] == "\t" or indent >= 4:
+                last = at
+                while last + 1 < len(lines) and (not self.raw(lines[last + 1]).strip() or re.match(r" {4}|\t", self.raw(lines[last + 1]))):
+                    last += 1
+                while not self.raw(lines[last]).strip():
+                    last -= 1
+                body = "\n".join(re.sub(r"^( {4}|\t)", "", self.raw(x)) for x in lines[at:last + 1])
+                self.add("code", start, lines[last][1], body, {**attrs, "info": ""})
+                at = last + 1
+            elif found := _FENCE.match(line):
+                at = self.fence(lines, at, found, attrs)
+            elif found := _ATX.match(line):
+                body = found[2] or ""
+                anchor = re.search(r"\s*\{#([\w:.-]+)\}$", body)
+                first = start + (found.start(2) if found[2] else found.end())
+                self.heading(first, first + (anchor.start() if anchor else len(body)), start, end, len(found[1]),
+                             {**attrs, "id": anchor[1]} if anchor else attrs)
+                at += 1
+            elif line.lstrip().startswith("<!--"):
+                at = self.comment(lines, at, attrs)
+            elif _RULE.match(line):
+                at += 1
+            elif line.lstrip().startswith(">"):
+                at = self.quote(lines, at, attrs)
+            elif _ITEM.match(line):
+                at = self.item(lines, at, attrs)
+            elif found := _DIRECTIVE.match(line):
+                at = self.directive(lines, at, found, attrs)
+            elif (found := _HTML.match(line)) and found[1] in _BLOCK_TAGS:
+                at = self.html(lines, at, found[1], attrs)
+            elif _COMPONENT.match(line) or self.components and re.match(r"(import|export)\s", line):
+                self.problem("component", start, end, "this component or script line was not expanded")
+                at += 1
+            elif re.fullmatch(r"\s*(?:\{\{.*\}\}|\{%.*%\})\s*", line):
+                self.problem("template", start, end, "this template instruction was not expanded")
+                at += 1
+            elif found := _FOOTNOTE.match(line):
+                last = at
+                while last + 1 < len(lines) and self.raw(lines[last + 1]).startswith("    "):
+                    last += 1
+                self.prose("footnote", [(start + found.end(), end), *lines[at + 1:last + 1]], {**attrs, "note": found[1]})
+                at = last + 1
+            elif found := _DEFINITION.match(line):
+                self.add("link", start, end, found[1], {**attrs, "href": found[2], "definition": True})
+                at += 1
+            elif "|" in line and at + 1 < len(lines) and _DELIMITER.match(self.raw(lines[at + 1])) \
+                    and len(self.split(lines[at])) == len(self.split(lines[at + 1])):
+                at = self.table(lines, at, attrs)
+            else:
+                at = self.paragraph(lines, at, attrs, form)
+
+    def paragraph(self, lines: list[Line], at: int, attrs: dict[str, Any], form: str) -> int:
+        last = at
+        while last + 1 < len(lines):
+            line = self.raw(lines[last + 1])
+            if found := _SETEXT.match(line):
+                self.heading(lines[at][0], lines[last][1], lines[at][0], lines[last + 1][1], 1 if found[1][0] == "=" else 2, attrs)
+                return last + 2
+            if not line.strip() or self.starts_block(line):
+                break
+            last += 1
+        self.prose(form, lines[at:last + 1], attrs)
+        return last + 1
+
+    def heading(self, first: int, last: int, start: int, end: int, level: int, attrs: dict[str, Any]) -> None:
+        shown = Visible()
+        self.inline(first, last, shown, attrs)
+        text = squash(shown.text)
+        chain = self.outline.enter(level, text)
+        self.blocks.append(Block("heading", start, end, text, chain, attrs={**attrs, "level": level}))
+
+    def prose(self, form: str, lines: list[Line], attrs: dict[str, Any]) -> None:
+        shown = Visible()
+        lines = [(s + len(self.source[s:e]) - len(self.source[s:e].lstrip()), e) for s, e in lines]
+        lines = [x for x in lines if x[0] < x[1]]
+        if not lines:
+            return
+        joined = all(b[0] - a[1] <= 2 for a, b in zip(lines, lines[1:]))
+        if joined:
+            self.inline(lines[0][0], lines[-1][1], shown, attrs)
+        else:
+            for index, (start, end) in enumerate(lines):
+                if index:
+                    shown.add("\n", lines[index - 1][1], start - lines[index - 1][1])
+                self.inline(start, end, shown, attrs)
+        if shown.text.strip():
+            self.add(form, lines[0][0], lines[-1][1], shown.text, attrs, shown.runs)
+
+    def fence(self, lines: list[Line], at: int, found: re.Match[str], attrs: dict[str, Any]) -> int:
+        mark, info = found[1], found[2].strip()
+        close = next((i for i in range(at + 1, len(lines))
+                      if re.fullmatch(rf" {{0,3}}{re.escape(mark[0])}{{{len(mark)},}}[ \t]*", self.raw(lines[i]))), None)
+        last = len(lines) if close is None else close
+        body = lines[at + 1:last]
+        text = "\n".join(self.raw(x) for x in body)
+        first, end = (body[0][0], body[-1][1]) if body else (lines[at][1], lines[at][1])
+        self.add("code", first, end, text, {**attrs, "info": info.split()[0] if info else "", "fence": info},
+                 ((0, first, len(text)),) if self.source[first:end] == text else ())
+        if close is None:
+            self.problem("code", lines[at][0], lines[-1][1], "the code fence is never closed", "malformed")
+        return last + 1
+
+    def comment(self, lines: list[Line], at: int, attrs: dict[str, Any]) -> int:
+        start = lines[at][0]
+        close = self.source.find("-->", start, lines[-1][1])
+        if close < 0:
+            self.problem("comment", start, lines[-1][1], "the comment is never closed", "malformed")
+            return len(lines)
+        last = next(i for i in range(at, len(lines)) if lines[i][1] >= close)
+        body = self.source[start:close + 3]
+        self.add("comment", start, close + 3, squash(body.strip().removeprefix("<!--").removesuffix("-->")), attrs, status="excluded", detail="comment")
+        rest = (close + 3, lines[last][1])
+        if self.raw(rest).strip():
+            self.prose("paragraph", [rest], attrs)
+        return last + 1
+
+    def quote(self, lines: list[Line], at: int, attrs: dict[str, Any]) -> int:
+        inner, last = [], at
+        while last < len(lines):
+            line = self.raw(lines[last])
+            if found := re.match(r" {0,3}> ?", line):
+                inner.append((lines[last][0] + found.end(), lines[last][1]))
+            elif line.strip() and self.raw(inner[-1]).strip() and not self.starts_block(line):
+                inner.append(lines[last])
+            else:
+                break
+            last += 1
+        if inner and (alert := _ALERT.match(self.raw(inner[0]))):
+            attrs, inner = {**attrs, "notice": alert[1].casefold()}, inner[1:]
+        self.parse(inner, {**attrs, "quoted": True})
+        return last
+
+    def item(self, lines: list[Line], at: int, attrs: dict[str, Any]) -> int:
+        line = self.raw(lines[at])
+        found = _ITEM.match(line)
+        content = found.end() if 0 < len(found[4].expandtabs(4)) <= 4 else found.end(2) + 1
+        inner, last = [(min(lines[at][0] + content, lines[at][1]), lines[at][1])], at + 1
+        while last < len(lines):
+            line = self.raw(lines[last])
+            own = len(line) - len(line.lstrip(" "))
+            if not line.strip():
+                following = next((self.raw(x) for x in lines[last:] if self.raw(x).strip()), "")
+                if len(following) - len(following.lstrip(" ")) < content:
+                    break
+                inner.append((lines[last][1], lines[last][1]))
+            elif own >= content or line[0] == "\t":
+                inner.append((lines[last][0] + (1 if line[0] == "\t" else content), lines[last][1]))
+            elif self.raw(inner[-1]).strip() and not self.starts_block(line) and not _ITEM.match(line):
+                inner.append(lines[last])
+            else:
+                break
+            last += 1
+        place = {**attrs, "ordered": found[3] is not None, "ordinal": int(found[3]) if found[3] else None}
+        if task := re.match(r"\[([ xX])\]\s", self.raw(inner[0])):
+            place["done"] = task[1] != " "
+            inner[0] = (inner[0][0] + task.end(), inner[0][1])
+        self.parse(inner, place, "list_item")
+        return last
+
+    def directive(self, lines: list[Line], at: int, found: re.Match[str], attrs: dict[str, Any]) -> int:
+        """Admonition containers. Their content is read, the marker line itself is not text."""
+        name = (found[1] or found[2] or found[3] or "").strip("{}").casefold()
+        last = at + 1
+        if found[1] is None and not name:
+            return last  # A lone closing marker.
+        if self.raw(lines[at]).lstrip().startswith(":"):
+            depth, close = 1, None
+            for index in range(last, len(lines)):
+                if other := _DIRECTIVE.match(self.raw(lines[index])):
+                    if self.raw(lines[index]).lstrip().startswith(":"):
+                        depth += 1 if other[1] else -1
+                        if not depth:
+                            close = index
+                            break
+            if close is None:
+                self.problem("directive", *lines[at], "this block marker is never closed", "malformed")
+                return last
+            self.parse(lines[last:close], {**attrs, "notice": name})
+            return close + 1
+        while last < len(lines) and (not self.raw(lines[last]).strip() or self.raw(lines[last]).startswith("    ")):
+            last += 1
+        self.parse([(min(s + 4, e), e) for s, e in lines[at + 1:last]], {**attrs, "notice": name})
+        return last
+
+    def html(self, lines: list[Line], at: int, tag: str, attrs: dict[str, Any]) -> int:
+        last = at
+        if tag in ("pre", "script", "style", "textarea"):
+            while last < len(lines) and f"</{tag}>" not in self.raw(lines[last]).casefold():
+                last += 1
+            last = min(last, len(lines) - 1)
+        else:
+            while last + 1 < len(lines) and self.raw(lines[last + 1]).strip():
+                last += 1
+        start, end = lines[at][0], lines[last][1]
+        page = Page(self.source[start:end], start, self.outline, attrs)
+        self.blocks += page.blocks
+        # A blank line ends an HTML block in Markdown, so a container may close in a later block.
+        self.problems += [p for p in page.problems if tag in ("pre", "script", "style", "textarea")]
+        return last + 1
+
+    def split(self, line: Line) -> list[Line]:
+        """Cell ranges. Escaped pipes and pipes inside code do not separate cells."""
+        start, end = line
+        while start < end and self.source[start] in " \t":
+            start += 1
+        while end > start and self.source[end - 1] in " \t":
+            end -= 1
+        start += self.source.startswith("|", start)
+        if end > start and self.source[end - 1] == "|" and self.source[end - 2] != "\\":
+            end -= 1
+        cells, first = [], start
+        for found in re.compile(r"\\.|`[^`]*`|(\|)").finditer(self.source, start, end):
+            if found[1]:
+                cells.append((first, found.start()))
+                first = found.end()
+        return [*cells, (first, end)]
+
+    def table(self, lines: list[Line], at: int, attrs: dict[str, Any]) -> int:
+        self.tables += 1
+        header: list[str] = []
+        index, row = at, 0
+        while index < len(lines) and self.raw(lines[index]).strip() and (index == at or not self.starts_block(self.raw(lines[index]))):
+            if index == at + 1:
+                index += 1
+                continue
+            shown = []
+            for cell in self.split(lines[index]):
+                visible = Visible()
+                self.inline(*cell, visible, attrs)
+                shown.append((cell, visible, squash(visible.text)))
+            if header and len(shown) != len(header):
+                self.problem("cell", *lines[index], f"a row has {len(shown)} cells, the header has {len(header)}", "malformed")
+            for column, (cell, visible, text) in enumerate(shown):
+                self.add("cell", *cell, visible.text, {**attrs, "table": self.tables, "row": row, "header": not row,
+                                                       "column_name": header[column] if column < len(header) else "",
+                                                       "row_name": shown[0][2] if row else ""}, visible.runs)
+            header = header or [text for _, _, text in shown]
+            index, row = index + 1, row + 1
+        return index
+
+    # Inline ---------------------------------------------------------------------------------
+
+    def inline(self, start: int, end: int, out: Visible, attrs: dict[str, Any]) -> None:
+        """Reader text of a range. Emphasis marks count as text unless they pair up."""
+        tokens: list[list[Any]] = []  # visible text, source start, source width, kind
+        openers: list[int] = []
+        links: list[int] = []
+        at = start
+        while at < end:
+            found = _INLINE.search(self.source, at, end)
+            if not found:
+                tokens.append([self.source[at:end], at, end - at, "text"])
+                break
+            if found.start() > at:
+                tokens.append([self.source[at:found.start()], at, found.start() - at, "text"])
+            kind, body, first = found.lastgroup, found[0], found.start()
+            at = found.end()
+            if kind == "escape":
+                tokens.append([body[1], first, 2, "text"])
+            elif kind == "ticks":
+                close = re.compile(rf"(?<!`){body}(?!`)").search(self.source, at, end)
+                if close:
+                    code = self.source[at:close.start()]
+                    trim = code.startswith(" ") and code.endswith(" ") and code.strip() != ""
+                    tokens.append([code[1:-1] if trim else code, at + trim, len(code) - 2 * trim, "code"])
+                    at = close.end()
+                else:
+                    tokens.append([body, first, len(body), "text"])
+            elif kind == "template":
+                self.problem("template", first, at, "this template expression was not expanded")
+                tokens.append([body, first, len(body), "text"])
+            elif kind == "auto":
+                tokens.append([body[1:-1], first + 1, len(body) - 2, "text"])
+                self.add("link", first, at, body[1:-1], {**attrs, "href": body[1:-1]})
+            elif kind == "entity":
+                tokens.append([unescape(body), first, len(body), "text"])
+            elif kind == "tag":
+                if re.match(r"<br\b", body, re.I):
+                    tokens.append(["\n", first, len(body), "text"])
+                elif re.match(r"<img\b", body, re.I):
+                    self.blocks += Page(body, first, self.outline, attrs).blocks
+            elif kind in ("image", "open"):
+                links.append(len(tokens))
+                tokens.append([body, first, len(body), kind])
+            elif kind == "close":
+                at = self.link(tokens, links, first, at, end, attrs)
+            elif kind == "mark":
+                self.mark(tokens, openers, body, first, start, end)
+        for text, first, width, kind in tokens:
+            if kind != "gone":
+                out.add(text, first, width)
+
+    def mark(self, tokens: list[list[Any]], openers: list[int], body: str, first: int, start: int, end: int) -> None:
+        before = self.source[first - 1] if first > start else " "
+        after = self.source[first + len(body)] if first + len(body) < end else " "
+        opens, closes = not after.isspace(), not before.isspace()
+        if body[0] == "_":
+            opens, closes = opens and not before.isalnum(), closes and not after.isalnum()
+        index = len(tokens)
+        tokens.append([body, first, len(body), "text"])
+        if closes:
+            for position in reversed(openers):
+                if tokens[position][0] == body:
+                    tokens[position][3] = tokens[index][3] = "gone"
+                    del openers[openers.index(position):]
+                    return
+        if opens:
+            openers.append(index)
+
+    def link(self, tokens: list[list[Any]], links: list[int], first: int, at: int, end: int, attrs: dict[str, Any]) -> int:
+        if not links:
+            tokens.append(["]", first, 1, "text"])
+            return at
+        opened = links.pop()
+        label = "".join(t[0] for t in tokens[opened + 1:] if t[3] != "gone")
+        source = self.source[tokens[opened][1] + tokens[opened][2]:first]
+        if target := _TARGET.match(self.source, at, end):
+            href, stop = target[1].strip("<>"), target.end()
+        else:
+            named = re.compile(r"\[([^\]]*)\]").match(self.source, at, end)
+            name = squash(named[1] if named and named[1] else source).casefold()
+            if name not in self.references:
+                tokens[opened][3] = "text"
+                tokens.append(["]", first, 1, "text"])
+                return at
+            href, stop = self.references[name], named.end() if named else at
+        begin = tokens[opened][1]
+        if tokens[opened][3] == "image":
+            inside = (begin + tokens[opened][2], first)
+            self.add("alt", *(inside if inside[0] < inside[1] else (begin, stop)), label,
+                     {**attrs, "src": href, "element": "img", **({} if label.strip() else {"missing": True})})
+            del tokens[opened:]
+        else:
+            tokens[opened][3] = "gone"
+            self.add("link", begin, stop, squash(label), {**attrs, "href": href})
+        return stop
+
+
+def parse_markdown(text: Text, *, components: bool = False) -> Document:
+    reader = _Reader(text, components=components)
+    return Document("markdown", text, reader.blocks, reader.data, reader.problems)

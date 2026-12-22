@@ -82,15 +82,19 @@ class Text:
                        start_byte=self.byte_of(start), end_byte=self.byte_of(end), **extra)
 
     def find(self, quote: str) -> Iterator[tuple[int, int]]:
-        """Exact wording with flexible white space and invisible marks. Matches never overlap."""
-        words = squash(quote).split(" ")
-        if not words[0]:
-            return
-        marks = "[" + "".join(map(chr, _MARKS)) + "]*"
-        gap = rf"(?:{marks}\s+)+{marks}"
-        pattern = gap.join(marks.join(map(re.escape, word)) if len(quote) < 400 else re.escape(word) for word in words)
-        for found in re.finditer(pattern, self.text):
-            yield found.span()
+        return find(self.text, quote)
+
+
+def find(text: str, quote: str) -> Iterator[tuple[int, int]]:
+    """Exact wording with flexible white space and invisible marks. Matches never overlap."""
+    words = squash(quote).split(" ")
+    if not words[0]:
+        return
+    marks = "[" + "".join(map(chr, _MARKS)) + "]*"
+    gap = rf"(?:{marks}\s+)+{marks}"
+    pattern = gap.join(marks.join(map(re.escape, word)) if len(quote) < 400 else re.escape(word) for word in words)
+    for found in re.finditer(pattern, text):
+        yield found.span()
 
 
 def text_digest(text: str) -> str:
