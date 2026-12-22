@@ -104,6 +104,14 @@ class MeaningTests(unittest.TestCase):
         item = analyse("Members can export reports and delete drafts, except on trial plans.", "en")
         self.assertEqual([(p.modality, p.exceptions) for p in item.parts], [("can", ("except on trial plans",))] * 2)
 
+    def test_a_second_value_keeps_what_it_measures(self):
+        for text, tag, wanted in (
+                ("Files are kept for 14 days on Basic and 90 days on Team.", "en", [("", "is", "positive"), ("Files are kept for", "is", "positive")]),
+                ("Files are not kept longer than 14 days on Basic, 30 days on Pro and 90 days on Team.", "en", [("", "is", "negative")] + [("Files are not kept longer than", "is", "negative")] * 2),
+                ("Files must be kept for 14 days and reports must be kept for 90 days.", "en", [("", "must", "positive"), ("", "must", "positive")])):
+            with self.subTest(text):
+                self.assertEqual([(p.subject, p.modality, p.polarity) for p in analyse(text, tag).parts], wanted)
+
     def test_the_month_of_may_permits_nothing(self):
         for text, expected in (("Guests in May 2027 stayed for 3 days.", "is"), ("Prices of 3 May apply.", "is"), ("May 2027 brought 3 changes.", "is"), ("You may export 3 files.", "may"),
                                ("You may not export 3 files.", "must_not"), ("Reports may be kept.", "may")):
@@ -182,8 +190,15 @@ class PageTests(unittest.TestCase):
 
     def test_examples_and_hidden_text_are_no_statements(self):
         found = page("Run it.\n\n```\nexport --days 90\n```\n\n<!-- Exports keep 14 days. -->\n")
-        self.assertFalse([s for s in found.statements if "90" in s.text or "14" in s.text])
-        self.assertEqual({x.disposition for x in found.regions}, {"example", "excluded"})
+        self.assertEqual([(s.text, s.form, s.disposition) for s in found.statements if "90" in s.text or "14" in s.text], [("export --days 90", "command", "example")])
+        self.assertEqual({x.disposition for x in found.regions}, {"excluded"})
+
+    def test_only_commands_of_a_sample_are_kept(self):
+        """A sample can show output, code or a dialog. Its commands are examples and never count as a statement that needs evidence."""
+        found = page("# Export\n\n```console\n$ export --days 90 \\\n    --json\nwrote 90 rows\n$ KEY=a export | wc -l\n```\n\n```python\nexport(days=90)\n```\n\n```\n{\n  \"days\": 90\n}\n```\n")
+        self.assertEqual([(s.text, s.order, s.context) for s in found.statements], [("export --days 90 --json", 1, ("Export",)), ("export", 2, ("Export",)), ("wc -l", 3, ("Export",))])
+        self.assertEqual({s.disposition for s in found.statements}, {"example"})
+        self.assertEqual([x.disposition for x in found.regions if x.form == "code"], ["example", "example"])
 
     def test_navigation_is_not_checked(self):
         found = page("<nav><p>Exports keep 30 days</p></nav><main><p>Exports keep 30 days.</p></main>", ".html")

@@ -1,5 +1,5 @@
 """English."""
-from . import Language, Measures, register
+from . import Language, Measures, Usage, register
 
 _VERBS = """accept access add affect allow answer appear apply archive ask assign authorize back backup begin belong bill block buy call cancel change charge check
     choose clear click close compare complete compress configure confirm connect contact contain continue contract copy cost count cover create customize decide default
@@ -61,6 +61,9 @@ EN = register(Language(
         "hour": "h hr hrs hour hours", "day": "d day days", "week": "week weeks wk wks", "month": "month months mo", "year": "year years yr yrs",
         "byte": "b byte bytes", "kilobyte": "kb kilobyte kilobytes", "megabyte": "mb megabyte megabytes", "gigabyte": "gb gigabyte gigabytes",
         "terabyte": "tb terabyte terabytes", "kibibyte": "kib", "mebibyte": "mib", "gibibyte": "gib", "tebibyte": "tib",
+        "milligram": "mg milligram milligrams", "gram": "gram grams", "kilogram": "kg kilogram kilograms kilo kilos",
+        "millimeter": "mm millimeter millimeters millimetre millimetres", "centimeter": "cm centimeter centimeters centimetre centimetres",
+        "meter": "meter meters metre metres", "kilometer": "km kilometer kilometers kilometre kilometres",
         "percent": "percent pct", "user": "user users", "seat": "seat seats", "project": "project projects", "file": "file files",
         "request": "request requests", "page": "page pages", "test": "test tests", "time": "time times", "item": "item items",
         "character": "character characters", "row": "row rows", "copy": "copy copies", "device": "device devices", "member": "member members",
@@ -82,7 +85,8 @@ EN = register(Language(
     postfix=frozenset({"or more", "or less", "or fewer", "at most", "at least", "maximum", "minimum"}),
     bounds=((r"(?:not|never|cannot|n't|no)(?: be| become| get)? (?:more|longer|larger|greater|higher|later|bigger) than", "le"),
             (r"(?:not|never|cannot|n't|no)(?: be| become| get)? (?:less|shorter|smaller|lower|fewer|earlier) than", "ge"),
-            (r"(?:not|never|cannot|n't) exceed", "le"), (r"(?:longer|larger|higher|later|bigger) than", "gt"), (r"(?:shorter|smaller|lower|earlier) than", "lt"),
+            (r"(?:not|never|cannot|n't) (?:exceed|(?:be )?(?:raised|set|increased|go|grow|pushed) (?:above|over|beyond|past|higher than))", "le"),
+            (r"(?:not|never|cannot|n't) (?:be )?(?:lowered|set|reduced|go|fall|drop) (?:below|under|lower than)", "ge"), (r"(?:longer|larger|higher|later|bigger) than", "gt"), (r"(?:shorter|smaller|lower|earlier) than", "lt"),
             (r"(?:limited to|limit (?:is|of)|limits? are|capped at|maximum (?:is|of)|max(?:\.| is)?)", "le"), (r"(?:minimum (?:is|of)|min(?:\.| is)?|starting (?:at|from)|starts at)", "ge")),
     unlimited=r"\bunlimited\b|\bwithout (?:a |any )?limits?\b|\bno limits?\b|\bforever\b|\bindefinitely\b",
     months={m: i for i, names in enumerate(("january jan", "february feb", "march mar", "april apr", "may", "june jun", "july jul",
@@ -131,6 +135,34 @@ EN = register(Language(
         asof=r"\b(?:as of|as at|last (?:checked|updated|reviewed|measured|verified)(?: in| on)?)$",
         ends=r"\b(?:closes?|expires?|ends?|due)(?: on| by| in)?$|\bby$|\bno later than$|\bdeadline(?: is)?$",
         past=r"\b(?:was|were|had|did|ended|closed|expired|used to|took|fell|rose|grew|stopped)\b"),
+    usage=Usage(
+        default=r"\bdefaults?\b|\bby default\b|\bpreset\b",
+        omitted=r"\bif (?:you |it |this (?:option )?|\0\s*)?(?:(?:is|are) )?(?:omit(?:ted)?|missing|skip(?:ped)?|not (?:given|set|specified|provided|passed)|left out|leave (?:it )?out|do(?:es)? ?n[o']t (?:give|set|specify|pass|provide|use))\b"
+                r"|\bwhen (?:it is |\0\s*is )?(?:omitted|missing|left out|not (?:given|set|specified|provided))\b|\bwithout (?:it|this option|the option|a value|\0)|\bunless (?:you (?:give|set|specify|pass|change|use) |otherwise specified|\0)",
+        required=r"\b(?:is|are) (?:always )?(?:required|mandatory|obligatory|needed)\b|\b(?:must|ha(?:s|ve) to|needs? to) (?:always )?be (?:given|set|specified|provided|passed|present|included)\b|^[^\0]*\b(?:needs?|requires?) \0|\brequired (?:option|argument|parameter)\b|\byou (?:must|have to|need to) (?:give|set|specify|provide|pass)\b|\bcannot be omitted\b",
+        optional=r"\boptional\b|\b(?:can|may|could) be (?:omitted|left out|skipped)\b|\b(?:is|are)(?: not|n't) (?:required|mandatory|obligatory|needed)\b|\bneed not be\b|\byou can (?:omit|leave out)\b",
+        accepts=r"\b(?:accepts?|supports?|takes?|allows?|understands?|knows?|recogni[sz]es?|(?:possible|valid|allowed|permitted|accepted|supported) (?:values?|formats?|choices|options)(?: (?:is|are|include))?|one of|either|choose (?:between|from)|(?:must|can) be|values?(?: are)?|formats?(?: are)?)(?: only)?:?",
+        closed=r"\bonly\b|\beither\b|\bone of\b|\bexclusively\b|\bpossible (?:values?|formats?)\b|\bmust be\b|\ball (?:values|formats)\b",
+        over=r"\b(?:overrides?|overrul(?:es?|ing)|(?:takes?|has|have) (?:precedence|priority) over|wins? (?:over|against)|beats?|replaces?|is (?:used|read|applied) (?:before|instead of)|supersedes?)\b",
+        under=r"\b(?:is (?:overridden|overruled|replaced|superseded) by|falls? back to|gives way to|is ignored (?:if|when)|(?:yields|loses) to)\b",
+        repeats=r"\b(?:can|may) be (?:repeated|given (?:several|multiple|many) times|used (?:several times|multiple times|more than once)|specified (?:multiple|several) times)\b|\brepeatable\b|\bmore than once\b|\brepeat (?:it|this option|the option|\0)",
+        apart=r"\b(?:cannot|can't|can not|must not|may not) be (?:used |combined |given |passed )?(?:together |combined )?(?:with|alongside)\b|\bmutually exclusive\b|\bexcludes?(?: each other)?\b|\b(?:cannot|can't|must not|may not) be (?:combined|used (?:together|at the same time))\b",
+        joint=r"\b(?:together|along|combined?|in combination) with\b|\bat the same time as\b",
+        once=r"\b(?:only|just|at most|no more than) (?:be (?:used|given|set|specified|passed) )?once\b|\bnot be repeated\b|\b(?:cannot|can't) be (?:used|given|specified) (?:twice|more than once|again)\b",
+        alias=r"\b(?:is |are )?(?:short|shorthand|an? (?:short(?:er)? (?:form|name)|alias|abbreviation|synonym)|the (?:short|long) (?:form|name)|another name|the same) (?:for|of|as)\b",
+        kind=r"\b(?:takes?|needs?|expects?|requires?|wants?|accepts?|is|as) an? (?P<kind>[a-z]+)\b", kinds={k: v for v, words in {"path": "file folder directory path", "date": "date day",
+            "text": "name word text string", "number": "number integer count"}.items() for k in words.split()},
+        most=r"\b(?:maximum|max|largest|highest|longest|upper limit|limit (?:is|of))\b", least=r"\b(?:minimum|min|smallest|lowest|shortest|lower limit)\b",
+        counted=r"\b(?:number of|how many|amount of|count of|counts|(?:measured|given|specified|expressed|entered|is|value) in|in|per) (?P<unit>[a-z]+)\b",
+        other=r"\b(?:otherwise|others?|elsewhere|in all other cases|every other|all other)\b",
+        joins=("and", "or"),
+        generic=frozenset("""option setting example more detail note argument parameter flag value default use set give specify define control choose select name pass provide command determine number amount count how many max
+            maximum min minimum limit large small least mandatory optional require variable environment line omit leave unless otherwise mean stand give several exceed reach accept support allow take possible valid
+            one either between together cover each every time change adjust configure configuration valid override precedence priority repeat several multiple once more input enter tell say switch""".split()),
+        contrary={a: b for pair in ("older newer", "before after", "first last", "oldest newest", "early late", "ascending descending", "up down", "increase decrease", "hide show", "largest smallest",
+                                    "maximum minimum", "max min", "longest shortest", "input output", "read write", "import export", "encrypt decrypt", "compress decompress", "begin end", "local remote",
+                                    "include exclude", "keep delete", "skip process", "enable disable", "allow deny", "public private", "always never", "more less", "above below", "upload download",
+                                    "open close", "lock unlock", "add delete", "append overwrite", "future past", "source target") for a, b in (pair.split(), pair.split()[::-1])}),
     verbs=frozenset("logs logged clicks clicked pastes pasted types typed is are was were be been being am has have had do does did can could will would may might shall should must cannot can't won't isn't aren't doesn't don't didn't".split())
     | {f for v in _VERBS for f in _forms(v)} | set(_PAST),
     noun=rf"^(?:an?|the|its|your|our|their|my) |^\S+ (?!{_AUXILIARY} )\S*[^s\s]s $|^(?!\S*(?:s|ly) |(?:also|then|still|never|always|you|we|they|i|who|which|that|people|everyone|data) )\S+ (?!{_AUXILIARY} |\S*(?:[^s\s]s|ed) )",

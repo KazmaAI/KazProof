@@ -13,6 +13,7 @@ from ..extract.regions import Document
 from ..extract.structured import Malformed, Node, parse
 from ..extract.text import Text, squash
 from ..sources.manifest import Entry, Manifest
+from .interface import Interface
 
 KEPT = 256
 
@@ -108,6 +109,19 @@ class View:
         if self.media_type(path) != "text/x-python":
             raise Unreadable(f"{path} is not Python, use a quote, key or lines selector")
         return self._parsed("module", path, lambda: Module(self.text(path)))
+
+    def interface(self) -> Interface:
+        """Every command line that the Python files of this snapshot define."""
+        def build() -> Interface:
+            sources = {}
+            for path, entry in self.entries.items():
+                if entry.media_type == "text/x-python" and entry.blob is not None and entry.status != "binary":
+                    try:
+                        sources[path] = self.text(path).text
+                    except InvalidInput:
+                        continue  # An unreadable file is a gap of the capture and is reported there.
+            return Interface(self, sources)
+        return self._parsed("interface", "", build)
 
     def page(self, path: str) -> Page:
         if self.media_type(path) != "text/html":

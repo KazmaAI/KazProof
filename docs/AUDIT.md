@@ -52,6 +52,23 @@ A finding opens with a contradiction or conflict. If later evidence agrees, it b
 
 Numbers are compared exactly. A setting without a unit takes the unit in its own name, such as `retention_hours`, or else the unit of the claim. A name such as `max_rows` or `min_length` states a bound. `At most 5000 rows` is then wrong for a maximum of 4000, and a statement about a minimum stays undecided. English and Arabic digits, number words, dual forms, currencies and dates are read. A date such as 01/07/2027 is ambiguous and never decides.
 
+## Commands and options
+
+An option with the right name proves nothing about a sentence. Each property that a sentence states is compared with the code: existence, default, condition of the default, limits, choices, unit, kind of value, requirement, order against variables and settings files, exclusion, repetition, short names, and the described effect.
+
+| The sentence | The answer |
+| --- | --- |
+| States a property that the code contradicts, or an option that does not exist | `contradicted`, with the value from the code |
+| States only properties that the code confirms | `supported` |
+| States one of several conditional defaults as the default | `contradicted`. With its condition, only that case is compared |
+| Says more than the rules compare | `insufficient`. The reason names what was confirmed and quotes the help text of the program |
+| Repeats the help text in other words | `supported`. The opposite word, such as `keep` for `delete`, or a denial makes it `contradicted` |
+| Is a command in a code sample | `supported` if the program accepts it, `contradicted` with the reason if it refuses |
+
+The help text is a statement of the program about itself. An option whose value no code uses is never supported by its help text alone.
+
+A command is checked against names, required values, choices, number formats, limits and exclusions. That it is accepted does not say that it does what the page promises.
+
 ## Results of recorded runs
 
 A `receipt` selector reads JUnit XML or a JSON file with `"format": "kazproof.receipts"`, `"schema": 1` and a list of `receipts`. A run supports a statement only when it passed and names its date and revision. A percentage also needs its population. A population, period or version in the sentence has to match the run, and so does the `scope` of the run. `max_age_days` under `[figures]` in the project file ends a run after that many days. A test that was only defined, skipped or stopped proves nothing.

@@ -1,0 +1,298 @@
+# Command lines and sentences of a page about the fictional programs. Labels were written from the source before the rules.
+# yes: right, no: wrong, open: a person has to look, none: not about the interface
+
+[[command]]
+text = "records export out.csv"
+is = "yes"
+[[command]]
+text = "records export out.csv --days 7 --format json"
+is = "yes"
+[[command]]
+text = "records export out.csv -d 7"
+is = "yes"
+[[command]]
+text = "records export out.csv -d7"
+is = "yes"
+[[command]]
+text = "records dump --days=7 out.csv"
+is = "yes"
+[[command]]
+text = "records export out.csv --day 7"
+is = "yes"  # argparse accepts a unique beginning
+[[command]]
+text = "records export out.csv --dates 7"
+is = "no"
+because = "--dates"
+[[command]]
+text = "records export --days 7"
+is = "no"
+because = "target"
+[[command]]
+text = "records export out.csv --format xml"
+is = "no"
+because = "xml"
+[[command]]
+text = "records export out.csv --days seven"
+is = "no"
+because = "seven"
+[[command]]
+text = "records export out.csv --limit 9000"
+is = "no"
+because = "5000"
+[[command]]
+text = "records export out.csv more.csv"
+is = "no"
+because = "more.csv"
+[[command]]
+text = "records export out.csv --compress yes"
+is = "no"
+because = "yes"
+[[command]]
+text = "records import out.csv"
+is = "no"
+because = "import"
+[[command]]
+text = "records purge"
+is = "no"
+because = "--before"
+[[command]]
+text = "records purge --before 2027-01-01 --dry-run"
+is = "yes"
+[[command]]
+text = "records purge --before 2027-01-01 --dry-run --yes"
+is = "no"
+because = "--yes"
+[[command]]
+text = "records purge --before <date>"
+is = "yes"
+[[command]]
+text = "records export FILE [--days N] [--json]"
+is = "yes"
+[[command]]
+text = "records export <file> [--weeks N]"
+is = "no"
+because = "--weeks"
+[[command]]
+text = "records serve --port $PORT"
+is = "yes"
+[[command]]
+text = "RECORDS_DAYS=7 records export out.csv --json > log.json"
+is = "yes"
+[[command]]
+text = "RECORDS_DAY=7 records export out.csv"
+is = "open"
+because = "RECORDS_DAY"
+[[command]]
+text = "cat list.txt | records export out.csv && echo done"
+is = "yes"
+[[command]]
+text = "git push --force"
+is = "none"
+[[command]]
+text = "records"
+is = "no"
+because = "command"
+[[command]]
+text = "records --version"
+is = "yes"
+[[command]]
+text = "records export --help"
+is = "yes"
+[[command]]
+text = "parcels list --days 30"
+is = "yes"
+[[command]]
+text = "parcels --region us list --on-time ACME"
+is = "yes"
+[[command]]
+text = "parcels list --region us"
+is = "no"
+because = "--region"
+[[command]]
+text = "parcels list --days 120"
+is = "no"
+because = "90"
+[[command]]
+text = "parcels list --day 30"
+is = "no"
+because = "--day"
+[[command]]
+text = "parcels ship 4711 --weight 2.5 --note fragile --note urgent"
+is = "yes"
+[[command]]
+text = "parcels ship 4711"
+is = "no"
+because = "--weight"
+[[command]]
+text = "greet hello Mona --times 3 --loud"
+is = "yes"
+[[command]]
+text = "greet hello --times 3"
+is = "no"
+because = "name"
+[[command]]
+text = "greet bye --wait 3"
+is = "yes"
+[[command]]
+text = "greet bye --wait-seconds 3"
+is = "no"
+because = "--wait-seconds"
+
+# Sentences. `about` names the command that the page or the section describes.
+[[sentence]]
+about = "records export"
+text = "`--days` limits the export to the last days. The default is 30 days."
+is = "yes"
+[[sentence]]
+about = "records export"
+text = "If you omit `--days`, records of the last 14 days are exported."
+is = "no"
+because = "30"
+[[sentence]]
+about = "records export"
+text = "`--days` sets the number of hours to export."
+is = "no"
+because = "day"
+[[sentence]]
+about = "records export"
+text = "`--limit` sets the size of the file in megabytes."
+is = "no"
+because = "row"
+[[sentence]]
+about = "records export"
+text = "`--limit` defaults to 1000 rows."
+is = "yes"
+[[sentence]]
+about = "records export"
+text = "`--limit` accepts at most 5000 rows."
+is = "yes"
+[[sentence]]
+about = "records export"
+text = "`--limit` accepts at most 10000 rows."
+is = "no"
+because = "5000"
+[[sentence]]
+about = "records export"
+text = "`--format` accepts `csv`, `json` and `xml`."
+is = "no"
+because = "xml"
+[[sentence]]
+about = "records export"
+text = "`--format` accepts `csv` and `json`."
+is = "yes"
+[[sentence]]
+about = "records export"
+text = "`--format` only accepts `csv`."
+is = "no"
+because = "json"
+[[sentence]]
+about = "records export"
+text = "`--days` is required."
+is = "no"
+because = "optional"
+[[sentence]]
+about = "records purge"
+text = "`--before` is required."
+is = "yes"
+[[sentence]]
+about = "records purge"
+text = "`--before` is optional."
+is = "no"
+because = "required"
+[[sentence]]
+about = "records purge"
+text = "`--before` deletes records newer than the date."
+is = "no"
+because = "older"
+[[sentence]]
+about = "records export"
+text = "`RECORDS_DAYS` overrides `--days`."
+is = "no"
+because = "--days"
+[[sentence]]
+about = "records export"
+text = "`--days` overrides `RECORDS_DAYS`."
+is = "yes"
+[[sentence]]
+about = "records export"
+text = "The environment variable `RECORDS_DAYS` takes precedence over the setting `retention.days`."
+is = "yes"
+[[sentence]]
+about = "records serve"
+text = "The default port is 8080 unless `RECORDS_PORT` is set."
+is = "yes"
+[[sentence]]
+about = "records serve"
+text = "`--port` defaults to 80."
+is = "no"
+because = "8080"
+[[sentence]]
+about = "records serve"
+text = "`--timeout` defaults to 30 minutes."
+is = "no"
+because = "second"
+[[sentence]]
+about = "records serve"
+text = "`--trace` writes a trace."
+is = "open"
+because = "no effect"
+[[sentence]]
+about = "records serve"
+text = "`--verbose` prints more."
+is = "no"
+because = "no option --verbose"  # First labelled as open. The page is about this command, and a reader who follows it fails.
+[[sentence]]
+about = "records serve"
+text = "Records are kept for 14 days."
+is = "none"
+[[sentence]]
+about = "parcels list"
+text = "`--days` accepts 1 to 90 days and defaults to 7."
+is = "yes"
+[[sentence]]
+about = "parcels ship"
+text = "`--weight` is the weight in grams."
+is = "no"
+because = "kilogram"
+[[sentence]]
+about = "records export"
+lang = "ar"
+text = "القيمة الافتراضية للخيار `--days` هي 30 يومًا."
+is = "yes"
+[[sentence]]
+about = "records export"
+lang = "ar"
+text = "القيمة الافتراضية للخيار `--days` هي 14 يومًا."
+is = "no"
+because = "30"
+[[sentence]]
+about = "records purge"
+lang = "ar"
+text = "الخيار `--before` اختياري."
+is = "no"
+because = "required"
+
+# Defaults that depend on another option.
+[[sentence]]
+about = "records clean"
+text = "`--keep-days` defaults to 14 days."
+is = "no"
+because = "--plan"
+[[sentence]]
+about = "records clean"
+text = "With `--plan basic`, `--keep-days` defaults to 14 days."
+is = "yes"
+[[sentence]]
+about = "records clean"
+text = "With `--plan team`, `--keep-days` defaults to 14 days."
+is = "no"
+because = "90"
+[[sentence]]
+about = "records clean"
+text = "`--keep-days` defaults to 14 days for `basic` and 90 days for `team`."
+is = "yes"
+[[sentence]]
+about = "records clean"
+text = "`--keep-days` defaults to 60 days."
+is = "no"
+because = "14"

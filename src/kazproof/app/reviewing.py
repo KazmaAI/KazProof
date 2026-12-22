@@ -9,10 +9,13 @@ from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import utc_text
 from ..evidence.assess import Assessment, decision_id
+from ..evidence.links import DERIVED, decisions, linked
+from ..evidence.resolve import resolve
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
 from . import comparing
 from .auditing import assessor, evaluated, finding_for, inputs, moment_of, waiting
+from .capture import current_view
 from .outcome import Outcome, count
 from .tracing import title
 from .workspace import open_store
@@ -47,13 +50,14 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
                              "text": store.get(occurrence.claim).text, "question": decision.question if decision else None,
                              "earlier": decision.verdict if decision else None, "decided_by": decision.actor if decision else None, "reason": packet.reason})
         seen = {(x["occurrence"], x["question"]) for x in rows}
-        for decision in store.heads("decision"):  # Never decided, because no rule applies to prose.
+        current = decisions(store)
+        for decision in current:  # Never decided, because no rule applies to prose.
             occurrence = store.get(r.split_ref(decision.occurrence)[0])
-            if decision.method == "unjudged" and occurrence.state != "removed" and (occurrence.id, decision.question) not in seen:
+            if decision.method == "unjudged" and (occurrence.id, decision.question) not in seen:
                 rows.append({"kind": "undecided", "packet": None, "occurrence": occurrence.id, "claim": r.split_ref(occurrence.claim)[0], "place": title(store, occurrence.id),
                              "text": store.get(occurrence.claim).text, "question": decision.question, "earlier": None, "decided_by": None,
                              "reason": decision.reason})
-        decided = {r.split_ref(d.occurrence)[0] for d in store.heads("decision")}
+        decided = {r.split_ref(d.occurrence)[0] for d in current}
         for claim in map(store.get, store.lookup("disposition", "unclassified", kind="claim")):
             for occurrence in store.referrers(claim.id, kind="occurrence", role="claim"):
                 if occurrence.state != "removed" and occurrence.id not in decided:
@@ -154,7 +158,7 @@ def classify(config: Path, idents: list[str], *, disposition: str, reason: str, 
             if record.kind != "claim":
                 raise InvalidInput(f"name a claim or occurrence, {ident} is a {record.kind}")
             claims[record.id] = record
-        decided = [c.id for c in claims.values() if disposition in ("narrative", "example") and store.referrers(c.id, kind="binding")]
+        decided = [c.id for c in claims.values() if disposition in ("narrative", "example") and linked(store, c.id)]
         if decided:
             raise Conflict(f"{decided[0]} has evidence and decisions, it cannot become {disposition}")
         with store.change("classify", actor=actor, reason=reason.strip()) as change:
@@ -164,6 +168,79 @@ def classify(config: Path, idents: list[str], *, disposition: str, reason: str, 
                 for occurrence in store.referrers(claim.id, kind="occurrence", role="claim"):
                     change.save(replace(occurrence, claim=saved.ref))
     return Outcome("review classify", {"claims": sorted(claims), "disposition": disposition}, [f"{disposition}  {c.text[:160]}" for c in claims.values()])
+
+
+def _claim(store: Store, ident: str) -> r.Claim:
+    record = store.get(ident)
+    if record.kind == "occurrence":
+        record = store.get(r.split_ref(record.claim)[0])
+    if record.kind != "claim":
+        raise InvalidInput(f"name a claim or occurrence, {ident} is a {record.kind}")
+    return record
+
+
+def link(config: Path, ident: str, *, source: str, path: str | None = None, key: str | None = None, lines: tuple[int, ...] = (), quote: str | None = None, option: str | None = None,
+         question: str = "behavior", context: bool = False, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """Say which evidence answers a question about a statement. It replaces links that kazproof found itself."""
+    project = load_project(config, state_dir=state_dir)
+    if not reason.strip():
+        raise InvalidInput("a link needs a reason")
+    if source not in {s.id for s in project.sources}:
+        raise InvalidInput(f"unknown source {source}, configured sources are {', '.join(s.id for s in project.sources)}")
+    name = r.named_id("source", source)
+    with open_store(project, readonly=False, clock=clock) as store:
+        claim = _claim(store, ident)
+        view = current_view(store, name)
+        if view is None:
+            raise Conflict(f"nothing was captured from {source}, run kazproof snapshot first")
+        if option:
+            found = view.interface().describe(option)
+            if found.place is None or (found.observed or {}).get("absent"):
+                raise Conflict(f"{source}: {found.detail or f'{option} is not defined there'}")
+            path, key = found.place.path, option
+        elif path is None:
+            raise InvalidInput("name the evidence with --path or --option")
+        form = "interface" if option else "key" if key else "lines" if lines else "quote" if quote else "file"
+        selector = r.Selector(id=r.make_id("selector", "reviewed", name, form, path, key, list(lines), quote), rev=1, project=store.project, source=name, form=form, path=path, key=key,
+                              lines=lines, quote=quote)
+        result = resolve(selector, view)
+        if not result.found:
+            raise Conflict(f"{source}/{path}: {result.detail or result.status}")
+        binding = r.Binding(id=r.make_id("binding", claim.id, selector.id, question), rev=1, project=store.project, claim=claim.id, selector=selector.id, question=question,
+                            role="context" if context else "decisive")
+        with store.change("evidence", actor=actor, reason=reason.strip()) as change:
+            if store.find(selector.id) is None:
+                change.save(selector)
+            change.save(binding)
+            if not context:
+                for other in linked(store, claim.id, question):
+                    if other.method == DERIVED:
+                        change.save(replace(other, role="none"))
+            if claim.disposition in ("unclassified", "example"):  # It is worth checking now.
+                saved = change.save(replace(claim, disposition="checkable"))
+                for occurrence in store.referrers(claim.id, kind="occurrence", role="claim"):
+                    change.save(replace(occurrence, claim=saved.ref))
+        place = f"{path}{f':{result.locator.start_line}' if result.locator and result.locator.start_line else ''}{f' {key}' if key else ''}"
+    return Outcome("review link", {"claim": claim.id, "selector": selector.id, "question": question, "place": f"{source}/{place}"},
+                   [f"linked  {claim.text[:160]}", f"  {question}: {source}/{place}", "The next audit or watch decides with it."])
+
+
+def unlink(config: Path, ident: str, *, question: str | None = None, selector: str | None = None, reason: str, actor: str, state_dir: Path | None = None,
+           clock: Clock = system_clock) -> Outcome:
+    """Say that evidence does not answer the question. The same link is not made again."""
+    project = load_project(config, state_dir=state_dir)
+    if not reason.strip():
+        raise InvalidInput("removing a link needs a reason")
+    with open_store(project, readonly=False, clock=clock) as store:
+        claim = _claim(store, ident)
+        found = [b for b in linked(store, claim.id, question) if selector in (None, b.selector)]
+        if not found:
+            raise Conflict(f"{claim.id} has no such link")
+        with store.change("evidence", actor=actor, reason=reason.strip()) as change:
+            for binding in found:
+                change.save(replace(binding, role="none", method=None, agreed=None))
+        rows = [{"selector": b.selector, "question": b.question} for b in found]
+    return Outcome("review unlink", {"claim": claim.id, "removed": rows}, [f"unlinked  {claim.text[:160]}", *(f"  {x['question']}: {x['selector']}" for x in rows)])
 
 
 def remove(config: Path, idents: list[str], *, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:

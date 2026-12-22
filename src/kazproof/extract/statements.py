@@ -9,13 +9,14 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 import re
 
+from . import commands
 from .documents import VERSION as DOCUMENTS
 from .languages import Language, folded, language, supported
 from .quantities import Fact, facts
 from .regions import PROSE, Block, Document
 from .text import squash
 
-VERSION = f"1.{DOCUMENTS}"
+VERSION = f"2.{DOCUMENTS}.{commands.VERSION}"
 LONGEST = 4000  # characters of one sentence, longer ones are kept whole and stay unclassified
 _END = re.compile(r"[.!?؟。！？]+[\"'\u201d\u2019\u00bb)\]]*(?=\s|$)")
 _OPEN = {"(": ")", "[": "]", "«": "»", "\u201c": "\u201d", '"': '"'}
@@ -238,6 +239,15 @@ def _subject(earlier: str, pack: Language, part: _Clause) -> str:
     return ""
 
 
+def _measure(earlier: Statement, part: _Clause) -> str:
+    """`Files are kept for` for the second part of `Files are kept for 14 days on Basic and 90 days on Team`."""
+    values = [f for f in facts(part.text, part.pack.tag) if f.kind == "number" and f.unit]
+    if not values or part.text[:values[0].start].strip():
+        return ""
+    before = next((f for f in facts(earlier.text, part.pack.tag) if f.kind == "number" and f.unit and f.family == values[0].family), None)
+    return squash(f"{earlier.subject} {earlier.text[:before.start]}") if before else ""
+
+
 def _segments(clause: _Clause, start: int, end: int, phrases: list[tuple[int, int, str]]) -> list[tuple[int, int]]:
     """Independent assertions inside the main clause. When in doubt, the clause stays whole."""
     pack, text = clause.pack, clause.text
@@ -428,12 +438,17 @@ def analyse(text: str, tag: str, *, form: str = "paragraph", protected: Iterable
         own, _ = _qualifiers(piece)
         inner = _without(piece, [(x, y) for x, y, _ in own])
         mood = _signals(inner)
-        shares = previous is not None and _verbal(inner) == 0 and not pack.verb_first and not inner.named
+        spoken = inner.words()
+        own_subject = len(spoken) > 1 and spoken[0] not in pack.auxiliaries and spoken[1] in pack.auxiliaries  # `reports must be kept`
+        shares = previous is not None and _verbal(inner) == 0 and not pack.verb_first and not inner.named and not own_subject
         if previous is not None and _verbal(inner) in (0, None) and not pack.verb_first and not inner.named:  # The subject and its modal verb are shared.
             mood = (previous.modality if mood[0] == "is" else mood[0], "negative" if previous.modality == "must_not" else mood[1], mood[2] or
                     (previous.quantifier if previous.quantifier == "only" else None)) if _verbal(inner) == 0 else mood
+        lead_in = _measure(previous, piece) if previous is not None and _verbal(inner) is None else ""
+        if lead_in:
+            mood = previous.modality, previous.polarity, previous.quantifier
         part = Statement(form, squash(text[a:b]), a, b, "checkable", "one assertion of a longer sentence", since=since, until=until,
-                         subject=_subject(text[parts[0].start:parts[0].end] if not parts[-1].subject else parts[-1].subject + " " + parts[-1].text, pack, inner) if shares else "", modality=mood[0], polarity=mood[1],
+                         subject=_subject(text[parts[0].start:parts[0].end] if not parts[-1].subject else parts[-1].subject + " " + parts[-1].text, pack, inner) if shares else lead_in, modality=mood[0], polarity=mood[1],
                          quantifier=mood[2], language=tag, codes=tuple(c for c in codes if c in text[a:b]),
                          conditions=tuple(squash(text[x:y]) for x, y, k in shared if k == "condition") + tuple(squash(piece.text[x:y]) for x, y, k in own if k == "condition"),
                          exceptions=tuple(squash(piece.text[x:y]) for x, y, k in own if k == "exception") + tuple(squash(text[x:y]) for x, y, k in shared if k == "exception"))
@@ -458,6 +473,13 @@ def extract(document: Document, tag: str) -> Reading:
         form, attrs = block.form, block.attrs
         if block.status != "parsed":
             reading.regions.append(Region(form, block.start, block.end, block.status, block.detail))
+            continue
+        if form == "code" and (examples := commands.examples(block.text, str(attrs.get("info") or ""))):
+            context = (*block.heading, *([s] if (s := attrs.get("summary")) else []))
+            for number, line in enumerate(examples):
+                start, end = block.source(line.start, line.end)
+                reading.statements.append(Statement("command", line.shown, start, end, "example", "a command in an example", tuple(context), len(block.heading),
+                                                    order=number + 1 if len(examples) > 1 else None, language=tag))
             continue
         if form not in PROSE or not block.text.strip():
             kind = "example" if form == "code" else "link" if form == "link" else "context" if form in ("metadata", "value") else "excluded"

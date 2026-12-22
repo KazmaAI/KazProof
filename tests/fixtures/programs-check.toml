@@ -1,0 +1,242 @@
+# A second set, labelled before the rules saw it. docs/QUALITY.md explains how such sets are used.
+# First run: 16 of 18 commands and 23 of 38 sentences, one sentence wrongly supported, 14 left to a reader. Later rules saw it.
+[[command]]
+text = "ferry trips find --region south --within 12"
+is = "yes"
+[[command]]
+text = "ferry trips find --region east"
+is = "no"
+because = "east"
+[[command]]
+text = "ferry trips find --within 72"
+is = "no"
+because = "48"
+[[command]]
+text = "ferry trips find --stop Port-A --stop Port-B --no-night"
+is = "yes"
+[[command]]
+text = "ferry -vv trips find"
+is = "yes"
+[[command]]
+text = "ferry trips find -vv"
+is = "no"
+because = "-vv"
+[[command]]
+text = "ferry trips book F102 --name Noor --seats 2"
+is = "yes"
+[[command]]
+text = "ferry trips book F102 --seats 2"
+is = "no"
+because = "--name"
+[[command]]
+text = "ferry trips book F102 --name Noor --discount 10 --voucher SPRING"
+is = "no"
+because = "together"
+[[command]]
+text = "ferry trips book F102 --name Noor --seats 12"
+is = "no"
+because = "9"
+[[command]]
+text = "ferry cache --minutes=30 --clear"
+is = "yes"
+[[command]]
+text = "ferry cache clear"
+is = "no"
+because = "clear"
+[[command]]
+text = "ferry --config team.json cache"
+is = "yes"
+[[command]]
+text = "ferry cache --config team.json"
+is = "no"
+because = "--config"
+[[command]]
+text = "python -m ferry.main cache --clear"
+is = "yes"
+[[command]]
+text = "ferry trip find"
+is = "no"
+because = "trip"
+[[command]]
+text = "ferry trips find [--region REGION] [--within HOURS]"
+is = "yes"
+[[command]]
+text = "npm run ferry"
+is = "none"
+
+[[sentence]]
+about = "ferry trips find"
+text = "`--region` limits the search to one region and defaults to `north`."
+is = "yes"
+[[sentence]]
+about = "ferry trips find"
+text = "`--region` defaults to `south`."
+is = "no"
+because = "north"
+[[sentence]]
+about = "ferry trips find"
+text = "`--region` can be `north`, `south` or `islands`."
+is = "yes"
+[[sentence]]
+about = "ferry trips find"
+text = "`--region` must be either `north` or `south`."
+is = "no"
+because = "islands"
+[[sentence]]
+about = "ferry trips find"
+text = "`--within` accepts 1 to 48 hours."
+is = "yes"
+[[sentence]]
+about = "ferry trips find"
+text = "`--within` takes a number of minutes."
+is = "no"
+because = "hours"
+[[sentence]]
+about = "ferry trips find"
+text = "`--within` is at most two days."
+is = "yes"
+[[sentence]]
+about = "ferry trips find"
+text = "`--within` searches the next 24 hours unless you set it."
+is = "no"
+because = "6"
+[[sentence]]
+about = "ferry trips find"
+text = "By default the search covers six hours."
+is = "yes"
+[[sentence]]
+about = "ferry trips find"
+text = "`--stop` can be given several times."
+is = "yes"
+[[sentence]]
+about = "ferry trips find"
+text = "Night trips are included by default. Use `--no-night` to leave them out."
+is = "no"
+because = "--night"
+[[sentence]]
+about = "ferry trips find"
+text = "`--night` is off by default."
+is = "yes"
+[[sentence]]
+about = "ferry trips find"
+text = "`FERRY_REGION` overrides `--region`."
+is = "no"
+because = "--region"
+[[sentence]]
+about = "ferry trips find"
+text = "`--region` takes precedence over the variable `FERRY_REGION`."
+is = "yes"
+[[sentence]]
+about = "ferry trips find"
+text = "`--region` works well with a slow connection."
+is = "open"
+[[sentence]]
+about = "ferry trips book"
+text = "`--name` is optional."
+is = "no"
+because = "required"
+[[sentence]]
+about = "ferry trips book"
+text = "You must provide `--name`."
+is = "yes"
+[[sentence]]
+about = "ferry trips book"
+text = "`--seats` reserves up to 9 seats."
+is = "yes"
+[[sentence]]
+about = "ferry trips book"
+text = "A booking has at most 12 seats, which you choose with `--seats`."
+is = "no"
+because = "9"
+[[sentence]]
+about = "ferry trips book"
+text = "`--seats` defaults to 2."
+is = "no"
+because = "1"
+[[sentence]]
+about = "ferry trips book"
+text = "`--discount` is an amount in dollars."
+is = "no"
+because = "percent"
+[[sentence]]
+about = "ferry trips book"
+text = "`--discount` and `--voucher` cannot be combined."
+is = "yes"
+[[sentence]]
+about = "ferry trips book"
+text = "`--luggage` adds a suitcase."
+is = "no"
+because = "--luggage"
+[[sentence]]
+about = "ferry trips book"
+text = "`--voucher` pays for the whole trip."
+is = "open"
+[[sentence]]
+about = "ferry cache"
+text = "A timetable is kept for 15 minutes unless `--minutes` says otherwise."
+is = "yes"
+[[sentence]]
+about = "ferry cache"
+text = "`--minutes` defaults to 60 minutes."
+is = "no"
+because = "15"
+[[sentence]]
+about = "ferry cache"
+text = "`--clear` keeps stored timetables."
+is = "no"
+because = "delete"
+[[sentence]]
+about = "ferry cache"
+text = "`--clear` deletes stored timetables."
+is = "yes"
+[[sentence]]
+about = "ferry cache"
+text = "`cache_minutes` in the settings file changes the default of `--minutes`."
+is = "yes"
+[[sentence]]
+about = "ferry"
+text = "`-v` can be repeated."
+is = "yes"
+[[sentence]]
+about = "Travel by sea"
+text = "Bring a warm coat, even in summer."
+is = "none"
+[[sentence]]
+about = "ferry trips find"
+lang = "ar"
+text = "القيمة الافتراضية للخيار `--within` هي 6 ساعات."
+is = "yes"
+[[sentence]]
+about = "ferry trips find"
+lang = "ar"
+text = "القيمة الافتراضية للخيار `--within` هي 12 ساعة."
+is = "no"
+because = "6"
+[[sentence]]
+about = "ferry trips find"
+lang = "ar"
+text = "يقبل `--region` القيم `north` و`south` فقط."
+is = "no"
+because = "islands"
+[[sentence]]
+about = "ferry trips book"
+lang = "ar"
+text = "الخيار `--name` اختياري."
+is = "no"
+because = "required"
+[[sentence]]
+about = "ferry trips book"
+lang = "ar"
+text = "الخيار `--name` مطلوب."
+is = "yes"
+[[sentence]]
+about = "ferry trips book"
+lang = "ar"
+text = "لا يزيد `--seats` عن 9 مقاعد."
+is = "yes"
+[[sentence]]
+about = "ferry trips book"
+lang = "ar"
+text = "الحد الأقصى للخيار `--seats` هو 20 مقعدا."
+is = "no"
+because = "9"

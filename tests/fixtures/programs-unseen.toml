@@ -1,0 +1,277 @@
+# A third set of labelled commands and sentences about the fixture programs. The labels were written before the rules ever ran on it.
+# First run: 16 of 16 commands and 20 of 40 sentences, one sentence wrongly contradicted, 19 left to a reader. Later rules saw it.
+
+[[command]]
+text = "records dump out.csv -d 7 --format json"
+is = "yes"
+
+[[command]]
+text = "records export out.csv -d7"
+is = "yes"
+
+[[command]]
+text = "records export --days 7"
+is = "no"
+because = "target"
+
+[[command]]
+text = "records purge --before 2030-01-01 --yes --dry-run"
+is = "no"
+
+[[command]]
+text = "records clean --plan gold"
+is = "no"
+
+[[command]]
+text = "records clean --keep 5"
+is = "yes"
+
+[[command]]
+text = "records serve --port eighty"
+is = "no"
+
+[[command]]
+text = "records --json export out.csv"
+is = "no"
+
+[[command]]
+text = "parcels --region us list --days 30 --late"
+is = "yes"
+
+[[command]]
+text = "parcels list --region us"
+is = "no"
+
+[[command]]
+text = "parcels list --days 120"
+is = "no"
+
+[[command]]
+text = "parcels ship P-7 --note fragile --note cold --weight 2.5"
+is = "yes"
+
+[[command]]
+text = "parcels ship P-7"
+is = "no"
+because = "weight"
+
+[[command]]
+text = "greet hello Sam --times 3 --loud"
+is = "yes"
+
+[[command]]
+text = "greet bye --wait soon"
+is = "no"
+
+[[command]]
+text = "ferry trips book F1 --name Noor --seats 0"
+is = "yes"
+
+[[sentence]]
+about = "records export"
+text = "Pick the output with `--format`; only `csv` and `json` are available."
+is = "yes"
+
+[[sentence]]
+about = "records export"
+text = "`--format` also understands `xml`."
+is = "no"
+
+[[sentence]]
+about = "records export"
+text = "If you leave out `--limit`, at most 1,000 rows are written."
+is = "yes"
+
+[[sentence]]
+about = "records export"
+text = "`--limit` cannot be raised above 5,000."
+is = "yes"
+
+[[sentence]]
+about = "records export"
+text = "`--limit` cannot be raised above 10,000."
+is = "no"
+
+[[sentence]]
+about = "records export"
+text = "Without `--days` the export covers the last two weeks."
+is = "no"
+
+[[sentence]]
+about = "records export"
+text = "Without `--days` the export covers the last 30 days."
+is = "yes"
+
+[[sentence]]
+about = "records export"
+text = "`--compress` writes a tar archive."
+is = "open"
+
+[[sentence]]
+about = "records export"
+text = "`-d` is short for `--days`."
+is = "yes"
+
+[[sentence]]
+about = "records export"
+text = "`-l` is short for `--limit`."
+is = "no"
+
+[[sentence]]
+about = "records export"
+text = "`--days` needs a date."
+is = "no"
+
+[[sentence]]
+about = "records purge"
+text = "`--before` has to be given every time."
+is = "yes"
+
+[[sentence]]
+about = "records purge"
+text = "`--before` may be omitted."
+is = "no"
+
+[[sentence]]
+about = "records purge"
+text = "`--yes` and `--dry-run` exclude each other."
+is = "yes"
+
+[[sentence]]
+about = "records purge"
+text = "Use `--yes` together with `--dry-run`."
+is = "no"
+
+[[sentence]]
+about = "records purge"
+text = "By default `--keep` spares the last 10 records."
+is = "no"
+
+[[sentence]]
+about = "records clean"
+text = "On the team plan, `--keep-days` is 90 by default."
+is = "yes"
+
+[[sentence]]
+about = "records clean"
+text = "On the team plan, `--keep-days` is 14 by default."
+is = "no"
+
+[[sentence]]
+about = "records serve"
+text = "The server listens on port 8080 unless `RECORDS_PORT` is set."
+is = "yes"
+
+[[sentence]]
+about = "records serve"
+text = "`--timeout` defaults to half a minute."
+is = "yes"
+
+[[sentence]]
+about = "records serve"
+text = "`--timeout` defaults to 30 minutes."
+is = "no"
+
+[[sentence]]
+about = "records serve"
+text = "`--trace` is on by default."
+is = "no"
+
+[[sentence]]
+about = "parcels list"
+text = "`--days` must be between 1 and 90."
+is = "yes"
+
+[[sentence]]
+about = "parcels list"
+text = "`--days` must be between 1 and 365."
+is = "no"
+
+[[sentence]]
+about = "parcels list"
+text = "`PARCELS_DAYS` sets the default of `--days`."
+is = "yes"
+
+[[sentence]]
+about = "parcels ship"
+text = "`--weight` is given in pounds."
+is = "no"
+
+[[sentence]]
+about = "parcels ship"
+text = "Every parcel needs `--weight`."
+is = "yes"
+
+[[sentence]]
+about = "parcels ship"
+text = "`--note` can only be used once."
+is = "no"
+
+[[sentence]]
+about = "parcels ship"
+text = "`--insurance` covers damage."
+is = "no"
+
+[[sentence]]
+about = "ferry trips find"
+text = "Trips in the next 48 hours are the furthest `--within` can reach."
+is = "yes"
+
+[[sentence]]
+about = "ferry trips find"
+text = "The colour of the ships has not changed in 20 years."
+is = "none"
+
+[[sentence]]
+about = "records export"
+lang = "ar"
+text = "الخيار `--format` يقبل `csv` و`json` فقط."
+is = "yes"
+
+[[sentence]]
+about = "records export"
+lang = "ar"
+text = "الخيار `--limit` لا يتجاوز 5000."
+is = "yes"
+
+[[sentence]]
+about = "records export"
+lang = "ar"
+text = "القيمة الافتراضية للخيار `--limit` هي 500."
+is = "no"
+
+[[sentence]]
+about = "records purge"
+lang = "ar"
+text = "الخيار `--before` إلزامي."
+is = "yes"
+
+[[sentence]]
+about = "records purge"
+lang = "ar"
+text = "الخيار `--before` اختياري."
+is = "no"
+
+[[sentence]]
+about = "records purge"
+lang = "ar"
+text = "لا يمكن استخدام `--yes` مع `--dry-run`."
+is = "yes"
+
+[[sentence]]
+about = "parcels list"
+lang = "ar"
+text = "يجب أن تكون قيمة `--days` بين 1 و90."
+is = "yes"
+
+[[sentence]]
+about = "parcels ship"
+lang = "ar"
+text = "الخيار `--weight` بالكيلوغرام."
+is = "yes"
+
+[[sentence]]
+about = "ferry trips book"
+lang = "ar"
+text = "الخيار `--name` غير مطلوب."
+is = "no"

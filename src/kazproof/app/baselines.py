@@ -9,6 +9,8 @@ from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput, NotFound
 from ..domain.wire import plain, utc_text
 from ..evidence.assess import ENGINE, Assessor
+from ..evidence.links import decisions as current_decisions
+from ..evidence.links import proofs
 from ..observe import baseline
 from ..project import Rule, load_project
 from ..storage.store import Clock, Store, system_clock
@@ -54,8 +56,7 @@ def unreviewed(store: Store, sources: Iterator[r.SourceRecord]) -> Iterator[str]
 def blockers(store: Store, basis: dict[str, Any], now: str) -> list[dict[str, Any]]:
     """What a clean label would hide. An empty list is the only way to that label."""
     found: list[dict[str, Any]] = []
-    superseded = {older for d in store.heads("decision") if d.supersedes and (older := r.split_ref(d.supersedes)[0]) != d.id}
-    decisions = [d for d in store.heads("decision") if d.id not in superseded]
+    decisions = current_decisions(store)
     decided = {r.split_ref(d.occurrence)[0] for d in decisions}
     occurrences = [o for o in store.heads("occurrence") if o.state != "removed"]
     add = lambda items, reason: found.extend(baseline.count_by(items, reason))  # noqa: E731
@@ -70,7 +71,7 @@ def blockers(store: Store, basis: dict[str, Any], now: str) -> list[dict[str, An
     add((o.id for o in occurrences if o.id not in decided and claim(o) not in unknown and not needless(o)), "statements without evidence")
     add((o.id for o in occurrences if o.id not in decided and claim(o) in unknown), "statements that nobody classified")
     add((o.id for o in occurrences if o.status != "resolved"), "statements without an exact place")
-    add((e.id for e in store.heads("evidence") if e.status not in ("resolved", "moved")), "evidence that could not be located")
+    add((e.id for e in proofs(store) if e.status not in ("resolved", "moved")), "evidence that could not be located")
     add((p.id for p in store.heads("packet") if p.status in ("open", "claimed")), "changes that wait for a review")
     add((c.id for c in comparing.work(store)), "differences, figures or dates in documents that nobody reviewed")
     pages = [c for c in store.heads("coverage") if c.status != "checked" and not (c.method == extracting.METHOD_COVERAGE and c.status == "not_inspected")]

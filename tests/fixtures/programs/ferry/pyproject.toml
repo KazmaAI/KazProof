@@ -1,0 +1,6 @@
+[project]
+name = "ferry"
+version = "4.1"
+
+[project.scripts]
+ferry = "ferry.main:run"

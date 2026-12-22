@@ -27,7 +27,8 @@ class Judgment:
     complete: bool = False  # conditions and exceptions were compared too
 
 
-_PLURAL = ("second", "minute", "hour", "day", "week", "month", "year", "byte", "bit")
+_SAME = {"percent", "ratio", "number"}
+_MANY = {"copy": "copies"}
 _BOUND = {"le": ("max", "maximum", "limit", "limits", "cap", "quota", "quotas"), "ge": ("min", "minimum")}
 _SHOWN = {"workday": "business day"}
 
@@ -45,7 +46,8 @@ def show(value: Any, unit: str | None = None) -> str:
         return text
     if unit in _SHOWN:
         return f"{text} {_SHOWN[unit]}" + ("" if text in ("1", "-1") else "s")
-    return f"{text} {unit}s" if unit in _PLURAL and text not in ("1", "-1") else f"{text} {unit}"
+    counts = unit.islower() and unit not in _SAME and unit_name(unit, "en") == unit
+    return f"{text} {_MANY.get(unit, unit + 's')}" if counts and text not in ("1", "-1") else f"{text} {unit}"
 
 
 def _number(value: Any) -> Decimal | None:

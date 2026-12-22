@@ -11,6 +11,7 @@ from ..compare.documents import Page, endings
 from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.wire import digest, plain
+from ..evidence.links import DERIVED, linked
 from ..evidence.stated import METHOD, NEEDS_EVIDENCE, VERSION, Glossary, Stated, align, coverage, merged, read_page
 from ..evidence.view import Unreadable, View
 from ..extract.text import text_digest
@@ -67,9 +68,12 @@ def extracted(store: Store) -> list[str]:
     return sorted({c.source for c in store.heads("coverage") if c.method == METHOD_COVERAGE})
 
 
-def _needed(store: Store, claim: str) -> bool:
-    """Whether evidence or a decision depends on the statement."""
-    return bool(store.referrers(claim, kind="binding"))
+def _needed(store: Store, item: r.Occurrence) -> bool:
+    """Whether a person has to see that the statement is gone. A rule links evidence again, so only its open finding counts."""
+    links = linked(store, r.split_ref(item.claim)[0])
+    return any(b.method != DERIVED for b in links) or bool(links) and any(
+        f.status not in ("closed", "withdrawn", "accepted", "awaiting_verification")
+        for d in store.referrers(item.id, kind="decision", role="occurrence") for f in store.referrers(d.id, kind="finding"))
 
 
 class PageWriter:
@@ -101,15 +105,16 @@ class PageWriter:
 
     def remove(self, items: Iterable[r.Occurrence]) -> None:
         for item in items:
-            if _needed(self.store, r.split_ref(item.claim)[0]):
+            if _needed(self.store, item):
                 continue  # The observer reports its loss and asks a person.
             self.change.save(replace(item, state="removed"))
             self.report.work["removed"] += 1
 
     def _inherit(self, old: r.Claim, new: r.Claim, same_text: bool) -> r.Claim:
         """A revised statement keeps its evidence. Whether that still supports it is decided again."""
-        for binding in self.store.referrers(old.id, kind="binding"):
-            self.change.save(replace(binding, id=r.make_id("binding", new.id, binding.selector, binding.question), rev=1, claim=new.id))
+        for binding in linked(self.store, old.id):
+            rule = binding.method == DERIVED  # A rule links the new wording on its own.
+            self.change.save(replace(binding, role="none" if rule else binding.role, id=r.make_id("binding", new.id, binding.selector, binding.question), rev=1, claim=new.id))
         known = {x.source for x in new.lineage}
         extra = dict(new.extra or {})
         if same_text and old.extra:
@@ -304,7 +309,7 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
                              "context": list(claim.context), "scope": plain(claim.scope), "predicate": plain(claim.predicate), "modality": claim.modality,
                              "polarity": claim.polarity, "quantifier": claim.quantifier, "conditions": list(claim.conditions), "exceptions": list(claim.exceptions),
                              "parent": claim.parent, "order": claim.order, "status": occurrence.status, "state": occurrence.state, "method": occurrence.method,
-                             "evidence": len(store.referrers(claim.id, kind="binding"))})
+                             "evidence": len(linked(store, claim.id))})
     rows.sort(key=lambda x: (x["source"], x["path"], x["byte"] if x["byte"] is not None else -1, x["occurrence"]))
     lines, page = [count(len(rows), "statement")], None
     for row in rows:

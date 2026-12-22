@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from ..compare import figures, values
+from ..compare import figures, usage, values
 from ..compare.documents import VERSION as COMPARISON
 from ..compare.documents import relate
 from ..compare.matching import SURE
@@ -18,14 +18,17 @@ from ..domain.wire import digest, plain, utc_text
 from ..extract import documents
 from ..extract.text import text_digest
 from ..storage.store import Store
+from . import interface
 from .authority import VERSION as AUTHORITY
 from .authority import Authority, Candidate, Ruling, scope_key, statement_time, weigh
+from .links import WITHDRAWN
 from .resolve import Prior, Resolution, quotes, resolve, wording
 from .stated import Glossary, passage_of
 from .view import Unreadable, View
 
-ENGINE = f"assess-3.{AUTHORITY}.{values.VERSION}.{COMPARISON}.{documents.VERSION}.{figures.VERSION}"
+ENGINE = f"assess-3.{AUTHORITY}.{values.VERSION}.{COMPARISON}.{documents.VERSION}.{figures.VERSION}.{usage.VERSION}.{interface.VERSION}"
 OBSERVED_LIMIT = 20_000
+PROGRAM = ("interface", "invocation")  # evidence that several files of a source define together
 SEVERITIES = ("Critical", "High", "Medium", "Low")
 
 
@@ -42,6 +45,11 @@ class Assessment:
     records: list[r.Record] = field(default_factory=list)
     ruling: Ruling | None = None
     key: str = ""
+
+
+def surroundings(evidence: r.Evidence) -> dict[str, str]:
+    """What the meaning of a passage depends on. The files behind a program only tell when to look again."""
+    return {k: v for k, v in evidence.dependencies.items() if not k.startswith("file:")}
 
 
 def decision_id(occurrence: str, question: str) -> str:
@@ -137,7 +145,7 @@ class Assessor:
     def _unchanged(selector: r.Selector, prior: Prior, view: View) -> bool:
         path = prior.locator.path
         old, new = prior.view.entries.get(path), view.entries.get(path)
-        return (selector.form not in ("inventory", "absence") and old is not None and new is not None and old.blob == new.blob
+        return (selector.form not in ("inventory", "absence", *PROGRAM) and old is not None and new is not None and old.blob == new.blob
                 and old.status == new.status and (selector.path in prior.view.entries) == (selector.path in view.entries))
 
     def evidence(self, ident: str) -> tuple[r.Selector, r.Evidence | None, str]:
@@ -156,11 +164,14 @@ class Assessor:
             located = prior_record
             if prior_record is not None and prior_record.locator is None:
                 located = next((e for e in reversed(self.store.history(name)) if e.locator is not None), None)
-            prior = self.follow(selector, located, located.content_digest, prior_record.page) if located and located.locator.path else None
+            follows = located and located.locator.path and selector.form not in PROGRAM
+            prior = self.follow(selector, located, located.content_digest, prior_record.page) if follows else None
             if self.reuse and prior is not None and located is prior_record and prior.locator is located.locator and self._unchanged(selector, prior, view):
                 result = selector, prior_record, ""
             else:
-                record, _ = self._next(self._record(name, selector, view, resolve(selector, view, prior)), ignore=("snapshot",))
+                record = self._record(name, selector, view, resolve(selector, view, prior))
+                same_files = prior_record is not None and record.dependencies.keys() == prior_record.dependencies.keys() and selector.form in PROGRAM
+                record, _ = self._next(record, ignore=("snapshot", "dependencies") if same_files else ("snapshot",))
                 result = selector, record, ""
         self._evidence[ident] = result
         return result
@@ -309,7 +320,7 @@ class Assessor:
             at = statement_time(claim.scope, self.moment)
             # A place that moved with unchanged content proves the same as before.
             key.append([selector.id, binding.role, "resolved" if status == "moved" else status, evidence.content_digest if evidence else None,
-                        plain(evidence.dependencies) if evidence else None, source.name, source.role, source.approval, scope_key(scope, at), *([binding.agreed] if binding.agreed else [])])
+                        plain(surroundings(evidence)) if evidence else None, source.name, source.role, source.approval, scope_key(scope, at), *([binding.agreed] if binding.agreed else [])])
             if evidence is not None:
                 records.append(evidence)
             if binding.role != "decisive":
@@ -317,12 +328,15 @@ class Assessor:
             judgment = None
             if evidence is not None and evidence.status == "resolved" and selector.form == "statement":
                 judgment = self._compared(claim, selector, binding)
+            elif evidence is not None and evidence.status == "resolved" and selector.form in PROGRAM:
+                judgment = usage.judge(passage_of(claim.id, claim, Glossary(()), source="", path=""), evidence.observed) if evidence.observed is not None else \
+                    values.Judgment("unknown", f"{selector.key} is too large to compare")
             elif evidence is not None and evidence.status in ("resolved", "moved") and claim.predicate is not None:
                 language = view.entries[evidence.locator.path].language if (view := self.view(selector.source)) and evidence.locator.path else None
                 other = figures.unlike(passage_of(claim.id, claim, Glossary(()), source="", path=""), evidence.observed) if selector.form == "receipt" else ""
                 judgment = values.Judgment("unknown", other) if other else values.judge(claim.predicate, evidence.observed, form=selector.form, name=selector.key,
                                                                                         language=language or claim.language)
-            name = selector.origin.id if selector.origin else selector.id
+            name = selector.origin.id if selector.origin else f"{source.name}: {selector.key}" if selector.form in PROGRAM else selector.id
             if selector.form == "statement":
                 place = self._governing(selector)[0]
                 name = f"{source.name}/{place.locator.path or place.path}:{place.locator.start_line}"
@@ -361,7 +375,9 @@ class Assessor:
     def _question(self, occurrence: r.Occurrence, claim: r.Claim, question: str, bindings: list[r.Binding],
                   imported: r.Decision | None) -> Assessment:
         target = self.sources[occurrence.source]
-        candidates, parts, records = self.candidates(claim, bindings)
+        if imported is None and all(b.role == "none" for b in bindings):
+            return self._withdrawn(occurrence, claim, question)
+        candidates, parts, records = self.candidates(claim, [b for b in bindings if b.role != "none"])
         statement = [claim.text, *(plain(getattr(claim, n)) for n in r.MATERIAL), list(claim.context), occurrence.source, occurrence.edition,
                      occurrence.state]
         key = digest([ENGINE, statement, question, self.authority.key(claim, question), [target.name, target.role, plain(target.scope)],
@@ -375,7 +391,7 @@ class Assessor:
         common = dict(id=name, rev=1, project=self.store.project, occurrence=occurrence.ref, question=question, dependency_key=key,
                       expires_at=ruling.expires_at)
         proof = tuple(e.ref for e in records)
-        compared = any(c.form == "statement" for c in candidates)
+        compared = any(c.form in ("statement", *PROGRAM) for c in candidates)
         settled = any(c.judgment.state != "unknown" for c in ruling.used if c.judgment is not None)
         if settled or claim.predicate is not None and not compared:
             decision = r.Decision(verdict=ruling.verdict, reason=ruling.reason, method="structured", actor="kazproof", decided_at=self.now,
@@ -401,6 +417,18 @@ class Assessor:
         result.decision, result.state = decision, "revised" if prior else "new"
         result.reasons = self._differences(prior, records) if prior else ()
         result.records.append(decision)
+        return result
+
+    def _withdrawn(self, occurrence: r.Occurrence, claim: r.Claim, question: str) -> Assessment:
+        """The statement was reworded and says nothing about this question any more."""
+        prior = self.store.find(decision_id(occurrence.id, question))
+        result = Assessment(occurrence, claim, question, prior, "fresh")
+        if prior is not None and prior.method != WITHDRAWN:
+            result.decision = r.Decision(id=prior.id, rev=prior.rev + 1, project=self.store.project, occurrence=occurrence.ref, question=question, verdict="insufficient",
+                                         reason="The statement no longer says anything about the evidence it was linked to.", method=WITHDRAWN, actor="kazproof",
+                                         decided_at=self.now, dependency_key=digest([ENGINE, WITHDRAWN, claim.id]))
+            result.state, result.reasons = "revised", ("the statement changed",)
+            result.records = [result.decision]
         return result
 
     def _confirm(self, imported: r.Decision, candidates: list[Candidate]) -> tuple[list[str], list[str]]:
@@ -437,7 +465,7 @@ class Assessor:
             elif old.content_digest != new.content_digest:
                 known = [values.show(v) if not isinstance(v, (dict, list)) and v is not None else None for v in (old.observed, new.observed)]
                 reasons.append(f"{label}: {known[0]} became {known[1]}" if all(known) and len("".join(known)) < 160 else f"{label}: the content changed")
-            elif old.dependencies != new.dependencies:
+            elif surroundings(old) != surroundings(new):
                 reasons.append(f"{label}: the surrounding text changed")
         reasons += [f"{old.selector}: evidence was removed" for old in before.values()]
         return tuple(reasons) or ("the scope, rules or effective dates changed",)

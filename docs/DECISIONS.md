@@ -62,6 +62,12 @@ S01-01 includes the owner's requested portable extraction of existing audit code
 
 23 December 2026. A figure is doubted for what it leaves out, never for its value. A page that states a share, an improvement or a speed has to say how it was measured, because nobody can check or renew it otherwise. KazProof lists what is lacking as a proposal that a person can dismiss, and opens no finding. The alternative of asking for evidence for every number was rejected, because prices, limits and duties are decided and not measured. A recorded run has to name the same population, period and version as the sentence. Equal values are not enough, because a current run could otherwise certify an old claim. A version that the run only knows as a commit does not count, unless its `scope` names the version. The strict reading costs a few extra answers of `insufficient` and never a false `supported`. No age limit is set by default, since only the owner knows how fast a figure gets old. Applies to S05, S07 and S09.
 
+## D016 · Command lines read from code · initial design
+
+23 December 2026. The behavior of a command line is read from the source code and never by running the program or importing its modules. The code under review is untrusted, its dependencies may be missing, and a run shows one path only. The reader follows declarations and values symbolically within a step budget. What it cannot follow is marked as open, and no answer rests on it. Alternatives were the parsed output of `--help`, which needs execution and hides defaults set behind the parser, and a declared interface file, which drifts like any document.
+
+Links between sentences and options are made automatically, because an audit where a person links thousands of sentences would not be done. They count as evidence only for what the code states. A person can replace or refuse every link. The rules for sentences are lists of patterns in the language packs. They recognize a limited way of writing, so unknown wording stays with a person. Tests compare the reader with the parsers that the same code builds, because labels alone could share a misunderstanding with the rules. Support is limited to Python until another language is requested, the facts themselves do not depend on it. Applies to S06 and S07.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

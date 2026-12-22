@@ -17,6 +17,8 @@ UNITS: dict[str, tuple[str, Decimal]] = {
     "month": ("calendar", Decimal(1)), "year": ("calendar", Decimal(12)),
     **{n: ("data", Decimal(f)) for n, f in (("byte", 1), ("kilobyte", 10**3), ("megabyte", 10**6), ("gigabyte", 10**9), ("terabyte", 10**12),
                                             ("kibibyte", 2**10), ("mebibyte", 2**20), ("gibibyte", 2**30), ("tebibyte", 2**40))},
+    **{n: ("mass", Decimal(f)) for n, f in (("milligram", "0.001"), ("gram", "1"), ("kilogram", "1000"))},
+    **{n: ("length", Decimal(f)) for n, f in (("millimeter", "0.001"), ("centimeter", "0.01"), ("meter", "1"), ("kilometer", "1000"))},
     "workday": ("workday", Decimal(1)),
     "percent": ("ratio", Decimal("0.01")), "ratio": ("ratio", Decimal(1)),
 }

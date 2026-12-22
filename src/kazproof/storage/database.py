@@ -64,6 +64,7 @@ MIGRATIONS = {
     CREATE INDEX lookup_owner ON lookup(id, rev);
     """,
     4: "",  # Only LOOKUPS changed. Every migration fills that table again.
+    5: "",
 }
 VERSION = max(MIGRATIONS)
 
@@ -72,7 +73,7 @@ _AT = "json_extract(v.body, '$.{}')".format
 LOOKUPS = (
     ("path", ("selector", "occurrence"), f"{_AT('source')} || ' ' || {_AT('path')}"),
     ("place", ("evidence", "occurrence"), _AT("locator.path")),
-    ("tree", ("selector",), f"CASE WHEN {_AT('form')} IN ('inventory', 'absence') THEN {_AT('source')} END"),
+    ("tree", ("selector",), f"CASE WHEN {_AT('form')} IN ('inventory', 'absence', 'interface', 'invocation') THEN {_AT('source')} END"),
     ("unsettled", ("evidence",), f"CASE WHEN {_AT('status')} NOT IN ('resolved', 'moved') THEN {_AT('status')} END"),
     ("unsettled", ("occurrence",), f"CASE WHEN {_AT('status')} <> 'resolved' THEN {_AT('status')} END"),
     ("quote", ("occurrence",), _AT("quote_digest")),
@@ -88,6 +89,9 @@ def lookup_rows(*, event: bool) -> str:
     """One statement for a single event and for the whole history, so both always agree."""
     parts = [f"SELECT v.id, v.rev, '{name}' AS field, {value} AS value FROM revision v JOIN identity i ON i.id=v.id"
              f" WHERE i.kind IN ({', '.join(repr(k) for k in kinds)})" + (" AND v.event=?1" if event else "") for name, kinds, value in LOOKUPS]
+    # Evidence that rests on several files names each of them as a dependency, `file:SOURCE PATH`.
+    parts.append("SELECT v.id, v.rev, 'reads' AS field, substr(j.key, 6) AS value FROM revision v JOIN identity i ON i.id=v.id, json_each(v.body, '$.dependencies') j"
+                 " WHERE i.kind='evidence' AND substr(j.key, 1, 5)='file:'" + (" AND v.event=?1" if event else ""))
     return "SELECT id, rev, field, value FROM (" + " UNION ALL ".join(parts) + ") WHERE value IS NOT NULL"
 
 

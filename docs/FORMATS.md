@@ -32,7 +32,7 @@ Some rules hold for every writer, including imports and tests.
 
 `dims` maps a dimension to its values. The dimensions are product, plan, version, edition, region, jurisdiction, language, audience, tenant and platform. `*` means any. A version can be `2`, `2.x` or a range such as `>=2 <3`. A missing dimension is unknown and never counts as a match. `effective_from` is included and `effective_to` is excluded.
 
-## Workspace state, format 4
+## Workspace state, format 5
 
 The state directory holds `kazproof.sqlite3`, `blobs/`, `backups/` and a `.gitignore` that excludes everything. Its format number is separate from the wire schema.
 
@@ -45,6 +45,8 @@ The state directory holds `kazproof.sqlite3`, `blobs/`, `backups/` and a `.gitig
 | Runs | Operation, input digest, cursor, attempt and a ten-minute lease. The cursor commits together with its output. A worker that lost its lease cannot advance |
 
 One writer works at a time. Readers keep the last committed view. An interrupted change, migration, backup or restore leaves the previous state. `kazproof workspace check` reports every inconsistency, `workspace backup` writes a verified copy, `workspace restore` accepts only a complete one and `workspace upgrade` saves the old database before it migrates.
+
+Format 5 added lookups for interface selectors and for the files behind a piece of evidence. `workspace upgrade` rebuilds them and changes no revision.
 
 The event chain detects edits and gaps. It cannot detect that the newest events were cut off together with their index, unless you compare with the last event digest in a backup. The chain is not a signature, so somebody with write access could rebuild all of it.
 
@@ -99,11 +101,11 @@ The flat ledger from the [preview](PREVIEW.md) is accepted too. It has no pass d
 
 `kazproof extract CONFIG` reads every page of the publication, translation and obligation sources, or of the sources named with `--source`. `kazproof statements CONFIG` lists the result with its meaning, scope and place. From then on `audit` and `watch` read new and changed pages of these sources before they evaluate. Reading an unchanged page again writes nothing.
 
-Every sentence, table cell, list item, caption and image text becomes a claim with a disposition: `checkable`, `procedure` (a step), `narrative`, `example` or `unclassified`. Text that no language pack describes is `unclassified`. The coverage record of a page counts all of them, together with the regions that hold no statement, such as code samples and comments. Regions that cannot be read are gaps, and the command returns 3.
+Every sentence, table cell, list item, caption and image text becomes a claim with a disposition: `checkable`, `procedure` (a step), `narrative`, `example` or `unclassified`. So does every command in a code sample, as an `example` with the form `command`. Text that no language pack describes is `unclassified`. The coverage record of a page counts all of them, together with the regions that hold no statement, such as code samples and comments. Regions that cannot be read are gaps, and the command returns 3.
 
 | Field | How it is filled |
 | --- | --- |
-| `text` | The sentence. A cell, a list item or a part of a sentence is shown with the words it depends on, for example `Basic › Rows: 100` or `[Members can] delete drafts`. `extra.said` then holds the exact words |
+| `text` | The sentence. A cell, a list item or a part of a sentence is shown with the words it depends on, for example `Basic › Rows: 100`, `[Members can] delete drafts` or `[Files are kept for] 90 days on Team`. `extra.said` then holds the exact words |
 | `parent` | The whole sentence, if it makes several assertions. The parts have a place and are counted. The sentence has neither |
 | `conditions`, `exceptions` | Exact phrases. A phrase that applies to the whole sentence is repeated in every part |
 | `predicate` | Only if the assertion states exactly one value outside of its conditions |
@@ -125,6 +127,25 @@ A claim is identified by its text, context and scope. The same sentence under an
 A page with a `document_id`, `doc_id` or `policy_id` is a controlled document. So is one with an `id` and a date or `supersedes`. Its `version` then counts its editions and says nothing about a version of the product. A later edition in the same source ends the earlier one on its effective date, or at once if neither names a date. Statements of the earlier edition carry that date in `ended`.
 
 Statements of a source with the role `obligation` are evidence for others. They are listed and compared, and they need no evidence themselves. Neither do statements on archived pages, drafts and earlier editions. `standing.set_aside` counts those.
+
+## Commands and options in code
+
+`audit` and `watch` read the command lines of every source with the role `behavior` and link statements of publication and translation sources to them. Nothing is executed or imported. Python programs built with `argparse`, `click` or `typer` are supported. A program is found through `[project.scripts]` in `pyproject.toml`, through a `__main__` block or `__main__.py`.
+
+For each option the reader records what decides whether a sentence about it is right.
+
+| Fact | Source |
+| --- | --- |
+| `names`, `off`, `takes`, `required`, `choices`, `repeatable`, `excludes` | The declaration, through helper functions, loops, shared parents and constants of other modules |
+| `default` | One row per case with its condition, followed from the declaration into the code that uses the value: `if args.days is None`, `args.days or …`, a dictionary, a settings file or an environment variable |
+| `order` | The places that are looked up in turn, such as `--days`, `RECORDS_DAYS`, `store/settings.toml retention.days` |
+| `least`, `most` | Click ranges, checks that end in an error, and conversion functions |
+| `effect` | `read`, `none found` if no code uses it, or `unknown` if its value goes somewhere the reader cannot follow |
+| `open` | What only a run can show. Such a fact is never reported as known |
+
+The page decides which command a sentence is about: the names in the sentence, its headings, then the page. An option that several commands share is judged for each of them. A program name that two files of one source define is not guessed. A page that never mentions a program is left alone.
+
+A link that KazProof made has the binding `method` `derived`. It is made again when the page or the code changes. If a link no longer applies, its `role` becomes `none` and its history stays. `kazproof review link` sets the evidence by hand and replaces derived links for that question. `kazproof review unlink` refuses one, and it is not made again. The run that links has the operation `link`. It continues after an interruption and writes nothing if nothing changed.
 
 ## Comparisons between documents
 
@@ -204,6 +225,8 @@ Optional `severity` (Critical, High, Medium, Low) and `impact` on a claim descri
 | `inventory` | All `files`, `keys`, `symbols` or `headings` under a path pattern | path `config/*.toml`, key `files` |
 | `absence` | Proof that `quote:`, `key:`, `symbol:` or `file:` matches nothing | `file:legacy/**` |
 | `file` | The whole file | |
+| `interface` | A command or an option of a program. Its content is what the code defines, so moved lines or comments change nothing | `records export --days` |
+| `invocation` | A whole command, checked against the program without running it | `records export out.csv --days 7` |
 | `statement` | A statement of a governing document. Created by `review accept`, not in a claims file | |
 
 YAML is read as a documented subset: block and flow collections, quoted and plain scalars, literal and folded blocks and comments. Anchors, aliases, tags and merge keys are refused with their position, never guessed. Python values are read only from literals.

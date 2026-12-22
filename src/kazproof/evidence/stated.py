@@ -222,6 +222,8 @@ def _outside(item: Statement) -> list[Any]:
 def shown(item: Statement) -> str:
     """The statement with the words it relies on, so that it can be read alone."""
     labels = item.context[item.headings:]
+    if item.form == "command":
+        return item.text
     if item.form == "cell":
         return squash(" › ".join(labels[-2:]) + ": " + item.text) if labels else item.text
     if item.subject:

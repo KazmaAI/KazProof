@@ -7,7 +7,7 @@ from typing import Any
 
 from ..domain.errors import InvalidInput
 from ..domain.records import Evidence, Locator, Selector
-from ..domain.wire import digest, digest_bytes
+from ..domain.wire import digest, digest_bytes, plain
 from ..extract.align import align, carry
 from ..extract.regions import Document
 from ..extract.structured import lookup
@@ -323,6 +323,24 @@ def _across(selector: Selector, view: View) -> Resolution:
     return Resolution("resolved", f"{len(places)} matches in {len(paths)} files", where, digest([not places]), not places, ", ".join(places)[:EXCERPT])
 
 
+def _interface(selector: Selector, view: View) -> Resolution:
+    """A part of a command line, which several files can define together."""
+    if view.manifest.gaps and (blocked := view.hidden("")):
+        return Resolution("inaccessible", blocked)
+    found = view.interface().describe(selector.key) if selector.form == "interface" else view.interface().try_command(selector.key)
+    if found.status != "resolved":
+        return Resolution(found.status, found.detail)
+    try:
+        content = digest(plain(found.observed))
+    except InvalidInput as error:
+        return Resolution("inaccessible", f"what the program declares cannot be recorded: {error}")
+    text = view.text(found.place.path)
+    start, end = text.starts[found.place.start - 1], text.ends[found.place.end - 1]
+    files = {f"file:{view.source} {p}": view.entries[p].blob for p in sorted(found.files) if p in view.entries and view.entries[p].blob}
+    return Resolution("resolved", "", text.locate(start, end, path=found.place.path, pointer=selector.key), content, found.observed,
+                      text.text[start:end][:EXCERPT], files)
+
+
 # Resolution ---------------------------------------------------------------------------------
 
 def _path(selector_path: str, view: View, prior: Prior | None) -> str | Resolution:
@@ -403,6 +421,8 @@ def _result(hit: Hit, view: View, path: str, status: str, detail: str = "") -> R
 def resolve(selector: Selector, view: View, prior: Prior | None = None) -> Resolution:
     if selector.form in ("inventory", "absence"):
         return _across(selector, view)
+    if selector.form in ("interface", "invocation"):
+        return _interface(selector, view)
     path = _path(selector.path, view, prior)
     result = _resolve(selector, view, prior, path)
     if result.found or not isinstance(path, str) or path == (prior.locator.path if prior else selector.path):

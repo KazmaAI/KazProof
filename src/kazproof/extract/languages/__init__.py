@@ -54,6 +54,34 @@ class Measures:
 
 
 @dataclass(frozen=True)
+class Usage:
+    """How a language describes the options of a program. Patterns match folded text."""
+
+    default: str = r"(?!)"
+    omitted: str = r"(?!)"  # what happens without the option
+    required: str = r"(?!)"
+    optional: str = r"(?!)"
+    accepts: str = r"(?!)"  # ends right before the possible values
+    closed: str = r"(?!)"  # no other value is possible
+    over: str = r"(?!)"  # the name in front wins over the name behind it
+    under: str = r"(?!)"  # the name behind wins
+    repeats: str = r"(?!)"
+    apart: str = r"(?!)"  # two options exclude each other
+    joint: str = r"(?!)"  # two options are used together
+    once: str = r"(?!)"  # it cannot be repeated
+    alias: str = r"(?!)"  # two names of one option
+    kind: str = r"(?!)"  # its group `kind` is a word of `kinds` that names what is expected, as in `needs a date`
+    kinds: Mapping[str, str] = field(default_factory=dict)  # to `path`, `date`, `text` or `number`
+    most: str = r"(?!)"  # the value behind it is the largest one
+    least: str = r"(?!)"
+    counted: str = r"(?!)"  # its group `unit` names what a value counts, as in `number of days`
+    other: str = r"(?!)"  # `for all others`, the condition that is left
+    joins: tuple[str, ...] = ()  # words between the last two entries of a list
+    generic: frozenset[str] = frozenset()  # stems that say nothing about what an option does
+    contrary: Mapping[str, str] = field(default_factory=dict)  # stem to its opposite, such as `older` to `newer`
+
+
+@dataclass(frozen=True)
 class Language:
     """Words that carry meaning for verification. Patterns match text after `key` folding."""
 
@@ -95,6 +123,7 @@ class Language:
     neutral: str = r"(?!)"  # phrases with a negative word that state something positive
     attached: str = r"(?!)"  # ends right before a date phrase that describes a thing, as in `accounts created` before a day
     measures: Measures = field(default_factory=Measures)
+    usage: Usage = field(default_factory=Usage)
     limits: str = r"(?!)"  # `after` or `until` before a value state the value, not a condition
     verbs: frozenset[str] = frozenset()  # forms that make a clause a sentence
     verb: str = r"(?!)"  # further words that are verbs by their form

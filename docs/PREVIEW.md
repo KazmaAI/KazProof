@@ -58,7 +58,7 @@ In the fixture two guides describe a 30-day default. The fictional setting is 14
 
 ## Read the statements of your pages
 
-After `init` and `snapshot`, `kazproof extract CONFIG` lists what the pages of a workspace assert and `kazproof statements CONFIG` shows it. `kazproof compare CONFIG` compares policies with the pages they govern, lists figures without a basis and dates that have passed, and `kazproof review accept` or `dismiss` answers each proposal. Run `kazproof watch CONFIG` after each change. The [walkthrough](WALKTHROUGH.md) shows a workspace from start to finish, the [policy change](POLICY-CHANGE.md) shows one that consists of documents only, and [Formats](FORMATS.md#statements-read-from-pages) explains every field, how a page states its scope and what happens when a sentence changes.
+After `init` and `snapshot`, `kazproof extract CONFIG` lists what the pages of a workspace assert and `kazproof statements CONFIG` shows it. `kazproof compare CONFIG` compares policies with the pages they govern, lists figures without a basis and dates that have passed, and `kazproof review accept` or `dismiss` answers each proposal. `kazproof audit CONFIG` also checks sentences and examples about command lines against the Python code that defines them. `review link` and `review unlink` correct the evidence of a statement. Run `kazproof watch CONFIG` after each change. The [walkthrough](WALKTHROUGH.md) shows a workspace from start to finish, the [policy change](POLICY-CHANGE.md) shows one that consists of documents only, and [Formats](FORMATS.md#statements-read-from-pages) explains every field, how a page states its scope and what happens when a sentence changes.
 
 ## Flat compatibility bundle
 

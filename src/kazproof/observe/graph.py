@@ -40,10 +40,16 @@ def _split(node: str) -> tuple[str, str]:
 
 
 def describe(selector: r.Selector) -> str:
+    if selector.form in ("interface", "invocation"):
+        return f"helps to define {'the command' if selector.form == 'invocation' else ''} {selector.key}".replace("  ", " ")
     detail = {"quote": "a quoted passage", "lines": "lines", "file": "the file", "bytes": "a byte range", "page": "a page"}.get(selector.form)
     if selector.form in ("inventory", "absence"):
         return f"depends on {'the list of ' if selector.form == 'inventory' else 'the absence of '}{selector.key} in {selector.path}"
     return f"reads {detail or f'{selector.form} {selector.key}'}"
+
+
+def linked_to(store: Store, selector: str) -> list[r.Binding]:
+    return [b for b in store.referrers(selector, kind="binding") if b.role != "none"]
 
 
 class Graph:
@@ -88,7 +94,12 @@ class Graph:
                 selector = self.record(item.selector)
                 if selector.source == source and selector.path != path and selector.form not in ("inventory", "absence", "statement"):
                     yield Edge("place", node, selector.id, f"its evidence moved from {selector.path} to {path}")
+        for ident in self.store.lookup("reads", f"{source} {path}", kind="evidence"):
+            selector = self.record(self.record(ident).selector)
+            yield Edge("selector", node, selector.id, describe(selector))
         for selector in self.trees(source):
+            if selector.form in ("interface", "invocation"):
+                continue  # The files behind it are known one by one.
             wanted = selector.key.removeprefix("file:") if selector.form == "absence" and selector.key.startswith("file:") else selector.path
             if select.matches(wanted, path):
                 yield Edge("inventory", node, selector.id, describe(selector))
@@ -100,7 +111,7 @@ class Graph:
                 yield Edge("scope", node, item.id, f"inherits role, approval and scope from {node.partition(':')[2]}")
 
     def _selector(self, node: str) -> Iterator[Edge]:
-        for item in self.store.referrers(node, kind="binding"):
+        for item in linked_to(self.store, node):
             yield Edge("binding" if item.role == "decisive" else "context", node, item.claim,
                        f"is {'decisive' if item.role == 'decisive' else 'context'} for the question of {item.question}")
 

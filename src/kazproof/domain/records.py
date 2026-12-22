@@ -316,7 +316,7 @@ class Occurrence(Record):
 class Selector(Record):
     source: _reference("source", False)
     form: Literal["file", "lines", "bytes", "quote", "heading", "key", "symbol", "element", "cell", "page",
-                  "inventory", "absence", "receipt", "statement"]
+                  "inventory", "absence", "receipt", "statement", "interface", "invocation"]
     path: Text
     key: Text | None = None
     lines: tuple[Positive, ...] = ()
@@ -330,7 +330,7 @@ class Selector(Record):
     def check(self) -> None:
         if (self.form == "statement") is (self.statement is None):
             raise InvalidInput("a statement selector names its statement, other selectors do not")
-        needs_key = ("key", "symbol", "element", "cell", "inventory", "absence", "receipt", "heading")
+        needs_key = ("key", "symbol", "element", "cell", "inventory", "absence", "receipt", "heading", "interface", "invocation")
         if self.form in needs_key and not self.key:
             raise InvalidInput(f"a {self.form} selector needs a key")
         if self.form in ("lines", "bytes", "page") and (len(self.lines) != 2 or self.lines[0] > self.lines[1]):
@@ -347,8 +347,9 @@ class Binding(Record):
     claim: _reference("claim", False)
     selector: _reference("selector", False)
     question: Question
-    role: Literal["decisive", "context"] = "decisive"
+    role: Literal["decisive", "context", "none"] = "decisive"  # `none` keeps the history of a link that no longer applies
     agreed: Digest | None = None  # over both statements when a person confirmed that they say the same
+    method: Text | None = None  # how it came about, empty for a person or an import
 
 
 @_register("evidence")

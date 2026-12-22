@@ -134,7 +134,7 @@ class Collection:
             if name not in self.known:
                 found = list(_passages(self.store, self.project, name, self.glossary))
                 self.known[name] = [p for p, _, _ in found if p.said]
-                self.asides[name] = [p for p, _, _ in found if not p.said]
+                self.asides[name] = [p for p, _, _ in found if not p.said and p.form != "command"]
                 self.claims.update((p.id, c) for p, c, _ in found)
                 self.replaced.update(p.id for p, _, ended in found if ended)
         return [p for n in names for p in self.known[n]]

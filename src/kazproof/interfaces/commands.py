@@ -29,6 +29,14 @@ def _moment(cmd: argparse.ArgumentParser, *, actor: bool = True) -> None:
         cmd.add_argument("--actor", default="operator")
 
 
+def _lines(value: str) -> tuple[int, ...]:
+    first, _, last = value.partition("-")
+    try:
+        return int(first), int(last or first)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected one line or FIRST-LAST, not {value}") from None
+
+
 def _pairs(values: list[str], option: str) -> dict[str, str]:
     result = {}
     for value in values:
@@ -141,6 +149,28 @@ def register(commands) -> None:
                lambda a: reviewing.classify(a.config, a.id, disposition=a.disposition, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("id", nargs="+", help="claim or occurrence")
     cmd.add_argument("--as", dest="disposition", required=True, choices=["checkable", "procedure", "narrative", "example"])
+    cmd.add_argument("--reason", required=True)
+    cmd.add_argument("--actor", required=True, help="the person who decides")
+    cmd = _add(group, "link", "say which evidence answers a question about a statement",
+               lambda a: reviewing.link(a.config, a.id, source=a.source, path=a.path, key=a.key, lines=a.lines, quote=a.quote, option=a.option, question=a.question, context=a.context,
+                                        reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", help="claim or occurrence")
+    cmd.add_argument("--source", required=True, metavar="ID", help="source that holds the evidence")
+    cmd.add_argument("--path", help="file in that source")
+    where = cmd.add_mutually_exclusive_group()
+    where.add_argument("--key", help="key of a structured file, such as limits.rows")
+    where.add_argument("--lines", type=_lines, default=(), metavar="FIRST-LAST")
+    where.add_argument("--quote", metavar="TEXT", help="exact text in the file")
+    where.add_argument("--option", metavar="COMMAND", help="command or option of a program, such as 'records export --days'")
+    cmd.add_argument("--question", default="behavior", choices=["behavior", "obligation", "publication", "measurement"])
+    cmd.add_argument("--context", action="store_true", help="show it to reviewers, but do not decide with it")
+    cmd.add_argument("--reason", required=True)
+    cmd.add_argument("--actor", required=True, help="the person who decides")
+    cmd = _add(group, "unlink", "say that linked evidence does not answer the question",
+               lambda a: reviewing.unlink(a.config, a.id, question=a.question, selector=a.selector, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", help="claim or occurrence")
+    cmd.add_argument("--question", choices=["behavior", "obligation", "publication", "measurement"])
+    cmd.add_argument("--selector", metavar="ID", help="only this piece of evidence, as shown by kazproof explain")
     cmd.add_argument("--reason", required=True)
     cmd.add_argument("--actor", required=True, help="the person who decides")
     cmd = _add(group, "remove", "confirm that a statement which is no longer found was removed on purpose",

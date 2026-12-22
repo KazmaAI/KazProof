@@ -11,10 +11,11 @@ from ..domain import records as r
 from ..domain.errors import Cancelled, InvalidInput
 from ..domain.wire import digest, is_time, plain, utc_text
 from ..evidence.assess import ENGINE, SEVERITIES, Assessment, Assessor, decision_id
+from ..evidence.links import WITHDRAWN, decisions, proofs
 from ..observe import affected
 from ..project import Project, Rule, load_project
 from ..storage.store import Change, Clock, Store, system_clock
-from . import comparing, extracting
+from . import comparing, extracting, linking
 from .capture import completeness, current_view, latest_snapshot, source_record, take, view_of
 from .outcome import Outcome, count, table
 from .policy import moment_of, policy_digest, rule_wire
@@ -47,6 +48,8 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
             # Without the key of the decision, the finding opens again if the same wrong statement returns.
             return replace(found, status="awaiting_verification", reason=item.reasons[0], extra={"key": "gone"})
         return None
+    if decision.method == WITHDRAWN and found is not None and found.status not in (*CLOSED, "awaiting_verification"):
+        return replace(found, status="awaiting_verification", reason=decision.reason, extra={"key": decision.dependency_key})
     if decision.verdict in ("contradicted", "conflict"):
         if found is not None and (found.extra or {}).get("key") == decision.dependency_key:
             return None
@@ -205,10 +208,8 @@ def standing(store: Store) -> dict[str, Any]:
     verdicts: Counter[str] = Counter()
     basis: Counter[str] = Counter()
     decided = set()
-    superseded = {older for d in store.heads("decision") if d.supersedes and (older := r.split_ref(d.supersedes)[0]) != d.id}
-    for decision in store.heads("decision"):
-        if decision.id in superseded:
-            continue
+    current = decisions(store)
+    for decision in current:
         decided.add(r.split_ref(decision.occurrence)[0])
         verdicts[decision.verdict] += 1
         basis[decision.basis] += 1
@@ -222,11 +223,10 @@ def standing(store: Store) -> dict[str, Any]:
     findings = Counter(f.status for f in store.heads("finding"))
     severity = Counter(f.severity for f in store.heads("finding") if f.status not in CLOSED)
     owners = Counter(f.owner for f in store.heads("finding") if f.status not in CLOSED)
-    evidence = Counter(e.status for e in store.heads("evidence"))
+    evidence = Counter(e.status for e in proofs(store))
     packets = [p for p in store.heads("packet") if p.status in ("open", "claimed")]
-    gone = {o.id for o in store.heads("occurrence") if o.state == "removed"}
     unclassified = sum(o.state != "removed" and o.id not in decided for i in store.lookup("disposition", "unclassified", kind="claim") for o in store.referrers(i, kind="occurrence", role="claim"))
-    undecided = sum(d.method == "unjudged" and r.split_ref(d.occurrence)[0] not in gone for d in store.heads("decision"))
+    undecided = sum(d.method == "unjudged" for d in current)
     sort = lambda c: dict(sorted(c.items()))  # noqa: E731
     pairs = Counter(c.relation for c in comparing.work(store))
     return {"verdicts": sort(verdicts), "comparisons": sort(pairs), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"], "set_aside": linked["set aside"],
@@ -274,16 +274,19 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         notes = anchor(store, project, actor=actor) if capture else []
         reports = take(store, project, project.sources, actor=actor) if capture else []
         read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
+        links = linking.refresh(store, project, actor=actor)
         pairs = comparing.follow(store, project, moment, actor=actor)
         run = evaluate(store, project, moment, actor=actor).id
         state = standing(store)
-    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + pairs.notes
+    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + pairs.notes
     partial = incomplete(state) or completeness(reports) != "complete"
     opened = open_findings(state)
     lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), ("open findings", opened), ("not linked", state["unlinked"]),
                                                ("waiting for a person", state["review"] + state["undecided"]),
                                                *((f"{relation} in documents", n) for relation, n in state["comparisons"].items())])]
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
+    if links.new:
+        lines.append(f"Linked {count(links.new, 'statement')} to command lines in the code")
     if partial:
         lines.append("Incomplete. Use kazproof explain with a claim, or --json for every gap.")
     return Outcome("audit", {"moment": moment, "state": state, "gaps": gaps}, lines, "findings" if opened else "ok",

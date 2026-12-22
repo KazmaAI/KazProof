@@ -11,12 +11,13 @@ from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.wire import plain
 from ..evidence.assess import SEVERITIES, Assessment
+from ..evidence.links import linked
 from ..evidence.stated import METHOD
 from ..observe.affected import Affected, find
 from ..observe.graph import Graph
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, extracting
+from . import comparing, extracting, linking
 from .auditing import anchor, audit, evaluate, evaluated, inputs, moment_of, packet_id, standing, summary_line
 from .capture import completeness, current_view, take, view_of
 from .outcome import Outcome, count
@@ -101,7 +102,7 @@ def unlinked(store: Store, affected: Affected) -> list[dict[str, Any]]:
     def unproven(items: Iterable[r.Occurrence]) -> list[r.Occurrence]:
         """Statements that need evidence and have none."""
         claims = {o.id: r.split_ref(o.claim)[0] for o in items if o.method == METHOD}
-        return [o for o in items if o.id in claims and claims[o.id] not in exempt and not store.referrers(claims[o.id], kind="binding")]
+        return [o for o in items if o.id in claims and claims[o.id] not in exempt and not linked(store, claims[o.id])]
     for item in affected.sources:
         source = store.get(item.source)
         places: dict[str, list[r.Occurrence]] = defaultdict(list)
@@ -256,6 +257,7 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
         if not record:
             preview.enter_context(store.preview())
         read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
+        links = linking.refresh(store, project, actor=actor)
         pairs = comparing.follow(store, project, moment, actor=actor)
         opened = [comparing.row(store, c) for c in pairs.opened]
         base, now = evaluated(store), inputs(store, project, moment)
@@ -275,7 +277,7 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
         for group in groups:
             group["titles"] = [title(store, m) for m in group["members"]]
         state = standing(store)
-    missing = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + pairs.notes
+    missing = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + pairs.notes
     missed = sum(x["unexplained"] for x in rows)
     if missed:
         missing.append({"source": "", "subject": "dependency index", "reason": "missed_invalidation",
@@ -306,6 +308,6 @@ def resume(config: Path, *, state_dir: Path | None = None, actor: str = "operato
     common = dict(as_of=moment, state_dir=state_dir, actor=actor, clock=clock)
     if run.operation == "compare" and not decided:
         return comparing.compare(config, capture=False, **common)
-    if run.operation in ("watch", "compare"):
+    if run.operation in ("watch", "compare") or run.operation == "link" and decided:
         return observe(config, capture=False, **common)
     return audit(config, capture=run.operation == "anchor", **common)
