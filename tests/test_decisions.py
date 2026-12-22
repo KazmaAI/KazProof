@@ -39,6 +39,18 @@ class ValueTests(unittest.TestCase):
         self.check("agrees", say(30, "day", "le"), 14, name="days")
         self.check("disagrees", say(30, "day", "ge"), 14, name="days")
         self.check("unknown", say(30), {"days": 30})
+
+    def test_a_setting_that_states_a_limit(self):
+        self.check("agrees", say(5000, None, "le"), 5000, name="export.max_rows")
+        self.check("disagrees", say(5000, None, "le"), 4000, name="export.max_rows")
+        self.check("agrees", say(5000, None, "le"), 4000, name="export.rows")  # the control, a plain value within the bound
+        self.check("disagrees", say(12, None, "ge"), 14, name="passwordMinLength")
+        self.check("agrees", say(5, "megabyte", "le"), 5, name="limits.upload_mb")
+        self.check("unknown", say(5, None, "ge"), 10, name="max_retries")  # A maximum says nothing about a minimum.
+        self.check("agrees", say(5000), 5000, name="max_rows")
+        self.check("agrees", say(30, "minute", "le"), 20, name="timeout_min")
+
+    def test_units_in_names(self):
         self.assertEqual([key_unit(n) for n in ("retention.days", "maxSizeMb", "timeoutSeconds", "plan", "x.id")],
                          ["day", "megabyte", "second", None, None])
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 import re
 from typing import Any, Literal
@@ -13,7 +13,7 @@ from ..extract.languages import language as pack_for
 from ..extract.quantities import Fact, convert, facts, unit_name
 from ..extract.text import squash
 
-VERSION = "2"
+VERSION = "3"
 _ORDER = {"eq": lambda a, b: a == b, "ne": lambda a, b: a != b, "lt": lambda a, b: a < b, "le": lambda a, b: a <= b,
           "gt": lambda a, b: a > b, "ge": lambda a, b: a >= b}
 _SIGN = {"eq": "", "ne": "not ", "lt": "less than ", "le": "at most ", "gt": "more than ", "ge": "at least ", "approx": "about "}
@@ -28,6 +28,7 @@ class Judgment:
 
 
 _PLURAL = ("second", "minute", "hour", "day", "week", "month", "year", "byte", "bit")
+_BOUND = {"le": ("max", "maximum", "limit", "limits", "cap", "quota", "quotas"), "ge": ("min", "minimum")}
 _SHOWN = {"workday": "business day"}
 
 
@@ -57,15 +58,25 @@ def _number(value: Any) -> Decimal | None:
     return None
 
 
+def _words(name: str) -> list[str]:
+    return [w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+", name)]
+
+
 def key_unit(name: str | None) -> str | None:
     """A unit that a setting carries in its own name, such as `retention_hours` or `maxSizeMb`."""
     if not name:
         return None
-    last = re.split(r"[.\]]", name)[-1] or name
-    words = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+", last)
-    if "per" in (lower := [w.lower() for w in words]):  # `requests_per_minute` counts requests.
-        words = words[:lower.index("per")]
-    return unit_name(words[-1].lower()) if words and len(words[-1]) > 1 else None
+    words = _words(re.split(r"[.\]]", name)[-1] or name)
+    if "per" in words:  # `requests_per_minute` counts requests.
+        words = words[:words.index("per")]
+    return unit_name(words[-1]) if words and len(words[-1]) > 1 else None
+
+
+def key_bound(name: str | None) -> str:
+    """The comparison that a setting carries in its own name, such as `max_rows`. A trailing `min` counts minutes."""
+    words = _words(name or "")
+    sides = {side for word in (words[:-1] if words and words[-1] == "min" else words) for side, names in _BOUND.items() if word in names}
+    return sides.pop() if len(sides) == 1 else "eq"
 
 
 def _settle(state: bool, claimed: str, observed: str) -> Judgment:
@@ -91,13 +102,15 @@ def _compare(predicate: Predicate, claimed: Decimal, fact: Fact, note: str = "")
     return _settle(_ORDER[predicate.operator](value, claimed), stated, seen)
 
 
-def _numeric(predicate: Predicate, claimed: Decimal, observed: Any, *, prose: bool, language: str, unit: str | None) -> Judgment:
+def _numeric(predicate: Predicate, claimed: Decimal, observed: Any, *, prose: bool, language: str, unit: str | None, bound: str) -> Judgment:
     plain = _number(observed)
     if plain is not None and not (prose and isinstance(observed, str) and predicate.unit):
         note = ""
         if predicate.unit and unit is None:
             note = f" (taken as {predicate.unit})"
-        return _compare(predicate, claimed, Fact("number", plain, unit if predicate.unit else None, 0, 0), note)
+        fact = Fact("number", plain, unit if predicate.unit else None, 0, 0)
+        # `At most 5000` is wrong for a maximum of 4000. As a plain value 4000 would satisfy it.
+        return _compare(predicate, claimed, fact if predicate.operator in ("eq", "ne") else replace(fact, operator=bound), note)
     if not isinstance(observed, str):
         return Judgment("unknown", f"{show(observed)} is not a number")
     found = [f for f in facts(observed, language) if f.kind == "number"]
@@ -188,7 +201,8 @@ def judge(predicate: Predicate, observed: Any, *, form: str, name: str | None = 
         return _settle((seen == predicate.value) is (operator == "eq"), show(predicate.value), show(seen))
     claimed = _number(predicate.value) if not isinstance(predicate.value, str) or predicate.unit not in (None, "date", "version") else None
     if claimed is not None and operator in _ORDER:
-        return _numeric(predicate, claimed, observed, prose=prose, language=language, unit=key_unit(name) if form in ("key", "symbol", "cell") else None)
+        named = name if form in ("key", "symbol", "cell") else None
+        return _numeric(predicate, claimed, observed, prose=prose, language=language, unit=key_unit(named), bound=key_bound(named))
     if isinstance(predicate.value, str) and predicate.unit in ("date", "version") and isinstance(observed, str):
         found = {f.value for f in facts(observed, language) if f.kind == predicate.unit and not f.ambiguous} if prose else {squash(observed)}
         if len(found) != 1:

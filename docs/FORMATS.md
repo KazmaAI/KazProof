@@ -122,6 +122,33 @@ scope = { plan = "basic" }
 
 A claim is identified by its text, context and scope. The same sentence under another heading is another claim, so evidence is never reused where it might not apply. When a sentence changes, its place continues with a new claim whose `lineage` names the earlier one. Evidence moves along and the answer is decided again. A sentence that disappears is dropped if nothing depends on it. Otherwise it is reported, and `kazproof review remove` confirms the removal. `kazproof review classify` corrects a disposition. That answer holds until the text changes.
 
+A page with a `document_id`, `doc_id` or `policy_id` is a controlled document. So is one with an `id` and a date or `supersedes`. Its `version` then counts its editions and says nothing about a version of the product. A later edition in the same source ends the earlier one on its effective date, or at once if neither names a date. Statements of the earlier edition carry that date in `ended`.
+
+Statements of a source with the role `obligation` are evidence for others. They are listed and compared, and they need no evidence themselves.
+
+## Comparisons between documents
+
+`kazproof compare CONFIG` compares the pages of each rule with its governing documents. It reads pages that were not read before. Only rules with a source of the role `obligation`, `publication` or `translation` as authority take part. `within` counts for either side of a pair. Once a workspace has a comparison, `audit`, `watch` and `impact` repeat it when a statement, a rule, a term or an effective date changed it.
+
+| `relation` | Meaning |
+| --- | --- |
+| `same`, `agrees` | Equal wording, or equal values and meaning |
+| `conflict` | A value, currency, code or denial differs, and the statements are clearly about the same subject |
+| `outdated` | The page repeats an earlier edition. `since` names the date of the change |
+| `upcoming` | The page is right until the governing statement of `since` takes effect. `also` names what governs until then |
+| `disagreement` | Two governing statements contradict each other, or two pages that no document governs |
+| `unclear` | A difference that needs a person: a weak match, a unit without an exact conversion, or plans that differ while the page names none |
+| `qualifier` | Another condition, exception, bound or strength, such as `should` for `must` |
+| `missing` | A governing statement or step without a counterpart on a page that covers its neighbors |
+| `extra`, `order` | A step that the governing list does not have, or a step at another position |
+
+A comparison has a `status`: `open`, `accepted`, `dismissed`, or `closed` when its pair no longer exists. `differences` lists each `aspect` with both sides. The result also names statements without a counterpart on either side, repeated sentences, and why statements were left out, for example because their page is a draft.
+
+- `kazproof review accept CONFIG ID… --reason TEXT --actor NAME` confirms that two statements are about the same subject. The governing statement becomes evidence for the page through a `statement` selector, and the next evaluation decides. Both statements are followed from then on. `--relation agrees --relation same` accepts all open pairs of a kind.
+- `kazproof review dismiss CONFIG ID… --reason TEXT --actor NAME` sets a difference aside until one of its statements changes. For an accepted pair it takes the acceptance back.
+
+An answer also holds for the next edition of a document if its sentence is unchanged. An accepted pair with the relation `same` or `agrees` is supported as long as neither statement changes. After a change, the rules decide again, and a pair without a comparable value goes back to a person.
+
 ## Hand-written claims
 
 `kazproof claims CONFIG CLAIMS.toml [--dry-run]` records claims without any earlier audit. The file uses schema 1 and unknown keys are errors.
@@ -152,6 +179,7 @@ Optional `severity` (Critical, High, Medium, Low) and `impact` on a claim descri
 | `inventory` | All `files`, `keys`, `symbols` or `headings` under a path pattern | path `config/*.toml`, key `files` |
 | `absence` | Proof that `quote:`, `key:`, `symbol:` or `file:` matches nothing | `file:legacy/**` |
 | `file` | The whole file | |
+| `statement` | A statement of a governing document. Created by `review accept`, not in a claims file | |
 
 YAML is read as a documented subset: block and flow collections, quoted and plain scalars, literal and folded blocks and comments. Anchors, aliases, tags and merge keys are refused with their position, never guessed. Python values are read only from literals.
 
@@ -168,6 +196,7 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 | `changes` | Per source: `kind` (`added`, `removed`, `renamed`, `modified`, `moved`, `layout`, `metadata`, `unknown`), `entity` (`file`, `key`, `symbol`, `text`, `heading`), `path`, `name`, `before`, `after`, `line` |
 | `policy` | Changed rules and changed meaning of sources |
 | `direct` | Every statement whose answer changed, in order of urgency. `before`, `after`, `state` (`new`, `revised`, `stale`, `gone`), `reason`, `severity`, `place`, `question`, and `path` with each step from the change to the statement |
+| `comparisons` | New differences between documents, as described under [comparisons](#comparisons-between-documents) |
 | `gaps` | New or changed content that no recorded statement or evidence covers, and content that could not be read |
 | `related` | Groups of statements that share a text, translation, cause, parent or subject with a direct effect. They were not rechecked |
 | `standing` | Totals of the current state |
@@ -175,6 +204,10 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 `unexplained` is true for an answer that a full recheck changed although the incremental comparison saw no reason. The run is then reported as incomplete, corrects the answer and names the problem under `diagnostics`.
 
 The order of `direct` is: now wrong, lost its place, needs a new review, not proven, still wrong for another reason, now supported. The console view groups equal effects and prints every place. It shows ten gaps and five related groups, with totals. JSON holds everything.
+
+Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lost answers and new differences between documents, 3 for incomplete input, which outweighs 1. An interrupted run is continued with `kazproof resume CONFIG`, which uses the same snapshots and time.
+
+`kazproof review list` shows what waits for a person: `recheck` (evidence of a reviewed or imported answer changed), `undecided` (no rule can decide it), `comparison` and `unclassified`. `review decide` records an answer with its reason and the person who gave it.
 
 A statement or piece of evidence that disappears keeps its last known place. If its file is renamed later, `page` holds the new path, and the statement is found there when it returns.
 

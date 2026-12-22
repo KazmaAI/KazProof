@@ -1,0 +1,262 @@
+"""Policies compared with published pages in a workspace: what a person accepts, dismisses and what later edits do to it."""
+from __future__ import annotations
+
+from pathlib import Path
+import random
+import shutil
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+
+from kazproof.project import load_project
+from kazproof.storage.store import Store
+from support.project import ProjectCase, rule_toml, source_toml
+
+HEAD = "---\ndocument_id: RET-1\neffective_date: {since}\nversion: {number}\n---\n# Retention policy\n\n"
+POLICY = ["Invoices are kept for 7 years.", "Chat messages are deleted after 30 days.", "Customers can export their data at any time.", "Backups must be encrypted."]
+HELP = ["We keep invoices for 7 years.", "Chat messages are deleted after 90 days.", "Customers can export their data at any time.", "All backups are encrypted."]
+
+
+class ComparingCase(ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.policy("retention", POLICY)
+        self.page("data", HELP)
+        self.configure(source_toml("policy", role="obligation", extra='approval = "approved"'), source_toml("help"),
+                       rules=rule_toml("policy", "obligation", "all", ["policy"], ["help"], True))
+        self.cli("init", self.config)
+
+    def policy(self, name: str, lines: list[str], since: str = "2027-01-01", number: int = 1) -> None:
+        self.write(f"policy/{name}.md", HEAD.format(since=since, number=number) + "\n\n".join(lines) + "\n")
+
+    def page(self, name: str, lines: list[str]) -> None:
+        self.write(f"help/{name}.md", "# Your data\n\n" + "\n\n".join(lines) + "\n")
+
+    def compared(self, *args) -> dict[str, dict]:
+        """Comparisons by the text of the page, or of the policy if the page says nothing."""
+        return {(x["other"] or x["governing"])["text"]: x for x in self.result("compare", self.config, *args, code=None)["comparisons"]}
+
+    def every(self) -> dict[str, dict]:
+        return self.compared(*(a for k in ("conflict", "outdated", "disagreement", "upcoming", "unclear", "qualifier", "missing", "agrees", "same") for a in ("--relation", k)))
+
+    def accept(self, *idents: str) -> None:
+        self.cli("review", "accept", self.config, *idents, "--reason", "same subject", "--actor", "rana")
+
+    def dismiss(self, *idents: str) -> None:
+        self.cli("review", "dismiss", self.config, *idents, "--reason", "another product", "--actor", "rana")
+
+    def watch(self, *args) -> dict:
+        return self.result("watch", self.config, *args, code=None)
+
+    def verdicts(self) -> dict[str, str]:
+        with Store.open(load_project(self.config).state) as store:
+            return {store.get(store.get(d.occurrence.partition("@")[0]).claim).text: d.verdict for d in store.heads("decision")}
+
+    def problems(self) -> list:
+        with Store.open(load_project(self.config).state) as store:
+            return store.problems()
+
+
+class ProposalTests(ComparingCase):
+    def test_a_comparison_proposes_and_never_decides(self):
+        found = self.every()
+        self.assertEqual({k: v["relation"] for k, v in found.items()}, {HELP[0]: "agrees", HELP[1]: "conflict", HELP[2]: "same", HELP[3]: "agrees"})
+        conflict = found[HELP[1]]
+        self.assertEqual([(d["aspect"], d["governing"], d["other"]) for d in conflict["differences"]], [("value", "30 days", "90 days")])
+        self.assertEqual((conflict["governing"]["path"], conflict["governing"]["line"], conflict["other"]["line"]), ("retention.md", 10, 5))
+        self.watch()
+        self.assertEqual(self.verdicts(), {})
+        state = self.result("audit", self.config, code=3)["state"]
+        self.assertEqual((state["comparisons"], state["findings"], state["unlinked"]), ({"conflict": 1}, {}, 4))
+
+    def test_accepted_pairs_are_decided_by_rule(self):
+        found = self.every()
+        self.accept(*(x["comparison"] for x in found.values()))
+        report = self.watch()
+        self.assertEqual(self.verdicts(), {HELP[0]: "supported", HELP[1]: "contradicted", HELP[2]: "supported", HELP[3]: "supported"})
+        wrong = next(x for x in report["direct"] if x["after"] == "contradicted")
+        self.assertIn("policy/retention.md:10: “Chat messages are deleted after 30 days” differs in value: 90 days instead of 30 days", wrong["reason"])
+        self.assertEqual(report["standing"]["findings"], {"open": 1})
+        self.assertEqual(self.watch()["direct"], [])
+        self.assertEqual(self.problems(), [])
+
+    def test_all_of_a_kind_can_be_accepted_at_once(self):
+        self.every()
+        self.cli("review", "accept", self.config, "--relation", "same", "--relation", "agrees", "--reason", "read them all", "--actor", "rana")
+        self.watch()
+        self.assertEqual(sorted(self.verdicts()), sorted((HELP[0], HELP[2], HELP[3])))
+
+    def test_dismissed_pairs_stay_quiet_until_a_statement_changes(self):
+        self.dismiss(self.every()[HELP[1]]["comparison"])
+        self.assertEqual(self.compared(), {})
+        self.page("data", ["Something else is said first here.", *HELP])
+        self.assertEqual(self.compared(), {})  # Only its line changed.
+        self.page("data", [HELP[0], "Chat messages are deleted after 60 days.", *HELP[2:]])
+        again = self.compared()["Chat messages are deleted after 60 days."]
+        self.assertEqual((again["status"], again["reason"]), ("open", "rana dismissed an earlier version: another product"))
+
+    def test_invalid_answers(self):
+        found = self.every()
+        ident = found[HELP[1]]["comparison"]
+        self.assertIn("reason", self.failure("review", "dismiss", self.config, ident, "--reason", " ", "--actor", "rana"))
+        self.assertIn("name comparisons", self.failure("review", "accept", self.config, "--reason", "x", "--actor", "rana"))
+        self.assertIn("name comparisons", self.failure("review", "accept", self.config, ident, "--relation", "same", "--reason", "x", "--actor", "rana"))
+        self.assertIn("is no comparison", self.failure("review", "accept", self.config, found[HELP[1]]["other"]["claim"], "--reason", "x", "--actor", "rana"))
+        self.page("data", HELP[:1])
+        gone = self.compared()
+        self.assertEqual(sorted(x["relation"] for x in gone.values()), [])
+        self.assertIn("no longer exists", self.failure("review", "accept", self.config, ident, "--reason", "x", "--actor", "rana"))
+
+    def failure(self, *args) -> str:
+        self.cli(*args, code=2)
+        return self.stderr
+
+    def test_a_missing_statement_can_only_be_dismissed(self):
+        self.page("data", HELP[:3])
+        ident = self.compared()[POLICY[3]]["comparison"]
+        self.assertIn("no pair", self.failure("review", "accept", self.config, ident, "--reason", "x", "--actor", "rana"))
+        self.dismiss(ident)
+        self.assertEqual(list(self.compared()), [HELP[1]])
+
+    def test_an_acceptance_can_be_taken_back(self):
+        ident = self.every()[HELP[1]]["comparison"]
+        self.accept(ident)
+        self.watch()
+        self.dismiss(ident)
+        self.watch()
+        self.assertEqual(self.verdicts(), {HELP[1]: "insufficient"})
+
+
+class ChangeTests(ComparingCase):
+    def setUp(self):
+        super().setUp()
+        self.accept(*(x["comparison"] for x in self.every().values()))
+        self.watch()
+
+    def test_an_edit_of_the_policy_reaches_the_page(self):
+        self.policy("retention", [POLICY[0].replace("7", "10"), POLICY[1].replace("30", "90"), *POLICY[2:]])
+        before = self.verdicts()
+        preview = self.result("impact", self.config, code=None)
+        self.assertEqual(self.verdicts(), before)
+        report = self.watch()
+        self.assertEqual({x["text"]: (x["before"], x["after"]) for x in report["direct"]},
+                         {HELP[0]: ("supported", "contradicted"), HELP[1]: ("contradicted", "supported")})
+        self.assertEqual([(x["text"], x["after"]) for x in preview["direct"]], [(x["text"], x["after"]) for x in report["direct"]])
+        self.assertEqual(report["standing"]["findings"], {"open": 1, "awaiting_verification": 1})  # Nothing closes by itself.
+
+    def test_new_words_on_the_page_keep_the_pair(self):
+        self.page("data", ["We store all invoices for 7 years.", *HELP[1:]])
+        self.watch()
+        self.assertEqual(self.verdicts()["We store all invoices for 7 years."], "supported")
+
+    def test_removing_the_governing_sentence_leaves_the_page_unproven(self):
+        self.policy("retention", POLICY[1:])
+        report = self.watch()
+        self.assertEqual([(x["text"], x["after"]) for x in report["direct"]], [(HELP[0], "insufficient")])
+        self.assertIn("the statement was removed", report["direct"][0]["reason"])
+
+    def test_a_draft_policy_governs_nothing(self):
+        self.write("policy/retention.md", (self.base / "policy/retention.md").read_text(encoding="utf-8").replace("version: 1", "version: 1\nstatus: draft"))
+        self.watch()
+        self.assertEqual(set(self.verdicts().values()), {"insufficient"})
+
+    def test_a_confirmed_pair_without_a_value_asks_again_after_an_edit(self):
+        self.policy("retention", [*POLICY[:3], "Backups must be stored on two continents."])
+        self.watch()
+        self.assertEqual(self.verdicts()[HELP[3]], "insufficient")
+
+    def test_the_next_edition_keeps_what_it_repeats(self):
+        """Only the changed sentence needs a person, and only from its date on."""
+        self.policy("retention-2", [POLICY[0].replace("7", "10"), *POLICY[1:]], since="2027-09-01", number=2)
+        report = self.watch()
+        self.assertEqual((report["direct"], report["standing"]["findings"]), ([], {"open": 1}))
+        self.assertEqual([(x["relation"], x["other"]["text"], x["since"]) for x in report["comparisons"]], [("upcoming", HELP[0], "2027-09-01T00:00:00Z")])
+        self.accept(report["comparisons"][0]["comparison"])
+        self.watch("--as-of", "2027-08-31T23:59:59Z")
+        self.assertEqual(self.verdicts()[HELP[0]], "supported")
+        self.watch("--as-of", "2027-09-01T00:00:00Z")
+        self.watch("--as-of", "2027-09-01T00:00:00Z")
+        self.assertEqual(self.verdicts(), {HELP[0]: "contradicted", HELP[1]: "contradicted", HELP[2]: "supported", HELP[3]: "supported"})
+        self.assertEqual(self.problems(), [])
+
+    def test_a_baseline_with_comparisons_can_be_verified(self):
+        self.page("data", [HELP[0], "Chat messages are deleted after 30 days.", *HELP[2:]])
+        self.watch()
+        self.cli("baseline", "freeze", self.config)
+        self.assertTrue(self.result("baseline", "verify", self.config)["verified"])
+        self.policy("retention", [POLICY[0].replace("7", "10"), *POLICY[1:]])
+        self.watch()
+        self.assertTrue(self.result("baseline", "verify", self.config)["verified"])
+
+
+class CoverageTests(ComparingCase):
+    def test_an_arabic_page_is_compared_with_an_english_policy(self):
+        self.write("help/ar/data.md", "# بياناتك\n\nتُحذف رسائل الدردشة بعد 30 يومًا.\n\nنحتفظ بالفواتير لمدة 5 سنوات.\n")
+        self.configure(source_toml("policy", role="obligation", extra='approval = "approved"'), source_toml("help", extra='locales = { ar = ["ar/**"] }'),
+                       rules=rule_toml("policy", "obligation", "all", ["policy"], ["help"], True))
+        found = {k: v["relation"] for k, v in self.every().items() if v["other"] and v["other"]["language"] == "ar"}
+        self.assertEqual(sorted(found.values()), ["agrees", "conflict"], found)
+
+    def test_an_unapproved_policy_is_reported_and_not_used(self):
+        self.configure(source_toml("policy", role="obligation"), source_toml("help"), rules=rule_toml("policy", "obligation", "all", ["policy"], ["help"], True))
+        report = self.run_json("compare", self.config, code=3)
+        self.assertEqual((report["result"]["comparisons"], [d["reason"] for d in report["diagnostics"]]), ([], ["not_approved"]))
+
+    def test_a_rule_can_cover_a_part(self):
+        self.write("policy/other.md", "# Prices\n\nThe Pro plan costs $29 per month.\n")
+        self.page("prices", ["The Pro plan costs $39 per month."])
+        self.configure(source_toml("policy", role="obligation", extra='approval = "approved"'), source_toml("help"),
+                       rules=rule_toml("prices", "obligation", "prices", ["policy"], ["help"], True))
+        self.assertEqual(list(self.compared()), ["The Pro plan costs $39 per month."])  # The conflict about messages is outside of the rule.
+
+    def test_code_is_no_governing_document(self):
+        self.write("code/settings.json", '{"days": 30}\n')
+        self.configure(source_toml("code", role="behavior"), source_toml("help"), rules=rule_toml("defaults", "behavior", "all", ["code"], ["help"]))
+        self.cli("compare", self.config, code=2)
+        self.assertIn("nothing says what governs", self.stderr)
+
+    def test_two_files_are_still_compared_by_line(self):
+        self.write("a.txt", "one 1\n")
+        self.write("b.txt", "one 2\n")
+        self.assertIn("1", self.cli("compare", self.base / "a.txt", self.base / "b.txt"))
+        self.cli("compare", self.base / "a.txt", self.base / "b.txt", "--rule", "x", code=2)
+
+    def test_an_unchanged_state_is_not_compared_again(self):
+        self.every()
+        with Store.open(load_project(self.config).state) as store:
+            runs = [x for x in store.runs() if x.operation == "compare"]
+        self.every()
+        self.watch()
+        with Store.open(load_project(self.config).state) as store:
+            self.assertEqual([x for x in store.runs() if x.operation == "compare"], runs)
+
+    def test_edits_give_the_same_comparisons_as_a_fresh_workspace(self):
+        chance = random.Random(11)
+        subjects = ["Invoices", "Chat messages", "Exports", "Backups", "Access logs"]
+        for seed in range(4):
+            lines = {name: [f"{s} are kept for {chance.choice((7, 30, 90))} days." for s in subjects] for name in ("policy", "help")}
+            for _ in range(4):
+                side = chance.choice(("policy", "help"))
+                body = lines[side]
+                if chance.random() < 0.3 and len(body) > 2:
+                    body.pop(chance.randrange(len(body)))
+                else:
+                    body[chance.randrange(len(body))] = f"{chance.choice(subjects)} are kept for {chance.choice((7, 30, 90))} days."
+                body[:] = list(dict.fromkeys(body))
+                self.policy("retention", lines["policy"])
+                self.page("data", lines["help"])
+                self.every()
+            fresh = self.write(f"fresh-{seed}.toml", self.config.read_text(encoding="utf-8").replace("schema = 1", f'schema = 1\nstate = "fresh-{seed}"'))
+            self.cli("init", fresh)
+            pairs = lambda config: sorted((x["relation"], (x["governing"] or {}).get("line", 0), (x["other"] or {}).get("line", 0), str(x["differences"]))  # noqa: E731
+                                          for x in self.result("compare", config, *(a for k in ("conflict", "disagreement", "unclear", "missing", "agrees", "same") for a in ("--relation", k)),
+                                                               code=None)["comparisons"])
+            self.assertEqual(pairs(self.config), pairs(fresh), seed)
+            shutil.rmtree(self.base / f"fresh-{seed}")
+        self.assertEqual(self.problems(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

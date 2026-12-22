@@ -22,6 +22,8 @@ Evidence must pass every test below. `explain` lists what was set aside and why.
 | Scope | The evidence covers the plan, version, region and other dimensions of the statement. A dimension that only one side names is unknown |
 | Rank | If one accepted source governs another under the rules, only the governing one counts |
 
+A governing statement that a person linked with `review accept` counts like any other evidence. Its scope is that of the statement, its page and its source, and a later edition ends it. The rules compare values, denials, conditions, exceptions and strength. If nothing differs but the wording, the pair stays supported only as long as the person's confirmation covers both texts.
+
 `within` in a rule matches the subject of a claim, a parent of it such as `retention` for `retention.days`, one of its `context` entries, or everything with `all`.
 
 ## Verdicts
@@ -48,7 +50,7 @@ A finding opens with a contradiction or conflict. If later evidence agrees, it b
 
 ## Units and names
 
-Numbers are compared exactly. A setting without a unit takes the unit in its own name, such as `retention_hours`, or else the unit of the claim. English and Arabic digits, number words, dual forms, currencies and dates are read. A date such as 01/07/2027 is ambiguous and never decides.
+Numbers are compared exactly. A setting without a unit takes the unit in its own name, such as `retention_hours`, or else the unit of the claim. A name such as `max_rows` or `min_length` states a bound. `At most 5000 rows` is then wrong for a maximum of 4000, and a statement about a minimum stays undecided. English and Arabic digits, number words, dual forms, currencies and dates are read. A date such as 01/07/2027 is ambiguous and never decides.
 
 ## Results of recorded runs
 

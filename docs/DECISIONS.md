@@ -54,6 +54,10 @@ S01-01 includes the owner's requested portable extraction of existing audit code
 
 23 December 2026. Rules and language packs split pages into statements. They need no model, give the same result everywhere and state a reason for each disposition. A sentence they do not recognize is counted as unclassified and waits for a person. A sentence is split only where each part is clearly an assertion of its own. A claim is identified by its text, context and scope, so evidence is never reused under another heading or plan by accident. The rules miss meaning that needs world knowledge. An optional model can propose more in S09, with the same review. Applies to S05–S07.
 
+## D014 · Comparison of documents · initial design
+
+23 December 2026. A comparison between two texts is a proposal, because equal words do not prove an equal subject. It never opens a finding. A person confirms the subject once, and from then on the evaluation decides by rule and follows both statements. The match uses words, values, scope and time with fixed thresholds, so it is reproducible and can explain itself. Words of other languages are matched through a table in their language pack and through project terms. An unknown word lowers the score and is never guessed. An answer is bound to both texts. It is carried to the next edition only for unchanged sentences. Two alternatives were rejected: deciding from a similarity score alone, because it would open false findings, and asking again for every edition, because reviewers would confirm unchanged text without reading it. Applies to S05, S06 and S08.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |
