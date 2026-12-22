@@ -73,12 +73,15 @@ def statements(script: str) -> Iterator[str]:
         yield pending
 
 
+SYNCHRONOUS = "FULL"  # Every commit reaches the disk before it is reported.
+
+
 def connect(path: Path, *, readonly: bool = False, wait: float = 5.0) -> sqlite3.Connection:
     mode = "ro" if readonly else "rw"
     db = sqlite3.connect(f"{path.resolve().as_uri()}?mode={mode}", uri=True, timeout=wait, isolation_level=None)
     try:
         db.execute("PRAGMA foreign_keys=ON")
-        db.execute("PRAGMA synchronous=FULL")
+        db.execute(f"PRAGMA synchronous={SYNCHRONOUS}")
         db.execute("PRAGMA trusted_schema=OFF")
     except sqlite3.Error:
         db.close()

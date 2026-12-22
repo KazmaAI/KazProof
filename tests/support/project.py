@@ -10,8 +10,10 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from kazproof.interfaces.cli import main
+from kazproof.storage import blobs, database
 
 GIT = shutil.which("git")
 CONFIG = """schema = 1
@@ -33,7 +35,12 @@ def rule_toml(name: str, question: str, within: str, authority: list[str], targe
 
 
 class ProjectCase(unittest.TestCase):
+    """Skips disk flushes, which only matter after a power loss. Storage tests keep them."""
+
     def setUp(self):
+        for target in (patch.object(database, "SYNCHRONOUS", "OFF"), patch.object(blobs.os, "fsync", lambda handle: None)):
+            target.start()
+            self.addCleanup(target.stop)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
