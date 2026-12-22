@@ -240,6 +240,27 @@ class ResumeTests(ImportCase):
         self.untouched()
         self.assertTrue(self.result("import", self.config, self.folder)["activated"])
 
+    def test_process_killed_during_activation(self):
+        import subprocess
+        script = ("import os, sys; sys.path.insert(0, sys.argv[1])\n"
+                  "from pathlib import Path\nfrom kazproof.app import importing\n"
+                  "importing._activated = lambda: os._exit(9)\n"
+                  "importing.run_import(Path(sys.argv[2]), Path(sys.argv[3]))\n")
+        done = subprocess.run([sys.executable, "-B", "-c", script, str(ROOT / "src"), str(self.config), str(self.folder)],
+                              capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 9, done.stderr)
+        self.untouched()
+        self.assertEqual(self.store().runs("import")[0].status, "running")
+        self.assertTrue(self.result("import", self.config, self.folder)["activated"])
+        self.assertFalse(self.store().problems())
+
+    def test_second_worker_cannot_take_a_live_import(self):
+        with patch.object(importing, "BATCH", 5), patch.object(importing, "cancelled", side_effect=[False, True]):
+            self.cli("import", self.config, self.folder, "--actor", "first", code=130)
+        self.cli("import", self.config, self.folder, "--actor", "second", code=2)
+        self.assertIn("first", self.stderr)
+        self.untouched()
+
     def test_changed_input_starts_a_linked_run(self):
         with patch.object(importing, "BATCH", 5), patch.object(importing, "cancelled", side_effect=[False, True]):
             self.cli("import", self.config, self.folder, code=130)

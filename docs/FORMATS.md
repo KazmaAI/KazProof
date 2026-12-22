@@ -94,3 +94,16 @@ The flat ledger from the [preview](PREVIEW.md) is accepted too. It has no pass d
 ## Portable export, schema 1
 
 `kazproof export` writes one ZIP file with every revision, the event log, all needed content and `export.json` with sizes and digests. Equal states give identical bytes. `kazproof import` loads it into a fresh workspace of the same project and keeps every ID and revision. The original event log is stored as content, and the new workspace records its own import event. Use `workspace backup` to keep the event chain itself.
+
+## Hand-written claims
+
+`kazproof claims CONFIG CLAIMS.toml [--dry-run]` records claims without any earlier audit. The file uses schema 1 and unknown keys are errors.
+
+| Table | Keys | Notes |
+| --- | --- | --- |
+| top level | `schema`, `project` | `project` is optional and must match the configuration |
+| `[[selectors]]` | `id`, `source`, `path`, one of `key`, `lines`, `quote`, or none for the whole file, `form`, `context`, `scope`, `effective_from`, `effective_to`, `dependency` | Names the place that decides a claim |
+| `[[claims]]` | `id`, `text`, `language`, `subject` with `operator`, `value`, `unit`, `modality`, `polarity`, `quantifier`, `conditions`, `exceptions`, `context`, `scope`, `effective_from`, `effective_to`, `question` or `questions`, `evidence`, `context_evidence`, `disposition` | `evidence` lists selector IDs |
+| `[[claims.occurrences]]` | `source`, `path`, `id`, `quote`, `line`, `heading`, `language`, `edition`, `state`, `translation_of`, `copy_of` | `quote` defaults to the claim text |
+
+An occurrence is `resolved` only when its quote matches exactly one place in the newest snapshot. White space and invisible direction marks are ignored, wording is not. Several matches give `ambiguous`, none gives `missing`, an unread file gives `inaccessible`, and the command exits with 3. Add `line` to choose between matches. Running the command again writes only what changed. An occurrence that was removed from the file is marked `removed` and keeps its history.

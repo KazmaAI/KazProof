@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import capture, importing, workspace
+from ..app import authoring, capture, importing, workspace
 from ..app.outcome import Outcome
 from ..domain.errors import InvalidInput
 
@@ -59,6 +59,12 @@ def register(commands) -> None:
     cmd.add_argument("--source", action="append", default=[], metavar="ID")
     cmd.add_argument("--entries", action="store_true", help="include every file, ignored path and gap in the JSON result")
 
+    cmd = _add(commands, "claims", "record hand-written claims, evidence selectors and their locations",
+               lambda a: authoring.record_claims(a.config, a.claims, name=a.name, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("claims", type=Path, help="TOML file with claims and selectors")
+    cmd.add_argument("--name", help="origin name, default is the file name without its extension")
+    cmd.add_argument("--dry-run", action="store_true")
+    cmd.add_argument("--actor", default="operator")
     cmd = _add(commands, "import", "stage, reconcile and activate an earlier audit or a portable export",
                lambda a: importing.run_import(a.config, a.archive, mapping=_pairs(a.map, "--map"), name=a.name, dry_run=a.dry_run,
                                               keep_local=a.keep_local, state_dir=a.state_dir, actor=a.actor))
