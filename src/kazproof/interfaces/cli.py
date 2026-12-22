@@ -9,6 +9,7 @@ import sys
 
 from .. import __version__
 from ..app import find, focus, summary
+from ..app.outcome import printable
 from ..compare.pages import compare
 from ..domain.errors import KazProofError
 from ..domain.ledger import Row
@@ -119,7 +120,7 @@ def workspace_main(args: argparse.Namespace) -> int:
     try:
         outcome = workspace_commands.execute(args)
     except KazProofError as error:
-        print(f"kazproof: {error}", file=sys.stderr)
+        print("\n".join(map(printable, f"kazproof: {error}".splitlines())), file=sys.stderr)
         return error.exit_code
     except KeyboardInterrupt:
         print("kazproof: cancelled, committed progress is kept", file=sys.stderr)
@@ -133,7 +134,7 @@ def workspace_main(args: argparse.Namespace) -> int:
     if args.json:
         emit(json.dumps(outcome.envelope(), ensure_ascii=False, sort_keys=True))
     else:
-        emit("\n".join(outcome.lines))
+        emit("\n".join(map(printable, outcome.lines)))
     return outcome.exit_code
 
 

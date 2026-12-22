@@ -39,13 +39,20 @@ class Outcome:
                 "diagnostics": plain(self.diagnostics), "suppressed": self.suppressed, "artifacts": list(self.artifacts)}
 
 
+# Joiners and direction marks that Arabic, Persian and Hebrew text needs. They cannot reorder other text.
+_KEPT = "\u00ad\u200c\u200d\u200e\u200f\u061c"
+
+
 def printable(text: str) -> str:
-    """Neutralize control and direction-override characters from untrusted content on a console."""
-    return "".join(c if c.isprintable() and c not in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069" else "?"
-                   for c in text)
+    """One console line. Control characters, line breaks and direction overrides from untrusted content become visible."""
+    return "".join(c if c.isprintable() or c in _KEPT else "?" for c in text)
+
+
+def count(number: int, one: str, many: str | None = None) -> str:
+    return f"{number} {one if number == 1 else many or one + 's'}"
 
 
 def table(rows: Iterable[tuple[str, object]]) -> list[str]:
-    rows = [(k, printable(str(v))) for k, v in rows]
+    rows = [(k, str(v)) for k, v in rows]
     width = max((len(k) for k, _ in rows), default=0)
     return [f"{k:<{width}}  {v}" for k, v in rows]

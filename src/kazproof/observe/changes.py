@@ -1,8 +1,8 @@
 """Describe what changed between two snapshots in terms of keys, symbols and visible text, not only files."""
 from __future__ import annotations
 
-from collections import defaultdict
-from collections.abc import Iterator, Mapping
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -11,10 +11,11 @@ from ..domain.errors import InvalidInput
 from ..domain.wire import digest
 from ..evidence.view import View
 from ..extract.align import align
-from ..extract.text import text_digest
+from ..extract.text import squash, text_digest
 from ..sources.manifest import diff
 
 LIMIT = 400  # Characters of a passage kept in a change.
+SHARED = 20
 
 
 @dataclass(frozen=True)
@@ -159,6 +160,40 @@ def _file(old: View, new: View, before: str, after: str) -> Iterator[Change]:
         yield Change(new.source, after, "modified", "file", detail=f"the content changed and could not be compared: {error}")
 
 
+def _similar(old: View, new: View, removed: Iterable[str], added: Iterable[str]) -> list[tuple[str, str]]:
+    """Pair files that moved and changed in one step. Used to describe the change only, evidence never follows a similar file."""
+    def lines(view: View, path: str) -> Counter[str]:
+        try:
+            return Counter(x for x in map(squash, view.text(path).text.splitlines()) if len(x) > 2)
+        except InvalidInput:
+            return Counter()
+    left, right = {p: lines(old, p) for p in removed}, {p: lines(new, p) for p in added}
+    holders: dict[str, list[str]] = defaultdict(list)
+    for path, content in left.items():
+        for line in content:
+            holders[line].append(path)
+    scores: dict[tuple[str, str], float] = {}
+    for path, content in right.items():
+        shared: Counter[str] = Counter()
+        for line, times in content.items():
+            if len(holders[line]) <= SHARED:  # Lines that many files repeat tell nothing about this one.
+                for other in holders[line]:
+                    shared[other] += min(times, left[other][line])
+        for other, common in shared.items():
+            score = 2 * common / (left[other].total() + content.total())
+            if common > 1 and score >= 0.5 and old.media_type(other) == new.media_type(path):
+                scores[other, path] = score
+    ranked: dict[tuple[int, str], list[float]] = defaultdict(list)
+    for (a, b), score in scores.items():
+        ranked[0, a].append(score)
+        ranked[1, b].append(score)
+
+    def only_best(side: int, path: str, score: float) -> bool:
+        values = ranked[side, path]
+        return max(values) == score and values.count(score) == 1
+    return sorted((a, b) for (a, b), score in scores.items() if only_best(0, a, score) and only_best(1, b, score))
+
+
 def compare_views(old: View | None, new: View | None, source: str) -> SourceChange:
     if old is None or new is None:
         known = new or old
@@ -171,8 +206,12 @@ def compare_views(old: View | None, new: View | None, source: str) -> SourceChan
     paths = {p for p in left.keys() | right.keys() if left.get(p) != right.get(p)}
     found: list[Change] = []
     difference = diff(old.manifest, new.manifest)
-    found += [Change(source, p, "added", "file") for p in difference.added]
-    found += [Change(source, p, "removed", "file") for p in difference.removed]
+    edited = _similar(old, new, difference.removed, difference.added)
+    found += [Change(source, p, "added", "file") for p in difference.added if p not in {b for _, b in edited}]
+    found += [Change(source, p, "removed", "file") for p in difference.removed if p not in {a for a, _ in edited}]
+    for before, after in edited:
+        found.append(Change(source, after, "renamed", "file", after, before, after, "and edited"))
+        found += _file(old, new, before, after)
     found += [Change(source, b, "renamed", "file", b, a, b) for a, b in difference.renamed]
     found += [Change(source, a, "removed", "file", detail=f"the same content is now in {', '.join(b)}") for a, b in difference.ambiguous]
     found += [Change(source, p, "unknown", "file", detail=new.hidden(p) or f"was not read ({right[p].status})" if p in right or new.hidden(p) else

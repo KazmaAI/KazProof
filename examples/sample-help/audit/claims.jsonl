@@ -1,0 +1,5 @@
+{"id": "A-1", "doc": "guide.md", "lang": "en", "line": 5, "claim": "Records on the Basic plan are kept for 30 days.", "verdict": "TRUE", "evidence": ["product:settings.toml:3"]}
+{"id": "A-2", "doc": "ar/guide.md", "lang": "ar", "line": 5, "claim": "تُحفظ السجلات في الخطة الأساسية لمدة 30 يومًا.", "verdict": "TRUE", "evidence": ["product:settings.toml:3"]}
+{"id": "A-3", "doc": "guide.md", "lang": "en", "line": 11, "claim": "Run `sample export --days 7` to save the records of the last 7 days.", "verdict": "TRUE", "evidence": ["product:cli.py:4-7"]}
+{"id": "A-4", "doc": "guide.md", "lang": "en", "line": 13, "claim": "Exports contain at most 5000 rows.", "verdict": "TRUE", "evidence": ["product:settings.toml:6"]}
+{"id": "A-5", "doc": "guide.md", "lang": "en", "line": 15, "claim": "An export of 1000 records takes 12 seconds.", "verdict": "UNVERIFIED", "evidence": ["measurements:results.json:5"], "severity": "Low"}

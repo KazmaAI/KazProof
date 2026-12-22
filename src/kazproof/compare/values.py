@@ -26,6 +26,9 @@ class Judgment:
     reason: str
 
 
+_PLURAL = ("second", "minute", "hour", "day", "week", "month", "year", "byte", "bit")
+
+
 def show(value: Any, unit: str | None = None) -> str:
     if isinstance(value, bool):
         text = "true" if value else "false"
@@ -35,7 +38,9 @@ def show(value: Any, unit: str | None = None) -> str:
         text = ", ".join(show(v) for v in value[:8]) + (f" and {len(value) - 8} more" if len(value) > 8 else "")
     else:
         text = "nothing" if value is None else str(value)
-    return f"{text} {unit}" if unit else text
+    if not unit:
+        return text
+    return f"{text} {unit}s" if unit in _PLURAL and text not in ("1", "-1") else f"{text} {unit}"
 
 
 def _number(value: Any) -> Decimal | None:

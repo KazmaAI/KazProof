@@ -70,6 +70,17 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(self.changes(base, base), [])
         self.assertFalse(self.found.changed)
 
+    def test_moved_and_edited_files(self):
+        page = "# Guide\n\nFirst sentence.\n\nSecond sentence.\n\nThird sentence.\n"
+        found = self.changes({"a.md": page}, {"b/a.md": page.replace("Third", "Last")})
+        self.assertEqual(found, [("renamed", "file", "b/a.md", "b/a.md", "a.md", "b/a.md"),
+                                 ("modified", "text", "b/a.md", "Guide", "Third sentence.", "Last sentence.")])
+        # Two equally similar files, or hardly any shared lines, are no move.
+        both = self.changes({"a.md": page}, {"b.md": page.replace("Third", "Last"), "c.md": page.replace("Third", "Next")})
+        self.assertEqual({(c[0], c[2]) for c in both}, {("removed", "a.md"), ("added", "b.md"), ("added", "c.md")})
+        other = self.changes({"a.md": page}, {"b.md": "# Guide\n\nOne.\n\nTwo.\n\nThree.\n\nFour.\n"})
+        self.assertEqual({c[0] for c in other}, {"removed", "added"})
+
     def test_an_incomplete_listing_is_not_a_deletion(self):
         found = self.changes({"a/x.txt": "one\n", "b.txt": "two\n"}, {"b.txt": "two\n"}, gaps=[("a/", "denied")])
         self.assertEqual([c[:3] for c in found], [("unknown", "file", "a/x.txt")])

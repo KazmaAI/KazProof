@@ -12,7 +12,7 @@ from ..evidence.assess import Assessment, decision_id
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
 from .auditing import assessor, evaluated, finding_for, inputs, moment_of, waiting
-from .outcome import Outcome, printable
+from .outcome import Outcome, count
 from .tracing import title
 from .workspace import open_store
 
@@ -49,10 +49,10 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
                              "text": store.get(occurrence.claim).text, "question": decision.question, "earlier": None, "decided_by": None,
                              "reason": decision.reason})
     rows.sort(key=lambda x: (x["packet"] is None, x["place"], x["question"] or ""))
-    lines = [f"{len(rows)} wait for a person"]
+    lines = [f"{count(len(rows), 'statement')} waiting for a person"]
     for row in rows:
-        lines += [f"{printable(row['text'])[:160]}", f"  {printable(row['place'])}  {row['question']}  {row['claim']}",
-                  f"  {'was ' + row['earlier'] + ' by ' + row['decided_by'] + '. ' if row['earlier'] else ''}{printable(row['reason'])[:300]}"]
+        lines += [f"{row['text'][:160]}", f"  {row['place']}  {row['question']}  {row['claim']}",
+                  f"  {'was ' + row['earlier'] + ' by ' + row['decided_by'] + '. ' if row['earlier'] else ''}{row['reason'][:300]}"]
     return Outcome("review list", {"items": rows}, lines)
 
 

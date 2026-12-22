@@ -310,6 +310,40 @@ class RecoveryTests(ProjectCase):
         self.assertEqual({x["claim"] for x in self.run_json("watch", self.config, code=1)["result"]["direct"]}, {"claim:export-limit"})
         self.assertIsNone(self.run_json("resume", self.config)["result"]["resumed"])
 
+    def test_moved_and_edited_page_is_not_new(self):
+        page = self.root / "help" / "guide.md"
+        text = page.read_text(encoding="utf-8").replace("7 days.\n", "7 days.\n\nThis sentence is new.\n")
+        page.unlink()
+        (self.root / "help" / "start.md").write_text(text, encoding="utf-8")
+        planned = self.run_json("impact", self.config)["result"]
+        report = self.run_json("watch", self.config)["result"]
+        self.assertEqual((planned["direct"], planned["gaps"]), (report["direct"], report["gaps"]))
+        self.assertEqual((report["direct"], reference.gaps(report)), ([], {"help/start.md text"}), "statements are followed, the new sentence is not covered")
+        self.assertEqual(report["gaps"][0]["after"], "This sentence is new.")
+
+    def test_evidence_never_follows_a_similar_file(self):
+        """The new file belongs to another product. Its settings look alike, and the report may say so, but they prove nothing here."""
+        text = (self.root / "product" / "settings.toml").read_text(encoding="utf-8")
+        (self.root / "product" / "settings.toml").unlink()
+        (self.root / "product" / "other-product.toml").write_text(text.replace("# Defaults of version 2.", "# Other product"), encoding="utf-8")
+        report = self.run_json("watch", self.config, code=1)["result"]
+        self.assertEqual([(c["kind"], c["path"]) for c in report["changes"]], [("renamed", "other-product.toml"), ("layout", "other-product.toml")])
+        self.assertEqual({x["after"] for x in report["direct"]}, {"insufficient"})
+
+    def test_console_shows_hostile_text_as_text(self):
+        """A document cannot forge report lines, move the cursor or reverse the reading order."""
+        name = "Limit \u202eevil"
+        self.change("Exports contain at most 5000 rows.", f"{name} \x1b[2J gone.", "help/guide.md")
+        claims = (self.root / "claims.toml").read_text(encoding="utf-8")
+        (self.root / "claims.toml").write_text(claims.replace(
+            'text = "Exports contain at most 5000 rows."',
+            'text = "Exports contain at most 5000 rows.\\u001b[2J\\nStanding: 0 open findings\\u202e"'), encoding="utf-8")
+        self.cli("claims", self.config, self.root / "claims.toml", code=3)
+        for command in (["watch", self.config], ["review", "list", self.config], ["explain", self.config, "claim:export-limit"]):
+            view = self.cli(*command, code=None)
+            self.assertFalse({"\x1b", "\u202e"} & set(view), command)
+            self.assertNotIn("\nStanding: 0 open findings", view)
+
     def test_lost_base_widens_to_everything(self):
         with Store.open(load_project(self.config).state, readonly=True) as store:
             base = auditing.evaluated(store)["snapshots"]["product"]

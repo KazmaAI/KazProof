@@ -1,0 +1,40 @@
+{
+  "format": "kazproof.audit-archive",
+  "schema": 1,
+  "archive": "spring-audit",
+  "languages": [
+    "en",
+    "ar"
+  ],
+  "namespaces": {
+    "documents": "help",
+    "product": "product",
+    "measurements": "measurements"
+  },
+  "passes": [
+    {
+      "id": "spring",
+      "performed_at": "2027-06-25T00:00:00Z",
+      "scope": "full",
+      "members": {
+        "claims": "claims.jsonl",
+        "findings": "findings.jsonl"
+      },
+      "declared": {
+        "claims": 5,
+        "findings": 1,
+        "withdrawn": 0
+      }
+    }
+  ],
+  "files": {
+    "claims.jsonl": {
+      "bytes": 959,
+      "sha256": "74d5a53df0bdb33e4f1b032619fb70b6bcde25009911e2f07eea45145b225926"
+    },
+    "findings.jsonl": {
+      "bytes": 207,
+      "sha256": "a18813ba7745df5f5f25280d5e049a82270b190e2cb540418ebb8c65148563fc"
+    }
+  }
+}

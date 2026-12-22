@@ -149,7 +149,7 @@ class DecisionTests(ProjectCase):
 
     def test_questions_are_judged_apart(self):
         self.assertEqual(self.decide(), {"behavior": "contradicted", "obligation": "supported"})
-        self.assertIn("stated 30 day, observed 14 day", self.decisions["behavior"].reason)
+        self.assertIn("stated 30 days, observed 14 days", self.decisions["behavior"].reason)
         finding = self.findings[self.decisions["behavior"].id]
         self.assertEqual((finding.owner, finding.severity, finding.status), ("docs", "High", "open"))
         self.assertEqual(len(self.findings), 1)

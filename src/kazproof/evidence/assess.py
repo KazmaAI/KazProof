@@ -278,7 +278,9 @@ class Assessor:
         for question in sorted(by_question.keys() | imported.keys()):
             result = self._question(occurrence, claim, question, by_question.get(question, []), imported.get(question))
             if occurrence.status == "missing" and stored.locator.start_byte is not None:
-                result.state, result.reasons = "gone", (f"the statement is no longer in {occurrence.path}. {note}".strip(),)
+                place = occurrence.page or occurrence.locator.path or occurrence.path
+                exists = (view := self.view(occurrence.source)) is not None and place in view.entries
+                result.state, result.reasons = "gone", (f"the statement is no longer in {place}" + ("" if exists else ", the file is gone"),)
             result.records = [*moved, *result.records]
             moved = []
             results.append(result)

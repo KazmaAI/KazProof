@@ -128,6 +128,29 @@ Optional `severity` (Critical, High, Medium, Low) and `impact` on a claim descri
 
 YAML is read as a documented subset: block and flow collections, quoted and plain scalars, literal and folded blocks and comments. Anchors, aliases, tags and merge keys are refused with their position, never guessed. Python values are read only from literals.
 
+## Change report
+
+`impact` and `watch` return the same `result`. `impact` compares and records nothing but the snapshots. The [walkthrough](WALKTHROUGH.md) shows both.
+
+| Field | Meaning |
+| --- | --- |
+| `base`, `moment` | Time of the evaluation compared with, and of this one |
+| `quiet` | Nothing that could matter changed since then |
+| `full` | Why everything was rechecked: no earlier evaluation, an unavailable snapshot, another engine, an earlier time or a request. Empty for an incremental run |
+| `assessed` | Answers computed in this run |
+| `changes` | Per source: `kind` (`added`, `removed`, `renamed`, `modified`, `moved`, `layout`, `metadata`, `unknown`), `entity` (`file`, `key`, `symbol`, `text`, `heading`), `path`, `name`, `before`, `after`, `line` |
+| `policy` | Changed rules and changed meaning of sources |
+| `direct` | Every statement whose answer changed, in order of urgency. `before`, `after`, `state` (`new`, `revised`, `stale`, `gone`), `reason`, `severity`, `place`, `question`, and `path` with each step from the change to the statement |
+| `gaps` | New or changed content that no recorded statement or evidence covers, and content that could not be read |
+| `related` | Groups of statements that share a text, translation, cause, parent or subject with a direct effect. They were not rechecked |
+| `standing` | Totals of the current state |
+
+`unexplained` is true for an answer that a full recheck changed although the incremental comparison saw no reason. The run is then reported as incomplete, corrects the answer and names the problem under `diagnostics`.
+
+The order of `direct` is: now wrong, lost its place, needs a new review, not proven, still wrong for another reason, now supported. The console view groups equal effects and prints every place. It shows ten gaps and five related groups, with totals. JSON holds everything.
+
+A statement or piece of evidence that disappears keeps its last known place. If its file is renamed later, `page` holds the new path, and the statement is found there when it returns.
+
 ## Baselines
 
 `kazproof baseline freeze CONFIG` brings the evaluation up to date and binds the state to a manifest: evaluation inputs, rules, and the ID, revision and digest of every source, needed snapshot, statement, selector, evidence, decision, finding, cause, fix, coverage and review record. The baseline ID follows from the manifest. Freezing an unchanged state returns the same baseline.

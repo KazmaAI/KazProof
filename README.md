@@ -2,11 +2,15 @@
 
 **Verify what your documentation promises. Find what needs another look when a source changes.**
 
-A limit changes from 30 to 14 days. Which support answers, command examples, translations and live pages still say 30? Which statements describe older releases and should stay unchanged? KazProof will trace each answer to its governing source and show reviewers the evidence.
+A limit changes from 30 to 14 days. Which support answers, command examples, translations and live pages still say 30? Which statements describe older releases and should stay unchanged? KazProof traces each answer to its governing source and shows reviewers the evidence.
 
-**Local development preview.** The package can inspect existing audit ledgers, review changed evidence and compare two files. It uses Python 3.11+ with no runtime packages. Automatic claim extraction, source acquisition and persistent baselines are upcoming work. Distribution and licensing await the owner's decision.
+**Local development preview.** KazProof captures local files, Git revisions and saved web pages, checks recorded statements against them and reports what a change affects. It can start from your own list of statements or from an existing audit. It uses Python 3.11+ with no runtime packages and no network. Distribution and licensing await the owner's decision.
 
-## Try the read-only commands
+## See it work
+
+The [walkthrough](docs/WALKTHROUGH.md) changes a setting in a small fictional product and shows which help pages, web pages and translations are wrong now, which need a person and which stay as they are.
+
+## Inspect a ledger without a workspace
 
 From the checkout in PowerShell, run these commands separately.
 
@@ -24,6 +28,9 @@ The fictional ledger has two open findings and one withdrawn finding. The change
 
 | If you want to… | Open |
 | --- | --- |
+| Learn by example | [Walkthrough](docs/WALKTHROUGH.md) |
+| Know how a verdict is reached | [Audit reference](docs/AUDIT.md) |
+| Read or write the data | [Formats](docs/FORMATS.md) |
 | Understand the product, priorities and delivery stages | [Comprehensive plan](docs/PLAN.md) |
 | Build or resume work | [Agent rules](AGENTS.md) and [handoff procedure](work/README.md) |
 | Continue development in a new session | [Foundation handoff](work/FOUNDATION.md) |

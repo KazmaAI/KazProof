@@ -14,9 +14,9 @@ from ..observe.affected import Affected, find
 from ..observe.graph import Graph
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
-from .auditing import anchor, assessor, audit, evaluate, evaluated, inputs, moment_of, open_findings, packet_id, standing
+from .auditing import anchor, assessor, audit, evaluate, evaluated, inputs, moment_of, packet_id, standing, summary_line
 from .capture import completeness, current_view, take, view_of
-from .outcome import Outcome, printable
+from .outcome import Outcome, count
 from .tracing import steps, title
 from .workspace import open_store
 
@@ -62,7 +62,8 @@ class Reporter:
         if item.state not in ("gone", "stale") and older and self.store.get(item.occurrence.id).status == "missing" and item.occurrence.status != "missing":
             before = GONE  # The statement returned. What it said before it was removed is no comparison.
         missed = self.check and item.state in ("new", "revised") and item.occurrence.id not in self.affected.occurrences
-        if not missed and not self._new(item, before, after):
+        same = older is not None and older.verdict == after and older.reason == item.decision.reason
+        if not missed and not self._new(item, before, after, same):
             return None
         place = item.occurrence
         return {"occurrence": place.id, "claim": item.claim.id, "decision": item.decision.id, "question": item.question, "text": item.claim.text,
@@ -72,14 +73,14 @@ class Reporter:
                 "changes": list(item.reasons), "unexplained": missed, "path": steps(self.store, self.affected.occurrences.get(place.id, ()))}
 
 
-    def _new(self, item: Assessment, before: str | None, after: str) -> bool:
+    def _new(self, item: Assessment, before: str | None, after: str, same: bool) -> bool:
         """Leave out what an earlier run already reported and what makes no difference to a reader."""
         if item.state in ("stale", "gone"):
             packet = self.store.find(packet_id(item))
             return packet is None or packet.status == "expired"
         if before == GONE:
             return True
-        if item.state == "fresh" or before == after and not (after in WRONG and item.state == "revised"):
+        if item.state == "fresh" or before == after and (same or after not in WRONG):
             return False
         return before is not None or after in WRONG or not self.first and after in OPEN
 
@@ -99,7 +100,8 @@ def unlinked(store: Store, affected: Affected, located: Mapping[str, r.Occurrenc
         places: dict[str, list[r.Occurrence]] = defaultdict(list)
         for change in item.changes:
             if change.path not in places:
-                stored = [store.get(i) for i in store.lookup("path", f"{item.source} {change.path}", kind="occurrence")]
+                stored = [store.get(i) for field, value in (("path", f"{item.source} {change.path}"), ("place", change.path))
+                          for i in store.lookup(field, value, kind="occurrence")]
                 known = {o.id: o for o in stored} | located
                 places[change.path] = [o for o in known.values() if o.source == item.source and o.locator.path == change.path
                                        and o.state != "removed" and o.status == "resolved"]
@@ -127,6 +129,8 @@ def _names(selector: r.Selector, change: Any) -> bool:
     return selector.form in ("key", "symbol") and change.entity != "file" and selector.key == change.name
 
 
+ENTITIES = {"key": "value", "symbol": "definition", "text": "passage"}
+KINDS = {"layout": "reformatted", "metadata": "with another type or language", "unknown": "not readable"}
 RELATIONS = {"translation": "translations", "copy": "copies", "duplicate": "the same text", "cause": "the same cause", "parent": "parts of a larger statement",
              "topic": "the same subject"}
 
@@ -175,11 +179,11 @@ def related(store: Store, rows: Iterable[Mapping[str, Any]]) -> list[dict[str, A
 def _change_lines(affected: Affected) -> list[str]:
     lines = []
     for item in affected.sources:
-        counts: dict[str, int] = defaultdict(int)
+        counts: dict[tuple[str, str], int] = defaultdict(int)
         for change in item.changes:
-            counts[f"{change.entity} {change.kind}"] += 1
+            counts[ENTITIES.get(change.entity, change.entity), KINDS.get(change.kind, change.kind)] += 1
         if counts:
-            lines.append(f"{item.source.partition(':')[2]}  " + ", ".join(f"{n} {k}" for k, n in sorted(counts.items())))
+            lines.append(f"{item.source.partition(':')[2]}  " + ", ".join(f"{count(n, noun)} {verb}" for (noun, verb), n in sorted(counts.items())))
     return lines + [f"{x['kind']} {x['name']}  {x['change']}{' ' + ', '.join(x['fields']) if x.get('fields') else ''}" for x in affected.policy]
 
 
@@ -190,14 +194,15 @@ def _direct_lines(rows: list[dict[str, Any]]) -> list[str]:
         groups[(row["rank"], row["severity"], row["text"], row["question"], row["after"], row["reason"])].append(row)
     lines = []
     for (level, severity, text, question, after, reason), members in groups.items():
-        lines.append(f"{LABELS[level]}  {severity}  {printable(text)[:160]}")
-        lines += [f"    {m['source']}/{printable(m['place'])}  {m['language']}" for m in members]
-        lines.append(f"  {question}: {members[0]['before'] or 'not decided'} → {after}. {printable(reason)[:300]}")
+        lines.append(f"{LABELS[level]}  {severity}  {text[:160]}")
+        lines += [f"    {m['source']}/{m['place']}  {m['language']}" for m in members]
+        was = members[0]["before"] or "not decided"
+        lines.append(f"  {question}: {'was ' + was if level in (1, 2) else was + ' → ' + after}. {reason[:300]}")
         origin = members[0]["path"][0]["origin"] if members[0]["path"] else ""
         if origin.startswith("path:"):
-            lines.append(f"  because of {printable(origin[5:].replace(' ', '/', 1))}")
+            lines.append(f"  because of {origin[5:].replace(' ', '/', 1)}")
         elif members[0]["path"]:
-            lines.append(f"  because {printable(members[0]['path'][0]['reason'])}")
+            lines.append(f"  because {members[0]['path'][0]['reason']}")
     return lines
 
 
@@ -205,19 +210,20 @@ def present(result: dict[str, Any], affected: Affected) -> tuple[list[str], int]
     direct, gaps, groups = result["direct"], result["gaps"], result["related"]
     if result["quiet"] and not direct:
         return [f"No change since the evaluation at {result['base']}."], 0
-    lines = [f"Compared with the evaluation at {result['base']}" if result["base"] else "First evaluation"]
-    if affected.full:
+    now = f", now at {result['moment']}" if result["moment"] != result["base"] else ""
+    lines = [f"Compared with the evaluation at {result['base']}{now}" if result["base"] else f"First evaluation at {result['moment']}"]
+    if affected.full and result["base"]:
         lines.append(f"Everything was evaluated because {affected.full}.")
     lines += ["", "Changed", *(f"  {x}" for x in _change_lines(affected))] if affected.sources or affected.policy else []
-    lines += ["", f"Direct effects: {len(direct)} of {result['assessed']} rechecked answers", *_direct_lines(direct)]
+    lines += ["", f"Direct effects: {len(direct)} of {count(result['assessed'], 'rechecked answer')}", *_direct_lines(direct)]
     hidden = 0
     if gaps:
         lines += ["", f"Not covered: {len(gaps)}"]
-        lines += [f"  {x['source']}/{printable(x['path'])}{':' + str(x['line']) if x['line'] else ''}  {x['reason']}  {printable(x['name'] or '')[:60]}".rstrip() for x in gaps[:GAPS]]
+        lines += [f"  {x['source']}/{x['path']}{':' + str(x['line']) if x['line'] else ''}  {x['reason']}  {(x['name'] or '')[:60]}".rstrip() for x in gaps[:GAPS]]
         hidden += max(0, len(gaps) - GAPS)
     if groups:
-        lines += ["", f"Related: {sum(g['count'] for g in groups)} statements in {len(groups)} groups, not rechecked"]
-        lines += [f"  {g['count']}  {printable(g['reason'])}" for g in groups[:GROUPS]]
+        lines += ["", f"Related: {count(sum(g['count'] for g in groups), 'statement')} in {count(len(groups), 'group')}, not rechecked"]
+        lines += [f"  {g['count']}  {g['reason']}" for g in groups[:GROUPS]]
         hidden += max(0, len(groups) - GROUPS)
     if hidden:
         lines.append(f"{hidden} more entries in --json")
@@ -265,8 +271,8 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
               "direct": rows, "gaps": gaps, "related": groups, "standing": state, "recorded": record}
     lines, hidden = present(result, affected)
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
-    lines += [f"Incomplete: {x['source']} {x['subject']} ({x['reason']}) {printable(x['detail'])}".rstrip() for x in missing[:GAPS]]
-    lines.append(f"Standing: {open_findings(state)} open findings, {state['review']} waiting for review" + ("" if record else ". Nothing was recorded"))
+    lines += [f"Incomplete: {x['source']} {x['subject']} ({x['reason']}) {x['detail']}".rstrip() for x in missing[:GAPS]]
+    lines.append(f"Standing: {summary_line(state)}" + ("" if record else ". Nothing was recorded"))
     worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows)
     return Outcome(command, result, lines, "findings" if worse else "ok", completeness="partial" if missed or completeness(reports) != "complete" else "complete", run=run,
                    revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=missing, suppressed=hidden + max(0, len(missing) - GAPS))

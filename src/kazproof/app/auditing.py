@@ -15,7 +15,8 @@ from ..observe import affected
 from ..project import Project, Rule, load_project
 from ..storage.store import Change, Clock, Store, system_clock
 from .capture import completeness, current_view, latest_snapshot, source_record, take, view_of
-from .outcome import Outcome, table
+from .outcome import Outcome, count, table
+from .tracing import title
 from .workspace import open_store
 
 BATCH = 1000
@@ -241,10 +242,13 @@ def standing(store: Store) -> dict[str, Any]:
     severity = Counter(f.severity for f in store.heads("finding") if f.status not in CLOSED)
     owners = Counter(f.owner for f in store.heads("finding") if f.status not in CLOSED)
     evidence = Counter(e.status for e in store.heads("evidence"))
-    review = sum(p.status == "open" for p in store.heads("packet"))
+    packets = [p for p in store.heads("packet") if p.status in ("open", "claimed")]
+    gone = {o.id for o in store.heads("occurrence") if o.state == "removed"}
+    undecided = sum(d.method == "unjudged" and r.split_ref(d.occurrence)[0] not in gone for d in store.heads("decision"))
     sort = lambda c: dict(sorted(c.items()))  # noqa: E731
     return {"verdicts": sort(verdicts), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"],
-            "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": review}
+            "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
+            "undecided": undecided}
 
 
 def incomplete(state: dict[str, Any]) -> bool:
@@ -252,6 +256,12 @@ def incomplete(state: dict[str, Any]) -> bool:
     return bool(state["verdicts"].get("insufficient") or state["verdicts"].get("partial") or state["unlinked"] or state["review"]
                 or any(n for k, n in state["occurrences"].items() if k != "resolved")
                 or any(n for k, n in state["evidence"].items() if k not in ("resolved", "moved")))
+
+
+def summary_line(state: dict[str, Any]) -> str:
+    verdicts = {k: n - (state["undecided"] if k == "insufficient" else 0) for k, n in state["verdicts"].items()}
+    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0]
+    return ", ".join([*parts, f"{state['review'] + state['undecided']} waiting for a person", count(open_findings(state), "open finding")])
 
 
 def open_findings(state: dict[str, Any]) -> int:
@@ -271,7 +281,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     partial = incomplete(state) or completeness(reports) != "complete"
     opened = open_findings(state)
     lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), ("open findings", opened), ("not linked", state["unlinked"]),
-                                               ("waiting for review", state["review"])])]
+                                               ("waiting for a person", state["review"] + state["undecided"])])]
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     if partial:
         lines.append("Incomplete. Use kazproof explain with a claim, or --json for every gap.")
@@ -302,7 +312,7 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
         for occurrence in occurrences:
             items = worker.assess(occurrence.id)
             place = {"occurrence": r.to_wire(occurrence), "questions": []}
-            lines.append(f"{occurrence.locator.label() if occurrence.locator.path else occurrence.path}  {occurrence.language}  {occurrence.status}")
+            lines.append(f"{title(store, occurrence.id)}  {occurrence.language}  {occurrence.status}")
             for item in items:
                 place["questions"].append(_question(store, item))
                 if item.decision is None:
@@ -311,9 +321,9 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
                 lines += [f"    changed: {x}" for x in item.reasons]
                 for ref in item.decision.evidence:
                     evidence = next((e for e in item.records if e.kind == "evidence" and e.ref == ref), None) or store.get(ref)
-                    where = evidence.locator.label() if evidence.locator else evidence.status
-                    lines.append(f"    {where}  {' '.join(evidence.excerpt.split())[:160]}")
-                lines += [f"    set aside: {why}" for _, why in (item.ruling.set_aside if item.ruling else ())]
+                    lines.append(f"    {title(store, evidence.selector)}  {evidence.locator.label() if evidence.locator else evidence.status}"
+                                 f"  {' '.join(evidence.excerpt.split())[:160]}")
+                lines += [f"    set aside: {why}" for why in dict.fromkeys(why for _, why in (item.ruling.set_aside if item.ruling else ()))]
             places.append(place)
         result = {"claim": r.to_wire(claim), "moment": moment, "occurrences": places}
     return Outcome("explain", result, lines)
