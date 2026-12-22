@@ -1,0 +1,1 @@
+{"action": "start", "actor": "claude-opus-5-6", "branch": "claude/s03-evidence", "commit": "be193e46d7dc56959f924308bb4cf1cd6fc5bedd", "evidence": "S03-02 done", "next": "Add the lookup table as format 3 and typed edges with explanation paths", "seq": 1, "state": "active", "summary": "Reverse indexes and typed impact graph", "task": "S03-03", "time": "2026-12-22T20:06:17+00:00"}
