@@ -1,0 +1,12 @@
+Release notes
+=============
+
+Version 2.1 keeps records for 14 days.
+It was 30 days before.
+
+Fixes
+-----
+* Exports are faster.
+* Links expire after 24 hours.
+  They cannot be renewed.
+1) Restart the service.

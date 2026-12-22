@@ -4,11 +4,13 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+import re
 from typing import Any
 
 from .structured import Node
 from .text import Text, squash
 
+_WORDS = re.compile(r"\w(?:[^\n]*\w)?")
 # Blocks a reader sees as running text. Statements are extracted from these.
 PROSE = ("heading", "paragraph", "list_item", "cell", "caption", "alt", "footnote", "summary", "label", "title", "description")
 
@@ -67,6 +69,17 @@ class Document:
     blocks: list[Block]
     data: Node | None = None
     problems: list[Block] = field(default_factory=list)
+    markup: list[tuple[int, int]] = field(default_factory=list)  # notation without text for a reader, such as tags and list marks
+
+    def unread(self) -> list[tuple[int, int]]:
+        """Letters and digits that no block, problem or notation accounts for. A result means that the reader has a defect."""
+        source, at, found = self.text.text, 0, []
+        taken = sorted([(b.start, b.end) for b in (*self.blocks, *self.problems)] + self.markup)
+        for start, end in [*taken, (len(source), len(source))]:
+            if start > at:
+                found += [m.span() for m in _WORDS.finditer(source, at, start)]
+            at = max(at, end)
+        return found
 
     def sections(self) -> list[tuple[tuple[str, ...], int, int, Block]]:
         """Every heading with the range that belongs to it, up to the next heading of its level."""

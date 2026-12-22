@@ -11,12 +11,12 @@ from .regions import Block, Document, Outline
 from .structured import PARSERS, Malformed, parse
 from .text import Text
 
-VERSION = "1"  # Part of every cache key. Raise it when a reader interprets the same bytes differently.
+VERSION = "2"  # Part of every cache key. Raise it when a reader interprets the same bytes differently.
 
 
 def parse_plain(text: Text) -> Document:
     """Paragraphs between blank lines. A line underlined with one mark is a heading."""
-    blocks, outline, levels = [], Outline(), []
+    blocks, outline, levels, markup, items = [], Outline(), [], [], None
     source, at = text.text, 1
     while at <= text.line_count:
         line = text.line(at)
@@ -35,14 +35,19 @@ def parse_plain(text: Text) -> Document:
         first, form, attrs = at, "paragraph", {}
         item = re.match(r"\s*(?:[-*\u2022]|(\d{1,3})[.)])\s+", line)
         if item:
-            form, attrs = "list_item", {"ordered": item[1] is not None, "ordinal": int(item[1]) if item[1] else None}
+            items = items if items and items[0] == (item[1] is not None) else (item[1] is not None, text.starts[first - 1])
+            form = "list_item"
+            attrs = {"ordered": items[0], "ordinal": int(item[1]) if item[1] else None, "list": items[1], "item": text.starts[first - 1], "within": None, "depth": 1}
+            markup.append((text.starts[first - 1], text.starts[first - 1] + item.end()))
+        else:
+            items = None
         while at < text.line_count and text.line(at + 1).strip() and not re.match(r"\s*(?:[-*\u2022]|\d{1,3}[.)])\s+", text.line(at + 1)):
             at += 1
         start = text.starts[first - 1] + (item.end() if item else len(line) - len(line.lstrip()))
         end = text.ends[at - 1]
         blocks.append(Block(form, start, end, source[start:end], outline.chain, attrs=attrs, runs=((0, start, end - start),)))
         at += 1
-    return Document("plain", text, blocks)
+    return Document("plain", text, blocks, markup=markup)
 
 
 def parse_data(text: Text, media_type: str) -> Document:

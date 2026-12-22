@@ -26,6 +26,7 @@ FORMS = {**{f"h{n}": "heading" for n in range(1, 7)}, "li": "list_item", "dt": "
 AREAS = {"nav": "navigation", "header": "header", "footer": "footer", "aside": "aside"}
 EMBEDDED = {"iframe", "object", "embed", "canvas", "video", "audio", "svg", "math"}
 TEXT_ATTRIBUTES = {"alt": "alt", "aria-label": "label", "placeholder": "label", "title": "label", "aria-description": "label"}
+_ENTITY = re.compile(r"&(?:#\d+|#[xX][0-9a-fA-F]+|\w+);")
 _ATTRIBUTE = re.compile(r"""([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")
 
 
@@ -164,6 +165,23 @@ def hidden(node: Element) -> str:
     return ""
 
 
+def _item(node: Element) -> dict[str, Any]:
+    """Position of a list item, with the number that a browser shows."""
+    parent, ordinal = node.parent, None
+    ordered = parent is not None and parent.tag == "ol"
+    if ordered:
+        first = parent.attrs.get("start", "1")
+        ordinal = int(first) - 1 if re.fullmatch(r"-?\d{1,6}", first) else 0
+        for sibling in (c for c in parent.children if isinstance(c, Element) and c.tag == "li"):
+            own = sibling.attrs.get("value", "")
+            ordinal = int(own) if re.fullmatch(r"-?\d{1,6}", own) else ordinal + 1
+            if sibling is node:
+                break
+    outer = [a for a in node.ancestors() if a.tag == "li"]
+    return {"ordered": ordered, "ordinal": ordinal, "list": parent.start if parent else node.start, "item": node.start,
+            "within": outer[0].start if outer else None, "depth": len(outer) + 1}
+
+
 class Page:
     """Elements and blocks of one HTML text or fragment."""
 
@@ -175,8 +193,17 @@ class Page:
         self.base = attrs or {}
         self.blocks: list[Block] = list(tree.comments)
         self.tables = 0
+        shown = [(offset, offset), *((p.start, p.start + p.width) for p in self._pieces(self.root)), (offset + len(source),) * 2]
+        self.markup = [(a[1], b[0]) for a, b in zip(shown, shown[1:]) if a[1] < b[0]]
         self._emit(self.root, {})
         self.blocks.sort(key=lambda b: (b.start, b.end))
+
+    def _pieces(self, node: Element) -> Iterator[Piece]:
+        for child in node.children:
+            if isinstance(child, Piece):
+                yield child
+            else:
+                yield from self._pieces(child)
 
     def _raw(self, start: int, end: int) -> str:
         return self.source[start - self.offset:end - self.offset]
@@ -186,25 +213,31 @@ class Page:
             status, detail = "excluded", why
         self.blocks.append(Block(form, start, end, text, self.outline.chain, status, detail, {**self.base, **attrs}, tuple(runs)))
 
+    def _value(self, form: str, node: Element, name: str, attrs: dict[str, Any]) -> None:
+        """Text of an attribute. Entities keep their own source range."""
+        start, end = node.places[name]
+        shown, at = Visible(), start
+        for found in _ENTITY.finditer(raw := self._raw(start, end)):
+            shown.add(raw[at - start:found.start()], at)
+            shown.add(unescape(found[0]), start + found.start(), len(found[0]))
+            at = start + found.end()
+        shown.add(raw[at - start:], at)
+        self._add(form, node, start, end, shown.text, attrs, shown.runs)
+
     def _attributes(self, node: Element, attrs: dict[str, Any]) -> None:
         for name, form in TEXT_ATTRIBUTES.items():
             if node.attrs.get(name, "").strip() and name in node.places:
-                start, end = node.places[name]
-                raw = self._raw(start, end)
-                self._add(form, node, start, end, unescape(raw), {**attrs, "attribute": name, "element": node.tag},
-                          ((0, start, end - start),))
+                self._value(form, node, name, {**attrs, "attribute": name, "element": node.tag})
         if node.tag == "img" and "alt" not in node.attrs:
             self._add("alt", node, node.start, node.inner, "", {**attrs, "missing": True, "element": "img", "src": node.attrs.get("src", "")})
         elif node.tag == "input" and node.attrs.get("value", "").strip() and node.attrs.get("type") in ("button", "submit", "reset"):
-            start, end = node.places["value"]
-            self._add("label", node, start, end, node.attrs["value"], {**attrs, "attribute": "value", "element": "input"}, ((0, start, end - start),))
+            self._value("label", node, "value", {**attrs, "attribute": "value", "element": "input"})
         elif node.tag == "a" and node.attrs.get("href"):
             self._add("link", node, node.start, node.end, squash(node.text()), {**attrs, "href": node.attrs["href"]})
         elif node.tag == "meta" and node.attrs.get("content", "").strip() and "content" in node.places:
             name = node.attrs.get("name") or node.attrs.get("property") or node.attrs.get("http-equiv") or "meta"
-            start, end = node.places["content"]
             form = "description" if name.rpartition(":")[2] == "description" else "title" if name.endswith(":title") else "metadata"
-            self._add(form, node, start, end, node.attrs["content"], {**attrs, "name": name}, ((0, start, end - start),))
+            self._value(form, node, "content", {**attrs, "name": name})
         elif node.tag == "link" and node.attrs.get("href"):
             self._add("metadata", node, node.start, node.inner, node.attrs["href"],
                       {**attrs, "name": node.attrs.get("rel", "link"), "language": node.attrs.get("hreflang")})
@@ -219,6 +252,10 @@ class Page:
             attrs = {**attrs, "notice": node.attrs.get("role") or "warning"}
         if node.attrs.get("id"):
             attrs = {**attrs, "id": node.attrs["id"]}
+        if node.tag == "li":
+            attrs = {**attrs, **_item(node)}
+        elif node.tag == "details" and (summary := next((c for c in node.children if isinstance(c, Element) and c.tag == "summary"), None)):
+            attrs = {**attrs, "summary": squash(summary.text())}
         if node.tag == "table":
             self._table(node, attrs)
             return
@@ -332,4 +369,4 @@ def _tests(text: str) -> list[tuple[str, Any]]:
 
 def parse_html(text: Text) -> Document:
     page = Page(text.text)
-    return Document("html", text, page.blocks, problems=page.problems)
+    return Document("html", text, page.blocks, problems=page.problems, markup=page.markup)

@@ -19,17 +19,18 @@ _SETEXT = re.compile(r" {0,3}(=+|-+)[ \t]*$")
 _DELIMITER = re.compile(r"\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 _HTML = re.compile(r" {0,3}</?([a-z][a-z0-9-]*)(?=[\s/>]|$)")
 _COMPONENT = re.compile(r" {0,3}</?([A-Z][\w.]*)(?=[\s/>]|$)")
-_DEFINITION = re.compile(r" {0,3}\[(?!\^)([^\]]+)\]:[ \t]*(\S+)")
+_DEFINITION = re.compile(r" {0,3}\[(?!\^)([^\]]+)\]:[ \t]*(\S+)(?:[ \t]+([\"'(].+[\"')])[ \t]*$)?")
 _FOOTNOTE = re.compile(r" {0,3}\[\^([^\]]+)\]:[ \t]*")
 _DIRECTIVE = re.compile(r"[ \t]*(?::{3,}\s*(\{?[\w-]+)?.*|!!!\s*([\w-]+).*|\?\?\?\+?\s*([\w-]+).*)$")
 _TEMPLATE = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
+_HIDDEN = re.compile(r"<([a-z][a-z0-9-]*)\b[^>]*?(?:\shidden\b|display:\s*none|visibility:\s*hidden|aria-hidden=[\"']?true)")
 _ALERT = re.compile(r"\s*\[!(\w+)\]\s*$")
 _BLOCK_TAGS = {"address", "article", "aside", "blockquote", "body", "center", "details", "dialog", "dd", "div", "dl", "dt", "fieldset",
                "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr", "html", "iframe", "li",
                "link", "main", "menu", "meta", "nav", "ol", "p", "section", "summary", "table", "tbody", "td", "tfoot", "th", "thead",
                "title", "tr", "ul", "pre", "script", "style", "textarea", "img", "picture", "video", "source", "svg"}
-_INLINE = re.compile(r"""(?P<escape>\\[!-/:-@\[-`{-~])|(?P<ticks>`+)|(?P<template>\{\{.*?\}\}|\{%.*?%\})|(?P<comment><!--.*?-->)
-    |(?P<auto><[A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*>)|(?P<tag></?[A-Za-z][^<>]*>)|(?P<entity>&(?:\#\d+|\#[xX][0-9a-fA-F]+|\w+);)
+_INLINE = re.compile(r"""(?P<escape>\\[!-/:-@\[-`{-~\n])|(?P<ticks>`+)|(?P<template>\{\{.*?\}\}|\{%.*?%\})|(?P<comment><!--.*?-->)
+    |(?P<auto><(?:[A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*|[^\s<>@]+@[\w.-]+)>)|(?P<tag></?[A-Za-z][^<>]*>)|(?P<entity>&(?:\#\d+|\#[xX][0-9a-fA-F]+|\w+);)
     |(?P<note>\[\^[^\]\s]+\])|(?P<image>!\[)|(?P<open>\[)|(?P<close>\])|(?P<mark>\*{1,3}|_{1,3}|~~)""", re.X | re.S)
 _TARGET = re.compile(r"""\(\s*(<[^>]*>|[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+("[^"]*"|'[^']*'|\([^)]*\)))?\s*\)""")
 
@@ -42,6 +43,7 @@ class _Reader:
         self.blocks: list[Block] = []
         self.problems: list[Block] = []
         self.references: dict[str, str] = {}
+        self.markup: list[Line] = []
         self.tables = 0
         self.data: Node | None = None
         lines = [(s, e) for s, e in zip(text.starts, text.ends)]
@@ -94,13 +96,15 @@ class _Reader:
                     or (found := _HTML.match(line)) and found[1] in _BLOCK_TAGS or _COMPONENT.match(line))
 
     def parse(self, lines: list[Line], attrs: dict[str, Any], form: str = "paragraph") -> None:
-        at = 0
+        at, group = 0, None  # ordered or not, start of the list that the last item belongs to
         while at < len(lines):
             line = self.raw(lines[at])
             if not line.strip():
                 at += 1
                 continue
             start, end = lines[at]
+            item = _ITEM.match(line) if not _RULE.match(line) else None
+            group = (group if group and group[0] == (item[3] is not None) else (item[3] is not None, start)) if item else None
             indent = len(line) - len(line.lstrip(" "))
             if line[0] == "\t" or indent >= 4:
                 last = at
@@ -126,8 +130,8 @@ class _Reader:
                 at += 1
             elif line.lstrip().startswith(">"):
                 at = self.quote(lines, at, attrs)
-            elif _ITEM.match(line):
-                at = self.item(lines, at, attrs)
+            elif item:
+                at = self.item(lines, at, {**attrs, "list": group[1]})
             elif found := _DIRECTIVE.match(line):
                 at = self.directive(lines, at, found, attrs)
             elif (found := _HTML.match(line)) and found[1] in _BLOCK_TAGS:
@@ -142,10 +146,13 @@ class _Reader:
                 last = at
                 while last + 1 < len(lines) and self.raw(lines[last + 1]).startswith("    "):
                     last += 1
+                self.markup.append((start, start + found.end()))
                 self.prose("footnote", [(start + found.end(), end), *lines[at + 1:last + 1]], {**attrs, "note": found[1]})
                 at = last + 1
             elif found := _DEFINITION.match(line):
                 self.add("link", start, end, found[1], {**attrs, "href": found[2], "definition": True})
+                if found[3]:
+                    self.tooltip(start + found.start(3), start + found.end(3), attrs)
                 at += 1
             elif "|" in line and at + 1 < len(lines) and _DELIMITER.match(self.raw(lines[at + 1])) \
                     and len(self.split(lines[at])) == len(self.split(lines[at + 1])):
@@ -198,6 +205,7 @@ class _Reader:
         body = lines[at + 1:last]
         text = "\n".join(self.raw(x) for x in body)
         first, end = (body[0][0], body[-1][1]) if body else (lines[at][1], lines[at][1])
+        self.markup.append(lines[at])
         self.add("code", first, end, text, {**attrs, "info": info.split()[0] if info else "", "fence": info},
                  ((0, first, len(text)),) if self.source[first:end] == text else ())
         if close is None:
@@ -230,6 +238,7 @@ class _Reader:
                 break
             last += 1
         if inner and (alert := _ALERT.match(self.raw(inner[0]))):
+            self.markup.append(inner[0])
             attrs, inner = {**attrs, "notice": alert[1].casefold()}, inner[1:]
         self.parse(inner, {**attrs, "quoted": True})
         return last
@@ -254,9 +263,12 @@ class _Reader:
             else:
                 break
             last += 1
-        place = {**attrs, "ordered": found[3] is not None, "ordinal": int(found[3]) if found[3] else None}
+        place = {**attrs, "ordered": found[3] is not None, "ordinal": int(found[3]) if found[3] else None, "item": lines[at][0],
+                 "within": attrs.get("item"), "depth": attrs.get("depth", 0) + 1}
+        self.markup.append((lines[at][0], lines[at][0] + found.end()))
         if task := re.match(r"\[([ xX])\]\s", self.raw(inner[0])):
             place["done"] = task[1] != " "
+            self.markup.append((inner[0][0], inner[0][0] + task.end()))
             inner[0] = (inner[0][0] + task.end(), inner[0][1])
         self.parse(inner, place, "list_item")
         return last
@@ -267,6 +279,16 @@ class _Reader:
         last = at + 1
         if found[1] is None and not name:
             return last  # A lone closing marker.
+        group = next(g for g in (1, 2, 3) if found[g])
+        begin, end = lines[at]
+        self.markup.append((begin, begin + found.end(group)))
+        rest = re.compile(r"[ \t}+]*(?:\{[^}]*\})?[ \t]*").match(self.source, begin + found.end(group), end)
+        title = (rest.end(), end)
+        self.markup.append(rest.span())
+        while title[0] < title[1] and (self.source[title[0]], self.source[title[1] - 1]) in (('"', '"'), ("[", "]")):
+            title = (title[0] + 1, title[1] - 1)
+        if self.raw(title).strip():
+            self.prose("label", [title], {**attrs, "notice": name})
         if self.raw(lines[at]).lstrip().startswith(":"):
             depth, close = 1, None
             for index in range(last, len(lines)):
@@ -298,6 +320,7 @@ class _Reader:
         start, end = lines[at][0], lines[last][1]
         page = Page(self.source[start:end], start, self.outline, attrs)
         self.blocks += page.blocks
+        self.markup += page.markup
         # A blank line ends an HTML block in Markdown, so a container may close in a later block.
         self.problems += [p for p in page.problems if tag in ("pre", "script", "style", "textarea")]
         return last + 1
@@ -383,6 +406,10 @@ class _Reader:
                     tokens.append(["\n", first, len(body), "text"])
                 elif re.match(r"<img\b", body, re.I):
                     self.blocks += Page(body, first, self.outline, attrs).blocks
+                elif (secret := _HIDDEN.match(body)) and (close := self.source.find(f"</{secret[1]}>", at, end)) >= 0:
+                    self.add("paragraph", first, close, squash(re.sub(r"<[^>]*>", "", self.source[at:close])), attrs, status="excluded",
+                             detail="hidden from every reader")
+                    at = close
             elif kind in ("image", "open"):
                 links.append(len(tokens))
                 tokens.append([body, first, len(body), kind])
@@ -411,6 +438,9 @@ class _Reader:
         if opens:
             openers.append(index)
 
+    def tooltip(self, start: int, end: int, attrs: dict[str, Any]) -> None:
+        self.add("label", start + 1, end - 1, self.source[start + 1:end - 1], {**attrs, "attribute": "title"}, ((0, start + 1, end - start - 2),))
+
     def link(self, tokens: list[list[Any]], links: list[int], first: int, at: int, end: int, attrs: dict[str, Any]) -> int:
         if not links:
             tokens.append(["]", first, 1, "text"])
@@ -420,6 +450,8 @@ class _Reader:
         source = self.source[tokens[opened][1] + tokens[opened][2]:first]
         if target := _TARGET.match(self.source, at, end):
             href, stop = target[1].strip("<>"), target.end()
+            if target[2]:
+                self.tooltip(*target.span(2), attrs)
         else:
             named = re.compile(r"\[([^\]]*)\]").match(self.source, at, end)
             name = squash(named[1] if named and named[1] else source).casefold()
@@ -433,6 +465,7 @@ class _Reader:
             inside = (begin + tokens[opened][2], first)
             self.add("alt", *(inside if inside[0] < inside[1] else (begin, stop)), label,
                      {**attrs, "src": href, "element": "img", **({} if label.strip() else {"missing": True})})
+            self.markup.append((first, stop))
             del tokens[opened:]
         else:
             tokens[opened][3] = "gone"
@@ -442,4 +475,4 @@ class _Reader:
 
 def parse_markdown(text: Text, *, components: bool = False) -> Document:
     reader = _Reader(text, components=components)
-    return Document("markdown", text, reader.blocks, reader.data, reader.problems)
+    return Document("markdown", text, reader.blocks, reader.data, reader.problems, reader.markup)
