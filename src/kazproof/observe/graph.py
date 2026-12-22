@@ -78,7 +78,7 @@ class Graph:
             item = self.record(ident)
             if item.kind == "occurrence":
                 yield Edge("statement", node, ident, f"the statement is in {path}")
-            elif item.form not in ("inventory", "absence"):
+            elif item.form not in ("inventory", "absence", "statement"):
                 yield Edge("context" if item.dependency == "context" else "selector", node, ident, describe(item))
         for ident in self.store.lookup("place", path):
             item = self.record(ident)
@@ -86,7 +86,7 @@ class Graph:
                 yield Edge("statement", node, ident, f"the statement moved from {item.path} to {path}")
             elif item.kind == "evidence":
                 selector = self.record(item.selector)
-                if selector.source == source and selector.path != path and selector.form not in ("inventory", "absence"):
+                if selector.source == source and selector.path != path and selector.form not in ("inventory", "absence", "statement"):
                     yield Edge("place", node, selector.id, f"its evidence moved from {selector.path} to {path}")
         for selector in self.trees(source):
             wanted = selector.key.removeprefix("file:") if selector.form == "absence" and selector.key.startswith("file:") else selector.path
@@ -130,6 +130,8 @@ class Graph:
         item = self.record(node)
         for decision in self.store.referrers(node, kind="decision", role="occurrence"):
             yield Edge("decision", node, decision.id, f"was decided for {decision.question}")
+        for selector in self.store.referrers(node, kind="selector", role="statement"):
+            yield Edge("selector", node, selector.id, f"{item.path} states what governs")
         for kind, name in (("copy", "copy_of"), ("translation", "translation_of")):
             for other in self.store.referrers(node, kind="occurrence", role=name):
                 yield Edge(kind, node, other.id, f"{other.path} is a {kind} of this statement")

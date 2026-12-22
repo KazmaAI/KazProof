@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import auditing, authoring, baselines, capture, extracting, importing, observing, reviewing, tracing, workspace
+from ..app import auditing, authoring, baselines, capture, comparing, extracting, importing, observing, reviewing, tracing, workspace
 from ..app.outcome import Outcome
 from ..domain.errors import InvalidInput
 
@@ -43,6 +43,24 @@ def workspace_impact(args: argparse.Namespace) -> Outcome:
     if args.change or args.lines:
         raise InvalidInput("--change and --lines describe a ledger directory, a project configuration is compared with its sources")
     return observing.observe(args.folder, as_of=args.as_of, capture=not args.no_snapshot, full=args.full, record=False, state_dir=args.state_dir)
+
+
+def compare_options(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("--rule", help="project: only this rule")
+    cmd.add_argument("--relation", action="append", default=[], choices=(*comparing.WORK, "agrees", "same"), help="project: list this kind, repeatable. Default is everything that needs a person")
+    cmd.add_argument("--no-snapshot", action="store_true", help="project: compare the snapshots that already exist")
+    cmd.add_argument("--state-dir", type=Path, help="project: absolute local state override")
+    _moment(cmd)
+
+
+def compare_uses_project(args: argparse.Namespace) -> bool:
+    return bool(args.rule or args.relation or args.no_snapshot or args.state_dir or args.as_of)
+
+
+def workspace_compare(args: argparse.Namespace) -> Outcome:
+    if args.right is not None:
+        raise InvalidInput("name two files to compare their lines, or one project configuration to compare its documents")
+    return comparing.compare(args.left, as_of=args.as_of, capture=not args.no_snapshot, rule=args.rule, relations=args.relation, state_dir=args.state_dir, actor=args.actor)
 
 
 def register(commands) -> None:
@@ -110,6 +128,15 @@ def register(commands) -> None:
     cmd.add_argument("--question", choices=["behavior", "obligation", "publication", "measurement", "translation"])
     cmd.add_argument("--as-of", metavar="TIME")
     cmd.add_argument("--actor", required=True, help="the person who decides")
+    for verb, text, accept in (("accept", "confirm that two statements are about the same subject, so that the governing one decides from then on", True),
+                               ("dismiss", "set a difference between documents aside until one of its statements changes", False)):
+        cmd = _add(group, verb, text, lambda a, accept=accept: comparing.answer(a.config, a.id, accept=accept, reason=a.reason, actor=a.actor, relations=a.relation, rule=a.rule,
+                                                                               state_dir=a.state_dir))
+        cmd.add_argument("id", nargs="*", help="comparison")
+        cmd.add_argument("--relation", action="append", default=[], choices=comparing.PAIRED if accept else (*comparing.WORK, "agrees", "same"), help="all open comparisons of this kind, repeatable")
+        cmd.add_argument("--rule", help="with --relation, only comparisons under this rule")
+        cmd.add_argument("--reason", required=True)
+        cmd.add_argument("--actor", required=True, help="the person who decides")
     cmd = _add(group, "classify", "say whether a statement needs evidence, such as after a reading left it open",
                lambda a: reviewing.classify(a.config, a.id, disposition=a.disposition, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("id", nargs="+", help="claim or occurrence")

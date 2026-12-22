@@ -96,6 +96,8 @@ def parse(raw: bytes, project: Project, name: str) -> Authored:
     for where, row in _rows(data, "selectors"):
         _table(row, where, ("id", "source", "path"), SELECTOR)
         form = row.get("form") or ("key" if "key" in row else "lines" if "lines" in row else "quote" if "quote" in row else "file")
+        if form == "statement":
+            raise InvalidInput(f"{where}: a statement is linked with kazproof compare and review accept, not in a claims file")
         lines = row.get("lines", [])
         if type(lines) is int:
             lines = [lines, lines]

@@ -16,7 +16,7 @@ from ..observe.affected import Affected, find
 from ..observe.graph import Graph
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
-from . import extracting
+from . import comparing, extracting
 from .auditing import anchor, audit, evaluate, evaluated, inputs, moment_of, packet_id, standing, summary_line
 from .capture import completeness, current_view, take, view_of
 from .outcome import Outcome, count
@@ -219,7 +219,7 @@ def _direct_lines(rows: list[dict[str, Any]]) -> list[str]:
 
 def present(result: dict[str, Any], affected: Affected) -> tuple[list[str], int]:
     direct, gaps, groups = result["direct"], result["gaps"], result["related"]
-    if result["quiet"] and not direct:
+    if result["quiet"] and not direct and not result["comparisons"]:
         return [f"No change since the evaluation at {result['base']}."], 0
     now = f", now at {result['moment']}" if result["moment"] != result["base"] else ""
     lines = [f"Compared with the evaluation at {result['base']}{now}" if result["base"] else f"First evaluation at {result['moment']}"]
@@ -228,6 +228,9 @@ def present(result: dict[str, Any], affected: Affected) -> tuple[list[str], int]
     lines += ["", "Changed", *(f"  {x}" for x in _change_lines(affected))] if affected.sources or affected.policy else []
     lines += ["", f"Direct effects: {len(direct)} of {count(result['assessed'], 'rechecked answer')}", *_direct_lines(direct)]
     hidden = 0
+    if result["comparisons"]:
+        listed, hidden = comparing.grouped(result["comparisons"])
+        lines += ["", f"Between documents: {count(len(result['comparisons']), 'new difference')}", *(f"  {x}" for x in listed)]
     if gaps:
         lines += ["", f"Not covered: {len(gaps)}"]
         lines += [f"  {x['source']}/{x['path']}{':' + str(x['line']) if x['line'] else ''}  {x['reason']}  {(x['name'] or '')[:60]}".rstrip() for x in gaps[:GAPS]]
@@ -253,6 +256,8 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
         if not record:
             preview.enter_context(store.preview())
         read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
+        pairs = comparing.follow(store, project, moment, actor=actor)
+        opened = [comparing.row(store, c) for c in pairs.opened]
         base, now = evaluated(store), inputs(store, project, moment)
         affected = find(store, base, now, older=lambda i: view_of(store, store.get(i)), current=lambda s: current_view(store, s))
         check = full and not affected.full
@@ -270,19 +275,19 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
         for group in groups:
             group["titles"] = [title(store, m) for m in group["members"]]
         state = standing(store)
-    missing = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps
+    missing = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + pairs.notes
     missed = sum(x["unexplained"] for x in rows)
     if missed:
         missing.append({"source": "", "subject": "dependency index", "reason": "missed_invalidation",
                         "detail": f"{missed} answers changed that the incremental comparison would not have rechecked. This run corrected them"})
     result = {"base": base["moment"] if base else None, "moment": moment, "full": affected.full or ("requested" if full else ""), "assessed": assessed,
               "quiet": affected.quiet, "changes": plain([c for s in affected.sources for c in s.changes]), "policy": affected.policy,
-              "direct": rows, "gaps": gaps, "related": groups, "standing": state, "recorded": record}
+              "direct": rows, "comparisons": opened, "gaps": gaps, "related": groups, "standing": state, "recorded": record}
     lines, hidden = present(result, affected)
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     lines += [f"Incomplete: {x['source']} {x['subject']} ({x['reason']}) {x['detail']}".rstrip() for x in missing[:GAPS]]
     lines.append(f"Standing: {summary_line(state)}" if record else f"A watch would leave: {summary_line(state)}. Nothing was recorded")
-    worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows)
+    worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows) or bool(opened)
     return Outcome(command, result, lines, "findings" if worse else "ok", completeness="partial" if missed or completeness(reports) != "complete" else "complete", run=run,
                    revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=missing, suppressed=hidden + max(0, len(missing) - GAPS))
 
@@ -291,7 +296,7 @@ def resume(config: Path, *, state_dir: Path | None = None, actor: str = "operato
     """Continue the newest interrupted evaluation with the snapshots and time it started with."""
     project = load_project(config, state_dir=state_dir)
     with open_store(project, clock=clock) as store:
-        active = [x for x in store.runs() if x.status in ("running", "staged")]
+        active, decided = [x for x in store.runs() if x.status in ("running", "staged")], evaluated(store) is not None
     if not active:
         return Outcome("resume", {"resumed": None}, ["Nothing was interrupted."])
     run = active[-1]
@@ -299,6 +304,8 @@ def resume(config: Path, *, state_dir: Path | None = None, actor: str = "operato
         raise InvalidInput("an import was interrupted, repeat the import command with the same archive to continue it")
     moment = (run.stats or {}).get("moment")
     common = dict(as_of=moment, state_dir=state_dir, actor=actor, clock=clock)
-    if run.operation == "watch":
+    if run.operation == "compare" and not decided:
+        return comparing.compare(config, capture=False, **common)
+    if run.operation in ("watch", "compare"):
         return observe(config, capture=False, **common)
     return audit(config, capture=run.operation == "anchor", **common)

@@ -30,7 +30,7 @@ def parser() -> argparse.ArgumentParser:
         ("find", "search claims, findings and facts"),
         ("focus", "inspect a page or the first partial coverage entry"),
         ("impact", "show what changed sources affect, or rank review candidates of a ledger for explicit paths"),
-        ("compare", "compare two UTF-8 files for line and number changes"),
+        ("compare", "compare governing documents with the pages they govern, or two UTF-8 files for line and number changes"),
     ):
         cmd = commands.add_parser(name, help=help_text, description=help_text, allow_abbrev=False)
         cmd.add_argument("--json", action="store_true", help="return full results as JSON")
@@ -38,8 +38,9 @@ def parser() -> argparse.ArgumentParser:
             cmd.add_argument("config", type=Path)
             cmd.add_argument("--state-dir", type=Path, help="absolute local state override")
         elif name == "compare":
-            cmd.add_argument("left", type=Path)
-            cmd.add_argument("right", type=Path)
+            cmd.add_argument("left", type=Path, help="project configuration, or the first of two files")
+            cmd.add_argument("right", type=Path, nargs="?")
+            workspace_commands.compare_options(cmd)
         else:
             cmd.add_argument("folder", type=Path, help="local ledger directory" + (" or project configuration" if name == "impact" else ""))
         if name == "find":
@@ -142,6 +143,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     if args.command == "impact" and args.folder.is_file():
         args.handler = workspace_commands.workspace_impact
+    if args.command == "compare" and (args.right is None or workspace_commands.compare_uses_project(args)):
+        args.handler = workspace_commands.workspace_compare
     if hasattr(args, "handler"):
         return workspace_main(args)
     try:

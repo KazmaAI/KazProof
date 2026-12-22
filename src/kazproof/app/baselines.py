@@ -12,7 +12,7 @@ from ..evidence.assess import ENGINE, Assessor
 from ..observe import baseline
 from ..project import Rule, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import extracting
+from . import comparing, extracting
 from .auditing import CLOSED, ensure, inputs, moment_of, rule_wire, standing
 from .capture import current_view, view_of
 from .outcome import Outcome, table
@@ -67,11 +67,13 @@ def blockers(store: Store, basis: dict[str, Any], now: str) -> list[dict[str, An
     exempt = {i for kind in ("narrative", "example") for i in store.lookup("disposition", kind, kind="claim")}
     unknown = set(store.lookup("disposition", "unclassified", kind="claim"))
     claim = lambda o: r.split_ref(o.claim)[0]  # noqa: E731
-    add((o.id for o in occurrences if o.id not in decided and claim(o) not in exempt | unknown), "statements without evidence")
+    ruling = {s.id for s in store.heads("source") if s.role == "obligation"}
+    add((o.id for o in occurrences if o.id not in decided and claim(o) not in exempt | unknown and o.source not in ruling), "statements without evidence")
     add((o.id for o in occurrences if o.id not in decided and claim(o) in unknown), "statements that nobody classified")
     add((o.id for o in occurrences if o.status != "resolved"), "statements without an exact place")
     add((e.id for e in store.heads("evidence") if e.status not in ("resolved", "moved")), "evidence that could not be located")
     add((p.id for p in store.heads("packet") if p.status in ("open", "claimed")), "changes that wait for a review")
+    add((c.id for c in comparing.work(store)), "differences between documents that nobody reviewed")
     pages = [c for c in store.heads("coverage") if c.status != "checked" and not (c.method == extracting.METHOD_COVERAGE and c.status == "not_inspected")]
     add((c.path for c in pages), "pages with an incomplete review")
     add(unreviewed(store, store.heads("source")), "pages that nobody reviewed")

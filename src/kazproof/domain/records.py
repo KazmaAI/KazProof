@@ -308,6 +308,7 @@ class Occurrence(Record):
     status: Literal["resolved", "ambiguous", "missing", "unresolved", "inaccessible"] = "unresolved"
     origin: Origin | None = None
     page: Text | None = None  # new path of the document if it was renamed after the statement was lost
+    ended: Time | None = None  # when a later edition of its document takes over
 
 
 @_register("selector")
@@ -315,7 +316,7 @@ class Occurrence(Record):
 class Selector(Record):
     source: _reference("source", False)
     form: Literal["file", "lines", "bytes", "quote", "heading", "key", "symbol", "element", "cell", "page",
-                  "inventory", "absence", "receipt"]
+                  "inventory", "absence", "receipt", "statement"]
     path: Text
     key: Text | None = None
     lines: tuple[Positive, ...] = ()
@@ -324,8 +325,11 @@ class Selector(Record):
     scope: Scope = field(default_factory=Scope)
     dependency: Literal["value", "context", "policy", "absence", "inventory"] = "value"
     origin: Origin | None = None
+    statement: _reference("occurrence", False) | None = None  # a recorded statement of a governing document, followed wherever it moves
 
     def check(self) -> None:
+        if (self.form == "statement") is (self.statement is None):
+            raise InvalidInput("a statement selector names its statement, other selectors do not")
         needs_key = ("key", "symbol", "element", "cell", "inventory", "absence", "receipt", "heading")
         if self.form in needs_key and not self.key:
             raise InvalidInput(f"a {self.form} selector needs a key")
@@ -344,6 +348,7 @@ class Binding(Record):
     selector: _reference("selector", False)
     question: Question
     role: Literal["decisive", "context"] = "decisive"
+    agreed: Digest | None = None  # over both statements when a person confirmed that they say the same
 
 
 @_register("evidence")
@@ -454,6 +459,40 @@ class Finding(Record):
             raise InvalidInput("a finding needs at least one decision")
         if self.status in ("withdrawn", "accepted", "deferred", "closed") and not self.reason.strip():
             raise InvalidInput(f"a {self.status} finding needs a reason")
+
+
+@dataclass(frozen=True)
+class Contrast(Structure):
+    """One aspect in which two statements differ. An empty side does not mention it."""
+
+    aspect: Text
+    governing: str = ""
+    other: str = ""
+
+
+@_register("comparison")
+@dataclass(frozen=True)
+class Comparison(Record):
+    """What two statements about the same subject have to do with each other. A proposal for a person, never a verdict."""
+
+    rule: Text
+    question: Question
+    relation: Literal["same", "agrees", "conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order", "disagreement"]
+    key: Digest  # over both statements, so an answer holds until one of them changes
+    governing: _reference("occurrence", False) | None = None
+    other: _reference("occurrence", False) | None = None
+    also: _reference("occurrence", False) | None = None  # the statement that governs until the other one takes effect
+    differences: tuple[Contrast, ...] = ()
+    since: Time | None = None
+    status: Literal["open", "accepted", "dismissed", "closed"] = "open"
+    actor: Text | None = None
+    reason: str = ""
+
+    def check(self) -> None:
+        if self.governing is None and self.other is None:
+            raise InvalidInput("a comparison names at least one statement")
+        if self.status in ("accepted", "dismissed") and not (self.actor and self.reason.strip()):
+            raise InvalidInput("an accepted or dismissed comparison needs its actor and reason")
 
 
 @_register("cause")
@@ -644,6 +683,11 @@ def check_references(items: Iterable[Record]) -> None:
                 raise InvalidInput(f"{item.ref} {name} points to missing {target}")
 
 
+def pair_digest(governing: Claim, other: Claim) -> str:
+    """Identifies what two statements say, so that an answer about them ends when one of them changes."""
+    return digest([[c.text, *(plain(getattr(c, name)) for name in MATERIAL)] for c in (governing, other)])
+
+
 MATERIAL = ("predicate", "modality", "polarity", "quantifier", "conditions", "exceptions", "scope")
 
 
@@ -673,6 +717,8 @@ def examples(moment: str) -> list[Record]:
         Finding(id="finding:retention", decisions=("decision:17",), type="stale-value", severity="High",
                 title="Guide still promises 30 days", impact="Readers expect data that is already deleted.",
                 owner="docs", **common),
+        Comparison(id="comparison:retention", rule="policy", question="obligation", relation="conflict", key=zero, governing="occ:policy-3",
+                   other="occ:help-en-8", differences=(Contrast(aspect="value", governing="14 days", other="30 days"),), **common),
         Cause(id="cause:retention", title="Default changed", mechanism="retention.days changed from 30 to 14",
               members=("finding:retention",), remedy="State 14 days for the basic plan", **common),
         Remediation(id="fix:retention", cause="cause:retention", status="proposed", editor="writer-1",

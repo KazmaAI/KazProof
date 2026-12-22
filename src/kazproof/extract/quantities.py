@@ -17,6 +17,7 @@ UNITS: dict[str, tuple[str, Decimal]] = {
     "month": ("calendar", Decimal(1)), "year": ("calendar", Decimal(12)),
     **{n: ("data", Decimal(f)) for n, f in (("byte", 1), ("kilobyte", 10**3), ("megabyte", 10**6), ("gigabyte", 10**9), ("terabyte", 10**12),
                                             ("kibibyte", 2**10), ("mebibyte", 2**20), ("gibibyte", 2**30), ("tebibyte", 2**40))},
+    "workday": ("workday", Decimal(1)),
     "percent": ("ratio", Decimal("0.01")), "ratio": ("ratio", Decimal(1)),
 }
 CURRENCIES = {"$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY", "₹": "INR", "﷼": "SAR", "ر.س": "SAR", "د.إ": "AED"}
@@ -86,6 +87,16 @@ def unit_name(text: str, tag: str = "en") -> str | None:
         if found:
             return str(found)
     return None
+
+
+@lru_cache(maxsize=4096)
+def label_unit(label: str, tag: str = "en") -> str | None:
+    """The unit that a column or setting name gives to its values, such as `Requests per minute`, `Storage (GB)` or `Rows`."""
+    pack = language(tag)
+    inside = re.search(r"\(([^()]+)\)", label)
+    counted = re.split(pack.per, folded(inside[1] if inside else label)[0])[0]
+    found = [u for w in re.findall(_WORD + r"|[%$€£¥₹٪]", counted) if (u := unit_name(w, tag) or unit_name(w.upper(), tag)) and u not in ("time", "version")]
+    return found[-1] if found else None
 
 
 def number(text: str, pack: Language) -> tuple[Decimal, bool]:
@@ -221,6 +232,8 @@ def _suffix(text: str, at: int, value: Decimal, unit: str | None, pack: Language
                 break
             unit = unit_name(after["mark"])
             return value, unit, after.end()
+        if unit is None and (phrase := re.compile(rf"[\s-]+(?:{pack.workdays})(?!\w)", re.I).match(text, at)):
+            return value, "workday", phrase.end()  # Nobody can convert it to days without a calendar.
         word = after["word"]
         attached = after.start("word") == at
         scale = pack.word(pack.scales, word)

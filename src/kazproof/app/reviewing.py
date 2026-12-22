@@ -11,13 +11,14 @@ from ..domain.wire import utc_text
 from ..evidence.assess import Assessment, decision_id
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
+from . import comparing
 from .auditing import assessor, evaluated, finding_for, inputs, moment_of, waiting
 from .outcome import Outcome, count
 from .tracing import title
 from .workspace import open_store
 
 
-KINDS = ("recheck", "undecided", "unclassified")
+KINDS = ("recheck", "undecided", "comparison", "unclassified")
 SHOWN = 20
 
 
@@ -58,20 +59,33 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
                 if occurrence.state != "removed" and occurrence.id not in decided:
                     rows.append({"kind": "unclassified", "packet": None, "occurrence": occurrence.id, "claim": claim.id, "place": title(store, occurrence.id), "text": claim.text,
                                  "question": None, "earlier": None, "decided_by": None, "reason": (claim.extra or {}).get("why") or "Nobody classified the statement."})
+        pairs = [comparing.row(store, c) for c in comparing.work(store)]
+        for pair in pairs:
+            side = pair["other"] or pair["governing"]
+            rows.append({"kind": "comparison", "packet": None, "occurrence": side["occurrence"], "claim": side["claim"], "place": comparing.at(side), "text": side["text"],
+                         "question": pair["question"], "earlier": None, "decided_by": None, "reason": pair["reason"], "comparison": pair})
     rows.sort(key=lambda x: (KINDS.index(x["kind"]), x["place"], x["question"] or ""))
     kinds = {k: [x for x in rows if x["kind"] == k] for k in KINDS}
     lines = [f"{count(len(kinds['recheck']) + len(kinds['undecided']), 'statement')} waiting for a person"]
+    hidden = 0
+    if pairs:
+        lines[0] += f", {count(len(pairs), 'difference')} between documents"
     if kinds["unclassified"]:
         lines[0] += f", {len(kinds['unclassified'])} not classified"
     for row in kinds["recheck"] + kinds["undecided"]:
         lines += [f"{row['text'][:160]}", f"  {row['place']}  {row['question']}  {row['claim']}",
                   f"  {'was ' + row['earlier'] + ' by ' + row['decided_by'] + '. ' if row['earlier'] else ''}{row['reason'][:300]}"]
+    if pairs:
+        listed, hidden = comparing.grouped(pairs)
+        lines += ["", "Between documents. Use kazproof review accept or dismiss", *(f"  {x}" for x in listed)]
+        if hidden:
+            lines.append(f"  {hidden} more groups in --json")
     if kinds["unclassified"]:
         lines += ["", "Not classified. Use kazproof review classify"]
         lines += [f"  {x['claim']}  {x['place']}  {x['text'][:100]}" for x in kinds["unclassified"][:SHOWN]]
         if len(kinds["unclassified"]) > SHOWN:
             lines.append(f"  {len(kinds['unclassified']) - SHOWN} more in --json")
-    return Outcome("review list", {"items": rows}, lines, suppressed=max(0, len(kinds["unclassified"]) - SHOWN))
+    return Outcome("review list", {"items": rows}, lines, suppressed=hidden + max(0, len(kinds["unclassified"]) - SHOWN))
 
 
 def _decided(store: Store, item: Assessment, verdict: str, reason: str, actor: str, now: str) -> r.Decision:

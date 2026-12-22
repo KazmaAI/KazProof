@@ -24,9 +24,11 @@ _BOOLEAN = {"true": True, "yes": True, "on": True, "1": True, "enabled": True, "
 class Judgment:
     state: Literal["agrees", "disagrees", "unknown"]
     reason: str
+    complete: bool = False  # conditions and exceptions were compared too
 
 
 _PLURAL = ("second", "minute", "hour", "day", "week", "month", "year", "byte", "bit")
+_SHOWN = {"workday": "business day"}
 
 
 def show(value: Any, unit: str | None = None) -> str:
@@ -40,6 +42,8 @@ def show(value: Any, unit: str | None = None) -> str:
         text = "nothing" if value is None else str(value)
     if not unit:
         return text
+    if unit in _SHOWN:
+        return f"{text} {_SHOWN[unit]}" + ("" if text in ("1", "-1") else "s")
     return f"{text} {unit}s" if unit in _PLURAL and text not in ("1", "-1") else f"{text} {unit}"
 
 
@@ -59,6 +63,8 @@ def key_unit(name: str | None) -> str | None:
         return None
     last = re.split(r"[.\]]", name)[-1] or name
     words = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+", last)
+    if "per" in (lower := [w.lower() for w in words]):  # `requests_per_minute` counts requests.
+        words = words[:lower.index("per")]
     return unit_name(words[-1].lower()) if words and len(words[-1]) > 1 else None
 
 

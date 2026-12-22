@@ -1,0 +1,362 @@
+"""Compare the statements of governing documents with those of other pages, and keep what a person decided about each pair."""
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any
+
+from ..compare.documents import VERSION, Relation, duplicates, match, peers
+from ..compare.matching import Passage
+from ..domain import records as r
+from ..domain.errors import Conflict, InvalidInput
+from ..domain.wire import digest, plain
+from ..evidence.authority import Authority, next_boundary
+from ..evidence.stated import Glossary, passage_of
+from ..observe import affected
+from ..project import Project, Rule, load_project
+from ..storage.store import Change, Clock, Store, system_clock
+from . import extracting
+from .capture import completeness, source_record, take
+from .outcome import Outcome, count
+from .policy import moment_of, policy_digest
+from .workspace import open_store
+
+BATCH = 1000
+SHOWN = 10
+WORK = ("conflict", "outdated", "disagreement", "upcoming", "unclear", "qualifier", "missing", "extra", "order")  # What a person has to look at, most urgent first.
+PAIRED = ("same", "agrees", "conflict", "outdated", "upcoming", "unclear", "qualifier")
+SAVED = ("totals", "skipped", "unmatched", "uncovered", "duplicates", "notes")
+
+
+@dataclass
+class Compared:
+    """What this comparison found. `changed` holds the records that are new or say something else than before."""
+
+    changed: list[r.Comparison] = field(default_factory=list)
+    totals: dict[str, dict[str, int]] = field(default_factory=dict)
+    skipped: dict[str, dict[str, int]] = field(default_factory=dict)
+    unmatched: dict[str, list[str]] = field(default_factory=dict)
+    uncovered: dict[str, list[str]] = field(default_factory=dict)
+    duplicates: list[list[str]] = field(default_factory=list)
+    notes: list[dict[str, str]] = field(default_factory=list)
+
+    @property
+    def opened(self) -> list[r.Comparison]:
+        return [c for c in self.changed if c.status == "open" and c.relation in WORK]
+
+
+def compared(store: Store) -> r.Run | None:
+    """The newest finished comparison. Once there is one, it is repeated with every evaluation."""
+    return next((x for x in reversed(store.runs()) if x.operation == "compare" and x.status == "completed"), None)
+
+
+def _passages(store: Store, project: Project, name: str, glossary: Glossary) -> Iterator[tuple[Passage, r.Claim]]:
+    source = source_record(project, next(s for s in project.sources if s.id == name))
+    for item in store.referrers(source.id, kind="occurrence", role="source"):
+        if item.state == "removed" or item.status != "resolved":
+            continue
+        claim = store.get(item.claim)
+        if claim.disposition not in ("checkable", "procedure"):
+            continue
+        passage = passage_of(item.id, claim, glossary, source=name, path=item.locator.path or item.path, place=item.locator.start_byte or 0, outer=source.scope, state=item.state)
+        if item.ended:
+            scope = passage.scope
+            until = min(filter(None, (scope.effective_to, item.ended)))
+            passage = replace(passage, state="archived") if scope.effective_from and scope.effective_from >= until else replace(passage, scope=replace(scope, effective_to=until))
+        yield passage, claim
+
+
+def _name(rule: Rule, relation: Relation) -> str:
+    """A pair keeps its ID while its relation changes. What concerns a whole list or page has its own."""
+    alone = None if relation.kind in PAIRED else [relation.kind, relation.differences[0].other if relation.kind == "missing" else ""]
+    return r.make_id("comparison", rule.id, alone, *(p.id if p else None for p in (relation.governing, relation.other)))
+
+
+def _record(project: Project, rule: Rule, relation: Relation, claims: dict[str, r.Claim], known: r.Comparison | None) -> r.Comparison:
+    """An answer holds until one of the statements says something else or the relation changes. An accepted pair is judged by the evaluation from then on."""
+    governing, other, also = (p.id if p else None for p in (relation.governing, relation.other, relation.also))
+    # The dates of an edition are left out, so that an answer also holds for the next edition with the same sentence.
+    said = [[c.text, *(plain(getattr(c, n)) for n in r.MATERIAL if n != "scope"), plain(c.scope.dims)] if (c := claims.get(i)) else None for i in (governing, other, also)]
+    since = relation.since if relation.kind == "upcoming" else None
+    new = r.Comparison(id=_name(rule, relation), rev=1, project=project.project, rule=rule.id, question=rule.question, relation=relation.kind,
+                       key=digest([relation.kind, since, said, relation.differences[0].other if relation.kind == "missing" else None]), governing=governing, other=other, also=also, since=relation.since,
+                       differences=tuple(r.Contrast(aspect=d.aspect, governing=d.governing[:400], other=d.other[:400]) for d in relation.differences))
+    if known is None or known.status == "closed":
+        return new
+    if known.status == "accepted" or known.key == new.key:
+        return replace(new, status=known.status, actor=known.actor, reason=known.reason)
+    if known.status == "dismissed":
+        return replace(new, reason=f"{known.actor} dismissed an earlier version: {known.reason}")
+    return new
+
+
+def _removed(store: Store, item: r.Comparison) -> bool:
+    return any(store.get(i).state == "removed" for i in (item.governing, item.other) if i)
+
+
+def governed(store: Store, project: Project) -> list[Rule]:
+    """Rules whose authority is a document. Statements about behavior are checked against code and settings instead."""
+    read = set(extracting.extracted(store))
+    pages = {s.id for s in project.sources if s.role in extracting.ROLES or r.named_id("source", s.id) in read}
+    return [x for x in project.rules if pages.intersection(x.authority)]
+
+
+@dataclass
+class Collection:
+    """Statements of the sources, read once for all rules."""
+
+    store: Store
+    project: Project
+    glossary: Glossary
+    known: dict[str, list[Passage]] = field(default_factory=dict)
+    claims: dict[str, r.Claim] = field(default_factory=dict)
+
+    def of(self, names: Iterable[str]) -> list[Passage]:
+        for name in names:
+            if name not in self.known:
+                found = list(_passages(self.store, self.project, name, self.glossary))
+                self.known[name] = [p for p, _ in found]
+                self.claims.update((p.id, c) for p, c in found)
+        return [p for n in names for p in self.known[n]]
+
+
+def _apply(rule: Rule, pages: Collection, result: Compared, moment: str) -> list[Relation]:
+    sources = {s.id: s for s in pages.project.sources}
+    barred = [n for n in rule.authority if sources[n].approval == "draft" or rule.require_approval and sources[n].approval != "approved"]
+    for name in barred:
+        result.notes.append({"source": name, "subject": f"rule {rule.id}", "reason": "not_approved", "detail": "it is not marked as approved and governs nothing"})
+    for name in (*rule.authority, *rule.targets):
+        if name not in barred and not pages.of([name]):
+            result.notes.append({"source": name, "subject": f"rule {rule.id}", "reason": "no_statements", "detail": "it has no recorded statements, run kazproof extract"})
+    mine, theirs = pages.of([n for n in rule.authority if n not in barred]), pages.of(rule.targets)
+    covered = {p.id for p in (*mine, *theirs) if Authority.covers(rule, pages.claims[p.id])}
+    found = match(mine, theirs, moment)
+    relations = [*found.relations, *(replace(x, kind="disagreement") for x in (*peers(mine, moment), *peers(found.unmatched, moment)))]
+    relations = [x for x in relations if x.kind != "similar" and any(p and p.id in covered for p in (x.governing, x.other))]
+    result.unmatched[rule.id] = [p.id for p in found.unmatched if p.id in covered]
+    result.uncovered[rule.id] = [p.id for p in found.uncovered if p.id in covered]
+    result.skipped[rule.id] = dict(sorted(found.skipped.items()))
+    result.totals[rule.id] = {**dict(sorted(Counter(x.kind for x in relations).items())), "unmatched": len(result.unmatched[rule.id]), "uncovered": len(result.uncovered[rule.id])}
+    return relations
+
+
+def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compared:
+    """Compare again if a statement, a rule, a name or a date changed anything. Otherwise nothing is read or written."""
+    result, glossary = Compared(), Glossary(project.terms)
+    basis = {"engine": VERSION, "policy": policy_digest(project), "terms": digest(glossary.wire), "statements": store.last_change(affected.AUTHORED, ignoring=affected.EVALUATION)}
+    last = compared(store)
+    if last is not None and all(last.stats[k] == v for k, v in basis.items()) and last.stats["moment"] <= moment and (last.stats["until"] is None or moment < last.stats["until"]):
+        for name in SAVED:
+            setattr(result, name, plain(last.stats[name]))
+        return result
+    run = store.start_run("compare", digest([basis, moment]), owner=actor)
+    run.advance(run.cursor, {"moment": moment})
+    pages = Collection(store, project, glossary)
+    known = {c.id: c for c in store.heads("comparison")}
+    answered = {(c.rule, c.other, c.key): c for c in known.values() if c.status in ("accepted", "dismissed")}
+    pending: dict[str, r.Comparison] = {}
+    carried: list[r.Comparison] = []
+    for rule in governed(store, project):
+        for relation in _apply(rule, pages, result, moment):
+            name = _name(rule, relation)
+            item = _record(project, rule, relation, pages.claims, known.get(name))
+            if item.status == "open" and (before := answered.get((item.rule, item.other, item.key))):
+                item = replace(item, status=before.status, actor=before.actor, reason=before.reason)
+                carried += [item] if item.status == "accepted" else []
+            pending[name] = item
+    result.duplicates = [[p.id for p in group] for group in duplicates(p for name in sorted(pages.known) for p in pages.known[name])]
+    for item in known.values():  # An answer outlives a pair that is only out of sight, such as while a page is a draft.
+        if item.id not in pending and item.status != "closed" and (item.status == "open" or _removed(store, item)):
+            pending[item.id] = replace(item, status="closed")
+    records = [pending[i] for i in sorted(pending)]
+    for start in range(0, len(records), BATCH):
+        with store.change("compare", actor=actor, reason=f"Compared at {moment}") as change:
+            for record in records[start:start + BATCH]:
+                saved = change.save(record)
+                if record.id not in known or saved.rev != known[record.id].rev:
+                    result.changed.append(saved)
+    if carried:
+        with store.change("compare", actor=actor, reason="The next edition says the same") as change:
+            for item in carried:
+                _link(store, change, item)
+        basis["statements"] = store.last_change(affected.AUTHORED, ignoring=affected.EVALUATION)
+    until = next_boundary((p.scope for passages in pages.known.values() for p in passages), moment)
+    run.finish("completed", {**basis, "moment": moment, "until": until, **{n: getattr(result, n) for n in SAVED}})
+    return result
+
+
+def follow(store: Store, project: Project, moment: str, *, actor: str) -> Compared:
+    """Repeat the comparison with every evaluation, once somebody asked for one."""
+    return refresh(store, project, moment, actor=actor) if compared(store) is not None else Compared()
+
+
+# Showing and answering --------------------------------------------------------------------------------------
+
+def place(store: Store, ident: str | None) -> dict[str, Any] | None:
+    if ident is None:
+        return None
+    item = store.get(ident)
+    claim = store.get(item.claim)
+    return {"occurrence": ident, "claim": claim.id, "source": item.source.partition(":")[2], "path": item.locator.path or item.path, "line": item.locator.start_line,
+            "language": item.language, "text": claim.text, "heading": list(item.locator.heading)}
+
+
+def row(store: Store, item: r.Comparison) -> dict[str, Any]:
+    return {"comparison": item.id, "rule": item.rule, "question": item.question, "relation": item.relation, "status": item.status, "since": item.since, "reason": item.reason,
+            "differences": plain(item.differences), "governing": place(store, item.governing), "other": place(store, item.other), "also": place(store, item.also)}
+
+
+def at(side: dict[str, Any]) -> str:
+    return f"{side['source']}/{side['path']}:{side['line']}"
+
+
+def told(difference: dict[str, str]) -> str:
+    sides = [difference["governing"] or "not stated", difference["other"] or "not stated"]
+    return f"{difference['aspect']}: {sides[1]}, governing: {sides[0]}"
+
+
+def grouped(rows: list[dict[str, Any]], shown: int | None = SHOWN) -> tuple[list[str], int]:
+    """One entry for each governing statement and relation, because one correction usually settles all of its places."""
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for item in rows:
+        anchor = item["governing"] or item["other"]
+        groups.setdefault((item["relation"], anchor["occurrence"]), []).append(item)
+    order = sorted(groups.items(), key=lambda x: (WORK.index(x[0][0]) if x[0][0] in WORK else len(WORK), -len(x[1]), at(x[1][0]["governing"] or x[1][0]["other"])))
+    lines = []
+    for (relation, _), members in order[:shown]:
+        first = members[0]
+        side = first["governing"]
+        since = f"  from {first['since'][:10]}" if first["since"] and relation in ("upcoming", "outdated") else ""
+        lines.append(f"{relation}  {side['text'][:160]}  ({at(side)}){since}" if side else f"{relation}  {first['other']['text'][:160]}")
+        for item in members[:5]:
+            if item["other"]:
+                lines.append(f"  {at(item['other'])}  {item['other']['text'][:160]}  {item['comparison']}")
+            else:
+                lines.append(f"  {item['comparison']}")
+            lines += [f"    {told(d)}" for d in item["differences"][:4]]
+        if len(members) > 5:
+            lines.append(f"  and {len(members) - 5} more places")
+    return lines, max(0, len(order) - (shown if shown is not None else len(order)))
+
+
+def work(store: Store) -> list[r.Comparison]:
+    """Comparisons that wait for a person."""
+    return [c for c in store.heads("comparison") if c.status == "open" and c.relation in WORK]
+
+
+def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rule: str | None = None, relations: Iterable[str] = (), state_dir: Path | None = None,
+            actor: str = "operator", clock: Clock = system_clock) -> Outcome:
+    project = load_project(config, state_dir=state_dir)
+    moment, wanted = moment_of(project, as_of, clock), tuple(relations) or WORK
+    if rule is not None and rule not in {x.id for x in project.rules}:
+        raise InvalidInput(f"rule {rule} is not configured")
+    with open_store(project, readonly=False, clock=clock) as store:
+        if not governed(store, project):
+            raise InvalidInput("no rule names a source with the role obligation, publication or translation as authority, so nothing says what governs")
+        reports = take(store, project, project.sources, actor=actor) if capture else []
+        used = {n for x in governed(store, project) for n in (*x.authority, *x.targets)}
+        pages = [r.named_id("source", s.id) for s in project.sources if s.id in used and s.role in extracting.ROLES]
+        read = extracting.refresh(store, project, sorted({*extracting.extracted(store), *pages}), actor=actor)
+        done = refresh(store, project, moment, actor=actor)
+        rows = [row(store, c) for c in store.heads("comparison") if c.status != "closed" and rule in (None, c.rule) and (c.relation in wanted and (relations or c.status == "open"))]
+        rows.sort(key=lambda x: (WORK.index(x["relation"]) if x["relation"] in WORK else len(WORK), at(x["other"] or x["governing"]), x["comparison"]))
+        same = [[place(store, i) for i in group] for group in done.duplicates]
+        lost = {name: {k: [place(store, i) for i in v] for k, v in getattr(done, name).items() if rule in (None, k)} for name in ("unmatched", "uncovered")}
+    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + done.notes
+    lines = []
+    for name, totals in done.totals.items():
+        if rule in (None, name):
+            shown = [f"{n} {k}" for k, n in totals.items() if n and k not in ("unmatched", "uncovered")]
+            lines.append(f"{name}  {', '.join(shown) or 'nothing matches'}")
+            lines.append(f"  {count(totals['unmatched'], 'statement')} without a governing one, {totals['uncovered']} governing without a page")
+            lines += [f"  not compared: {n}, {why}" for why, n in done.skipped[name].items()]
+    if same:
+        lines.append(f"{count(len(same), 'sentence')} repeated at {sum(map(len, same))} places")
+    listed, hidden = grouped(rows)
+    lines += ["", *listed] if listed else []
+    if hidden:
+        lines.append(f"{hidden} more groups in --json")
+    lines += [f"Incomplete: {g['source']} {g['subject']} ({g['reason']}) {g['detail']}".rstrip() for g in gaps[:SHOWN]]
+    result = {"moment": moment, "totals": {k: v for k, v in done.totals.items() if rule in (None, k)}, "skipped": done.skipped, "comparisons": rows, "duplicates": same, **lost}
+    return Outcome("compare", result, lines, "findings" if any(x["status"] == "open" and x["relation"] in WORK for x in rows) else "ok",
+                   completeness="partial" if gaps or completeness(reports) != "complete" else "complete",
+                   revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=gaps, suppressed=hidden + max(0, len(gaps) - SHOWN))
+
+
+def _links(store: Store, claim: str, question: str) -> Iterator[tuple[r.Binding, r.Selector]]:
+    for binding in store.referrers(claim, kind="binding"):
+        selector = store.get(binding.selector)
+        if binding.question == question and selector.form == "statement":
+            yield binding, selector
+
+
+def _link(store: Store, change: Change, item: r.Comparison) -> None:
+    """The governing statement becomes evidence. The next evaluation decides, and follows both statements from then on."""
+    other, wanted = store.get(store.get(item.other).claim), [i for i in (item.governing, item.also) if i]
+    for ident in wanted:
+        governing = store.get(ident)
+        name = r.make_id("selector", "statement", ident)
+        if store.find(name) is None:
+            change.save(r.Selector(id=name, rev=1, project=store.project, source=governing.source, form="statement", path=governing.path, statement=ident))
+        agreed = r.pair_digest(store.get(governing.claim), other) if item.relation in ("same", "agrees") else None
+        change.save(r.Binding(id=r.make_id("binding", other.id, name, item.question), rev=1, project=store.project, claim=other.id, selector=name,
+                              question=item.question, agreed=agreed))
+    for binding, selector in _links(store, other.id, item.question):
+        if selector.statement not in wanted and store.get(selector.statement).state != "current":
+            change.save(replace(binding, role="context", agreed=None))  # What it named is gone, and this pair takes its place.
+
+
+def _unlink(store: Store, change: Change, item: r.Comparison) -> None:
+    for binding, selector in _links(store, r.split_ref(store.get(item.other).claim)[0], item.question):
+        if selector.statement in (item.governing, item.also):
+            change.save(replace(binding, role="context", agreed=None))
+
+
+def _same(store: Store, item: r.Comparison) -> list[r.Comparison]:
+    """The same pair at the other places of an identical statement. Evidence belongs to the statement, so all of them get one answer."""
+    if item.other is None:
+        return [item]
+    claim = r.split_ref(store.get(item.other).claim)[0]
+    places = store.referrers(claim, kind="occurrence", role="claim")
+    return [c for o in places for c in store.referrers(o.id, kind="comparison", role="other") if (c.governing, c.rule) == (item.governing, item.rule) and c.status != "closed"]
+
+
+def answer(config: Path, idents: Iterable[str], *, accept: bool, reason: str, actor: str, relations: Iterable[str] = (), rule: str | None = None,
+           state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """Accept pairs as being about the same subject, or dismiss them until one of their statements changes."""
+    project = load_project(config, state_dir=state_dir)
+    idents, relations, name = list(idents), tuple(relations), "accept" if accept else "dismiss"
+    if not reason.strip():
+        raise InvalidInput(f"to {name} a comparison needs a reason")
+    if bool(idents) == bool(relations):
+        raise InvalidInput("name comparisons, or choose them with --relation")
+    with open_store(project, readonly=False, clock=clock) as store:
+        if idents:
+            items = [store.get(i) for i in dict.fromkeys(idents)]
+        else:
+            items = [c for c in store.heads("comparison") if c.status == "open" and c.relation in relations and rule in (None, c.rule)]
+        for item in items:
+            if item.kind != "comparison":
+                raise InvalidInput(f"{item.id} is no comparison")
+            if item.status == "closed":
+                raise Conflict(f"{item.id} no longer exists, its statements changed")
+            if accept and item.relation not in PAIRED:
+                raise Conflict(f"{item.id} has no pair of statements to link. Correct a document, or dismiss it")
+        done = "accepted" if accept else "dismissed"
+        with store.change(name, actor=actor, reason=reason.strip()) as change:
+            for item in items:
+                if accept:
+                    _link(store, change, item)
+                elif item.status == "accepted" and item.other:
+                    _unlink(store, change, item)
+                for place_ in _same(store, item) if accept or item.status == "accepted" else [item]:
+                    change.save(replace(place_, status=done, actor=actor, reason=reason.strip()))
+        rows = [row(store, store.get(i.id)) for i in items]
+    lines = [f"{done}  {x['comparison']}  {at(x['other'] or x['governing'])}  {(x['other'] or x['governing'])['text'][:120]}" for x in rows[:20]]
+    if len(rows) > 20:
+        lines.append(f"{len(rows)} in total")
+    if accept and rows:
+        lines.append("Run kazproof watch to decide them.")
+    return Outcome(f"review {name}", {"comparisons": rows}, lines or ["Nothing matches."], suppressed=max(0, len(rows) - 20))

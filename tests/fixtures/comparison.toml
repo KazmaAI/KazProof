@@ -1,0 +1,326 @@
+# Two small collections, labelled by hand before the comparison was run on them.
+# `kind` is the expected result for one statement of the public pages, or for a governing statement that has no counterpart.
+# `none` means that no governing statement covers it.
+
+moment = "2027-07-15T00:00:00Z"
+names = { basic = ["Basic", "الأساسية"], pro = ["Pro", "الاحترافية"], enterprise = ["Enterprise"] }
+
+[[page]]
+source = "policy"
+path = "retention-1.md"
+text = """
+---
+id: retention
+version: 1
+effective: 2026-01-01
+---
+# Retention
+
+Deleted records are kept for 30 days.
+
+Backups are stored for 12 months.
+"""
+
+[[page]]
+source = "policy"
+path = "retention-2.md"
+text = """
+---
+id: retention
+version: 2
+effective: 2027-07-01
+---
+# Retention
+
+Deleted records are kept for 14 days.
+
+Backups are stored for 12 months.
+
+Audit logs are kept for 180 days on the Enterprise plan.
+
+Exports expire after 7 days.
+"""
+
+[[page]]
+source = "policy"
+path = "retention-3.md"
+text = """
+---
+id: retention
+version: 3
+effective: 2027-09-01
+---
+# Retention
+
+Deleted records are kept for 14 days.
+
+Backups are stored for 6 months.
+
+Audit logs are kept for 180 days on the Enterprise plan.
+
+Exports expire after 7 days.
+"""
+
+[[page]]
+source = "policy"
+path = "refunds.md"
+text = """
+# Refunds and prices
+
+Customers can request a refund within 14 days of the purchase, except for custom contracts.
+
+The Basic plan costs $10 per month.
+
+The Pro plan costs $25 per month.
+
+Invoices are sent by email on the first day of each month.
+
+Refunds must be approved by a manager.
+"""
+
+[[page]]
+source = "policy"
+path = "access.md"
+text = """
+# Access
+
+Only administrators can delete a workspace.
+
+Guests cannot download files.
+
+Members can invite guests if an administrator allows it.
+
+Passwords must have at least 12 characters.
+
+Sessions end after 30 minutes without activity.
+
+API keys are never shown again after they were created.
+"""
+
+[[page]]
+source = "policy"
+path = "restore.md"
+text = """
+# Restore a backup
+
+1. Open the backup page.
+2. Select the backup date.
+3. Turn off automatic sync.
+4. Click Restore.
+5. Turn on automatic sync again.
+"""
+
+[[page]]
+source = "policy"
+path = "plans-2028.md"
+text = """
+---
+status: draft
+---
+# Ideas
+
+Free accounts can store 5 GB of files.
+"""
+
+[[page]]
+source = "help"
+path = "records.md"
+text = """
+# Records and backups
+
+We keep deleted records for 30 days.
+
+Backups are kept for 12 months.
+
+Enterprise audit logs are kept for 90 days.
+
+Exported files expire after 7 days.
+
+You can sort records by date.
+"""
+
+[[page]]
+source = "help"
+path = "billing.html"
+text = """
+<html><body><main><h1>Billing</h1>
+<p>You can request a refund within 14 days of the purchase.</p>
+<p>Basic costs $10 per month and Pro costs $29 per month.</p>
+<p>We send invoices by email on the first day of each month.</p>
+<p>A manager should approve each refund.</p>
+<p>Free accounts can store 5 GB of files.</p>
+</main></body></html>
+"""
+
+[[page]]
+source = "help"
+path = "security.md"
+text = """
+# Security
+
+Administrators can delete a workspace.
+
+Guests can download files.
+
+Members can invite guests.
+
+Passwords need at least 8 characters.
+
+A session ends after 30 minutes without activity.
+
+An API key is shown again after it was created.
+
+Two-factor authentication is available for everyone.
+"""
+
+[[page]]
+source = "help"
+path = "restore.md"
+text = """
+# Restore a backup
+
+1. Open the backup page.
+2. Select the date of the backup.
+3. Click Restore.
+4. Turn on automatic sync again.
+"""
+
+[[page]]
+source = "help"
+path = "ar/records.md"
+text = """
+# السجلات والنسخ
+
+تُحفظ السجلات المحذوفة لمدة 14 يومًا.
+
+لا يمكن للضيوف تنزيل الملفات.
+
+تكلف الباقة الاحترافية 29 دولارًا شهريًا.
+"""
+
+[[page]]
+source = "help"
+path = "old/records-2025.md"
+text = """
+---
+status: archived
+---
+Deleted records are kept for 60 days.
+"""
+
+[[expect]]
+text = "We keep deleted records for 30 days."
+kind = "outdated"
+governing = "Deleted records are kept for 14 days."
+
+[[expect]]
+text = "Backups are kept for 12 months."
+kind = "upcoming"
+governing = "Backups are stored for 6 months."
+
+[[expect]]
+text = "Enterprise audit logs are kept for 90 days."
+kind = "conflict"
+governing = "Audit logs are kept for 180 days on the Enterprise plan."
+
+[[expect]]
+text = "Exported files expire after 7 days."
+kind = "agrees"
+
+[[expect]]
+text = "You can sort records by date."
+kind = "none"
+
+[[expect]]
+text = "You can request a refund within 14 days of the purchase."
+kind = "qualifier"
+aspects = ["exception"]
+
+[[expect]]
+text = "Basic costs $10 per month"
+kind = "agrees"
+
+[[expect]]
+text = "Pro costs $29 per month"
+kind = "conflict"
+governing = "The Pro plan costs $25 per month."
+
+[[expect]]
+text = "We send invoices by email on the first day of each month."
+kind = "agrees"
+
+[[expect]]
+text = "A manager should approve each refund."
+kind = "qualifier"
+aspects = ["strength"]
+
+[[expect]]
+text = "Free accounts can store 5 GB of files."
+kind = "none"
+
+[[expect]]
+text = "Administrators can delete a workspace."
+kind = "qualifier"
+aspects = ["quantifier"]
+
+[[expect]]
+text = "Guests can download files."
+kind = "conflict"
+aspects = ["polarity"]
+
+[[expect]]
+text = "Members can invite guests."
+kind = "qualifier"
+aspects = ["condition"]
+
+[[expect]]
+text = "Passwords need at least 8 characters."
+kind = "conflict"
+aspects = ["value"]
+
+[[expect]]
+text = "A session ends after 30 minutes without activity."
+kind = "agrees"
+
+[[expect]]
+text = "An API key is shown again after it was created."
+kind = "conflict"
+aspects = ["polarity"]
+
+[[expect]]
+text = "Two-factor authentication is available for everyone."
+kind = "none"
+
+[[expect]]
+text = "Open the backup page."
+kind = "same"
+
+[[expect]]
+text = "Select the date of the backup."
+kind = "agrees"
+
+[[expect]]
+text = "Click Restore."
+kind = "same"
+
+[[expect]]
+text = "Turn on automatic sync again."
+kind = "same"
+
+[[expect]]
+governing = "Turn off automatic sync."
+kind = "missing"
+aspects = ["step"]
+
+[[expect]]
+text = "تُحفظ السجلات المحذوفة لمدة 14 يومًا."
+kind = "agrees"
+
+[[expect]]
+text = "لا يمكن للضيوف تنزيل الملفات."
+kind = "agrees"
+
+[[expect]]
+text = "تكلف الباقة الاحترافية 29 دولارًا شهريًا."
+kind = "conflict"
+governing = "The Pro plan costs $25 per month."

@@ -9,16 +9,16 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
-from functools import lru_cache
 import re
 from typing import Any
 
+from ..compare.matching import Passage, likeness, stems
 from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.scope import DIMENSIONS, Scope
 from ..domain.wire import canonical
 from ..extract.languages import folded, key, language
-from ..extract.quantities import facts, tidy
+from ..extract.quantities import facts, label_unit, tidy
 from ..extract.regions import Document
 from ..extract.statements import VERSION as STATEMENTS
 from ..extract.statements import Reading, Statement, extract, window
@@ -31,9 +31,8 @@ SIMILAR = 0.6
 NEEDS_EVIDENCE = ("checkable", "procedure", "unclassified")
 _SINCE = ("effective", "effective_date", "effective_from", "valid_from", "applies_from")
 _UNTIL = ("effective_to", "effective_until", "valid_until", "valid_to", "expires", "expires_on", "expiry", "expiry_date")
-_NAMED = {"document_id": "document", "doc_id": "document", "policy_id": "document", "id": "document", "supersedes": "supersedes", "replaces": "supersedes"}
+_NAMED = {"document_id": "document", "doc_id": "document", "policy_id": "document", "id": "id", "supersedes": "supersedes", "replaces": "supersedes"}
 _STATES = {"draft": "draft", "proposed": "draft", "archived": "archived", "deprecated": "archived", "superseded": "archived", "obsolete": "archived", "retired": "archived"}
-_TOKEN = re.compile(r"[^\W_](?:[^\W_]|['\u2019\u0300-\u036f\u064b-\u065f\u0670](?=\w)|[\u064b-\u065f\u0670])*")
 
 
 @dataclass(frozen=True)
@@ -163,11 +162,15 @@ def page_info(document: Document, tag: str) -> PageInfo:
     since, until = values.get("since"), values.get("until")
     if since and until and since >= until:
         since = until = None
+    controlled = values.get("document") or (values.get("id") if since or until or values.get("supersedes") else None)  # Any site generator uses a plain ID.
+    edition = dims.get("edition", (None,))[0]
+    if controlled and "version" in dims:  # It counts the editions of this document and says nothing about a version of the product.
+        edition = ", ".join(dims.pop("version"))
     try:
         scope = Scope(dims=dims, effective_from=_instant(since), effective_to=_instant(until))
     except InvalidInput:  # Such as a version range that nobody can read.
         scope = Scope(effective_from=_instant(since), effective_to=_instant(until))
-    return PageInfo(scope, values.get("state", "current"), dims.get("edition", (None,))[0], values.get("document"), values.get("supersedes"))
+    return PageInfo(scope, values.get("state", "current"), edition, controlled, values.get("supersedes"))
 
 
 def _heading_scope(heading: str, tag: str, glossary: Glossary) -> Scope:
@@ -238,9 +241,12 @@ def predicate_of(item: Statement) -> r.Predicate | None:
     fact = values[0]
     if fact.kind == "unlimited" or fact.ambiguous or fact.high is not None or fact.operator == "approx":
         return None
-    if fact.kind == "number" and fact.unit is None and not (item.codes or item.form == "cell"):
-        return None
     labels = item.context[item.headings:]
+    if fact.kind == "number" and fact.unit is None:
+        if item.form == "cell" and labels:
+            fact = replace(fact, unit=label_unit(labels[-1], item.language))
+        elif not item.codes and item.form != "cell":
+            return None
     subject = squash(f"{item.text[:fact.start]}…{item.text[fact.end:]}".rstrip(" .!؛;"))
     subject = " › ".join([*labels[-2:], subject]) if item.form == "cell" else subject
     value: Any = fact.value
@@ -275,6 +281,21 @@ def read_page(document: Document, tag: str, glossary: Glossary, project: str) ->
     return PageStatements(info, reading, wholes, items)
 
 
+def passage_of(ident: str, claim: r.Claim, glossary: Glossary, *, source: str, path: str, place: int = 0, outer: Scope | None = None, state: str = "current",
+               document: str | None = None) -> Passage:
+    """What a comparison needs to know about a statement. Statements that assert nothing have no words to compare."""
+    extra = claim.extra or {}
+    said = str(extra.get("said") or claim.text) if claim.disposition in ("checkable", "procedure") else ""
+    text = claim.text
+    if text.startswith("[") and "] " in text:
+        text = text[1:].replace("] ", " ", 1)
+    return Passage(id=ident, source=source, path=path, text=text, said=said, tag=claim.language, place=place, scope=claim.scope.inherit(outer or Scope()),
+                   context=claim.context, modality=claim.modality, polarity=claim.polarity, quantifier=claim.quantifier, conditions=claim.conditions,
+                   exceptions=claim.exceptions, form=str(extra.get("form", "paragraph")), procedure=claim.disposition == "procedure", order=claim.order,
+                   codes=tuple(extra.get("codes", ())), terms={n: t for _, _, t, n in glossary.find(text, claim.language)},
+                   headed={n: t for label in claim.context for _, _, t, n in glossary.find(label, claim.language)}, document=document, state=state)
+
+
 def merged(known: r.Claim | None, claim: r.Claim) -> r.Claim:
     """The claim to store. What a person classified and where it came from is kept."""
     if known is None:
@@ -285,21 +306,6 @@ def merged(known: r.Claim | None, claim: r.Claim) -> r.Claim:
 
 
 # Which stored statement is which on the changed page ------------------------------------------------------
-
-@lru_cache(maxsize=65536)
-def stems(text: str, tag: str) -> tuple[str, ...]:
-    """Folded base forms of the words that carry meaning. Numbers count, too."""
-    pack = language(tag)
-    words = [w for w in _TOKEN.findall(text)]
-    return tuple(s for w in words if key(w) not in pack.stop and (s := pack.stem(w)) not in pack.stop)
-
-
-def likeness(left: Sequence[str], right: Sequence[str]) -> float:
-    if not left or not right:
-        return 0.0
-    common = sum((Counter(left) & Counter(right)).values())
-    return 2 * common / (len(left) + len(right))
-
 
 def align(olds: Sequence[tuple[r.Occurrence, r.Claim]], news: Sequence[Stated], digest_of: Any) -> dict[int, r.Occurrence]:
     """Stored occurrence for each new statement, by index. Anything that is not certain stays unmatched."""

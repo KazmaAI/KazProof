@@ -12,14 +12,19 @@ from ...domain.errors import InvalidInput
 _ARABIC = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي", "ـ": None})
 
 
+@lru_cache(maxsize=65536)
 def key(word: str) -> str:
     """Compare words without case, vowel marks and spelling variants of the same letter."""
+    if word.isascii():
+        return word.lower()
     plain = "".join(c for c in unicodedata.normalize("NFKD", word.translate(_ARABIC)) if not unicodedata.combining(c))
     return plain.translate(_ARABIC).casefold()
 
 
 def folded(text: str) -> tuple[str, list[int]]:
     """Folded text for the patterns of a pack, with the position of every character in the original."""
+    if text.isascii():
+        return text.lower(), list(range(len(text) + 1))
     parts, places = [], []
     for index, char in enumerate(text):
         plain = "'" if char in "\u2019\u02bc" else key(char)
@@ -37,6 +42,8 @@ class Language:
     decimal: str = "."
     group: str = ","
     units: Mapping[str, str] = field(default_factory=dict)
+    per: str = r"(?!)"  # between a measure and what it refers to, as in `requests per minute`
+    workdays: str = r"(?!)"  # days on which a business works
     numbers: Mapping[str, int] = field(default_factory=dict)
     scales: Mapping[str, int] = field(default_factory=dict)
     duals: Mapping[str, str] = field(default_factory=dict)  # one word for two of a unit
@@ -75,6 +82,8 @@ class Language:
     abbreviations: frozenset[str] = frozenset()
     booleans: Mapping[str, bool] = field(default_factory=dict)
     synonyms: Mapping[str, str] = field(default_factory=dict)  # inflected or related word to one stem
+    opposites: Mapping[str, str] = field(default_factory=dict)  # stem of a word that denies another, as `exclude` denies `include`
+    concepts: Mapping[str, str] = field(default_factory=dict)  # word to the English stem with the same meaning, to compare languages
     endings: tuple[tuple[str, str], ...] = ()  # pattern and replacement for words without an entry
 
     def has(self, words: frozenset[str], word: str) -> bool:
@@ -96,6 +105,13 @@ class Language:
             if plain != folded:
                 return self.synonyms.get(plain, plain)
         return folded
+
+    def concept(self, word: str) -> str:
+        """Stem that is the same in every language, if this pack knows one."""
+        found = self.word(self.concepts, word) if self.concepts else None
+        stem = self.stem(word)
+        shared = found or self.concepts.get(stem)
+        return language("en").stem(str(shared)) if shared else stem
 
     def word(self, table: Mapping[str, object], word: str) -> object | None:
         """Look a word up, also without an attached particle."""

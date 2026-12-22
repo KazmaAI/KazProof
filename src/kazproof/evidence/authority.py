@@ -26,6 +26,7 @@ class Candidate:
     scope: Scope
     judgment: Judgment | None
     status: str = "resolved"
+    form: str = ""
 
 
 @dataclass
@@ -109,7 +110,7 @@ def eligible(candidate: Candidate, scope: Scope, question: str, rules: Sequence[
         return f"{source.name} is not marked as approved"
     if not candidate.scope.effective(at):
         since, until = candidate.scope.effective_from, candidate.scope.effective_to
-        return f"{candidate.name} takes effect on {since}" if since and at < since else f"{candidate.name} ended on {until}"
+        return f"it takes effect on {since}" if since and at < since else f"it ended on {until}"
     match = candidate.scope.applies_to(scope)
     if match.state != "yes":
         return ("it applies to another scope: " if match.state == "no" else "its scope is not settled: ") + "; ".join(match.reasons)
@@ -158,6 +159,8 @@ def _decide(claim: Claim, question: str, target: SourceRecord, top: list[Candida
         return Ruling("contradicted", f"{tell(disagrees)}.{rest}", disagrees, owner="product" if target.role == "obligation" else "docs")
     if doubt or not agrees:
         return Ruling("insufficient", ". ".join(doubt) + "." if doubt else "", [*agrees, *groups["unknown"], *groups["unresolved"]])
+    if any(c.judgment.complete for c in agrees):
+        return Ruling("supported", f"{tell(agrees)}.", agrees)
     parts = [Part(subject=text, verdict="insufficient", reason=f"This {kind} was not tested by the linked evidence")
              for kind, items in (("condition", claim.conditions), ("exception", claim.exceptions)) for text in items]
     if parts:

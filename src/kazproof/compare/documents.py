@@ -1,0 +1,441 @@
+"""Compare what governing documents say with what other pages say. Every result is a proposal for a person or a later check, never a verdict."""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from decimal import Decimal
+from itertools import groupby
+import re
+
+from ..domain.scope import Scope
+from ..extract.languages import language
+from ..extract.quantities import Fact, convert
+from ..extract.text import squash
+from .matching import NEAR, SURE, Index, Passage, concepts, measure
+from .values import _SIGN, show
+
+VERSION = "1"
+MARGIN = 0.1  # candidates this close to the best one are considered together
+SAME_STEP = 0.4
+REVIEW = ("conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order")  # in order of urgency
+_STRENGTH = {"must": 3, "should": 2, "may": 1, "can": 1}
+
+
+@dataclass(frozen=True)
+class Difference:
+    aspect: str  # value, currency, code, polarity, unit, scope, quantifier, strength, condition, exception, wording, step, edition, start
+    governing: str
+    other: str
+
+
+@dataclass(frozen=True)
+class Relation:
+    """`governing` or `other` is missing if one side has no counterpart."""
+
+    kind: str
+    governing: Passage | None
+    other: Passage | None
+    differences: tuple[Difference, ...] = ()
+    score: float = 0.0
+    since: str | None = None  # when the governing statement takes effect or took effect
+    also: Passage | None = None  # what governs until then
+
+
+@dataclass
+class Result:
+    relations: list[Relation] = field(default_factory=list)
+    unmatched: list[Passage] = field(default_factory=list)  # statements that no governing document covers
+    uncovered: list[Passage] = field(default_factory=list)  # governing statements about subjects that no page mentions
+    skipped: Counter[str] = field(default_factory=Counter)  # reasons why passages were not compared
+    duplicates: list[tuple[Passage, ...]] = field(default_factory=list)
+
+
+# Two statements ------------------------------------------------------------------------------------------------
+
+def _tell(fact: Fact) -> str:
+    if fact.kind == "unlimited":
+        return "unlimited"
+    if fact.high is not None:
+        return f"{show(fact.value)} to {show(fact.high, fact.unit)}"
+    return _SIGN[fact.operator] + show(fact.value, fact.unit)
+
+
+def _value(governing: Fact, other: Fact) -> tuple[str, str]:
+    """How the second value relates to the first, as `equal`, `conflict`, `unclear` or `bound`, and the aspect."""
+    if "unlimited" in (governing.kind, other.kind):
+        return ("equal" if governing.kind == other.kind else "conflict"), "value"
+    if governing.kind != "number":
+        return ("equal" if governing.value == other.value else "unclear" if governing.ambiguous or other.ambiguous else "conflict"), governing.kind
+    if governing.ambiguous or other.ambiguous:
+        return "unclear", "value"
+    if (governing.unit is None) != (other.unit is None):
+        return ("equal" if governing.value == other.value else "unclear"), "unit"
+    value = convert(Decimal(other.value), other.unit, governing.unit) if governing.unit else Decimal(other.value)
+    if value is None:
+        return ("conflict", "currency") if governing.family == "money" else ("unclear", "unit")
+    if governing.high is not None or other.high is not None:
+        high = None if other.high is None else convert(Decimal(other.high), other.unit, governing.unit) if governing.unit else Decimal(other.high)
+        if governing.high is not None and other.high is not None:
+            return ("equal" if (value, high) == (governing.value, governing.high) else "conflict"), "value"
+        low, top, single = (governing.value, governing.high, value) if governing.high is not None else (value, high, governing.value)
+        return ("bound" if low <= single <= top else "conflict"), "value"
+    if value == governing.value:
+        signs = {governing.operator, other.operator}
+        return ("equal" if len(signs) == 1 else "conflict" if signs in ({"le", "ge"}, {"lt", "gt"}, {"le", "gt"}, {"lt", "ge"}) else "bound"), "value"
+    if "approx" in (governing.operator, other.operator):
+        close = abs(value - governing.value) * 10 <= abs(governing.value)
+        return ("bound" if close else "conflict"), "value"
+    return "conflict", "value"
+
+
+def _values(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
+    """Values are paired by kind of unit. Several of a kind are paired in the order of the text."""
+    result = []
+    left, right = defaultdict(list), defaultdict(list)
+    for table, passage in ((left, governing), (right, other)):
+        for fact in passage.values:
+            if not (fact.kind in ("date", "period") and (passage.scope.effective_from or passage.scope.effective_to)):
+                table[measure(fact)].append(fact)
+    for one, far in ((left, right), (right, left)):  # `forever` and `unlimited projects` say how much without a unit of their own.
+        endless = [f for f in one.get("number", ()) if f.kind == "unlimited"]
+        limited = [(family, items) for family, items in far.items() if family not in one and family not in ("date", "version")]
+        if len(endless) == len(limited) == len(limited[0][1] if limited else ()) == 1:
+            family, items = limited[0]
+            one["number"].remove(endless[0])
+            one[family].append(endless[0])
+    for family in sorted(k for k in left.keys() | right.keys() if left.get(k) or right.get(k)):
+        mine, theirs = left.get(family, []), right.get(family, [])
+        if (not mine or not theirs) and family.startswith("count:") and family != "count:" and len(mine or theirs) == 1:
+            plain = (right if mine else left).get("count:", [])  # `5 retries` and `retried 5 times`
+            if len(plain) == 1:
+                if plain[0].value != (mine or theirs)[0].value:
+                    result.append(("conflict", Difference("value", _tell((mine or plain)[0]), _tell((theirs or plain)[0]))))
+                continue
+        if not mine or not theirs:
+            if family != "number" and family not in ("version", "count:"):
+                result.append(("omitted" if mine else "added", Difference("value", ", ".join(map(_tell, mine)), ", ".join(map(_tell, theirs)))))
+            continue
+        note = Difference("value", ", ".join(map(_tell, mine)), ", ".join(map(_tell, theirs)))
+        if len(mine) != len(theirs):
+            known = [any(_value(a, b)[0] in ("equal", "bound") for a in mine) for b in theirs]
+            if not all(known) and len(theirs) <= len(mine):
+                result.append(("conflict" if not any(known) else "unclear", note))
+            elif not all(any(_value(a, b)[0] in ("equal", "bound") for b in theirs) for a in mine):
+                result.append(("unclear", note))
+            continue
+        for a, b in zip(mine, theirs):
+            state, aspect = _value(a, b)
+            if state == "bound" and other.form == "cell" and b.operator == "eq" and b.high is None and a.value == b.value:
+                state = "equal"  # A table states a limit without the words around it.
+            if state != "equal":
+                result.append(("qualifier" if state == "bound" else state, Difference(aspect, _tell(a), _tell(b))))
+    return result
+
+
+def _phrase(text: str, tag: str) -> frozenset[str]:
+    return concepts(text, tag)[0]
+
+
+def _overlap(left: frozenset[str], right: frozenset[str]) -> float:
+    return len(left & right) / min(len(left), len(right)) if left and right else 0.0
+
+
+def _phrases(aspect: str, governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
+    """Conditions or exceptions that only one side states. A page may also state them in its headings or as part of the assertion."""
+    mine, theirs = (getattr(p, aspect + "s") for p in (governing, other))
+    result = []
+    for one, own, far, omitted in ((governing, mine, other, True), (other, theirs, governing, False)):
+        if not own:
+            continue
+        everything = _phrase(" ".join([far.text, *far.context]), far.tag) | {t for t in far.words if t.startswith("term:")}
+        dims = {v.casefold() for values in far.scope.dims.values() for v in values}
+        for phrase in own:
+            words = _phrase(phrase, one.tag)
+            if not words or _overlap(words, everything) >= 0.6 or words <= dims or one.tag != far.tag and not any(w in everything for w in words) and getattr(far, aspect + "s"):
+                continue
+            result.append(("qualifier", Difference(aspect, squash(phrase) if omitted else "", "" if omitted else squash(phrase))))
+    return result
+
+
+def relate(governing: Passage, other: Passage, score: float) -> Relation:
+    """What two statements about the same subject have to say to each other."""
+    if governing.tag == other.tag and governing.wording == other.wording:
+        return Relation("same", governing, other, score=score)
+    found = _values(governing, other)
+    only = "only" in (governing.quantifier, other.quantifier)
+    if governing.denied != other.denied:
+        exact = governing.main if not only else ""
+        found.append(("conflict" if exact and score >= SURE else "unclear", Difference("polarity", "denied" if governing.denied else "stated", "denied" if other.denied else "stated")))
+    if governing.quantifier != other.quantifier and only and governing.denied == other.denied:
+        found.append(("qualifier", Difference("quantifier", governing.quantifier or "", other.quantifier or "")))
+    elif {governing.quantifier, other.quantifier} == {"all", "some"}:
+        found.append(("qualifier", Difference("quantifier", governing.quantifier or "", other.quantifier or "")))
+    strength = [_STRENGTH.get(p.modality) for p in (governing, other)]
+    if not governing.denied and not other.denied and strength[0] != strength[1] and (None not in strength or 2 in strength):
+        found.append(("qualifier", Difference("strength", governing.modality, other.modality)))
+    found += _phrases("condition", governing, other) + _phrases("exception", governing, other)
+    if len(governing.codes) == len(other.codes) == 1 and governing.codes != other.codes:
+        found.append(("conflict" if score >= SURE else "unclear", Difference("code", governing.codes[0], other.codes[0])))
+    match = governing.scope.applies_to(other.scope)
+    if match.state == "unknown" and any(state == "conflict" for state, _ in found):
+        found.append(("scope", Difference("scope", "; ".join(match.reasons), "")))
+    compared = governing.measures and other.measures and set(governing.measures) & set(other.measures)
+    if compared or score < 0.75:  # Otherwise one side leaves out the only value, and the words must show that they mean the same.
+        found = [x for x in found if x[0] not in ("omitted", "added")]
+    kinds = {state for state, _ in found}
+    differences = tuple(d for _, d in found)
+    if "conflict" in kinds:
+        kind = "conflict" if score >= SURE else "unclear"
+    elif "unclear" in kinds:
+        kind = "unclear"
+    elif kinds & {"qualifier", "omitted", "added"}:
+        kind = "qualifier"
+    else:
+        mine, theirs = governing.words.keys() - other.words.keys() - other.around, other.words.keys() - governing.words.keys() - governing.around
+        measured = {measure(f) for f in governing.values if f.unit} & {measure(f) for f in other.values if f.unit}
+        kind = "agrees" if score >= SURE and (measured or not mine or not theirs or score >= 0.8) else "similar"
+        if kind == "similar":
+            differences = (Difference("wording", ", ".join(sorted(mine)), ", ".join(sorted(theirs))),)
+    return Relation(kind, governing, other, differences, score)
+
+
+# Editions and time ---------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Page:
+    """What a page says about itself."""
+
+    path: str
+    document: str | None = None  # an ID that all editions share
+    since: str | None = None
+    edition: str = ""
+    supersedes: str | None = None
+    draft: bool = False
+
+
+def endings(pages: Iterable[Page]) -> dict[str, str]:
+    """When a later edition takes over from a page of the same source. An empty text means that it already has. Dates win over version numbers."""
+    pages = [p for p in pages if not p.draft]
+    result: dict[str, str] = {}
+
+    def end(path: str, since: str | None) -> None:
+        result[path] = min(result.get(path, since or ""), since or "")
+    groups: dict[str, list[Page]] = defaultdict(list)
+    for page in pages:
+        if page.document:
+            groups[page.document].append(page)
+        if page.supersedes:
+            for old in pages:
+                if old is not page and page.supersedes in (old.document, old.path) and not (old.document == page.document and old.document):
+                    end(old.path, page.since)
+    for members in groups.values():
+        rank = lambda p: (p.since or "", [int(n) for n in re.findall(r"\d+", p.edition)])  # noqa: E731
+        order = sorted(members, key=lambda p: (*rank(p), p.path))
+        for page, later in zip(order, order[1:]):
+            if rank(page) != rank(later):
+                end(page.path, later.since)
+    return result
+
+
+def _time(scope: Scope, moment: str) -> str:
+    return max(moment, scope.effective_from or moment)
+
+
+# Collections ---------------------------------------------------------------------------------------------------
+
+def _settle(found: Sequence[Relation], other: Passage) -> Relation | None:
+    """One answer from the candidates that are nearly equally close. Plans that differ make an unspecific statement unclear."""
+    if not found:
+        return None
+    top = max(x.score for x in found)
+    near = [x for x in found if x.score >= top - MARGIN]
+    good = [x for x in near if x.kind in ("same", "agrees")]
+    bad = [x for x in near if x.kind == "conflict"]
+    if good and bad:
+        apart = [n for n in good[0].governing.scope.dims.keys() | bad[0].governing.scope.dims.keys()
+                 if good[0].governing.scope.dims.get(n) != bad[0].governing.scope.dims.get(n) and n not in other.scope.dims]
+        if apart:
+            name = sorted(apart)[0]
+            tell = lambda x: ", ".join(x.governing.scope.dims.get(name, ("any",)))  # noqa: E731
+            return replace(good[0], kind="unclear", differences=(Difference("scope", f"holds for {name} {tell(good[0])}, not for {tell(bad[0])}", f"names no {name}"),))
+    near = [x for x in near if x.kind != "similar" or x.score >= SURE]
+    if not near:
+        return None
+    settled = [x for x in near if x.governing.scope.applies_to(other.scope).state == "yes"]
+    pool = settled if settled and max(x.score for x in settled) >= top - MARGIN / 2 else near
+    order = ("same", "agrees", "qualifier", "conflict", "unclear", "similar")
+    return min(pool, key=lambda x: (-round(x.score / 0.03), order.index(x.kind), x.governing.id))
+
+
+def match(governing: Iterable[Passage], others: Iterable[Passage], moment: str, *, least: float = NEAR) -> Result:
+    """Compare each statement with the governing statements that hold for it at that time."""
+    result = Result()
+    mine, theirs = [*governing], []
+    for passage in others:
+        if passage.state != "current":
+            result.skipped[f"the page is {'an archive' if passage.state == 'archived' else 'a draft' if passage.state == 'draft' else passage.state}"] += 1
+        elif passage.scope.effective_to and passage.scope.effective_to <= moment:
+            result.skipped["the statement ended"] += 1
+        else:
+            theirs.append(passage)
+    drafts = [p for p in mine if p.state == "draft"]
+    result.skipped["the governing page is a draft"] += len(drafts)
+    past = [p for p in mine if p.state == "archived" or p.scope.effective_to and p.scope.effective_to <= moment]
+    known = {p.id for p in [*drafts, *past]}
+    present = [p for p in mine if p.id not in known]
+    now, before = Index(present, theirs), Index(past, theirs)
+    used: dict[str, list[Relation]] = defaultdict(list)
+    for other in theirs:
+        at = _time(other.scope, moment)
+        current, later = [], []
+        excluded = 0
+        for score, passage in now.nearest(other, least=least):
+            if passage.scope.applies_to(other.scope).state == "no":
+                excluded += 1
+                continue
+            (current if passage.scope.effective(at) else later if passage.scope.effective_from and passage.scope.effective_from > at else []).append(relate(passage, other, score))
+        best, soon = _settle(current, other), _settle(later, other)
+        for known in (best, soon):
+            if known is not None:
+                used[known.governing.id].append(known)
+        old = _settle([relate(p, other, s) for s, p in before.nearest(other, least=SURE) if p.scope.applies_to(other.scope).state != "no"], other)
+        if old is not None and old.kind in ("same", "agrees", "qualifier") and (best is None and soon is None or best is not None and best.kind == "conflict"):
+            fresh = best or old
+            since = fresh.governing.scope.effective_from if best else old.governing.scope.effective_to
+            best = replace(fresh, kind="outdated", since=since, differences=(*fresh.differences, Difference("edition", old.governing.path, "repeats an earlier edition")))
+        elif soon is not None and (best is None or best.kind in ("same", "agrees", "qualifier")) and (soon.kind == "conflict" or best is None):
+            best = replace(soon, kind="upcoming", also=best.governing if best else None, since=soon.governing.scope.effective_from,
+                           differences=soon.differences or (Difference("start", soon.governing.scope.effective_from or "", "is stated as current"),))
+        if best is None:
+            result.unmatched.append(other)
+            if excluded:
+                result.skipped["only statements for another scope match"] += 1
+            continue
+        result.relations.append(best)
+    _absent(result, present, used, theirs, moment)
+    _steps(result, present, theirs, moment)
+    rank = {k: n for n, k in enumerate((*REVIEW, "similar", "agrees", "same"))}
+    result.relations.sort(key=lambda x: (rank[x.kind], *((p.source, p.path, p.place, p.id) if (p := x.other or x.governing) else ())))
+    result.skipped = Counter({k: v for k, v in result.skipped.items() if v})
+    return result
+
+
+def _absent(result: Result, present: Sequence[Passage], used: Mapping[str, Sequence[Relation]], theirs: Sequence[Passage], moment: str) -> None:
+    """A governing statement without a counterpart is a gap if the statements around it have one. Otherwise its subject is not covered at all."""
+    sections: dict[tuple, list[Passage]] = defaultdict(list)
+    for passage in present:
+        if passage.scope.effective(moment):
+            sections[passage.section].append(passage)
+    for members in sections.values():
+        if all(p.order for p in members):
+            continue  # Steps are compared as a sequence.
+        pages = Counter((x.other.source, x.other.path) for p in members for x in used.get(p.id, ()) if x.other)
+        for passage in members:
+            if passage.id in used or passage.order:
+                continue
+            near = [page for page, n in pages.items() if n >= 2 or n * 2 >= len(members)]
+            if near and len(passage.words) >= 2:
+                source, path = min(near)
+                result.relations.append(Relation("missing", passage, None, (Difference("statement", passage.text, f"not on {source}/{path}"),)))
+            else:
+                result.uncovered.append(passage)
+
+
+def _procedures(passages: Iterable[Passage]) -> list[list[Passage]]:
+    """Numbered steps that belong to one list."""
+    steps = sorted((p for p in passages if p.order), key=lambda p: (p.source, p.path, p.place))
+    result: list[list[Passage]] = []
+    for _, group in groupby(steps, key=lambda p: p.section):
+        for step in group:
+            if result and result[-1][-1].section == step.section and step.order >= result[-1][-1].order:
+                result[-1].append(step)
+            else:
+                result.append([step])
+    return [x for x in result if len({p.order for p in x}) > 1]
+
+
+def _displaced(numbers: Sequence[int]) -> list[int]:
+    """Positions that have to move so that the rest is in order. As few as possible, and rather later ones."""
+    best: list[tuple[int, ...]] = []
+    for position, number in enumerate(numbers):
+        before = [b for b in best if numbers[b[-1]] <= number]
+        best.append((*max(before, key=lambda b: (len(b), [-x for x in b]), default=()), position))
+    kept = max(best, key=lambda b: (len(b), [-x for x in b]), default=())
+    return [p for p in range(len(numbers)) if p not in kept]
+
+
+def _steps(result: Result, present: Sequence[Passage], theirs: Sequence[Passage], moment: str) -> None:
+    """Missing, additional and swapped steps of the procedure that shares most steps."""
+    own = [g for g in _procedures(present) if g[0].scope.effective(moment)]
+    if not own:
+        return
+    index = Index([p for g in own for p in g], theirs)
+    group_of = {p.id: n for n, g in enumerate(own) for p in g}
+    matched: set[int] = set()
+    for steps in _procedures(theirs):
+        pairs: dict[int, dict[str, tuple[float, Passage]]] = defaultdict(dict)
+        for step in steps:
+            for score, passage in index.nearest(step, least=SAME_STEP, limit=20):
+                if passage.scope.applies_to(step.scope).state != "no":
+                    known = pairs[group_of[passage.id]].get(step.id)
+                    if known is None or known[0] < score:
+                        pairs[group_of[passage.id]][step.id] = (score, passage)
+        ranked = sorted(pairs, key=lambda n: (-len({p.id for _, p in pairs[n].values()}), -sum(s for s, _ in pairs[n].values()), n))
+        if not ranked:
+            continue
+        number, found = ranked[0], pairs[ranked[0]]
+        governing = own[number]
+        shared = {p.id for _, p in found.values()}
+        if len(shared) < 2 or len(shared) * 2 < min(len(governing), len(steps)):
+            continue
+        matched.add(number)
+        place = f"{steps[0].source}/{steps[0].path}"
+        for step in governing:
+            if step.id not in shared:
+                result.relations.append(Relation("missing", step, None, (Difference("step", f"step {step.order}: {step.text}", f"not in the steps on {place}"),)))
+        for step in steps:
+            if step.id not in found:
+                result.relations = [x for x in result.relations if x.other is not step or x.kind != "similar"]
+                result.relations.append(Relation("extra", governing[0], step, (Difference("step", "", f"step {step.order}: {step.text}"),)))
+        orders = [(found[s.id][1].order, s) for s in steps if s.id in found]
+        for position in _displaced([n for n, _ in orders]):
+            number, step = orders[position]
+            result.relations = [x for x in result.relations if x.other is not step or x.kind not in ("same", "agrees", "similar")]
+            after = orders[position - 1][0] if position else None
+            result.relations.append(Relation("order", found[step.id][1], step, (Difference(
+                "step", f"step {number}", f"step {step.order}" + (f", after governing step {after}" if after else "")),)))
+    done = {id(p) for n in matched for p in own[n]}
+    result.uncovered += [p for g in own for p in g if id(p) not in done]
+    result.unmatched = [p for p in result.unmatched if not any(x.other is p for x in result.relations)]
+
+
+# Within one collection -------------------------------------------------------------------------------------------
+
+def peers(passages: Iterable[Passage], moment: str) -> list[Relation]:
+    """Statements of equal standing that contradict each other. The earlier place is named first."""
+    current = [p for p in passages if p.state == "current" and p.scope.effective(moment)]
+    index, result, seen = Index(current), [], set()
+    for passage in index.passages:
+        for score, near in index.nearest(passage, least=SURE):
+            pair = tuple(sorted((passage.id, near.id)))
+            if pair in seen or near.section == passage.section and passage.form == near.form == "cell":
+                continue
+            seen.add(pair)
+            first, second = sorted((passage, near), key=lambda p: (p.source, p.path, p.place, p.id))
+            if first.scope.applies_to(second.scope).state == "no" or second.scope.applies_to(first.scope).state == "no":
+                continue
+            relation = relate(first, second, score)
+            if relation.kind == "conflict" and score >= 0.75:
+                result.append(relation)
+    return result
+
+
+def duplicates(passages: Iterable[Passage], *, least: int = 4) -> list[tuple[Passage, ...]]:
+    """The same sentence at several places of the current pages, longest list first."""
+    groups: dict[tuple[str, str], list[Passage]] = defaultdict(list)
+    for passage in passages:
+        if passage.state == "current" and passage.form != "cell" and len(passage.wording.split()) >= least:
+            groups[passage.tag, passage.wording].append(passage)
+    found = [tuple(sorted(g, key=lambda p: (p.source, p.path, p.place, p.id))) for g in groups.values() if len(g) > 1]
+    return sorted(found, key=lambda g: (-len(g), g[0].source, g[0].path, g[0].place))

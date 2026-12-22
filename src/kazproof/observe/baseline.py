@@ -13,7 +13,7 @@ from ..storage.store import Store
 
 FORMAT = "kazproof.baseline"
 KINDS = ("source", "snapshot", "claim", "occurrence", "selector", "binding", "evidence", "receipt", "decision", "finding", "cause",
-         "remediation", "coverage", "packet")
+         "remediation", "coverage", "packet", "comparison")
 
 
 @dataclass(frozen=True)

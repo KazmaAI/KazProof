@@ -1,0 +1,290 @@
+# A shop with delivery, returns and staff rules. Labelled before the comparison was run on it for the first time.
+
+moment = "2027-07-15T00:00:00Z"
+names = { standard = ["Standard delivery", "Standard"], express = ["Express delivery", "Express", "السريع"] }
+
+[[page]]
+source = "policy"
+path = "shipping.md"
+text = """
+# Shipping policy
+
+## Standard delivery
+
+Orders arrive within 5 business days.
+
+Delivery is free for orders over $50.
+
+## Express delivery
+
+Orders arrive within 2 business days.
+
+Express delivery costs $15 per order.
+
+Express orders placed before 2 pm are shipped on the same day.
+
+## All methods
+
+Customers receive a tracking number by email.
+
+We do not deliver to post office boxes.
+
+The recipient must sign for parcels worth more than $500.
+"""
+
+[[page]]
+source = "policy"
+path = "returns.md"
+text = """
+---
+id: returns
+effective: 2027-03-01
+---
+# Returns
+
+Items can be returned within 30 days of delivery.
+
+Opened software cannot be returned.
+
+Refunds are paid within 10 days after we receive the item.
+
+The customer pays for return shipping unless the item is defective.
+
+Gift cards never expire.
+
+## How to return an item
+
+1. Sign in to your account.
+2. Open the order.
+3. Choose the items and a reason.
+4. Print the return label.
+5. Hand over the parcel at a drop-off point.
+"""
+
+[[page]]
+source = "policy"
+path = "returns-2027-10.md"
+text = """
+---
+id: returns
+effective: 2027-10-01
+---
+# Returns
+
+Items can be returned within 45 days of delivery.
+
+Opened software cannot be returned.
+
+Refunds are paid within 10 days after we receive the item.
+
+The customer pays for return shipping unless the item is defective.
+
+Gift cards expire after 3 years.
+"""
+
+[[page]]
+source = "policy"
+path = "warranty.md"
+text = """
+# Warranty
+
+All appliances have a warranty of 2 years.
+
+The warranty does not cover damage caused by water.
+
+Repairs take between 5 and 10 business days.
+
+Only authorized workshops may repair appliances.
+"""
+
+[[page]]
+source = "help"
+path = "delivery.html"
+text = """
+<html><body><main><h1>Delivery</h1>
+<table><tr><th>Method</th><th>Delivery time</th><th>Price</th></tr>
+<tr><td>Standard</td><td>5 business days</td><td>free over $50</td></tr>
+<tr><td>Express</td><td>3 business days</td><td>$15</td></tr></table>
+<p>Orders arrive within 5 business days.</p>
+<p>With Express, orders placed before 4 pm ship on the same day.</p>
+<p>You will get your tracking number by email.</p>
+<p>We deliver to post office boxes.</p>
+<p>Parcels worth more than $500 must be signed for by the recipient.</p>
+<p>Our drivers wear a uniform.</p>
+</main></body></html>
+"""
+
+[[page]]
+source = "help"
+path = "returns.md"
+text = """
+# Return an item
+
+You can return items within 30 days of delivery.
+
+Software that was opened cannot be returned.
+
+We pay refunds within 5 days after we receive the item.
+
+You pay for return shipping.
+
+Gift cards do not expire.
+
+1. Sign in to your account.
+2. Open the order.
+3. Print the return label.
+4. Choose the items and a reason.
+5. Hand over the parcel at a drop-off point.
+"""
+
+[[page]]
+source = "help"
+path = "warranty.md"
+text = """
+# Warranty
+
+Your appliance has a warranty of 24 months.
+
+Water damage is covered by the warranty.
+
+A repair takes 5 to 10 business days.
+
+Any workshop may repair your appliance.
+
+Our workshops are closed on Sundays.
+"""
+
+[[page]]
+source = "help"
+path = "ar/returns.md"
+text = """
+# إرجاع المنتجات
+
+يمكن إرجاع المنتجات خلال 14 يومًا من التوصيل.
+
+ندفع المبالغ المستردة خلال 10 أيام بعد استلام المنتج.
+
+لا تنتهي صلاحية بطاقات الهدايا.
+"""
+
+[[expect]]
+text = "5 business days"
+kind = "agrees"
+
+[[expect]]
+text = "free over $50"
+kind = "agrees"
+
+[[expect]]
+text = "3 business days"
+kind = "conflict"
+governing = "Orders arrive within 2 business days."
+
+[[expect]]
+text = "$15"
+kind = "agrees"
+
+[[expect]]
+text = "Orders arrive within 5 business days."
+kind = "unclear"
+aspects = ["scope"]
+
+[[expect]]
+text = "With Express, orders placed before 4 pm ship on the same day."
+kind = "conflict"
+
+[[expect]]
+text = "You will get your tracking number by email."
+kind = "agrees"
+
+[[expect]]
+text = "We deliver to post office boxes."
+kind = "conflict"
+aspects = ["polarity"]
+
+[[expect]]
+text = "Parcels worth more than $500 must be signed for by the recipient."
+kind = "agrees"
+
+[[expect]]
+text = "Our drivers wear a uniform."
+kind = "none"
+
+[[expect]]
+text = "You can return items within 30 days of delivery."
+kind = "upcoming"
+governing = "Items can be returned within 45 days of delivery."
+
+[[expect]]
+text = "Software that was opened cannot be returned."
+kind = "agrees"
+
+[[expect]]
+text = "We pay refunds within 5 days after we receive the item."
+kind = "conflict"
+
+[[expect]]
+text = "You pay for return shipping."
+kind = "qualifier"
+aspects = ["exception"]
+
+[[expect]]
+text = "Gift cards do not expire."
+kind = "upcoming"
+governing = "Gift cards expire after 3 years."
+
+[[expect]]
+text = "Sign in to your account."
+kind = "same"
+
+[[expect]]
+text = "Open the order."
+kind = "same"
+
+[[expect]]
+text = "Print the return label."
+kind = "same"
+
+[[expect]]
+text = "Choose the items and a reason."
+kind = "order"
+
+[[expect]]
+text = "Hand over the parcel at a drop-off point."
+kind = "same"
+
+[[expect]]
+text = "Your appliance has a warranty of 24 months."
+kind = "agrees"
+
+[[expect]]
+text = "Water damage is covered by the warranty."
+kind = "conflict"
+aspects = ["polarity"]
+
+[[expect]]
+text = "A repair takes 5 to 10 business days."
+kind = "agrees"
+
+[[expect]]
+text = "Any workshop may repair your appliance."
+kind = "qualifier"
+aspects = ["quantifier"]
+
+[[expect]]
+text = "Our workshops are closed on Sundays."
+kind = "none"
+
+[[expect]]
+text = "يمكن إرجاع المنتجات خلال 14 يومًا من التوصيل."
+kind = "conflict"
+governing = "Items can be returned within 30 days of delivery."
+
+[[expect]]
+text = "ندفع المبالغ المستردة خلال 10 أيام بعد استلام المنتج."
+kind = "agrees"
+
+[[expect]]
+text = "لا تنتهي صلاحية بطاقات الهدايا."
+kind = "upcoming"
+governing = "Gift cards expire after 3 years."

@@ -300,7 +300,7 @@ class StandingTests(ExtractionCase):
         self.bind("Basic keeps")
         self.cli("watch", self.config)
         state = self.result("audit", self.config, code=3)["state"]
-        self.assertEqual((state["unlinked"], state["unclassified"]), (2, 1))  # The policy sentence and the slogan. A greeting needs nothing.
+        self.assertEqual((state["unlinked"], state["unclassified"]), (1, 1))  # Only the slogan. A policy sentence is evidence itself, and a greeting needs nothing.
         self.cli("baseline", "freeze", self.config, "--actor", "ada")
         message = self.cli("baseline", "promote", self.config, "--approver", "sam", code=1)
         self.assertIn("statements that nobody classified", message)

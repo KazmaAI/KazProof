@@ -7,8 +7,12 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..compare import values
+from ..compare.documents import VERSION as COMPARISON
+from ..compare.documents import relate
+from ..compare.matching import SURE
 from ..domain import records as r
 from ..domain.errors import IntegrityError, InvalidInput, NotFound
+from ..domain.scope import Scope
 from ..domain.wire import digest, plain, utc_text
 from ..extract import documents
 from ..extract.text import text_digest
@@ -16,9 +20,10 @@ from ..storage.store import Store
 from .authority import VERSION as AUTHORITY
 from .authority import Authority, Candidate, Ruling, scope_key, statement_time, weigh
 from .resolve import Prior, Resolution, quotes, resolve, wording
+from .stated import Glossary, passage_of
 from .view import Unreadable, View
 
-ENGINE = f"assess-2.{AUTHORITY}.{values.VERSION}.{documents.VERSION}"
+ENGINE = f"assess-3.{AUTHORITY}.{values.VERSION}.{COMPARISON}.{documents.VERSION}"
 OBSERVED_LIMIT = 20_000
 SEVERITIES = ("Critical", "High", "Medium", "Low")
 
@@ -53,6 +58,7 @@ class Assessor:
         self._views: dict[str, View | None] = {}
         self._old: OrderedDict[str, View] = OrderedDict()
         self._evidence: dict[str, tuple[r.Selector, r.Evidence | None, str]] = {}
+        self._stated: dict[str, tuple[r.Occurrence, r.Claim]] = {}
         self._looked, self._order = dict(looked or {}), {}
         self.lost: set[str] = set()  # earlier snapshots that cannot be read any more
         self.now = utc_text(store.clock())
@@ -141,6 +147,8 @@ class Assessor:
         view = self.view(selector.source)
         if view is None:
             result = selector, None, "the source has no snapshot"
+        elif selector.form == "statement":
+            result = selector, self._next(self._statement(ident, selector, view), ignore=("snapshot",))[0], ""
         else:
             name = r.make_id("evidence", ident)
             prior_record = self.store.find(name)
@@ -155,6 +163,48 @@ class Assessor:
                 result = selector, record, ""
         self._evidence[ident] = result
         return result
+
+    def _governing(self, selector: r.Selector) -> tuple[r.Occurrence, r.Claim]:
+        """The statement that a selector names, at its newest place."""
+        if selector.statement not in self._stated:
+            stored = self.store.get(selector.statement)
+            claim = self.store.get(stored.claim)
+            self._stated[selector.statement] = self.locate(stored, claim)[0], claim
+        return self._stated[selector.statement]
+
+    def _statement(self, ident: str, selector: r.Selector, view: View) -> r.Evidence:
+        occurrence, claim = self._governing(selector)
+        status = "missing" if occurrence.state in ("removed", "draft", "archived") else occurrence.status
+        found = status == "resolved"
+        meaning = [claim.text, *(plain(getattr(claim, n)) for n in r.MATERIAL), claim.disposition]
+        limits = {"draft": "the governing page is a draft", "archived": "a later edition replaced it", "removed": "the statement was removed"}.get(occurrence.state)
+        return r.Evidence(id=r.make_id("evidence", ident), rev=1, project=self.store.project, selector=selector.id, snapshot=view.snapshot,
+                          status=status if status in ("resolved", "missing", "ambiguous", "inaccessible") else "missing",
+                          locator=occurrence.locator if occurrence.locator.path else None, content_digest=digest(meaning) if found else None,
+                          dependencies={"scope": digest(scope_key(self._reach(occurrence, claim), self.moment))}, observed=claim.text if found else None,
+                          excerpt=claim.text, limitations=(limits,) if limits else ())
+
+    @staticmethod
+    def _reach(occurrence: r.Occurrence, claim: r.Claim) -> Scope:
+        """Where a governing statement holds. A later edition of its document ends it."""
+        ends = [t for t in (claim.scope.effective_to, occurrence.ended) if t]
+        since = claim.scope.effective_from
+        until = min(ends, default=None)
+        return replace(claim.scope, effective_to=until if not (since and until and since >= until) else since) if until else claim.scope
+
+    def _compared(self, claim: r.Claim, selector: r.Selector, binding: r.Binding) -> values.Judgment:
+        """A person said that both statements are about the same subject. The rules say whether they agree."""
+        _, governing = self._governing(selector)
+        plain_ = Glossary(())
+        left, right = (passage_of(c.id, c, plain_, source="", path="") for c in (governing, claim))
+        shown = governing.text[:200].rstrip(".")
+        relation = relate(replace(left, scope=Scope()), replace(right, scope=Scope()), SURE + 0.1)
+        told = "; ".join(f"{d.aspect}: {d.other or 'not stated'} instead of {d.governing or 'nothing'}" for d in relation.differences)
+        if relation.kind in ("same", "agrees"):
+            return values.Judgment("agrees", f"the governing statement says the same: “{shown}”", complete=True)
+        if relation.kind != "conflict" and binding.agreed == r.pair_digest(governing, claim):
+            return values.Judgment("agrees", f"a person confirmed that “{shown}” says the same", complete=True)
+        return values.Judgment("disagrees" if relation.kind == "conflict" else "unknown", f"“{shown}” differs in {told}")
 
     def _record(self, name: str, selector: r.Selector, view: View, found: Resolution) -> r.Evidence:
         observed, limits = found.observed, [found.detail] if found.detail else []
@@ -243,21 +293,29 @@ class Assessor:
             selector, evidence, why = self.evidence(binding.selector)
             source = self.sources[selector.source]
             scope = selector.scope.inherit(source.scope)
+            if selector.form == "statement":
+                scope = selector.scope.inherit(self._reach(*self._governing(selector))).inherit(source.scope)
             status = evidence.status if evidence else "unavailable"
             at = statement_time(claim.scope, self.moment)
             # A place that moved with unchanged content proves the same as before.
             key.append([selector.id, binding.role, "resolved" if status == "moved" else status, evidence.content_digest if evidence else None,
-                        plain(evidence.dependencies) if evidence else None, source.name, source.role, source.approval, scope_key(scope, at)])
+                        plain(evidence.dependencies) if evidence else None, source.name, source.role, source.approval, scope_key(scope, at), *([binding.agreed] if binding.agreed else [])])
             if evidence is not None:
                 records.append(evidence)
             if binding.role != "decisive":
                 continue
             judgment = None
-            if evidence is not None and evidence.status in ("resolved", "moved") and claim.predicate is not None:
+            if evidence is not None and evidence.status == "resolved" and selector.form == "statement":
+                judgment = self._compared(claim, selector, binding)
+            elif evidence is not None and evidence.status in ("resolved", "moved") and claim.predicate is not None:
                 language = view.entries[evidence.locator.path].language if (view := self.view(selector.source)) and evidence.locator.path else None
                 judgment = values.judge(claim.predicate, evidence.observed, form=selector.form, name=selector.key, language=language or claim.language)
-            found.append(Candidate(evidence.ref if evidence else "", selector.origin.id if selector.origin else selector.id, source, scope,
-                                   judgment, status if evidence else why))
+            name = selector.origin.id if selector.origin else selector.id
+            if selector.form == "statement":
+                place = self._governing(selector)[0]
+                name = f"{source.name}/{place.locator.path or place.path}:{place.locator.start_line}"
+                status = ", ".join([status, *(evidence.limitations if evidence else ())])
+            found.append(Candidate(evidence.ref if evidence else "", name, source, scope, judgment, status if evidence else why, selector.form))
         return found, key, records
 
     def assess(self, ident: str) -> list[Assessment]:
@@ -305,7 +363,9 @@ class Assessor:
         common = dict(id=name, rev=1, project=self.store.project, occurrence=occurrence.ref, question=question, dependency_key=key,
                       expires_at=ruling.expires_at)
         proof = tuple(e.ref for e in records)
-        if claim.predicate is not None:
+        compared = any(c.form == "statement" for c in candidates)
+        settled = any(c.judgment.state != "unknown" for c in ruling.used if c.judgment is not None)
+        if settled or claim.predicate is not None and not compared:
             decision = r.Decision(verdict=ruling.verdict, reason=ruling.reason, method="structured", actor="kazproof", decided_at=self.now,
                                   evidence=tuple(c.ref for c in ruling.used if c.ref) or proof, policy=self._policy(claim, question, target),
                                   breakdown=ruling.breakdown, decision_owner=ruling.owner,
@@ -322,7 +382,8 @@ class Assessor:
                                   decided_at=imported.decided_at, basis="imported", evidence=proof, citations=imported.citations,
                                   policy=imported.policy, supersedes=imported.ref, extra={"unconfirmed_revision": unread} if unread else None, **common)
         else:
-            decision = r.Decision(verdict="insufficient", reason="The statement has no value that can be checked by rule. A reviewer has to decide.",
+            decision = r.Decision(verdict="insufficient", reason=ruling.reason + (" A reviewer has to decide." if ruling.used else "") if compared else
+                                  "The statement has no value that can be checked by rule. A reviewer has to decide.",
                                   method="unjudged", actor="kazproof", decided_at=self.now, evidence=proof, **common)
         decision = replace(decision, rev=prior.rev + 1 if prior else 1)
         result.decision, result.state = decision, "revised" if prior else "new"

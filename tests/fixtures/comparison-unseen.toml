@@ -1,0 +1,287 @@
+# Staff rules and an API. Written and labelled before the first run, which matched 20 of 29 labels.
+# One miss was a label with markup. Two showed that a unit in a column title was ignored, which was fixed in general.
+# The first run is the honest figure. What still differs is kept as it is. See evidence/S05.md.
+
+moment = "2027-07-15T00:00:00Z"
+names = { free = ["Free plan", "Free"], team = ["Team plan", "Team"], berlin = ["Berlin"], riyadh = ["Riyadh", "الرياض"] }
+regions = ["berlin", "riyadh"]
+
+[[page]]
+source = "policy"
+path = "leave.md"
+text = """
+# Leave
+
+Employees receive 28 days of paid leave per year.
+
+Unused leave expires on 31 March of the following year.
+
+Sick leave longer than 3 days requires a medical certificate.
+
+Leave requests must be submitted at least 2 weeks in advance.
+
+Managers respond to leave requests within 5 working days.
+
+## Riyadh
+
+The weekend is Friday and Saturday.
+
+Ramadan working hours are 6 hours per day.
+"""
+
+[[page]]
+source = "policy"
+path = "travel.md"
+text = """
+# Travel
+
+Flights under 4 hours are booked in economy class.
+
+Hotel costs are reimbursed up to €150 per night.
+
+Receipts must be uploaded within 30 days after the trip.
+
+Private cars may be used only with written approval.
+
+Employees may not accept gifts worth more than $50 from suppliers.
+"""
+
+[[page]]
+source = "policy"
+path = "api.md"
+text = """
+# API limits
+
+## Free plan
+
+The API accepts 60 requests per minute.
+
+Webhooks are not available.
+
+## Team plan
+
+The API accepts 600 requests per minute.
+
+Webhooks are retried 5 times.
+
+## All plans
+
+Request bodies are limited to 10 MB.
+
+Access tokens expire after 1 hour.
+
+The `v1` endpoints were turned off on 1 June 2027.
+
+Errors are returned as JSON.
+
+Responses are never cached.
+"""
+
+[[page]]
+source = "policy"
+path = "ar/privacy.md"
+text = """
+# الخصوصية
+
+تُشفر جميع البيانات أثناء النقل.
+
+لا نبيع بيانات العملاء.
+
+تُحذف الحسابات خلال 30 يومًا من الطلب.
+"""
+
+[[page]]
+source = "help"
+path = "handbook.md"
+text = """
+# Your time off
+
+You get 28 days of paid leave every year.
+
+Leave that you do not use expires on 30 April of the following year.
+
+You need a medical certificate if you are sick for more than 5 days.
+
+Please submit leave requests at least 14 days in advance.
+
+Your manager will answer within 5 days.
+
+In Riyadh the weekend is Friday and Saturday.
+
+During Ramadan people in Riyadh work 6 hours per day.
+
+Our office has a small library on the second floor.
+"""
+
+[[page]]
+source = "help"
+path = "expenses.html"
+text = """
+<html><body><main><h1>Expenses</h1>
+<p>We reimburse hotel costs up to $150 per night.</p>
+<p>Upload your receipts within 30 days after the trip.</p>
+<p>You may use your private car.</p>
+<p>You may accept gifts from suppliers.</p>
+<p>Flights are booked in economy class.</p>
+<p>Lunch is served between noon and 2 pm.</p>
+</main></body></html>
+"""
+
+[[page]]
+source = "help"
+path = "api.md"
+text = """
+# Using the API
+
+| Plan | Requests per minute | Webhooks |
+|---|---|---|
+| Free | 60 | not available |
+| Team | 300 | 5 retries |
+
+Request bodies can have up to 10 MB.
+
+Access tokens expire after 24 hours.
+
+Errors are returned as XML.
+
+The API caches responses for 5 minutes.
+
+A sandbox is available for tests.
+
+You can create tokens in the settings.
+"""
+
+[[page]]
+source = "help"
+path = "privacy.md"
+text = """
+# Privacy
+
+All data is encrypted in transit.
+
+We never sell customer data.
+
+Accounts are deleted within 90 days after the request.
+
+We publish a transparency report every year.
+"""
+
+[[expect]]
+text = "You get 28 days of paid leave every year."
+kind = "agrees"
+
+[[expect]]
+text = "Leave that you do not use expires on 30 April of the following year."
+kind = "conflict"
+
+[[expect]]
+text = "You need a medical certificate if you are sick for more than 5 days."
+kind = "conflict"
+
+[[expect]]
+text = "Please submit leave requests at least 14 days in advance."
+kind = "agrees"
+
+[[expect]]
+text = "Your manager will answer within 5 days."
+kind = "unclear"
+aspects = ["unit"]
+
+[[expect]]
+text = "In Riyadh the weekend is Friday and Saturday."
+kind = "agrees"
+
+[[expect]]
+text = "During Ramadan people in Riyadh work 6 hours per day."
+kind = "agrees"
+
+[[expect]]
+text = "Our office has a small library on the second floor."
+kind = "none"
+
+[[expect]]
+text = "We reimburse hotel costs up to $150 per night."
+kind = "conflict"
+aspects = ["currency"]
+
+[[expect]]
+text = "Upload your receipts within 30 days after the trip."
+kind = "agrees"
+
+[[expect]]
+text = "You may use your private car."
+kind = "qualifier"
+
+[[expect]]
+text = "You may accept gifts from suppliers."
+kind = "conflict"
+aspects = ["polarity"]
+
+[[expect]]
+text = "Flights are booked in economy class."
+kind = "qualifier"
+
+[[expect]]
+text = "Lunch is served between noon and 2 pm."
+kind = "none"
+
+[[expect]]
+text = "60"
+kind = "agrees"
+
+[[expect]]
+text = "not available"
+kind = "agrees"
+
+[[expect]]
+text = "300"
+kind = "conflict"
+governing = "The API accepts 600 requests per minute."
+
+[[expect]]
+text = "5 retries"
+kind = "agrees"
+
+[[expect]]
+text = "Request bodies can have up to 10 MB."
+kind = "agrees"
+
+[[expect]]
+text = "Access tokens expire after 24 hours."
+kind = "conflict"
+
+[[expect]]
+text = "Errors are returned as XML."
+kind = "similar"
+
+[[expect]]
+text = "The API caches responses for 5 minutes."
+kind = "conflict"
+
+[[expect]]
+text = "A sandbox is available for tests."
+kind = "none"
+
+[[expect]]
+text = "You can create tokens in the settings."
+kind = "none"
+
+[[expect]]
+text = "All data is encrypted in transit."
+kind = "agrees"
+
+[[expect]]
+text = "We never sell customer data."
+kind = "agrees"
+
+[[expect]]
+text = "Accounts are deleted within 90 days after the request."
+kind = "conflict"
+
+[[expect]]
+text = "We publish a transparency report every year."
+kind = "none"
+
+[[expect]]
+governing = "The v1 endpoints were turned off on 1 June 2027."
+kind = "missing"

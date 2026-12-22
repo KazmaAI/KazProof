@@ -20,12 +20,29 @@ _PAST = """began begun bought built chosen done found gave given got gone held k
     stopped submitted taken told took understood went withdrawn written wrote cancelled canceled permitted omitted transferred referred occurred""".split()
 
 
+def _stems(groups: dict[str, str]) -> dict[str, str]:
+    """Each listed word and every form of a known verb with its stem. Listed words win."""
+    result = {w: stem for stem, words in groups.items() for w in (stem, *words.split())}
+    for verb in _VERBS:
+        base = verb[:-1] if verb[-1] == "e" and verb[-2:] != "ee" else verb
+        doubled = verb + verb[-1]
+        for form in (*_forms(verb), base + "ing", doubled + "ed", doubled + "ing"):
+            result.setdefault(form, result.get(verb, verb))
+    for form, verb in _IRREGULAR.items():
+        result.setdefault(form, result.get(verb, verb))
+    return result
+
+
 def _forms(verb: str) -> tuple[str, ...]:
     third = verb + "es" if verb.endswith(("s", "x", "ch", "sh", "o")) else verb[:-1] + "ies" if verb[-1] == "y" and verb[-2] not in "aeou" else verb + "s"
     past = verb + "d" if verb[-1] == "e" else verb[:-1] + "ied" if verb[-1] == "y" and verb[-2] not in "aeou" else verb + "ed"
     return verb, third, past
 
 
+_IRREGULAR = {"began": "begin", "begun": "begin", "bought": "buy", "built": "build", "chosen": "choose", "done": "do", "found": "find", "gave": "give", "given": "give", "got": "get",
+              "gone": "go", "went": "go", "held": "hold", "kept": "keep", "left": "leave", "lost": "lose", "made": "make", "meant": "mean", "met": "meet", "paid": "pay", "ran": "run",
+              "saw": "see", "seen": "see", "sent": "send", "shown": "show", "stood": "stand", "taken": "take", "took": "take", "told": "tell", "understood": "understand",
+              "withdrawn": "withdraw", "written": "write", "wrote": "write", "said": "say", "sold": "sell", "won": "win", "worn": "wear", "broken": "break"}
 _AUXILIARY = "(?:is|are|was|were|has|have|had|does|do|did|can|could|will|would|may|might|shall|should|must|cannot|can't|won't|isn't|aren't|doesn't|don't|didn't)"
 _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
 _ONES = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9}
@@ -43,6 +60,8 @@ EN = register(Language(
         "administrator": "administrator administrators admin admins", "attempt": "attempt attempts", "version": "",
         "USD": "dollar dollars usd", "EUR": "euro euros eur", "GBP": "pound pounds gbp", "SAR": "riyal riyals sar", "AED": "dirham dirhams aed",
     }.items() for w in words.split()}},
+    per=r"\bper\b|/|\beach\b",
+    workdays=r"(?:business|working|work)[ -]?days?|weekdays",
     numbers={"zero": 0, **_ONES, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
              "seventeen": 17, "eighteen": 18, "nineteen": 19, **_TENS,
              **{f"{t}-{o}": tv + ov for t, tv in _TENS.items() for o, ov in _ONES.items()}},
@@ -58,7 +77,7 @@ EN = register(Language(
             (r"(?:not|never|cannot|n't|no)(?: be| become| get)? (?:less|shorter|smaller|lower|fewer|earlier) than", "ge"),
             (r"(?:not|never|cannot|n't) exceed", "le"), (r"(?:longer|larger|higher|later|bigger) than", "gt"), (r"(?:shorter|smaller|lower|earlier) than", "lt"),
             (r"(?:limited to|limit (?:is|of)|limits? are|capped at|maximum (?:is|of)|max(?:\.| is)?)", "le"), (r"(?:minimum (?:is|of)|min(?:\.| is)?|starting (?:at|from)|starts at)", "ge")),
-    unlimited=r"\bunlimited\b|\bwithout (?:a |any )?limits?\b|\bno limits?\b",
+    unlimited=r"\bunlimited\b|\bwithout (?:a |any )?limits?\b|\bno limits?\b|\bforever\b|\bindefinitely\b",
     months={m: i for i, names in enumerate(("january jan", "february feb", "march mar", "april apr", "may", "june jun", "july jul",
                                             "august aug", "september sep sept", "october oct", "november nov", "december dec"), 1)
             for m in names.split()},
@@ -100,8 +119,18 @@ EN = register(Language(
     abbreviations=frozenset("e.g i.e etc vs mr mrs dr no fig approx inc ltd st sec min max dept est jan feb mar apr jun jul aug sep sept oct nov dec".split()),
     booleans={"true": True, "yes": True, "on": True, "enabled": True, "enable": True, "false": False, "no": False, "off": False,
               "disabled": False, "disable": False},
-    endings=((r"(?<=\w{2})ies$", "y"), (r"(?<=\w[^suai])s$", "")),
-    synonyms={w: stem for stem, words in {
+    endings=((r"(?<=\w{2})ies$", "y"), (r"^(\w*[aeiouy]\w*[^aeiou\W])(?:ed|ing|es|e)$", r"\1"), (r"(?<=\w[^suai])s$", "")),
+    opposites={"exclude": "include", "omit": "include", "disable": "enable", "reject": "allow", "deny": "allow", "block": "allow", "prohibit": "allow", "forbid": "allow",
+               "refuse": "allow", "unavailable": "available", "unsupported": "support", "unencrypted": "encrypt", "invalid": "valid", "impossible": "possible", "inaccessible": "accessible"},
+    synonyms=_stems({
+        "include": "includes included including contain contains contained", "exclude": "excludes excluded excluding exclusion", "omit": "omits omitted", "available": "availability",
+        "reject": "rejects rejected", "deny": "denies denied", "block": "blocks blocked", "prohibit": "prohibits prohibited", "forbid": "forbids forbidden", "refuse": "refuses refused",
+        "buy": "buys bought purchase purchases purchased", "begin": "begins began start starts started", "end": "ends ended ending finish finishes finished", "send": "sends sent sending",
+        "open": "opens opened opening", "close": "closes closed closing", "setting": "settings option options preference preferences", "account": "accounts", "report": "reports reported",
+        "update": "updates updated updating upgrade upgrades upgraded", "approve": "approves approved approval approvals", "employee": "employees staff", "manager": "managers", "team": "teams",
+        "version": "versions release releases released", "device": "devices", "guest": "guests visitor visitors", "session": "sessions", "password": "passwords", "email": "emails mail", "message": "messages", "fee": "fees charge charges charged", "discount": "discounts discounted",
+        "restore": "restores restored recover recovers recovered recovery", "log": "logs logged", "access": "accesses accessed accessible", "error": "errors", "attempt": "attempts try tries tried",
+        "warranty": "warranties guarantee guarantees guaranteed", "phone": "telephone telephones phones",
         "administrator": "admin admins administrators", "delete": "deleted deletes deleting remove removes removed removing erase erased erases deletion removal",
         "keep": "keeps kept retain retains retained retention stored store stores preserve preserved", "export": "exports exported exporting",
         "download": "downloads downloaded", "user": "users", "record": "records", "file": "files", "customer": "customers client clients",
@@ -115,5 +144,5 @@ EN = register(Language(
         "enable": "enables enabled activate activated turn", "disable": "disables disabled deactivate deactivated", "share": "shares shared sharing", "link": "links",
         "workspace": "workspaces", "limit": "limits limited", "upload": "uploads uploaded", "issue": "issues issued", "run": "runs ran running", "owner": "owners",
         "ship": "ships shipped shipping shipment deliver delivers delivered delivery", "order": "orders ordered", "pay": "pays paid payment payments", "key": "keys",
-    }.items() for w in (stem, *words.split())},
+    }),
 ))

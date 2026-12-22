@@ -131,7 +131,7 @@ help/guide.md:5  en  resolved
     policy/retention.md Records on the Basic plan are kept for 30 days.  retention.md:3  Records on the Basic plan are kept for 30 days.
     set aside: product is no authority under rule retention-policy
     set aside: drafts is a draft
-    set aside: policy-days-august takes effect on 2027-08-01T00:00:00Z
+    set aside: it takes effect on 2027-08-01T00:00:00Z
 site/index.html:6  en  resolved
   behavior: contradicted  default-days: stated 30 days, observed 14 days.
     product/settings.toml retention.days  settings.toml:3  days = 14
@@ -141,7 +141,7 @@ site/index.html:6  en  resolved
     policy/retention.md Records on the Basic plan are kept for 30 days.  retention.md:3  Records on the Basic plan are kept for 30 days.
     set aside: product is no authority under rule retention-policy
     set aside: drafts is a draft
-    set aside: policy-days-august takes effect on 2027-08-01T00:00:00Z
+    set aside: it takes effect on 2027-08-01T00:00:00Z
 
 $ kazproof uses project.toml product/plans.json
 product/plans.json has 8 dependents

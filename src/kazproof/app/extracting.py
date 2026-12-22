@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from ..compare.documents import Page, endings
 from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.wire import digest, plain
@@ -22,6 +23,7 @@ from .workspace import open_store
 PAGES = 100  # pages in one event, so an interrupted run repeats little
 NAMES = {"checkable": "to check", "procedure": "steps", "narrative": "without a claim", "example": "examples", "unclassified": "not classified"}
 METHOD_COVERAGE = "extraction"
+ROLES = ("publication", "translation", "obligation")  # of sources that consist of pages
 
 
 @dataclass
@@ -32,6 +34,32 @@ class Refresh:
     work: Counter[str] = field(default_factory=Counter)
     gaps: list[dict[str, str]] = field(default_factory=list)
     touched: set[str] = field(default_factory=set)  # occurrences
+
+
+def standing_of(state: str, ends: str | None) -> dict[str, Any]:
+    """State of the statements on a page that a later edition replaces at a time, or already has if `ends` is empty."""
+    return {"state": "archived" if ends == "" and state == "current" else state, "ended": ends or None}
+
+
+def _editions(store: Store, source: str, actor: str, report: Refresh) -> None:
+    """A new edition ends the one before, although that page did not change."""
+    pages = [c for c in store.referrers(source, kind="coverage") if c.method == METHOD_COVERAGE and c.status in ("checked", "partial")]
+    scope = lambda c: c.extra.get("scope") or {}  # noqa: E731
+    ends = endings(Page(c.path, c.extra.get("document"), scope(c).get("effective_from"), c.extra.get("edition", ""), c.extra.get("supersedes"),
+                        c.extra.get("state") == "draft") for c in pages)
+    changed = [c for c in pages if c.extra.get("ends") != ends.get(c.path)]
+    if not changed:
+        return
+    with store.change("extract", actor=actor, reason=f"Editions of {source.partition(':')[2]}") as change:
+        for page in changed:
+            new = ends.get(page.path)
+            change.save(replace(page, extra={**{k: v for k, v in page.extra.items() if k != "ends"}, **({"ends": new} if new is not None else {})}))
+            for ident in store.lookup("path", f"{source} {page.path}", kind="occurrence"):
+                item = store.get(ident)
+                if item.method == METHOD and item.state != "removed":
+                    change.save(replace(item, **standing_of(page.extra.get("state", "current"), new)))
+                    report.touched.add(ident)
+            report.work["replaced by a later edition" if new is not None else "current again"] += 1
 
 
 def extracted(store: Store) -> list[str]:
@@ -92,6 +120,8 @@ class PageWriter:
         return replace(new, lineage=lineage[-20:], extra=extra or None, disposition=old.disposition if "classified_by" in extra else new.disposition)
 
     def write(self, glossary: Glossary, language: str, key: str, former: str) -> None:
+        cover = self.store.find(r.make_id("coverage", METHOD_COVERAGE, self.view.source, former))
+        ends = cover.extra.get("ends") if cover else None
         store, change, path = self.store, self.change, self.path
         document = self.view.document(path)
         page = read_page(document, language, glossary, store.project)
@@ -121,7 +151,7 @@ class PageWriter:
                 claim = self._inherit(claims[old.id], claim, old.quote_digest == said)
                 self.report.work["revised" if old.quote_digest != said else "context"] += 1
             claim = change.save(claim)
-            place = dict(claim=claim.ref, path=path, status="resolved", quote_digest=said, page=None, state=page.info.state, edition=page.info.edition,
+            place = dict(claim=claim.ref, path=path, status="resolved", quote_digest=said, page=None, **standing_of(page.info.state, ends), edition=page.info.edition,
                          locator=document.text.locate(item.statement.start, item.statement.end, path=path, heading=claim.context[:item.statement.headings]))
             if old is not None:
                 moved = replace(old, **place)
@@ -143,14 +173,14 @@ class PageWriter:
         self.remove(o for o in mine if o.id not in {m.id for m in matched.values()})
         counts, left_out, unread = coverage(page.reading, document)
         self.cover(language, key, "partial" if unread else "checked", counts, left_out, unread, document=page.info.document, supersedes=page.info.supersedes,
-                   state=page.info.state, scope=plain(page.info.scope))
+                   edition=page.info.edition, state=page.info.state, scope=plain(page.info.scope), ends=ends)
 
     def cover(self, language: str | None, key: str, status: str, counts: Any = None, left_out: Any = (), unread: Any = (), **extra: Any) -> None:
         entry = self.view.entries[self.path]
         self.change.save(r.Coverage(
             id=r.make_id("coverage", METHOD_COVERAGE, self.view.source, self.path), rev=1, project=self.store.project, source=self.view.source, path=self.path,
             method=METHOD_COVERAGE, status=status, language=language, completed=("statements",) if status == "checked" else (), excluded=left_out, inaccessible=unread,
-            snapshot=self.view.snapshot, extra={"key": key, "blob": entry.blob, "counts": counts or {}, **{k: v for k, v in extra.items() if v}}))
+            snapshot=self.view.snapshot, extra={"key": key, "blob": entry.blob, "counts": counts or {}, **{k: v for k, v in extra.items() if v or k == "ends" and v is not None}}))
         self.report.gaps += [{"source": self.view.source.partition(":")[2], "subject": f"{self.path} {g.subject}", "reason": g.reason, "detail": g.detail} for g in unread]
 
 
@@ -212,6 +242,7 @@ def refresh(store: Store, project: Project, sources: Iterable[str], *, actor: st
                         writer.remove(mine)
                         change.save(replace(page, status="not_inspected", completed=(), excluded=(), inaccessible=(), extra={**page.extra, "key": "gone", "counts": {}}))
                         report.pages["gone"] += 1
+        _editions(store, source, actor, report)
     return report
 
 
@@ -234,7 +265,7 @@ def extract(config: Path, names: Iterable[str] = (), *, state_dir: Path | None =
     names = list(names)
     chosen = pick(project, names)
     if not names:
-        chosen = [s for s in chosen if s.role in ("publication", "translation", "obligation")]
+        chosen = [s for s in chosen if s.role in ROLES]
         if not chosen:
             raise InvalidInput("no source has the role publication, translation or obligation, name one with --source")
     with open_store(project, readonly=False, clock=clock) as store:
