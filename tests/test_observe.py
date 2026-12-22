@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import random
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app import auditing
+from kazproof.app.observing import observe
 from kazproof.domain import records as r
 from kazproof.observe import affected
 from kazproof.observe.graph import Graph
@@ -177,6 +179,19 @@ class OracleTests(ProjectCase):
         self.cli("claims", config, root / "claims.toml")
         self.assertEqual(self.run_json("watch", config)["result"]["direct"], [])
         self.assertEqual(self.observed(config)[0], {k: v[0] for k, v in world.expected().items()})
+
+    def test_states_can_alternate_within_one_second(self):
+        """Found by a random history. Equal captures at the same time are still two observations."""
+        root = self.base / "work"
+        root.mkdir()
+        world = World(self, 1, [root])
+        config, (page, key) = self.workspace(root, world.claims), min(world.present)
+        moment = datetime(2027, 7, 2, tzinfo=timezone.utc)
+        for present in (False, True, False, True):
+            (world.present.add if present else world.present.discard)((page, key))
+            world.save()
+            observe(config, clock=lambda: moment)
+            self.assertEqual(self.observed(config)[0][f"occ:{page}-{key}"], "supported" if present else "gone")
 
     def test_evidence_returns_after_its_file_was_renamed(self):
         root = self.base / "work"

@@ -119,15 +119,15 @@ class Change:
         self.written.append((record.ref, checksum))
         return record
 
-    def save(self, record: r.Record) -> r.Record:
-        """Append a revision unless the newest one already says the same."""
+    def save(self, record: r.Record, *, again: bool = False) -> r.Record:
+        """Append a revision unless the newest one already says the same. `again` records a repeated observation of its own."""
         row = self.store.db.execute(
             "SELECT h.rev, v.body FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev WHERE h.id=?",
             (record.id,)).fetchone()
         if row is None:
             return self.put(replace(record, rev=1) if record.rev != 1 else record)
         candidate = replace(record, rev=row[0]) if record.rev != row[0] else record
-        if r.dump(candidate) == row[1]:
+        if r.dump(candidate) == row[1] and not again:
             return candidate
         return self.put(replace(record, rev=row[0] + 1))
 

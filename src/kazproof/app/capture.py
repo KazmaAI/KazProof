@@ -87,7 +87,7 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
                     manifest=blob, retrieved_at=utc_text(store.clock()), adapter=manifest.adapter,
                     adapter_version=manifest.adapter_version, completeness=manifest.completeness,
                     artifacts=len(manifest.entries), gaps=manifest.gaps, parent=previous.id if previous else None,
-                    readers=source.readers))
+                    readers=source.readers), again=True)
         reports.append(_report(source, snapshot, previous is None or previous.id != ident, snapshot.gaps))
     return reports
 

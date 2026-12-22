@@ -70,7 +70,7 @@ class Graph:
 
     def outgoing(self, node: str) -> list[Edge]:
         step = self._steps.get(node.partition(":")[0])
-        return sorted(set(step(node)), key=lambda e: (not e.direct, e.kind, e.target)) if step else []
+        return sorted(set(step(node)), key=lambda e: (not e.direct, e.kind, e.target, e.reason)) if step else []
 
     def _path(self, node: str) -> Iterator[Edge]:
         source, path = _split(node)
