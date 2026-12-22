@@ -37,7 +37,7 @@ def rule_from(data: Mapping[str, Any]) -> Rule:
 
 
 def _policy(base: Mapping[str, Any], now: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Changed meaning of sources and changed rules."""
+    """Changed meaning of sources, changed rules and another age limit."""
     found = []
     for name in sorted({*base["sources"], *now["sources"]}):
         before, after = base["sources"].get(name), now["sources"].get(name)
@@ -50,6 +50,10 @@ def _policy(base: Mapping[str, Any], now: Mapping[str, Any]) -> list[dict[str, A
         if left.get(name) != right.get(name):
             found.append({"kind": "rule", "name": name, "change": "removed" if name not in right else "added" if name not in left else "modified",
                           "before": left.get(name), "after": right.get(name)})
+    limits = [side.get("max_age_days") for side in (base, now)]
+    if limits[0] != limits[1]:
+        found.append({"kind": "limit", "name": "max_age_days", "change": "removed" if limits[1] is None else "added" if limits[0] is None else "modified",
+                      "before": limits[0], "after": limits[1]})
     return found
 
 
@@ -111,6 +115,8 @@ def find(store: Store, base: Mapping[str, Any] | None, now: Mapping[str, Any], *
         if item["kind"] == "source":
             node = r.named_id("source", item["name"])
             starts.setdefault(node, (Edge("scope", f"source:{item['name']}", node, f"the meaning of {item['name']} changed: {', '.join(item['fields']) or item['change']}"),))
+        elif item["kind"] == "limit":
+            starts.update({s.id: (Edge("scope", "limit:max_age_days", s.id, "the age limit of recorded runs changed"),) for s in store.heads("selector") if s.form == "receipt"})
         elif not result.full:
             starts.update({e.target: (e,) for e in _ruled(store, graph, item)})
     for ident in store.changed_since(base["statements"], AUTHORED, ignoring=EVALUATION):

@@ -219,7 +219,7 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 | `full` | Why everything was rechecked: no earlier evaluation, an unavailable snapshot, another engine, an earlier time or a request. Empty for an incremental run |
 | `assessed` | Answers computed in this run |
 | `changes` | Per source: `kind` (`added`, `removed`, `renamed`, `modified`, `moved`, `layout`, `metadata`, `unknown`), `entity` (`file`, `key`, `symbol`, `text`, `heading`), `path`, `name`, `before`, `after`, `line` |
-| `policy` | Changed rules and changed meaning of sources |
+| `policy` | Changed rules, changed meaning of sources and another age limit |
 | `direct` | Every statement whose answer changed, in order of urgency. `before`, `after`, `state` (`new`, `revised`, `stale`, `gone`), `reason`, `severity`, `place`, `question`, and `path` with each step from the change to the statement |
 | `comparisons` | New differences, figures and dates in documents, as described under [comparisons](#comparisons-between-documents) |
 | `gaps` | New or changed content that no recorded statement or evidence covers, and content that could not be read |

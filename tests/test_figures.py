@@ -176,6 +176,22 @@ class WorkspaceTests(ProjectCase):
         report = self.result("watch", self.config, "--as-of", "2027-07-01T00:00:00Z", code=None)
         self.assertEqual([x["relation"] for x in report["comparisons"]], ["stale"])
 
+    def test_time_alone_ends_a_deadline_and_ages_a_figure(self):
+        """Neither date is part of the scope of its statement."""
+        self.page("Registration closes on 30 June 2027.", "As of 1 June 2027, Basic costs $12 per month.")
+        self.write("project.toml", self.config.read_text(encoding="utf-8") + "\n[figures]\nmax_age_days = 30\n")
+        self.assertEqual(self.compared("--as-of", "2027-06-30T12:00:00Z", code=0), {})
+        for moment, new in (("2027-06-30T23:59:59Z", []), ("2027-07-01T00:00:00Z", ["ended"]), ("2027-07-01T23:59:59Z", []), ("2027-07-02T00:00:00Z", ["age"]), ("2027-08-01T00:00:00Z", [])):
+            report = self.result("watch", self.config, "--as-of", moment, code=None)
+            self.assertEqual([x["differences"][0]["aspect"] for x in report["comparisons"]], new, moment)
+
+    def test_another_age_limit_counts_at_once(self):
+        self.page("As of 1 March 2027, Basic costs $12 per month.")
+        text = self.config.read_text(encoding="utf-8")
+        for limit, expected in ((365, []), (30, ["stale"]), (365, [])):
+            self.write("project.toml", f"{text}\n[figures]\nmax_age_days = {limit}\n")
+            self.assertEqual([k for k, _ in self.compared()], expected, limit)
+
     def test_an_answer_holds_until_the_statement_changes(self):
         found = self.compared()
         idents = [x["comparison"] for x in found.values()]
@@ -309,6 +325,13 @@ class RecordedRunTests(ProjectCase):
         report = self.result("watch", self.config, "--as-of", "2027-07-19T10:00:00Z", code=None)
         self.assertEqual([(x["before"], x["after"]) for x in report["direct"]], [("supported", "insufficient")])
         self.assertIn("too old since 2027-07-19", report["direct"][0]["reason"])
+
+    def test_another_age_limit_decides_again(self):
+        self.verdict()
+        for limit, after in ((30, "insufficient"), (365, "supported")):
+            self.setting(f"[figures]\nmax_age_days = {limit}\n")
+            report = self.result("watch", self.config, code=None)
+            self.assertEqual([x["after"] for x in report["direct"]], [after], limit)
 
     def test_a_baseline_keeps_the_age_it_was_decided_with(self):
         self.setting("[figures]\nmax_age_days = 60\n")
