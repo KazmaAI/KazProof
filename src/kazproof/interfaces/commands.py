@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import authoring, capture, importing, workspace
+from ..app import auditing, authoring, capture, importing, workspace
 from ..app.outcome import Outcome
 from ..domain.errors import InvalidInput
 
@@ -21,6 +21,12 @@ def _add(group, name: str, text: str, handler, *, config: bool = True) -> argpar
     cmd = group.add_parser(name, help=text, description=text, allow_abbrev=False)
     cmd.set_defaults(handler=handler)
     return _common(cmd, config=config)
+
+
+def _moment(cmd: argparse.ArgumentParser, *, actor: bool = True) -> None:
+    cmd.add_argument("--as-of", metavar="TIME", help="evaluation time in UTC, or now. Default is as_of from the configuration")
+    if actor:
+        cmd.add_argument("--actor", default="operator")
 
 
 def _pairs(values: list[str], option: str) -> dict[str, str]:
@@ -65,6 +71,14 @@ def register(commands) -> None:
     cmd.add_argument("--name", help="origin name, default is the file name without its extension")
     cmd.add_argument("--dry-run", action="store_true")
     cmd.add_argument("--actor", default="operator")
+    cmd = _add(commands, "audit", "capture sources, evaluate every linked statement and record decisions",
+               lambda a: auditing.audit(a.config, as_of=a.as_of, capture=not a.no_snapshot, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("--no-snapshot", action="store_true", help="evaluate the snapshots that already exist")
+    _moment(cmd)
+    cmd = _add(commands, "explain", "show passages, evidence, alternatives and history of one statement",
+               lambda a: auditing.explain(a.config, a.id, as_of=a.as_of, state_dir=a.state_dir))
+    cmd.add_argument("id", help="claim, occurrence, decision or finding")
+    _moment(cmd, actor=False)
     cmd = _add(commands, "import", "stage, reconcile and activate an earlier audit or a portable export",
                lambda a: importing.run_import(a.config, a.archive, mapping=_pairs(a.map, "--map"), name=a.name, dry_run=a.dry_run,
                                               keep_local=a.keep_local, state_dir=a.state_dir, actor=a.actor))

@@ -86,4 +86,3 @@ def read_receipts(data: bytes, media_type: str | None) -> list[Result]:
     if media_type == "application/json":
         return _native(Text(data))
     raise Malformed(f"{media_type} holds no recorded results")
-

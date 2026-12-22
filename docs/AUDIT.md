@@ -1,0 +1,55 @@
+# How a verdict is reached
+
+This page describes the implemented behavior of `kazproof audit` and `kazproof explain`. File formats are in [FORMATS](FORMATS.md).
+
+## The steps
+
+1. Capture every configured source, unless `--no-snapshot` is given.
+2. Find each recorded statement again. A statement that moved keeps its identity. One that appears several times or nowhere stays unresolved.
+3. Resolve each evidence selector to one exact place. Missing, ambiguous and unreadable places are results, not errors.
+4. Answer each question about each occurrence separately: `behavior`, `obligation`, `publication`, `measurement` or `translation`.
+5. Write new decision revisions only when something they depend on changed. Open a finding for a contradiction or conflict.
+
+## Which evidence counts
+
+Evidence must pass every test below. `explain` lists what was set aside and why.
+
+| Test | Rule |
+| --- | --- |
+| Authority | A rule for this question, topic and target source names the authorities. Without a rule, a source answers the question named by its `role` |
+| Approval | A draft never decides. A rule with `require_approval` accepts only sources marked `approved` |
+| Time | The evidence is effective at the evaluation time. The start is included, the end is not |
+| Scope | The evidence covers the plan, version, region and other dimensions of the statement. A dimension that only one side names is unknown |
+| Rank | If one accepted source governs another under the rules, only the governing one counts |
+
+`within` in a rule matches the subject of a claim, a parent of it such as `retention` for `retention.days`, one of its `context` entries, or everything with `all`.
+
+## Verdicts
+
+| Verdict | Meaning |
+| --- | --- |
+| `supported` | All accepted evidence was found and agrees |
+| `contradicted` | Accepted evidence states something else |
+| `conflict` | Equal authorities disagree. The project has to decide |
+| `partial` | The value holds, but a condition or exception was not tested. The parts are listed |
+| `insufficient` | Nothing applicable, or a place, unit, range or notation that leaves doubt |
+
+A missing place never becomes a contradiction. Prose that does not mention a value is `insufficient`. Two currencies differ, a month and 30 days are not comparable.
+
+An imported verdict is carried with the basis `imported`. A statement without a checkable value needs a reviewer. When the evidence behind either changes, the decision is marked stale and a review packet is written. The old verdict is not replaced by a guess.
+
+## Findings
+
+A finding opens with a contradiction or conflict. If later evidence agrees, it becomes `awaiting_verification`. Only an independent verification closes it. If the evidence contradicts the statement again, it reopens.
+
+## Evaluation time
+
+`as_of` in the configuration is the default. `--as-of TIME` or `--as-of now` overrides it. A statement about a closed period is judged inside that period.
+
+## Units and names
+
+Numbers are compared exactly. A setting without a unit takes the unit in its own name, such as `retention_hours`, or else the unit of the claim. English and Arabic digits, number words, dual forms, currencies and dates are read. A date such as 01/07/2027 is ambiguous and never decides.
+
+## Results of recorded runs
+
+A `receipt` selector reads JUnit XML or a JSON file with `"format": "kazproof.receipts"`, `"schema": 1` and a list of `receipts`. A run supports a statement only when it passed and names its date and revision. A percentage also needs its population. A test that was only defined, skipped or stopped proves nothing.

@@ -180,6 +180,9 @@ class Change:
 
     def check(self) -> None:
         for (target, rev), owner in self._targets.items():
+            if target.startswith("run:"):  # Runs live in their own table because their progress changes.
+                self.store.run(target)
+                continue
             query = "SELECT 1 FROM revision WHERE id=? AND (? IS NULL OR rev=?) LIMIT 1"
             if not self.store.db.execute(query, (target, rev, rev)).fetchone():
                 raise InvalidInput(f"{owner} points to missing {target}{'' if rev is None else f'@{rev}'}")
@@ -465,7 +468,10 @@ class Store:
             found.append("the head index differs from history, run rebuild")
         if links != set(self.db.execute("SELECT id, rev, role, target, target_rev FROM reference")):
             found.append("the reference index differs from history, run rebuild")
+        runs = {row[0] for row in self.db.execute("SELECT id FROM run")}
         for ident, rev, role, target, pin in sorted(links, key=str):
+            if target in runs:
+                continue
             if target not in heads or pin is not None and pin > heads[target][1]:
                 found.append(f"{ident}@{rev} {role} points to missing {target}")
         previous = None

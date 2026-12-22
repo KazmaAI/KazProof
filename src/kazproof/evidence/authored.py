@@ -16,7 +16,7 @@ LIMIT = 16 * 1024 * 1024
 SELECTOR = ("form", "key", "lines", "quote", "context", "scope", "dependency", "effective_from", "effective_to")
 CLAIM = ("subject", "operator", "value", "unit", "modality", "polarity", "quantifier", "conditions", "exceptions", "scope",
          "effective_from", "effective_to", "context", "question", "questions", "evidence", "context_evidence", "occurrences",
-         "disposition")
+         "disposition", "severity", "impact")
 PLACE = ("id", "path", "quote", "line", "heading", "language", "edition", "state", "translation_of", "copy_of")
 
 
@@ -129,9 +129,12 @@ def parse(raw: bytes, project: Project, name: str) -> Authored:
         if language not in project.languages:
             raise InvalidInput(f"{where}.language {language} is not a project language")
         keep = {k: row[k] for k in ("modality", "polarity", "quantifier", "disposition") if k in row}
+        extra = {k: row[k] for k in ("severity", "impact") if k in row}
+        if extra.get("severity", "Low") not in get_args(r.Severity) or not isinstance(extra.get("impact", ""), str):
+            raise InvalidInput(f"{where}.severity expected {', '.join(get_args(r.Severity))} and impact expected text")
         lists = {k: _list(row[k], f"{where}.{k}") for k in ("conditions", "exceptions", "context") if k in row}
         claim = _located(where, lambda: r.Claim(id=r.named_id("claim", row["id"]), text=row["text"], language=language,
-                                                 predicate=predicate, scope=_scope(row), origin=origin(row["id"]),
+                                                 predicate=predicate, scope=_scope(row), origin=origin(row["id"]), extra=extra or None,
                                                  **keep, **lists, **common))
         result.claims.append(claim)
         questions = _list(row.get("questions", row.get("question", "behavior")), f"{where}.question")
