@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import auditing, authoring, capture, importing, workspace
+from ..app import auditing, authoring, baselines, capture, importing, tracing, workspace
 from ..app.outcome import Outcome
 from ..domain.errors import InvalidInput
 
@@ -79,6 +79,25 @@ def register(commands) -> None:
                lambda a: auditing.explain(a.config, a.id, as_of=a.as_of, state_dir=a.state_dir))
     cmd.add_argument("id", help="claim, occurrence, decision or finding")
     _moment(cmd, actor=False)
+    group = commands.add_parser("baseline", help="freeze, verify, list or promote a complete audit state",
+                                description="Keep reproducible audit states.").add_subparsers(dest="action", required=True)
+    cmd = _add(group, "freeze", "bind snapshots, policy, statements and decisions to one manifest",
+               lambda a: baselines.freeze(a.config, as_of=a.as_of, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("--reason", default="")
+    _moment(cmd)
+    cmd = _add(group, "verify", "check every member and decide every statement again from the frozen content",
+               lambda a: baselines.verify(a.config, a.id, state_dir=a.state_dir))
+    cmd.add_argument("id", nargs="?", help="baseline ID, default is the newest")
+    _add(group, "list", "list baselines", lambda a: baselines.listing(a.config, state_dir=a.state_dir))
+    cmd = _add(group, "promote", "approve a verified baseline without open issues as clean",
+               lambda a: baselines.promote(a.config, a.id, approver=a.approver, reason=a.reason, state_dir=a.state_dir))
+    cmd.add_argument("id", nargs="?")
+    cmd.add_argument("--approver", required=True, help="a person who neither froze the baseline nor edited its fixes")
+    cmd.add_argument("--reason", default="")
+    cmd = _add(commands, "uses", "show what depends on a file, statement or piece of evidence",
+               lambda a: tracing.uses(a.config, a.item, related=a.related, state_dir=a.state_dir))
+    cmd.add_argument("item", metavar="ITEM", help="SOURCE/PATH or a record ID")
+    cmd.add_argument("--related", action="store_true", help="follow copies, translations, shared topics and causes too")
     cmd = _add(commands, "import", "stage, reconcile and activate an earlier audit or a portable export",
                lambda a: importing.run_import(a.config, a.archive, mapping=_pairs(a.map, "--map"), name=a.name, dry_run=a.dry_run,
                                               keep_local=a.keep_local, state_dir=a.state_dir, actor=a.actor))

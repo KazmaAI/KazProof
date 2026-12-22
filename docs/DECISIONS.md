@@ -42,6 +42,10 @@ S01-01 includes the owner's requested portable extraction of existing audit code
 
 22 December 2026. SQLite in rollback-journal mode with full synchronization, one writer, append-only revisions and an event digest chain. Content sits beside it in files named by digest. Derived tables can always be rebuilt from history. The workspace format number and the wire schema are independent. Upgrades are explicit and save the old database first. Alternatives were a write-ahead log, which adds files that a copy can miss, and one JSON file per record, which has no transaction. Applies to S01–S11.
 
+## D011 · Decisions, staleness and baselines · initial design
+
+22 December 2026. There is one decision per statement place and question. It stores a key over everything it rests on: the statement, evidence content and its surroundings, rules, scope and engine version. A different key makes it stale. Statements with a checkable value are then decided again. For all others a review packet is written and the old verdict stays visible as stale. Imported verdicts are carried under their own label and never become verified by themselves. Baselines name every member by digest and are proven by deciding again. The alternative was to store a freshness flag, which can be wrong whenever a writer forgets it. Applies to S03–S08.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

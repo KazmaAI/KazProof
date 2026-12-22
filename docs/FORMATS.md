@@ -32,7 +32,7 @@ Some rules hold for every writer, including imports and tests.
 
 `dims` maps a dimension to its values. The dimensions are product, plan, version, edition, region, jurisdiction, language, audience, tenant and platform. `*` means any. A version can be `2`, `2.x` or a range such as `>=2 <3`. A missing dimension is unknown and never counts as a match. `effective_from` is included and `effective_to` is excluded.
 
-## Workspace state, format 2
+## Workspace state, format 3
 
 The state directory holds `kazproof.sqlite3`, `blobs/`, `backups/` and a `.gitignore` that excludes everything. Its format number is separate from the wire schema.
 
@@ -41,12 +41,12 @@ The state directory holds `kazproof.sqlite3`, `blobs/`, `backups/` and a `.gitig
 | Events | One event per committed change with actor, reason, time and a digest over the written revisions. Each event includes the digest of the previous one |
 | Revisions | Append only. Triggers refuse updates and deletions. The digest is checked on every read |
 | Content | Files named by their SHA-256, written beside their final place and renamed. Checked on every read |
-| Derived tables | The newest revision and the reference index. `Store.rebuild` recreates them from history |
+| Derived tables | The newest revision, the reference index and a lookup of searched fields such as paths, subjects and expiry dates. `Store.rebuild` recreates them from history |
 | Runs | Operation, input digest, cursor, attempt and a ten-minute lease. The cursor commits together with its output. A worker that lost its lease cannot advance |
 
 One writer works at a time. Readers keep the last committed view. An interrupted change, migration, backup or restore leaves the previous state. `kazproof workspace check` reports every inconsistency, `workspace backup` writes a verified copy, `workspace restore` accepts only a complete one and `workspace upgrade` saves the old database before it migrates.
 
-The event chain detects edits and gaps. It cannot detect that the newest events were cut off together with their index, unless you compare with the last event digest in a backup or baseline. The chain is not a signature, so somebody with write access could rebuild all of it.
+The event chain detects edits and gaps. It cannot detect that the newest events were cut off together with their index, unless you compare with the last event digest in a backup. The chain is not a signature, so somebody with write access could rebuild all of it.
 
 ## Project file, schema 1
 
@@ -93,7 +93,7 @@ The flat ledger from the [preview](PREVIEW.md) is accepted too. It has no pass d
 
 ## Portable export, schema 1
 
-`kazproof export` writes one ZIP file with every revision, the event log, all needed content and `export.json` with sizes and digests. Equal states give identical bytes. `kazproof import` loads it into a fresh workspace of the same project and keeps every ID and revision. The original event log is stored as content, and the new workspace records its own import event. Use `workspace backup` to keep the event chain itself.
+`kazproof export` writes one ZIP file with every revision in the order it was written, the event log, finished runs, all needed content and `export.json` with sizes and digests. Equal states give identical bytes. `kazproof import` loads it into a fresh workspace of the same project and keeps every ID and revision. The original event log is stored as content, and the new workspace records its own import event. Use `workspace backup` to keep the event chain itself.
 
 ## Hand-written claims
 
@@ -107,3 +107,31 @@ The flat ledger from the [preview](PREVIEW.md) is accepted too. It has no pass d
 | `[[claims.occurrences]]` | `source`, `path`, `id`, `quote`, `line`, `heading`, `language`, `edition`, `state`, `translation_of`, `copy_of` | `quote` defaults to the claim text |
 
 An occurrence is `resolved` only when its quote matches exactly one place in the newest snapshot. White space and invisible direction marks are ignored, wording is not. Several matches give `ambiguous`, none gives `missing`, an unread file gives `inaccessible`, and the command exits with 3. Add `line` to choose between matches. Running the command again writes only what changed. An occurrence that was removed from the file is marked `removed` and keeps its history.
+
+Optional `severity` (Critical, High, Medium, Low) and `impact` on a claim describe a finding that it may open. Without them the severity is Medium until a reviewer sets it.
+
+### Evidence selectors
+
+| Form | Names | Example |
+| --- | --- | --- |
+| `key` | A value in JSON, JSON Lines, TOML, YAML, INI, properties, `.env`, CSV or front matter | `plans[id=basic].days`, `items[0]`, `"dotted.name".x` |
+| `symbol` | A Python module value, function, class or method. Nothing is executed | `Settings.retention_days` |
+| `quote` | An exact passage | `quote = "Records are kept for 30 days."` |
+| `lines`, `bytes` | A range that is followed when the file changes | `lines = [4, 6]` |
+| `heading` | A section by its heading path | `Settings > Retention` |
+| `element` | An HTML element by a simple selector | `table#prices td.amount` |
+| `cell` | A table cell by row and column name | `Basic \| Price` |
+| `receipt` | A recorded test or measurement by name | `export.speed` |
+| `inventory` | All `files`, `keys`, `symbols` or `headings` under a path pattern | path `config/*.toml`, key `files` |
+| `absence` | Proof that `quote:`, `key:`, `symbol:` or `file:` matches nothing | `file:legacy/**` |
+| `file` | The whole file | |
+
+YAML is read as a documented subset: block and flow collections, quoted and plain scalars, literal and folded blocks and comments. Anchors, aliases, tags and merge keys are refused with their position, never guessed. Python values are read only from literals.
+
+## Baselines
+
+`kazproof baseline freeze CONFIG` brings the evaluation up to date and binds the state to a manifest: evaluation inputs, rules, and the ID, revision and digest of every source, needed snapshot, statement, selector, evidence, decision, finding, cause, fix, coverage and review record. The baseline ID follows from the manifest. Freezing an unchanged state returns the same baseline.
+
+`baseline verify` recalculates every digest, checks all captured content and decides every statement again from that content. It needs neither the sources nor the network. It exits with 1 if a member was modified or a decision does not follow from its evidence. If a later release changed the decision rules, only verdicts are compared.
+
+`baseline promote --approver NAME` adds a clean label if nothing is open. Contradicted, undecided, imported, expired and unlocated statements, open findings and review work, incomplete captures and pages without a finished review all prevent it, and each reason is listed with a count. The approver must differ from the person who froze the baseline and from every editor of a fix. Names are recorded as given. The tool does not authenticate people.

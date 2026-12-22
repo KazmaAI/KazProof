@@ -56,8 +56,37 @@ MIGRATIONS = {
     CREATE INDEX stage_reference_run ON stage_reference(run);
     ALTER TABLE run ADD COLUMN number INTEGER NOT NULL DEFAULT 0;
     """,
+    3: """
+    CREATE TABLE lookup(
+        id TEXT NOT NULL, rev INTEGER NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL,
+        FOREIGN KEY(id, rev) REFERENCES revision(id, rev));
+    CREATE INDEX lookup_value ON lookup(field, value);
+    CREATE INDEX lookup_owner ON lookup(id, rev);
+    """,
 }
 VERSION = max(MIGRATIONS)
+
+# Fields that are searched backwards, by record kind. A change here needs a new migration, which fills the table again.
+_AT = "json_extract(v.body, '$.{}')".format
+LOOKUPS = (
+    ("path", ("selector", "occurrence"), f"{_AT('source')} || ' ' || {_AT('path')}"),
+    ("place", ("evidence", "occurrence"), _AT("locator.path")),
+    ("tree", ("selector",), f"CASE WHEN {_AT('form')} IN ('inventory', 'absence') THEN {_AT('source')} END"),
+    ("unsettled", ("evidence",), f"CASE WHEN {_AT('status')} NOT IN ('resolved', 'moved') THEN {_AT('status')} END"),
+    ("unsettled", ("occurrence",), f"CASE WHEN {_AT('status')} <> 'resolved' THEN {_AT('status')} END"),
+    ("quote", ("occurrence",), _AT("quote_digest")),
+    ("subject", ("claim",), _AT("predicate.subject")),
+    ("question", ("binding", "decision"), _AT("question")),
+    ("due", ("decision",), _AT("expires_at")),
+    ("status", ("finding", "packet"), _AT("status")),
+)
+
+
+def lookup_rows(*, event: bool) -> str:
+    """One statement for a single event and for the whole history, so both always agree."""
+    parts = [f"SELECT v.id, v.rev, '{name}' AS field, {value} AS value FROM revision v JOIN identity i ON i.id=v.id"
+             f" WHERE i.kind IN ({', '.join(repr(k) for k in kinds)})" + (" AND v.event=?1" if event else "") for name, kinds, value in LOOKUPS]
+    return "SELECT id, rev, field, value FROM (" + " UNION ALL ".join(parts) + ") WHERE value IS NOT NULL"
 
 
 def statements(script: str) -> Iterator[str]:
@@ -109,6 +138,9 @@ def migrate(db: sqlite3.Connection, target: int) -> None:
         for number in range(start + 1, target + 1):
             for statement in statements(MIGRATIONS[number]):
                 db.execute(statement)
+        if start < target and target >= 3:
+            db.execute("DELETE FROM lookup")
+            db.execute("INSERT INTO lookup " + lookup_rows(event=False))
         broken = db.execute("PRAGMA foreign_key_check").fetchone()
         if broken:
             raise IntegrityError(f"migration left a broken reference in {broken[0]}")

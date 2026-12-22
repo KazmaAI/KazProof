@@ -548,6 +548,7 @@ class Packet(Record):
     items: tuple[Text, ...]
     status: Literal["open", "claimed", "answered", "expired"] = "open"
     assignee: Text | None = None
+    purpose: Literal["recheck", "review", "assist"] = "review"
 
 
 @_register("event")

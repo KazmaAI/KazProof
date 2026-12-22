@@ -36,7 +36,7 @@ def check(config: Path, *, state_dir: Path | None = None) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     with open_store(project) as store:
         problems = store.problems()
-        kinds = {k: store.count(k) for k in sorted(row[0] for row in store.db.execute("SELECT DISTINCT kind FROM head"))}
+        kinds = {k: store.count(k) for k in store.kinds()}
         events = store.last_event()[0]
     result = {"project": project.project, "format": database.VERSION, "problems": problems, "records": kinds,
               "events": events}

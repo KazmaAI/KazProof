@@ -40,8 +40,13 @@ def backup(store: Store, target: Path) -> dict[str, Any]:
     try:
         database.copy(store.db, temporary / database.FILE)
         with database_view(temporary, store.clock) as view:
+            copied, view.blobs = view.blobs, store.blobs  # Manifests name further content, and only the original has them yet.
             wanted = sorted(view.referenced_blobs())
-            _copy_blobs(store.blobs, BlobStore(temporary / "blobs"), wanted)
+            _copy_blobs(store.blobs, copied, wanted)
+            view.blobs = copied
+            problems = view.problems()
+            if problems:
+                raise IntegrityError(f"the copy is not sound, nothing was saved: {problems[0]}")
             sequence, head = view.last_event()
         report = {"format": FORMAT, "schema": 1, "project": store.project, "engine": __version__,
                   "created_at": utc_text(store.clock()), "database": digest_bytes((temporary / database.FILE).read_bytes()),

@@ -323,6 +323,29 @@ class ExportTests(ImportCase):
                 self.assertEqual([copy.history(x.id) for x in copy.heads(kind)], left, kind)
         self.assertTrue(self.result("import", other / "project.toml", target)["already_imported"])
 
+    def test_decisions_and_the_newest_snapshots_survive(self):
+        """Several captures, recheck work and a baseline. The copy continues exactly where the original stands."""
+        self.cli("import", self.config, self.folder, "--map", "product=product", "--map", "documents=help")
+        for days in (14, 15, 16, 17, 18):
+            self.write("product/settings.toml", f"[retention]\ndays = {days}\n")
+            self.cli("audit", self.config, code=3)
+        self.cli("baseline", "freeze", self.config)
+        self.cli("export", self.config, self.base / "portable.zip")
+        other = self.base / "other"
+        other.mkdir()
+        shutil.copyfile(self.config, other / "project.toml")
+        self.cli("init", other / "project.toml")
+        self.cli("import", other / "project.toml", self.base / "portable.zip")
+        self.assertFalse(self.store().problems())
+        with Store.open(other / ".kazproof", readonly=True) as copy:
+            self.assertFalse(copy.problems())
+            self.assertGreater(copy.count("packet"), 0)
+        for command in (["sources"], ["baseline", "verify"], ["baseline", "list"]):
+            self.assertEqual(self.result(*command, other / "project.toml"), self.result(*command, self.config), command)
+        before = self.result("workspace", "check", other / "project.toml")["events"]
+        self.cli("audit", other / "project.toml", "--no-snapshot", code=3)
+        self.assertEqual(self.result("workspace", "check", other / "project.toml")["events"], before)
+
     def test_altered_export_is_refused(self):
         self.cli("import", self.config, self.folder)
         target = self.base / "portable.zip"

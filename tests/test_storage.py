@@ -1,6 +1,7 @@
 """Durability of the local workspace: atomic writes, history, recovery and migration."""
 from __future__ import annotations
 
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -329,27 +330,28 @@ class MigrationTests(Workspace):
         self.assertFalse(self.store.problems())
         self.assertEqual(self.store.get("claim:retention"), claim())
 
-    def test_real_upgrade_from_format_one(self):
-        """A workspace written by the first storage release keeps its history, runs and references."""
+    def test_upgrade_from_every_earlier_format(self):
+        """The fixtures are dumps of workspaces that the earlier storage code wrote."""
         self.store.close()
-        old = self.base / "first"
-        with patch.object(database, "VERSION", 1), patch.object(database, "MIGRATIONS", {1: database.MIGRATIONS[1]}):
-            with Store.create(old, PROJECT, actor="tester", clock=self.clock) as store:
-                with store.change("seed", actor="tester") as change:
-                    change.save(source())
-                    change.save(claim())
-                    change.save(occurrence())
-                expected = list(store.events())
-                store.db.execute("INSERT INTO run VALUES('run:old','import',?,'0','completed',1,5,NULL,NULL,NULL,?,?,'{}','[]')",
-                                 ("a" * 64, "2027-07-01T00:00:00Z", "2027-07-01T00:00:01Z"))
-        report = Store.upgrade(old)
-        self.assertEqual((report["from"], report["to"]), (1, database.VERSION))
-        with Store.open(old, clock=self.clock) as store:
-            self.assertEqual(list(store.events()), expected)
-            self.assertFalse(store.problems())
-            self.assertEqual([x.id for x in store.runs()], ["run:old"])
-            later = store.start_run("import", "b" * 64, owner="job")
-            self.assertEqual([x.id for x in store.runs()], ["run:old", later.id])
+        for number in range(1, database.VERSION):
+            with self.subTest(format=number):
+                old = self.base / f"format-{number}"
+                (old / "blobs").mkdir(parents=True)
+                with closing(sqlite3.connect(old / database.FILE)) as db:
+                    db.executescript((ROOT / "tests/fixtures" / f"format-{number}.sql").read_text(encoding="utf-8"))
+                    expected = db.execute("SELECT * FROM event ORDER BY seq").fetchall()
+                with self.assertRaisesRegex(InvalidInput, "needs kazproof workspace upgrade"):
+                    Store.open(old)
+                report = Store.upgrade(old)
+                self.assertEqual((report["from"], report["to"]), (number, database.VERSION))
+                with Store.open(old, clock=self.clock) as store:
+                    self.assertEqual(store.db.execute("SELECT * FROM event ORDER BY seq").fetchall(), expected)
+                    self.assertFalse(store.problems())
+                    self.assertEqual(store.get("claim:retention"), claim())
+                    self.assertEqual(store.lookup("path", "source:help guide.md"), ["occ:help-en"])
+                    self.assertEqual([x.id for x in store.runs()], ["run:old"])
+                    later = store.start_run("import", "b" * 64, owner="job")
+                    self.assertEqual([x.id for x in store.runs()], ["run:old", later.id])
         self.store = Store.open(self.root)
 
     def test_successful_migration_keeps_history_and_a_backup(self):

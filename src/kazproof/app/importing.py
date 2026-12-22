@@ -305,13 +305,12 @@ def export(config: Path, target: Path, *, state_dir: Path | None = None) -> Outc
     with open_store(project) as store:
         members: dict[str, bytes] = {}
         counts: dict[str, int] = {}
-        kinds = [row[0] for row in store.db.execute("SELECT DISTINCT kind FROM identity ORDER BY kind")]
-        for kind in kinds:
-            lines = [body for (body,) in store.db.execute(
-                "SELECT v.body FROM revision v JOIN identity i ON i.id=v.id WHERE i.kind=? ORDER BY v.id, v.rev", (kind,))]
+        for kind in store.kinds():
+            lines = list(store.bodies(kind))  # In written order, which tells the newest snapshot of a source.
             counts[kind] = len(lines)
             members[f"records/{kind}.jsonl"] = ("\n".join(lines) + "\n").encode("utf-8")
         members["events.jsonl"] = "".join(r.dump(e) + "\n" for e in store.events()).encode("utf-8")
+        members["runs.jsonl"] = "".join(r.dump(x) + "\n" for x in store.runs() if x.status not in ("running", "staged")).encode("utf-8")
         for name in sorted(store.referenced_blobs()):
             members[f"blobs/{name}"] = store.blobs.get(name)
         sequence, head = store.last_event()
@@ -377,6 +376,13 @@ def _import_export(store: Store, archive: Archive, *, dry_run: bool, actor: str)
     for name, data in content.items():
         if name.startswith("blobs/") or name == "events.jsonl":
             store.blobs.put(data)
+    past = []
+    for number, line in enumerate(content.get("runs.jsonl", b"").decode("utf-8").splitlines(), 1):
+        item = r.load(line, f"runs.jsonl:{number}")
+        if item.kind != "run" or item.project != store.project:
+            raise InvalidInput(f"runs.jsonl:{number} is not a run of this project")
+        past.append(item)
+    store.adopt_runs(past)
     run = store.start_run("import", key, owner=actor)
     _pull(store, run, records())
     return _finished(_activate(store, run, report, (), actor=actor, keep_local=False), run.id)

@@ -164,7 +164,8 @@ class Change:
         broken = db.execute(
             "SELECT f.id, f.rev, f.role, f.target, f.target_rev FROM stage_reference f JOIN adopted a ON a.id=f.id AND a.rev=f.rev"
             " WHERE f.run=?1 AND NOT EXISTS (SELECT 1 FROM revision v WHERE v.id=f.target"
-            " AND (f.target_rev IS NULL OR v.rev=f.target_rev)) LIMIT 1", (run,)).fetchone()
+            " AND (f.target_rev IS NULL OR v.rev=f.target_rev)) AND NOT EXISTS (SELECT 1 FROM run WHERE id=f.target) LIMIT 1",
+            (run,)).fetchone()
         if broken:
             ident, rev, role, target, pin = broken
             raise InvalidInput(f"{ident}@{rev} {role} points to missing {target}{'' if pin is None else f'@{pin}'}")
@@ -277,6 +278,21 @@ class Store:
         finally:
             db.close()
 
+    def frozen(self, members: Iterable[tuple[str, str, int]]) -> Store:
+        """The same history with other newest revisions, given as ID, kind and revision. Read only."""
+        db = database.connect(self.root / database.FILE, readonly=True)
+        try:
+            db.execute("BEGIN")
+            # A temporary table hides the stored one, so every query of this class sees the frozen state.
+            db.execute("CREATE TEMP TABLE head(id TEXT PRIMARY KEY, kind TEXT NOT NULL, rev INTEGER NOT NULL) WITHOUT ROWID")
+            db.executemany("INSERT INTO temp.head VALUES(?,?,?)", members)
+            db.execute("CREATE INDEX temp.frozen_kind ON head(kind, id)")
+            db.execute("COMMIT")
+            return Store(self.root, db, readonly=True, clock=self.clock)
+        except BaseException:
+            db.close()
+            raise
+
     def close(self) -> None:
         self.db.close()
 
@@ -331,6 +347,7 @@ class Store:
             change.check()
             if not change.written and sequence > 1:
                 return
+            self.db.execute("INSERT INTO lookup " + database.lookup_rows(event=True), (sequence,))
             time = utc_text(self.clock())
             content = digest(sorted(change.written))
             values = (sequence, time, actor, operation, reason, len(change.written), content, previous)
@@ -359,7 +376,8 @@ class Store:
         return record
 
     def history(self, ident: str) -> list[r.Record]:
-        rows = self.db.execute("SELECT body, digest, rev FROM revision WHERE id=? ORDER BY rev", (ident,)).fetchall()
+        rows = self.db.execute("SELECT v.body, v.digest, v.rev FROM revision v JOIN head h ON h.id=v.id"
+                               " WHERE v.id=? AND v.rev<=h.rev ORDER BY v.rev", (ident,)).fetchall()
         return [self._decode(body, checksum, f"{ident}@{rev}") for body, checksum, rev in rows]
 
     def heads(self, kind: str) -> Iterator[Any]:
@@ -368,6 +386,48 @@ class Store:
                                " WHERE h.kind=? ORDER BY h.id", (kind,))
         for body, checksum, ident, rev in rows:
             yield self._decode(body, checksum, f"{ident}@{rev}")
+
+    def ids(self, kind: str) -> list[str]:
+        return [row[0] for row in self.db.execute("SELECT id FROM head WHERE kind=? ORDER BY id", (kind,))]
+
+    def kinds(self) -> list[str]:
+        return [row[0] for row in self.db.execute("SELECT DISTINCT kind FROM head ORDER BY kind")]
+
+    def recorded(self, kind: str, *, source: str | None = None) -> list[str]:
+        """IDs in the order their newest revisions were written, oldest first. Times alone could tie."""
+        return [row[0] for row in self.db.execute(
+            "SELECT h.id FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev WHERE h.kind=?1 AND (?2 IS NULL OR EXISTS"
+            " (SELECT 1 FROM reference f WHERE f.id=h.id AND f.rev=h.rev AND f.role='source' AND f.target=?2)) ORDER BY v.event, v.rowid",
+            (kind, source))]
+
+    def last_change(self, kinds: Iterable[str]) -> int:
+        """Number of the newest event that wrote one of these kinds."""
+        return self.db.execute("SELECT coalesce(max(v.event), 0) FROM revision v JOIN identity i ON i.id=v.id"
+                               " WHERE i.kind IN (SELECT value FROM json_each(?))", (json.dumps(list(kinds)),)).fetchone()[0]
+
+    def author(self, ref: str) -> str:
+        """Actor of the event that wrote a revision."""
+        ident, rev = r.split_ref(ref)
+        return self.db.execute("SELECT e.actor FROM revision v JOIN event e ON e.seq=v.event WHERE v.id=? AND v.rev=?", (ident, rev or 1)).fetchone()[0]
+
+    def digests(self, kind: str) -> list[tuple[str, int, str]]:
+        """ID, newest revision and digest of every record of a kind."""
+        return self.db.execute("SELECT v.id, v.rev, v.digest FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev"
+                               " WHERE h.kind=? ORDER BY v.id", (kind,)).fetchall()
+
+    def ever_referenced(self, role: str) -> set[str]:
+        """Targets that the visible history names in this role, including earlier revisions."""
+        return {row[0] for row in self.db.execute(
+            "SELECT DISTINCT f.target FROM reference f JOIN head h ON h.id=f.id AND f.rev<=h.rev WHERE f.role=?", (role,))}
+
+    def body(self, ident: str, rev: int) -> tuple[str, str] | None:
+        """Stored text and digest without interpretation."""
+        return self.db.execute("SELECT body, digest FROM revision WHERE id=? AND rev=?", (ident, rev)).fetchone()
+
+    def bodies(self, kind: str) -> Iterator[str]:
+        """Every revision of a kind as stored, in the order it was written."""
+        for (body,) in self.db.execute("SELECT v.body FROM revision v JOIN identity i ON i.id=v.id WHERE i.kind=? ORDER BY v.rowid", (kind,)):
+            yield body
 
     def count(self, kind: str) -> int:
         return self.db.execute("SELECT count(*) FROM head WHERE kind=?", (kind,)).fetchone()[0]
@@ -379,6 +439,17 @@ class Store:
             " JOIN revision v ON v.id=f.id AND v.rev=f.rev WHERE f.target=?1 AND (?2 IS NULL OR h.kind=?2)"
             " AND (?3 IS NULL OR f.role=?3) ORDER BY v.id", (ident, kind, role)).fetchall()
         return [self._decode(body, checksum, f"{i}@{rev}") for body, checksum, i, rev in rows]
+
+    def lookup(self, name: str, value: str, *, kind: str | None = None) -> list[str]:
+        """IDs whose newest revision has this value in an indexed field."""
+        return [row[0] for row in self.db.execute(
+            "SELECT DISTINCT l.id FROM lookup l JOIN head h ON h.id=l.id AND h.rev=l.rev"
+            " WHERE l.field=?1 AND l.value=?2 AND (?3 IS NULL OR h.kind=?3) ORDER BY l.id", (name, value, kind))]
+
+    def due(self, moment: str) -> list[str]:
+        """Decisions whose evidence can change its answer at or before this instant."""
+        return [row[0] for row in self.db.execute(
+            "SELECT l.id FROM lookup l JOIN head h ON h.id=l.id AND h.rev=l.rev WHERE l.field='due' AND l.value<=? ORDER BY l.id", (moment,))]
 
     def events(self) -> Iterator[r.Event]:
         for seq, time, actor, operation, reason, subjects, content, previous, _ in self.db.execute(
@@ -427,6 +498,20 @@ class Store:
                      predecessor=predecessor, stats=loads(stats),
                      diagnostics=tuple(r.Gap(**d) for d in json.loads(diagnostics)))
 
+    def adopt_runs(self, items: Iterable[r.Run]) -> None:
+        """Keep the finished runs of an imported workspace, because its records name them."""
+        with self.writing():
+            known = {x.id for x in self.runs()}
+            number = len(known)
+            for item in items:
+                if item.status in ACTIVE:
+                    raise InvalidInput(f"{item.id} was not finished")
+                if item.id not in known:
+                    number += 1
+                    self.db.execute("INSERT INTO run VALUES(?,?,?,?,?,?,?,?,NULL,NULL,?,?,?,?,?)", (
+                        item.id, item.operation, item.input_digest, item.engine, item.status, item.attempt, item.cursor, item.predecessor,
+                        item.started_at, item.finished_at, canonical(item.stats), canonical(list(item.diagnostics)), number))
+
     def completed_run(self, operation: str, input_digest: str) -> r.Run | None:
         row = self.db.execute("SELECT id FROM run WHERE operation=? AND input_digest=? AND status='completed'"
                               " ORDER BY number DESC LIMIT 1", (operation, input_digest)).fetchone()
@@ -468,6 +553,12 @@ class Store:
             found.append("the head index differs from history, run rebuild")
         if links != set(self.db.execute("SELECT id, rev, role, target, target_rev FROM reference")):
             found.append("the reference index differs from history, run rebuild")
+        columns = "SELECT id, rev, field, value FROM"
+        derived = f"{columns} ({database.lookup_rows(event=False)})"
+        if (self.db.execute(f"SELECT 1 FROM ({derived} EXCEPT {columns} lookup) LIMIT 1").fetchone()
+                or self.db.execute(f"SELECT 1 FROM ({columns} lookup EXCEPT {derived}) LIMIT 1").fetchone()
+                or self.db.execute("SELECT count(*) FROM lookup").fetchone() != self.db.execute(f"SELECT count(*) FROM ({derived})").fetchone()):
+            found.append("the lookup index differs from history, run rebuild")
         runs = {row[0] for row in self.db.execute("SELECT id FROM run")}
         for ident, rev, role, target, pin in sorted(links, key=str):
             if target in runs:
@@ -496,11 +587,13 @@ class Store:
                 raise IntegrityError("history is damaged, restore a backup: " + damaged[0])
             self.db.execute("DELETE FROM head")
             self.db.execute("DELETE FROM reference")
+            self.db.execute("DELETE FROM lookup")
+            self.db.execute("INSERT INTO lookup " + database.lookup_rows(event=False))
             self.db.executemany("INSERT INTO head VALUES(?,?,?)", [(i, k, v) for i, (k, v) in sorted(heads.items())])
             self.db.executemany("INSERT INTO reference VALUES(?,?,?,?,?)", sorted(links, key=str))
 
     def referenced_blobs(self) -> set[str]:
-        """Content that history needs, including the members listed in snapshot manifests."""
+        """Content that history needs, including the members listed in snapshot and baseline manifests."""
         needed: set[str] = set()
         for (body,) in self.db.execute("SELECT body FROM revision"):
             needed.update(r.blobs(r.load(body)))
@@ -509,4 +602,8 @@ class Store:
             if self.blobs.has(manifest):
                 members = loads(self.blobs.get(manifest).decode("utf-8"), "snapshot manifest")
                 needed.update(e["blob"] for e in members.get("entries", ()) if e.get("blob"))
+        for (body,) in self.db.execute("SELECT v.body FROM revision v JOIN identity i ON i.id=v.id WHERE i.kind='baseline'"):
+            manifest = r.load(body).manifest
+            if self.blobs.has(manifest):
+                needed.update(m["blob"] for m in loads(self.blobs.get(manifest).decode("utf-8"), "baseline manifest")["members"].values())
         return needed

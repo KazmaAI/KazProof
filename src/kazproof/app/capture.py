@@ -37,12 +37,9 @@ def source_record(project: Project, source: Source) -> r.SourceRecord:
 
 
 def latest_snapshot(store: Store, source_id: str) -> r.Snapshot | None:
-    """Newest capture of a source by event order. Retrieval time alone could tie."""
-    row = store.db.execute(
-        "SELECT v.id FROM reference f JOIN revision v ON v.id=f.id AND v.rev=f.rev JOIN identity i ON i.id=f.id"
-        " WHERE f.target=? AND f.role='source' AND i.kind='snapshot' ORDER BY v.event DESC, v.rowid DESC LIMIT 1",
-        (source_id,)).fetchone()
-    return store.get(row[0]) if row else None
+    """Newest capture of a source."""
+    found = store.recorded("snapshot", source=source_id)
+    return store.get(found[-1]) if found else None
 
 
 def manifest_of(store: Store, snapshot: r.Snapshot) -> Manifest:
