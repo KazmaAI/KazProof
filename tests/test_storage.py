@@ -1,0 +1,391 @@
+"""Durability of the local workspace: atomic writes, history, recovery and migration."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+
+from kazproof.domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
+from kazproof.storage import database
+from kazproof.storage.blobs import BlobStore
+from kazproof.storage.recovery import backup, restore
+from kazproof.storage.store import Store
+from support.records import PROJECT, Clock, claim, occurrence, source
+
+
+class Workspace(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name).resolve()
+        self.root = self.base / "حالة" / "state"
+        self.root.parent.mkdir()
+        self.clock = Clock()
+        self.store = Store.create(self.root, PROJECT, actor="tester", clock=self.clock)
+        self.addCleanup(lambda: self.store.close())
+
+    def seed(self):
+        with self.store.change("seed", actor="tester") as change:
+            change.save(source())
+            change.save(claim())
+            change.save(occurrence())
+
+
+class BlobTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.blobs = BlobStore(Path(temp.name) / "blobs")
+
+    def test_same_bytes_are_stored_once_and_verified(self):
+        first = self.blobs.put("نص".encode())
+        self.assertEqual(first, self.blobs.put("نص".encode()))
+        self.assertEqual(self.blobs.get(first).decode(), "نص")
+        self.assertEqual(list(self.blobs), [first])
+        self.assertFalse(self.blobs.problems())
+        path = self.blobs.path(first)
+        os.chmod(path, 0o600)
+        path.write_bytes(b"tampered")
+        with self.assertRaises(IntegrityError):
+            self.blobs.get(first)
+        self.assertEqual(len(self.blobs.problems()), 1)
+        with self.assertRaises(NotFound):
+            self.blobs.get("0" * 64)
+        with self.assertRaises(InvalidInput):
+            self.blobs.path("../../etc/passwd")
+
+    def test_failed_write_leaves_no_partial_content(self):
+        with patch("kazproof.storage.blobs.os.replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.blobs.put(b"content")
+        self.assertEqual(list(self.blobs), [])
+        self.assertFalse([p for p in self.blobs.root.rglob("*") if p.is_file()])
+
+
+class StoreTests(Workspace):
+    def test_revisions_history_and_references(self):
+        self.seed()
+        self.assertEqual(self.store.get("claim:retention"), claim())
+        with self.store.change("edit", actor="writer", reason="New wording") as change:
+            saved = change.save(claim(text="Data is kept for 30 days."))
+            self.assertEqual(saved.rev, 2)
+        self.assertEqual([c.rev for c in self.store.history("claim:retention")], [1, 2])
+        self.assertEqual(self.store.get("claim:retention@1").text, "Retention is 30 days.")
+        self.assertEqual(self.store.get("claim:retention").rev, 2)
+        self.assertEqual([o.id for o in self.store.referrers("claim:retention", kind="occurrence")], ["occ:help-en"])
+        self.assertEqual([c.id for c in self.store.heads("claim")], ["claim:retention"])
+        self.assertEqual([e.operation for e in self.store.events()], ["init", "seed", "edit"])
+        self.assertFalse(self.store.problems())
+        with self.assertRaises(NotFound):
+            self.store.get("claim:absent")
+
+    def test_repeating_a_change_writes_nothing(self):
+        self.seed()
+        before = list(self.store.events())
+        self.seed()
+        self.assertEqual(list(self.store.events()), before)
+
+    def test_broken_change_is_rolled_back_completely(self):
+        self.seed()
+        events = list(self.store.events())
+        with self.assertRaisesRegex(InvalidInput, "claim:absent@1"):
+            with self.store.change("bad", actor="tester") as change:
+                change.save(claim("other"))
+                change.save(occurrence("bad", claim="claim:absent@1"))
+        with self.assertRaises(RuntimeError):
+            with self.store.change("bad", actor="tester") as change:
+                change.save(claim("other"))
+                raise RuntimeError("stop")
+        with self.assertRaisesRegex(InvalidInput, "project"):
+            with self.store.change("bad", actor="tester") as change:
+                change.save(claim("other", project="another"))
+        with self.assertRaisesRegex(Conflict, "revision"):
+            with self.store.change("bad", actor="tester") as change:
+                change.put(claim(rev=5, text="skipped"))
+        self.assertEqual(list(self.store.events()), events)
+        self.assertEqual(len(list(self.store.heads("claim"))), 1)
+
+    def test_finished_change_refuses_more_records(self):
+        with self.store.change("one", actor="tester") as change:
+            change.save(claim())
+        with self.assertRaisesRegex(InvalidInput, "ended"):
+            change.save(claim("late"))
+
+    def test_history_cannot_be_rewritten(self):
+        self.seed()
+        raw = sqlite3.connect(self.root / "kazproof.sqlite3")
+        self.addCleanup(raw.close)
+        for statement in ("UPDATE revision SET body='{}'", "DELETE FROM revision", "UPDATE event SET actor='x'",
+                          "DELETE FROM event", "DELETE FROM identity"):
+            with self.subTest(statement=statement), self.assertRaisesRegex(sqlite3.Error, "append only"):
+                raw.execute(statement)
+        raw.execute("DROP TRIGGER revision_update")
+        raw.execute("UPDATE revision SET body=replace(body, '30 days', '14 days') WHERE id='claim:retention'")
+        raw.commit()
+        self.assertTrue(any("claim:retention@1" in p for p in self.store.problems()))
+        with self.assertRaises(IntegrityError):
+            self.store.get("claim:retention@1")
+
+    def test_event_chain_detects_edited_actor(self):
+        self.seed()
+        raw = sqlite3.connect(self.root / "kazproof.sqlite3")
+        self.addCleanup(raw.close)
+        raw.execute("DROP TRIGGER event_update")
+        raw.execute("UPDATE event SET actor='somebody-else' WHERE seq=2")
+        raw.commit()
+        self.assertTrue(any("event 2" in p for p in self.store.problems()))
+
+    def test_killed_writer_leaves_previous_state(self):
+        self.seed()
+        script = (
+            "import os, sys; sys.path[:0] = sys.argv[2:]\n"
+            "from pathlib import Path\n"
+            "from kazproof.storage.store import Store\n"
+            "from support.records import claim\n"
+            "store = Store.open(Path(sys.argv[1]))\n"
+            "context = store.change('crash', actor='victim')\n"
+            "change = context.__enter__()\n"
+            "change.save(claim('half'))\n"
+            "store.blobs.put(b'orphan')\n"
+            "os._exit(9)\n")
+        result = subprocess.run([sys.executable, "-B", "-c", script, str(self.root), str(ROOT / "src"),
+                                 str(ROOT / "tests")], capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 9, result.stderr)
+        with self.assertRaises(NotFound):
+            self.store.get("claim:half")
+        self.assertFalse(self.store.problems())
+        with self.store.change("after", actor="tester") as change:
+            change.save(claim("half"))
+        self.assertEqual(self.store.get("claim:half").rev, 1)
+
+    def test_simultaneous_writers_are_serialized(self):
+        self.seed()
+        failures, barrier = [], threading.Barrier(4)
+
+        def write(number):
+            try:
+                with Store.open(self.root, clock=self.clock, wait=10) as store:
+                    barrier.wait()
+                    for step in range(5):
+                        with store.change("parallel", actor=f"writer-{number}") as change:
+                            change.save(claim(f"w{number}-{step}"))
+            except Exception as error:  # reported below, a thread cannot fail the test directly
+                failures.append(error)
+        threads = [threading.Thread(target=write, args=(n,)) for n in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(list(self.store.heads("claim"))), 21)
+        self.assertFalse(self.store.problems())
+
+    def test_busy_workspace_reports_conflict(self):
+        with self.store.change("long", actor="one") as change:
+            change.save(claim())
+            with Store.open(self.root, wait=0) as other:
+                self.assertEqual(list(other.heads("claim")), [], "readers keep the last committed view")
+                with self.assertRaisesRegex(Conflict, "another process"):
+                    with other.change("second", actor="two"):
+                        pass
+
+    def test_read_only_view_cannot_write(self):
+        self.seed()
+        with Store.open(self.root, readonly=True) as view:
+            self.assertEqual(view.get("claim:retention"), claim())
+            with self.assertRaisesRegex(InvalidInput, "read-only"):
+                with view.change("x", actor="tester"):
+                    pass
+
+    def test_derived_tables_rebuild_from_history(self):
+        self.seed()
+        raw = sqlite3.connect(self.root / "kazproof.sqlite3")
+        self.addCleanup(raw.close)
+        raw.execute("DELETE FROM head")
+        raw.execute("DELETE FROM reference")
+        raw.commit()
+        self.assertTrue(self.store.problems())
+        self.store.rebuild()
+        self.assertFalse(self.store.problems())
+        self.assertEqual([o.id for o in self.store.referrers("claim:retention")], ["occ:help-en"])
+
+
+class RunTests(Workspace):
+    def test_cursor_resumes_only_the_same_input(self):
+        run = self.store.start_run("import", "a" * 64, owner="job-1")
+        with self.store.change("import", actor="tester", run=run) as change:
+            change.save(claim("one"))
+            run.advance(100, {"rows": 100})
+        self.assertEqual(self.store.run(run.id).cursor, 100)
+        with self.assertRaisesRegex(Conflict, "job-1"):
+            self.store.start_run("import", "a" * 64, owner="job-2")
+        self.clock.advance(hours=1)
+        again = self.store.start_run("import", "a" * 64, owner="job-2")
+        self.assertEqual((again.id, again.cursor, again.attempt), (run.id, 100, 2))
+        # The first worker lost its lease and must not move the cursor.
+        with self.assertRaisesRegex(Conflict, "lease"):
+            run.advance(200)
+        again.finish("completed", {"rows": 100})
+        self.assertEqual(self.store.run(run.id).status, "completed")
+        fresh = self.store.start_run("import", "b" * 64, owner="job-3", predecessor=run.id)
+        self.assertNotEqual(fresh.id, run.id)
+        self.assertEqual(self.store.run(fresh.id).predecessor, run.id)
+
+    def test_cursor_rolls_back_with_its_output(self):
+        run = self.store.start_run("import", "a" * 64, owner="job")
+        with self.assertRaises(RuntimeError):
+            with self.store.change("import", actor="tester", run=run) as change:
+                change.save(claim("one"))
+                run.advance(10)
+                raise RuntimeError("cancelled")
+        self.assertEqual(self.store.run(run.id).cursor, 0)
+        self.assertEqual(list(self.store.heads("claim")), [])
+
+    def test_changed_input_abandons_the_interrupted_run(self):
+        run = self.store.start_run("import", "a" * 64, owner="job")
+        self.clock.advance(hours=1)
+        other = self.store.start_run("import", "b" * 64, owner="job", predecessor=run.id)
+        self.assertEqual(self.store.run(run.id).status, "abandoned")
+        self.assertEqual(self.store.run(other.id).predecessor, run.id)
+
+
+class RecoveryTests(Workspace):
+    def test_backup_and_restore_to_a_new_root(self):
+        self.seed()
+        digest = self.store.blobs.put(b"manifest")
+        with self.store.change("receipt", actor="tester") as change:
+            from kazproof.domain.records import Receipt
+            change.save(Receipt(id="receipt:x", rev=1, project=PROJECT, name="x", method="m", outcome="passed",
+                                performed_at="2027-07-01T00:00:00Z", artifact=digest))
+        self.store.blobs.put(b"unreferenced")
+        report = backup(self.store, self.base / "copy")
+        self.assertEqual(report["blobs"], 1)
+        target = self.base / "elsewhere" / "state"
+        restored = restore(self.base / "copy", target)
+        self.addCleanup(restored.close)
+        self.assertEqual(list(restored.events()), list(self.store.events()))
+        self.assertEqual(restored.blobs.get(digest), b"manifest")
+        self.assertFalse(restored.problems())
+        with self.assertRaisesRegex(InvalidInput, "exists"):
+            restore(self.base / "copy", target)
+        with self.assertRaisesRegex(InvalidInput, "exists"):
+            backup(self.store, self.base / "copy")
+
+    def test_incomplete_or_altered_backup_is_refused(self):
+        digest = self.store.blobs.put(b"manifest")
+        with self.store.change("receipt", actor="tester") as change:
+            from kazproof.domain.records import Receipt
+            change.save(Receipt(id="receipt:x", rev=1, project=PROJECT, name="x", method="m", outcome="passed",
+                                performed_at="2027-07-01T00:00:00Z", artifact=digest))
+        good = self.base / "good"
+        backup(self.store, good)
+        blob = next(p for p in (good / "blobs").rglob("*") if p.is_file())
+
+        def broken(name, act):
+            copy = self.base / name
+            shutil.copytree(good, copy)
+            act(copy)
+            target = self.base / (name + "-state")
+            with self.subTest(name=name), self.assertRaises(IntegrityError):
+                restore(copy, target)
+            self.assertFalse(target.exists())
+        broken("missing", lambda c: (c / blob.relative_to(good)).unlink())
+        broken("changed", lambda c: (os.chmod(c / blob.relative_to(good), 0o600),
+                                     (c / blob.relative_to(good)).write_bytes(b"x")))
+        broken("database", lambda c: (c / "kazproof.sqlite3").write_bytes(b"not a database"))
+        broken("manifest", lambda c: (c / "backup.json").write_text("{}", encoding="utf-8"))
+        with self.store.change("dangling", actor="tester") as change:
+            self.store.blobs.path(digest).chmod(0o600)
+            self.store.blobs.path(digest).unlink()
+            change.save(claim())
+        with self.assertRaisesRegex(IntegrityError, "missing"):
+            backup(self.store, self.base / "partial")
+        self.assertFalse((self.base / "partial").exists())
+
+
+class MigrationTests(Workspace):
+    def test_interrupted_migration_keeps_the_previous_version(self):
+        self.seed()
+        self.store.close()
+        current = database.VERSION
+        bad = {**database.MIGRATIONS, current + 1: "CREATE TABLE extra(a); INSERT INTO extra VALUES(1); BROKEN;"}
+        with patch.object(database, "MIGRATIONS", bad), patch.object(database, "VERSION", current + 1):
+            with self.assertRaisesRegex(InvalidInput, "upgrade"):
+                Store.open(self.root)
+            with self.assertRaises(IntegrityError):
+                Store.upgrade(self.root)
+        self.store = Store.open(self.root)
+        self.assertFalse(self.store.problems())
+        self.assertEqual(self.store.get("claim:retention"), claim())
+
+    def test_successful_migration_keeps_history_and_a_backup(self):
+        self.seed()
+        self.store.close()
+        current = database.VERSION
+        good = {**database.MIGRATIONS, current + 1: "CREATE TABLE extra(a); INSERT INTO extra VALUES('a;b');"}
+        with patch.object(database, "MIGRATIONS", good), patch.object(database, "VERSION", current + 1):
+            report = Store.upgrade(self.root)
+            self.assertEqual((report["from"], report["to"]), (current, current + 1))
+            self.assertTrue((self.root / report["backup"]).is_file())
+            with Store.open(self.root) as store:
+                self.assertEqual(store.get("claim:retention"), claim())
+                self.assertFalse(store.problems())
+        # The newer format is refused by the older release and the backup still opens there.
+        with self.assertRaisesRegex(InvalidInput, "newer"):
+            Store.open(self.root)
+        shutil.copyfile(self.root / report["backup"], self.root / "kazproof.sqlite3")
+        self.store = Store.open(self.root)
+        self.assertEqual(self.store.get("claim:retention"), claim())
+
+    def test_foreign_or_damaged_state_is_never_adopted(self):
+        other = self.base / "other"
+        other.mkdir()
+        (other / "notes.txt").write_text("mine", encoding="utf-8")
+        with self.assertRaisesRegex(InvalidInput, "not empty"):
+            Store.create(other, PROJECT, actor="tester")
+        self.assertEqual([p.name for p in other.iterdir()], ["notes.txt"])
+        with self.assertRaisesRegex(InvalidInput, "init"):
+            Store.open(other)
+        sqlite3.connect(other / "kazproof.sqlite3").execute("CREATE TABLE a(b)").connection.close()
+        with self.assertRaises(InvalidInput):
+            Store.open(other)
+
+
+class InitTests(unittest.TestCase):
+    def test_init_is_repeatable_and_touches_only_state(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            shutil.copyfile(ROOT / "examples/project.toml", base / "project.toml")
+            env = dict(os.environ, PYTHONPATH=str(ROOT / "src"), PYTHONUTF8="1")
+
+            def run(*args, code=0):
+                result = subprocess.run([sys.executable, "-B", "-m", "kazproof", *map(str, args)], cwd=base, env=env,
+                                        capture_output=True, text=True, encoding="utf-8", timeout=30)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                return result
+            first = json.loads(run("init", "project.toml", "--json").stdout)
+            self.assertTrue(first["result"]["created"])
+            again = json.loads(run("init", "project.toml", "--json").stdout)
+            self.assertFalse(again["result"]["created"])
+            self.assertEqual(sorted(p.name for p in base.iterdir()), [".kazproof", "project.toml"])
+            check = json.loads(run("workspace", "check", "project.toml", "--json").stdout)
+            self.assertEqual(check["result"]["problems"], [])
+            text = (base / "project.toml").read_text("utf8").replace('project = "sample-help"', 'project = "another"')
+            (base / "project.toml").write_text(text, encoding="utf8")
+            self.assertIn("sample-help", run("init", "project.toml", code=2).stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

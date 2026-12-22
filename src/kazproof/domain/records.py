@@ -77,6 +77,8 @@ def _relative(value: str) -> bool:
             and not re.match(r"[A-Za-z]:", value) and all(p not in ("", ".", "..") for p in value.split("/")))
 
 
+# A digest whose bytes must exist in the content store of the same workspace.
+Blob = Annotated[Digest, RefTo("blob", True)]
 RelativePath = Annotated[str, Check("a relative path with forward slashes and no dot segments", _relative)]
 
 
@@ -86,7 +88,7 @@ class Origin(Structure):
 
     namespace: Text
     id: Text
-    raw: Digest | None = None
+    raw: Blob | None = None
     row: Positive | None = None
     run: Text | None = None
 
@@ -197,7 +199,7 @@ class SourceRecord(Record):
 class Snapshot(Record):
     source: _reference("source", False)
     revision: Text
-    manifest: Digest
+    manifest: Blob
     retrieved_at: Time
     adapter: Text
     adapter_version: Text
@@ -221,7 +223,7 @@ class Artifact(Record):
     path: RelativePath
     status: Literal["captured", "binary", "link", "too_large", "unreadable", "changed_while_reading",
                     "submodule", "pointer", "denied"]
-    blob: Digest | None = None
+    blob: Blob | None = None
     size: Count | None = None
     media_type: Text | None = None
     language: Text | None = None
@@ -376,7 +378,7 @@ class Receipt(Record):
     population: Text | None = None
     value: Any = None
     unit: Text | None = None
-    artifact: Digest | None = None
+    artifact: Blob | None = None
     limitations: tuple[Text, ...] = ()
     scope: Scope = field(default_factory=Scope)
 
@@ -473,7 +475,7 @@ class Remediation(Record):
                     "reopened"]
     editor: Text
     summary: Text
-    patch: Digest | None = None
+    patch: Blob | None = None
     before: tuple[_reference("snapshot", False), ...] = ()
     after: tuple[_reference("snapshot", False), ...] = ()
     outstanding: tuple[_reference("occurrence", False), ...] = ()
@@ -494,7 +496,7 @@ class Remediation(Record):
 @dataclass(frozen=True)
 class Baseline(Record):
     label: Literal["audit", "provisional", "exceptions", "clean"]
-    manifest: Digest
+    manifest: Blob
     snapshots: tuple[_reference("snapshot", False), ...]
     engine: Text
     policy: Digest
@@ -603,10 +605,22 @@ def _reference_fields(cls: type) -> tuple[tuple[str, RefTo, bool], ...]:
 def references(record: Record) -> Iterator[tuple[str, str, int | None, str]]:
     """Yield field, target ID, pinned revision and expected kind for each reference."""
     for name, target, many in _reference_fields(type(record)):
+        if target.kind == "blob":
+            continue
         value = getattr(record, name)
         for item in value if many else (() if value is None else (value,)):
             ident, rev = split_ref(item)
             yield name, ident, rev, target.kind
+
+
+def blobs(record: Record) -> Iterator[str]:
+    """Digests named by the record itself. Members listed inside a manifest are not included."""
+    for name, target, _ in _reference_fields(type(record)):
+        if target.kind == "blob" and (value := getattr(record, name)) is not None:
+            yield value
+    origin = getattr(record, "origin", None)
+    if origin is not None and origin.raw is not None:
+        yield origin.raw
 
 
 def check_references(items: Iterable[Record]) -> None:

@@ -1,0 +1,438 @@
+"""Transactional record store. One writer at a time, readers keep the last committed view."""
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import tempfile
+from typing import Any
+
+from .. import __version__
+from ..domain import records as r
+from ..domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
+from ..domain.wire import canonical, digest, digest_bytes, loads, utc_text
+from . import database
+from .blobs import BlobStore, write_atomic
+
+Clock = Callable[[], datetime]
+LEASE = timedelta(minutes=10)
+ACTIVE = ("running", "staged")
+
+
+def system_clock() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _event_digest(sequence: int, time: str, actor: str, operation: str, reason: str, subjects: int,
+                  content: str, previous: str | None) -> str:
+    return digest([sequence, time, actor, operation, reason, subjects, content, previous])
+
+
+@dataclass
+class RunHandle:
+    """A leased unit of work. The attempt number fences off a worker that lost its lease."""
+
+    store: Store
+    id: str
+    attempt: int
+    cursor: int
+
+    def _update(self, assignments: str, values: tuple[Any, ...]) -> None:
+        db = self.store.db
+        row = db.execute("SELECT attempt, status FROM run WHERE id=?", (self.id,)).fetchone()
+        if row is None or row[0] != self.attempt or row[1] not in ACTIVE:
+            raise Conflict(f"{self.id} lost its lease, another worker continued it")
+        db.execute(f"UPDATE run SET {assignments} WHERE id=?", (*values, self.id))
+
+    def advance(self, cursor: int, stats: Any = None, *, status: str = "running") -> None:
+        """Persist progress. Inside a change it commits or rolls back with the produced records."""
+        until = utc_text(self.store.clock() + LEASE)
+        with self.store.writing():
+            self._update("cursor=?, status=?, lease_until=?, stats=?",
+                         (cursor, status, until, canonical({} if stats is None else stats)))
+        self.cursor = cursor
+
+    def finish(self, status: str, stats: Any = None, diagnostics: Iterable[r.Gap] = ()) -> None:
+        if status not in ("completed", "failed", "cancelled"):
+            raise InvalidInput("a run finishes as completed, failed or cancelled")
+        with self.store.writing():
+            self._update("status=?, finished_at=?, lease_until=NULL, owner=NULL, stats=?, diagnostics=?",
+                         (status, utc_text(self.store.clock()), canonical({} if stats is None else stats),
+                          canonical(list(diagnostics))))
+
+
+class Change:
+    """Records written by one event. Obtain it from Store.change."""
+
+    def __init__(self, store: Store, sequence: int):
+        self.store = store
+        self.sequence = sequence
+        self.open = True
+        self.written: list[tuple[str, str]] = []
+        self._targets: dict[tuple[str, int | None], str] = {}
+
+    def put(self, record: r.Record) -> r.Record:
+        """Append exactly this revision. The next revision number is required."""
+        store = self.store
+        if not self.open:
+            raise InvalidInput("this change already ended, start a new one")
+        if record.project != store.project:
+            raise InvalidInput(f"{record.ref} belongs to project {record.project}, workspace is {store.project}")
+        if type(record) in (r.Run, r.Event):
+            raise InvalidInput("runs and events are written by the store itself")
+        body = r.dump(record)
+        checksum = digest_bytes(body.encode("utf-8"))
+        db = store.db
+        row = db.execute("SELECT rev FROM head WHERE id=?", (record.id,)).fetchone()
+        current = row[0] if row else 0
+        if record.rev != current + 1:
+            raise Conflict(f"{record.id} is at revision {current}, cannot write revision {record.rev}")
+        if not current:
+            db.execute("INSERT INTO identity VALUES(?,?,?)", (record.id, record.kind, self.sequence))
+        db.execute("INSERT INTO revision(id, rev, event, digest, body) VALUES(?,?,?,?,?)",
+                   (record.id, record.rev, self.sequence, checksum, body))
+        db.execute("INSERT INTO head VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET rev=excluded.rev",
+                   (record.id, record.kind, record.rev))
+        for role, target, rev, _ in r.references(record):
+            db.execute("INSERT INTO reference VALUES(?,?,?,?,?)", (record.id, record.rev, role, target, rev))
+            self._targets.setdefault((target, rev), f"{record.ref} {role}")
+        self.written.append((record.ref, checksum))
+        return record
+
+    def save(self, record: r.Record) -> r.Record:
+        """Append a revision unless the newest one already says the same."""
+        row = self.store.db.execute(
+            "SELECT h.rev, v.body FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev WHERE h.id=?",
+            (record.id,)).fetchone()
+        if row is None:
+            return self.put(replace(record, rev=1) if record.rev != 1 else record)
+        candidate = replace(record, rev=row[0]) if record.rev != row[0] else record
+        if r.dump(candidate) == row[1]:
+            return candidate
+        return self.put(replace(record, rev=row[0] + 1))
+
+    def check(self) -> None:
+        for (target, rev), owner in self._targets.items():
+            query = "SELECT 1 FROM revision WHERE id=? AND (? IS NULL OR rev=?) LIMIT 1"
+            if not self.store.db.execute(query, (target, rev, rev)).fetchone():
+                raise InvalidInput(f"{owner} points to missing {target}{'' if rev is None else f'@{rev}'}")
+
+
+class Store:
+    def __init__(self, root: Path, db: sqlite3.Connection, *, readonly: bool, clock: Clock):
+        self.root = root
+        self.db = db
+        self.readonly = readonly
+        self.clock = clock
+        self.blobs = BlobStore(root / "blobs")
+        self._depth = 0
+        row = db.execute("SELECT value FROM meta WHERE key='project'").fetchone()
+        if row is None:
+            raise IntegrityError("the workspace has no project name, restore a backup")
+        self.project: str = row[0]
+
+    # Opening -------------------------------------------------------------------------------
+
+    @classmethod
+    def create(cls, root: Path, project: str, *, actor: str, clock: Clock = system_clock) -> Store:
+        """Create a workspace beside its final place and move it in one step."""
+        if root.exists() and (not root.is_dir() or any(root.iterdir())):
+            raise InvalidInput(f"state directory {root.name} is not empty and holds no workspace")
+        root.parent.mkdir(parents=True, exist_ok=True)
+        temporary = Path(tempfile.mkdtemp(dir=root.parent, prefix=".kazproof-init-"))
+        try:
+            (temporary / "blobs").mkdir()
+            write_atomic(temporary / ".gitignore", b"# Local audit state. Never commit it.\n*\n")
+            sqlite3.connect(temporary / database.FILE).close()
+            db = database.connect(temporary / database.FILE)
+            try:
+                database.migrate(db, database.VERSION)
+                db.execute("INSERT INTO meta VALUES('project', ?)", (project,))
+                store = cls(temporary, db, readonly=False, clock=clock)
+                with store.change("init", actor=actor, reason=f"Created by {__version__}"):
+                    pass
+            finally:
+                db.close()
+            if root.exists():
+                root.rmdir()
+            os.rename(temporary, root)
+        except BaseException:
+            shutil.rmtree(temporary, ignore_errors=True)
+            raise
+        return cls.open(root, clock=clock)
+
+    @classmethod
+    def open(cls, root: Path, *, readonly: bool = False, clock: Clock = system_clock, wait: float = 5.0) -> Store:
+        path = root / database.FILE
+        if not path.is_file():
+            raise InvalidInput("no workspace found, run kazproof init first")
+        try:
+            db = database.connect(path, readonly=readonly, wait=wait)
+        except sqlite3.Error as error:
+            raise IntegrityError(f"cannot open the workspace database: {error}") from None
+        try:
+            found = database.version(db)
+            if found > database.VERSION:
+                raise InvalidInput(f"workspace format {found} is newer than this release ({database.VERSION})")
+            if found < database.VERSION:
+                raise InvalidInput(f"workspace format {found} needs kazproof workspace upgrade")
+            return cls(root, db, readonly=readonly, clock=clock)
+        except BaseException:
+            db.close()
+            raise
+
+    @classmethod
+    def upgrade(cls, root: Path) -> dict[str, Any]:
+        """Back up and migrate. A failed step leaves the previous version in place."""
+        path = root / database.FILE
+        if not path.is_file():
+            raise InvalidInput("no workspace found, run kazproof init first")
+        db = database.connect(path)
+        try:
+            found = database.version(db)
+            if found > database.VERSION:
+                raise InvalidInput(f"workspace format {found} is newer than this release ({database.VERSION})")
+            if found == database.VERSION:
+                return {"from": found, "to": found, "backup": None}
+            folder = root / "backups"
+            folder.mkdir(exist_ok=True)
+            name = f"before-format-{found + 1}.sqlite3"
+            number = 1
+            while (folder / name).exists():
+                number += 1
+                name = f"before-format-{found + 1}-{number}.sqlite3"
+            database.copy(db, folder / name)
+            database.migrate(db, database.VERSION)
+            return {"from": found, "to": database.VERSION, "backup": f"backups/{name}"}
+        finally:
+            db.close()
+
+    def close(self) -> None:
+        self.db.close()
+
+    def __enter__(self) -> Store:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    # Writing -------------------------------------------------------------------------------
+
+    @contextmanager
+    def writing(self) -> Iterator[None]:
+        """Join the current transaction or open a short one."""
+        if self._depth:
+            yield
+            return
+        if self.readonly:
+            raise InvalidInput("the workspace was opened read-only")
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as error:
+            if "locked" in str(error) or "busy" in str(error):
+                raise Conflict("another process is writing to this workspace, try again") from None
+            raise
+        self._depth = 1
+        try:
+            yield
+            self.db.execute("COMMIT")
+        except BaseException:
+            if self.db.in_transaction:
+                self.db.execute("ROLLBACK")
+            raise
+        finally:
+            self._depth = 0
+
+    @contextmanager
+    def change(self, operation: str, *, actor: str, reason: str = "", run: RunHandle | None = None) -> Iterator[Change]:
+        """All records of the block become visible together, described by one event."""
+        if self._depth:
+            raise InvalidInput("finish the current change before starting another")
+        if not actor.strip():
+            raise InvalidInput("name the actor responsible for this change")
+        with self.writing():
+            row = self.db.execute("SELECT seq, digest FROM event ORDER BY seq DESC LIMIT 1").fetchone()
+            sequence, previous = (row[0] + 1, row[1]) if row else (1, None)
+            change = Change(self, sequence)
+            try:
+                yield change
+            finally:
+                change.open = False
+            change.check()
+            if not change.written and sequence > 1:
+                return
+            time = utc_text(self.clock())
+            content = digest(sorted(change.written))
+            values = (sequence, time, actor, operation, reason, len(change.written), content, previous)
+            self.db.execute("INSERT INTO event VALUES(?,?,?,?,?,?,?,?,?)", (*values, _event_digest(*values)))
+
+    # Reading -------------------------------------------------------------------------------
+
+    def _decode(self, body: str, checksum: str, ref: str) -> r.Record:
+        if digest_bytes(body.encode("utf-8")) != checksum:
+            raise IntegrityError(f"{ref} was altered after it was written")
+        return r.load(body, ref)
+
+    def find(self, ref: str) -> r.Record | None:
+        ident, rev = r.split_ref(ref)
+        if rev is None:
+            row = self.db.execute("SELECT v.body, v.digest FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev"
+                                  " WHERE h.id=?", (ident,)).fetchone()
+        else:
+            row = self.db.execute("SELECT body, digest FROM revision WHERE id=? AND rev=?", (ident, rev)).fetchone()
+        return self._decode(row[0], row[1], ref) if row else None
+
+    def get(self, ref: str) -> r.Record:
+        record = self.find(ref)
+        if record is None:
+            raise NotFound(f"{ref} does not exist in this workspace")
+        return record
+
+    def history(self, ident: str) -> list[r.Record]:
+        rows = self.db.execute("SELECT body, digest, rev FROM revision WHERE id=? ORDER BY rev", (ident,)).fetchall()
+        return [self._decode(body, checksum, f"{ident}@{rev}") for body, checksum, rev in rows]
+
+    def heads(self, kind: str) -> Iterator[Any]:
+        """Newest revision of every record of a kind, ordered by ID."""
+        rows = self.db.execute("SELECT v.body, v.digest, v.id, v.rev FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev"
+                               " WHERE h.kind=? ORDER BY h.id", (kind,))
+        for body, checksum, ident, rev in rows:
+            yield self._decode(body, checksum, f"{ident}@{rev}")
+
+    def count(self, kind: str) -> int:
+        return self.db.execute("SELECT count(*) FROM head WHERE kind=?", (kind,)).fetchone()[0]
+
+    def referrers(self, ident: str, *, kind: str | None = None, role: str | None = None) -> list[Any]:
+        """Newest revisions that point to an identity."""
+        rows = self.db.execute(
+            "SELECT DISTINCT v.body, v.digest, v.id, v.rev FROM reference f JOIN head h ON h.id=f.id AND h.rev=f.rev"
+            " JOIN revision v ON v.id=f.id AND v.rev=f.rev WHERE f.target=?1 AND (?2 IS NULL OR h.kind=?2)"
+            " AND (?3 IS NULL OR f.role=?3) ORDER BY v.id", (ident, kind, role)).fetchall()
+        return [self._decode(body, checksum, f"{i}@{rev}") for body, checksum, i, rev in rows]
+
+    def events(self) -> Iterator[r.Event]:
+        for seq, time, actor, operation, reason, subjects, content, previous, _ in self.db.execute(
+                "SELECT * FROM event ORDER BY seq"):
+            yield r.Event(id=f"event:{seq}", rev=1, project=self.project, sequence=seq, operation=operation, actor=actor,
+                          time=time, content=content, subjects=subjects, reason=reason, previous=previous)
+
+    def last_event(self) -> tuple[int, str]:
+        return self.db.execute("SELECT seq, digest FROM event ORDER BY seq DESC LIMIT 1").fetchone()
+
+    # Runs ----------------------------------------------------------------------------------
+
+    def start_run(self, operation: str, input_digest: str, *, owner: str, predecessor: str | None = None) -> RunHandle:
+        """Resume an interrupted run for the same input, otherwise start a linked new one."""
+        now = utc_text(self.clock())
+        until = utc_text(self.clock() + LEASE)
+        with self.writing():
+            for ident, found, attempt, cursor, holder, lease in self.db.execute(
+                    "SELECT id, input_digest, attempt, cursor, owner, lease_until FROM run"
+                    " WHERE operation=? AND status IN ('running','staged') ORDER BY started_at, id", (operation,)).fetchall():
+                if lease and lease > now and holder != owner:
+                    raise Conflict(f"{operation} is already running for {holder} until {lease}")
+                if found == input_digest:
+                    self.db.execute("UPDATE run SET attempt=attempt+1, owner=?, lease_until=? WHERE id=?",
+                                    (owner, until, ident))
+                    return RunHandle(self, ident, attempt + 1, cursor)
+                self.db.execute("UPDATE run SET status='abandoned', finished_at=?, owner=NULL, lease_until=NULL WHERE id=?",
+                                (now, ident))
+                predecessor = predecessor or ident
+            number = self.db.execute("SELECT count(*) FROM run").fetchone()[0] + 1
+            ident = r.make_id("run", operation, input_digest, number)
+            self.db.execute("INSERT INTO run VALUES(?,?,?,?,'running',1,0,?,?,?,?,NULL,'{}','[]')",
+                            (ident, operation, input_digest, __version__, predecessor, owner, until, now))
+        return RunHandle(self, ident, 1, 0)
+
+    def run(self, ident: str) -> r.Run:
+        row = self.db.execute("SELECT operation, input_digest, engine, status, attempt, cursor, predecessor, started_at,"
+                              " finished_at, stats, diagnostics FROM run WHERE id=?", (ident,)).fetchone()
+        if row is None:
+            raise NotFound(f"{ident} does not exist in this workspace")
+        operation, source, engine, status, attempt, cursor, predecessor, started, finished, stats, diagnostics = row
+        return r.Run(id=ident, rev=1, project=self.project, operation=operation, input_digest=source, engine=engine,
+                     status=status, started_at=started, attempt=attempt, cursor=cursor, finished_at=finished,
+                     predecessor=predecessor, stats=loads(stats),
+                     diagnostics=tuple(r.Gap(**d) for d in json.loads(diagnostics)))
+
+    def runs(self, operation: str | None = None) -> list[r.Run]:
+        rows = self.db.execute("SELECT id FROM run WHERE ?1 IS NULL OR operation=?1 ORDER BY started_at, id", (operation,))
+        return [self.run(row[0]) for row in rows.fetchall()]
+
+    # Integrity -----------------------------------------------------------------------------
+
+    def _derived(self) -> tuple[dict[str, tuple[str, int]], set[tuple[Any, ...]], list[str]]:
+        heads: dict[str, tuple[str, int]] = {}
+        links: set[tuple[Any, ...]] = set()
+        damaged = []
+        for ident, rev, checksum, body, kind in self.db.execute(
+                "SELECT v.id, v.rev, v.digest, v.body, i.kind FROM revision v JOIN identity i ON i.id=v.id ORDER BY v.id, v.rev"):
+            try:
+                record = self._decode(body, checksum, f"{ident}@{rev}")
+            except (IntegrityError, InvalidInput) as error:
+                damaged.append(str(error))
+                heads[ident] = (kind, rev)
+                continue
+            if (record.id, record.rev, record.kind) != (ident, rev, kind):
+                damaged.append(f"{ident}@{rev} is stored under the wrong identity")
+            if rev != heads.get(ident, (kind, 0))[1] + 1:
+                damaged.append(f"{ident} has a gap before revision {rev}")
+            heads[ident] = (kind, rev)
+            links.update((ident, rev, role, target, pin) for role, target, pin, _ in r.references(record))
+        return heads, links, damaged
+
+    def problems(self, *, content: bool = True) -> list[str]:
+        """Every detected inconsistency. An empty list means the workspace is sound."""
+        found = [f"database {row[0]}" for row in self.db.execute("PRAGMA integrity_check") if row[0] != "ok"]
+        found += [f"broken reference in {row[0]}" for row in self.db.execute("PRAGMA foreign_key_check")]
+        heads, links, damaged = self._derived()
+        found += damaged
+        if heads != {i: (k, v) for i, k, v in self.db.execute("SELECT id, kind, rev FROM head")}:
+            found.append("the head index differs from history, run rebuild")
+        if links != set(self.db.execute("SELECT id, rev, role, target, target_rev FROM reference")):
+            found.append("the reference index differs from history, run rebuild")
+        for ident, rev, role, target, pin in sorted(links, key=str):
+            if target not in heads or pin is not None and pin > heads[target][1]:
+                found.append(f"{ident}@{rev} {role} points to missing {target}")
+        previous = None
+        for seq, (number, time, actor, operation, reason, subjects, body, prior, checksum) in enumerate(
+                self.db.execute("SELECT * FROM event ORDER BY seq").fetchall(), 1):
+            written = [(f"{i}@{v}", d) for i, v, d in self.db.execute(
+                "SELECT id, rev, digest FROM revision WHERE event=?", (number,))]
+            if (number != seq or prior != previous or subjects != len(written) or body != digest(sorted(written))
+                    or checksum != _event_digest(number, time, actor, operation, reason, subjects, body, prior)):
+                found.append(f"event {number} does not match its content or predecessor")
+            previous = checksum
+        if content:
+            found += [f"missing content {d}" for d in sorted(self.referenced_blobs()) if not self.blobs.has(d)]
+            found += self.blobs.problems()
+        return found
+
+    def rebuild(self) -> None:
+        """Recreate derived tables from the durable history."""
+        with self.writing():
+            heads, links, damaged = self._derived()
+            if damaged:
+                raise IntegrityError("history is damaged, restore a backup: " + damaged[0])
+            self.db.execute("DELETE FROM head")
+            self.db.execute("DELETE FROM reference")
+            self.db.executemany("INSERT INTO head VALUES(?,?,?)", [(i, k, v) for i, (k, v) in sorted(heads.items())])
+            self.db.executemany("INSERT INTO reference VALUES(?,?,?,?,?)", sorted(links, key=str))
+
+    def referenced_blobs(self) -> set[str]:
+        """Content that history needs, including the members listed in snapshot manifests."""
+        needed: set[str] = set()
+        for (body,) in self.db.execute("SELECT body FROM revision"):
+            needed.update(r.blobs(r.load(body)))
+        for (body,) in self.db.execute("SELECT v.body FROM revision v JOIN identity i ON i.id=v.id WHERE i.kind='snapshot'"):
+            manifest = r.load(body).manifest
+            if self.blobs.has(manifest):
+                members = loads(self.blobs.get(manifest).decode("utf-8"), "snapshot manifest")
+                needed.update(e["blob"] for e in members.get("entries", ()) if e.get("blob"))
+        return needed

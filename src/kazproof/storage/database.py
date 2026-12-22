@@ -1,0 +1,115 @@
+"""SQLite schema, migrations and connections. Only this package issues SQL."""
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+
+from ..domain.errors import IntegrityError, InvalidInput
+
+FILE = "kazproof.sqlite3"
+APPLICATION = 0x4B5A5046  # "KZPF", so other SQLite files are not adopted by accident.
+
+MIGRATIONS = {
+    1: """
+    CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+    CREATE TABLE event(
+        seq INTEGER PRIMARY KEY CHECK(seq > 0), time TEXT NOT NULL, actor TEXT NOT NULL, operation TEXT NOT NULL,
+        reason TEXT NOT NULL, subjects INTEGER NOT NULL, content TEXT NOT NULL, previous TEXT, digest TEXT NOT NULL UNIQUE);
+    CREATE TABLE identity(
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, event INTEGER NOT NULL REFERENCES event(seq) DEFERRABLE INITIALLY DEFERRED
+    ) WITHOUT ROWID;
+    CREATE TABLE revision(
+        id TEXT NOT NULL REFERENCES identity(id), rev INTEGER NOT NULL CHECK(rev > 0),
+        event INTEGER NOT NULL REFERENCES event(seq) DEFERRABLE INITIALLY DEFERRED,
+        digest TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(id, rev));
+    CREATE INDEX revision_event ON revision(event);
+    CREATE TABLE head(id TEXT PRIMARY KEY REFERENCES identity(id), kind TEXT NOT NULL, rev INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE INDEX head_kind ON head(kind, id);
+    CREATE TABLE reference(
+        id TEXT NOT NULL, rev INTEGER NOT NULL, role TEXT NOT NULL, target TEXT NOT NULL, target_rev INTEGER,
+        FOREIGN KEY(id, rev) REFERENCES revision(id, rev));
+    CREATE INDEX reference_target ON reference(target, role);
+    CREATE INDEX reference_owner ON reference(id, rev);
+    CREATE TABLE run(
+        id TEXT PRIMARY KEY, operation TEXT NOT NULL, input_digest TEXT NOT NULL, engine TEXT NOT NULL, status TEXT NOT NULL,
+        attempt INTEGER NOT NULL, cursor INTEGER NOT NULL, predecessor TEXT REFERENCES run(id), owner TEXT,
+        lease_until TEXT, started_at TEXT NOT NULL, finished_at TEXT, stats TEXT NOT NULL, diagnostics TEXT NOT NULL
+    ) WITHOUT ROWID;
+    CREATE INDEX run_operation ON run(operation, status);
+    CREATE TRIGGER event_update BEFORE UPDATE ON event BEGIN SELECT RAISE(ABORT, 'event is append only'); END;
+    CREATE TRIGGER event_delete BEFORE DELETE ON event BEGIN SELECT RAISE(ABORT, 'event is append only'); END;
+    CREATE TRIGGER identity_update BEFORE UPDATE ON identity BEGIN SELECT RAISE(ABORT, 'identity is append only'); END;
+    CREATE TRIGGER identity_delete BEFORE DELETE ON identity BEGIN SELECT RAISE(ABORT, 'identity is append only'); END;
+    CREATE TRIGGER revision_update BEFORE UPDATE ON revision BEGIN SELECT RAISE(ABORT, 'revision is append only'); END;
+    CREATE TRIGGER revision_delete BEFORE DELETE ON revision BEGIN SELECT RAISE(ABORT, 'revision is append only'); END;
+    """,
+}
+VERSION = max(MIGRATIONS)
+
+
+def statements(script: str) -> Iterator[str]:
+    """Split a script without the implicit commit of sqlite3.executescript."""
+    pending = ""
+    for piece in script.split(";"):
+        pending += piece + ";"
+        if sqlite3.complete_statement(pending):
+            if pending.strip(" \n;"):
+                yield pending
+            pending = ""
+    if pending.strip(" \n;"):
+        yield pending
+
+
+def connect(path: Path, *, readonly: bool = False, wait: float = 5.0) -> sqlite3.Connection:
+    mode = "ro" if readonly else "rw"
+    db = sqlite3.connect(f"{path.resolve().as_uri()}?mode={mode}", uri=True, timeout=wait, isolation_level=None)
+    try:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA synchronous=FULL")
+        db.execute("PRAGMA trusted_schema=OFF")
+    except sqlite3.Error:
+        db.close()
+        raise
+    return db
+
+
+def version(db: sqlite3.Connection) -> int:
+    """Return the format version after confirming that the file is a KazProof workspace."""
+    try:
+        application = db.execute("PRAGMA application_id").fetchone()[0]
+        number = db.execute("PRAGMA user_version").fetchone()[0]
+    except sqlite3.DatabaseError:
+        raise IntegrityError("the workspace database is damaged, restore a backup") from None
+    if application != APPLICATION:
+        raise InvalidInput("the state directory holds a database that is not a KazProof workspace")
+    return number
+
+
+def migrate(db: sqlite3.Connection, target: int) -> None:
+    """Apply every pending step in one transaction, so an interruption restores the previous version."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        start = db.execute("PRAGMA user_version").fetchone()[0]
+        for number in range(start + 1, target + 1):
+            for statement in statements(MIGRATIONS[number]):
+                db.execute(statement)
+        broken = db.execute("PRAGMA foreign_key_check").fetchone()
+        if broken:
+            raise IntegrityError(f"migration left a broken reference in {broken[0]}")
+        db.execute(f"PRAGMA application_id={APPLICATION}")
+        db.execute(f"PRAGMA user_version={target}")
+        db.execute("COMMIT")
+    except BaseException as error:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        if isinstance(error, sqlite3.Error):
+            raise IntegrityError(f"migration failed and was rolled back: {error}") from error
+        raise
+
+
+def copy(source: sqlite3.Connection, path: Path) -> None:
+    """Consistent copy even while another process writes."""
+    with closing(sqlite3.connect(path)) as target:
+        source.backup(target)

@@ -10,9 +10,11 @@ import sys
 from .. import __version__
 from ..app import find, focus, summary
 from ..compare.pages import compare
+from ..domain.errors import KazProofError
 from ..domain.ledger import Row
 from ..observe.impact import Hunk, impact
 from ..project import doctor
+from . import commands as workspace_commands
 from ..sources.bundle import read_bundle
 
 
@@ -49,6 +51,7 @@ def parser() -> argparse.ArgumentParser:
                              help="old-side changed lines, zero count indicates insertion")
             cmd.add_argument("--related-limit", type=int, default=5,
                              help="maximum related IDs in the text view only")
+    workspace_commands.register(commands)
     return root
 
 
@@ -101,15 +104,44 @@ def render(args: argparse.Namespace, report: Row) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True)
 
 
+def emit(text: str) -> None:
+    if hasattr(sys.stdout, "reconfigure") and not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
+    print(text)
+
+
+def workspace_main(args: argparse.Namespace) -> int:
+    """Exit codes: 0 complete, 1 findings, 2 invalid input, 3 incomplete, 4 internal, 130 cancelled."""
+    try:
+        outcome = workspace_commands.execute(args)
+    except KazProofError as error:
+        print(f"kazproof: {error}", file=sys.stderr)
+        return error.exit_code
+    except KeyboardInterrupt:
+        print("kazproof: cancelled, committed progress is kept", file=sys.stderr)
+        return 130
+    except OSError as error:
+        print(f"kazproof: {error.strerror or error} ({Path(error.filename).name if error.filename else 'file'})", file=sys.stderr)
+        return 2
+    except Exception as error:  # Any other failure is a defect and must never look like a pass.
+        print(f"kazproof: internal failure, {type(error).__name__}: {error}", file=sys.stderr)
+        return 4
+    if args.json:
+        emit(json.dumps(outcome.envelope(), ensure_ascii=False, sort_keys=True))
+    else:
+        emit("\n".join(outcome.lines))
+    return outcome.exit_code
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
+    if hasattr(args, "handler"):
+        return workspace_main(args)
     try:
         report = run(args)
         output = render(args, report)
     except (ValueError, OSError, csv.Error) as exc:
         print(f"kazproof: {exc}", file=sys.stderr)
         return 2
-    if hasattr(sys.stdout, "reconfigure") and not sys.stdout.isatty():
-        sys.stdout.reconfigure(encoding="utf-8")
-    print(output)
+    emit(output)
     return int(args.command == "gate" and report["gate"] == "PROVISIONAL")

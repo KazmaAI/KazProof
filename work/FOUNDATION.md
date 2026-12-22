@@ -27,7 +27,7 @@ If a fresh clone only has the tracker, inspect `git log --oneline origin/codex/s
 | --- | --- | --- |
 | ID normalization, row invariants, conflict and grouping checks | [domain/ledger.py](../src/kazproof/domain/ledger.py) | New identities and revision lineage in S01-03. Preserve the compatibility formula. |
 | Flat ledger, revision and digest checks | [sources/bundle.py](../src/kazproof/sources/bundle.py) | Transactional archive staging, reconciliation and immutable raw history in S02 |
-| Summary, gate, text search and review packets | [app.py](../src/kazproof/app.py) | Source-aware coverage, rule selection and richer packets in S03–S06 |
+| Summary, gate, text search and review packets | [app](../src/kazproof/app/__init__.py) | Source-aware coverage, rule selection and richer packets in S03–S06 |
 | Citation hunks, direct hits, copy propagation and facts | [observe/impact.py](../src/kazproof/observe/impact.py) | Derive changes from pinned sources, resolve uncertain links and compare incremental with full results in S03–S04 |
 | Line alignment and locale-aware numeric differences | [compare/pages.py](../src/kazproof/compare/pages.py) | Page transforms, scoped comparisons and semantic parity in S05–S06 |
 | In-memory review staging | [review.py](../src/kazproof/review.py) | Explicit persistence, attestations, owner decisions and independent verification |
