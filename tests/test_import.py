@@ -158,6 +158,27 @@ class RejectionTests(ImportCase):
                 self.rewrite(member, change, pin=pin)
                 self.reject(message)
 
+    def test_wrong_types_never_look_like_a_defect(self):
+        """Every field of every JSON row takes every wrong type. The reader names the place or accepts the value."""
+        from kazproof.domain.errors import KazProofError
+        from kazproof.sources import audit
+        from kazproof.sources.archive import Archive
+        original = {k: v for k, v in archive.build().items() if k != "archive.json"}
+        tried = 0
+        for member in (n for n in original if n.endswith(".jsonl")):
+            rows = [json.loads(x) for x in original[member].splitlines()]
+            for name in sorted({k for row in rows for k in row} | {"english_claim_id", "repo_claim_id", "inherited_from"}):
+                for value in ([], ["x"], {}, {"a": 1}, 7, True, None, "", "\u0000"):
+                    changed = archive.jsonl([{**rows[0], name: value}, *rows[1:]])
+                    path = archive.write_zip(self.base / "typed.zip", archive.build({**original, member: changed}))
+                    with self.subTest(member=member, name=name, value=value), Archive(path) as source:
+                        try:
+                            audit.read_archive(source)
+                        except KazProofError as error:
+                            self.assertRegex(str(error), r"pass-\d")
+                    tried += 1
+        self.assertGreater(tried, 200)
+
     def test_declared_totals_must_reconcile(self):
         content = archive.build()
         meta = json.loads(content["archive.json"])

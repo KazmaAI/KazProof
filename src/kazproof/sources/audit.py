@@ -329,11 +329,28 @@ def _claim(item: Row, audit: Audit, problems: Problems) -> None:
         problems.add(item.where, "has an unknown question")
 
 
+NAMES = ("id", "claim_id", "doc", "lang", "english_claim_id", "repo_claim_id", "inherited_from")
+
+
+def _names(item: Pass, problems: Problems) -> None:
+    """Fields used as references must be text before anything looks them up."""
+    for row in (*item.claims, *item.findings, *item.withdrawals, *item.coverage, *item.groups):
+        for name in NAMES:
+            if row.data.get(name) is not None and not isinstance(row.data[name], str):
+                problems.add(row.where, f"needs text in {name}")
+    for row in item.groups:
+        members = row.data.get("members")
+        if isinstance(members, list) and not all(isinstance(m, str) for m in members):
+            problems.add(row.where, "needs text in members")
+    problems.stop()
+
+
 def validate(audit: Audit) -> None:
     problems = Problems()
     seen: dict[str, tuple[str, str]] = {}
     earlier: set[str] = set()
     for item in audit.passes:
+        _names(item, problems)
         claims = _index(item.claims, problems, "claim")
         for row in item.claims:
             _claim(row, audit, problems)

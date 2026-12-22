@@ -96,6 +96,27 @@ def validate_reuse(row: Row, claims: Index, pages: Index) -> None:
             raise ValueError(f"invalid {key} reuse")
 
 
+def validate_chains(claims: Index) -> None:
+    """Reused verdicts must end at a claim that was judged itself."""
+    settled: set[str] = set()
+    for start in claims:
+        trail: set[str] = set()
+        pending = [(start, False)]
+        while pending:
+            name, leaving = pending.pop()
+            if leaving:
+                trail.discard(name)
+                settled.add(name)
+                continue
+            if name in trail:
+                raise ValueError(f"circular verdict reuse at {name}")
+            if name in settled:
+                continue
+            trail.add(name)
+            pending.append((name, True))
+            pending += [(claims[name][k], False) for k in ("english_claim_id", "repo_claim_id") if k in claims[name]]
+
+
 @dataclass
 class Ledger:
     claims: Index
@@ -114,6 +135,7 @@ class Ledger:
             check_claim(row, self.pages)
         for row in self.claims.values():
             validate_reuse(row, self.claims, self.pages)
+        validate_chains(self.claims)
         if {i for i, c in self.claims.items() if c["verdict"] != "TRUE"} != self.findings.keys():
             raise ValueError("non-TRUE claim and finding IDs differ")
         if not self.withdrawn.keys() <= self.findings.keys():

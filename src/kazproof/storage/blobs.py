@@ -57,8 +57,8 @@ class BlobStore:
         digest = digest_bytes(data)
         path = self.path(digest)
         try:
-            # A shorter or longer file can only be damage, so the correct bytes replace it.
-            if path.stat().st_size == len(data):
+            # Damaged bytes are replaced by the correct ones, even if the size still fits.
+            if path.stat().st_size == len(data) and digest_bytes(path.read_bytes()) == digest:
                 return digest
         except FileNotFoundError:
             pass

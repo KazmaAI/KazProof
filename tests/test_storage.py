@@ -373,6 +373,12 @@ class MigrationTests(Workspace):
         self.store = Store.open(self.root)
         self.assertEqual(self.store.get("claim:retention"), claim())
 
+    def test_storing_again_repairs_damage_of_the_same_size(self):
+        digest = self.store.blobs.put(b"thirty")
+        self.store.blobs.path(digest).write_bytes(b"ninety")
+        self.assertEqual(self.store.blobs.put(b"thirty"), digest)
+        self.assertEqual(self.store.blobs.get(digest), b"thirty")
+
     def test_foreign_or_damaged_state_is_never_adopted(self):
         other = self.base / "other"
         other.mkdir()

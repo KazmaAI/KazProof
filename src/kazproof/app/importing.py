@@ -349,6 +349,11 @@ def _import_export(store: Store, archive: Archive, *, dry_run: bool, actor: str)
             raise InvalidInput(f"archive member {name} does not match its declared digest and size")
         if name.startswith("blobs/") and name.removeprefix("blobs/") != digest_bytes(data):
             raise InvalidInput(f"archive member {name} is stored under the wrong digest")
+        if not name.startswith("blobs/"):
+            try:
+                data.decode("utf-8")
+            except UnicodeDecodeError as error:
+                raise InvalidInput(f"archive member {name} is not UTF-8 at byte {error.start}") from None
         content[name] = data
 
     def records() -> Iterator[r.Record]:

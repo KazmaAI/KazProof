@@ -47,6 +47,19 @@ class AuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reuse"):
             self.ledger.validate()
 
+    def test_reuse_must_end_at_a_judged_claim(self):
+        first, second = [i for i, c in self.ledger.claims.items() if c["verdict"] == self.ledger.claims[EN]["verdict"]][:2]
+        ledger = deepcopy(self.ledger)
+        for page in ledger.pages.values():
+            page["status"] = "CHECKED"
+        for name, other in ((first, second), (second, first)):
+            ledger.claims[name].pop("english_claim_id", None)
+            ledger.claims[name]["repo_claim_id"] = other
+        with self.assertRaisesRegex(ValueError, "circular"):
+            ledger.validate()
+        del ledger.claims[first]["repo_claim_id"]
+        ledger.validate()
+
     def test_broken_evidence_and_ledger(self):
         self.ledger.claims[EN]["evidence"] = ["file:0"]
         with self.assertRaisesRegex(ValueError, "reference"):
