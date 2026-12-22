@@ -14,6 +14,7 @@ from ..evidence.assess import ENGINE, SEVERITIES, Assessment, Assessor, decision
 from ..observe import affected
 from ..project import Project, Rule, load_project
 from ..storage.store import Change, Clock, Store, system_clock
+from . import extracting
 from .capture import completeness, current_view, latest_snapshot, source_record, take, view_of
 from .outcome import Outcome, count, table
 from .tracing import title
@@ -232,23 +233,25 @@ def standing(store: Store) -> dict[str, Any]:
         decided.add(r.split_ref(decision.occurrence)[0])
         verdicts[decision.verdict] += 1
         basis[decision.basis] += 1
+    exempt = {i for kind in ("narrative", "example") for i in store.lookup("disposition", kind, kind="claim")}
     places: Counter[str] = Counter()
     linked: Counter[str] = Counter()
     for occurrence in store.heads("occurrence"):
         if occurrence.state != "removed":
             places[occurrence.status] += 1
-            linked["decided" if occurrence.id in decided else "unlinked"] += 1
+            linked["decided" if occurrence.id in decided else "exempt" if r.split_ref(occurrence.claim)[0] in exempt else "unlinked"] += 1
     findings = Counter(f.status for f in store.heads("finding"))
     severity = Counter(f.severity for f in store.heads("finding") if f.status not in CLOSED)
     owners = Counter(f.owner for f in store.heads("finding") if f.status not in CLOSED)
     evidence = Counter(e.status for e in store.heads("evidence"))
     packets = [p for p in store.heads("packet") if p.status in ("open", "claimed")]
     gone = {o.id for o in store.heads("occurrence") if o.state == "removed"}
+    unclassified = sum(o.state != "removed" and o.id not in decided for i in store.lookup("disposition", "unclassified", kind="claim") for o in store.referrers(i, kind="occurrence", role="claim"))
     undecided = sum(d.method == "unjudged" and r.split_ref(d.occurrence)[0] not in gone for d in store.heads("decision"))
     sort = lambda c: dict(sorted(c.items()))  # noqa: E731
     return {"verdicts": sort(verdicts), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"],
             "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
-            "undecided": undecided}
+            "undecided": undecided, "unclassified": unclassified}
 
 
 def incomplete(state: dict[str, Any]) -> bool:
@@ -260,7 +263,7 @@ def incomplete(state: dict[str, Any]) -> bool:
 
 def summary_line(state: dict[str, Any]) -> str:
     verdicts = {k: n - (state["undecided"] if k == "insufficient" else 0) for k, n in state["verdicts"].items()}
-    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0]
+    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else [])
     return ", ".join([*parts, f"{state['review'] + state['undecided']} waiting for a person", count(open_findings(state), "open finding")])
 
 
@@ -275,9 +278,10 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     with open_store(project, readonly=False, clock=clock) as store:
         notes = anchor(store, project, actor=actor) if capture else []
         reports = take(store, project, project.sources, actor=actor) if capture else []
+        read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
         run = evaluate(store, project, moment, actor=actor).id
         state = standing(store)
-    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]]
+    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps
     partial = incomplete(state) or completeness(reports) != "complete"
     opened = open_findings(state)
     lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), ("open findings", opened), ("not linked", state["unlinked"]),

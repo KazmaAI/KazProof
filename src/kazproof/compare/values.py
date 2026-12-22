@@ -13,7 +13,7 @@ from ..extract.languages import language as pack_for
 from ..extract.quantities import Fact, convert, facts, unit_name
 from ..extract.text import squash
 
-VERSION = "1"
+VERSION = "2"
 _ORDER = {"eq": lambda a, b: a == b, "ne": lambda a, b: a != b, "lt": lambda a, b: a < b, "le": lambda a, b: a <= b,
           "gt": lambda a, b: a > b, "ge": lambda a, b: a >= b}
 _SIGN = {"eq": "", "ne": "not ", "lt": "less than ", "le": "at most ", "gt": "more than ", "ge": "at least ", "approx": "about "}

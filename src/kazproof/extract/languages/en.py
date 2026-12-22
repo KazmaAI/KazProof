@@ -1,6 +1,32 @@
 """English."""
 from . import Language, register
 
+_VERBS = """accept access add affect allow answer appear apply archive ask assign authorize back backup begin belong bill block buy call cancel change charge check
+    choose clear click close compare complete compress configure confirm connect contact contain continue contract copy cost count cover create customize decide default
+    delete deliver depend describe disable discard display double download edit enable encrypt end ensure enter erase exceed exclude execute expire export extend fail
+    filter find finish follow force generate get give go grant guarantee handle happen help hide hold ignore import include increase inform install invite invoice issue
+    join keep leave let limit link list load lock lose mail maintain make manage mark match mean merge migrate miss mount move need notify occur offer omit open
+    operate override overwrite own pass pause pay perform permit persist prevent print process prohibit protect provide publish purge query queue read reboot receive
+    recommend record recover redirect reduce refer refresh refund register reject release remain remove rename renew repeat replace reply report request require reset
+    resolve respond restart restore restrict resume retain retry return revert review revoke roll rotate round run save scale schedule search see select send separate
+    serve set share ship show sign skip sort split start state stay stop store submit subscribe support suspend switch sync take test transfer trigger try turn type
+    undo unlock update upgrade upload use validate verify view visit wait want warn work wrap write
+    adjust analyze attach become bring calculate capture cite collect combine commit communicate concern consider consist construct convert correspond correct
+    define detect determine differ distinguish drop embed emit establish evaluate execute explain expose fall favor fetch fill fit format identify illustrate implement
+    imply indicate inherit inspect integrate interpret invoke isolate launch lead listen locate look measure mention modify monitor name obtain organize originate parse
+    point possess prefer prepare preserve present proceed produce propose qualify raise reach rely represent reserve restate reuse scan search sit solve specify stand
+    strip suggest supply target terminate track translate treat vary wish""".split()
+_PAST = """began begun bought built chosen done found gave given got gone held kept left lost made meant met paid ran read rolled saw seen sent shown shipped split stood
+    stopped submitted taken told took understood went withdrawn written wrote cancelled canceled permitted omitted transferred referred occurred""".split()
+
+
+def _forms(verb: str) -> tuple[str, ...]:
+    third = verb + "es" if verb.endswith(("s", "x", "ch", "sh", "o")) else verb[:-1] + "ies" if verb[-1] == "y" and verb[-2] not in "aeou" else verb + "s"
+    past = verb + "d" if verb[-1] == "e" else verb[:-1] + "ied" if verb[-1] == "y" and verb[-2] not in "aeou" else verb + "ed"
+    return verb, third, past
+
+
+_AUXILIARY = "(?:is|are|was|were|has|have|had|does|do|did|can|could|will|would|may|might|shall|should|must|cannot|can't|won't|isn't|aren't|doesn't|don't|didn't)"
 _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
 _ONES = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9}
 
@@ -24,39 +50,70 @@ EN = register(Language(
     comparators=(("no more than", "le"), ("not more than", "le"), ("at most", "le"), ("up to", "le"), ("a maximum of", "le"), ("maximum", "le"),
                  ("within", "le"), ("no less than", "ge"), ("not less than", "ge"), ("no fewer than", "ge"), ("at least", "ge"),
                  ("a minimum of", "ge"), ("minimum", "ge"), ("or more", "ge"), ("or less", "le"), ("or fewer", "le"), ("more than", "gt"),
-                 ("greater than", "gt"), ("over", "gt"), ("exceeds", "gt"), ("fewer than", "lt"), ("less than", "lt"), ("under", "lt"),
+                 ("greater than", "gt"), ("over", "gt"), ("exceeds", "gt"), ("exceed", "gt"), ("exceeding", "gt"), ("fewer than", "lt"), ("less than", "lt"), ("under", "lt"),
                  ("below", "lt"), ("about", "approx"), ("around", "approx"), ("approximately", "approx"), ("roughly", "approx"),
                  ("nearly", "approx"), ("almost", "approx")),
     postfix=frozenset({"or more", "or less", "or fewer", "at most", "at least", "maximum", "minimum"}),
+    bounds=((r"(?:not|never|cannot|n't|no)(?: be| become| get)? (?:more|longer|larger|greater|higher|later|bigger) than", "le"),
+            (r"(?:not|never|cannot|n't|no)(?: be| become| get)? (?:less|shorter|smaller|lower|fewer|earlier) than", "ge"),
+            (r"(?:not|never|cannot|n't) exceed", "le"), (r"(?:longer|larger|higher|later|bigger) than", "gt"), (r"(?:shorter|smaller|lower|earlier) than", "lt"),
+            (r"(?:limited to|limit (?:is|of)|limits? are|capped at|maximum (?:is|of)|max(?:\.| is)?)", "le"), (r"(?:minimum (?:is|of)|min(?:\.| is)?|starting (?:at|from)|starts at)", "ge")),
+    unlimited=r"\bunlimited\b|\bwithout (?:a |any )?limits?\b|\bno limits?\b",
     months={m: i for i, names in enumerate(("january jan", "february feb", "march mar", "april apr", "may", "june jun", "july jul",
                                             "august aug", "september sep sept", "october oct", "november nov", "december dec"), 1)
             for m in names.split()},
-    modality=((r"\b(?:must|shall|may|can|should|will) not\b|\bcannot\b|\bcan't\b|\bmustn't\b|\bnever\b|\bprohibited\b|\bnot (?:allowed|permitted)\b|\bforbidden\b", "must_not"),
-              (r"\b(?:must|shall|required to|have to|has to|need to|needs to|is required|are required|mandatory)\b", "must"),
-              (r"\b(?:should|recommended|ought to)\b", "should"), (r"\b(?:may|optional|optionally|might|is allowed to|are allowed to|is permitted to|are permitted to)\b", "may"),
-              (r"\b(?:can|able to|lets you|allows you)\b", "can"), (r"\b(?:will|going to)\b", "will")),
-    negation=r"\b(?:not|no|never|none|neither|nor|without|cannot)\b|n't\b",
-    quantifiers=((r"\bonly\b|\bexclusively\b|\bsolely\b", "only"), (r"\b(?:all|every|each|any|always|everyone|anyone|everybody)\b", "all"),
-                 (r"\b(?:some|several|certain|sometimes|many|most)\b", "some"), (r"\b(?:no|none|never|nobody|no one)\b", "none")),
-    conditions=r"\b(?:only if|only when|only for|if|when|whenever|while|provided that|as long as|once|after|before|until|for|on|with)\b",
-    exceptions=r"\b(?:except(?: for| when| if| that)?|unless|excluding|other than|apart from|but not)\b",
-    conjunction=r",?\s+(?:and|but|while|whereas)\s+|;\s+",
-    sequence=r"^(?:first|second|third|next|then|finally|lastly|after that|afterwards)\b",
+    modality=((r"\b(?:must|shall|may) not\b|\bcannot\b|\bcan(?: not|'t)\b|\bmustn't\b|\bprohibited\b|\bnot (?:allowed|permitted)\b|\bforbidden\b", "must_not"),
+              (r"\b(?:must|shall|required|have to|has to|needs?|mandatory|obligatory)\b", "must"),
+              (r"\b(?:should|recommended|ought to|we recommend)\b", "should"),
+              (r"\b(?:may|optional|optionally|might|(?:is|are) (?:allowed|permitted) to)\b", "may"),
+              (r"\b(?:can|able to|lets you|allows you)\b", "can"), (r"\b(?:will|won't|going to)\b", "will")),
+    negation=r"\b(?:not|no|never|none|neither|nor|cannot|unavailable|unsupported)\b|n't\b",
+    neutral=r"\bnot only\b|\bbut also\b|\bno matter\b|\bwhether or not\b|\bno later than\b|\bno more than\b|\bnot more than\b|\bno less than\b|\bnot less than\b|\bno fewer than\b|\bno limits?\b",
+    quantifiers=((r"(?<!-)\bonly\b|\bexclusively\b|\bsolely\b", "only"), (r"\b(?:all|every|each|any|always|everyone|anyone|everybody)\b", "all"),
+                 (r"\b(?:some|several|certain|sometimes|many|most)\b", "some"), (r"\b(?:none|nobody|no one)\b", "none")),
+    conditions=r"\b(?:if|when|whenever|while|provided(?: that)?|as long as|once|after|before|until|without|in case|where)\b",
+    exceptions=r"\b(?:except(?: for| when| if| that| on| in)?|unless|excluding|other than|apart from|but not|with the exception of)\b",
+    separator=r"\s*;\s*|,?\s+(?:and|but|while|whereas)\s+|,\s+",
+    sequence=r"^(?:first|second|third|next|then|finally|lastly|after that|afterwards)\b,?\s*",
+    since=r"(?:(?:effective|starting|beginning|applicable|valid)(?: from| on| as of)?|as of|from|since)$",
+    until=r"(?:until|till|through|ending on|ends on|up to)$", before=r"(?:before|prior to)$",
+    declared=((r"(?:effective(?: date| from| as of| on)?|valid from|applies from|in force (?:from|since)|start date)", "since"),
+              (r"(?:valid (?:until|through)|effective until|expires(?: on)?|expiry(?: date)?|expiration date|end date)", "until")),
+    document=r"^(?:this|the) (?:policy|document|agreement|page|version|edition|notice|price list|schedule|terms)\b.*\b(?:effective|takes? effect|appl(?:y|ies)|valid|in force|into force)\b",
+    prohibition=r"^(?:please\s+)?(?:do not|don't|never)\s",
+    narrative=r"^(?:welcome\b|hello\b|thank you\b|thanks\b|happy\b|enjoy\b|congratulations\b|(?:for|to) (?:more|further|details|learn)\b|for (?:help|questions)\b|see\b|learn (?:more|how)\b"
+              r"|read (?:more|on)\b|more (?:details|information)\b|(?:this|the following) (?:guide|page|article|section|chapter|document|tutorial|topic|table|list|manual)s?\s+(?:\w+ly\s+)?"
+              r"(?:explain|describe|show|cover|help|list|introduce|walk|contain|give|outline|summarize|teache?)s?\b|in this (?:guide|page|article|section|chapter|tutorial|topic)\b|we hope\b|let's\b)",
+    limits=r"^(?:after|before|until|once)\b",
+    verbs=frozenset("logs logged clicks clicked pastes pasted types typed is are was were be been being am has have had do does did can could will would may might shall should must cannot can't won't isn't aren't doesn't don't didn't".split())
+    | {f for v in _VERBS for f in _forms(v)} | set(_PAST),
+    noun=rf"^(?:an?|the|its|your|our|their|my) |^\S+ (?!{_AUXILIARY} )\S*[^s\s]s $|^(?!\S*(?:s|ly) |(?:also|then|still|never|always|you|we|they|i|who|which|that|people|everyone|data) )\S+ (?!{_AUXILIARY} |\S*(?:[^s\s]s|ed) )",
+    apart=rf"^\S*(?:[^s\s]|ss) (?!{_AUXILIARY}$)\S*[^s\s]s$|^\S*[^s\s]s (?!{_AUXILIARY}$|(?:{'|'.join(_PAST)})$)(?!\S*(?:[^s\s]s|ed)$)",
+    auxiliaries=frozenset("is are was were has have had does do did can could will would may might shall should must cannot can't".split()),
+    imperatives=frozenset("""add allow answer apply ask assign cancel change check choose clear click close compare configure confirm connect contact copy create delete disable
+        download drag edit enable enter export find follow go import install invite keep leave let log make mark move note open paste pause pay press print read remove rename
+        repeat replace restart restore return review rotate run save scan scroll search select send set share sign skip start stop store submit switch tap test try turn type
+        unlock update upgrade upload use verify view visit wait write""".split()),
     stop=frozenset("a an the of to in on at by for with from as is are was were be been it its this that these those and or you your we our they their "
                    "he she his her which who whom do does did has have had will would can could may might must shall should not no if when "
-                   "than then so such into over under per each".split()),
+                   "than then so such into over under per each there here also only all any every within up most least more less just simply really very".split()),
     abbreviations=frozenset("e.g i.e etc vs mr mrs dr no fig approx inc ltd st sec min max dept est jan feb mar apr jun jul aug sep sept oct nov dec".split()),
     booleans={"true": True, "yes": True, "on": True, "enabled": True, "enable": True, "false": False, "no": False, "off": False,
               "disabled": False, "disable": False},
+    endings=((r"(?<=\w{2})ies$", "y"), (r"(?<=\w[^suai])s$", "")),
     synonyms={w: stem for stem, words in {
         "administrator": "admin admins administrators", "delete": "deleted deletes deleting remove removes removed removing erase erased erases deletion removal",
         "keep": "keeps kept retain retains retained retention stored store stores preserve preserved", "export": "exports exported exporting",
         "download": "downloads downloaded", "user": "users", "record": "records", "file": "files", "customer": "customers client clients",
         "refund": "refunds refunded", "cancel": "cancels cancelled canceled cancellation", "price": "prices pricing cost costs costing",
         "day": "days", "month": "months monthly", "year": "years yearly annual annually", "hour": "hours", "minute": "minutes", "week": "weeks weekly",
-        "plan": "plans", "project": "projects", "support": "supports supported supporting", "answer": "answers answered reply replies respond responds response",
+        "plan": "plans", "project": "projects", "support": "supports supported supporting", "respond": "answer answers answered reply replies responds response responses",
         "backup": "backups", "invite": "invites invited invitation", "member": "members", "require": "requires required requirement needs need",
         "allow": "allows allowed permit permits permitted", "change": "changes changed changing", "create": "creates created creating",
-        "contact": "contacts contacted", "request": "requests requested",
-    }.items() for w in words.split()},
+        "contact": "contacts contacted", "request": "requests requested", "row": "rows", "page": "pages", "invoice": "invoices invoiced bill bills billed",
+        "encrypt": "encrypted encrypts encryption", "expire": "expires expired expiry expiration", "receive": "receives received get gets", "return": "returns returned",
+        "enable": "enables enabled activate activated turn", "disable": "disables disabled deactivate deactivated", "share": "shares shared sharing", "link": "links",
+        "workspace": "workspaces", "limit": "limits limited", "upload": "uploads uploaded", "issue": "issues issued", "run": "runs ran running", "owner": "owners",
+        "ship": "ships shipped shipping shipment deliver delivers delivered delivery", "order": "orders ordered", "pay": "pays paid payment payments", "key": "keys",
+    }.items() for w in (stem, *words.split())},
 ))

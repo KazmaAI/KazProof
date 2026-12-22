@@ -17,6 +17,10 @@ from .tracing import title
 from .workspace import open_store
 
 
+KINDS = ("recheck", "undecided", "unclassified")
+SHOWN = 20
+
+
 def places(store: Store, ident: str) -> tuple[list[str], str | None]:
     """Occurrences behind an ID, and the question if a decision was named."""
     record = store.get(ident)
@@ -38,22 +42,36 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
                 items = dict.fromkeys(packet.items)
                 occurrence = store.get(next(r.split_ref(i)[0] for i in items if i.startswith("occ:")))
                 decision = next((store.get(i) for i in items if i.startswith("decision:")), None)
-                rows.append({"packet": packet.id, "occurrence": occurrence.id, "claim": r.split_ref(occurrence.claim)[0], "place": title(store, occurrence.id),
+                rows.append({"kind": "recheck", "packet": packet.id, "occurrence": occurrence.id, "claim": r.split_ref(occurrence.claim)[0], "place": title(store, occurrence.id),
                              "text": store.get(occurrence.claim).text, "question": decision.question if decision else None,
                              "earlier": decision.verdict if decision else None, "decided_by": decision.actor if decision else None, "reason": packet.reason})
         seen = {(x["occurrence"], x["question"]) for x in rows}
         for decision in store.heads("decision"):  # Never decided, because no rule applies to prose.
             occurrence = store.get(r.split_ref(decision.occurrence)[0])
             if decision.method == "unjudged" and occurrence.state != "removed" and (occurrence.id, decision.question) not in seen:
-                rows.append({"packet": None, "occurrence": occurrence.id, "claim": r.split_ref(occurrence.claim)[0], "place": title(store, occurrence.id),
+                rows.append({"kind": "undecided", "packet": None, "occurrence": occurrence.id, "claim": r.split_ref(occurrence.claim)[0], "place": title(store, occurrence.id),
                              "text": store.get(occurrence.claim).text, "question": decision.question, "earlier": None, "decided_by": None,
                              "reason": decision.reason})
-    rows.sort(key=lambda x: (x["packet"] is None, x["place"], x["question"] or ""))
-    lines = [f"{count(len(rows), 'statement')} waiting for a person"]
-    for row in rows:
+        decided = {r.split_ref(d.occurrence)[0] for d in store.heads("decision")}
+        for claim in map(store.get, store.lookup("disposition", "unclassified", kind="claim")):
+            for occurrence in store.referrers(claim.id, kind="occurrence", role="claim"):
+                if occurrence.state != "removed" and occurrence.id not in decided:
+                    rows.append({"kind": "unclassified", "packet": None, "occurrence": occurrence.id, "claim": claim.id, "place": title(store, occurrence.id), "text": claim.text,
+                                 "question": None, "earlier": None, "decided_by": None, "reason": (claim.extra or {}).get("why") or "Nobody classified the statement."})
+    rows.sort(key=lambda x: (KINDS.index(x["kind"]), x["place"], x["question"] or ""))
+    kinds = {k: [x for x in rows if x["kind"] == k] for k in KINDS}
+    lines = [f"{count(len(kinds['recheck']) + len(kinds['undecided']), 'statement')} waiting for a person"]
+    if kinds["unclassified"]:
+        lines[0] += f", {len(kinds['unclassified'])} not classified"
+    for row in kinds["recheck"] + kinds["undecided"]:
         lines += [f"{row['text'][:160]}", f"  {row['place']}  {row['question']}  {row['claim']}",
                   f"  {'was ' + row['earlier'] + ' by ' + row['decided_by'] + '. ' if row['earlier'] else ''}{row['reason'][:300]}"]
-    return Outcome("review list", {"items": rows}, lines)
+    if kinds["unclassified"]:
+        lines += ["", "Not classified. Use kazproof review classify"]
+        lines += [f"  {x['claim']}  {x['place']}  {x['text'][:100]}" for x in kinds["unclassified"][:SHOWN]]
+        if len(kinds["unclassified"]) > SHOWN:
+            lines.append(f"  {len(kinds['unclassified']) - SHOWN} more in --json")
+    return Outcome("review list", {"items": rows}, lines, suppressed=max(0, len(kinds["unclassified"]) - SHOWN))
 
 
 def _decided(store: Store, item: Assessment, verdict: str, reason: str, actor: str, now: str) -> r.Decision:
@@ -89,7 +107,7 @@ def decide(config: Path, ident: str, *, verdict: str, reason: str, question: str
         if len({a.question for a in items}) > 1:
             raise InvalidInput(f"name one --question, {ident} answers {', '.join(sorted({a.question for a in items}))}")
         if any(a.state == "gone" for a in items):
-            raise Conflict("the statement is no longer in its document, record the removal with kazproof claims")
+            raise Conflict("the statement is no longer in its document, confirm that with kazproof review remove")
         decisions = [_decided(store, a, verdict, reason.strip(), actor, now) for a in items]
         with store.change("review", actor=actor, reason=reason.strip()) as change:
             for item, decision in zip(items, decisions):
@@ -107,3 +125,52 @@ def decide(config: Path, ident: str, *, verdict: str, reason: str, question: str
     lines = [f"{d.verdict}  {d.question}  {d.occurrence}" for d in decisions]
     lines += [f"  A rule would have decided {d.extra['rule']}" for d in decisions if d.extra]
     return Outcome("review decide", {"decisions": rows}, lines)
+
+
+def classify(config: Path, idents: list[str], *, disposition: str, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """Say what a statement is. Reading the page again keeps the answer as long as its text stays the same."""
+    project = load_project(config, state_dir=state_dir)
+    if not reason.strip():
+        raise InvalidInput("a classification needs a reason")
+    with open_store(project, readonly=False, clock=clock) as store:
+        claims = {}
+        for ident in idents:
+            record = store.get(ident)
+            record = store.get(r.split_ref(record.claim)[0]) if record.kind == "occurrence" else record
+            if record.kind != "claim":
+                raise InvalidInput(f"name a claim or occurrence, {ident} is a {record.kind}")
+            claims[record.id] = record
+        decided = [c.id for c in claims.values() if disposition in ("narrative", "example") and store.referrers(c.id, kind="binding")]
+        if decided:
+            raise Conflict(f"{decided[0]} has evidence and decisions, it cannot become {disposition}")
+        with store.change("classify", actor=actor, reason=reason.strip()) as change:
+            for claim in claims.values():
+                extra = {**(claim.extra or {}), "classified_by": actor, "classified_as": reason.strip()}
+                saved = change.save(replace(claim, disposition=disposition, extra=extra))
+                for occurrence in store.referrers(claim.id, kind="occurrence", role="claim"):
+                    change.save(replace(occurrence, claim=saved.ref))
+    return Outcome("review classify", {"claims": sorted(claims), "disposition": disposition}, [f"{disposition}  {c.text[:160]}" for c in claims.values()])
+
+
+def remove(config: Path, idents: list[str], *, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """Confirm that a lost statement was removed on purpose. Its history stays."""
+    project = load_project(config, state_dir=state_dir)
+    if not reason.strip():
+        raise InvalidInput("a removal needs a reason")
+    with open_store(project, readonly=False, clock=clock) as store:
+        found = [store.get(i) for ident in idents for i in places(store, ident)[0]]
+        lost = [o for o in found if o.status == "missing"]
+        if not lost:
+            raise Conflict("the statement is still in its document. Only one that kazproof watch could not find any more can be removed")
+        pending, gone = waiting(store), {o.id for o in lost}
+        with store.change("remove", actor=actor, reason=reason.strip()) as change:
+            for occurrence in lost:
+                change.save(replace(occurrence, state="removed"))
+                for packet in pending.get(occurrence.id, ()):
+                    change.save(replace(packet, status="answered", assignee=actor))
+            for finding in store.heads("finding"):
+                open_ = finding.status not in ("closed", "withdrawn", "accepted", "awaiting_verification")
+                if open_ and all(r.split_ref(store.get(d).occurrence)[0] in gone for d in finding.decisions):
+                    change.save(replace(finding, status="awaiting_verification", reason=f"The statement was removed. {reason.strip()}"))
+        rows = [{"occurrence": o.id, "place": title(store, o.id)} for o in lost]
+    return Outcome("review remove", {"removed": rows}, [f"removed  {x['place']}" for x in rows])

@@ -132,6 +132,21 @@ def quotes(view: View, path: str, quote: str) -> list[Hit]:
     return [h for h in hits if not any(o is not h and o.start <= h.start and h.end <= o.end and (o.start, o.end) != (h.start, h.end) for o in hits)]
 
 
+def wording(view: View, where: Locator, recorded: str | None) -> str:
+    """The text at a place as a reader sees it, or with its markup if the statement was recorded that way."""
+    text = view.text(where.path)
+    data = view.data(where.path)
+    start = len(data[text.offset:where.start_byte].decode(text.encoding, "replace"))
+    raw = data[where.start_byte:where.end_byte].decode(text.encoding, "replace")
+    if view.is_document(where.path):
+        for block in view.document(where.path).blocks:
+            if block.status == "parsed" and block.runs and block.start <= start and start + len(raw) <= block.end and block.form not in ("link", "metadata"):
+                shown = squash(block.shown(start, start + len(raw)))
+                if shown and (recorded == text_digest(shown) or recorded != text_digest(raw)):
+                    return shown
+    return raw
+
+
 def _quote(selector: Selector, view: View, path: str, prior: Prior | None) -> Iterable[Hit]:
     return quotes(view, path, selector.quote or "")
 

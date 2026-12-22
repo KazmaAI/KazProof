@@ -1,0 +1,222 @@
+# A third set, labelled before the rules saw it. Its first run, 34 of 40, is the published measure in evidence/S05.md.
+# Two of the six differences were defects. They were fixed with other sentences (test_statements), so a later run measures nothing new.
+
+[[en]]
+text = "Each workspace includes 5 GB of storage."
+is = "checkable"
+quantifier = "all"
+facts = ["eq 5 gigabyte"]
+
+[[en]]
+text = "Invoices are due within 14 days of issue."
+is = "checkable"
+facts = ["le 14 day"]
+
+[[en]]
+text = "You can invite no more than 20 guests to a board."
+is = "checkable"
+modality = "can"
+facts = ["le 20 "]
+
+[[en]]
+text = "Backups run nightly and are kept for five weeks."
+is = "checkable"
+facts = ["eq 5 week"]
+parts = [
+  { text = "Backups run nightly" },
+  { text = "are kept for five weeks", facts = ["eq 5 week"] },
+]
+
+[[en]]
+text = "Webhooks are retried three times, then disabled."
+is = "checkable"
+facts = ["eq 3 time"]
+
+[[en]]
+text = "Admins must approve each request before it is sent."
+is = "checkable"
+modality = "must"
+quantifier = "all"
+conditions = ["before it is sent"]
+
+[[en]]
+text = "Choose a region from the list."
+is = "procedure"
+
+[[en]]
+text = "Do not close the window while the import is running."
+is = "procedure"
+modality = "must_not"
+polarity = "negative"
+conditions = ["while the import is running"]
+
+[[en]]
+text = "See the billing guide for details."
+is = "narrative"
+
+[[en]]
+text = "We are happy to have you on board!"
+is = "narrative"
+
+[[en]]
+text = "Search results may take up to 10 minutes to refresh."
+is = "checkable"
+modality = "may"
+facts = ["le 10 minute"]
+
+[[en]]
+text = "The importer ignores empty rows."
+is = "checkable"
+
+[[en]]
+text = "Only the workspace owner can transfer ownership."
+is = "checkable"
+modality = "can"
+quantifier = "only"
+
+[[en]]
+text = "Tokens never expire unless you revoke them."
+is = "checkable"
+polarity = "negative"
+exceptions = ["unless you revoke them"]
+
+[[en]]
+text = "Text files are supported, but images are not."
+is = "checkable"
+polarity = "negative"
+parts = [
+  { text = "Text files are supported" },
+  { text = "images are not", polarity = "negative" },
+]
+
+[[en]]
+text = "Prices exclude VAT."
+is = "checkable"
+
+[[en]]
+text = "If a payment fails, we retry it after 3, 5 and 7 days."
+is = "checkable"
+conditions = ["If a payment fails"]
+facts = ["eq 3 ", "eq 5 ", "eq 7 day"]
+
+[[en]]
+text = "The mobile app requires Android 12 or later."
+is = "checkable"
+
+[[en]]
+text = "Set the timeout with `--timeout`."
+is = "procedure"
+
+[[en]]
+text = "Our team answers most tickets in under 4 hours."
+is = "checkable"
+quantifier = "some"
+facts = ["lt 4 hour"]
+
+[[en]]
+text = "Deleted boards can be restored for 30 days, except on the Free plan."
+is = "checkable"
+modality = "can"
+exceptions = ["except on the Free plan"]
+facts = ["eq 30 day"]
+
+[[en]]
+text = "Comments are visible to everyone with access to the page."
+is = "checkable"
+
+[[en]]
+text = "What happens to my data after I cancel?"
+is = "narrative"
+
+[[en]]
+text = "A subscription costs $120 a year or $12 a month."
+is = "checkable"
+facts = ["eq 120 USD", "eq 12 USD"]
+
+[[en]]
+text = "New since version 4.1: exports can be scheduled."
+is = "checkable"
+modality = "can"
+
+[[ar]]
+text = "تتضمن كل مساحة عمل 5 غيغابايت من التخزين."
+is = "checkable"
+quantifier = "all"
+facts = ["eq 5 gigabyte"]
+
+[[ar]]
+text = "تستحق الفواتير خلال 14 يومًا من إصدارها."
+is = "checkable"
+facts = ["le 14 day"]
+
+[[ar]]
+text = "يمكن لمالك مساحة العمل فقط نقل الملكية."
+is = "checkable"
+modality = "can"
+quantifier = "only"
+
+[[ar]]
+text = "لا تنتهي صلاحية الرموز إلا إذا ألغيتها."
+is = "checkable"
+polarity = "negative"
+exceptions = ["إلا إذا ألغيتها"]
+
+[[ar]]
+text = "اختر منطقة من القائمة."
+is = "procedure"
+
+[[ar]]
+text = "راجع دليل الفوترة لمزيد من التفاصيل."
+is = "narrative"
+
+[[ar]]
+text = "ماذا يحدث لبياناتي بعد الإلغاء؟"
+is = "narrative"
+
+[[ar]]
+text = "الأسعار لا تشمل ضريبة القيمة المضافة."
+is = "checkable"
+polarity = "negative"
+
+[[ar]]
+text = "يمكن استعادة اللوحات المحذوفة لمدة 30 يومًا، باستثناء الخطة المجانية."
+is = "checkable"
+modality = "can"
+exceptions = ["باستثناء الخطة المجانية"]
+facts = ["eq 30 day"]
+
+[[ar]]
+text = "قد يستغرق تحديث النتائج حتى 10 دقائق."
+is = "checkable"
+modality = "may"
+facts = ["le 10 minute"]
+
+[[ar]]
+text = "الملفات النصية مدعومة، لكن الصور غير مدعومة."
+is = "checkable"
+polarity = "negative"
+parts = [
+  { text = "الملفات النصية مدعومة" },
+  { text = "لكن الصور غير مدعومة", polarity = "negative" },
+]
+
+[[ar]]
+text = "إذا فشل الدفع، نعيد المحاولة بعد 3 أيام."
+is = "checkable"
+conditions = ["إذا فشل الدفع"]
+facts = ["eq 3 day"]
+
+[[ar]]
+text = "تُحفظ النسخ الاحتياطية خمسة أسابيع."
+is = "checkable"
+facts = ["eq 5 week"]
+
+[[ar]]
+text = "لا تغلق النافذة أثناء الاستيراد."
+is = "procedure"
+modality = "must_not"
+polarity = "negative"
+
+[[ar]]
+text = "يسعدنا انضمامك إلينا!"
+is = "narrative"

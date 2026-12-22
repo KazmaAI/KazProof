@@ -63,6 +63,7 @@ MIGRATIONS = {
     CREATE INDEX lookup_value ON lookup(field, value);
     CREATE INDEX lookup_owner ON lookup(id, rev);
     """,
+    4: "",  # Only LOOKUPS changed. Every migration fills that table again.
 }
 VERSION = max(MIGRATIONS)
 
@@ -79,6 +80,7 @@ LOOKUPS = (
     ("question", ("binding", "decision"), _AT("question")),
     ("due", ("decision",), _AT("expires_at")),
     ("status", ("finding", "packet"), _AT("status")),
+    ("disposition", ("claim",), _AT("disposition")),
 )
 
 

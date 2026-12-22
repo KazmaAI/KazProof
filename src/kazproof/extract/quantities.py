@@ -9,7 +9,7 @@ from functools import lru_cache
 import re
 import unicodedata
 
-from .languages import GENERIC, Language, key, language
+from .languages import GENERIC, Language, folded, key, language
 
 # Family and factor to the base of the family. Calendar months never convert to days.
 UNITS: dict[str, tuple[str, Decimal]] = {
@@ -30,13 +30,16 @@ _TOKEN = re.compile(rf"""(?P<iso>(?<![\w.])\d{{4}}-\d{{2}}-\d{{2}}(?![\w-]))
     |(?P<word>{_WORD}(?:-{_WORD})?)""", re.X)
 _AFTER = re.compile(r"[\s\u00a0-]*(?:(?P<mark>[%٪]|[$€£¥₹﷼]|ر\.س|د\.إ)|(?P<word>" + _WORD + "))")
 _RANGE = re.compile(rf"\s*(?:[-\u2013\u2014]|to|إلى|الى)\s*(?P<symbol>[$€£¥₹﷼])?(?P<digits>{_NUMBER})")
+_BETWEEN = re.compile(r"(?:\bbetween|\bfrom|(?:^|\s)بين|(?:^|\s)من)\s+$", re.I)
+_YEAR = re.compile(r"(?:\b(?:in|since|until|during|from|by|year|of|before|after)|(?:^|\s)(?:في|منذ|عام|سنة|حتى|خلال|قبل|بعد))\s+$", re.I)
+_AND = re.compile(rf"\s*(?:and|to|و|إلى|الى)\s*(?P<symbol>[$€£¥₹﷼])?(?P<digits>{_NUMBER})")
 
 
 @dataclass(frozen=True)
 class Fact:
     """`operator` is the relation the sentence states between its subject and the value."""
 
-    kind: str  # number, date or version
+    kind: str  # number, date, period (a month or year), version or unlimited
     value: Decimal | str
     unit: str | None
     start: int
@@ -110,8 +113,11 @@ def tidy(value: Decimal) -> Decimal:
 
 def _comparator(text: str, fact: Fact, pack: Language) -> str:
     """Words directly before or after a value that turn it into a bound."""
-    before = key(re.sub(r"\s+", " ", text[max(0, fact.start - 40):fact.start])).rstrip()
+    before = key(re.sub(r"\s+", " ", text[max(0, fact.start - 60):fact.start])).replace("\u2019", "'").rstrip()
     after = key(re.sub(r"\s+", " ", text[fact.end:fact.end + 20])).lstrip()
+    for pattern, operator in pack.bounds:
+        if re.search(rf"(?:^|[^\w])(?:{pattern})(?: (?:a|the))?$", before):
+            return operator
     for phrase, operator in pack.comparators:
         if re.search(rf"(?:^|[^\w])(?:و|ف)?{re.escape(phrase)}(?: (?:a|the|of))?$", before):
             return operator
@@ -124,7 +130,9 @@ def facts(text: str, tag: str) -> list[Fact]:
     """Every stated value in order. Ambiguous notation is kept and marked."""
     pack = language(tag)
     found = [replace(f, operator=_comparator(text, f, pack)) for f in _scan(text, pack)]
-    return found
+    plain, places = folded(text)
+    found += [Fact("unlimited", "unlimited", None, places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.unlimited, plain)]
+    return sorted(found, key=lambda f: f.start)
 
 
 def _date(year: int, month: int, day: int) -> str | None:
@@ -145,6 +153,11 @@ def _month(text: str, at: int, end: int, digits: str, pack: Language) -> Fact | 
         if value := _date(_digits(named[2]), int(month), _digits(digits)):
             return Fact("date", value, None, at, named.end())
     return None
+
+
+def _measured(text: str, at: int, pack: Language) -> bool:
+    """Whether a unit or symbol follows, so that a number such as 2000 is an amount and no year."""
+    return _suffix(text, at, Decimal(1), None, pack)[1] is not None
 
 
 def _scan(text: str, pack: Language) -> Iterator[Fact]:
@@ -173,13 +186,19 @@ def _scan(text: str, pack: Language) -> Iterator[Fact]:
                 yield Fact("version", str(number(digits, GENERIC)[0]) if "." not in digits else digits, None, start, at)
                 del before
                 continue
+            if re.fullmatch(r"(?:19|20)\d\d", key(digits)) and _YEAR.search(text[:start]) and not _measured(text, found.end(), pack):
+                yield Fact("period", str(_digits(digits)), None, start, found.end())
+                continue
+            if re.search(r"(?<=[\w,] )(?!The\b|A\b)[A-Z][A-Za-z]+ $", text[:start]) and not found["symbol"] and not _measured(text, found.end(), pack):
+                continue  # Part of a name such as `Windows 7`.
             value, unsure = number(digits, pack)
             if found["sign"] in ("-", "\u2212"):
                 value = -value
             unit = CURRENCIES.get(found["symbol"] or "")
             value, unit, at = _suffix(text, at, value, unit, pack)
             high = None
-            if span := _RANGE.match(text, at if unit or text[at - 1:at].isdigit() else found.end()):
+            joint = _AND if _BETWEEN.search(text[:start]) else _RANGE
+            if span := joint.match(text, at if unit or text[at - 1:at].isdigit() else found.end()):
                 upper, _ = number(span["digits"], pack)
                 upper, second, stop = _suffix(text, span.end(), upper, CURRENCIES.get(span["symbol"] or ""), pack)
                 if upper > value and (unit is None or second in (None, unit)):
@@ -229,6 +248,8 @@ def _word(text: str, found: re.Match[str], pack: Language) -> Iterator[Fact]:
         named = re.compile(r"\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?!\d)").match(text, found.end())
         if named and (value := _date(_digits(named[2]), month, _digits(named[1]))):
             yield Fact("date", value, None, found.start(), named.end())
+        elif year := re.compile(r"\.?,?\s+(\d{4})(?!\d)").match(text, found.end()):
+            yield Fact("period", f"{_digits(year[1]):04}-{month:02}", None, found.start(), year.end())
         return
     value = pack.word(pack.numbers, word)
     if value is None:

@@ -1,14 +1,18 @@
 """Replay random edit histories against the independent oracle in tests/test_observe.py.
 
-python -B tools/replay.py FIRST LAST [--jobs N]     seeds FIRST to LAST-1, eight steps each
+python -B tools/replay.py FIRST LAST [--jobs N] [--hash-seed N]     seeds FIRST to LAST-1, eight steps each
+
+Every run uses another order of sets, as separate processes do. The output names it, so that a failure can be repeated.
 """
 from __future__ import annotations
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 import io
+import multiprocessing
 import os
 from pathlib import Path
+import random
 import sys
 import time
 import unittest
@@ -33,13 +37,15 @@ def main() -> int:
     parser.add_argument("first", type=int)
     parser.add_argument("last", type=int)
     parser.add_argument("--jobs", type=int, default=min(14, os.cpu_count() or 1))
+    parser.add_argument("--hash-seed", type=int, default=random.randrange(1, 2**32))
     args = parser.parse_args()
+    os.environ["PYTHONHASHSEED"] = str(args.hash_seed)  # Workers inherit it.
     started = time.perf_counter()
-    with ProcessPoolExecutor(args.jobs) as pool:
+    with ProcessPoolExecutor(args.jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
         failed = [(seed, text) for seed, text in pool.map(one, range(args.first, args.last)) if text]
     for seed, text in failed:
         print(f"seed {seed}\n{text}")
-    print(f"{args.last - args.first} histories, {len(failed)} failed, {time.perf_counter() - started:.1f} s")
+    print(f"{args.last - args.first} histories, {len(failed)} failed, {time.perf_counter() - started:.1f} s, hash seed {args.hash_seed}")
     return 1 if failed else 0
 
 

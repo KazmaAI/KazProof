@@ -15,7 +15,7 @@ from ..extract.text import text_digest
 from ..storage.store import Store
 from .authority import VERSION as AUTHORITY
 from .authority import Authority, Candidate, Ruling, scope_key, statement_time, weigh
-from .resolve import Prior, Resolution, quotes, resolve
+from .resolve import Prior, Resolution, quotes, resolve, wording
 from .view import Unreadable, View
 
 ENGINE = f"assess-2.{AUTHORITY}.{values.VERSION}.{documents.VERSION}"
@@ -208,7 +208,7 @@ class Assessor:
         """The statement exactly as it was found, or nothing if that snapshot is lost."""
         try:
             view, where = self.old_view(occurrence.snapshot), occurrence.locator
-            return view.data(where.path)[where.start_byte:where.end_byte].decode(view.text(where.path).encoding, "replace")
+            return wording(view, where, occurrence.quote_digest)
         except (NotFound, IntegrityError):
             self.lost.add(occurrence.snapshot)
             return None

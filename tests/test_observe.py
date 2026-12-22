@@ -321,6 +321,13 @@ class RecoveryTests(ProjectCase):
         self.assertEqual((report["direct"], reference.gaps(report)), ([], {"help/start.md text"}), "statements are followed, the new sentence is not covered")
         self.assertEqual(report["gaps"][0]["after"], "This sentence is new.")
 
+    def test_formatting_can_be_removed(self):
+        """The place is remembered by what a reader sees, so a sentence survives both more and less markup."""
+        self.change("Exports contain at most 5000 rows.", "Exports contain at **most 5000** rows.", "help/guide.md")
+        self.assertEqual(self.run_json("watch", self.config)["result"]["direct"], [])
+        self.change("**most 5000**", "most 5000", "help/guide.md")
+        self.assertEqual(self.run_json("watch", self.config)["result"]["direct"], [])
+
     def test_evidence_never_follows_a_similar_file(self):
         """The new file belongs to another product. Its settings look alike, and the report may say so, but they prove nothing here."""
         text = (self.root / "product" / "settings.toml").read_text(encoding="utf-8")

@@ -21,6 +21,7 @@ class Visible:
     def __init__(self) -> None:
         self.parts: list[str] = []
         self.runs: list[tuple[int, int, int]] = []  # visible start, source start, source length
+        self.codes: list[tuple[int, int]] = []  # visible ranges marked as code
         self.length = 0
 
     def add(self, text: str, start: int, width: int | None = None) -> None:
@@ -45,6 +46,7 @@ class Block:
     detail: str = ""
     attrs: Mapping[str, Any] = field(default_factory=dict)
     runs: tuple[tuple[int, int, int], ...] = ()
+    codes: tuple[tuple[int, int], ...] = ()
 
     def source(self, start: int, end: int) -> tuple[int, int]:
         """Source range behind a visible range. A decoded entity maps to its whole notation."""
@@ -60,6 +62,19 @@ class Block:
                 return source + width if last else source
             return source + min(position - visible, width) + last
         return at(start, False), at(end - 1, True)
+
+    def shown(self, start: int, end: int) -> str:
+        """Visible text behind a source range, the inverse of `source`."""
+        if not self.runs:
+            return self.text if start <= self.start and self.end <= end else ""
+        parts = []
+        for index, (visible, source, width) in enumerate(self.runs):
+            following = self.runs[index + 1][0] if index + 1 < len(self.runs) else len(self.text)
+            first, last = max(start, source), min(end, source + width)
+            if first < last:
+                exact = following - visible == width
+                parts.append(self.text[visible + first - source:visible + last - source] if exact else self.text[visible:following])
+        return "".join(parts)
 
 
 @dataclass

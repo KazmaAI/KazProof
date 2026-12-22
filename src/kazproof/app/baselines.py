@@ -12,6 +12,7 @@ from ..evidence.assess import ENGINE, Assessor
 from ..observe import baseline
 from ..project import Rule, load_project
 from ..storage.store import Clock, Store, system_clock
+from . import extracting
 from .auditing import CLOSED, ensure, inputs, moment_of, rule_wire, standing
 from .capture import current_view, view_of
 from .outcome import Outcome, table
@@ -35,8 +36,10 @@ def pick(store: Store, ident: str | None) -> r.Baseline:
 
 
 def unreviewed(store: Store, sources: Iterator[r.SourceRecord]) -> Iterator[str]:
-    """Pages of a publication or translation without a completed review record."""
-    checked = {(c.source, c.path) for c in store.heads("coverage") if c.status == "checked"}
+    """Pages of a publication or translation that nobody reviewed and whose statements are not recorded one by one either."""
+    pages = [c for c in store.heads("coverage") if c.status == "checked"]
+    checked = {(c.source, c.path) for c in pages if c.method != extracting.METHOD_COVERAGE}
+    read = {(c.source, c.path): c.extra["blob"] for c in pages if c.method == extracting.METHOD_COVERAGE}
     for source in sources:
         if source.role not in ("publication", "translation"):
             continue
@@ -44,7 +47,7 @@ def unreviewed(store: Store, sources: Iterator[r.SourceRecord]) -> Iterator[str]
         if view is None:
             continue
         for path in view.entries:
-            if view.is_document(path) and (source.id, path) not in checked:
+            if view.is_document(path) and (source.id, path) not in checked and read.get((source.id, path), "") != view.entries[path].blob:
                 yield f"{source.name}/{path}"
 
 
@@ -61,11 +64,16 @@ def blockers(store: Store, basis: dict[str, Any], now: str) -> list[dict[str, An
     add((d.id for d in decisions if d.verdict in ("insufficient", "partial")), "statements without a full decision")
     add((d.id for d in decisions if d.basis == "imported"), "imported decisions that were not verified here")
     add((d.id for d in decisions if d.expires_at and d.expires_at <= now), "decisions that expired")
-    add((o.id for o in occurrences if o.id not in decided), "statements without evidence")
+    exempt = {i for kind in ("narrative", "example") for i in store.lookup("disposition", kind, kind="claim")}
+    unknown = set(store.lookup("disposition", "unclassified", kind="claim"))
+    claim = lambda o: r.split_ref(o.claim)[0]  # noqa: E731
+    add((o.id for o in occurrences if o.id not in decided and claim(o) not in exempt | unknown), "statements without evidence")
+    add((o.id for o in occurrences if o.id not in decided and claim(o) in unknown), "statements that nobody classified")
     add((o.id for o in occurrences if o.status != "resolved"), "statements without an exact place")
     add((e.id for e in store.heads("evidence") if e.status not in ("resolved", "moved")), "evidence that could not be located")
     add((p.id for p in store.heads("packet") if p.status in ("open", "claimed")), "changes that wait for a review")
-    add((c.path for c in store.heads("coverage") if c.status != "checked"), "pages with an incomplete review")
+    pages = [c for c in store.heads("coverage") if c.status != "checked" and not (c.method == extracting.METHOD_COVERAGE and c.status == "not_inspected")]
+    add((c.path for c in pages), "pages with an incomplete review")
     add(unreviewed(store, store.heads("source")), "pages that nobody reviewed")
     add((name for name, ident in basis["snapshots"].items() if ident is None), "sources without a snapshot")
     add((name for name, ident in basis["snapshots"].items() if ident and store.get(ident).completeness != "complete"), "sources with gaps")

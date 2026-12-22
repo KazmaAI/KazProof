@@ -18,6 +18,16 @@ def key(word: str) -> str:
     return plain.translate(_ARABIC).casefold()
 
 
+def folded(text: str) -> tuple[str, list[int]]:
+    """Folded text for the patterns of a pack, with the position of every character in the original."""
+    parts, places = [], []
+    for index, char in enumerate(text):
+        plain = "'" if char in "\u2019\u02bc" else key(char)
+        parts.append(plain)
+        places += [index] * len(plain)
+    return "".join(parts), [*places, len(text)]
+
+
 @dataclass(frozen=True)
 class Language:
     """Words that carry meaning for verification. Patterns match text after `key` folding."""
@@ -33,18 +43,59 @@ class Language:
     prefixes: tuple[str, ...] = ()  # attached particles that may precede a listed word
     comparators: tuple[tuple[str, str], ...] = ()
     postfix: frozenset[str] = frozenset()  # comparators that may also follow the value
+    bounds: tuple[tuple[str, str], ...] = ()  # patterns that end right before the value, longest meaning first
+    unlimited: str = r"(?!)"
+    nominal: bool = False  # sentences may have no verb
+    verb_first: bool = False  # a verb at the start of a clause has its own subject behind it, no shared one before it
     months: Mapping[str, int] = field(default_factory=dict)
     modality: tuple[tuple[str, str], ...] = ()
     negation: str = r"(?!)"
     quantifiers: tuple[tuple[str, str], ...] = ()
     conditions: str = r"(?!)"
     exceptions: str = r"(?!)"
-    conjunction: str = r"(?!)"
+    separator: str = r"(?!)"  # what may stand between two assertions of one sentence
+    contrast: str = r"(?!)"  # starts a second assertion even if neither has a verb
     sequence: str = r"(?!)"
+    since: str = r"(?!)"  # ends right before the first day on which a statement applies
+    until: str = r"(?!)"  # ends right before the last day on which it applies
+    before: str = r"(?!)"  # ends right before the first day on which it no longer applies
+    declared: tuple[tuple[str, str], ...] = ()  # labels such as `Effective date` and the end of the interval they state
+    document: str = r"(?!)"  # a sentence about the document itself, such as `This policy applies from`
+    prohibition: str = r"(?!)"  # an instruction not to do something
+    narrative: str = r"(?!)"  # greetings, references and descriptions of the page itself
+    neutral: str = r"(?!)"  # phrases with a negative word that state something positive
+    limits: str = r"(?!)"  # `after` or `until` before a value state the value, not a condition
+    verbs: frozenset[str] = frozenset()  # forms that make a clause a sentence
+    verb: str = r"(?!)"  # further words that are verbs by their form
+    noun: str = r"(?!)"  # `word verb word` where the verb is probably a noun, as in `relevant tests`
+    apart: str = r"(?!)"  # `verb verb` that cannot share a subject, as in `drop pins`
+    auxiliaries: frozenset[str] = frozenset()  # verbs that start the main clause behind a qualified subject
+    imperatives: frozenset[str] = frozenset()
     stop: frozenset[str] = frozenset()
     abbreviations: frozenset[str] = frozenset()
     booleans: Mapping[str, bool] = field(default_factory=dict)
     synonyms: Mapping[str, str] = field(default_factory=dict)  # inflected or related word to one stem
+    endings: tuple[tuple[str, str], ...] = ()  # pattern and replacement for words without an entry
+
+    def has(self, words: frozenset[str], word: str) -> bool:
+        """`word` is folded already."""
+        return word in words or any(word.startswith(p) and word[len(p):] in words for p in self.prefixes)
+
+    def stem(self, word: str) -> str:
+        """Folded base form for retrieval. Unknown words only lose an attached particle that leaves a real word."""
+        found = self.word(self.synonyms, word)
+        if found:
+            return str(found)
+        folded = key(word)
+        for prefix in self.prefixes:
+            if folded.startswith(prefix) and len(folded) - len(prefix) >= 3:
+                folded = folded[len(prefix):]
+                break
+        for pattern, shorter in self.endings:
+            plain = re.sub(pattern, shorter, folded)
+            if plain != folded:
+                return self.synonyms.get(plain, plain)
+        return folded
 
     def word(self, table: Mapping[str, object], word: str) -> object | None:
         """Look a word up, also without an attached particle."""

@@ -46,6 +46,14 @@ S01-01 includes the owner's requested portable extraction of existing audit code
 
 22 December 2026. There is one decision per statement place and question. It stores a key over everything it rests on: the statement, evidence content and its surroundings, rules, scope and engine version. A different key makes it stale. Statements with a checkable value are then decided again. For all others a review packet is written and the old verdict stays visible as stale. Imported verdicts are carried under their own label and never become verified by themselves. Baselines name every member by digest and are proven by deciding again. The alternative was to store a freshness flag, which can be wrong whenever a writer forgets it. Applies to S03–S08.
 
+## D012 · Change observation · initial design
+
+22 December 2026. `watch` compares with the last completed evaluation, never with the last snapshot, so an interrupted run hides nothing. It follows recorded references from each change to the answers that rest on it and rechecks only those. All direct effects are listed. Related statements are summarized and never presented as wrong. A full recheck gives the same answers, and any difference is reported as an engine defect. `impact` runs the same code in a transaction that is rolled back. The alternative of a separate prediction was rejected, because it could differ from what happens. Applies to S04, S08 and S10.
+
+## D013 · Statements from pages · initial design
+
+23 December 2026. Rules and language packs split pages into statements. They need no model, give the same result everywhere and state a reason for each disposition. A sentence they do not recognize is counted as unclassified and waits for a person. A sentence is split only where each part is clearly an assertion of its own. A claim is identified by its text, context and scope, so evidence is never reused under another heading or plan by accident. The rules miss meaning that needs world knowledge. An optional model can propose more in S09, with the same review. Applies to S05–S07.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

@@ -1,0 +1,505 @@
+"""Split a page into statements that can be checked one by one. Every readable block receives a disposition.
+
+Rules only recognize what a language pack describes. What they cannot classify stays visible as `unclassified`.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
+import re
+
+from .documents import VERSION as DOCUMENTS
+from .languages import Language, folded, language, supported
+from .quantities import Fact, facts
+from .regions import PROSE, Block, Document
+from .text import squash
+
+VERSION = f"1.{DOCUMENTS}"
+LONGEST = 4000  # characters of one sentence, longer ones are kept whole and stay unclassified
+_END = re.compile(r"[.!?؟。！？]+[\"'\u201d\u2019\u00bb)\]]*(?=\s|$)")
+_OPEN = {"(": ")", "[": "]", "«": "»", "\u201c": "\u201d", '"': '"'}
+_TOKEN = re.compile(r"[^\W_](?:[^\W_]|['\u2019\u0300-\u036f\u064b-\u065f\u0670](?=\w)|[\u064b-\u065f\u0670])*")
+_CODE = re.compile(r"(?<![\w-])--?[A-Za-z][\w-]*|\b[a-z][a-z0-9]*(?:[._][a-z0-9]+)+\b|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b")
+_YES = {"yes", "no", "نعم", "لا"}
+INTERFACE = ("label", "alt", "caption", "title", "description")
+
+
+@dataclass(frozen=True)
+class Statement:
+    form: str
+    text: str  # as a reader sees it, white space collapsed
+    start: int  # exact source range
+    end: int
+    disposition: str = "unclassified"
+    why: str = ""
+    context: tuple[str, ...] = ()  # headings, table labels and introductions that qualify the text
+    headings: int = 0  # how many entries of the context are headings
+    modality: str = "is"
+    polarity: str = "positive"
+    quantifier: str | None = None
+    conditions: tuple[str, ...] = ()
+    exceptions: tuple[str, ...] = ()
+    order: int | None = None
+    group: int | None = None  # list or table that the statement belongs to
+    language: str = "en"
+    codes: tuple[str, ...] = ()
+    subject: str = ""  # words of the sentence that a part shares and does not repeat
+    since: str | None = None  # first day on which the sentence says it applies
+    until: str | None = None  # first day on which it no longer applies
+    parts: tuple[Statement, ...] = ()
+
+    @property
+    def leaves(self) -> tuple[Statement, ...]:
+        return self.parts or (self,)
+
+    @property
+    def facts(self) -> list[Fact]:
+        return facts(self.text, self.language)
+
+
+@dataclass(frozen=True)
+class Region:
+    """A block without statements, and the reason."""
+
+    form: str
+    start: int
+    end: int
+    disposition: str  # context, example, link, excluded, unsupported or malformed
+    detail: str = ""
+
+
+@dataclass
+class Reading:
+    statements: list[Statement] = field(default_factory=list)
+    regions: list[Region] = field(default_factory=list)
+
+
+class _Clause:
+    """A sentence or a part of it with folded text for the patterns and protected spans."""
+
+    def __init__(self, text: str, pack: Language, protected: Iterable[tuple[int, int]] = ()):
+        self.text, self.pack = text, pack
+        self.plain, self.places = folded(text)
+        hidden = bytearray(len(text) + 1)
+        for start, end in protected:
+            hidden[start:end] = b"\x01" * (end - start)
+        for start, end in _enclosed(text):
+            hidden[start:end] = b"\x01" * (end - start)
+        self.hidden = hidden
+        self.masked = "".join("\0" if hidden[self.places[i]] else c for i, c in enumerate(self.plain))
+
+    def find(self, pattern: str) -> Iterator[tuple[int, int]]:
+        """Ranges in the original text, outside of quotes, code and brackets."""
+        for found in re.finditer(pattern, self.masked):
+            if found.end() > found.start():
+                yield self.places[found.start()], self.places[found.end() - 1] + 1
+
+    @property
+    def named(self) -> bool:
+        """It starts with code or a quoted name, which is the subject."""
+        return self.masked.lstrip().startswith("\0")
+
+    def words(self) -> list[str]:
+        return [folded(w)[0] for w in _TOKEN.findall("".join(" " if self.hidden[i] else c for i, c in enumerate(self.text)))]
+
+
+def _enclosed(text: str) -> Iterator[tuple[int, int]]:
+    at = 0
+    while at < len(text):
+        close = _OPEN.get(text[at])
+        end = text.find(close, at + 1) if close else -1
+        if end > at:
+            yield at, end + 1
+            at = end
+        at += 1
+
+
+def sentences(text: str, pack: Language, protected: Iterable[tuple[int, int]] = ()) -> list[tuple[int, int]]:
+    """Ranges of the sentences. Abbreviations, numbers and code do not end one."""
+    inside = [*protected]
+    result, start = [], 0
+    for found in _END.finditer(text):
+        if any(a <= found.start() < b for a, b in inside):
+            continue
+        after = text[found.end():].lstrip()
+        code = any(a <= len(text) - len(after) < b for a, b in inside)  # A sentence can start with a setting in small letters.
+        if found[0][0] == ".":
+            word = re.search(r"[\w.]+$", text[:found.start()])
+            name = folded(word[0])[0] if word else ""
+            if name in pack.abbreviations and not (name == "no" and not after[:1].isdigit()) or len(name) == 1 and name.isalpha() and word[0].isupper() or after[:1].islower() and not code:
+                if after:
+                    continue
+            if re.fullmatch(r"\s*\d{1,3}", text[start:found.start()]) and after:
+                continue  # The number of a step.
+        result.append((start, found.end()))
+        start = found.end()
+    result.append((start, len(text)))
+    trimmed = []
+    for a, b in result:
+        a += len(text[a:b]) - len(text[a:b].lstrip())
+        b -= len(text[a:b]) - len(text[a:b].rstrip())
+        if a < b and re.search(r"\w", text[a:b]):
+            trimmed.append((a, b))
+    return trimmed
+
+
+def _verbal(clause: _Clause) -> int | None:
+    """Index of the first word that can be a finite verb."""
+    pack = clause.pack
+    return next((i for i, w in enumerate(clause.words()) if pack.has(pack.verbs, w) or re.fullmatch(pack.verb, w)), None)
+
+
+def _named(words: list[str], pack: Language) -> int:
+    """Length of a subject that starts like an instruction, as in `Search and change reports can…`. Zero if there is none."""
+    until = next((i for i, w in enumerate(words[:9]) if i and w in pack.auxiliaries), 0)
+    if not until or words[0] not in pack.imperatives or any(pack.stem(w) in pack.stop and not re.fullmatch(pack.separator, f" {w} ") for w in words[1:until]):
+        return 0
+    return until
+
+
+def _qualifiers(clause: _Clause) -> tuple[list[tuple[int, int, str]], int]:
+    """Condition and exception phrases with their range, and where the main clause starts."""
+    pack, text = clause.pack, clause.text
+    marks = sorted([(a, b, "exception") for a, b in clause.find(pack.exceptions)] + [(a, b, "condition") for a, b in clause.find(pack.conditions)])
+    commas = [i for i, c in enumerate(text) if c in ",،؛;" and not clause.hidden[i] and not (text[i - 1:i].isdigit() and text[i + 1:i + 2].isdigit())]
+    stated = facts(text, pack.tag)
+
+    def bounds_value(start: int, end: int) -> bool:
+        """`after 30 days` and `30 days before the end` belong to a value."""
+        return re.match(pack.limits, folded(text[start:])[0]) is not None and any(
+            f.start >= start and len(text[end:f.start].split()) <= 1 or f.end <= start and not text[f.end:start].strip() for f in stated)
+    marks = [m for m in marks if m[2] == "exception" or not bounds_value(*m[:2])]
+    found: list[tuple[int, int, str]] = []
+    lead = 0
+    for start, end, kind in marks:
+        if found and start < found[-1][1]:
+            continue
+        stop = next((c for c in commas if c > end), len(text))
+        following = next((a for a, _, _ in marks if a > end and a < stop), None)
+        if following is not None and text[end:following].strip():
+            stop = following
+        if text[:start].strip() and _verbal(_Clause(text[:start], pack)) is None:  # The main verb may follow behind the phrase.
+            words = [(m.start(), folded(m[0])[0]) for m in _TOKEN.finditer(text, end, stop)]
+            stop = next((at for at, word in words[1:] if word in pack.auxiliaries), stop)
+        body = text[start:stop].rstrip(" .!;؛،,")
+        if len(body.split()) < 2:
+            continue
+        families = [{f.family for f in facts(x, pack.tag) if f.unit} for x in (text[:start], body)]
+        if families[0] & families[1] and re.match(pack.separator, " " + folded(text[start:])[0]):
+            continue  # `Basic keeps 30 days while Pro keeps 60 days` compares two values.
+        found.append((start, start + len(body), kind))
+        if not text[:start].strip(" ,،") and stop < len(text) and text[stop] in ",،":
+            lead = stop + 1
+    return found, lead
+
+
+def _signals(clause: _Clause) -> tuple[str, str, str | None]:
+    """Modality, polarity and quantifier of the words outside conditions and exceptions."""
+    pack = clause.pack
+    plain = re.sub(pack.neutral, lambda m: "\0" * len(m[0]), clause.masked)
+    for pattern in (pack.unlimited, *(p for p, _ in pack.bounds)):  # `must not exceed 10` is an obligation with an upper bound.
+        plain = re.sub(rf"(?<!\w)(?:{pattern})(?!\w)", lambda m: "\0" * len(m[0]), plain)
+    for phrase, _ in pack.comparators:
+        plain = plain.replace(phrase, "\0" * len(phrase)) if " " in phrase else plain
+    modality = next((name for pattern, name in pack.modality if re.search(pattern, plain)), "is")
+    if modality == "is" and re.search(pack.prohibition, plain.strip()):
+        modality = "must_not"
+    negative = modality == "must_not" or re.search(pack.negation, plain) is not None
+    quantifier = next((name for pattern, name in pack.quantifiers if re.search(pattern, plain)), None)
+    return modality, "negative" if negative else "positive", quantifier
+
+
+def _without(clause: _Clause, spans: Iterable[tuple[int, int]]) -> _Clause:
+    text = clause.text
+    for start, end in spans:
+        text = text[:start] + " " * (end - start) + text[end:]
+    return _Clause(text, clause.pack, [(i, i + 1) for i in range(len(text)) if clause.hidden[i]])
+
+
+def _subject(earlier: str, pack: Language, part: _Clause) -> str:
+    """`Members can` for `Members can export reports and delete drafts`, up to the verb that the part replaces."""
+    words = [(m.start(), m.end(), folded(m[0])[0]) for m in _TOKEN.finditer(earlier)]
+    own = part.words()[:1]
+    for index, (start, end, word) in enumerate(words):
+        if index and (pack.has(pack.verbs, word) or re.fullmatch(pack.verb, word)):
+            if word not in pack.auxiliaries and any(w in pack.auxiliaries for _, _, w in words[index + 1:index + 3]):
+                continue  # `Every export is logged`, where `export` is a noun.
+            keep = word in pack.auxiliaries and not (own and own[0] in pack.auxiliaries)
+            return squash(earlier[:end if keep else start])
+    return ""
+
+
+def _segments(clause: _Clause, start: int, end: int, phrases: list[tuple[int, int, str]]) -> list[tuple[int, int]]:
+    """Independent assertions inside the main clause. When in doubt, the clause stays whole."""
+    pack, text = clause.pack, clause.text
+    cuts = [(a, b) for a, b in clause.find(pack.separator) if start < a and b < end and not any(a < x < b or x < a < y for x, y, _ in phrases)
+            and not (text[a:b].strip() == "," and text[a - 1].isdigit() and text[b].isdigit())]
+    pieces, at = [], start
+    for a, b in cuts:
+        pieces.append((at, a))
+        at = b
+    pieces.append((at, end))
+    subject = _named(_Clause(text[start:end], pack).words(), pack)
+
+    def verbal(clause: _Clause) -> int | None:
+        """Like `_verbal`, without words that are more likely nouns here."""
+        words = clause.words()
+        return next((i for i, w in enumerate(words) if (pack.has(pack.verbs, w) or re.fullmatch(pack.verb, w))
+                     and not (i and re.search(pack.noun, f"{words[i - 1]} {w} {(words[i + 1:] or [''])[0]}"))), None)
+
+    joined = [a > 0 and re.fullmatch(r"\s*[,،]\s*", text[pieces[i - 1][1]:a]) is not None for i, (a, _) in enumerate(pieces)]
+    listed = {i for i, (a, _) in enumerate(pieces) if a > start and len(_Clause(text[start:a], pack).words()) < subject}  # Pieces of an enumeration such as `paths, release rules, pins and writes`.
+    for i in range(1, len(pieces)):
+        if joined[i] and i not in listed and not re.match(pack.contrast, folded(text[slice(*pieces[i])])[0].strip()):
+            last = next((j for j in range(i, len(pieces)) if not joined[j]), len(pieces) - 1)
+            run = range(i, last + 1)
+            if any(verbal(_Clause(text[slice(*pieces[j])], pack)) is None for j in run) and not any(
+                    f.kind == "number" and f.unit for j in run for f in facts(text[slice(*pieces[j])], pack.tag)):
+                listed.update(run)
+    kept, spoken = [pieces[0]], False
+    for number, (a, b) in enumerate(pieces[1:], 1):
+        if number in listed:
+            kept[-1] = (kept[-1][0], b)
+            continue
+        first, last = kept[-1]
+        left, right = _Clause(text[first:last], pack), _Clause(text[a:b], pack)
+        verb, own = verbal(left), verbal(right)
+        if own == 0 and right.named:
+            own = 1
+        if verb is not None and own == 0 and re.search(pack.apart, f"{left.words()[verb]} {right.words()[0]}"):
+            own = None
+        values = [{f.family for f in facts(x.text, pack.tag) if f.kind == "number" and f.unit} for x in (left, right)]
+        split = False
+        if verb is not None and own is not None:
+            words = left.words()
+            started = pack.verb_first and not right.named and pack.has(pack.verbs, (right.words() or [""])[0])
+            if own > 0 or started:
+                split = True
+            else:  # The subject is shared. Without an object of its own, the left side shares that too.
+                split = len(words) - verb > (2 if _signals(left)[0] != "is" else 1) and len(right.words()) > 1
+        spoken = spoken or verb is not None
+        if values[0] & values[1] and spoken:
+            split = True
+        if pack.nominal and re.match(pack.contrast, right.plain.strip()) and min(len(left.words()), len(right.words())) > 2:
+            split = True
+        if split:
+            kept.append((a, b))
+        else:
+            kept[-1] = (first, b)
+    return kept
+
+
+def _day(value: str, *, after: bool = False) -> str:
+    """First day of a date, month or year, or the day behind it."""
+    parts = [int(p) for p in value.split("-")]
+    first = date(*parts, *[1] * (3 - len(parts)))
+    if after:
+        year, month = (first.year + (len(parts) == 1), 1) if len(parts) == 1 else (first.year + first.month // 12, first.month % 12 + 1)
+        first = first + timedelta(days=1) if len(parts) == 3 else date(year, month, 1)
+    return first.isoformat()
+
+
+def window(text: str, tag: str) -> tuple[str | None, str | None]:
+    """The interval in which a sentence says that it applies. `From 1 July 2027, exports are kept for 14 days.`
+
+    Only a phrase at the start or end of a sentence limits all of it. An end date such as `until 30 June` is included.
+    """
+    pack = language(tag)
+    phrases: list[tuple[int, int, str, str]] = []
+    for fact in facts(text, tag):
+        if fact.kind not in ("date", "period") or fact.ambiguous:
+            continue
+        before = folded(text[:fact.start])[0].rstrip()
+        for name, pattern in (("since", pack.since), ("until", pack.until), ("before", pack.before)):
+            if found := re.search(rf"(?:^|(?<=[\s(]))(?:{pattern})", before):
+                phrases.append((folded(text)[1][found.start()], fact.end, name, str(fact.value)))
+                break
+        else:
+            if phrases and phrases[-1][2] == "since" and re.fullmatch(r"\s*(?:to|-|\u2013|\u0627\u0644\u064a)\s*", folded(text[phrases[-1][1]:fact.start])[0]):
+                phrases.append((phrases[-1][1], fact.end, "until", str(fact.value)))
+    runs: list[list[tuple[int, int, str, str]]] = []
+    for item in phrases:  # `from 1 July until 31 December` is one phrase.
+        if runs and not text[runs[-1][-1][1]:item[0]].strip(" ,،"):
+            runs[-1].append(item)
+        else:
+            runs.append([item])
+    since = until = None
+    for run in runs:
+        rest = text[run[-1][1]:].strip()
+        if rest.strip(" .!)؛;") and (text[:run[0][0]].strip(" (") or rest[0] not in ",،"):
+            continue
+        for _, _, name, value in run:
+            if name == "since":
+                since = _day(value)
+            else:
+                until = _day(value, after=name == "until")
+    return (since, until) if not (since and until and since >= until) else (None, None)
+
+
+def _classify(clause: _Clause, form: str, *, ordered: bool, verb: int | None, signals: tuple[str, str, str | None], qualified: bool,
+              values: bool, codes: bool, lead: str) -> tuple[str, str]:
+    pack, text = clause.pack, clause.text
+    plain = clause.plain.strip()
+    words = clause.words()
+    if text.rstrip(" \"'\u201d\u00bb)").endswith(("?", "؟")):
+        return "narrative", "a question"
+    if re.search(pack.narrative, plain):
+        return "narrative", "a greeting, a reference or a description of the page"
+    first = re.sub(pack.sequence, "", plain).split(" ")[0].strip("\0.,:،")
+    if re.search(pack.prohibition, plain) or first in pack.imperatives and not _named(words, pack) and (len(words) > 1 or codes or "\0" in clause.masked):
+        return "procedure", "an instruction"
+    strong = values or signals != ("is", "positive", None) or qualified
+    if form in INTERFACE:
+        return ("checkable", "a value or rule in interface text") if values or signals[0] != "is" or signals[1] == "negative" else ("narrative", "interface or image text")
+    if ordered and verb is None:
+        return "procedure", "a numbered step"
+    if strong or codes and verb is not None:
+        return "checkable", "a value, rule, condition or setting"
+    content = {pack.stem(w) for w in words} - pack.stop
+    if verb is not None and (len(content) > 1 or lead):
+        return "checkable", "a statement of fact"
+    if form == "cell":
+        return "checkable", "a table entry"
+    if pack.nominal and len(words) > 1 and form in ("paragraph", "list_item", "footnote") and text.rstrip(" \"'\u201d\u00bb)").endswith("."):
+        return "checkable", "a statement of fact"
+    if lead:
+        introduction = _Clause(lead, pack)
+        if folded(lead)[0].split(" ")[0] in pack.imperatives:
+            return "procedure", "an option of a step"
+        if _verbal(introduction) is not None or len(introduction.words()) > 1:
+            return "checkable", "completes the introduction of its list"
+    return "unclassified", "no rule recognizes a statement"
+
+
+def analyse(text: str, tag: str, *, form: str = "paragraph", protected: Iterable[tuple[int, int]] = (), ordered: bool = False, lead: str = "") -> Statement:
+    """Meaning of one sentence. Positions are relative to `text`."""
+    pack = language(tag)
+    protected = [*protected]
+    codes = tuple(dict.fromkeys([text[a:b].strip() for a, b in protected] + [m[0] for m in _CODE.finditer(text)]))
+    base = Statement(form, squash(text), 0, len(text), language=tag, codes=codes)
+    if not supported(tag):
+        return replace(base, why=f"there is no language pack for {tag}")
+    if len(text) > LONGEST:
+        return replace(base, why="the sentence is too long for the rules")
+    clause = _Clause(text, pack, protected)
+    phrases, start = _qualifiers(clause)
+    end = len(text.rstrip(" .!;؛"))
+    main = _without(clause, [(a, b) for a, b, _ in phrases])
+    signals, verb = _signals(main), _verbal(main)
+    if verb is None and not signals[2] and phrases and not start:  # A fragment such as "Except on Sundays."
+        verb = _verbal(clause)
+    disposition, why = _classify(clause if not start else main, form, ordered=ordered, verb=verb, signals=signals, qualified=bool(phrases),
+                                 values=any(f.kind != "version" for f in facts(text, tag)), codes=bool(codes), lead=lead)
+    conditions = tuple(squash(text[a:b]) for a, b, kind in phrases if kind == "condition")
+    exceptions = tuple(squash(text[a:b]) for a, b, kind in phrases if kind == "exception")
+    if disposition == "narrative":
+        return replace(base, disposition=disposition, why=why)
+    since, until = window(text, tag)
+    whole = replace(base, disposition=disposition, why=why, modality=signals[0], polarity=signals[1], quantifier=signals[2],
+                    conditions=conditions, exceptions=exceptions, since=since, until=until)
+    if disposition != "checkable" or form in INTERFACE:
+        return whole
+    # A phrase in front, or one behind the last comma, applies to every part.
+    shared = [(a, b, k) for a, b, k in phrases if b <= start or text[:a].rstrip().endswith((",", "،")) and not text[b:].strip(" .!")]
+    stop = min([len(text[:a].rstrip(" ,،")) for a, b, _ in shared if b > start] or [end])
+    parts = []
+    spans = _segments(_without(clause, [(a, b) for a, b, _ in shared]), start, stop, [x for x in phrases if x not in shared])
+    if len(spans) < 2:
+        return whole
+    previous: Statement | None = None
+    for a, b in spans:
+        a += len(text[a:b]) - len(text[a:b].lstrip())
+        piece = _Clause(text[a:b], pack, [(x - a, y - a) for x, y in protected if a <= x and y <= b])
+        own, _ = _qualifiers(piece)
+        inner = _without(piece, [(x, y) for x, y, _ in own])
+        mood = _signals(inner)
+        shares = previous is not None and _verbal(inner) == 0 and not pack.verb_first and not inner.named
+        if previous is not None and _verbal(inner) in (0, None) and not pack.verb_first and not inner.named:  # The subject and its modal verb are shared.
+            mood = (previous.modality if mood[0] == "is" else mood[0], "negative" if previous.modality == "must_not" else mood[1], mood[2] or
+                    (previous.quantifier if previous.quantifier == "only" else None)) if _verbal(inner) == 0 else mood
+        part = Statement(form, squash(text[a:b]), a, b, "checkable", "one assertion of a longer sentence", since=since, until=until,
+                         subject=_subject(text[parts[0].start:parts[0].end] if not parts[-1].subject else parts[-1].subject + " " + parts[-1].text, pack, inner) if shares else "", modality=mood[0], polarity=mood[1],
+                         quantifier=mood[2], language=tag, codes=tuple(c for c in codes if c in text[a:b]),
+                         conditions=tuple(squash(text[x:y]) for x, y, k in shared if k == "condition") + tuple(squash(piece.text[x:y]) for x, y, k in own if k == "condition"),
+                         exceptions=tuple(squash(piece.text[x:y]) for x, y, k in own if k == "exception") + tuple(squash(text[x:y]) for x, y, k in shared if k == "exception"))
+        parts.append(part)
+        previous = part
+    return replace(whole, parts=tuple(parts))
+
+
+def _tag(block: Block, tag: str) -> str:
+    own = str(block.attrs.get("language") or "")
+    return own if own and block.form != "metadata" else tag
+
+
+def extract(document: Document, tag: str) -> Reading:
+    """All statements and the disposition of every other block, in reading order."""
+    reading = Reading()
+    leads: dict[int, str] = {}
+    items: dict[int, str] = {}
+    captions = {b.attrs["table"]: squash(b.text) for b in document.blocks if b.form == "caption" and "table" in b.attrs}
+    before = question = ""
+    for block in document.blocks:
+        form, attrs = block.form, block.attrs
+        if block.status != "parsed":
+            reading.regions.append(Region(form, block.start, block.end, block.status, block.detail))
+            continue
+        if form not in PROSE or not block.text.strip():
+            kind = "example" if form == "code" else "link" if form == "link" else "context" if form in ("metadata", "value") else "excluded"
+            detail = "has no text" if form in PROSE else ""
+            reading.regions.append(Region(form, block.start, block.end, "context" if attrs.get("missing") else kind, "the image has no description" if attrs.get("missing") else detail))
+            continue
+        here, shown = _tag(block, tag), squash(block.text)
+        pack = language(here)
+        context = [*block.heading]
+        headings, lead = len(context), ""
+        if summary := attrs.get("summary"):
+            if summary != shown:
+                context.append(summary)
+        if term := attrs.get("term"):
+            context.append(term)
+        if form == "list_item":
+            place = attrs.get("list")
+            if place not in leads:
+                outer = items.get(attrs.get("within")) if attrs.get("within") is not None else before
+                leads[place] = outer if outer and outer.rstrip().endswith((":", "：")) else ""
+            lead = leads[place]
+            items[attrs.get("item", block.start)] = shown
+            if lead:
+                context.append(lead)
+        if form == "cell":
+            row, column = attrs.get("row_name", ""), attrs.get("column_name", "")
+            if attrs.get("header") or row == shown and column != "" and attrs.get("row"):
+                reading.regions.append(Region(form, block.start, block.end, "context", "labels a table"))
+                continue
+            context += [x for x in (captions.get(attrs.get("table")), row, column) if x]
+        if form in ("heading", "title"):
+            probe = analyse(shown, here, form=form)
+            if probe.disposition != "checkable" or not (probe.facts or probe.polarity == "negative" or probe.modality != "is") or probe.why == "a table entry":
+                reading.regions.append(Region(form, block.start, block.end, "context", "heading" if form == "heading" else "page title"))
+                question = shown if shown.endswith(("?", "؟")) else ""
+                before = ""
+                continue
+        found_here = sentences(block.text, pack, block.codes)
+        if not found_here:
+            reading.regions.append(Region(form, block.start, block.end, "excluded", "has no words"))
+        for a, b in found_here:
+            sentence = block.text[a:b]
+            extra = [question] if question and folded(re.match(r"\W*(\w*)", sentence)[1])[0] in _YES and question not in context else []
+            found = analyse(sentence, here, form=form, protected=[(x - a, y - a) for x, y in block.codes if a <= x and y <= b],
+                            ordered=bool(attrs.get("ordered")), lead=lead)
+            if attrs.get("area") == "navigation" or attrs.get("area") == "footer" and found.why in ("a statement of fact", "no rule recognizes a statement"):
+                found = replace(found, disposition="narrative", why=f"page {attrs['area']}", parts=())
+            common = dict(context=tuple([*context, *extra]), headings=headings, order=attrs.get("ordinal"), group=attrs.get("list", attrs.get("table")))
+            start, end = block.source(a, b)
+            parts = []
+            for part in found.parts:
+                first, last = block.source(a + part.start, a + part.end)
+                parts.append(replace(part, start=first, end=last, **common))
+            reading.statements.append(replace(found, start=start, end=end, parts=tuple(parts), **common))
+            question = squash(sentence) if sentence.rstrip().endswith(("?", "؟")) else ""
+        before = shown
+    reading.regions += [Region(p.form, p.start, p.end, p.status, p.detail) for p in document.problems]
+    reading.regions += [Region("text", a, b, "unsupported", "no reader accounts for this text") for a, b in document.unread()]
+    return reading

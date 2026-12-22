@@ -79,7 +79,12 @@ class View:
             readable(self.media_type(path)) and self.entries[path].status == "binary")
 
     def document(self, path: str) -> Document:
-        return self._parsed("document", path, lambda: read(self.data(path), self.media_type(path), path))
+        def build() -> Document:
+            data = self.data(path)
+            if self.entries[path].status == "binary" and (self.media_type(path) or "").startswith("text/"):
+                raise Unreadable("the file has the name of a text format and binary content")
+            return read(data, self.media_type(path), path)
+        return self._parsed("document", path, build)
 
     def searchable(self, path: str) -> list[str]:
         """Squashed text of each block, or of the whole file, to rule out most places before an exact search."""

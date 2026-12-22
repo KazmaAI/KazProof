@@ -88,7 +88,7 @@ now wrong  High  تُحفظ السجلات في الخطة الأساسية لم
 
 Related: 2 statements in 1 group, not rechecked
   2  the same subject retention.days
-Standing: 12 supported, 0 waiting for a person, 0 open findings. Nothing was recorded
+A watch would leave: 3 contradicted, 9 supported, 0 waiting for a person, 3 open findings. Nothing was recorded
 
 $ kazproof watch project.toml
 Compared with the evaluation at 2027-07-15T00:00:00Z

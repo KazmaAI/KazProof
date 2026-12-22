@@ -195,7 +195,7 @@ class _Reader:
                     shown.add("\n", lines[index - 1][1], start - lines[index - 1][1])
                 self.inline(start, end, shown, attrs)
         if shown.text.strip():
-            self.add(form, lines[0][0], lines[-1][1], shown.text, attrs, shown.runs)
+            self.add(form, lines[0][0], lines[-1][1], shown.text, attrs, shown.runs).codes = tuple(shown.codes)
 
     def fence(self, lines: list[Line], at: int, found: re.Match[str], attrs: dict[str, Any]) -> int:
         mark, info = found[1], found[2].strip()
@@ -360,7 +360,7 @@ class _Reader:
             for column, (cell, visible, text) in enumerate(shown):
                 self.add("cell", *cell, visible.text, {**attrs, "table": self.tables, "row": row, "header": not row,
                                                        "column_name": header[column] if column < len(header) else "",
-                                                       "row_name": shown[0][2] if row else ""}, visible.runs)
+                                                       "row_name": shown[0][2] if row else ""}, visible.runs).codes = tuple(visible.codes)
             header = header or [text for _, _, text in shown]
             index, row = index + 1, row + 1
         return index
@@ -419,6 +419,8 @@ class _Reader:
                 self.mark(tokens, openers, body, first, start, end)
         for text, first, width, kind in tokens:
             if kind != "gone":
+                if kind == "code":
+                    out.codes.append((out.length, out.length + len(text)))
                 out.add(text, first, width)
 
     def mark(self, tokens: list[list[Any]], openers: list[int], body: str, first: int, start: int, end: int) -> None:

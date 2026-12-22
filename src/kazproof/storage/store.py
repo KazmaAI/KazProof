@@ -197,6 +197,7 @@ class Store:
         self.clock = clock
         self.blobs = BlobStore(root / "blobs")
         self._depth = 0
+        self._preview = False
         row = db.execute("SELECT value FROM meta WHERE key='project'").fetchone()
         if row is None:
             raise IntegrityError("the workspace has no project name, restore a backup")
@@ -310,6 +311,24 @@ class Store:
         if self._depth:
             yield
             return
+        if self._preview:
+            self.db.execute("SAVEPOINT change")
+        else:
+            self._begin()
+        self._depth = 1
+        try:
+            yield
+            self.db.execute("RELEASE change" if self._preview else "COMMIT")
+        except BaseException:
+            if self.db.in_transaction:
+                self.db.execute("ROLLBACK TO change" if self._preview else "ROLLBACK")
+                if self._preview:
+                    self.db.execute("RELEASE change")
+            raise
+        finally:
+            self._depth = 0
+
+    def _begin(self) -> None:
         if self.readonly:
             raise InvalidInput("the workspace was opened read-only")
         try:
@@ -318,16 +337,20 @@ class Store:
             if "locked" in str(error) or "busy" in str(error):
                 raise Conflict("another process is writing to this workspace, try again") from None
             raise
-        self._depth = 1
+
+    @contextmanager
+    def preview(self) -> Iterator[None]:
+        """Changes inside the block are visible to it and never stored. Other writers wait until it ends."""
+        if self._depth or self._preview:
+            raise InvalidInput("finish the current change before starting a preview")
+        self._begin()
+        self._preview = True
         try:
             yield
-            self.db.execute("COMMIT")
-        except BaseException:
+        finally:
+            self._preview = False
             if self.db.in_transaction:
                 self.db.execute("ROLLBACK")
-            raise
-        finally:
-            self._depth = 0
 
     @contextmanager
     def change(self, operation: str, *, actor: str, reason: str = "", run: RunHandle | None = None) -> Iterator[Change]:

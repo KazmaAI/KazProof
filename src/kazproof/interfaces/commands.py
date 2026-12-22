@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import auditing, authoring, baselines, capture, importing, observing, reviewing, tracing, workspace
+from ..app import auditing, authoring, baselines, capture, extracting, importing, observing, reviewing, tracing, workspace
 from ..app.outcome import Outcome
 from ..domain.errors import InvalidInput
 
@@ -71,6 +71,15 @@ def register(commands) -> None:
     cmd.add_argument("--source", action="append", default=[], metavar="ID")
     cmd.add_argument("--entries", action="store_true", help="include every file, ignored path and gap in the JSON result")
 
+    cmd = _add(commands, "extract", "read pages into statements and keep earlier evidence and decisions",
+               lambda a: extracting.extract(a.config, a.source, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("--source", action="append", default=[], metavar="ID", help="read this source, repeatable. Default is every publication, translation and obligation")
+    cmd.add_argument("--actor", default="operator")
+    cmd = _add(commands, "statements", "list the recorded statements of a page or source with their meaning",
+               lambda a: extracting.statements(a.config, source=a.source, path=a.path, disposition=a.disposition, state_dir=a.state_dir))
+    cmd.add_argument("--source", metavar="ID")
+    cmd.add_argument("--path", metavar="PAGE")
+    cmd.add_argument("--disposition", choices=["checkable", "procedure", "narrative", "example", "unclassified"])
     cmd = _add(commands, "claims", "record hand-written claims, evidence selectors and their locations",
                lambda a: authoring.record_claims(a.config, a.claims, name=a.name, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("claims", type=Path, help="TOML file with claims and selectors")
@@ -101,6 +110,17 @@ def register(commands) -> None:
     cmd.add_argument("--question", choices=["behavior", "obligation", "publication", "measurement", "translation"])
     cmd.add_argument("--as-of", metavar="TIME")
     cmd.add_argument("--actor", required=True, help="the person who decides")
+    cmd = _add(group, "classify", "say whether a statement needs evidence, such as after a reading left it open",
+               lambda a: reviewing.classify(a.config, a.id, disposition=a.disposition, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", nargs="+", help="claim or occurrence")
+    cmd.add_argument("--as", dest="disposition", required=True, choices=["checkable", "procedure", "narrative", "example"])
+    cmd.add_argument("--reason", required=True)
+    cmd.add_argument("--actor", required=True, help="the person who decides")
+    cmd = _add(group, "remove", "confirm that a statement which is no longer found was removed on purpose",
+               lambda a: reviewing.remove(a.config, a.id, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", nargs="+", help="claim or occurrence")
+    cmd.add_argument("--reason", required=True)
+    cmd.add_argument("--actor", required=True, help="the person who confirms it")
     cmd = _add(commands, "explain", "show passages, evidence, alternatives and history of one statement",
                lambda a: auditing.explain(a.config, a.id, as_of=a.as_of, state_dir=a.state_dir))
     cmd.add_argument("id", help="claim, occurrence, decision or finding")

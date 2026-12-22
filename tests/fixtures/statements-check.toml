@@ -1,0 +1,260 @@
+# A second set, written after the rules were done with the first one and labelled before the first run.
+# evidence/S05.md records the result of that first run. Same format as statements.toml.
+
+[[en]]
+text = "Orders above $50 ship for free within the EU."
+is = "checkable"
+facts = ["eq 50 USD"]
+
+[[en]]
+text = "Returns are accepted up to 60 days after delivery."
+is = "checkable"
+facts = ["le 60 day"]
+
+[[en]]
+text = "Passwords must have at least twelve characters and expire after 180 days."
+is = "checkable"
+modality = "must"
+facts = ["ge 12 character", "eq 180 day"]
+parts = [
+  { text = "Passwords must have at least twelve characters", modality = "must", facts = ["ge 12 character"] },
+  { text = "expire after 180 days", modality = "must", facts = ["eq 180 day"] },
+]
+
+[[en]]
+text = "Unless you opt out, we send one reminder per week."
+is = "checkable"
+exceptions = ["Unless you opt out"]
+
+[[en]]
+text = "Guests may view shared files but cannot download them."
+is = "checkable"
+modality = "must_not"
+polarity = "negative"
+parts = [
+  { text = "Guests may view shared files", modality = "may" },
+  { text = "cannot download them", modality = "must_not", polarity = "negative" },
+]
+
+[[en]]
+text = "Uploads must not exceed 250 MB."
+is = "checkable"
+modality = "must"
+facts = ["le 250 megabyte"]
+
+[[en]]
+text = "The free plan is limited to three projects."
+is = "checkable"
+facts = ["le 3 project"]
+
+[[en]]
+text = "Click Save."
+is = "procedure"
+
+[[en]]
+text = "Then restart the service with `helpd restart`."
+is = "procedure"
+
+[[en]]
+text = "Never reuse a recovery code."
+is = "procedure"
+modality = "must_not"
+polarity = "negative"
+
+[[en]]
+text = "Thanks for choosing Sample Help."
+is = "narrative"
+
+[[en]]
+text = "In this tutorial you will create your first project."
+is = "narrative"
+
+[[en]]
+text = "The sync client does not support Windows 7."
+is = "checkable"
+polarity = "negative"
+
+[[en]]
+text = "Members with the Viewer role can read, but only editors can comment."
+is = "checkable"
+modality = "can"
+quantifier = "only"
+parts = [
+  { text = "Members with the Viewer role can read", modality = "can" },
+  { text = "only editors can comment", modality = "can", quantifier = "only" },
+]
+
+[[en]]
+text = "Data is stored in Frankfurt."
+is = "checkable"
+
+[[en]]
+text = "When the trial ends, your projects become read-only."
+is = "checkable"
+conditions = ["When the trial ends"]
+
+[[en]]
+text = "Phone support is available from 9 to 17 hours on weekdays."
+is = "checkable"
+facts = ["eq 9-17 hour"]
+
+[[en]]
+text = "In the last benchmark, imports were 40% faster than in version 3.2."
+is = "checkable"
+facts = ["eq 40 percent"]
+
+[[en]]
+text = "Mr. Lane approves refunds over $500."
+is = "checkable"
+facts = ["gt 500 USD"]
+
+[[en]]
+text = "It just works."
+is = "unclassified"
+
+[[en]]
+text = "Annual plans renew automatically unless cancelled 30 days before the end of the term."
+is = "checkable"
+exceptions = ["unless cancelled 30 days before the end of the term"]
+facts = ["eq 30 day"]
+
+[[en]]
+text = "Starter costs €9, Team costs €29 and Business costs €79 per user."
+is = "checkable"
+facts = ["eq 9 EUR", "eq 29 EUR", "eq 79 EUR"]
+parts = [
+  { text = "Starter costs €9", facts = ["eq 9 EUR"] },
+  { text = "Team costs €29", facts = ["eq 29 EUR"] },
+  { text = "Business costs €79 per user", facts = ["eq 79 EUR"] },
+]
+
+[[en]]
+text = "You do not need a credit card to start the trial."
+is = "checkable"
+modality = "must"
+polarity = "negative"
+
+[[en]]
+text = "The API returns 429 when the limit of 60 requests per minute is reached."
+is = "checkable"
+conditions = ["when the limit of 60 requests per minute is reached"]
+facts = ["eq 429 ", "le 60 request"]
+
+[[en]]
+text = "Archived projects stay visible to owners, admins and auditors."
+is = "checkable"
+
+[[en]]
+text = "Set `retention_days` to 14 to match the policy."
+is = "procedure"
+facts = ["eq 14 "]
+
+[[en]]
+text = "Support is closed on public holidays."
+is = "checkable"
+
+[[en]]
+text = "Every export is logged and can be reviewed by an administrator."
+is = "checkable"
+modality = "can"
+quantifier = "all"
+parts = [
+  { text = "Every export is logged", quantifier = "all" },
+  { text = "can be reviewed by an administrator", modality = "can" },
+]
+
+[[en]]
+text = "Need help?"
+is = "narrative"
+
+[[en]]
+text = "Accounts without activity for 12 months are closed."
+is = "checkable"
+facts = ["eq 12 month"]
+conditions = ["without activity for 12 months"]
+
+[[ar]]
+text = "تُقبل المرتجعات حتى 60 يومًا بعد التسليم."
+is = "checkable"
+facts = ["le 60 day"]
+
+[[ar]]
+text = "يجب ألا يتجاوز حجم الملف 250 ميغابايت."
+is = "checkable"
+modality = "must"
+facts = ["le 250 megabyte"]
+
+[[ar]]
+text = "الخطة المجانية محدودة بثلاثة مشاريع."
+is = "checkable"
+facts = ["le 3 project"]
+
+[[ar]]
+text = "انقر «حفظ»."
+is = "procedure"
+
+[[ar]]
+text = "شكرًا لاختيارك مركز المساعدة."
+is = "narrative"
+
+[[ar]]
+text = "لا يدعم تطبيق المزامنة ويندوز 7."
+is = "checkable"
+polarity = "negative"
+facts = ["eq 7 "]
+
+[[ar]]
+text = "تُخزن البيانات في فرانكفورت."
+is = "checkable"
+
+[[ar]]
+text = "عند انتهاء الفترة التجريبية، تصبح مشاريعك للقراءة فقط."
+is = "checkable"
+conditions = ["عند انتهاء الفترة التجريبية"]
+quantifier = "only"
+
+[[ar]]
+text = "تتجدد الخطط السنوية تلقائيًا ما لم تُلغَ قبل 30 يومًا من نهاية المدة."
+is = "checkable"
+exceptions = ["ما لم تُلغَ قبل 30 يومًا من نهاية المدة"]
+facts = ["eq 30 day"]
+
+[[ar]]
+text = "تكلف خطة الفريق 29 يورو، وتكلف خطة الأعمال 79 يورو لكل مستخدم."
+is = "checkable"
+quantifier = "all"
+facts = ["eq 29 EUR", "eq 79 EUR"]
+parts = [
+  { text = "تكلف خطة الفريق 29 يورو", facts = ["eq 29 EUR"] },
+  { text = "وتكلف خطة الأعمال 79 يورو لكل مستخدم", quantifier = "all", facts = ["eq 79 EUR"] },
+]
+
+[[ar]]
+text = "لا تحتاج إلى بطاقة ائتمان لبدء الفترة التجريبية."
+is = "checkable"
+modality = "must"  # corrected after the first run, the English sentence was labelled so
+polarity = "negative"
+
+[[ar]]
+text = "الدعم مغلق في العطل الرسمية."
+is = "checkable"
+
+[[ar]]
+text = "يُسجَّل كل تصدير، ويمكن للمسؤول مراجعته."
+is = "checkable"
+modality = "can"
+quantifier = "all"
+parts = [
+  { text = "يُسجَّل كل تصدير", quantifier = "all" },
+  { text = "ويمكن للمسؤول مراجعته", modality = "can" },
+]
+
+[[ar]]
+text = "كلمة المرور يجب أن تتكون من 12 حرفًا على الأقل."
+is = "checkable"
+modality = "must"
+facts = ["ge 12 character"]
+
+[[ar]]
+text = "تحتاج إلى مساعدة؟"
+is = "narrative"

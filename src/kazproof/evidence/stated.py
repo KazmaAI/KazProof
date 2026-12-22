@@ -1,0 +1,354 @@
+"""Records for statements that were read from a page: their meaning, where they apply and a stable identity.
+
+Equal text in an equal context and scope is one claim, wherever it appears. A person's classification stays with it.
+"""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
+from decimal import Decimal
+from functools import lru_cache
+import re
+from typing import Any
+
+from ..domain import records as r
+from ..domain.errors import InvalidInput
+from ..domain.scope import DIMENSIONS, Scope
+from ..domain.wire import canonical
+from ..extract.languages import folded, key, language
+from ..extract.quantities import facts, tidy
+from ..extract.regions import Document
+from ..extract.statements import VERSION as STATEMENTS
+from ..extract.statements import Reading, Statement, extract, window
+from ..extract.text import squash
+from ..project import Term
+
+VERSION = f"1.{STATEMENTS}"
+METHOD = "extracted"
+SIMILAR = 0.6
+NEEDS_EVIDENCE = ("checkable", "procedure", "unclassified")
+_SINCE = ("effective", "effective_date", "effective_from", "valid_from", "applies_from")
+_UNTIL = ("effective_to", "effective_until", "valid_until", "valid_to", "expires", "expires_on", "expiry", "expiry_date")
+_NAMED = {"document_id": "document", "doc_id": "document", "policy_id": "document", "id": "document", "supersedes": "supersedes", "replaces": "supersedes"}
+_STATES = {"draft": "draft", "proposed": "draft", "archived": "archived", "deprecated": "archived", "superseded": "archived", "obsolete": "archived", "retired": "archived"}
+_TOKEN = re.compile(r"[^\W_](?:[^\W_]|['\u2019\u0300-\u036f\u064b-\u065f\u0670](?=\w)|[\u064b-\u065f\u0670])*")
+
+
+@dataclass(frozen=True)
+class PageInfo:
+    """What a page says about all of its statements."""
+
+    scope: Scope = field(default_factory=Scope)
+    state: str = "current"
+    edition: str | None = None
+    document: str | None = None  # an ID that several editions of one document share
+    supersedes: str | None = None
+
+
+@dataclass(frozen=True)
+class Stated:
+    """One statement with the claim it makes. Only statements without parts have a place of their own."""
+
+    claim: r.Claim
+    statement: Statement
+
+
+@dataclass
+class PageStatements:
+    info: PageInfo
+    reading: Reading
+    wholes: list[r.Claim]  # sentences that were split, their parts name them as parent
+    items: list[Stated]
+
+
+# Where a statement applies ---------------------------------------------------------------------------------
+
+class Glossary:
+    """Finds configured names in text. A name with a capital letter only matches with one."""
+
+    def __init__(self, terms: Iterable[Term]):
+        self.terms = {t.id: t for t in terms}
+        self._patterns: dict[tuple[str, str], list[tuple[re.Pattern[str], str, str]]] = {}
+
+    def _names(self, tag: str, table: str) -> list[tuple[re.Pattern[str], str, str]]:
+        if (tag, table) not in self._patterns:
+            pack, found = language(tag), []
+            glue = "|".join(sorted(map(re.escape, pack.prefixes), key=len, reverse=True))
+            for term in self.terms.values():
+                words = getattr(term, table)
+                own = words.get(tag) or words.get(tag.partition("-")[0]) or ()
+                for name in own:
+                    cased = name != name.lower()
+                    text = name if cased else folded(name)[0]
+                    found.append((re.compile(rf"(?<!\w)(?:{glue})?{re.escape(text)}(?!\w)" if glue else rf"(?<!\w){re.escape(text)}(?!\w)"), term.id, name))
+            self._patterns[tag, table] = sorted(found, key=lambda x: -len(x[2]))
+        return self._patterns[tag, table]
+
+    def find(self, text: str, tag: str, table: str = "names") -> list[tuple[int, int, str, str]]:
+        """Start, end, term and name. A longer name hides the shorter ones inside it."""
+        plain, places = folded(text)
+        found: list[tuple[int, int, str, str]] = []
+        for pattern, term, name in self._names(tag, table):
+            cased = name != name.lower()
+            for match in pattern.finditer(text if cased else plain):
+                start, end = match.span() if cased else (places[match.start()], places[match.end() - 1] + 1)
+                if not any(a < end and start < b for a, b, *_ in found):
+                    found.append((start, end, term, name))
+        return sorted(found)
+
+    def dims(self, text: str, tag: str) -> dict[str, tuple[str, ...]]:
+        dims: dict[str, list[str]] = defaultdict(list)
+        for _, _, term, _ in self.find(text, tag):
+            for name, values in self.terms[term].scope.items():
+                dims[name] += [v for v in values if v not in dims[name]]
+        return {k: tuple(v) for k, v in dims.items()}
+
+    @property
+    def wire(self) -> list[Any]:
+        return [[t.id, sorted(t.names.items()), sorted(t.scope.items()), sorted(t.avoid.items())] for t in self.terms.values()]
+
+
+def _instant(day: str | None) -> str | None:
+    return f"{day}T00:00:00Z" if day else None
+
+
+def _date(text: str, tag: str) -> str | None:
+    found = [f for f in facts(text, tag) if f.kind == "date" and not f.ambiguous]
+    return str(found[0].value) if len(found) == 1 else None
+
+
+def _after(day: str) -> str:
+    return (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+
+
+def page_info(document: Document, tag: str) -> PageInfo:
+    """Settings and lines such as `Effective: 1 July 2027`. Contradictory intervals are not used."""
+    pack, values = language(tag), {}
+    settings: list[tuple[str, str]] = [(k, str(n.value)) for k, n in document.data.leaves() if n.kind == "scalar" and n.value is not None] if (
+        document.data is not None and document.form == "markdown") else []
+    settings += [(str(b.attrs.get("name", "")), b.text) for b in document.blocks if b.form == "metadata" and b.attrs.get("name")]
+    dims: dict[str, tuple[str, ...]] = {}
+    for name, value in settings:
+        name, value = re.sub(r"[\s.:-]+", "_", name.strip()).casefold(), squash(value)
+        if name in _SINCE and (day := _date(value, tag)):
+            values.setdefault("since", day)
+        elif name in _UNTIL and (day := _date(value, tag)):
+            values.setdefault("until", _after(day))
+        elif name in ("status", "state") and value.casefold() in _STATES:
+            values["state"] = _STATES[value.casefold()]
+        elif name == "draft" and value.casefold() == "true":
+            values["state"] = "draft"
+        elif name in _NAMED and re.fullmatch(r"[\w./:#-]{2,100}", value):
+            values.setdefault(_NAMED[name], value)
+        elif name in DIMENSIONS and name != "language" and value and len(value) <= 100:
+            dims.setdefault(name, tuple(x.strip() for x in value.split(",") if x.strip()))
+    for block in document.blocks:
+        if block.status != "parsed" or block.form not in ("paragraph", "list_item") or len(block.text) > 300:
+            continue
+        text = squash(block.text)
+        if not (day := _date(text, tag)):
+            continue
+        at = next(f.start for f in facts(text, tag) if f.kind == "date")
+        label, rest = folded(text[:at])[0].strip(" :"), text[at:]
+        named = next((side for pattern, side in pack.declared if re.fullmatch(pattern, label)), None)
+        if named and len(rest.split()) <= 4:
+            values.setdefault(named, day if named == "since" else _after(day))
+        elif re.search(pack.document, folded(text)[0]):
+            since, until = window(text, tag)
+            if since or until or re.search(rf"\b(?:on|في|من)\s*$", folded(text[:at])[0]):
+                values.setdefault("since", since or (day if not until else None))
+                values.setdefault("until", until)
+    since, until = values.get("since"), values.get("until")
+    if since and until and since >= until:
+        since = until = None
+    try:
+        scope = Scope(dims=dims, effective_from=_instant(since), effective_to=_instant(until))
+    except InvalidInput:  # Such as a version range that nobody can read.
+        scope = Scope(effective_from=_instant(since), effective_to=_instant(until))
+    return PageInfo(scope, values.get("state", "current"), dims.get("edition", (None,))[0], values.get("document"), values.get("supersedes"))
+
+
+def _heading_scope(heading: str, tag: str, glossary: Glossary) -> Scope:
+    dims = glossary.dims(heading, tag)
+    versions = [f for f in facts(heading, tag) if f.kind == "version"]
+    if len(versions) == 1:
+        dims.setdefault("version", (str(versions[0].value),))
+    since, until = window(heading, tag)
+    return Scope(dims=dims, effective_from=_instant(since), effective_to=_instant(until))
+
+
+def scope_of(item: Statement, whole: Statement, page: PageInfo, tag: str, glossary: Glossary) -> Scope:
+    """The innermost mention wins. An exception never says where a statement applies."""
+    def plain(statement: Statement) -> str:
+        text = " ".join([statement.text, *statement.conditions])
+        for phrase in statement.exceptions:
+            text = text.replace(phrase, " ")
+        return text
+    result = Scope(dims=glossary.dims(plain(item), tag), effective_from=_instant(item.since), effective_to=_instant(item.until))
+    if item is not whole:
+        text = plain(whole)
+        intro = re.split(r"[,،]", text)[0] if re.search(r"[,،]", text) and squash(item.text) != squash(text) else ""
+        shared = [x for x in (item.subject, intro if not (whole.parts and intro in whole.parts[0].text and whole.parts[0].text == intro) else "") if x]
+        for source in shared:
+            result = result.inherit(Scope(dims=glossary.dims(source, tag)))
+    labels, headings = item.context[item.headings:], item.context[:item.headings]
+    joined: dict[str, tuple[str, ...]] = {}
+    for label in labels:
+        for name, values in glossary.dims(label, tag).items():
+            joined.setdefault(name, values)
+    result = result.inherit(Scope(dims=joined))
+    for heading in reversed(headings):
+        result = result.inherit(_heading_scope(heading, tag, glossary))
+    return result.inherit(page.scope)
+
+
+# What a statement says -------------------------------------------------------------------------------------
+
+def _outside(item: Statement) -> list[Any]:
+    """Values of the assertion itself. A value in a condition says when, not what."""
+    spans = []
+    for phrase in (*item.conditions, *item.exceptions):
+        at = item.text.find(phrase)
+        if at >= 0:
+            spans.append((at, at + len(phrase)))
+    return [f for f in facts(item.text, item.language) if not any(a <= f.start and f.end <= b for a, b in spans)]
+
+
+def shown(item: Statement) -> str:
+    """The statement with the words it relies on, so that it can be read alone."""
+    labels = item.context[item.headings:]
+    if item.form == "cell":
+        return squash(" › ".join(labels[-2:]) + ": " + item.text) if labels else item.text
+    if item.subject:
+        return f"[{item.subject}] {item.text}"
+    if labels and (labels[-1].endswith(("?", "؟")) and len(item.text.split()) <= 4 or labels[-1].endswith((":", "：")) and len(item.text.split()) <= 12):
+        return f"{labels[-1]} {item.text}"
+    return item.text
+
+
+def predicate_of(item: Statement) -> r.Predicate | None:
+    """Only a sentence with exactly one value can be compared by rule."""
+    if item.disposition not in ("checkable", "procedure") or item.polarity == "negative":
+        return None
+    values = [f for f in _outside(item) if f.kind != "period" and not (f.kind == "date" and (item.since or item.until))]
+    if len(values) != 1:
+        return None
+    fact = values[0]
+    if fact.kind == "unlimited" or fact.ambiguous or fact.high is not None or fact.operator == "approx":
+        return None
+    if fact.kind == "number" and fact.unit is None and not (item.codes or item.form == "cell"):
+        return None
+    labels = item.context[item.headings:]
+    subject = squash(f"{item.text[:fact.start]}…{item.text[fact.end:]}".rstrip(" .!؛;"))
+    subject = " › ".join([*labels[-2:], subject]) if item.form == "cell" else subject
+    value: Any = fact.value
+    if isinstance(value, Decimal):
+        value = tidy(value)
+        value = int(value) if value == value.to_integral_value() else value
+    unit = fact.unit if fact.kind == "number" else fact.kind
+    return r.Predicate(subject=subject[:300], operator=fact.operator, value=value, unit=unit)
+
+
+def _claim(item: Statement, scope: Scope, project: str, parent: r.Claim | None) -> r.Claim:
+    text, context = shown(item), item.context
+    ident = r.make_id("claim", METHOD, item.language, text, item.text, list(context), item.order, canonical(scope), parent.id if parent else None)
+    extra = {k: v for k, v in (("form", item.form), ("why", item.why), ("said", item.text if text != item.text else None),
+                               ("codes", list(item.codes) or None)) if v}
+    return r.Claim(id=ident, rev=1, project=project, text=text, language=item.language, predicate=predicate_of(item) if not item.parts else None,
+                   modality=item.modality, polarity=item.polarity, quantifier=item.quantifier, conditions=item.conditions, exceptions=item.exceptions,
+                   scope=scope, context=context, disposition=item.disposition, parent=parent.id if parent else None, order=item.order, extra=extra)
+
+
+def read_page(document: Document, tag: str, glossary: Glossary, project: str) -> PageStatements:
+    info, reading = page_info(document, tag), extract(document, tag)
+    wholes, items = [], []
+    for statement in reading.statements:
+        scope = scope_of(statement, statement, info, statement.language, glossary)
+        whole = _claim(statement, scope, project, None)
+        if not statement.parts:
+            items.append(Stated(whole, statement))
+            continue
+        wholes.append(whole)
+        items += [Stated(_claim(part, scope_of(part, statement, info, part.language, glossary), project, whole), part) for part in statement.parts]
+    return PageStatements(info, reading, wholes, items)
+
+
+def merged(known: r.Claim | None, claim: r.Claim) -> r.Claim:
+    """The claim to store. What a person classified and where it came from is kept."""
+    if known is None:
+        return claim
+    keep = {k: known.extra[k] for k in ("classified_by", "classified_as", "severity", "impact") if known.extra and k in known.extra}
+    result = replace(claim, lineage=known.lineage, extra={**(claim.extra or {}), **keep} or None)
+    return replace(result, disposition=known.disposition) if "classified_by" in keep else result
+
+
+# Which stored statement is which on the changed page ------------------------------------------------------
+
+@lru_cache(maxsize=65536)
+def stems(text: str, tag: str) -> tuple[str, ...]:
+    """Folded base forms of the words that carry meaning. Numbers count, too."""
+    pack = language(tag)
+    words = [w for w in _TOKEN.findall(text)]
+    return tuple(s for w in words if key(w) not in pack.stop and (s := pack.stem(w)) not in pack.stop)
+
+
+def likeness(left: Sequence[str], right: Sequence[str]) -> float:
+    if not left or not right:
+        return 0.0
+    common = sum((Counter(left) & Counter(right)).values())
+    return 2 * common / (len(left) + len(right))
+
+
+def align(olds: Sequence[tuple[r.Occurrence, r.Claim]], news: Sequence[Stated], digest_of: Any) -> dict[int, r.Occurrence]:
+    """Stored occurrence for each new statement, by index. Anything that is not certain stays unmatched."""
+    left = {o.id: (o, c) for o, c in olds}
+    result: dict[int, r.Occurrence] = {}
+
+    def pair(name_old: Any, name_new: Any, *, strict: bool) -> None:
+        by_old, by_new = defaultdict(list), defaultdict(list)
+        for ident, (occurrence, claim) in left.items():
+            by_old[name_old(occurrence, claim)].append(ident)
+        for index, item in enumerate(news):
+            if index not in result:
+                by_new[name_new(item)].append(index)
+        for name, places in by_new.items():
+            known = sorted(by_old.get(name, ()), key=lambda i: (left[i][0].locator.start_byte or 0, i))
+            if strict and len(known) != len(places):
+                continue
+            for index, ident in zip(places, known):
+                result[index] = left.pop(ident)[0]
+    pair(lambda o, c: c.id, lambda s: s.claim.id, strict=False)
+    pair(lambda o, c: (o.quote_digest, c.context), lambda s: (digest_of(s.statement.text), s.claim.context), strict=True)
+    pair(lambda o, c: o.quote_digest, lambda s: digest_of(s.statement.text), strict=True)
+    open_new = [i for i in range(len(news)) if i not in result and news[i].claim.disposition != "narrative"]
+    scores = []
+    for ident, (occurrence, claim) in left.items():
+        mine = stems(claim.text, claim.language)
+        for index in open_new:
+            item = news[index]
+            score = likeness(mine, stems(item.claim.text, item.claim.language))
+            if score >= SIMILAR and claim.extra and claim.extra.get("form") == item.statement.form:
+                scores.append((score + (0.1 if claim.context == item.claim.context else 0), ident, index))
+    best_old: dict[str, list[float]] = defaultdict(list)
+    best_new: dict[int, list[float]] = defaultdict(list)
+    for score, ident, index in scores:
+        best_old[ident].append(score)
+        best_new[index].append(score)
+    for score, ident, index in sorted(scores, key=lambda x: -x[0]):
+        clear = all(sorted(group)[-1] == score and (len(group) == 1 or sorted(group)[-2] < score) for group in (best_old[ident], best_new[index]))
+        if clear and ident in left and index not in result:
+            result[index] = left.pop(ident)[0]
+    return result
+
+
+def coverage(reading: Reading, document: Document) -> tuple[Mapping[str, int], tuple[r.Gap, ...], tuple[r.Gap, ...]]:
+    """Number of statements and regions by disposition, regions that were left out, and those that could not be read."""
+    counts: Counter[str] = Counter(x.disposition for s in reading.statements for x in s.leaves)
+    counts.update(f"region:{x.disposition}" for x in reading.regions)
+    text = document.text
+    line = lambda x: f"line {text.line_of(min(x.start, max(0, len(text.text) - 1)))}"  # noqa: E731
+    unread = tuple(r.Gap(subject=line(x), reason=x.disposition, detail=x.detail or x.form) for x in reading.regions if x.disposition in ("unsupported", "malformed"))
+    left_out = tuple(r.Gap(subject=line(x), reason=x.disposition, detail=x.detail or x.form) for x in reading.regions if x.disposition in ("excluded", "example"))
+    return dict(sorted(counts.items())), left_out[:200], unread[:200]

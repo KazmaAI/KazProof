@@ -4,7 +4,7 @@
 
 A limit changes from 30 to 14 days. Which support answers, command examples, translations and live pages still say 30? Which statements describe older releases and should stay unchanged? KazProof traces each answer to its governing source and shows reviewers the evidence.
 
-**Local development preview.** KazProof captures local files, Git revisions and saved web pages, checks recorded statements against them and reports what a change affects. It can start from your own list of statements or from an existing audit. It uses Python 3.11+ with no runtime packages and no network. Distribution and licensing await the owner's decision.
+**Local development preview.** KazProof captures local files, Git revisions and saved web pages, checks recorded statements against them and reports what a change affects. It reads the statements of your pages itself, and can also start from your own list or from an existing audit. It uses Python 3.11+ with no runtime packages and no network. Distribution and licensing await the owner's decision.
 
 ## See it work
 

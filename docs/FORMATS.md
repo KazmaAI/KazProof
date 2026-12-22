@@ -32,7 +32,7 @@ Some rules hold for every writer, including imports and tests.
 
 `dims` maps a dimension to its values. The dimensions are product, plan, version, edition, region, jurisdiction, language, audience, tenant and platform. `*` means any. A version can be `2`, `2.x` or a range such as `>=2 <3`. A missing dimension is unknown and never counts as a match. `effective_from` is included and `effective_to` is excluded.
 
-## Workspace state, format 3
+## Workspace state, format 4
 
 The state directory holds `kazproof.sqlite3`, `blobs/`, `backups/` and a `.gitignore` that excludes everything. Its format number is separate from the wire schema.
 
@@ -95,6 +95,33 @@ The flat ledger from the [preview](PREVIEW.md) is accepted too. It has no pass d
 
 `kazproof export` writes one ZIP file with every revision in the order it was written, the event log, finished runs, all needed content and `export.json` with sizes and digests. Equal states give identical bytes. `kazproof import` loads it into a fresh workspace of the same project and keeps every ID and revision. The original event log is stored as content, and the new workspace records its own import event. Use `workspace backup` to keep the event chain itself.
 
+## Statements read from pages
+
+`kazproof extract CONFIG` reads every page of the publication, translation and obligation sources, or of the sources named with `--source`. `kazproof statements CONFIG` lists the result with its meaning, scope and place. From then on `audit` and `watch` read new and changed pages of these sources before they evaluate. Reading an unchanged page again writes nothing.
+
+Every sentence, table cell, list item, caption and image text becomes a claim with a disposition: `checkable`, `procedure` (a step), `narrative`, `example` or `unclassified`. Text that no language pack describes is `unclassified`. The coverage record of a page counts all of them, together with the regions that hold no statement, such as code samples and comments. Regions that cannot be read are gaps, and the command returns 3.
+
+| Field | How it is filled |
+| --- | --- |
+| `text` | The sentence. A cell, a list item or a part of a sentence is shown with the words it depends on, for example `Basic › Rows: 100` or `[Members can] delete drafts`. `extra.said` then holds the exact words |
+| `parent` | The whole sentence, if it makes several assertions. The parts have a place and are counted. The sentence has neither |
+| `conditions`, `exceptions` | Exact phrases. A phrase that applies to the whole sentence is repeated in every part |
+| `predicate` | Only if the assertion states exactly one value outside of its conditions |
+| `scope` | The nearest mention wins: the assertion, its table or list, its headings from inside out, the page. An exception never says where a statement applies |
+
+The page can state its own scope in front matter or `meta` elements: `product`, `plan`, `version`, `edition`, `region`, `jurisdiction`, `audience`, `tenant`, `platform`, `effective` or `effective_from`, `expires` or `valid_until`, `status` (`draft`, `archived`, `deprecated`), `id` and `supersedes`. Lines such as `Effective: 1 July 2027` and `This policy applies from 1 July 2027` count too. A date stands for midnight UTC. `until 30 June` includes that day.
+
+Names in the text are recognized through optional terms in the project file. A name with a capital letter only matches with one, and the longest name wins.
+
+```toml
+[[terms]]
+id = "plan.basic"
+names = { en = ["Basic plan", "Basic"], ar = ["الخطة الأساسية"] }
+scope = { plan = "basic" }
+```
+
+A claim is identified by its text, context and scope. The same sentence under another heading is another claim, so evidence is never reused where it might not apply. When a sentence changes, its place continues with a new claim whose `lineage` names the earlier one. Evidence moves along and the answer is decided again. A sentence that disappears is dropped if nothing depends on it. Otherwise it is reported, and `kazproof review remove` confirms the removal. `kazproof review classify` corrects a disposition. That answer holds until the text changes.
+
 ## Hand-written claims
 
 `kazproof claims CONFIG CLAIMS.toml [--dry-run]` records claims without any earlier audit. The file uses schema 1 and unknown keys are errors.
@@ -130,7 +157,7 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 
 ## Change report
 
-`impact` and `watch` return the same `result`. `impact` compares and records nothing but the snapshots. The [walkthrough](WALKTHROUGH.md) shows both.
+`impact` and `watch` return the same `result`. `impact` runs the same evaluation and records nothing but the snapshots. The [walkthrough](WALKTHROUGH.md) shows both.
 
 | Field | Meaning |
 | --- | --- |

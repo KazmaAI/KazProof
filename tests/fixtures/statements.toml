@@ -1,0 +1,296 @@
+# Sentences and their meaning, labelled by hand before the extraction was written.
+# `is` is the disposition. Fields that are left out are expected to be empty, positive or "is".
+# `parts` lists the assertions of a compound sentence. Shared conditions and exceptions belong to every part.
+# `facts` are written as "operator value unit".
+
+[[en]]
+text = "Records on the Basic plan are kept for 30 days."
+is = "checkable"
+facts = ["eq 30 day"]
+
+[[en]]
+text = "Exports contain at most 5,000 rows."
+is = "checkable"
+facts = ["le 5000 row"]
+
+[[en]]
+text = "Only administrators can delete a workspace."
+is = "checkable"
+modality = "can"
+quantifier = "only"
+
+[[en]]
+text = "Billing contacts cannot export records."
+is = "checkable"
+modality = "must_not"
+polarity = "negative"
+
+[[en]]
+text = "Deleted records are never part of an export."
+is = "checkable"
+polarity = "negative"
+
+[[en]]
+text = "Refunds are possible within 14 days, except for annual plans."
+is = "checkable"
+facts = ["le 14 day"]
+exceptions = ["except for annual plans"]
+
+[[en]]
+text = "If you cancel within 30 days, you receive a refund and your data is deleted."
+is = "checkable"
+conditions = ["If you cancel within 30 days"]
+facts = ["le 30 day"]
+parts = [
+  { text = "you receive a refund", conditions = ["If you cancel within 30 days"] },
+  { text = "your data is deleted", conditions = ["If you cancel within 30 days"] },
+]
+
+[[en]]
+text = "You must enable two-factor sign-in before you invite members."
+is = "checkable"
+modality = "must"
+conditions = ["before you invite members"]
+
+[[en]]
+text = "Support answers within 4 hours, and critical incidents are handled at any time, unless a regional holiday applies."
+is = "checkable"
+facts = ["le 4 hour"]
+quantifier = "all"
+exceptions = ["unless a regional holiday applies"]
+parts = [
+  { text = "Support answers within 4 hours", facts = ["le 4 hour"], exceptions = ["unless a regional holiday applies"] },
+  { text = "critical incidents are handled at any time", quantifier = "all", exceptions = ["unless a regional holiday applies"] },
+]
+
+[[en]]
+text = "Refunds are issued within 14 days and credits within 30 days."
+is = "checkable"
+facts = ["le 14 day", "le 30 day"]
+parts = [
+  { text = "Refunds are issued within 14 days", facts = ["le 14 day"] },
+  { text = "credits within 30 days", facts = ["le 30 day"] },
+]
+
+[[en]]
+text = "Basic keeps records for 30 days, Pro for 60 days and Enterprise for 90 days."
+is = "checkable"
+facts = ["eq 30 day", "eq 60 day", "eq 90 day"]
+parts = [
+  { text = "Basic keeps records for 30 days", facts = ["eq 30 day"] },
+  { text = "Pro for 60 days", facts = ["eq 60 day"] },
+  { text = "Enterprise for 90 days", facts = ["eq 90 day"] },
+]
+
+[[en]]
+text = "Exports contain names and addresses."
+is = "checkable"
+
+[[en]]
+text = "Owners can export records and delete projects."
+is = "checkable"
+modality = "can"
+parts = [
+  { text = "Owners can export records", modality = "can" },
+  { text = "delete projects", modality = "can" },
+]
+
+[[en]]
+text = "Owners can export and delete records."
+is = "checkable"
+modality = "can"
+
+[[en]]
+text = "Uploads may be between 5 and 10 GB in size."
+is = "checkable"
+modality = "may"
+facts = ["eq 5-10 gigabyte"]
+
+[[en]]
+text = "Open Settings and select Export."
+is = "procedure"
+
+[[en]]
+text = "Do not share your access key."
+is = "procedure"
+modality = "must_not"
+polarity = "negative"
+
+[[en]]
+text = "Welcome to Sample Help!"
+is = "narrative"
+
+[[en]]
+text = "This guide explains how exports work."
+is = "narrative"
+
+[[en]]
+text = "Can I export deleted records?"
+is = "narrative"
+
+[[en]]
+text = "For details, see the limits page."
+is = "narrative"
+
+[[en]]
+text = "Backups run daily; they are encrypted."
+is = "checkable"
+parts = [{ text = "Backups run daily" }, { text = "they are encrypted" }]
+
+[[en]]
+text = "The option `--limit` accepts no more than 100."
+is = "checkable"
+facts = ["le 100 "]
+
+[[en]]
+text = "The Pro plan costs $25 per month."
+is = "checkable"
+facts = ["eq 25 USD"]
+
+[[en]]
+text = "Uptime was 99.95% in June 2027."
+is = "checkable"
+facts = ["eq 99.95 percent"]
+
+[[en]]
+text = "You can use the service without an account."
+is = "checkable"
+modality = "can"
+conditions = ["without an account"]
+
+[[en]]
+text = "Exports are not only faster but also smaller."
+is = "checkable"
+
+[[en]]
+text = "Fast and simple"
+is = "unclassified"
+
+[[en]]
+text = "Storage is unlimited on Enterprise."
+is = "checkable"
+
+[[en]]
+text = "Links work only while you are online."
+is = "checkable"
+quantifier = "only"
+conditions = ["while you are online"]
+
+[[en]]
+text = "Two-factor sign-in is required for all members."
+is = "checkable"
+modality = "must"
+quantifier = "all"
+
+[[en]]
+text = "You should rotate keys every 90 days."
+is = "checkable"
+modality = "should"
+quantifier = "all"
+facts = ["eq 90 day"]
+
+[[ar]]
+text = "تُحفظ السجلات في الخطة الأساسية لمدة 30 يومًا."
+is = "checkable"
+facts = ["eq 30 day"]
+
+[[ar]]
+text = "يحتوي ملف التصدير على ٥٠٠٠ صف كحد أقصى."
+is = "checkable"
+facts = ["le 5000 row"]
+
+[[ar]]
+text = "يمكن للمسؤولين فقط حذف مساحة العمل."
+is = "checkable"
+modality = "can"
+quantifier = "only"
+
+[[ar]]
+text = "لا يمكن لجهات الفوترة تصدير السجلات."
+is = "checkable"
+modality = "must_not"
+polarity = "negative"
+
+[[ar]]
+text = "الاسترداد ممكن خلال 14 يومًا، باستثناء الخطط السنوية."
+is = "checkable"
+facts = ["le 14 day"]
+exceptions = ["باستثناء الخطط السنوية"]
+
+[[ar]]
+text = "إذا ألغيت الاشتراك خلال 30 يومًا، تستلم المبلغ كاملًا، وتُحذف بياناتك."
+is = "checkable"
+conditions = ["إذا ألغيت الاشتراك خلال 30 يومًا"]
+facts = ["le 30 day"]
+parts = [
+  { text = "تستلم المبلغ كاملًا", conditions = ["إذا ألغيت الاشتراك خلال 30 يومًا"] },
+  { text = "وتُحذف بياناتك", conditions = ["إذا ألغيت الاشتراك خلال 30 يومًا"] },
+]
+
+[[ar]]
+text = "يجب تفعيل التحقق بخطوتين قبل دعوة الأعضاء."
+is = "checkable"
+modality = "must"
+conditions = ["قبل دعوة الأعضاء"]
+
+[[ar]]
+text = "افتح «الإعدادات» ثم اختر «تصدير»."
+is = "procedure"
+
+[[ar]]
+text = "لا تشارك مفتاح الوصول."
+is = "procedure"
+modality = "must_not"
+polarity = "negative"
+
+[[ar]]
+text = "مرحبًا بك في دليل المساعدة!"
+is = "narrative"
+
+[[ar]]
+text = "يشرح هذا الدليل طريقة التصدير."
+is = "narrative"
+
+[[ar]]
+text = "هل يمكنني تصدير السجلات المحذوفة؟"
+is = "narrative"
+
+[[ar]]
+text = "لا يزيد حجم الملف عن 10 ميغابايت."
+is = "checkable"
+facts = ["le 10 megabyte"]
+
+[[ar]]
+text = "مساحة التخزين غير محدودة."
+is = "checkable"
+
+[[ar]]
+text = "التصدير غير متاح في الخطة الأساسية."
+is = "checkable"
+polarity = "negative"
+
+[[ar]]
+text = "تعمل الروابط فقط عندما تكون متصلًا بالإنترنت."
+is = "checkable"
+quantifier = "only"
+conditions = ["عندما تكون متصلًا بالإنترنت"]
+
+[[ar]]
+text = "التحقق بخطوتين مطلوب لجميع الأعضاء."
+is = "checkable"
+modality = "must"
+quantifier = "all"
+
+[[ar]]
+text = "تبلغ تكلفة الخطة الاحترافية 25 دولارًا شهريًا."
+is = "checkable"
+facts = ["eq 25 USD"]
+
+[[ar]]
+text = "تُصدر المبالغ المستردة خلال 14 يومًا، والأرصدة خلال 30 يومًا."
+is = "checkable"
+facts = ["le 14 day", "le 30 day"]
+parts = [
+  { text = "تُصدر المبالغ المستردة خلال 14 يومًا", facts = ["le 14 day"] },
+  { text = "والأرصدة خلال 30 يومًا", facts = ["le 30 day"] },
+]

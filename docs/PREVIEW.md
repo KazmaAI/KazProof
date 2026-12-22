@@ -56,6 +56,10 @@ In the fixture two guides describe a 30-day default. The fictional setting is 14
 - A new unmapped path prompts manual review. Changes outside declared references, missing graph edges and unrecorded claims can be missed. Supply the exact path spelling used by the records. A namespaced key such as `product:settings.toml` can resolve an unqualified citation through an explicit entry in `evidence.json`.
 - `compare` finds the same numeric token in both languages even though the sentences differ. Semantic parity still needs review.
 
+## Read the statements of your pages
+
+After `init` and `snapshot`, `kazproof extract CONFIG` lists what the pages of a workspace assert and `kazproof statements CONFIG` shows it. Run `kazproof watch CONFIG` after each change. The [walkthrough](WALKTHROUGH.md) shows a workspace from start to finish, and [Formats](FORMATS.md#statements-read-from-pages) explains every field, how a page states its scope and what happens when a sentence changes.
+
 ## Flat compatibility bundle
 
 Supply a trusted local directory with UTF-8 files. A UTF-8 BOM is accepted. Data is held in memory. No ZIP extraction, crawling, source execution or live data is needed. The adapter opens only the names below. Record contents such as document paths and URLs are treated as labels.

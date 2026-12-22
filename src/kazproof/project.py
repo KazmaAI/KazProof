@@ -49,6 +49,16 @@ class Rule:
 
 
 @dataclass(frozen=True)
+class Term:
+    """A name that has one meaning in all documents, and what it limits, such as a plan."""
+
+    id: str
+    names: Mapping[str, tuple[str, ...]]
+    scope: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    avoid: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Project:
     schema: int
     project: str
@@ -59,6 +69,7 @@ class Project:
     access: Access
     state: Path
     reports: Path
+    terms: tuple[Term, ...] = ()
 
 
 QUESTIONS = {"behavior", "obligation", "publication", "measurement", "translation"}
@@ -208,9 +219,33 @@ def _directories(base, roots, committed=()):
                 raise InvalidInput(f"{loc} expected directory without links")
 
 
+def _terms(data, languages):
+    result, taken = [], {}
+    for loc, row in _records(data, "terms", ("id", "names"), ("scope", "avoid")) if "terms" in data else ():
+        words = {}
+        for name in ("names", "avoid"):
+            table = _table(row.get(name, {}), f"{loc}.{name}", (), languages)
+            for tag, values in table.items():
+                if not isinstance(values, list) or not values or any(not isinstance(v, str) or not v.strip() for v in values):
+                    raise InvalidInput(f"{loc}.{name}.{tag} expected a nonempty list of names")
+            words[name] = {k: tuple(dict.fromkeys(" ".join(x.split()) for x in v)) for k, v in table.items()}
+        if not words["names"]:
+            raise InvalidInput(f"{loc}.names expected names in at least one language")
+        for tag, values in words["names"].items():
+            for value in values:
+                if taken.setdefault((tag, value.casefold()), row["id"]) != row["id"]:
+                    raise InvalidInput(f"{loc}.names.{tag} {value} already belongs to the term {taken[tag, value.casefold()]}")
+        try:
+            scope = Scope.written(row)
+        except InvalidInput as error:
+            raise InvalidInput(f"{loc} {error}") from None
+        result.append(Term(row["id"], words["names"], scope.dims, words["avoid"]))
+    return tuple(result)
+
+
 def _validate(data, base, state_dir):
     _table(data, "project", ("schema", "project", "languages", "as_of", "sources"),
-           ("rules", "access", "state", "reports"))
+           ("rules", "terms", "access", "state", "reports"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("unsupported schema, expected 1")
     name = _name(data["project"], "project")
@@ -275,7 +310,7 @@ def _validate(data, base, state_dir):
     except CycleError:
         raise InvalidInput("rules precedence cycle within question and scope") from None
     _directories(base, roots, committed)
-    return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports)
+    return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports, _terms(data, languages))
 
 
 def load_project(config: Path, *, state_dir: Path | None = None) -> Project:

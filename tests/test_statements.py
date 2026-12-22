@@ -1,0 +1,173 @@
+"""Sentences become statements with their meaning and place. Nothing readable disappears without a reason."""
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+import tomllib
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+
+from kazproof.extract.documents import read
+from kazproof.extract.languages import Language, language, register
+from kazproof.extract.statements import Reading, Statement, analyse, extract
+from kazproof.extract.text import squash
+
+FIXTURES = ROOT / "tests" / "fixtures"
+TYPES = {".md": "text/markdown", ".html": "text/html", ".txt": "text/plain"}
+PLAIN = {"modality": "is", "polarity": "positive", "quantifier": None, "conditions": [], "exceptions": [], "facts": []}
+
+
+def fact(item) -> str:
+    return f"{item.operator} {item.value}{'-' + str(item.high) if item.high is not None else ''} {item.unit or ''}"
+
+
+def shape(item: Statement) -> dict:
+    return {"text": item.text.rstrip(".!؛"), "modality": item.modality, "polarity": item.polarity, "quantifier": item.quantifier,
+            "conditions": list(item.conditions), "exceptions": list(item.exceptions), "facts": [fact(f) for f in item.facts if f.kind == "number"]}
+
+
+def differences(name: str) -> tuple[list[str], int]:
+    """Labelled sentences whose analysis differs, and the number of sentences. Backquotes in a label mark code."""
+    found, total = [], 0
+    for tag, rows in tomllib.loads((FIXTURES / name).read_text(encoding="utf-8")).items():
+        for row in rows:
+            total += 1
+            raw, plain = row["text"], row["text"].replace("`", "")
+            item = analyse(plain, tag, protected=[(raw.index("`"), raw.rindex("`") - 1)] if "`" in raw else ())
+            got = {**shape(item), "is": item.disposition, "parts": [shape(p) for p in item.parts]}
+            wanted = {**PLAIN, **row, "text": plain.rstrip(".!؛"), "parts": [{**PLAIN, **p} for p in row.get("parts", [])]}
+            found += [f"{plain}: {k} expected {wanted[k]!r}, got {got[k]!r}" for k in wanted if wanted[k] != got[k]]
+    return found, total
+
+
+def reading(name: str, tag: str = "en") -> tuple[Reading, object]:
+    path = FIXTURES / "pages" / name
+    document = read(path.read_bytes(), TYPES[path.suffix], name)
+    return extract(document, tag), document
+
+
+def page(text: str, kind: str = ".md", tag: str = "en") -> Reading:
+    return extract(read(text.encode("utf-8"), TYPES[kind]), tag)
+
+
+class MeaningTests(unittest.TestCase):
+    maxDiff = None
+
+    def test_labelled_sentences(self):
+        for name, size in (("statements.toml", 51), ("statements-check.toml", 45)):
+            found, total = differences(name)
+            self.assertEqual((found, total), ([], size))
+
+    def test_third_set_keeps_its_result(self):
+        found, total = differences("statements-unseen.toml")
+        self.assertEqual((len(found), total), (4, 40), "\n".join(found))
+
+    def test_noun_that_looks_like_an_instruction(self):
+        for text, expected in (("Backup files are encrypted.", "checkable"), ("Search history can be cleared.", "checkable"), ("Export jobs will stop after an hour.", "checkable"),
+                               ("Check that the box is ticked.", "procedure"), ("Select the plan that is active.", "procedure"), ("Search the list.", "procedure")):
+            self.assertEqual(analyse(text, "en").disposition, expected, text)
+
+    def test_lists_of_nouns_are_not_split(self):
+        """Words such as `release`, `tests` or `work` are nouns in a list of objects."""
+        for text in ("Drop fixed paths, pins, release rules, source discovery and writes.", "The task has its deliverable, relevant tests, negative controls and a clear handoff.",
+                     "This is a backup and restore tool.", "The app supports export and import of files.", "Finish with task ID, outcome, branch, work, event commits and tests.",
+                     "Search, sort and filter settings can be saved."):
+            with self.subTest(text=text):
+                item = analyse(text, "en")
+                self.assertEqual(([p.text for p in item.parts], item.disposition in ("checkable", "procedure")), ([], True))
+        self.assertEqual(analyse("Search, sort and filter settings can be saved.", "en").disposition, "checkable")
+        for text, parts in (("Users can open reports and process them.", ["Users can open reports", "process them"]),
+                            ("The console prints every place and logs errors.", ["The console prints every place", "logs errors"]),
+                            ("Exports are encrypted, links expire after 7 days, and drafts stay private.", ["Exports are encrypted", "links expire after 7 days", "drafts stay private"])):
+            with self.subTest(text=text):
+                self.assertEqual([p.text for p in analyse(text, "en").parts], parts)
+
+    def test_code_can_be_the_subject(self):
+        text = "It is reported, and sample remove confirms it. days_kept is 30."
+        document = read(b"It is reported, and `sample remove` confirms it. `days_kept` is 30.\n", "text/markdown", "a.md")
+        found = extract(document, "en").statements
+        self.assertEqual([s.text for s in found], [text[:46], text[47:]])
+        self.assertEqual([(p.text, p.subject) for p in found[0].parts], [("It is reported", ""), ("sample remove confirms it", "")])
+
+    def test_contrast_without_a_verb(self):
+        item = analyse("خطة الفريق متاحة للجميع، أما خطة الأعمال فهي للشركات.", "ar")
+        self.assertEqual(len(item.parts), 2)
+        self.assertEqual(analyse("الدعم متاح بالعربية، والإنجليزية.", "ar").parts, ())
+
+    def test_shared_condition_reaches_every_part(self):
+        item = analyse("If the plan is Basic, exports are limited to 100 rows and links expire after 7 days.", "en")
+        self.assertEqual([p.conditions for p in item.parts], [("If the plan is Basic",)] * 2)
+        self.assertEqual([[fact(f) for f in p.facts] for p in item.parts], [["le 100 row"], ["eq 7 day"]])
+        item = analyse("Members can export reports and delete drafts, except on trial plans.", "en")
+        self.assertEqual([(p.modality, p.exceptions) for p in item.parts], [("can", ("except on trial plans",))] * 2)
+
+    def test_opposite_sentences_differ(self):
+        for tag, positive, negative in (("en", "Owners can delete exports.", "Owners cannot delete exports."),
+                                        ("ar", "يمكن للمالكين حذف الملفات.", "لا يمكن للمالكين حذف الملفات.")):
+            left, right = analyse(positive, tag), analyse(negative, tag)
+            self.assertEqual((left.polarity, right.polarity, right.modality), ("positive", "negative", "must_not"), tag)
+
+    def test_language_without_a_pack_is_left_to_a_person(self):
+        item = analyse("Exporte enthalten höchstens 5000 Zeilen.", "de")
+        self.assertEqual((item.disposition, item.why), ("unclassified", "there is no language pack for de"))
+        self.addCleanup(language.cache_clear)
+        from kazproof.extract import languages
+        self.addCleanup(languages._PACKS.pop, "de", None)
+        register(Language("de", verbs=frozenset({"enthalten"}), units={"zeilen": "row"}, comparators=(("hochstens", "le"),)))
+        item = analyse("Exporte enthalten höchstens 5000 Zeilen.", "de")
+        self.assertEqual((item.disposition, [fact(f) for f in item.facts]), ("checkable", ["le 5000 row"]))
+
+
+class PageTests(unittest.TestCase):
+    def test_every_block_has_a_disposition(self):
+        for name, tag in (("export.md", "en"), ("export.html", "en"), ("limits.ar.md", "ar"), ("broken.md", "en"), ("notes.txt", "en")):
+            found, document = reading(name, tag)
+            spans = [(s.start, s.end) for s in found.statements] + [(x.start, x.end) for x in found.regions]
+            for block in (*document.blocks, *document.problems):
+                self.assertTrue(any(a < block.end and block.start < b or (a, b) == (block.start, block.end) for a, b in spans), (name, block))
+            self.assertTrue(all(s.why for s in found.statements), name)
+            self.assertFalse([x for x in found.regions if x.form == "text"], name)
+            self.assertTrue([s for s in found.statements if s.disposition == "checkable"], name)
+
+    def test_places_are_exact(self):
+        for name, tag in (("export.md", "en"), ("export.html", "en"), ("limits.ar.md", "ar"), ("notes.txt", "en")):
+            found, document = reading(name, tag)
+            source = document.text.text
+            for item in (x for s in found.statements for x in (s, *s.parts)):
+                blocks = [b for b in document.blocks if b.start <= item.start and item.end <= b.end and b.status == "parsed"]
+                self.assertIn(item.text, [squash(b.shown(item.start, item.end)) for b in blocks] + [squash(source[item.start:item.end])], (name, item.text))
+
+    def test_table_cell_keeps_its_labels(self):
+        found = page("# Plans\n\nTable: Limits\n\n| Plan | Rows | Price |\n|---|---|---|\n| Basic | 100 | $10 |\n| Pro | 5,000 | $25 |\n")
+        cells = {s.text: s.context for s in found.statements if s.form == "cell"}
+        self.assertEqual(cells["5,000"][-2:], ("Pro", "Rows"))
+        self.assertEqual(cells["$10"][-2:], ("Basic", "Price"))
+        self.assertEqual({x.detail for x in found.regions if x.form == "cell"}, {"labels a table"})
+
+    def test_list_items_keep_introduction_and_order(self):
+        found = page("# Delete\n\nOwners can delete:\n\n- projects\n- exports\n\nTo delete a project:\n\n1. Open Settings.\n2. Select Delete.\n")
+        items = [s for s in found.statements if s.form == "list_item"]
+        self.assertEqual([(s.text, s.context[-1], s.disposition) for s in items[:2]],
+                         [("projects", "Owners can delete:", "checkable"), ("exports", "Owners can delete:", "checkable")])
+        self.assertEqual([(s.order, s.disposition) for s in items[2:]], [(1, "procedure"), (2, "procedure")])
+        self.assertEqual(len({s.group for s in items}), 2)
+
+    def test_answer_keeps_its_question(self):
+        found = page("## Can I export deleted records?\n\nNo. They are gone after 30 days.\n")
+        answer = next(s for s in found.statements if s.text == "No.")
+        self.assertIn("Can I export deleted records?", answer.context)
+
+    def test_examples_and_hidden_text_are_no_statements(self):
+        found = page("Run it.\n\n```\nexport --days 90\n```\n\n<!-- Exports keep 14 days. -->\n")
+        self.assertFalse([s for s in found.statements if "90" in s.text or "14" in s.text])
+        self.assertEqual({x.disposition for x in found.regions}, {"example", "excluded"})
+
+    def test_navigation_is_not_checked(self):
+        found = page("<nav><p>Exports keep 30 days</p></nav><main><p>Exports keep 30 days.</p></main>", ".html")
+        self.assertEqual([s.disposition for s in found.statements], ["narrative", "checkable"])
+
+
+if __name__ == "__main__":
+    unittest.main()

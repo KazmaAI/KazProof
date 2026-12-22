@@ -254,6 +254,9 @@ class Page:
             attrs = {**attrs, "id": node.attrs["id"]}
         if node.tag == "li":
             attrs = {**attrs, **_item(node)}
+        elif node.tag == "dd" and node.parent is not None:
+            before = [c for c in node.parent.children if isinstance(c, Element) and c.tag == "dt" and c.start < node.start]
+            attrs = {**attrs, "term": squash(before[-1].text())} if before else attrs
         elif node.tag == "details" and (summary := next((c for c in node.children if isinstance(c, Element) and c.tag == "summary"), None)):
             attrs = {**attrs, "summary": squash(summary.text())}
         if node.tag == "table":
@@ -273,6 +276,7 @@ class Page:
                 shown = text if form == "code" else squash(text)
                 chain = self.outline.enter(extra["level"], shown) if form == "heading" else self.outline.chain
                 self._add(form, node, span[0], span[1], text, {**attrs, **extra}, inline.runs)
+                self.blocks[-1].codes = tuple(inline.codes)
                 if form == "heading":
                     self.blocks[-1].heading = chain
                     self.blocks[-1].text = shown
@@ -305,7 +309,10 @@ class Page:
                     if flush_text:
                         self._add(form, child, child.start, child.end, flush_text, attrs)
                 else:
+                    first = inline.length
                     gather(child)
+                    if child.tag in ("code", "kbd", "samp", "var") and inline.length > first:
+                        inline.codes.append((first, inline.length))
         gather(node)
         flush()
 
@@ -316,7 +323,7 @@ class Page:
         index = 0
         for item in node.walk():
             if item.tag == "caption":
-                self._emit(item, attrs)
+                self._emit(item, {**attrs, "table": number})
             if item.tag != "tr" or next(a for a in item.ancestors() if a.tag == "table") is not node:
                 continue
             cells = [c for c in item.children if isinstance(c, Element) and c.tag in ("td", "th")]

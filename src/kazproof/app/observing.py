@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -10,11 +11,13 @@ from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.wire import plain
 from ..evidence.assess import SEVERITIES, Assessment
+from ..evidence.stated import METHOD
 from ..observe.affected import Affected, find
 from ..observe.graph import Graph
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
-from .auditing import anchor, assessor, audit, evaluate, evaluated, inputs, moment_of, packet_id, standing, summary_line
+from . import extracting
+from .auditing import anchor, audit, evaluate, evaluated, inputs, moment_of, packet_id, standing, summary_line
 from .capture import completeness, current_view, take, view_of
 from .outcome import Outcome, count
 from .tracing import steps, title
@@ -89,12 +92,16 @@ def order(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     return sorted((dict(x) for x in rows), key=lambda x: (x["rank"], SEVERITIES.index(x["severity"]), x["text"], x["source"], x["place"], x["question"]))
 
 
-def unlinked(store: Store, affected: Affected, located: Mapping[str, r.Occurrence]) -> list[dict[str, Any]]:
-    """Changed or new content that no recorded statement or evidence covers, and content that cannot be seen.
-
-    `located` holds places as this evaluation found them, for a preview that does not store them.
-    """
+def unlinked(store: Store, affected: Affected) -> list[dict[str, Any]]:
+    """Changed or new content that no recorded statement or evidence covers, and content that cannot be seen."""
     found = []
+    exempt = {i for kind in ("narrative", "example") for i in store.lookup("disposition", kind, kind="claim")}
+    read = {(c.source, c.path) for c in store.heads("coverage") if c.method == extracting.METHOD_COVERAGE and c.status == "checked"}
+
+    def unproven(items: Iterable[r.Occurrence]) -> list[r.Occurrence]:
+        """Statements that need evidence and have none."""
+        claims = {o.id: r.split_ref(o.claim)[0] for o in items if o.method == METHOD}
+        return [o for o in items if o.id in claims and claims[o.id] not in exempt and not store.referrers(claims[o.id], kind="binding")]
     for item in affected.sources:
         source = store.get(item.source)
         places: dict[str, list[r.Occurrence]] = defaultdict(list)
@@ -102,8 +109,7 @@ def unlinked(store: Store, affected: Affected, located: Mapping[str, r.Occurrenc
             if change.path not in places:
                 stored = [store.get(i) for field, value in (("path", f"{item.source} {change.path}"), ("place", change.path))
                           for i in store.lookup(field, value, kind="occurrence")]
-                known = {o.id: o for o in stored} | located
-                places[change.path] = [o for o in known.values() if o.source == item.source and o.locator.path == change.path
+                places[change.path] = [o for o in {o.id: o for o in stored}.values() if o.source == item.source and o.locator.path == change.path
                                        and o.state != "removed" and o.status == "resolved"]
             row = {"source": source.name, "path": change.path, "entity": change.entity, "name": change.name, "change": change.kind, "line": change.line,
                    "after": change.after}
@@ -114,7 +120,12 @@ def unlinked(store: Store, affected: Affected, located: Mapping[str, r.Occurrenc
                     covered = places[change.path] if change.entity == "file" else [
                         o for o in places[change.path] if change.line and o.locator.start_line and o.locator.start_line <= (change.end_line or change.line)
                         and (o.locator.end_line or o.locator.start_line) >= change.line]
-                    if not covered and change.entity in ("file", "text"):
+                    if change.entity in ("file", "text") and (item.source, change.path) in read:
+                        for occurrence in (new := unproven(covered))[:1]:
+                            about = "new page, " if change.entity == "file" and change.kind == "added" else ""
+                            found.append({**row, "line": occurrence.locator.start_line, "after": store.get(occurrence.claim).text if len(new) == 1 else row["after"],
+                                          "reason": f"{about}{count(len(new), 'statement')} without evidence"})
+                    elif not covered and change.entity in ("file", "text"):
                         found.append({**row, "reason": "new page without a recorded statement" if change.entity == "file" else "text without a recorded statement"})
                 elif change.kind == "added" and not any(
                         e.kind in ("selector", "inventory", "context") and _names(store.get(e.target), change)
@@ -232,36 +243,34 @@ def present(result: dict[str, Any], affected: Affected) -> tuple[list[str], int]
 
 def observe(config: Path, *, as_of: str | None = None, capture: bool = True, full: bool = False, record: bool = True, state_dir: Path | None = None,
             actor: str = "operator", clock: Clock = system_clock) -> Outcome:
-    """`record` keeps the new decisions. Without it, only the new snapshots are kept."""
+    """`record` keeps the new statements and decisions. Without it they are computed the same way and only the new snapshots stay."""
     project = load_project(config, state_dir=state_dir)
     moment = moment_of(project, as_of, clock)
     command = "watch" if record else "impact"
-    with open_store(project, readonly=False, clock=clock) as store:
+    with open_store(project, readonly=False, clock=clock) as store, ExitStack() as preview:
         notes = anchor(store, project, actor=actor) if capture and record else []
         reports = take(store, project, project.sources, actor=actor) if capture else []
+        if not record:
+            preview.enter_context(store.preview())
+        read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
         base, now = evaluated(store), inputs(store, project, moment)
         affected = find(store, base, now, older=lambda i: view_of(store, store.get(i)), current=lambda s: current_view(store, s))
         check = full and not affected.full
         only = None if full or affected.full else affected.occurrences
         reporter = Reporter(store, affected, first=base is None, check=check)
-        run, located = None, {}
+        run = None
         if affected.quiet and base == now and not full:
             rows, assessed = [], 0
-        elif record:
-            done = evaluate(store, project, moment, actor=actor, reuse=only is not None, only=only, operation="watch", describe=reporter)
-            rows, assessed, run = plain(done.stats["rows"]), done.stats["assessed"], done.id
         else:
-            worker = assessor(store, project, moment, reuse=only is not None)
-            items = [a for ident in (store.ids("occurrence") if only is None else sorted(only)) for a in worker.assess(ident)]
-            rows, assessed = [row for a in items if (row := reporter(a)) is not None], len(items)
-            located = {a.occurrence.id: a.occurrence for a in items}
+            done = evaluate(store, project, moment, actor=actor, reuse=only is not None, only=only, operation="watch", describe=reporter)
+            rows, assessed, run = plain(done.stats["rows"]), done.stats["assessed"], done.id if record else None
         rows = order(rows)
-        gaps = unlinked(store, affected, located) if base is not None else []
+        gaps = unlinked(store, affected) if base is not None else []
         groups = related(store, rows)
         for group in groups:
             group["titles"] = [title(store, m) for m in group["members"]]
         state = standing(store)
-    missing = [{"source": x["source"], **g} for x in reports for g in x["gaps"]]
+    missing = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps
     missed = sum(x["unexplained"] for x in rows)
     if missed:
         missing.append({"source": "", "subject": "dependency index", "reason": "missed_invalidation",
@@ -272,7 +281,7 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
     lines, hidden = present(result, affected)
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     lines += [f"Incomplete: {x['source']} {x['subject']} ({x['reason']}) {x['detail']}".rstrip() for x in missing[:GAPS]]
-    lines.append(f"Standing: {summary_line(state)}" + ("" if record else ". Nothing was recorded"))
+    lines.append(f"Standing: {summary_line(state)}" if record else f"A watch would leave: {summary_line(state)}. Nothing was recorded")
     worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows)
     return Outcome(command, result, lines, "findings" if worse else "ok", completeness="partial" if missed or completeness(reports) != "complete" else "complete", run=run,
                    revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=missing, suppressed=hidden + max(0, len(missing) - GAPS))
