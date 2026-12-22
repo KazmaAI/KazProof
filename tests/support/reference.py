@@ -21,8 +21,8 @@ def scenarios() -> list[dict[str, Any]]:
     return tomllib.loads((TESTS / "fixtures" / "sample-help-scenarios.toml").read_text(encoding="utf-8"))["scenario"]
 
 
-def copy(target: Path) -> Path:
-    shutil.copytree(ROOT, target, ignore=shutil.ignore_patterns(".kazproof"))
+def copy(target: Path, example: str = "sample-help") -> Path:
+    shutil.copytree(ROOT.parent / example, target, ignore=shutil.ignore_patterns(".kazproof"))
     return target
 
 

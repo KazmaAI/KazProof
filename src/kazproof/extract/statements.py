@@ -146,8 +146,16 @@ def sentences(text: str, pack: Language, protected: Iterable[tuple[int, int]] = 
 
 def _verbal(clause: _Clause) -> int | None:
     """Index of the first word that can be a finite verb."""
-    pack = clause.pack
-    return next((i for i, w in enumerate(clause.words()) if pack.has(pack.verbs, w) or re.fullmatch(pack.verb, w)), None)
+    words = clause.words()
+    return next((i for i in range(len(words)) if _finite(words, i, clause.pack)), None)
+
+
+def _finite(words: list[str], at: int, pack: Language) -> bool:
+    """`may` is no verb in `May 2027`."""
+    word = words[at]
+    if word in pack.months and any(w[0].isdigit() for w in (*words[max(at - 1, 0):at], *words[at + 1:at + 2])):
+        return False
+    return pack.has(pack.verbs, word) or re.fullmatch(pack.verb, word) is not None
 
 
 def _named(words: list[str], pack: Language) -> int:
@@ -245,7 +253,7 @@ def _segments(clause: _Clause, start: int, end: int, phrases: list[tuple[int, in
     def verbal(clause: _Clause) -> int | None:
         """Like `_verbal`, without words that are more likely nouns here."""
         words = clause.words()
-        return next((i for i, w in enumerate(words) if (pack.has(pack.verbs, w) or re.fullmatch(pack.verb, w))
+        return next((i for i, w in enumerate(words) if _finite(words, i, pack)
                      and not (i and re.search(pack.noun, f"{words[i - 1]} {w} {(words[i + 1:] or [''])[0]}"))), None)
 
     joined = [a > 0 and re.fullmatch(r"\s*[,،]\s*", text[pieces[i - 1][1]:a]) is not None for i, (a, _) in enumerate(pieces)]
@@ -482,7 +490,9 @@ def extract(document: Document, tag: str) -> Reading:
             context += [x for x in (captions.get(attrs.get("table")), row, column) if x]
         if form in ("heading", "title"):
             probe = analyse(shown, here, form=form)
-            if probe.disposition != "checkable" or not (probe.facts or probe.polarity == "negative" or probe.modality != "is") or probe.why == "a table entry":
+            verb = _verbal(_Clause(shown, pack))
+            dated = probe.facts and all(f.kind in ("date", "period") for f in probe.facts) and (verb is None or verb == 0 and not pack.verb_first)  # `Returns in 2027` is a name.
+            if probe.disposition != "checkable" or dated or not (probe.facts or probe.polarity == "negative" or probe.modality != "is") or probe.why == "a table entry":
                 reading.regions.append(Region(form, block.start, block.end, "context", "heading" if form == "heading" else "page title"))
                 question = shown if shown.endswith(("?", "؟")) else ""
                 before = ""

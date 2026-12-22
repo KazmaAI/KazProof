@@ -168,14 +168,14 @@ def ensure(store: Store, project: Project, moment: str, *, actor: str) -> None:
         evaluate(store, project, moment, actor=actor)
 
 
-INPUTS = ("engine", "policy", "moment", "snapshots", "statements", "sources", "rules")
+INPUTS = ("engine", "policy", "moment", "snapshots", "statements", "sources", "rules", "max_age_days")
 
 
 def evaluated(store: Store) -> dict[str, Any] | None:
     """Inputs of the newest completed evaluation of the whole workspace."""
     for run in reversed(store.runs()):
         if run.status == "completed" and run.operation in ("audit", "watch"):
-            return {k: plain(run.stats[k]) for k in INPUTS}
+            return {k: plain(run.stats[k]) for k in INPUTS if k in run.stats}
     return None
 
 
@@ -212,14 +212,13 @@ def standing(store: Store) -> dict[str, Any]:
         decided.add(r.split_ref(decision.occurrence)[0])
         verdicts[decision.verdict] += 1
         basis[decision.basis] += 1
-    exempt = {i for kind in ("narrative", "example") for i in store.lookup("disposition", kind, kind="claim")}
-    ruling = {s.id for s in store.heads("source") if s.role == "obligation"}  # What a policy demands is evidence for others and needs none itself.
+    needless = exemption(store, (evaluated(store) or {}).get("moment"))
     places: Counter[str] = Counter()
     linked: Counter[str] = Counter()
     for occurrence in store.heads("occurrence"):
         if occurrence.state != "removed":
             places[occurrence.status] += 1
-            linked["decided" if occurrence.id in decided else "exempt" if r.split_ref(occurrence.claim)[0] in exempt or occurrence.source in ruling else "unlinked"] += 1
+            linked["decided" if occurrence.id in decided else needless(occurrence) or "unlinked"] += 1
     findings = Counter(f.status for f in store.heads("finding"))
     severity = Counter(f.severity for f in store.heads("finding") if f.status not in CLOSED)
     owners = Counter(f.owner for f in store.heads("finding") if f.status not in CLOSED)
@@ -230,9 +229,23 @@ def standing(store: Store) -> dict[str, Any]:
     undecided = sum(d.method == "unjudged" and r.split_ref(d.occurrence)[0] not in gone for d in store.heads("decision"))
     sort = lambda c: dict(sorted(c.items()))  # noqa: E731
     pairs = Counter(c.relation for c in comparing.work(store))
-    return {"verdicts": sort(verdicts), "comparisons": sort(pairs), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"],
+    return {"verdicts": sort(verdicts), "comparisons": sort(pairs), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"], "set_aside": linked["set aside"],
             "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
             "undecided": undecided, "unclassified": unclassified}
+
+
+def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]:
+    """Why a statement needs no evidence, or an empty text."""
+    quiet = {i for kind in ("narrative", "example") for i in store.lookup("disposition", kind, kind="claim")}
+    ruling = {s.id for s in store.heads("source") if s.role == "obligation"}  # What a policy demands is evidence for others.
+
+    def why(occurrence: r.Occurrence) -> str:
+        if r.split_ref(occurrence.claim)[0] in quiet:
+            return "asserts nothing"
+        if occurrence.source in ruling:
+            return "governs"
+        return "set aside" if occurrence.state in ("archived", "draft") or occurrence.ended and moment and occurrence.ended <= moment else ""  # Nobody is told this now.
+    return why
 
 
 def incomplete(state: dict[str, Any]) -> bool:

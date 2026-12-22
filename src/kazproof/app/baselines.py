@@ -13,7 +13,7 @@ from ..observe import baseline
 from ..project import Rule, load_project
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting
-from .auditing import CLOSED, ensure, inputs, moment_of, rule_wire, standing
+from .auditing import CLOSED, ensure, exemption, inputs, moment_of, rule_wire, standing
 from .capture import current_view, view_of
 from .outcome import Outcome, table
 from .workspace import open_store
@@ -64,11 +64,10 @@ def blockers(store: Store, basis: dict[str, Any], now: str) -> list[dict[str, An
     add((d.id for d in decisions if d.verdict in ("insufficient", "partial")), "statements without a full decision")
     add((d.id for d in decisions if d.basis == "imported"), "imported decisions that were not verified here")
     add((d.id for d in decisions if d.expires_at and d.expires_at <= now), "decisions that expired")
-    exempt = {i for kind in ("narrative", "example") for i in store.lookup("disposition", kind, kind="claim")}
+    needless = exemption(store, basis["moment"])
     unknown = set(store.lookup("disposition", "unclassified", kind="claim"))
     claim = lambda o: r.split_ref(o.claim)[0]  # noqa: E731
-    ruling = {s.id for s in store.heads("source") if s.role == "obligation"}
-    add((o.id for o in occurrences if o.id not in decided and claim(o) not in exempt | unknown and o.source not in ruling), "statements without evidence")
+    add((o.id for o in occurrences if o.id not in decided and claim(o) not in unknown and not needless(o)), "statements without evidence")
     add((o.id for o in occurrences if o.id not in decided and claim(o) in unknown), "statements that nobody classified")
     add((o.id for o in occurrences if o.status != "resolved"), "statements without an exact place")
     add((e.id for e in store.heads("evidence") if e.status not in ("resolved", "moved")), "evidence that could not be located")

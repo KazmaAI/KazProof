@@ -215,6 +215,19 @@ class WorkspaceTests(ProjectCase):
         self.write("help/new.md", head.format("2027-01-01", 2) + "Basic costs $14 per month.\n")
         self.assertEqual({t for _, t in self.compared()}, {"82% of customers renew their plan.", "The offer ends on 30 June 2027."})
 
+    def test_a_page_that_nobody_should_follow_needs_no_evidence(self):
+        text = "\n---\n# Exports\n\nExports were kept for 60 days.\n"
+        self.page("Exports are kept for 30 days.")
+        counts = {}
+        for state in ("current", "archived", "draft"):
+            self.write("help/other.md", f"---\nstatus: {state}{text}")
+            self.compared()
+            standing = self.result("audit", self.config, code=None)["state"]
+            counts[state] = standing["unlinked"], standing["set_aside"]
+            blocked = {b["reason"]: b["count"] for b in self.result("baseline", "freeze", self.config, code=None)["blockers"]}
+            self.assertEqual(blocked["statements without evidence"], counts[state][0], state)
+        self.assertEqual(counts, {"current": (2, 0), "archived": (1, 1), "draft": (1, 1)})
+
     def test_a_baseline_waits_for_open_figures(self):
         self.compared()
         self.cli("audit", self.config, code=None)
@@ -292,6 +305,7 @@ class RecordedRunTests(ProjectCase):
     def test_a_run_gets_too_old(self):
         self.setting("[figures]\nmax_age_days = 60\n")
         self.assertEqual(self.verdict("--as-of", "2027-07-19T09:59:59Z")[0], "supported")
+        self.assertEqual(self.result("watch", self.config, "--as-of", "2027-07-19T09:59:59Z")["assessed"], 0)  # A run without a change reads nothing.
         report = self.result("watch", self.config, "--as-of", "2027-07-19T10:00:00Z", code=None)
         self.assertEqual([(x["before"], x["after"]) for x in report["direct"]], [("supported", "insufficient")])
         self.assertIn("too old since 2027-07-19", report["direct"][0]["reason"])

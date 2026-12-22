@@ -1,4 +1,4 @@
-"""Run docs/WALKTHROUGH.md. After a deliberate change of the output, `python tests/test_walkthrough.py --write` updates the page."""
+"""Run the walkthrough pages. After a deliberate change of the output, `python tests/test_walkthrough.py --write` updates them."""
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -12,12 +12,14 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+import subprocess
 import unittest
+from unittest.mock import patch
 
 from support import reference
 from support.project import ProjectCase
 
-PAGE = ROOT / "docs" / "WALKTHROUGH.md"
+PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md")]
 BLOCK = re.compile(r"^```(\w+)\n(.*?)^```\n", re.M | re.S)
 
 
@@ -43,7 +45,7 @@ class WalkthroughTests(ProjectCase):
             kind, body = block.groups()
             if kind == "sh":
                 count += 1
-                root = reference.copy(self.base / f"copy-{count}")
+                root = reference.copy(self.base / f"copy-{count}", re.search(r"examples/([\w-]+)", body)[1])
             elif kind == "diff":
                 edit(root, body)
             elif kind == "console":
@@ -54,23 +56,35 @@ class WalkthroughTests(ProjectCase):
                         text.append(f"{line}\n{self.cli(*shlex.split(line[11:]), code=None).rstrip()}\n")
                 yield block, "\n".join(text)
 
-    def test_page_shows_the_real_output(self):
+    def shown(self, page: Path, least: int) -> None:
         self.addCleanup(os.chdir, os.getcwd())
         self.maxDiff = None
         blocks = 0
-        for block, actual in self.played(PAGE.read_text(encoding="utf-8")):
+        for block, actual in self.played(page.read_text(encoding="utf-8")):
             self.assertEqual(block[2], actual)
             blocks += 1
-        self.assertGreater(blocks, 8)
+        self.assertGreaterEqual(blocks, least)
 
-    def test_example_is_untouched(self):
-        self.assertFalse((reference.ROOT / ".kazproof").exists())
+    def test_product_change(self):
+        self.shown(PAGES[0], 9)
+
+    def test_policy_change_needs_no_other_program(self):
+        with patch.object(subprocess, "Popen", side_effect=AssertionError("a program was started")):
+            self.shown(PAGES[1], 7)
+
+    def test_examples_are_untouched(self):
+        self.assertEqual([str(p) for p in reference.ROOT.parent.rglob(".kazproof")], [])
 
 
 def write() -> None:
-    case, here = WalkthroughTests("test_page_shows_the_real_output"), os.getcwd()
+    for page in PAGES:
+        rewrite(page)
+
+
+def rewrite(path: Path) -> None:
+    case, here = WalkthroughTests("test_product_change"), os.getcwd()
     case.setUp()
-    page, parts, end = PAGE.read_text(encoding="utf-8"), [], 0
+    page, parts, end = path.read_text(encoding="utf-8"), [], 0
     try:
         for block, actual in case.played(page):
             parts += [page[end:block.start()], f"```console\n{actual}```\n"]
@@ -78,7 +92,7 @@ def write() -> None:
     finally:
         os.chdir(here)
         case.doCleanups()
-    PAGE.write_text("".join(parts) + page[end:], encoding="utf-8", newline="\n")
+    path.write_text("".join(parts) + page[end:], encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

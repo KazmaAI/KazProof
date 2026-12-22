@@ -124,7 +124,7 @@ A claim is identified by its text, context and scope. The same sentence under an
 
 A page with a `document_id`, `doc_id` or `policy_id` is a controlled document. So is one with an `id` and a date or `supersedes`. Its `version` then counts its editions and says nothing about a version of the product. A later edition in the same source ends the earlier one on its effective date, or at once if neither names a date. Statements of the earlier edition carry that date in `ended`.
 
-Statements of a source with the role `obligation` are evidence for others. They are listed and compared, and they need no evidence themselves.
+Statements of a source with the role `obligation` are evidence for others. They are listed and compared, and they need no evidence themselves. Neither do statements on archived pages, drafts and earlier editions. `standing.set_aside` counts those.
 
 ## Comparisons between documents
 

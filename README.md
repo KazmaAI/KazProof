@@ -8,7 +8,7 @@ A limit changes from 30 to 14 days. Which support answers, command examples, tra
 
 ## See it work
 
-The [walkthrough](docs/WALKTHROUGH.md) changes a setting in a small fictional product and shows which help pages, web pages and translations are wrong now, which need a person and which stay as they are.
+The [walkthrough](docs/WALKTHROUGH.md) changes a setting in a small fictional product and shows which help pages, web pages and translations are wrong now, which need a person and which stay as they are. The [second walkthrough](docs/POLICY-CHANGE.md) has no code at all: a policy takes effect on a date and contradicts help pages in two languages.
 
 ## Inspect a ledger without a workspace
 
@@ -28,7 +28,7 @@ The fictional ledger has two open findings and one withdrawn finding. The change
 
 | If you want to… | Open |
 | --- | --- |
-| Learn by example | [Walkthrough](docs/WALKTHROUGH.md) |
+| Learn by example | [A product changes](docs/WALKTHROUGH.md), [a policy changes](docs/POLICY-CHANGE.md) |
 | Know how a verdict is reached | [Audit reference](docs/AUDIT.md) |
 | Read or write the data | [Formats](docs/FORMATS.md) |
 | Understand the product, priorities and delivery stages | [Comprehensive plan](docs/PLAN.md) |

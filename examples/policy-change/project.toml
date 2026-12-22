@@ -1,0 +1,41 @@
+schema = 1
+project = "sample-shop"
+as_of = "2027-06-15T00:00:00Z"
+languages = ["en", "ar"]
+
+[[sources]]
+id = "policy"
+kind = "files"
+root = "policy"
+role = "obligation"
+approval = "approved"
+
+[[sources]]
+id = "help"
+kind = "files"
+root = "help"
+role = "publication"
+locales = { ar = ["ar/**"] }
+
+[[sources]]
+id = "training"
+kind = "files"
+root = "training"
+role = "publication"
+
+[[sources]]
+id = "archive"
+kind = "files"
+root = "archive"
+role = "publication"
+
+[[rules]]
+id = "support-policy"
+question = "obligation"
+within = "all"
+authority = ["policy"]
+targets = ["help", "training", "archive"]
+require_approval = true
+
+[figures]
+max_age_days = 365

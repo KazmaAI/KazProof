@@ -256,7 +256,7 @@ def told(item: dict[str, Any]) -> list[str]:
     if item["relation"] == "stale":
         aspect, limit, last = found[0]["aspect"], found[0]["governing"], found[0]["other"]
         return [f"rests on {last}, allowed is {limit}" if aspect == "age" else f"{'the page' if aspect == 'page' else 'it'} ended on {last} and reads as current"]
-    side = "governing" if item["rule"] else "first"
+    side = "first" if item["relation"] == "disagreement" else "governing"
     return [f"{d['aspect']}: {d['other'] or 'not stated'}, {side}: {d['governing'] or 'not stated'}" for d in found[:4]]
 
 

@@ -114,6 +114,12 @@ class MeaningTests(unittest.TestCase):
                             ("Exports take 9 seconds, imports take 4 seconds.", 2)):
             self.assertEqual(len(analyse(text, "en").parts), parts, text)
 
+    def test_a_title_with_a_date_asserts_nothing(self):
+        for text, tag, said in (("Returns in 2025", "en", False), ("Prices of May 2027", "en", False), ("The offer ends on 1 May 2027", "en", True), ("Free for 30 days", "en", True),
+                                ("الأسعار في 2027", "ar", False), ("ينتهي العرض في 1 مايو 2027", "ar", True)):
+            found = extract(read(f"# {text}\n".encode(), "text/markdown", "page.md"), tag)
+            self.assertEqual(bool(found.statements), said, text)
+
     def test_units_of_two_words(self):
         for text, unit in (("180 مللي ثانية", "millisecond"), ("5 ميغا بايت", "megabyte"), ("5 ثوان", "second")):
             self.assertEqual([f.unit for f in facts(text, "ar")], [unit], text)
