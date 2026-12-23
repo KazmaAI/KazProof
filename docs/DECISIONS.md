@@ -98,6 +98,12 @@ Pages are not rendered. A browser as a dependency was rejected: it executes fore
 
 Everything that could make a sample look complete is a gap: limits, refusals, redirects of an expected page, languages and queries that show something else, a change during the capture. The project says which pages it expects, so a page that nobody links to is asked for as well. Only an answer proves that a page is gone. Without a permission the last capture stands with its gaps, for `max_age_days`. The age counts from the last reading, also if nothing had changed. Applies to S06, S08, S10 and S11.
 
+## D021 · What cannot be read · initial design
+
+23 December 2026. A difference between pages names the files that decide it. If one of them cannot be read later, the difference stays as an open question and its finding stays as it is, until the file can be read or nothing leads to it any more. Before, the disappearance of a file looked like the disappearance of the defect: a folder without permission or a server that was down for an hour moved findings to `awaiting_verification`.
+
+A simpler rule was tried and rejected. If every file that cannot be read keeps the findings that name it, a dead link stays a finding after the author removed the link, because a published site only knows what it was asked for. So only files count that the comparison still looked for. Applies to S06, S08, S10 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

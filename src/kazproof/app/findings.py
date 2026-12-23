@@ -195,5 +195,5 @@ def _blind(item: Assessment, found: r.Finding) -> bool:
     if observed is None:
         return True
     keys = (_members(found) or {}).get(item.decision.id, [])
-    return any(p.open and p.kind in ("page", "more") or p.kind == "more" or p.open and (p.kind == "style" and kind == "hidden" or p.kind == "string" and kind == "string" or key(p)[:16] in keys)
+    return any(p.kind == "more" or p.open and p.kind == "page" and not p.view or p.open and (p.kind == "style" and kind == "hidden" or p.kind == "string" and kind == "string" or key(p)[:16] in keys)
                for p in points_of(observed))

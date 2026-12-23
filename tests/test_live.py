@@ -1,10 +1,12 @@
 """Published sites: what is asked, what may be asked and what stays a gap. Every server runs on this computer."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import gzip
 import json
+import os
 from pathlib import Path
 import socket
 import sys
@@ -20,10 +22,12 @@ from kazproof.app.baselines import freeze
 from kazproof.app.capture import snapshot
 from kazproof.app.workspace import open_store
 from kazproof.domain.errors import Incomplete, InvalidInput, NotPermitted
+from kazproof.evidence.links import PAIRED
+from kazproof.evidence.points import Examined
 from kazproof.evidence.rendered import Rendered
 from kazproof.evidence.view import View
 from kazproof.project import Source, load_project
-from kazproof.sources import fetch, live
+from kazproof.sources import fetch, files, live
 from kazproof.sources.address import Place, decoded
 from kazproof.sources.live import Answer
 from kazproof.sources.manifest import Manifest, diff
@@ -823,6 +827,221 @@ class PartialFilesTests(ProjectCase):
         for command in (("snapshot",), ("audit",), ("audit", "--no-snapshot"), ("watch", "--no-snapshot"), ("watch",)):
             with self.subTest(command):
                 self.cli(command[0], self.config, *command[1:], code=3)
+
+    @contextmanager
+    def locked(self, *folders: str):
+        """Folders that this account may not list any more."""
+        scandir = os.scandir
+
+        def refuse(path):
+            if Path(path).as_posix().endswith(folders):
+                raise PermissionError(13, "denied")
+            return scandir(path)
+        with patch.object(os, "scandir", refuse):
+            yield
+
+    def state(self) -> tuple[dict[str, str], dict[str, str]]:
+        """Verdicts of the statements about pages and the status of their findings."""
+        with open_store(load_project(self.config)) as store:
+            places = {o.id: f"{o.source[7:]}/{o.path}" for o in store.heads("occurrence") if o.method in PAIRED and o.state != "removed"}
+            return ({places[i]: d.verdict for d in store.heads("decision") if (i := d.occurrence.partition("@")[0]) in places}, {f.type.partition("/")[2]: f.status for f in store.heads("finding")})
+
+    def outage(self, folders: tuple[str, ...], unknown: list[str]) -> None:
+        """A locked folder makes statements unknown and clears no finding, step by step and with a full check."""
+        before = self.state()
+        for options in ((), ("--full",)):
+            with self.subTest(folders=folders, options=options), self.locked(*folders):
+                self.cli("watch", self.config, *options, code=None)
+                verdicts, findings = self.state()
+                self.assertEqual(sorted(k for k, v in verdicts.items() if v == "insufficient"), unknown)
+                self.assertEqual((verdicts.keys(), findings), (before[0].keys(), before[1]))
+        self.cli("watch", self.config, code=None)
+        self.assertEqual(self.state(), before)
+
+    def test_a_locked_folder_of_a_site_clears_nothing(self):
+        self.configure(source_toml("docs"), source_toml("site", kind="html"),
+                       '\n[[sites]]\nid = "help"\nsource = "docs"\nrendered = "site"\npages = [{from = "{lang}/{page}.md", to = "{lang}/{page}/index.html"}]\n')
+        self.write("docs/en/keep.md", "# Keep\n\nRecords are kept for 30 days.\n")
+        self.write("docs/en/plans.md", "# Plans\n\nThere are two plans.\n")
+        self.write("site/en/keep/index.html", page("Keep", "<p>Records are kept for 14 days.</p>"))
+        self.write("site/en/plans/index.html", page("Plans", "<p>There are two plans.</p>"))
+        self.write("site/en/old/index.html", page("Old", "<p>Old.</p>"))
+        self.write("site/lists/sitemap.xml", "<urlset><url><loc>/en/keep/</loc></url><url><loc>/en/lost/</loc></url></urlset>")
+        self.cli("init", self.config)
+        self.cli("audit", self.config, code=1)
+        self.assertEqual(self.state(), ({"docs/en/keep.md": "contradicted", "docs/en/plans.md": "supported", "site/en/old/index.html": "contradicted", "site/lists/sitemap.xml": "contradicted"},
+                                        {"value": "open", "stray": "open", "index": "open"}))
+        self.outage(("site/en/old",), ["site/en/old/index.html"])
+        self.outage(("site/lists",), ["site/lists/sitemap.xml"])
+        self.outage(("site/en/keep",), ["docs/en/keep.md"])
+        self.outage(("docs/en",), sorted(self.state()[0]))
+        with self.locked("site/en/old", "docs/en"):
+            table = self.run_json("site", self.config, code=None)["result"]
+            self.assertEqual({(x["page"], x["status"]) for x in table["pages"]}, {("docs/en/keep.md", "not proven"), ("docs/en/plans.md", "not proven"), ("site/en/old/index.html", "not proven"), ("site/lists/sitemap.xml", "not proven")})
+        (self.base / "site/en/old/index.html").unlink()
+        self.cli("watch", self.config, code=None)
+        self.assertEqual((self.state()[0].get("site/en/old/index.html"), self.state()[1]["stray"]), (None, "awaiting_verification"))
+
+    def test_a_page_is_compared_again_when_its_included_file_is_back(self):
+        self.configure(source_toml("docs"), source_toml("site", kind="html"),
+                       '\n[[sites]]\nid = "help"\nsource = "docs"\nrendered = "site"\npages = [{from = "{lang}/{page}.md", to = "{lang}/{page}/index.html"}]\nincludes = ["{{ include {path} }}"]\n')
+        self.write("docs/en/keep.md", "# Keep\n\n{{ include parts/days.md }}\n")
+        self.write("docs/parts/days.md", "Records are kept for 30 days.\n")
+        self.write("site/en/keep/index.html", page("Keep", "<p>Records are kept for 14 days.</p>"))
+        self.cli("init", self.config)
+        self.cli("audit", self.config, code=1)
+        before, read = self.state(), files._read
+        self.assertEqual(before, ({"docs/en/keep.md": "contradicted"}, {"value": "open"}))
+
+        def refuse(path, limit):
+            if path.as_posix().endswith("days.md"):
+                raise PermissionError(13, "denied")
+            return read(path, limit)
+        for options in ((), ("--full",)):
+            with patch.object(files, "_read", refuse):
+                self.cli("watch", self.config, *options, code=None)
+                self.assertEqual(self.state(), ({"docs/en/keep.md": "insufficient"}, {"value": "open"}))
+                self.assertEqual(self.run_json("site", self.config, code=None)["result"]["pages"][0]["status"], "not proven")
+            self.cli("watch", self.config, code=None)
+            self.assertEqual(self.state(), before)
+
+    def two_views(self) -> None:
+        """A page and its version for printing. Both show a wrong number."""
+        self.configure(source_toml("docs"), source_toml("site", kind="html"),
+                       '\n[[sites]]\nid = "help"\nsource = "docs"\nrendered = "site"\npages = [{from = "{lang}/{page}.md", to = "{lang}/{page}/index.html"}]\nviews = { print = "print/{target}" }\n')
+        self.write("docs/en/keep.md", "# Keep\n\nRecords are kept for 30 days.\n\nExports have 9 rows.\n")
+        self.shows("site/en/keep/index.html", 14, 9)
+        self.shows("site/print/en/keep/index.html", 30, 5)
+        self.cli("init", self.config)
+        self.cli("audit", self.config, code=1)
+
+    def shows(self, path: str, days: int, rows: int) -> None:
+        self.write(path, page("Keep", f"<p>Records are kept for {days} days.</p><p>Exports have {rows} rows.</p>"))
+
+    def by_number(self) -> dict[str, str]:
+        with open_store(load_project(self.config)) as store:
+            return {next(n for n in ("14", "5") if f"“{n}”" in f.actual): f.status for f in store.heads("finding")}
+
+    def test_a_view_that_cannot_be_read_holds_only_its_own_findings(self):
+        self.two_views()
+        self.assertEqual(self.by_number(), {"14": "open", "5": "open"})
+        self.shows("site/en/keep/index.html", 30, 9)
+        with self.locked("site/print/en/keep"):
+            self.cli("watch", self.config, code=None)
+            self.assertEqual(self.by_number(), {"14": "awaiting_verification", "5": "open"})
+        self.shows("site/print/en/keep/index.html", 30, 9)
+        self.cli("watch", self.config, code=None)
+        self.assertEqual(self.by_number(), {"14": "awaiting_verification", "5": "awaiting_verification"})
+
+    def test_a_state_that_did_not_remember_differences_clears_nothing(self):
+        """Evidence of earlier versions says only that a page could not be read, not what was wrong with it."""
+        self.two_views()
+        with self.locked("site/en/keep"), patch.object(Examined, "recall", lambda self, before: None):
+            self.cli("watch", self.config, code=None)
+        with self.locked("site/en/keep"):
+            self.cli("watch", self.config, "--full", code=None)
+            self.assertEqual(self.by_number()["14"], "open")
+
+    def test_a_locked_folder_brings_nothing_back_and_mixes_no_sites(self):
+        way = '\n[[sites]]\nid = "{0}"\nsource = "docs"\nrendered = "{0}"\npages = [{{from = "{{lang}}/{{page}}.md", to = "{{lang}}/{{page}}.html"}}]\n'
+        self.configure(source_toml("docs"), source_toml("site", kind="html"), source_toml("print", kind="html"), way.format("site") + way.format("print"))
+        for name in ("keep", "plans"):
+            self.write(f"docs/en/{name}.md", f"# {name.title()}\n\nThis is the page {name}.\n")
+            for site in ("site", "print"):
+                self.write(f"{site}/en/{name}.html", page(name.title(), f"<p>This is the page {name}.</p>"))
+        self.cli("init", self.config)
+        self.cli("audit", self.config)
+        for path in ("docs/en/plans.md", "site/en/plans.html", "print/en/plans.html"):
+            (self.base / path).unlink()
+        self.cli("watch", self.config)
+
+        def statements() -> list[tuple[str, str, str]]:
+            with open_store(load_project(self.config)) as store:
+                return sorted((o.path, o.state, store.get(o.claim).text) for o in store.heads("occurrence"))
+        before = statements()
+        self.assertEqual([x[:2] for x in before], [("en/keep.md", "current"), ("en/keep.md", "current"), ("en/plans.md", "removed"), ("en/plans.md", "removed")])
+        with self.locked("docs/en"):
+            self.cli("watch", self.config, code=None)
+            self.assertEqual(statements(), before)
+            self.assertEqual(len(self.run_json("site", self.config, code=None)["result"]["pages"]), 2)
+
+    def test_a_dead_link_is_gone_when_its_target_was_seen_or_the_link_was_removed(self):
+        """While the folder of the target is locked, nobody knows. Without the link, nobody has to."""
+        self.configure(source_toml("docs"), source_toml("site", kind="html"),
+                       '\n[[sites]]\nid = "help"\nsource = "docs"\nrendered = "site"\npages = [{from = "{lang}/{page}.md", to = "{lang}/{page}/index.html"}]\nown = ["en/more/**"]\n')
+        self.write("docs/en/keep.md", "# Keep\n\nRead [more](https://other.example/) in the list.\n")
+        self.write("docs/en/plans.md", "# Plans\n\n![Two boxes](boxes.png)\n")
+        shows = lambda link: page("Keep", '<p>Read <a href="https://other.example/">more</a> in the list.</p>' + link)  # noqa: E731
+        self.write("site/en/keep/index.html", shows('<nav><a href="/en/more/lost/">Lost</a><a href="/en/more/here/#part">Here</a></nav>'))
+        self.write("site/en/plans/index.html", page("Plans", '<img src="/en/more/boxes.png" alt="Two boxes">'))
+        self.write("site/en/more/here/index.html", page("Here", "<p>Here.</p>"))
+        self.cli("init", self.config)
+        self.cli("audit", self.config, code=1)
+        self.assertEqual(self.state(), ({"docs/en/keep.md": "contradicted", "docs/en/plans.md": "contradicted"}, {"link": "open", "image": "open"}))
+        self.outage(("site/en/more",), ["docs/en/keep.md", "docs/en/plans.md"])
+        self.outage(("site/en/keep",), ["docs/en/keep.md"])
+        with self.locked("site/en/keep"):
+            self.cli("watch", self.config, code=None)
+        with self.locked("site/en/more"):  # The page is back, what it leads to is not.
+            self.cli("watch", self.config, code=None)
+            self.assertEqual(self.state()[1], {"link": "open", "image": "open"})
+            self.write("site/en/keep/index.html", shows(""))
+            self.cli("watch", self.config, code=None)
+            self.assertEqual(self.state(), ({"docs/en/keep.md": "supported", "docs/en/plans.md": "insufficient"}, {"link": "awaiting_verification", "image": "open"}))
+        self.write("site/en/more/boxes.png", "picture")
+        self.cli("watch", self.config, code=None)
+        self.assertEqual(self.state(), ({"docs/en/keep.md": "supported", "docs/en/plans.md": "supported"}, {"link": "awaiting_verification", "image": "awaiting_verification"}))
+
+    def test_a_single_file_that_cannot_be_read_clears_nothing(self):
+        self.configure(source_toml("docs", extra='[sources.locales]\nen = ["en/**"]\nar = ["ar/**"]\n'), source_toml("site", kind="html"),
+                       '\n[[sites]]\nid = "help"\nsource = "docs"\nrendered = "site"\npages = [{from = "{lang}/{page}.md", to = "{lang}/{page}/index.html"}]\n',
+                       '\n[[translations]]\nid = "help"\nsource = "docs"\npages = [{from = "{lang}/{page}.md", to = "{lang}/{page}.md"}]\n')
+        self.write("docs/en/keep.md", "# Keep\n\nRecords are kept for 30 days.\n")
+        self.write("docs/ar/keep.md", "# الحفظ\n\nتُحفظ السجلات لمدة 14 يومًا.\n")
+        self.write("docs/ar/old.md", "# قديم\n\nنص قديم.\n")
+        self.write("site/en/keep/index.html", page("Keep", "<p>Records are kept for 7 days.</p>"))
+        self.write("site/en/old/index.html", page("Old", "<p>Old.</p>"))
+        self.cli("init", self.config)
+        self.cli("audit", self.config, code=1)
+        before, read = self.state(), files._read
+        self.assertEqual(before[0]["docs/ar/keep.md"], "contradicted")
+        for name in ("docs/en/keep.md", "docs/ar/keep.md", "docs/ar/old.md", "site/en/keep/index.html", "site/en/old/index.html"):
+            def refuse(path, limit, name=name):
+                if path.as_posix().endswith(name):
+                    raise PermissionError(13, "denied")
+                return read(path, limit)
+            for options in ((), ("--full",)):
+                with self.subTest(name, options=options), patch.object(files, "_read", refuse):
+                    self.cli("watch", self.config, *options, code=None)
+                    self.assertEqual((self.state()[0].keys(), self.state()[1]), (before[0].keys(), before[1]))
+                    self.assertIn("insufficient", self.state()[0].values())
+            self.cli("watch", self.config, code=None)
+            self.assertEqual(self.state(), before)
+
+    def test_a_locked_folder_of_a_translation_clears_nothing(self):
+        self.configure(source_toml("docs", extra='[sources.locales]\nen = ["en/**"]\nar = ["ar/**"]\n'),
+                       '\n[[translations]]\nid = "help"\nsource = "docs"\npages = [{from = "{lang}/{page}.md", to = "{lang}/{page}.md"}, {from = "{lang}/{part}/{page}.md", to = "{lang}/{part}/{page}.md"}]\ncatalogs = [{from = "{lang}/texts/{name}.json", to = "{lang}/texts/{name}.json"}]\n')
+        for path, text in {"en/keep.md": "# Keep\n\nRecords are kept for 30 days.\n", "ar/keep.md": "# الحفظ\n\nتُحفظ السجلات لمدة 14 يومًا.\n",
+                           "en/start.md": "# Start\n\nRead [the page](part/more.md).\n", "ar/start.md": "# البداية\n\nاقرأ [الصفحة](part/more.md).\n",
+                           "en/part/more.md": "# More\n\nOpen the list.\n", "ar/part/more.md": "# المزيد\n\nافتح القائمة.\n", "ar/old/page.md": "# قديم\n\nنص قديم.\n",
+                           "en/texts/app.json": '{"save": "Save", "open": "Open"}', "ar/texts/app.json": '{"save": "حفظ"}'}.items():
+            self.write(f"docs/{path}", text)
+        self.cli("init", self.config)
+        self.cli("audit", self.config, code=1)
+        before = self.state()
+        self.assertEqual({k for k, v in before[0].items() if v == "contradicted"}, {"docs/ar/keep.md", "docs/ar/old/page.md", "docs/ar/texts/app.json"})
+        self.assertEqual({k for k, v in before[0].items() if v != "contradicted"}, {"docs/ar/start.md", "docs/ar/part/more.md"})
+        self.assertEqual(set(before[1].values()), {"open"})
+        self.outage(("docs/ar/old",), ["docs/ar/old/page.md"])
+        self.outage(("docs/en/texts",), ["docs/ar/texts/app.json"])
+        self.outage(("docs/ar/texts",), ["docs/ar/texts/app.json"])
+        self.outage(("docs/en/part",), ["docs/ar/part/more.md"])
+        self.outage(("docs/ar/part",), ["docs/ar/part/more.md"])
+        self.outage(("docs/en",), sorted(before[0]))
+        self.outage(("docs/ar",), sorted(before[0]))
+        (self.base / "docs/ar/old/page.md").unlink()
+        self.cli("watch", self.config, code=None)
+        self.assertEqual((before[0].keys() - self.state()[0].keys(), self.state()[1]["origin"]), ({"docs/ar/old/page.md"}, "awaiting_verification"))
 
     def test_nothing_captured_yet(self):
         self.configure(source_toml("docs"))

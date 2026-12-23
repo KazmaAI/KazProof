@@ -6,11 +6,13 @@ from pathlib import Path
 import random
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.domain.errors import InvalidInput
 from kazproof.project import load_project
+from kazproof.sources import files
 from kazproof.storage.store import Store
 from support import reference
 from support.project import ProjectCase, source_toml
@@ -297,7 +299,7 @@ class World:
         for name in self.pages:
             self.translate(name)
         self.saved = {r: {} for r in roots}
-        self.told: dict[str, str] = {}  # sentence of each version in the last capture
+        self.told: dict[str, str] = {}  # last sentence of each version. One that was gone and comes back with it is as old as before
         self.basis: dict[str, str] = {}  # color that the original had when the version got its sentence
         self.save()
         self.captured()
@@ -357,7 +359,7 @@ class World:
         for name, text in now.items():
             if self.told.get(name) != text:
                 self.basis[name] = self.pages[name]["color"] or ""
-        self.told = now
+        self.told |= now
 
     def save(self) -> None:
         files = {f"docs/i18n/{tag}.json": json.dumps(x, ensure_ascii=False) for tag, x in (("en", self.texts), ("ar", self.versions))}
@@ -398,6 +400,8 @@ class World:
 class OracleTests(ProjectCase):
     """An incremental run and a full run must both find exactly what the test did to the versions."""
 
+    world = World
+
     def workspace(self, root: Path) -> Path:
         config = root / "project.toml"
         config.write_text('schema = 1\nproject = "sample-help"\nlanguages = ["en", "ar"]\nas_of = "2027-07-02T00:00:00Z"\n' + source_toml("docs", extra=LOCALES) + TRANSLATION.replace('labels = [{source = "docs", path = "i18n/{lang}.json"}]\n', ""), encoding="utf-8")
@@ -414,7 +418,7 @@ class OracleTests(ProjectCase):
 
     def replay(self, seed: int) -> None:
         quick, full = self.base / "quick", self.base / "full"
-        world = World(seed, [quick, full])
+        world = self.world(seed, [quick, full])
         left, right = self.workspace(quick), self.workspace(full)
         self.assertEqual(self.observed(left), world.expected())
         for step in range(8):
@@ -423,7 +427,7 @@ class OracleTests(ProjectCase):
                 if world.random.random() < 0.3:  # A capture that no evaluation sees.
                     world.captured()
                     for config in (left, right):
-                        self.cli("snapshot", config)
+                        self.cli("snapshot", config, code=None)
                     edits += ", then " + world.step()
                 world.captured()
                 self.cli("watch", left, code=None)
@@ -444,6 +448,65 @@ class OracleTests(ProjectCase):
 
     def test_history_3(self):
         self.replay(3)
+
+
+class LockedWorld(World):
+    """The same help, of which some files cannot be read at times."""
+
+    def __init__(self, seed: int, roots: list[Path]):
+        self.locked: set[str] = set()
+        self.seen: dict[str, str] = {}  # color of each original when it was last read
+        self.standing: dict[tuple[str, str], set[tuple[str, str]]] = {}  # what was wrong with each statement when it was last checked
+        super().__init__(seed, roots)
+
+    def step(self) -> str:
+        for _ in range(self.random.randint(0, 2)):
+            path = self.random.choice([f"{tag}/{n}.md" for n in sorted(self.pages) for tag in ("en", "ar")] + ["i18n/en.json", "i18n/ar.json"])
+            self.locked ^= {path}
+        return f"{super().step()} without {sorted(self.locked)}"
+
+    def captured(self) -> None:
+        for name, page in self.pages.items():
+            if page["color"] is None or f"en/{name}.md" not in self.locked:
+                self.seen[name] = page["color"] or ""
+            if page["version"] and f"ar/{name}.md" not in self.locked and self.told.get(name) != (sentence := self.sentence(page["version"])):
+                self.told[name], self.basis[name] = sentence, self.seen.get(name, "")
+
+    def expected(self) -> tuple[dict[str, str], set[tuple[str, str]]]:
+        blind = {f"ar/{n}.md" for n, p in self.pages.items() if p["color"] is not None and f"en/{n}.md" in self.locked or p["version"] and f"ar/{n}.md" in self.locked}
+        for name in {path[3:-3] for path in blind}:
+            self.basis.setdefault(name, "")
+        verdicts, errors = super().expected()
+        kinds = {f"ar/{n}.md": "origin" if p["color"] is None else "page" for n, p in self.pages.items()} | {"i18n/ar.json": "catalog"}
+        now = {(kinds[p], p): {e for e in errors if e[1] == p} for p in verdicts}
+        for path in blind | ({"i18n/ar.json"} if any(x.startswith("i18n") for x in self.locked) else set()):
+            name = kinds[path], path
+            if name in self.standing:
+                verdicts[path], now[name] = "insufficient", self.standing[name]
+            else:  # No statement was ever made about it. The gap of the source tells that it was not read.
+                del verdicts[path], now[name]
+        self.standing = now
+        return verdicts, set().union(*now.values())
+
+
+class LockedOracleTests(OracleTests):
+    """What cannot be read is neither right nor wrong nor gone."""
+
+    def setUp(self):
+        super().setUp()
+        read = files._read
+
+        def refuse(path, limit):
+            if any(path.as_posix().endswith(f"/docs/{x}") for x in self.now.locked):
+                raise PermissionError(13, "denied")
+            return read(path, limit)
+        refused = patch.object(files, "_read", refuse)
+        refused.start()
+        self.addCleanup(refused.stop)
+
+    def world(self, *args) -> LockedWorld:
+        self.now = LockedWorld(*args)
+        return self.now
 
 
 if __name__ == "__main__":

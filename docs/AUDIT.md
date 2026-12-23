@@ -102,7 +102,9 @@ A `receipt` selector reads JUnit XML or a JSON file with `"format": "kazproof.re
 
 With `[[sites]]` every written page is one more statement: readers of the site get it as it was written. The question is `publication` and the owner is `publication`, whatever the page itself is about. The answer is `supported` if nothing differs, `contradicted` with every difference listed, and `insufficient` if the page, its style sheet or an expression in it could not be read. A page that was not captured never counts as missing.
 
-Each difference opens its own finding, with a type such as `publication/value`. Differences with the same cause, for example one rule of a style sheet or one old label, share a finding that lists its pages. It moves to `awaiting_verification` when the last page has lost it. A finding that a person accepted opens again if a further page shows the difference. While a page cannot be examined, its findings stay as they are.
+Each difference opens its own finding, with a type such as `publication/value`. Differences with the same cause, for example one rule of a style sheet or one old label, share a finding that lists its pages. It moves to `awaiting_verification` when the last page has lost it. A finding that a person accepted opens again if a further page shows the difference.
+
+What could not be read is neither right nor gone. If a page, a folder, a list, a picture or the target of a link cannot be read any more, the difference stays listed with the words `Not checked again`, the answer is `insufficient` and the finding stays open. The same holds for a page of the site that nobody wrote and for a version whose original cannot be read. As soon as the file can be read, or the link to it is gone, the difference is judged again.
 
 `review decide` can accept a page as it is, until its text or the site changes. A lasting exception belongs into `[[sites.omissions]]`, where it has a reason and a limit. [Compare a site](SITES.md) lists what is compared and what cannot be seen.
 

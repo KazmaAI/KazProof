@@ -5,7 +5,9 @@ import json
 from pathlib import Path
 import random
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
@@ -13,6 +15,8 @@ from dataclasses import replace
 
 from kazproof.domain.errors import InvalidInput
 from kazproof.project import load_project
+from kazproof.sources import fetch
+from kazproof.sources.live import Answer
 from kazproof.storage.store import Store
 from support import reference
 from support.project import ProjectCase, source_toml
@@ -461,12 +465,17 @@ class SiteWorld:
 class SiteOracleTests(ProjectCase):
     """An incremental run and a full run must both find exactly the defects that the test put into the site."""
 
+    World, more = SiteWorld, ()
+
+    def site(self, root: Path) -> str:
+        return source_toml("site", kind="html")
+
     def workspace(self, root: Path) -> Path:
         config = root / "project.toml"
-        config.write_text('schema = 1\nproject = "sample-help"\nlanguages = ["en"]\nas_of = "2027-07-02T00:00:00Z"\n' + source_toml("docs") + source_toml("site", kind="html")
-                          + '[[sites]]\nid = "help"\nsource = "docs"\nrendered = "site"\nstrings = ["i18n/{lang}.json"]\npages = [{from = "{lang}/{page}.md", to = "{lang}/{page}/index.html"}]\n', encoding="utf-8")
+        config.write_text('schema = 1\nproject = "sample-help"\nlanguages = ["en"]\nas_of = "2027-07-02T00:00:00Z"\n' + source_toml("docs") + self.site(root)
+                          + '[[sites]]\nid = "help"\nsource = "docs"\nrendered = "site"\nstrings = ["i18n/{lang}.json"]\npages = [{from = "{lang}/{page}.md", to = "{lang}/{page}/index.html"}]\nown = ["index.html"]\n', encoding="utf-8")
         self.cli("init", config)
-        self.cli("watch", config, code=None)
+        self.cli("watch", config, *self.more, code=None)
         return config
 
     def observed(self, config: Path) -> tuple[dict[str, str], dict[tuple[str, ...], set[str]]]:
@@ -492,7 +501,7 @@ class SiteOracleTests(ProjectCase):
 
     def replay(self, seed: int) -> None:
         quick, full = self.base / "quick", self.base / "full"
-        world = SiteWorld(seed, [quick, full], self.write)
+        world = self.World(seed, [quick, full], self.write)
         left, right = self.workspace(quick), self.workspace(full)
         self.assertEqual(self.observed(left), world.expected())
         for step in range(8):
@@ -500,22 +509,22 @@ class SiteOracleTests(ProjectCase):
             with self.subTest(step=step, edits=edits):
                 if world.random.random() < 0.2:  # A capture that no evaluation sees.
                     for config in (left, right):
-                        self.cli("snapshot", config)
+                        self.cli("snapshot", config, *self.more, code=None)
                     edits += ", then " + world.step()
                 if world.random.random() < 0.2:  # A label that was written for a moment only.
                     label, world.label = world.label, world.word().title()
                     world.save()
                     for config in (left, right):
-                        self.cli("snapshot", config)
+                        self.cli("snapshot", config, *self.more, code=None)
                     edits += f", then {world.label} and back"
                     world.label = label
                     world.save()
-                self.cli("watch", left, code=None)
-                other = self.run_json("watch", right, "--full", code=None)
+                self.cli("watch", left, *self.more, code=None)
+                other = self.run_json("watch", right, "--full", *self.more, code=None)
                 self.assertEqual([x for x in other["result"]["direct"] if x["unexplained"]], [])
                 self.assertEqual(self.observed(left), world.expected(), edits)
                 self.assertEqual(reference.state(left), reference.state(right))
-        self.assertEqual(self.run_json("watch", left, "--full")["result"]["direct"], [], "a full recheck repeats nothing")
+        self.assertEqual(self.run_json("watch", left, "--full", *self.more, code=None)["result"]["direct"], [], "a full recheck repeats nothing")
 
     def test_history_0(self):
         self.replay(0)
@@ -534,6 +543,95 @@ class SiteOracleTests(ProjectCase):
 
     def test_history_5(self):
         self.replay(5)
+
+
+class LiveWorld(SiteWorld):
+    """The same site on a server that sometimes does not answer, refuses or sends readers away."""
+
+    ANSWERS = {"down": 500, "closed": 403, "away": 302}
+
+    def __init__(self, seed: int, roots: list[Path], write):
+        self.trouble: dict[str, str] = {}
+        self.standing: dict[str, list[tuple[str, ...]]] = {}  # what was wrong when a page was last read
+        super().__init__(seed, roots, write)
+
+    def step(self) -> str:
+        for _ in range(self.random.randint(0, 2)):
+            name = self.random.choice([*sorted(self.pages), "s0", "s1", "site.css"])
+            self.trouble.pop(name, None)
+            if self.random.random() < 0.6:
+                self.trouble[name] = self.random.choice(sorted(self.ANSWERS))
+        return f"{super().step()} with {self.trouble}"
+
+    def ask(self, target: str) -> Answer:
+        found = self.saved[self.roots[0]]  # Both copies hold the same.
+        if target == "/":
+            names = sorted({p.split("/")[2] for p in found if p.startswith("site/en/")})
+            return Answer(200, {"content-type": "text/html"}, page("<h1>All</h1>" + "".join(f'<a href="/en/{n}/">{n}</a>' for n in names)).encode("utf-8"))
+        name = target.strip("/").removeprefix("en/")
+        if status := self.ANSWERS.get(self.trouble.get(name, "")):
+            return Answer(status, {"location": "https://other.example/"})
+        path = "site" + target + ("index.html" if target.endswith("/") else "")
+        return Answer(200, {"content-type": "text/css" if path.endswith("css") else "text/html"}, found[path].encode("utf-8")) if path in found else Answer(404)
+
+    def expected(self) -> tuple[dict[str, str], dict[tuple[str, ...], set[str]]]:
+        verdicts, defects = super().expected()
+        now = {p: [d for d, pages in defects.items() if p in pages] for p in verdicts}
+        if "site.css" in self.trouble:  # Nobody can tell what the site hides.
+            for name, page_ in self.pages.items():
+                path, hidden = f"en/{name}.md", ("hidden",)
+                if page_["shown"] is not None:
+                    other = [d for d in now[path] if d != hidden]
+                    now[path] = other + [hidden] * (hidden in self.standing.get(path, []))
+                    verdicts[path] = "contradicted" if other else "insufficient"
+        for name in sorted(self.trouble.keys() - {"site.css"}):
+            path = f"en/{name}.md" if name in self.pages else f"en/{name}/index.html"
+            if path.endswith(".md") or path in self.standing:  # It may be gone by now, but nobody can tell.
+                verdicts[path], now[path] = "insufficient", self.standing.get(path, [])
+            else:  # Nobody wrote it and nobody ever saw it. The capture tells that it was not read.
+                verdicts.pop(path, None)
+                now.pop(path, None)
+        self.standing = now
+        return verdicts, {d: {p for p in now if d in now[p]} for d in dict.fromkeys(x for found in now.values() for x in found)}
+
+
+class LiveOracleTests(SiteOracleTests):
+    """What the server did not show is neither right nor wrong nor gone."""
+
+    World = LiveWorld
+
+    def setUp(self):
+        super().setUp()
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        allowed = Path(outside.name) / "allowed.toml"
+        allowed.write_text('schema = 1\nproject = "sample-help"\n\n[[network]]\nsource = "site"\norigins = ["https://help.example"]\nuntil = "9998-12-31"\n', encoding="utf-8")
+        self.more = "--permissions", allowed
+        case = self
+
+        class Client:
+            def __init__(self, origin: str, private: bool):
+                pass
+
+            def ask(self, target: str, *, language: str = "", limit: int) -> Answer:
+                return case.world.ask(target)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_: object) -> None:
+                pass
+        client = patch.object(fetch, "Client", Client)
+        client.start()
+        self.addCleanup(client.stop)
+
+        def world(*args) -> LiveWorld:
+            self.world = LiveWorld(*args)
+            return self.world
+        self.World = world
+
+    def site(self, root: Path) -> str:
+        return f'\n[[sources]]\nid = "site"\nkind = "live"\naddress = "https://help.example/"\nrole = "publication"\n'
 
 
 if __name__ == "__main__":

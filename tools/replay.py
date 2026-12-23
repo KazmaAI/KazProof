@@ -1,7 +1,7 @@
 """Replay random edit histories against the independent oracles in tests/test_observe.py, tests/test_publishing.py and
 tests/test_multilingual.py.
 
-python -B tools/replay.py FIRST LAST [--sites | --translations] [--jobs N] [--hash-seed N]     seeds FIRST to LAST-1, eight steps each
+python -B tools/replay.py FIRST LAST [--sites | --live | --translations | --locked] [--jobs N] [--hash-seed N]     seeds FIRST to LAST-1, eight steps each
 
 Every run uses another order of sets, as separate processes do. The output names it, so that a failure can be repeated.
 """
@@ -23,11 +23,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def one(seed: int, kind: str) -> tuple[int, str]:
     sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+    from test_multilingual import LockedOracleTests
     from test_multilingual import OracleTests as Translations
     from test_observe import OracleTests
-    from test_publishing import SiteOracleTests
+    from test_publishing import LiveOracleTests, SiteOracleTests
 
-    class History({"sites": SiteOracleTests, "translations": Translations}.get(kind, OracleTests)):
+    class History({"sites": SiteOracleTests, "live": LiveOracleTests, "translations": Translations, "locked": LockedOracleTests}.get(kind, OracleTests)):
         def runTest(self) -> None:
             self.replay(seed)
     out = io.StringIO()
@@ -41,7 +42,9 @@ def main() -> int:
     parser.add_argument("last", type=int)
     chosen = parser.add_mutually_exclusive_group()
     chosen.add_argument("--sites", dest="kind", action="store_const", const="sites", default="", help="edit a written help and its built site")
+    chosen.add_argument("--live", dest="kind", action="store_const", const="live", help="the same on a server that does not always answer")
     chosen.add_argument("--translations", dest="kind", action="store_const", const="translations", help="edit a help and its version in another language")
+    chosen.add_argument("--locked", dest="kind", action="store_const", const="locked", help="the same while some files cannot be read")
     parser.add_argument("--jobs", type=int, default=min(14, os.cpu_count() or 1))
     parser.add_argument("--hash-seed", type=int, default=random.randrange(1, 2**32))
     args = parser.parse_args()

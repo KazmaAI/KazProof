@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from ..compare.published import Point, tidy
@@ -27,6 +27,9 @@ class Examined:
     found: int = 0
     says: str = ""  # what it means if nothing differs
     basis: str = ""  # stands for the whole text, if a person has to confirm it
+    base: View | None = None  # the written side, of which every file counts even if nothing leads to it
+    missed: set[str] = field(default_factory=set)  # files that were looked for and could not be read, each with its source
+    blind: set[str | None] = field(default_factory=set)  # views of the page of which nothing can be said now, or None for all of it
 
     def content(self) -> str:
         """Equal for equal differences. Line numbers and explanations do not count."""
@@ -39,6 +42,32 @@ class Examined:
     def read(self, view: View, path: str) -> None:
         entry = view.entry(path)
         self.reads[f"file:{view.source} {path}"] = entry.blob if entry else None
+        if view.unread(path):
+            self.missed.add(file_at(view, path))
+
+    def needs(self, view: View, path: str, part: str | None = None) -> None:
+        """Read a file without which nothing can be said, or nothing about one view of the page."""
+        self.read(view, path)
+        if view.unread(path):
+            self.blind.add(part)
+
+    def shut(self, point: Point, part: str | None = None) -> None:
+        """Tell why nothing can be said."""
+        self.points.append(point)
+        self.blind.add(part)
+
+    def _lost(self, name: str) -> bool:
+        source, _, path = name.partition(" ")
+        return name in self.missed or self.base is not None and self.base.source == source and bool(self.base.unread(path))
+
+    def recall(self, before: Iterable[Point]) -> None:
+        """Keep open what was wrong earlier and rests on a file that cannot be read now. Not being seen is not being gone."""
+        known = {key(p) for p in self.points}
+        for point in before:
+            if (point.recalled or not point.open) and key(point) not in known and (None in self.blind or point.view in self.blind or any(map(self._lost, point.rests))):
+                self.points.append(point if point.recalled else replace(point, open=True, recalled=True, told=f"Not checked again: {point.told}"))
+                for name in point.rests:
+                    self.reads.setdefault(f"file:{name}", None)
 
     def settle(self, name: str, path: str) -> None:
         """The gravest first, each one once and not more than anybody reads."""
@@ -69,11 +98,19 @@ class Comparison(Protocol):
 
     def pairs(self) -> Iterable[Pair]: ...
 
+    def unseen(self, kind: str, path: str) -> str:
+        """Why nobody can tell whether a known pair still exists, or nothing if it is gone."""
+        ...
+
     def check(self, kind: str, path: str) -> Examined: ...
 
     def notes(self) -> list[dict[str, str]]: ...
 
     def unused(self, used: set[str]) -> Iterator[dict[str, str]]: ...
+
+
+def file_at(view: View, path: str) -> str:
+    return f"{view.source} {path}"
 
 
 def key(point: Point) -> str:
@@ -82,7 +119,7 @@ def key(point: Point) -> str:
 
 
 def point_from(data: Mapping[str, Any]) -> Point:
-    return Point(**{**data, "heading": tuple(data.get("heading", ()))})
+    return Point(**{**data, **{k: tuple(data.get(k, ())) for k in ("heading", "rests")}})
 
 
 def points_of(observed: Mapping[str, Any]) -> list[Point]:

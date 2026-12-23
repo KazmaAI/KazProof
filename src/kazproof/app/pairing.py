@@ -11,7 +11,7 @@ from ..domain.wire import digest, plain
 from ..evidence import comparisons
 from ..evidence.links import PAIRED, SITE_PAGE, TRANSLATED, proofs
 from ..evidence.past import Past, past_of
-from ..evidence.points import ORDER, Comparison, Examined, Pair, judge
+from ..evidence.points import ORDER, Comparison, Examined, Pair, judge, points_of
 from ..project import Project
 from ..storage.store import Store
 from .capture import current_view, latest_snapshot, source_record
@@ -47,13 +47,33 @@ def specs(project: Project) -> list[comparisons.Spec]:
     return [*project.sites, *project.translations]
 
 
+def _selector(pair: Pair) -> str:
+    return r.make_id("selector", pair.method, pair.group, pair.kind, pair.path, pair.place)
+
+
 def _records(store: Store, pair: Pair) -> tuple[r.Claim, r.Occurrence, r.Selector, r.Binding]:
     base, name = dict(rev=1, project=store.project), (pair.method, pair.group, pair.kind, pair.path)
     claim = r.Claim(id=r.make_id("claim", *name), text=pair.text, language="en", extra={pair.method: pair.group, "about": pair.kind}, **base)
     occurrence = r.Occurrence(id=r.make_id("occurrence", *name), claim=f"{claim.id}@1", source=r.named_id("source", pair.source), path=pair.path, locator=r.Locator(path=pair.path),
                               language=pair.language, method=pair.method, status="resolved", **base)
-    selector = r.Selector(id=r.make_id("selector", *name, pair.place), source=r.named_id("source", pair.other), form="counterpart", path=pair.place, key=f"{pair.method}:{pair.group}:{pair.kind}", context=(pair.path,), **base)
+    selector = r.Selector(id=_selector(pair), source=r.named_id("source", pair.other), form="counterpart", path=pair.place, key=f"{pair.method}:{pair.group}:{pair.kind}", context=(pair.path,), **base)
     return claim, occurrence, selector, r.Binding(id=r.make_id("binding", claim.id, selector.id, pair.question), claim=claim.id, selector=selector.id, question=pair.question, method=pair.method, **base)
+
+
+def pairs_of(store: Store, spec: comparisons.Spec, found: Comparison) -> list[Pair]:
+    """Every pair that both sides show now, and known ones that cannot be seen at the moment. Not being read is not being gone."""
+    now, kept, method = list(found.pairs()), [], comparisons.method(spec)
+    listed = {(p.kind, p.path) for p in now}
+    for item in store.heads("occurrence"):
+        if item.method != method or item.state == "removed" or (extra := (claim := store.get(item.claim)).extra or {}).get(method) != spec.id:
+            continue
+        kind = extra["about"]
+        if (kind, item.path) not in listed and found.unseen(kind, item.path):
+            binding = next(b for b in store.referrers(claim.id, kind="binding") if b.role != "none")
+            selector = store.get(binding.selector)
+            kept.append(Pair(method, spec.id, kind, item.source.partition(":")[2], item.path, selector.source.partition(":")[2], selector.path, item.language, claim.text, binding.question))
+    known = {place for p in kept for place in ((p.source, p.path), (p.other, p.place))}  # Its other side is not a page of its own now.
+    return [*kept, *(p for p in now if (p.source, p.path) not in known)]
 
 
 def examined(store: Store) -> set[tuple[str, str]]:
@@ -94,7 +114,7 @@ def refresh(store: Store, project: Project, *, actor: str) -> Paired:
             kept.add((comparisons.method(spec), spec.id))
             result.notes.append(_uncaptured(spec))
             continue
-        wanted += found.pairs()
+        wanted += pairs_of(store, spec, found)
         result.notes += found.notes()
     known = {o.id: o for o in store.heads("occurrence") if o.method in PAIRED}
     seen: set[str] = set()
@@ -146,10 +166,19 @@ class Table:
             return
         self.notes += found.notes()
         self.reasons |= comparisons.reasons(spec)
-        rows = [_row(pair, found.check(pair.kind, pair.path), agrees) for pair in found.pairs() if keep is None or keep(pair)]
+        rows = [_row(pair, _checked(store, found, pair), agrees) for pair in pairs_of(store, spec, found) if keep is None or keep(pair)]
         self.rows += rows
         if keep is None:
             self.notes += found.unused({o["omission"] for row in rows for o in row["omitted"]})
+
+
+def _checked(store: Store, comparison: Comparison, pair: Pair) -> Examined:
+    """A comparison now, with what the last evaluation knew of files that cannot be read any more."""
+    found = comparison.check(pair.kind, pair.path)
+    before = store.find(r.make_id("evidence", _selector(pair)))
+    if before is not None and isinstance(before.observed, Mapping):
+        found.recall(points_of(before.observed))
+    return found
 
 
 def _row(pair: Pair, found: Examined, agrees: str) -> dict[str, Any]:

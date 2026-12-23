@@ -24,12 +24,12 @@ from ..sources.address import split
 from ..sources.routes import Address, Omission, Route, Site
 from .links import SITE_PAGE
 from .past import Earlier, Past
-from .points import Examined, Pair, key
+from .points import Examined, Pair, file_at, key
 from .rendered import Rendered
 from .stated import page_info
 from .view import View
 
-VERSION = f"2.{COMPARISON}"
+VERSION = f"3.{COMPARISON}"
 SHOWN, STANDS, LISTS = "page", "origin", "index"  # what a pair says: a written page is shown, a shown page was written, a list names every page
 EARLIER, FORMER = 50, 1000  # earlier contents of a page and of a text catalog in which the origin of an old text is looked for
 _FILLED = re.compile(r"\{\{.*?\}\}|\$\{.*?\}|%\(\w+\)[sd]|%\{\w+\}|\{[\w., ]*\}|%[sd]")
@@ -129,7 +129,10 @@ class Publication:
 
     def strays(self) -> list[str]:
         """Pages of the site that nobody wrote and that the project does not explain."""
-        return [p for p, e in self.rendered.entries.items() if e.media_type == "text/html" and p not in self.origins and not select.first(self.site.own, p)]
+        return [p for p, e in self.rendered.entries.items() if e.media_type == "text/html" and self._unexplained(p)]
+
+    def _unexplained(self, path: str) -> bool:
+        return path not in self.origins and not select.first(self.site.own, path)
 
     def indexes(self) -> list[str]:
         """Lists of pages for machines."""
@@ -146,6 +149,11 @@ class Publication:
         for kind, paths, told in ((STANDS, self.strays(), "stands for a written page"), (LISTS, self.indexes(), "names the pages of the site")):
             for path in paths:
                 yield Pair(kind=kind, source=site.rendered, path=path, other=site.rendered, place=path, language=self.rendered.entries[path].language or self.languages[0], text=f"{site.rendered}/{path} {told}", **base)
+
+    def unseen(self, kind: str, path: str) -> str:
+        if kind == SHOWN:
+            return self.source.unread(path) if path not in self.pages and self.address(path) is not None else ""
+        return self.rendered.unread(path) if self._unexplained(path) else ""
 
     def check(self, kind: str, path: str) -> Examined:
         return {SHOWN: self.examine, STANDS: self.stray, LISTS: self.index}[kind](path)
@@ -236,22 +244,25 @@ class Publication:
             for pattern in self.site.includes:
                 if found := re.fullmatch(re.escape(squash(pattern)).replace(re.escape("{path}"), "(.+?)"), unit.template or squash(unit.text)):
                     for name in (posixpath.normpath(posixpath.join(posixpath.dirname(path), found[1])), posixpath.normpath(found[1])):
-                        result.read(self.source, name)
+                        result.needs(self.source, name)
 
     # Examination --------------------------------------------------------------------------------------------
 
     def examine(self, path: str) -> Examined:
         """Everything that readers of the site get differently from what the written page says."""
-        result = Examined()
-        result.read(self.source, path)
+        result = Examined(base=self.source)
         place = self.address(path)
         if place is None:
             return Examined([Point("address", "Medium", path, f"No route of the site {self.site.id} covers {path}", open=True)])
+        result.needs(self.source, path)
         try:
-            document, tag = self.source.document(path), (self.source.entry(path).language or self.languages[0])
-        except InvalidInput as error:
-            result.points.append(Point("page", "Medium", path, f"{path} cannot be read: {error}", open=True))
+            return self._examine(result, path, place)
+        except InvalidInput as error:  # The files that were read until then are kept, so that a change of them is noticed.
+            result.shut(Point("page", "Medium", path, f"{path} cannot be read: {error}", open=True))
             return result
+
+    def _examine(self, result: Examined, path: str, place: Address) -> Examined:
+        document, tag = self.source.document(path), (self.source.entry(path).language or self.languages[0])
         self._included(result, path)
         draft = page_info(document, tag).state != "current"
         units = self._units(self.source, path)
@@ -260,13 +271,13 @@ class Publication:
         if others := [p for p in self.origins[place.path] if p != path]:
             result.points.append(Point("address", "High", name, f"{path} and {others[0]} have the same address {place.path}", cause=f"address {place.path}"))
         for view, target in (("", place.path), *((v, place.view(p)) for v, p in self.site.views.items())):
-            result.read(self.rendered, target)
+            result.needs(self.rendered, target, view)
             entry = self.rendered.entry(target)
             if entry is None:
                 if draft:
                     continue
                 if why := self.shown.absent(target):
-                    result.points.append(Point("page", "Medium", name, f"{target} was not captured: {why}", view=view, open=True))
+                    result.shut(Point("page", "Medium", name, f"{target} was not captured: {why}", view=view, open=True), view)
                 elif not view or result.found:
                     told = f"The site has no page for {path}. It belongs at {target}" if not view else f"The view {view} has no page for {path}. It belongs at {target}"
                     result.points.append(Point("page", "High", name, told, view=view))
@@ -306,7 +317,7 @@ class Publication:
             page = self.rendered.page(target)
             text = self.rendered.text(target)
         except InvalidInput as error:
-            add(Point("page", "Medium", name, f"{target} cannot be read: {error}", view=view, open=True))
+            result.shut(Point("page", "Medium", name, f"{target} cannot be read: {error}", view=view, open=True), view)
             return
         titles = [b.text for b in page.blocks if b.status == "parsed" and (b.form == "title" and not b.attrs.get("name") or b.form == "heading" and b.attrs["level"] == 1)]
         if (wrong := failed(titles, tag)) and not failed(self.title(path), tag):
@@ -319,20 +330,20 @@ class Publication:
             return
         root = root_of(page, self.site.content)
         if root is None:
-            add(Point("page", "Medium", name, f"{target} has no element {self.site.content}, so its text could not be compared", view=view, open=True, cause=f"content {self.site.content}"))
+            result.shut(Point("page", "Medium", name, f"{target} has no element {self.site.content}, so its text could not be compared", view=view, open=True, cause=f"content {self.site.content}"), view)
             return
         sheets, missing = self.shown.styles(result, target, page)
         content, frame = shown(page, root, css.hidden(page, sheets), text.line_of)
         found = compare(units, content, tag, view, frame)
         found.frame = frame
         if units and not found.found and not any(u.gone for u in content) and sum(len(u.plain.split()) for u in content) < 20 and any(n.tag == "script" for n in page.elements):
-            add(Point("page", "Medium", name, f"{target} has no text without its scripts. Capture it after they ran", view=view, open=True))
+            result.shut(Point("page", "Medium", name, f"{target} has no text without its scripts. Capture it after they ran", view=view, open=True), view)
             return
         if not view:
             result.found = found.found
         if missing:
             add(Point("style", "Medium", missing[0], f"Whether the page hides text could not be checked. {missing[0]}", view=view, open=True, cause=f"style {missing[0]}"))
-        if len(units) >= 3 and found.found < 0.2 * len(units) and (other := self._instead(path, target, content, place)):
+        if len(units) >= 3 and found.found < 0.2 * len(units) and (other := self._instead(result, path, target, content, place)):
             add(replace(other, view=view, text=name))
             return
         result.points += [self._explained(p, path) for p in found.points]
@@ -343,14 +354,17 @@ class Publication:
         self._links(result, path, target, page, root, tag)
         self._metadata(result, path, target, tag, page, place, units)
 
-    def _instead(self, path: str, target: str, content: list[Unit], place: Address) -> Point | None:
+    def _instead(self, result: Examined, path: str, target: str, content: list[Unit], place: Address) -> Point:
         """What a page shows if it is not the text that was written for it."""
         seen = {u.plain for u in content if len(u.plain) > 12}
         for other, at in self.families[_family(place)]:
-            if at.language != place.language and seen:
-                texts = {u.plain for u in self._units(self.source, other) if len(u.plain) > 12}
-                if len(texts & seen) >= 0.5 * len(seen):
-                    return Point("fallback", "High", "", f"{target} shows the text of {other}, which is in {at.language} and not in {place.language}")
+            if at.language == place.language or not seen:
+                continue
+            result.read(self.source, other)
+            self._included(result, other)
+            texts = {u.plain for u in self._units(self.source, other) if len(u.plain) > 12}
+            if len(texts & seen) >= 0.5 * len(seen):
+                return Point("fallback", "High", "", f"{target} shows the text of {other}, which is in {at.language} and not in {place.language}", rests=(file_at(self.source, other),))
         return Point("content", "High", "", f"{target} shows another text. Almost nothing of {path} is there")
 
     def _explained(self, point: Point, path: str) -> Point:
@@ -439,7 +453,7 @@ class Publication:
                     continue
                 if when := self._renamed(origin, text):
                     now = (self.title(origin) or (origin,))[0]
-                    result.points.append(Point("string", "Medium", text, f"A link to {origin} still says “{text[:120]}”. The page is called “{now[:120]}” now", cause=f"title {origin} {text}", note=when, **base))
+                    result.points.append(Point("string", "Medium", text, f"A link to {origin} still says “{text[:120]}”. The page is called “{now[:120]}” now", cause=f"title {origin} {text}", note=when, rests=(file_at(self.source, origin),), **base))
                     continue
             if text in comments:
                 result.points.append(Point("comment", "High", unit.text, f"The site shows a comment that was meant for editors: “{unit.text[:120]}”", **base))
@@ -494,9 +508,11 @@ class Publication:
                 result.points.append(Point("image", "Low", src, f"The picture {src[:160]} has no description for readers who cannot see it", shown_line=line(node.start), cause=f"image {src}"))
         for node in shown_:
             goal = self.shown.resolve(target, node.attrs.get("src", "")) if node.attrs.get("src", "").strip() and not node.attrs["src"].startswith("data:") else None
-            if goal and goal[0] not in self.rendered.entries and not self.shown.absent(goal[0]):
-                result.read(self.rendered, goal[0])
-                result.points.append(Point("image", "Medium", node.attrs["src"], f"The file of the picture {node.attrs['src'][:160]} is missing", shown_line=line(node.start), cause=f"file {goal[0]}"))
+            if goal is None or goal[0] in self.rendered.entries and not self.rendered.unread(goal[0]):
+                continue
+            result.read(self.rendered, goal[0])
+            if goal[0] not in self.rendered.entries and not self.shown.absent(goal[0]):
+                result.points.append(Point("image", "Medium", node.attrs["src"], f"The file of the picture {node.attrs['src'][:160]} is missing", shown_line=line(node.start), cause=f"file {goal[0]}", rests=(file_at(self.rendered, goal[0]),)))
 
     def _anchors(self, path: str) -> set[str]:
         return {v for n in self.rendered.page(path).elements for v in (n.attrs.get("id"), n.attrs.get("name") if n.tag == "a" else None) if v}
@@ -513,11 +529,11 @@ class Publication:
                 inner.append((tidy(node.text()), goal[0] if goal else href))
             if goal is None:
                 continue
-            if goal[0] not in self.rendered.entries:
-                if not self.shown.absent(goal[0]):
-                    result.read(self.rendered, goal[0])
+            if goal[0] not in self.rendered.entries or self.rendered.unread(goal[0]):
+                result.read(self.rendered, goal[0])
+                if goal[0] not in self.rendered.entries and not self.shown.absent(goal[0]):
                     result.points.append(Point("link", "Medium", text, f"The link “{text[:80]}” leads to {goal[0]}, which does not exist" if goal[0] else f"The link “{text[:80]}” has the address {href[:160]}, which is not valid",
-                                               shown=href, shown_line=line(node.start), cause=f"link {goal[0] or href}"))
+                                               shown=href, shown_line=line(node.start), cause=f"link {goal[0] or href}", rests=(file_at(self.rendered, goal[0]),) if goal[0] else ()))
             elif goal[1] and inside and self.rendered.entries[goal[0]].media_type == "text/html":
                 result.read(self.rendered, goal[0])
                 try:
@@ -525,32 +541,35 @@ class Publication:
                 except InvalidInput:
                     continue
                 if goal[1] not in known and goal[1] != "top":
-                    result.points.append(Point("link", "Low", text, f"The link “{text[:80]}” leads to #{goal[1]}, which {goal[0]} does not have", shown=href, shown_line=line(node.start), cause=f"link {goal[0]}#{goal[1]}"))
+                    result.points.append(Point("link", "Low", text, f"The link “{text[:80]}” leads to #{goal[1]}, which {goal[0]} does not have", shown=href, shown_line=line(node.start), cause=f"link {goal[0]}#{goal[1]}", rests=(file_at(self.rendered, goal[0]),)))
         document = self.source.document(path)
         for block in document.blocks:
             href = str(block.attrs.get("href", ""))
             if block.form != "link" or block.status != "parsed" or block.attrs.get("definition") or not href or href.startswith("#"):
                 continue
             leads = [g for t, g in inner if t == tidy(block.text)]
-            wanted = self._wanted(path, href)
-            if leads and wanted and wanted not in {g.rstrip("/") for g in leads}:
+            wanted, name = self._wanted(path, href)
+            if leads and wanted and "://" not in wanted and self.rendered.unread(wanted):
+                result.read(self.rendered, wanted)
+            elif leads and wanted and wanted not in {g.rstrip("/") for g in leads}:
                 place = dict(line=document.text.line_of(block.start), heading=block.heading)
-                result.points.append(Point("link", "Medium", block.text, f"The link “{block.text[:80]}” leads to {leads[0]} and not to {wanted}", shown=leads[0], **place))
+                result.points.append(Point("link", "Medium", block.text, f"The link “{block.text[:80]}” leads to {leads[0]} and not to {wanted}", shown=leads[0],
+                                           rests=(*([] if "://" in wanted else [file_at(self.rendered, wanted)]), *([file_at(self.source, name)] if name else [])), **place))
 
-    def _wanted(self, path: str, href: str) -> str:
-        """Where a link of a written page should lead, if that is known."""
+    def _wanted(self, path: str, href: str) -> tuple[str, str]:
+        """Where a link of a written page should lead, if that is known, and the written page there."""
         href = _fill_all(href, self.site.variables)
         parts = split(href)
         if parts is None:
-            return ""
+            return "", ""
         if parts.scheme in ("http", "https"):
             goal = self.shown.resolve("index.html", href)
-            return goal[0] if goal else href.rstrip("/")
+            return goal[0] if goal else href.rstrip("/"), ""
         if parts.scheme or not parts.path or "{" in href:
-            return ""
+            return "", ""
         name = posixpath.normpath(posixpath.join(posixpath.dirname(path), unquote(parts.path))) if not parts.path.startswith("/") else unquote(parts.path).lstrip("/")
         place = self.pages.get(name)
-        return place.path if place else ""
+        return (place.path, name) if place else ("", "")
 
     # Metadata -----------------------------------------------------------------------------------------------
 
@@ -620,30 +639,34 @@ class Publication:
                     result.points.append(Point("metadata", "Medium", "canonical", f"{target} names {where} as its proper address", shown=node.attrs["href"], shown_line=line(node.start)))
             elif "alternate" in kinds and node.attrs.get("hreflang") and goal is not None:
                 others[node.attrs["hreflang"].casefold()] = goal[0]
-        siblings = {at.language: at.path for _, at in self.families[_family(place)]}
+        siblings = {x.language: (x.path, name) for name, x in self.families[_family(place)]}
         if not others:
             return
-        for other, goal in siblings.items():
+        for other, (goal, name) in siblings.items():
+            result.read(self.source, name)
             named = others.get(other.casefold(), others.get(self.site.languages.get(other, other).casefold(), others.get(other.casefold().partition("-")[0])))
             if named is None:
-                result.points.append(Point("metadata", "Low", other, f"{target} does not name its page in {other}", cause=f"alternate {other}"))
+                result.points.append(Point("metadata", "Low", other, f"{target} does not name its page in {other}", cause=f"alternate {other}", rests=(file_at(self.source, name),)))
             elif named != goal:
-                result.points.append(Point("metadata", "Medium", other, f"{target} names {named} as its page in {other}, that is {goal}", shown=named))
+                result.points.append(Point("metadata", "Medium", other, f"{target} names {named} as its page in {other}, that is {goal}", shown=named, rests=(file_at(self.source, name),)))
 
     # Pages without a written one, and lists of pages --------------------------------------------------------
 
     def stray(self, path: str) -> Examined:
         """A page of the site that no written page explains."""
-        result = Examined()
-        result.read(self.rendered, path)
+        result = Examined(base=self.source)
+        result.needs(self.rendered, path)
         for name in (options := routes.origins(self.site, path, self.languages)):
             result.read(self.source, name)
-        if path not in self.rendered.entries or path not in self.strays():
+        if why := self.unseen(STANDS, path):
+            result.shut(Point("stray", "Medium", path, f"{path} was not captured: {why}", open=True))
+            return result
+        if path not in self.strays():
             return result
         try:
             blocks = self.rendered.page(path).blocks
         except InvalidInput as error:
-            result.points.append(Point("stray", "Medium", path, f"{path} cannot be read: {error}", open=True))
+            result.shut(Point("stray", "Medium", path, f"{path} cannot be read: {error}", open=True))
             return result
         name = next((squash(b.text) for b in blocks if b.form in ("heading", "title") and b.status == "parsed"), path)
         gone = next((when.revision[:20] for o in options for _, when in self.past.of(o, 1)), "")
@@ -654,26 +677,35 @@ class Publication:
 
     def index(self, path: str) -> Examined:
         """A list such as a sitemap that misses pages or names pages that do not exist."""
-        result = Examined()
-        result.read(self.rendered, path)
+        result = Examined(base=self.source)
+        result.needs(self.rendered, path)
         try:
             text = self.rendered.text(path).text
         except InvalidInput as error:
-            result.points.append(Point("index", "Medium", path, f"{path} cannot be read: {error}", open=True))
+            result.shut(Point("index", "Medium", path, f"{path} cannot be read: {error}", open=True))
             return result
         named = {goal[0] or m[1] for m in _LISTED[path.rpartition(".")[2]].finditer(text) if (goal := self.shown.resolve(path, m[1])) is not None}
-        expected = {a.path: p for p, a in self.pages.items() if a.path in self.rendered.entries}
+        expected = {a.path: p for p, a in self.pages.items() if a.path in self.rendered.entries and not self.rendered.unread(a.path)}
         known = [p for p in expected if p in named]
-        if not known:
+        proof = next(iter(known), None) or next((a.path for a in self.pages.values() if a.path in named and self.rendered.unread(a.path)), None)
+        result.missed |= {file_at(self.rendered, g) for g in named if self.rendered.unread(g)}
+        result.missed |= {file_at(self.rendered, a.path) for a in self.pages.values() if a.path not in named and self.rendered.unread(a.path)}
+        if proof is None:
             result.notes.append(f"{path} names no page of the site")
             return result
-        base = posixpath.dirname(path)
-        absent = [p for p in expected if p not in named and (not base or p.startswith(base + "/"))]
+        base, written = posixpath.dirname(path), {a.path: p for p, a in self.pages.items()}
+        absent = sorted(p for p in expected if p not in named and (not base or p.startswith(base + "/")))
+        result.read(self.source, written[proof])  # It is a list of this site because it names this page.
         for goal in sorted(g for g in named if g not in self.rendered.entries and not self.shown.absent(g))[:20]:
-            result.points.append(Point("index", "Medium", goal, f"{path} names {goal}, which does not exist", shown=goal))
+            result.read(self.rendered, goal)
+            result.points.append(Point("index", "Medium", goal, f"{path} names {goal}, which does not exist", shown=goal, rests=(file_at(self.rendered, goal), file_at(self.source, written[proof]))))
         if absent:
             more = f" and {len(absent) - 3} more" if len(absent) > 3 else ""
-            result.points.append(Point("index", "Low", path, f"{path} names {len(known)} of {len(known) + len(absent)} pages. Not {', '.join(sorted(absent)[:3])}{more}", cause=f"index {path}"))
+            for name in absent[:20]:
+                result.read(self.rendered, name)
+                result.read(self.source, expected[name])
+            result.points.append(Point("index", "Low", path, f"{path} names {len(known)} of {len(known) + len(absent)} pages. Not {', '.join(absent[:3])}{more}", cause=f"index {path}",
+                                       rests=(*(x for name in absent[:20] for x in (file_at(self.rendered, name), file_at(self.source, expected[name]))), file_at(self.source, written[proof]))))
         result.written, result.found = len(expected), len(known)
         return result
 

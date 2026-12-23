@@ -23,7 +23,7 @@ from .authority import VERSION as AUTHORITY
 from .authority import Authority, Candidate, Ruling, scope_key, statement_time, weigh
 from .links import PAIRED, WITHDRAWN
 from .past import Past, past_of
-from .points import Comparison, Examined, Point, judge, news
+from .points import Comparison, judge, news, points_of
 from .resolve import Prior, Resolution, quotes, resolve, wording
 from .stated import Glossary, passage_of
 from .view import Unreadable, View
@@ -200,15 +200,13 @@ class Assessor:
         comparison = self.comparison(method, name)
         if comparison is None:
             return None, f"the pages of the {method} {name} have no snapshot" if (method, name) in self.pairs else f"the project no longer describes the {method} {name}"
-        try:
-            found = comparison.check(kind, selector.context[0])
-        except InvalidInput as error:
-            found = Examined([Point("page", "Medium", selector.context[0], f"{selector.context[0]} cannot be read: {error}", open=True)])
-        absent = digest(None)
+        found = comparison.check(kind, selector.context[0])
+        absent, prior = digest(None), self.store.find(r.make_id("evidence", ident))
+        if prior is not None and isinstance(prior.observed, Mapping):
+            found.recall(points_of(prior.observed))
         record = r.Evidence(id=r.make_id("evidence", ident), rev=1, project=self.store.project, selector=selector.id, snapshot=view.snapshot, status="resolved",
                             locator=r.Locator(path=selector.path), content_digest=found.content(), dependencies={k: v or absent for k, v in sorted(found.reads.items())}, observed=found.wire(),
                             excerpt=f"{found.found} of {found.written} passages have a counterpart" if found.written else "", limitations=tuple(found.notes))
-        prior = self.store.find(record.id)
         same = prior is not None and prior.dependencies.keys() == record.dependencies.keys()
         return self._next(record, ignore=("snapshot", "dependencies") if same else ("snapshot",))[0], ""
 

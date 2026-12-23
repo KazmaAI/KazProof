@@ -58,6 +58,8 @@ class Point:
     cause: str = ""
     open: bool = False
     note: str = ""  # what explains it, for example an earlier revision
+    rests: tuple[str, ...] = ()  # further files that decide it, each with its source
+    recalled: bool = False  # seen earlier, and what decides it cannot be read now
 
 
 @dataclass

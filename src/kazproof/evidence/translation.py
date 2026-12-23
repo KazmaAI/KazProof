@@ -24,12 +24,12 @@ from ..sources.address import split
 from ..sources.translations import Place, Translation, alone, exempts, origin, places
 from .links import TRANSLATED
 from .past import Earlier, Past
-from .points import Examined, Pair
+from .points import Examined, Pair, file_at
 from .rendered import Rendered
 from .stated import Glossary, page_info
 from .view import View
 
-VERSION = f"1.{COMPARISON}.{catalogs.VERSION}"
+VERSION = f"2.{COMPARISON}.{catalogs.VERSION}"
 PAGE, CATALOG, ORIGIN = "page", "catalog", "origin"  # what a pair says: a version says the same as its original, or it has one
 History = list[tuple[int, Mapping[str, str] | None]]
 EARLIER = 50  # earlier contents of a file in which the origin of a passage is looked for
@@ -115,6 +115,25 @@ class Translated:
                 yield Pair(TRANSLATED, spec.id, kind, spec.versions, path, spec.source, place.original, place.language,
                            f"{spec.versions}/{path} " + told.format(language=name_of(place.language), original=f"{spec.source}/{place.original}"), "translation")
 
+    def unseen(self, kind: str, path: str) -> str:
+        if kind == ORIGIN:
+            place = next((x for ways in (self.spec.pages, self.spec.catalogs) if (x := origin(self.spec, ways, path)) is not None), None)
+            return self.versions.unread(path) if place is not None and place.original not in self.source.entries else ""
+        place = origin(self.spec, self.spec.pages if kind == PAGE else self.spec.catalogs, path)
+        if place is None or path in (self.pages if kind == PAGE else self.catalogs):
+            return ""
+        return (self.versions if place.original == path else self.source).unread(place.original)
+
+    def _unknown(self, kind: str, path: str) -> Examined:
+        """A known pair whose original cannot be seen any more."""
+        result, place = Examined(), origin(self.spec, self.spec.pages if kind == PAGE else self.spec.catalogs, path)
+        if place is not None:
+            result.needs(self.source, place.original)
+            result.needs(self.versions, path)
+        why = self.unseen(kind, path)
+        result.shut(Point("page", "Medium", path, f"{place.original} was not captured: {why}" if place and why else f"No original belongs to {path} any more", open=True))
+        return result
+
     def check(self, kind: str, path: str) -> Examined:
         return {PAGE: self.page, CATALOG: self.catalog, ORIGIN: self.stray}[kind](path)
 
@@ -150,15 +169,15 @@ class Translated:
     def page(self, path: str) -> Examined:
         place, result = self.pages.get(path), Examined()
         if place is None:
-            return Examined([Point("page", "Medium", path, f"No original belongs to {path} any more", open=True)])
+            return self._unknown(PAGE, path)
         spec, tag, name = self.spec, place.language, name_of(place.language)
-        result.read(self.source, place.original)
-        result.read(self.versions, path)
+        result.needs(self.source, place.original)
+        result.needs(self.versions, path)
         try:
             document = self.source.document(place.original)
             left = self._version(result, self.source, place.original, spec.original)
         except InvalidInput as error:
-            result.points.append(Point("page", "Medium", place.original, f"{place.original} cannot be read: {error}", open=True))
+            result.shut(Point("page", "Medium", place.original, f"{place.original} cannot be read: {error}", open=True))
             return result
         result.written = len(left.units)
         title = next((b.text for b in document.blocks if b.status == "parsed" and (b.form == "title" or b.form == "heading" and b.attrs["level"] == 1)), place.original)
@@ -170,7 +189,7 @@ class Translated:
             other = page_info(self.versions.document(path), tag).state
             right = self._version(result, self.versions, path, tag)
         except InvalidInput as error:
-            result.points.append(Point("page", "Medium", title, f"{path} cannot be read: {error}", open=True))
+            result.shut(Point("page", "Medium", title, f"{path} cannot be read: {error}", open=True))
             return result
         if state != other:
             told = f"The original is {_STATES[state]}, the {name} version does not say so" if state != "current" else f"The {name} version is {_STATES[other]}, the original is valid"
@@ -181,9 +200,11 @@ class Translated:
             return self._settled(result, place, title)
         if other != "current" and state == "current":  # Readers do not get it, so its text does not matter yet.
             return self._settled(result, place, title)
-        rules = Pages(left, right, self._context(result, place))
+        labels, links = set(), set()  # further files that decide what a button is called and where a link leads
+        rules = Pages(left, right, self._context(result, place, labels, links))
         found = rules.run()
-        result.points += found.points
+        rests = {"label": tuple(sorted(labels)), "link": tuple(sorted(links))}
+        result.points += [replace(p, rests=rests.get(p.kind, ())) for p in found.points]
         result.found = found.found
         self._stale(result, place, rules)
         self._declared(result, path, tag)
@@ -195,7 +216,7 @@ class Translated:
         if state != "current":
             result.says = f"the original is {_STATES[state]} and needs no {name} version"
         elif why := Rendered(self.versions).absent(place.path):
-            result.points.append(Point("page", "Medium", title, f"{place.path} was not captured: {why}", open=True))
+            result.shut(Point("page", "Medium", title, f"{place.path} was not captured: {why}", open=True))
         elif (other := self.spec.fallback.get(place.language)) is not None:
             result.points.append(Point("page", "Low", title, f"There is no {name} version of {place.original}. Readers get it in {name_of(other)}, as the project declares"))
         else:
@@ -235,14 +256,14 @@ class Translated:
 
     # What the comparison needs to know ----------------------------------------------------------------------
 
-    def _context(self, result: Examined, place: Place) -> Context:
+    def _context(self, result: Examined, place: Place, labels: set[str], links: set[str]) -> Context:
         spec, tag = self.spec, place.language
         own = lambda words: words.get(tag) or words.get(tag.partition("-")[0]) or ()  # noqa: E731
         return Context(find=self.glossary.find, avoided=lambda text, other: self.glossary.find(text, other, "avoid"), preferred={t.id: own(t.names)[0] for t in spec.terms if own(t.names)},
                        scoped=frozenset(t.id for t in spec.terms if t.scope), genders=tuple((n, t.gender[tag]) for t in spec.terms if tag in t.gender for n in own(t.names)),
-                       labels=self._labels(result, place), target=lambda href, version: self._target(result, place, href, version))
+                       labels=self._labels(result, place, labels), target=lambda href, version: self._target(result, place, href, version, links))
 
-    def _labels(self, result: Examined, place: Place) -> Labels:
+    def _labels(self, result: Examined, place: Place, rests: set[str]) -> Labels:
         """Texts of the program that belong to the edition of this page. If it has none in this language, readers see those of the declared fallback."""
         sides: list[dict[str, str]] = []
         for tag in (self.spec.original, place.language):
@@ -254,17 +275,19 @@ class Translated:
                     if view is None:
                         raise InvalidInput(f"{item.source} was not captured")
                     result.read(view, path)
+                    rests.add(file_at(view, path))
                     if (other := self.spec.fallback.get(tag)) and view.entry(path) is None and not view.hidden(path):
                         spoken, path = other, item.at(other, place.values, self.spec)
                         result.read(view, path)
+                        rests.add(file_at(view, path))
                     found |= {f"{number}:{key}": bare(text) for key, text in view.messages(path, spoken).texts()}
                 except InvalidInput as error:
                     result.points.append(Point("unread", "Medium", path, f"The names in the program could not be compared. {error}", open=True, cause=f"labels {path}"))
             sides.append(found)
         return Labels(*sides)
 
-    def _target(self, result: Examined, place: Place, href: str, version: bool) -> tuple[str, bool]:
-        """What a link names, without the language, and whether it leaves the language although it need not."""
+    def _target(self, result: Examined, place: Place, href: str, version: bool, rests: set[str]) -> tuple[str, bool]:
+        """What a link names, without the language, and whether it leaves the language although it need not. Nothing if that cannot be read now."""
         view, path = (self.versions, place.path) if version else (self.source, place.original)
         parts = split(href)
         if parts is None:
@@ -274,19 +297,26 @@ class Translated:
         goal = unquote(parts.path)
         name = goal.lstrip("/") if goal.startswith("/") else posixpath.normpath(posixpath.join(posixpath.dirname(path), goal))
         stem = name.rstrip("/")
-        for option in dict.fromkeys((stem, f"{stem}.md", f"{stem}/index.md", f"{stem}/README.md", f"{stem}.html", f"{stem}/index.html", re.sub(r"\.html$", ".md", stem))):
+        options = tuple(dict.fromkeys((stem, f"{stem}.md", f"{stem}/index.md", f"{stem}/README.md", f"{stem}.html", f"{stem}/index.html", re.sub(r"\.html$", ".md", stem))))
+        for option in options:
             if version and option in self.pages:  # Whether that page exists already is its own question.
                 return f"page:{self.pages[option].original}", False
+            if version and (known := origin(self.spec, self.spec.pages, option)) is not None and self.source.unread(known.original):
+                return f"page:{known.original}", False
             result.read(view, option)
+            if not view.unread(option):
+                rests.add(file_at(view, option))
             if option not in view.entries:
                 continue
             if view is self.source or view.source == self.source.source:
                 there = version and (other := self._version_of(option, place.language)) is not None
                 if there:
                     result.read(self.versions, other)
+                    rests.add(file_at(self.versions, other))
                 return f"page:{option}", there and other in self.versions.entries
             return self._neutral(option), False
-        return self._neutral(name), False
+        asked = {*(view.manifest.absent or ()), *(view.manifest.redirects or ())}
+        return "" if any(map(view.hidden, options)) and asked.isdisjoint(options) else self._neutral(name), False
 
     def _neutral(self, address: str) -> str:
         """An address in any language."""
@@ -369,19 +399,19 @@ class Translated:
     def catalog(self, path: str) -> Examined:
         place, result = self.catalogs.get(path), Examined()
         if place is None:
-            return Examined([Point("page", "Medium", path, f"No original belongs to {path} any more", open=True)])
+            return self._unknown(CATALOG, path)
         tag, name = place.language, name_of(place.language)
         inside = place.original == path and self.source.source == self.versions.source
         if not inside:
-            result.read(self.source, place.original)
-        result.read(self.versions, path)
+            result.needs(self.source, place.original)
+        result.needs(self.versions, path)
         if path not in self.versions.entries:
             self._absent(result, place, place.original, "current")
             return self._settled(result, place, path)
         try:
             left, right = self._messages(self.source, place.original, self.spec.original, inside), self.versions.messages(path, tag)
         except InvalidInput as error:
-            result.points.append(Point("page", "Medium", path, f"{path} cannot be read: {error}", open=True))
+            result.shut(Point("page", "Medium", path, f"{path} cannot be read: {error}", open=True))
             return result
         found = compare_catalogs(left, right, (self.spec.original, tag), self._context_of_texts(tag), path)
         result.points += found.points
@@ -392,7 +422,7 @@ class Translated:
         return self._settled(result, place, path, f"every text has its {name} version, {found.found} of {found.written} were compared")
 
     def _context_of_texts(self, tag: str) -> Context:
-        return replace(self._context(Examined(), Place("", "", tag, {})), labels=Labels(), target=lambda href, version: (href, False))
+        return replace(self._context(Examined(), Place("", "", tag, {}), set(), set()), labels=Labels(), target=lambda href, version: (href, False))
 
     def _stale_texts(self, result: Examined, place: Place, left: Messages, right: Messages) -> None:
         spec, tag = self.spec, place.language
@@ -425,7 +455,11 @@ class Translated:
 
     def stray(self, path: str) -> Examined:
         place, result = self.strays.get(path), Examined()
-        result.read(self.versions, path)
+        result.needs(self.versions, path)
+        if why := self.unseen(ORIGIN, path):
+            result.read(self.source, next(x for ways in (self.spec.pages, self.spec.catalogs) if (x := origin(self.spec, ways, path)) is not None).original)
+            result.shut(Point("origin", "Medium", path, f"{path} was not captured: {why}", open=True))
+            return result
         if place is None:
             result.says = "it has an original"
             return result

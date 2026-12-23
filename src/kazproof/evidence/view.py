@@ -57,6 +57,15 @@ class View:
             return ""
         return "nobody asked the site for it"
 
+    def unread(self, path: str) -> str:
+        """Why nobody knows what stands at a path, or nothing if it was read or does not exist."""
+        entry = self.entries.get(path)
+        if entry is None:
+            return self.hidden(path)
+        if entry.blob is None:
+            return entry.detail or entry.status
+        return "it has binary content" if entry.status == "binary" and (entry.media_type or "").startswith("text/") else ""
+
     def entry(self, path: str) -> Entry | None:
         return self.entries.get(path)
 

@@ -1269,6 +1269,9 @@ class Comparison:
             if there[target] > 0:
                 there[target] -= 1
                 continue
+            if not target or there[""] > 0:  # One of the two leads to a file that could not be read.
+                there[""] -= bool(target)
+                continue
             unit = kept(ref)
             if unit is None or unit in self.lost or self.stands.get(unit) in self.foreign:
                 continue
