@@ -1,0 +1,186 @@
+# A second set in the format of catalogs.toml. It was written and labelled after the rules were finished, and compared once before any rule changed again.
+
+[[case]]
+name = "a shop"
+original = { "cart" = "Your cart is empty.", "add" = "Add to cart", "checkout" = "Proceed to checkout", "shipping" = "Free shipping on orders over {amount}", "stock" = "Only {count} left in stock", "terms" = "I agree to the terms of use" }
+version = { "cart" = "سلة التسوق فارغة.", "add" = "أضف إلى السلة", "checkout" = "المتابعة إلى الدفع", "shipping" = "شحن مجاني للطلبات التي تزيد قيمتها عن {amount}", "stock" = "لم يتبق سوى {count} في المخزون", "terms" = "أوافق على شروط الاستخدام" }
+
+[[case]]
+name = "a shop with errors"
+original = { "cart" = "Your cart is empty.", "add" = "Add to cart", "shipping" = "Free shipping on orders over {amount}", "remove" = "This item is no longer available.", "limit" = "You can order at most 5 items." }
+version = { "cart" = "سلة التسوق ليست فارغة.", "add" = "Add to cart", "shipping" = "شحن مجاني للطلبات التي تزيد قيمتها عن {المبلغ}", "remove" = "هذا المنتج متوفر.", "limit" = "يمكنك طلب 5 منتجات على الأقل." }
+finds = ["High meaning: cart", "Medium untranslated: add", "High placeholder: shipping", "High meaning: remove", "High value: limit"]
+
+[[case]]
+name = "messages of a mail program"
+file = "{lang}.properties"
+original = '''
+mail.sent=Your message was sent to {0} recipients.
+mail.failed=The message could not be sent. Check your connection and try again.
+mail.delete=Delete this message permanently?
+mail.offline=You are working offline.
+mail.attach=Attachments must be smaller than 25 MB.
+'''
+version = '''
+mail.sent=تم إرسال رسالتك إلى {0} من المستلمين.
+mail.failed=تعذر إرسال الرسالة. تحقق من اتصالك وحاول مرة أخرى.
+mail.delete=هل تريد حذف هذه الرسالة نهائيًا؟
+mail.offline=أنت تعمل دون اتصال.
+mail.attach=يجب أن يكون حجم المرفقات أصغر من 25 ميجابايت.
+'''
+
+[[case]]
+name = "messages of a mail program with gaps"
+file = "{lang}.properties"
+original = '''
+mail.sent=Your message was sent.
+mail.failed=The message could not be sent.
+mail.delete=Delete this message permanently?
+mail.attach=Attachments must be smaller than 25 MB.
+'''
+version = '''
+mail.sent=تم إرسال رسالتك.
+mail.failed=تم إرسال الرسالة.
+mail.attach=يجب أن يكون حجم المرفقات أصغر من 20 ميجابايت.
+mail.archive=أرشفة
+'''
+finds = ["High meaning: mail.failed", "Medium missing: mail.delete", "High value: mail.attach", "Low added: mail.archive"]
+
+[[case]]
+name = "strings of a phone"
+file = "{lang}.strings"
+original = '''
+/* Alert */
+"alarm.title" = "Alarm";
+"alarm.set" = "The alarm rings in %1$d hours and %2$d minutes.";
+"alarm.off" = "Turn off";
+"battery" = "Connect the charger. %d%% battery remaining.";
+'''
+version = '''
+"alarm.title" = "المنبه";
+"alarm.set" = "سيرن المنبه بعد %1$d من الساعات و%2$d من الدقائق.";
+"alarm.off" = "إيقاف";
+"battery" = "وصّل الشاحن. تبقى %d%% من البطارية.";
+'''
+
+[[case]]
+name = "strings of a phone with other types"
+file = "{lang}.strings"
+original = '''
+"alarm.set" = "The alarm rings in %1$d hours and %2$d minutes.";
+"battery" = "%d%% battery remaining.";
+"name" = "Hello, %@!";
+'''
+version = '''
+"alarm.set" = "سيرن المنبه بعد %1$d من الساعات و%2$@ من الدقائق.";
+"battery" = "تبقى %d%% من البطارية.";
+"name" = "مرحبًا!";
+'''
+finds = ["High placeholder: alarm.set", "Medium placeholder: name"]
+
+[[case]]
+name = "android resources"
+file = "values-{lang}/strings.xml"
+original = '''
+<resources>
+  <string name="welcome">Welcome back, %1$s</string>
+  <string name="permission">The app needs access to your camera to scan codes.</string>
+  <plurals name="photos"><item quantity="one">%d photo</item><item quantity="other">%d photos</item></plurals>
+</resources>
+'''
+version = '''
+<resources>
+  <string name="welcome">مرحبًا بعودتك يا %1$s</string>
+  <string name="permission">يحتاج التطبيق إلى الوصول إلى الكاميرا لمسح الرموز.</string>
+  <plurals name="photos"><item quantity="zero">لا توجد صور</item><item quantity="one">صورة واحدة</item><item quantity="two">صورتان</item><item quantity="few">%d صور</item><item quantity="many">%d صورة</item><item quantity="other">%d صورة</item></plurals>
+</resources>
+'''
+
+[[case]]
+name = "android resources with two forms only"
+file = "values-{lang}/strings.xml"
+original = '''
+<resources>
+  <string name="permission">The app never uploads your photos.</string>
+  <plurals name="photos"><item quantity="one">%d photo</item><item quantity="other">%d photos</item></plurals>
+</resources>
+'''
+version = '''
+<resources>
+  <string name="permission">يرفع التطبيق صورك.</string>
+  <plurals name="photos"><item quantity="one">صورة واحدة</item><item quantity="other">%d صورة</item></plurals>
+</resources>
+'''
+finds = ["High meaning: permission", "Medium plural: photos"]
+
+[[case]]
+name = "gettext with a changed original"
+file = "{lang}.po"
+original = '''
+msgid ""
+msgstr "Language: en\n"
+
+msgid "Delete the selected files?"
+msgstr ""
+
+msgid "Sign out of all devices"
+msgstr ""
+
+msgid "%d comment"
+msgid_plural "%d comments"
+msgstr[0] ""
+msgstr[1] ""
+'''
+version = '''
+msgid ""
+msgstr ""
+"Language: ar\n"
+"Plural-Forms: nplurals=6; plural=n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5;\n"
+
+msgid "Delete the selected files?"
+msgstr "هل تريد حذف الملفات المحددة؟"
+
+#, fuzzy
+msgid "Sign out of all devices"
+msgstr "تسجيل الخروج"
+
+msgid "%d comment"
+msgid_plural "%d comments"
+msgstr[0] "لا توجد تعليقات"
+msgstr[1] "تعليق واحد"
+msgstr[2] "تعليقان"
+msgstr[3] "%d تعليقات"
+msgstr[4] "%d تعليقًا"
+msgstr[5] "%d تعليق"
+'''
+finds = ["Medium draft: Sign out of all devices"]
+
+[[case]]
+name = "select and plural"
+original = { "invite" = "{role, select, admin {You can manage {count, plural, one {# team} other {# teams}}} other {Ask an administrator for access}}" }
+version = { "invite" = "{role, select, admin {يمكنك إدارة {count, plural, zero {لا فرق} one {فريق واحد} two {فريقين} few {# فرق} many {# فريقًا} other {# فريق}}} other {اطلب من المسؤول منحك حق الوصول}}" }
+
+[[case]]
+name = "select without the plural forms"
+original = { "invite" = "{role, select, admin {You can manage {count, plural, one {# team} other {# teams}}} other {Ask an administrator for access}}" }
+version = { "invite" = "{role, select, admin {يمكنك إدارة {count, plural, one {فريق واحد} other {# فريق}}} other {اطلب من المسؤول منحك حق الوصول}}" }
+finds = ["Medium plural: invite"]
+
+[[case]]
+name = "elements in a text"
+original = { "help" = "Read the <a href=\"/help\">help page</a> or <b>contact us</b>.", "legal" = "By continuing, you accept our <link>terms</link>." }
+version = { "help" = "اقرأ <a href=\"/ar/help\">صفحة المساعدة</a> أو <b>تواصل معنا</b>.", "legal" = "بالمتابعة، فإنك تقبل شروطنا." }
+finds = ["Medium placeholder: legal"]
+
+[[case]]
+name = "English from Arabic"
+from = "ar"
+original = { "a" = "لا يمكنك تعديل هذا الحقل.", "b" = "تم الحفظ", "c" = "تنتهي الجلسة خلال {n} دقائق" }
+version = { "a" = "You can edit this field.", "b" = "Saved", "c" = "The session ends in {n} minutes" }
+finds = ["High meaning: a"]
+
+[[case]]
+name = "settings of a television"
+original = { "sub" = "Subtitles", "off" = "Off", "auto" = "Automatic", "pin" = "Enter your 4-digit PIN", "lock" = "Lock this channel for children", "wrong" = "Wrong PIN. {n} attempts remaining." }
+version = { "sub" = "الترجمة", "off" = "إيقاف", "auto" = "تلقائي", "pin" = "أدخل رقم PIN المكون من 4 أرقام", "lock" = "إلغاء قفل هذه القناة للأطفال", "wrong" = "رقم PIN خاطئ. تبقت {n} محاولات." }
+finds = ["High meaning: lock"]

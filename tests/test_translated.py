@@ -24,6 +24,9 @@ class LabelledTests(unittest.TestCase):
     def test_second_set(self):
         self.assertEqual(differences("translations-check.toml"), ([], 30, 24))
 
+    def test_third_set(self):
+        self.assertEqual(differences("translations-unseen.toml"), ([], 36, 31))
+
 
 class PlaceTests(unittest.TestCase):
     def spec(self, *pages: tuple[str, str], versions: str = "docs", languages: tuple[str, ...] = ("ar", "pt-BR"), **more) -> Translation:
@@ -144,6 +147,14 @@ class StaleTests(unittest.TestCase):
 
     def test_a_version_that_was_right_before_its_original(self):
         self.assertEqual(self.one((EN.replace("30", "14"), AR), (EN, AR)), [])
+
+    def test_an_original_that_was_written_anew(self):
+        new = EN.replace("Records are kept for 30 days.", "We delete each of them after 30 days.")
+        self.assertEqual(self.one((EN, AR), (new, AR)), ["open Medium stale: The original “We delete each of them after 30 days.” is newer than its Arabic version"])
+
+    def test_the_right_value_does_not_hide_another_change(self):
+        new = EN.replace("Records are kept for 30 days.", "Records are kept for 14 days in the archive.")
+        self.assertEqual([x.partition(":")[0] for x in self.one((EN, AR.replace("30", "14")), (new, AR.replace("30", "14")))], ["open Medium stale"])
 
     def test_a_changed_value_is_one_difference_with_its_reason(self):
         spec = translated([{"en/a.md": EN, "ar/a.md": AR}, {"en/a.md": EN.replace("30", "14"), "ar/a.md": AR}])

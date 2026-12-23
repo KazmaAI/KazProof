@@ -75,6 +75,7 @@ _NUMBERED = r"(?:^|\s)[وفبلك]?(?:ال)?(?:ساعة|اصدار|خطوة|صف
 _COUNT = re.compile(r"(?<![\w.,:/٫٬-])(\d+)\s+(?:ال)?(\w+)")
 _WRITTEN = re.compile(rf"(?<!\w)[وفبلك]?({'|'.join(sorted(map(re.escape, [*_WITH_M, *_WITH_F]), key=len, reverse=True))})\s+(\w+)")
 
+_BEFORE_TEN = rf"(?<!\w)\w{{0,2}}?(?:{'|'.join(map(re.escape, [*_WITH_M, *_WITH_F]))}|احد|احدي|اثنا|اثني|اثنتا|اثنتي|ثماني)\s+$"  # `Twelve` and its like have two words.
 _START = r"(?:^|(?<=[.!?؟:؛،\n]))\s*(?:(?:ان|بان|لان|لكن|كما|حيث|و)\s+)?[وف]?"
 _VERBS = """يدعم يشفر يعمل يحفظ يحذف يصدر يرسل يستقبل يعرض يخزن يقرأ يكتب يحتوي يتضمن يشمل يوفر يتيح يسمح يمنع يحمي يخطط ينشئ يفتح يغلق يبدأ يتوقف يستخدم يحتاج يتطلب يقبل يرفض
     يساعد يدير يراقب يحلل يقارن ينسخ يستعيد يتصل يزامن يحدث يولد يترجم يبحث يعيد يحتفظ يستورد يفحص يتحقق يعالج ينفذ يشغل يقدم يجمع يحول يرتب يعد يقوم يتعلم يفهم يجيب يرد
@@ -83,6 +84,7 @@ _MASCULINE = "|".join(key(v) for v in _VERBS)
 _FEMININE = "|".join("ت" + key(v)[1:] for v in _VERBS)
 _ADJECTIVES = "|".join(key(v) for v in """مجاني متاح متوفر مفتوح مغلق آمن سريع جديد قديم مشفر محمي مناسب متوافق قادر جاهز مدعوم مخصص قابل مصمم موثوق خفيف بسيط سهل قوي مرن مستقل متكامل محدود
     مفعل معطل نشط مثبت متصل مبني مكتوب معتمد مزود ذكي""".split())
+_DESCRIBED = re.compile(rf"(?:{_START}|(?<!\w)(?:في|من|الي|علي|عن|هذه|هذا|تلك|ذلك|عبر|مع)\s+)ال(\w+)\s+ال((?:{_ADJECTIVES})ة?)(?!\w)")
 _NATURAL = frozenset(key(x) for x in "خليفة طلبة قادة سادة أساتذة علامة داعية عباقرة إخوة أخوة أجهزة أنظمة أدوية أسئلة أمثلة أفئدة أعمدة أبنية".split())  # men, or plurals
 _POINTS = re.compile(r"(?<!\w)([وفبلك]?)(هذا|هذه)\s+(ال(\w+))")
 _OWN = frozenset(key(x) for x in "وجه وفقه وتوجيه وانتباه ومياه وشبيه وهذه وله وبه وفيه ومنه وعنه وعليه وإليه وإليها ولها وبها وفيها ومنها وعنها وعليها وكله وكلها ونفسه ونفسها ومعه ومعها وأنه وأنها ولأنه ولأنها ولكنه ولكنها".split())
@@ -107,7 +109,7 @@ def _counted(plain: str) -> Iterator[Slip]:
     for found in _WRITTEN.finditer(plain):
         numeral, noun = found[1], found[2]
         gender = _GENDER.get(noun)
-        if gender is None or re.match(r"\s+عشر", plain[found.end(1):]):
+        if gender is None or re.match(r"\s+عشر", plain[found.end(1):]) or re.search(_BEFORE_TEN, plain[:found.start()]):
             continue
         right = _WITH_F.get(numeral, numeral) if gender == "m" else _WITH_M.get(numeral, numeral)
         plural = noun if noun in _PLURAL else _SINGLE[noun][0]
@@ -131,6 +133,14 @@ def _pointed(plain: str) -> Iterator[Slip]:
             yield found.start(2), found.end(), f"هذه {found[3]}"
         elif found[2] == "هذه" and noun in _SINGLE and _GENDER[noun] == "m":
             yield found.start(2), found.end(), f"هذا {found[3]}"
+
+
+def _described(plain: str) -> Iterator[Slip]:
+    """`The new page` with an adjective of the other gender. After another noun the adjective could belong to that one."""
+    for found in _DESCRIBED.finditer(plain):
+        gender, word = _GENDER.get(found[1]), found[2]
+        if found[1] in _SINGLE and gender == ("m" if word.endswith("ة") else "f"):
+            yield found.start(1) - 2, found.end(), f"ال{_written(found[1])} ال{word[:-1] if gender == 'm' else word + 'ة'}"
 
 
 def _named(plain: str, name: str, feminine: bool) -> Iterator[Slip]:
@@ -158,7 +168,7 @@ def _named(plain: str, name: str, feminine: bool) -> Iterator[Slip]:
 def check(text: str, names: Iterable[tuple[str, str]] = ()) -> Iterator[Slip]:
     """Places in the text with the words that would agree. `names` come with their gender."""
     plain, places = folded("".join(str(int(c)) if c.isdigit() and c.isdecimal() else c for c in text))
-    found = [*_counted(plain), *_pointed(plain)]
+    found = [*_counted(plain), *_pointed(plain), *_described(plain)]
     for name, gender in names:
         if gender in ("feminine", "masculine"):
             found += _named(plain, name, gender == "feminine")

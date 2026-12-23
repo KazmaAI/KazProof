@@ -58,6 +58,12 @@ class RelationTests(unittest.TestCase):
         for governing, other, expected in (
                 ("Exports are kept for 30 days.", "Exports are kept for 30 days.", ("same", [])),
                 ("Exports are kept for 30 days.", "Exports are kept for 14 days.", ("conflict", ["value"])),
+                ("Each key can send 100 requests per minute.", "Each key can send 100 requests per hour.", ("conflict", ["rate"])),
+                ("The plan costs $5 per month.", "The plan costs $5 per year.", ("conflict", ["rate"])),
+                ("The plan costs $5 per month.", "The plan costs $60 a year.", ("agrees", [])),
+                ("The plan costs $5 per month.", "The plan costs $50 per year.", ("unclear", ["rate"])),
+                ("The plan costs $5 monthly or $50 yearly.", "The plan costs $50 per year or $5 per month.", ("agrees", [])),
+                ("Each user gets 10 GB per project.", "Each user gets 10 GB per month.", ("agrees", [])),
                 ("Exports are kept for 2 weeks.", "Exports are kept for 14 days.", ("agrees", [])),
                 ("The limit is 1 GB.", "The limit is 1000 MB.", ("agrees", [])),
                 ("The limit is 1 GB.", "The limit is 1024 MB.", ("conflict", ["value"])),

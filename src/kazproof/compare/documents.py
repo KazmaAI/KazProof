@@ -9,7 +9,7 @@ from itertools import groupby
 import re
 
 from ..domain.scope import Scope
-from ..extract.quantities import Fact, convert
+from ..extract.quantities import UNITS, Fact, convert, pace, told_rate
 from ..extract.text import squash
 from .matching import NEAR, SURE, Index, Passage, concepts, measure
 from .values import _SIGN, show
@@ -56,8 +56,19 @@ def _tell(fact: Fact) -> str:
     if fact.kind == "unlimited":
         return "unlimited"
     if fact.high is not None:
-        return f"{show(fact.value)} to {show(fact.high, fact.unit)}"
-    return _SIGN[fact.operator] + show(fact.value, fact.unit)
+        return f"{show(fact.value)} to {show(fact.high, fact.unit)}{told_rate(fact)}"
+    return _SIGN[fact.operator] + show(fact.value, fact.unit) + told_rate(fact)
+
+
+def _paced(first: Fact, second: Fact) -> tuple[str, str]:
+    """Two amounts for different things. `100 a minute` and `100 an hour` differ, `5 a month` is `60 a year`, and a yearly price beside a monthly one is no contradiction."""
+    values = []
+    for fact in (first, second):
+        times = [UNITS[u] for u in fact.per if u in UNITS]
+        values.append((fact.base / times[0][1], times[0][0], [u for u in fact.per if u not in UNITS]) if len(times) == 1 and fact.high is None else None)
+    if None not in values and values[0] == values[1] and first.family == second.family:
+        return "equal", "rate"
+    return ("conflict" if first.value == second.value and first.unit == second.unit else "unclear"), "rate"
 
 
 def _value(governing: Fact, other: Fact) -> tuple[str, str]:
@@ -70,6 +81,8 @@ def _value(governing: Fact, other: Fact) -> tuple[str, str]:
         return "unclear", "value"
     if (governing.unit is None) != (other.unit is None):
         return ("equal" if governing.value == other.value else "unclear"), "unit"
+    if pace(governing, other) == "other":
+        return _paced(governing, other)
     value = convert(Decimal(other.value), other.unit, governing.unit) if governing.unit else Decimal(other.value)
     if value is None:
         return ("conflict", "currency") if governing.family == "money" else ("unclear", "unit")
@@ -123,6 +136,8 @@ def _values(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
             elif not all(any(_value(a, b)[0] in ("equal", "bound") for b in theirs) for a in mine):
                 result.append(("unclear", note))
             continue
+        if len({f.per for f in mine}) > 1 and Counter(f.per for f in mine) == Counter(f.per for f in theirs):  # A monthly and a yearly price can stand in another order.
+            mine, theirs = sorted(mine, key=lambda f: f.per), sorted(theirs, key=lambda f: f.per)
         for a, b in zip(mine, theirs):
             state, aspect = _value(a, b)
             if state == "bound" and other.form == "cell" and b.operator == "eq" and b.high is None and a.value == b.value:

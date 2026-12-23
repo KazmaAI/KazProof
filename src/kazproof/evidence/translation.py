@@ -11,6 +11,7 @@ from urllib.parse import unquote, urlsplit
 
 from ..compare import catalogs
 from ..compare.catalogs import compare_catalogs
+from ..compare.matching import unvalued
 from ..compare.published import Point, Unit, contrast, failed, gravity, quote, root_of, shown, tidy
 from ..compare.translated import VERSION as COMPARISON
 from ..compare.translated import Comparison as Pages
@@ -329,10 +330,12 @@ class Translated:
             if unit.form == "code" or target in rules.foreign:
                 continue
             texts = self._source_of(other.plain, before, own)
-            old = _nearest(unit.plain, texts) if unit.plain not in texts else None
-            if old is None or not self._matters(old, unit.text, other.text, tag, rules.context):
+            if not texts or unit.plain in texts:
                 continue
-            told = f"The original changed from {quote(old, 120)} to {quote(unit.text, 120)}, the {name} version did not change since"
+            old = _nearest(unit.plain, texts)
+            if old is not None and not self._matters(old, unit.text, other.text, tag, rules.context):
+                continue
+            told = f"The original changed from {quote(old, 120)} to {quote(unit.text, 120)}, the {name} version did not change since" if old else f"The original {quote(unit.text, 120)} is newer than its {name} version"
             if tidy(unit.text) in known or any(tidy(t) in tidy(unit.text) for t in known if t):
                 result.points = [replace(p, note="the original changed later") if not p.open and p.text and tidy(p.text) in tidy(unit.text) and p.kind in ("value", "meaning", "scope") else p for p in result.points]
                 continue
@@ -343,8 +346,9 @@ class Translated:
         kind = contrast(tidy(old), tidy(new), self.spec.original)[0]
         if kind == "spelling":
             return False
-        if kind == "wording":
-            return True
+        plain = [tidy(unvalued(x, self.spec.original)) for x in (old, new)]
+        if kind == "wording" or kind == "value" and contrast(*plain, self.spec.original)[0] != "spelling":
+            return True  # The version can have the new value and still miss the other change.
         return not (self._differs(old, version, tag, context) and not self._differs(new, version, tag, context))
 
     def _differs(self, text: str, version: str, tag: str, context: Context) -> bool:
@@ -435,9 +439,10 @@ class Translated:
 
 def _nearest(text: str, texts: Iterable[str]) -> str | None:
     """The earlier wording of a passage, or nothing if the passage is new."""
-    words, best, found = set(text.casefold().split()), 0.5, None
+    split = lambda x: set(re.findall(r"\w+", x.casefold()))  # noqa: E731
+    words, best, found = split(text), 0.4, None
     for other in texts:
-        theirs = set(other.casefold().split())
+        theirs = split(other)
         near = len(words & theirs) / max(1, len(words | theirs)) if words and theirs else 0
         if near >= best and other != text:
             best, found = near, other

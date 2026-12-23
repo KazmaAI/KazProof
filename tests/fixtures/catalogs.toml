@@ -276,7 +276,7 @@ name = "a language without a vocabulary"
 to = "fr"
 original = { "a" = "Delete {n} files", "b" = "Your changes were saved", "c" = "Keep it for 30 days" }
 version = { "a" = "Supprimer {m} fichiers", "b" = "Vos modifications ont été enregistrées", "c" = "À conserver pendant 60 jours" }
-finds = ["High placeholder: “m”", "High value: 30", "open Medium unread: no vocabulary for fr"]
+finds = ["High placeholder: “m”", "High value: 30", "open Medium unread: no vocabulary for French"]
 
 [[case]]
 name = "Arabic is the original"
@@ -297,4 +297,4 @@ name = "Japanese needs one form"
 to = "ja"
 original = { "n_one" = "{{count}} file", "n_other" = "{{count}} files" }
 version = { "n_other" = "{{count}} 件のファイル" }
-finds = ["open Medium unread: ja"]
+finds = ["open Medium unread: Japanese"]

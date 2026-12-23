@@ -15,7 +15,7 @@ import re
 import unicodedata
 
 from ..extract.languages import GENERIC, NAMES, Language, folded, key, language, vocabulary
-from ..extract.quantities import Fact, convert, facts
+from ..extract.quantities import Fact, convert, facts, numerals, pace, told_rate
 from ..extract.regions import Document
 from ..extract.statements import analyse, sentences
 from ..extract.text import squash
@@ -420,7 +420,7 @@ def _sign(fact: Fact, sense: Sense) -> str:
 
 
 def _tell(fact: Fact) -> str:
-    return "unlimited" if fact.kind == "unlimited" else show(fact.value, fact.unit) if fact.high is None else f"{show(fact.value)} to {show(fact.high, fact.unit)}"
+    return "unlimited" if fact.kind == "unlimited" else (show(fact.value, fact.unit) if fact.high is None else f"{show(fact.value)} to {show(fact.high, fact.unit)}") + told_rate(fact)
 
 
 @dataclass
@@ -445,7 +445,7 @@ def _said(other: Sense) -> set[int]:
     """Numbers and ordinals that a text writes as words."""
     pack = language(other.tag)
     folds = [key(w) for w in WORD.findall(other.plain)]
-    said = {int(n) for w in folds for n in (pack.word(pack.numbers, w), pack.word(pack.ordinals, w), pack.behind.get(w)) if n is not None}
+    said = numerals(other.plain, other.tag) | {int(n) for w in folds for n in (pack.word(pack.ordinals, w), pack.behind.get(w)) if n is not None}
     return said | ({2} if any(re.fullmatch(pack.dual, w) for w in folds) else set())
 
 
@@ -491,6 +491,8 @@ def _figures(left: Sense, right: Sense) -> tuple[list[tuple[str, str]], list[tup
             if signs & set(_LOWER) and signs & set(_UPPER):
                 tell = {"le": "at most", "lt": "less than", "ge": "at least", "gt": "more than"}
                 wrong.append((f"{tell[_sign(a, left)]} {_tell(a)}", f"{tell[_sign(b, right)]} {_tell(b)}"))
+            elif pace(a, b) == "other":
+                wrong.append((_tell(a), _tell(b)))
     kind = lambda f: "number" if (name := measure(f)).startswith("count:") else name  # noqa: E731
     for a in list(mine):
         if (b := next((x for x in theirs if kind(x) == kind(a)), None)) is not None:
@@ -658,6 +660,8 @@ def _meaning(left: Sense, right: Sense) -> tuple[list[tuple[str, bool]], list[tu
             if theirs.restricts and re.match(rf"\s*(?:{language(tag).exceptions})", folded(phrase)[0]) and mine.denies:
                 continue  # `Not except for administrators` is what others call `only`.
             known, unknown, share = _covered(phrase, tag, other)
+            if share >= 0.75 and known > 1 and not theirs.conditions:
+                continue  # `Whoever has an account` says it without an `if`.
             if strict and firm > 0 and (not theirs.conditions or share < (0.5 if spare > 0 else 0.34)):
                 scope.append((f"the condition “{squash(phrase)}” {told}", spare > 0 and known >= unknown and share < 0.5))
                 firm, spare = firm - 1, spare - 1
@@ -1179,7 +1183,7 @@ class Comparison:
         if self.blind:
             other = self.right.tag if language(self.right.tag) is GENERIC else self.left.tag
             self.result.points = [replace(p, open=True) if p.kind in ("missing", "section", "added") else p for p in self.result.points]
-            self.result.points.append(Point("unread", "Medium", other, f"There is no vocabulary for {other}, so only figures, code, links and the number of passages were compared", open=True, cause=f"unread {other}"))
+            self.result.points.append(Point("unread", "Medium", other, f"There is no vocabulary for {name_of(other)}, so only figures, code, links and the number of passages were compared", open=True, cause=f"unread {other}"))
         weak = [g for g in groups if g.weak]
         if not self.blind and len(weak) > max(2, WEAK * len(groups)):
             first = left[weak[0].left[0].unit]

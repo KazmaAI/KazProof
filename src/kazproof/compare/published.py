@@ -409,7 +409,7 @@ def gravity(text: str, tag: str, notice: str = "") -> str:
 
 
 def _values(text: str, tag: str) -> Counter[tuple[Any, ...]]:
-    return Counter((f.kind, str(f.value), f.unit, f.operator) for f in facts(text, tag))
+    return Counter((f.kind, str(f.value), f.unit, f.operator, f.per) for f in facts(text, tag))
 
 
 def contrast(before: str, after: str, tag: str) -> tuple[str, str, str]:

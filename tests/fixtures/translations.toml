@@ -1020,7 +1020,7 @@ Exécutez `records export --day 7`.
 
 Save the file on your device.
 '''
-finds = ["High value: 14", "High code: --day 7", "Medium untranslated: Save the file", "open Medium unread: fr"]
+finds = ["High value: 14", "High code: --day 7", "Medium untranslated: Save the file", "open Medium unread: French"]
 
 [[case]]
 name = "a right version in an unknown language"
@@ -1039,7 +1039,7 @@ Les exportations sont conservées pendant 14 jours.
 
 Exécutez `records export --days 7`.
 '''
-finds = ["open Medium unread: fr"]
+finds = ["open Medium unread: French"]
 
 # Exceptions and history ------------------------------------------------------------------------------------------
 

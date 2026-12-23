@@ -14,7 +14,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.extract.documents import read
 from kazproof.extract.languages import Language, language, register, supported
 from kazproof.extract.python import Module
-from kazproof.extract.quantities import facts
+from kazproof.extract.quantities import facts, numerals
 from kazproof.extract.structured import Malformed, lookup, parse
 from kazproof.extract.text import Text
 from kazproof.extract.xml import parse_xml
@@ -164,6 +164,27 @@ class QuantityTests(unittest.TestCase):
         self.assertEqual(self.read("مدة الاحتفاظ ٣٠ يومًا، ولا تقل عن ١٬٥٠٠٫٥ ريال", "ar"), [("30", "day", "eq"), ("1500.5", "SAR", "ge")])
         self.assertEqual(self.read("خلال يومين منذ ١ يوليو ٢٠٢٧ بنسبة ١٥٪", "ar"), [("2", "day", "le"), ("2027-07-01", None, "eq"), ("15", "percent", "eq")])
         self.assertEqual(self.read("ثلاثون يوماً", "ar"), self.read("30 يوما", "ar"))
+
+    def test_numbers_of_several_words(self):
+        for tag, table in {
+                "en": {"twenty five files": 25, "one hundred and twenty files": 120, "a hundred files": 100, "two thousand five hundred files": 2500, "three hundred twenty-five files": 325, "two million files": 2000000, "one and two files": 2},
+                "ar": {"ثلاثة عشر ملفًا": 13, "خمسة وعشرون ملفًا": 25, "أحد عشر ملفًا": 11, "اثني عشر ملفًا": 12, "مئة ملف": 100, "مائة وخمسة وعشرين ملفًا": 125, "ثلاثمئة ملف": 300, "ألف ومئتا ملف": 1200, "خمسون ألف ملف": 50000,
+                       "خمسة وعشرة ملفات": 10, "يوم الأحد عشر ملفات": 10}}.items():
+            for text, value in table.items():
+                with self.subTest(text):
+                    self.assertEqual(self.read(text, tag), [(str(value), "file", "eq")])
+        self.assertEqual(self.read("two and a half hours"), [("2.5", "hour", "eq")])
+        self.assertEqual(self.read("ساعتين ونصف", "ar"), [("2.5", "hour", "eq")])
+        self.assertEqual((numerals("باثنتي عشرة لغة", "ar"), numerals("twelve languages", "en")), ({12}, {12}))
+
+    def test_what_an_amount_is_for(self):
+        for tag, table in {
+                "en": {"100 requests per minute": ["minute"], "$5 per user per month": ["month", "user"], "$5/month": ["month"], "$5 monthly": ["month"], "3 times a week": ["week"], "10 GB for every project": ["project"], "100 API calls per hour": ["hour"],
+                       "300 requests in 5 minutes": [], "3 files a user added": [], "Pay $5. Each month we ask": [], "30 days each time": []},
+                "ar": {"100 طلب في الدقيقة": ["minute"], "5 دولارات لكل مستخدم في الشهر": ["month", "user"], "ثلاث مرات أسبوعيًا": ["week"], "3 ملفات في اليوم الأول": [], "50 طلبًا في الشهر الماضي": []}}.items():
+            for text, units in table.items():
+                with self.subTest(text):
+                    self.assertEqual([*facts(text, tag)[0].per], units)
 
     def test_packs_can_be_added(self):
         self.assertTrue(supported("ar-EG") and supported("en"))

@@ -1,0 +1,683 @@
+# A third set in the format of translations.toml. It was written and labelled after the rules were finished, and compared once before any rule changed again.
+
+[[case]]
+name = "backup policy"
+original = '''
+# Backups
+
+We create a backup of your database every night at 02:00 UTC. Backups are stored in two separate data centers.
+
+You can restore any backup from the last 35 days. Older backups are deleted automatically and cannot be recovered.
+'''
+version = '''
+# النسخ الاحتياطية
+
+ننشئ نسخة احتياطية من قاعدة بياناتك كل ليلة في الساعة 02:00 بالتوقيت العالمي. وتُخزَّن النسخ الاحتياطية في مركزي بيانات منفصلين.
+
+يمكنك استعادة أي نسخة احتياطية من آخر 35 يومًا. أما النسخ الأقدم فتُحذف تلقائيًا ولا يمكن استردادها.
+'''
+
+[[case]]
+name = "backup policy that promises more"
+original = '''
+# Backups
+
+We create a backup of your database every night.
+
+You can restore any backup from the last 35 days. Older backups are deleted automatically and cannot be recovered.
+'''
+version = '''
+# النسخ الاحتياطية
+
+ننشئ نسخة احتياطية من قاعدة بياناتك كل ليلة.
+
+يمكنك استعادة أي نسخة احتياطية من آخر 45 يومًا. أما النسخ الأقدم فتُحذف تلقائيًا ويمكن استردادها.
+'''
+finds = ["High value: 45 days", "High meaning: cannot be recovered"]
+
+[[case]]
+name = "returning a device"
+original = '''
+# Return a device
+
+You may return a device within 14 days of delivery. The device must be unused and in its original packaging.
+
+To start a return:
+
+1. Sign in to your account.
+2. Open **Orders** and select the device.
+3. Choose a reason and print the label.
+
+We refund the full price, but not the shipping costs.
+'''
+version = '''
+# إرجاع جهاز
+
+يجوز لك إرجاع الجهاز خلال 14 يومًا من التسليم. ويجب أن يكون الجهاز غير مستخدم وفي عبوته الأصلية.
+
+لبدء عملية الإرجاع:
+
+1. سجّل الدخول إلى حسابك.
+2. افتح **الطلبات** وحدد الجهاز.
+3. اختر سببًا واطبع الملصق.
+
+نعيد السعر كاملًا، ولكن لا نعيد تكاليف الشحن.
+'''
+
+[[case]]
+name = "returning a device with a step that vanished"
+original = '''
+# Return a device
+
+You may return a device within 14 days of delivery. The device must be unused and in its original packaging.
+
+1. Sign in to your account.
+2. Open the list of orders and select the device.
+3. Remove your personal data from the device.
+4. Print the label.
+'''
+version = '''
+# إرجاع جهاز
+
+يجوز لك إرجاع الجهاز خلال 14 يومًا من التسليم. ويجب أن يكون الجهاز غير مستخدم وفي عبوته الأصلية.
+
+1. سجّل الدخول إلى حسابك.
+2. افتح قائمة الطلبات وحدد الجهاز.
+3. اطبع الملصق.
+'''
+finds = ["Medium missing: Remove your personal data"]
+
+[[case]]
+name = "limits of an interface"
+original = '''
+# Rate limits
+
+Each key can send up to 100 requests per minute. If you exceed the limit, the server answers with status `429` and the header `Retry-After`.
+
+Requests that fail with `429` do not count toward your monthly quota.
+'''
+version = '''
+# حدود الاستخدام
+
+يمكن لكل مفتاح إرسال ما يصل إلى 100 طلب في الدقيقة. وإذا تجاوزت الحد، يرد الخادم بالحالة `429` والترويسة `Retry-After`.
+
+الطلبات التي تفشل بالحالة `429` لا تُحتسب ضمن حصتك الشهرية.
+'''
+
+[[case]]
+name = "limits per hour instead of minute"
+original = '''
+# Rate limits
+
+Each key can send up to 100 requests per minute.
+
+Requests that fail with `429` do not count toward your monthly quota.
+'''
+version = '''
+# حدود الاستخدام
+
+يمكن لكل مفتاح إرسال ما يصل إلى 100 طلب في الساعة.
+
+الطلبات التي تفشل بالحالة `429` تُحتسب ضمن حصتك الشهرية.
+'''
+finds = ["High value: 100 requests", "High meaning: monthly quota"]
+
+[[case]]
+name = "who sees a comment"
+original = '''
+# Comments
+
+Internal comments are visible to your team only. Customers never see them.
+
+Public comments are sent to the customer by email.
+'''
+version = '''
+# التعليقات
+
+التعليقات الداخلية مرئية لفريقك فقط. ولا يراها العملاء أبدًا.
+
+تُرسل التعليقات العامة إلى العميل عبر البريد الإلكتروني.
+'''
+
+[[case]]
+name = "who sees a comment, turned around"
+original = '''
+# Comments
+
+Internal comments are visible to your team only. Customers never see them.
+
+Public comments are sent to the customer by email.
+'''
+version = '''
+# التعليقات
+
+التعليقات الداخلية مرئية لفريقك. ويراها العملاء أيضًا.
+
+تُرسل التعليقات العامة إلى العميل عبر البريد الإلكتروني.
+'''
+finds = ["High scope: Internal comments", "High meaning: never see them"]
+
+[[case]]
+name = "password rules"
+original = '''
+# Passwords
+
+Your password must have at least 12 characters. It must not contain your name.
+
+Change it immediately if you think that someone else knows it.
+'''
+version = '''
+# كلمات المرور
+
+يجب أن تتكون كلمة المرور من 12 حرفًا على الأقل. ويجب ألا تحتوي على اسمك.
+
+غيّرها فورًا إذا كنت تعتقد أن شخصًا آخر يعرفها.
+'''
+
+[[case]]
+name = "password rules with a weaker bound"
+original = '''
+# Passwords
+
+Your password must have at least 12 characters. It must not contain your name.
+'''
+version = '''
+# كلمات المرور
+
+يجب أن تتكون كلمة المرور من 12 حرفًا على الأكثر. ويمكن أن تحتوي على اسمك.
+'''
+finds = ["High value: at least 12", "High meaning: must not contain"]
+
+[[case]]
+name = "opening hours"
+original = '''
+# Contact us
+
+Our support team is available Monday to Friday, from 9 a.m. to 5 p.m. On weekends we only answer urgent requests.
+
+Call us at +44 20 7946 0123 or write to help@example.com.
+'''
+version = '''
+# اتصل بنا
+
+فريق الدعم متاح من الاثنين إلى الجمعة، من الساعة 9 صباحًا حتى الساعة 5 مساءً. وفي عطلة نهاية الأسبوع نرد على الطلبات العاجلة فقط.
+
+اتصل بنا على الرقم +44 20 7946 0123 أو راسلنا على help@example.com.
+'''
+
+[[case]]
+name = "opening hours with another address"
+original = '''
+# Contact us
+
+On weekends we only answer urgent requests.
+
+Write to help@example.com.
+'''
+version = '''
+# اتصل بنا
+
+في عطلة نهاية الأسبوع نرد على الطلبات العاجلة فقط.
+
+راسلنا على sales@example.com.
+'''
+finds = ["High code: help@example.com"]
+
+[[case]]
+name = "release notes"
+original = '''
+# Version 4.2
+
+Released on 3 March 2027.
+
+- Search is twice as fast.
+- You can now export reports as PDF.
+- Fixed: the calendar showed the wrong week in some regions.
+
+This version no longer supports Windows 10.
+'''
+version = '''
+# الإصدار 4.2
+
+صدر في 3 مارس 2027.
+
+- أصبح البحث أسرع بمرتين.
+- يمكنك الآن تصدير التقارير بتنسيق PDF.
+- تم إصلاح خطأ: كان التقويم يعرض الأسبوع الخطأ في بعض المناطق.
+
+لم يعد هذا الإصدار يدعم Windows 10.
+'''
+
+[[case]]
+name = "release notes with another day"
+original = '''
+# Version 4.2
+
+Released on 3 March 2027.
+
+This version no longer supports Windows 10.
+'''
+version = '''
+# الإصدار 4.2
+
+صدر في 13 مارس 2027.
+
+لم يعد هذا الإصدار يدعم Windows 10.
+'''
+finds = ["High value: 2027"]
+
+[[case]]
+name = "a warning about medicine"
+original = '''
+# Safety
+
+> [!WARNING]
+> Do not open the housing while the device is connected to power. There is a risk of electric shock.
+
+Clean the device with a dry cloth. Never use water or alcohol.
+'''
+version = '''
+# السلامة
+
+> [!WARNING]
+> لا تفتح الغلاف أثناء توصيل الجهاز بالكهرباء. هناك خطر حدوث صدمة كهربائية.
+
+نظّف الجهاز بقطعة قماش جافة. لا تستخدم الماء أو الكحول أبدًا.
+'''
+
+[[case]]
+name = "a warning that became a remark"
+original = '''
+# Safety
+
+> [!WARNING]
+> Do not open the housing while the device is connected to power.
+
+Clean the device with a dry cloth. Never use water or alcohol.
+'''
+version = '''
+# السلامة
+
+> [!NOTE]
+> لا تفتح الغلاف أثناء توصيل الجهاز بالكهرباء.
+
+نظّف الجهاز بقطعة قماش جافة. استخدم الماء أو الكحول.
+'''
+finds = ["High notice: housing", "High meaning: water or alcohol"]
+
+[[case]]
+name = "consent and age"
+original = '''
+# Privacy
+
+We share your data with third parties only if you agree. You can withdraw your consent at any time.
+
+Children under 16 need the permission of a parent.
+'''
+version = '''
+# الخصوصية
+
+لا نشارك بياناتك مع أطراف ثالثة إلا إذا وافقت. ويمكنك سحب موافقتك في أي وقت.
+
+يحتاج الأطفال دون سن 16 عامًا إلى إذن أحد الوالدين.
+'''
+
+[[case]]
+name = "consent that was lost"
+original = '''
+# Privacy
+
+We share your data with third parties only if you agree. You can withdraw your consent at any time.
+'''
+version = '''
+# الخصوصية
+
+نشارك بياناتك مع أطراف ثالثة. ويمكنك سحب موافقتك في أي وقت.
+'''
+finds = ["High scope: only if you agree"]
+
+[[case]]
+name = "two factors"
+original = '''
+# Two-factor authentication
+
+Two-factor authentication is optional for members and mandatory for administrators.
+
+If you lose your phone, use one of your ten recovery codes. Each code works only once.
+'''
+version = '''
+# المصادقة الثنائية
+
+المصادقة الثنائية اختيارية للأعضاء وإلزامية للمسؤولين.
+
+إذا فقدت هاتفك، فاستخدم أحد رموز الاسترداد العشرة. ويعمل كل رمز مرة واحدة فقط.
+'''
+
+[[case]]
+name = "two factors for nobody"
+original = '''
+# Two-factor authentication
+
+Two-factor authentication is mandatory for administrators.
+
+If you lose your phone, use one of your recovery codes. Each code works only once.
+'''
+version = '''
+# المصادقة الثنائية
+
+المصادقة الثنائية اختيارية للمسؤولين.
+
+إذا فقدت هاتفك، فاستخدم أحد رموز الاسترداد. ويعمل كل رمز مرة واحدة فقط.
+'''
+finds = ["High meaning: mandatory"]
+
+[[case]]
+name = "from Arabic, transfer rules"
+from = "ar"
+original = '''
+# تحويل الأموال
+
+لا يمكن إلغاء التحويل بعد إرساله. تحقق من رقم الحساب قبل الضغط على زر الإرسال.
+
+الحد الأقصى للتحويل اليومي هو 5000 دولار.
+'''
+version = '''
+# Transfer money
+
+You cannot cancel a transfer after it has been sent. Check the account number before you press the send button.
+
+The daily transfer limit is $5,000.
+'''
+
+[[case]]
+name = "from Arabic, transfer rules with errors"
+from = "ar"
+original = '''
+# تحويل الأموال
+
+لا يمكن إلغاء التحويل بعد إرساله. تحقق من رقم الحساب قبل الضغط على زر الإرسال.
+
+الحد الأقصى للتحويل اليومي هو 5000 دولار.
+'''
+version = '''
+# Transfer money
+
+You can cancel a transfer after it has been sent. Check the account number before you press the send button.
+
+The daily transfer limit is $50,000.
+'''
+finds = ["High meaning: إلغاء التحويل", "High value: 5000"]
+
+[[case]]
+name = "from Arabic, visiting rules"
+from = "ar"
+original = '''
+# زيارة المعرض
+
+يُفتح المعرض يوميًا ما عدا يوم الثلاثاء. والدخول مجاني للأطفال دون السادسة.
+
+يُمنع التصوير داخل القاعات.
+'''
+version = '''
+# Visit the exhibition
+
+The exhibition is open every day except Tuesday. Admission is free for children under six.
+
+Photography is prohibited inside the halls.
+'''
+
+[[case]]
+name = "from Arabic, visiting rules without the closed day"
+from = "ar"
+original = '''
+# زيارة المعرض
+
+يُفتح المعرض يوميًا ما عدا يوم الثلاثاء.
+
+يُمنع التصوير داخل القاعات.
+'''
+version = '''
+# Visit the exhibition
+
+The exhibition is open every day.
+
+Photography is allowed inside the halls.
+'''
+finds = ["High scope: ما عدا يوم الثلاثاء", "High meaning: التصوير"]
+
+[[case]]
+name = "configuration of a server"
+original = '''
+# Configure the server
+
+Open `config/server.yaml` and set the port:
+
+```yaml
+server:
+  port: 8080
+  # Seconds before a request is given up
+  timeout: 30
+```
+
+The default value of `timeout` is 30 seconds. Restart the server after each change.
+'''
+version = '''
+# إعداد الخادم
+
+افتح `config/server.yaml` وعيّن المنفذ:
+
+```yaml
+server:
+  port: 8080
+  # عدد الثواني قبل التخلي عن الطلب
+  timeout: 30
+```
+
+القيمة الافتراضية لـ `timeout` هي 30 ثانية. أعد تشغيل الخادم بعد كل تغيير.
+'''
+
+[[case]]
+name = "configuration of a server with an old port"
+original = '''
+# Configure the server
+
+```yaml
+server:
+  port: 8080
+  timeout: 30
+```
+
+Restart the server after each change.
+'''
+version = '''
+# إعداد الخادم
+
+```yaml
+server:
+  port: 8000
+  timeout: 30
+```
+
+أعد تشغيل الخادم بعد كل تغيير.
+'''
+finds = ["High code: port"]
+
+[[case]]
+name = "plans and their scope"
+original = '''
+# Plans
+
+The Basic plan includes 3 projects. The Team plan includes unlimited projects and priority support.
+
+Custom roles are available in the Team plan only.
+'''
+version = '''
+# الخطط
+
+تشمل الخطة الأساسية 3 مشاريع. وتشمل خطة الفريق عددًا غير محدود من المشاريع والدعم ذا الأولوية.
+
+الأدوار المخصصة متاحة في خطة الفريق فقط.
+'''
+[case.terms.basic]
+names = { en = ["Basic plan"], ar = ["الخطة الأساسية"] }
+scope = { plan = ["basic"] }
+[case.terms.team]
+names = { en = ["Team plan"], ar = ["خطة الفريق"] }
+scope = { plan = ["team"] }
+
+[[case]]
+name = "plans that were mixed up"
+original = '''
+# Plans
+
+The Basic plan includes 3 projects.
+
+Custom roles are available in the Team plan only.
+'''
+version = '''
+# الخطط
+
+تشمل الخطة الأساسية 3 مشاريع.
+
+الأدوار المخصصة متاحة في الخطة الأساسية فقط.
+'''
+finds = ["High scope: Team plan"]
+[case.terms.basic]
+names = { en = ["Basic plan"], ar = ["الخطة الأساسية"] }
+scope = { plan = ["basic"] }
+[case.terms.team]
+names = { en = ["Team plan"], ar = ["خطة الفريق"] }
+scope = { plan = ["team"] }
+
+[[case]]
+name = "joined and split sentences"
+original = '''
+# Invitations
+
+Invitations are valid for 7 days. After that they expire, and you have to send a new one.
+
+A person who already has an account sees the invitation on the start page.
+'''
+version = '''
+# الدعوات
+
+تظل الدعوات صالحة لمدة 7 أيام، ثم تنتهي صلاحيتها، وعليك إرسال دعوة جديدة.
+
+إذا كان لدى الشخص حساب بالفعل، فستظهر له الدعوة. ستجدها في صفحة البداية.
+'''
+
+[[case]]
+name = "half of the page is English"
+original = '''
+# Shared folders
+
+A shared folder belongs to the person who created it. Members can add files, but they cannot delete the folder.
+
+If the owner leaves the company, an administrator takes over the folder.
+'''
+version = '''
+# المجلدات المشتركة
+
+ينتمي المجلد المشترك إلى الشخص الذي أنشأه. يمكن للأعضاء إضافة ملفات، ولكن لا يمكنهم حذف المجلد.
+
+If the owner leaves the company, an administrator takes over the folder.
+'''
+finds = ["Medium untranslated: If the owner leaves"]
+
+[[case]]
+name = "names of buttons that changed"
+original = '''
+# Publish a page
+
+Select **Publish** and then **Confirm**. The page is public immediately.
+'''
+version = '''
+# نشر صفحة
+
+حدد **نشر** ثم **موافق**. تصبح الصفحة عامة على الفور.
+'''
+finds = ["Medium label: Confirm"]
+[case.labels]
+en = { publish = "Publish", confirm = "Confirm", ok = "OK" }
+ar = { publish = "نشر", confirm = "تأكيد", ok = "موافق" }
+
+[[case]]
+name = "feminine and masculine"
+original = '''
+# The new application
+
+The application is free. It is available in twelve languages.
+
+The new page loads quickly.
+'''
+version = '''
+# التطبيق الجديد
+
+التطبيق مجاني. وهو متوفر باثنتي عشرة لغة.
+
+الصفحة الجديد يتم تحميلها بسرعة.
+'''
+finds = ["Low agreement: الصفحة الجديد"]
+
+[[case]]
+name = "a link into the English help"
+original = '''
+# Import contacts
+
+Import contacts from a file. See [supported formats](formats.md) for the columns that a file needs.
+'''
+version = '''
+# استيراد جهات الاتصال
+
+استورد جهات الاتصال من ملف. راجع [التنسيقات المدعومة](../en/formats.md) لمعرفة الأعمدة التي يحتاجها الملف.
+'''
+finds = ["Low link: formats.md"]
+
+[[case]]
+name = "an added condition"
+original = '''
+# Free delivery
+
+Delivery is free for all orders.
+'''
+version = '''
+# توصيل مجاني
+
+التوصيل مجاني لجميع الطلبات إذا تجاوزت قيمتها 50 دولارًا.
+'''
+finds = ["High value: 50", "High scope: 50"]
+
+[[case]]
+name = "tables with values"
+original = '''
+# Storage
+
+| Plan | Storage | File size |
+| --- | --- | --- |
+| Free | 5 GB | 100 MB |
+| Plus | 200 GB | 2 GB |
+'''
+version = '''
+# مساحة التخزين
+
+| الخطة | مساحة التخزين | حجم الملف |
+| --- | --- | --- |
+| مجانية | 5 جيجابايت | 100 ميجابايت |
+| بلس | 200 جيجابايت | 20 جيجابايت |
+'''
+finds = ["High value: 2 GB"]
+
+[[case]]
+name = "a French page"
+to = "fr"
+original = '''
+# Delete an account
+
+An account is deleted 30 days after your request. Until then, run `account restore` to keep it.
+'''
+version = '''
+# Supprimer un compte
+
+Le compte est supprimé 60 jours après votre demande. D'ici là, exécutez `account restaurer` pour le conserver.
+'''
+finds = ["High value: 30", "High code: account restore", "open Medium unread: French"]

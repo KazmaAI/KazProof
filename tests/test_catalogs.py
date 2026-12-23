@@ -196,6 +196,9 @@ class ComparisonTests(unittest.TestCase):
     def test_labelled_set(self):
         self.assertEqual(differences("catalogs.toml", catalogs), ([], 32, 30))
 
+    def test_second_labelled_set(self):
+        self.assertEqual(differences("catalogs-unseen.toml", catalogs), ([], 14, 18))
+
     def test_many_texts_with_one_defect_are_one_report(self):
         found = self.found({f"k{n:02}": f"Text number {n} is here" for n in range(30)}, {"k00": "النص رقم 0 هنا"})
         self.assertEqual(found, ["Medium missing: 29 of 30 Arabic texts are missing: k01, k02, k03, k04, k05 and 24 more"])
@@ -203,7 +206,7 @@ class ComparisonTests(unittest.TestCase):
     def test_a_language_without_vocabulary_is_never_called_proven(self):
         found = self.found({"a": "Delete {n} files after 30 days"}, {"a": "Supprimer {n} fichiers après 14 jours"}, to="fr")
         self.assertEqual([x.partition(":")[0] for x in found], ["High value", "open Medium unread"])
-        self.assertIn("There is no vocabulary for fr", found[1])
+        self.assertIn("There is no vocabulary for French", found[1])
 
     def test_an_original_for_one_thing_can_name_the_number(self):
         self.assertEqual(self.found({"a": "%d file", "b": "%s podcast"}, {"a": "ملف واحد", "b": "بودكاست واحد"}), [])

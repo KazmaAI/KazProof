@@ -93,7 +93,7 @@ class Catalogs:
             self.points.append(Point("language", "Medium", said, f"{self.name} says that its texts are in {said}, they should be in {self.tags[1]}", shown=said))
         if self.rules.blind:
             other = self.tags[1] if language(self.tags[1]) is GENERIC else self.tags[0]
-            self.points.append(Point("unread", "Medium", other, f"There is no vocabulary for {other}, so only keys, expressions, figures and plural forms were compared", open=True, cause=f"unread {other}"))
+            self.points.append(Point("unread", "Medium", other, f"There is no vocabulary for {name_of(other)}, so only keys, expressions, figures and plural forms were compared", open=True, cause=f"unread {other}"))
         return Compared(self.points, written=len(left), found=found)
 
     def _tell(self, kind: str, group: Group, total: int) -> None:

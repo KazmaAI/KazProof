@@ -96,10 +96,17 @@ class Language:
     decimal: str = "."
     group: str = ","
     units: Mapping[str, str] = field(default_factory=dict)
+    rated: str = r"(?!)"  # `per` and its like, before the unit that an amount is for
+    briefly: str = r"(?!)"  # the same directly behind the amount and only for a time, as in `twice a day`
+    recurring: Mapping[str, str] = field(default_factory=dict)  # `monthly` and its like
+    unrated: str = r"(?!)"  # words behind such a unit that make it a date, as in `in the last month`
     per: str = r"(?!)"  # between a measure and what it refers to, as in `requests per minute`
     workdays: str = r"(?!)"  # days on which a business works
     numbers: Mapping[str, int] = field(default_factory=dict)
     ordinals: Mapping[str, int] = field(default_factory=dict)
+    before_ten: Mapping[str, int] = field(default_factory=dict)  # words that only count together with ten, as in Arabic eleven and twelve
+    joint: str = ""  # `and` inside a number, a word of its own or, with prefixes, a letter before the next one
+    half: str = r"(?!)"  # `and a half`
     scales: Mapping[str, int] = field(default_factory=dict)
     duals: Mapping[str, str] = field(default_factory=dict)  # one word for two of a unit
     prefixes: tuple[str, ...] = ()  # attached particles that may precede a listed word
@@ -238,7 +245,7 @@ _PACKS: dict[str, Language] = {}
 def register(pack: Language) -> Language:
     if not re.fullmatch(r"[a-z]{2,8}(-[a-z0-9]{1,8})*", pack.tag):
         raise InvalidInput("a language pack needs a lowercase language tag")
-    for name in ("units", "numbers", "ordinals", "scales", "duals", "months", "booleans", "synonyms"):
+    for name in ("units", "numbers", "ordinals", "before_ten", "recurring", "scales", "duals", "months", "booleans", "synonyms"):
         if any(key(w) != w for w in getattr(pack, name)):
             raise InvalidInput(f"the {name} of language pack {pack.tag} must use folded words")
     _PACKS[pack.tag] = pack

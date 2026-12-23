@@ -50,6 +50,7 @@ class Fact:
     operator: str = "eq"
     high: Decimal | None = None
     ambiguous: bool = False
+    per: tuple[str, ...] = ()  # units that the amount is for, as in `10 GB per user and month`
 
     @property
     def family(self) -> str:
@@ -62,6 +63,20 @@ class Fact:
     @property
     def base(self) -> Decimal | str:
         return self.value * UNITS[self.unit][1] if self.kind == "number" and self.unit in UNITS else self.value
+
+
+def pace(first: Fact, second: Fact) -> str:
+    """Whether two amounts are for the same thing: `equal`, `other`, or `unknown` if only one of them says what it is for."""
+    result = "equal" if first.per == second.per else "unknown"
+    for timed in (True, False):
+        mine, theirs = ({u for u in f.per if (UNITS.get(u, ("",))[0] in ("duration", "calendar", "workday")) == timed} for f in (first, second))
+        if mine and theirs and mine != theirs:
+            return "other"
+    return result
+
+
+def told_rate(fact: Fact) -> str:
+    return "".join(f" per {u}" for u in sorted(fact.per, key=lambda u: u in UNITS))
 
 
 def convert(value: Decimal, unit: str | None, target: str | None) -> Decimal | None:
@@ -139,10 +154,35 @@ def _comparator(text: str, fact: Fact, pack: Language) -> str:
     return "eq"
 
 
+def _rates(text: str, at: int, pack: Language) -> tuple[str, ...]:
+    """The units behind an amount that say what it is for."""
+    rest = folded(re.split(r"[.;:\n\u061b]", text[at:at + 90])[0])[0]
+    found: list[str] = []
+    while True:
+        gap = r"(?:\s+[^\W\d]+){0,3}?" if not found else r"(?:\s+[^\W\d]+)?"
+        behind = r"(?!\s+(?:" + pack.unrated + r")(?!\w))"
+        for pattern, timed in ((rf"{gap}\s*[(,]?\s*(?:/|(?<!\w)(?:{pack.rated})\s)\s*({_WORD}){behind}", False), (rf"\s+(?:{pack.briefly})\s+({_WORD}){behind}", True), (rf"\s+({_WORD})", None)):
+            if match := re.match(pattern, rest):
+                unit = pack.recurring.get(match[1]) if timed is None else pack.word(pack.units, match[1])
+                if unit and unit not in ("time", "version", "percent") and not (timed and UNITS.get(str(unit), ("",))[0] not in ("duration", "calendar")):
+                    break
+        else:
+            return tuple(sorted(set(found)))
+        found.append(str(unit))
+        rest = rest[match.end():]
+
+
+def _halved(text: str, fact: Fact, pack: Language) -> Fact:
+    """`Three hours and a half`, as Arabic says it."""
+    if pack.prefixes and fact.kind == "number" and fact.unit and fact.high is None and (half := re.compile(pack.half).match(text, fact.end)):
+        return replace(fact, value=fact.value + Decimal("0.5"), end=half.end())
+    return fact
+
+
 def facts(text: str, tag: str) -> list[Fact]:
     """Every stated value in order. Ambiguous notation is kept and marked."""
     pack = language(tag)
-    found = [replace(f, operator=_comparator(text, f, pack)) for f in _scan(text, pack)]
+    found = [replace(f, operator=_comparator(text, f, pack), per=_rates(text, f.end, pack) if f.kind == "number" else ()) for f in (_halved(text, x, pack) for x in _scan(text, pack))]
     plain, places = folded(text)
     found += [Fact("unlimited", "unlimited", None, places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.unlimited, plain)]
     return sorted(found, key=lambda f: f.start)
@@ -280,12 +320,65 @@ def _word(text: str, found: re.Match[str], pack: Language) -> Iterator[Fact]:
         if unit or count == 2 and re.fullmatch(pack.dual, key(word)):
             yield Fact("number", Decimal(count), str(unit) if unit else None, found.start() if unit else after.start(1), after.end())
             return
-    value = pack.word(pack.numbers, word)
-    if value is None:
+    spoken = _numeral(text, found.start(), pack)
+    if spoken is None:
         return
-    amount, unit, end = _suffix(text, found.end(), Decimal(value), None, pack)
+    amount, unit, end = _suffix(text, spoken[1], spoken[0], None, pack)
     if unit:  # A bare number word is usually grammar, such as "one of them".
         yield Fact("number", amount, unit, found.start(), end)
+
+
+_NEXT = re.compile(rf"[\s-]+({_WORD})")
+
+
+def _numeral(text: str, at: int, pack: Language) -> tuple[Decimal, int] | None:
+    """A number of one or more words, such as `one hundred and twenty`, and where it ends."""
+    first = re.compile(_WORD + rf"(?:-{_WORD})?").match(text, at)
+    if first is None:
+        return None
+    total, part, end, found = 0, 0, at, first
+    while found:
+        word = key(found[1] if found.re is _NEXT else found[0])
+        joined = found.re is _NEXT and bool(pack.joint) and (word == pack.joint or bool(pack.prefixes) and word.startswith(pack.joint) and word not in pack.numbers)
+        if joined and word == pack.joint:
+            if (after := _NEXT.match(text, found.end())) is None or part < 100:
+                break
+            found, word = after, key(after[1])
+        number, scale = pack.word(pack.numbers, word), pack.word(pack.scales, word)
+        short = word if word in pack.before_ten else word[1:] if word[:1] in pack.prefixes else ""  # Never without an article, `الأحد` is Sunday.
+        if number is None and end == at and short in pack.before_ten and (after := _NEXT.match(text, found.end())) and pack.word(pack.numbers, after[1]) == 10:
+            number = pack.before_ten[short]
+        if number is not None:
+            number, ones, rest = int(number), part % 10, part % 100
+            fits = (part + total == 0 and end == at or rest == 0 and number < (1000 if part == 0 else 100) and (joined or not pack.prefixes) or not pack.prefixes and rest >= 20 and not ones and 0 < number < 10
+                    or bool(pack.prefixes) and 0 < rest < 10 and (joined and number in range(20, 100, 10) or not joined and number == 10))
+            if not fits or number >= 1000 and part:
+                break
+            part += number
+        elif scale is not None and (len(word) > 3 or pack.prefixes) and not (joined and not part + total):
+            if int(scale) == 100:
+                part = max(part, 1) * 100 if not joined else part + 100
+            else:
+                total, part = total + max(part, 1) * int(scale), 0
+        else:
+            break
+        end = found.end()
+        found = _NEXT.match(text, end)
+    if end == at:
+        return None
+    half = re.compile(pack.half).match(text, end) if not pack.prefixes else None
+    return Decimal(total + part) + (Decimal("0.5") if half else 0), half.end() if half else end
+
+
+def numerals(text: str, tag: str) -> set[int]:
+    """Whole numbers that a text writes with words, also those without a unit."""
+    pack, found, at = language(tag), set(), 0
+    while word := re.compile(_WORD + rf"(?:-{_WORD})?").search(text, at):
+        spoken = _numeral(text, word.start(), pack)
+        at = spoken[1] if spoken else word.end()
+        if spoken and spoken[0] == int(spoken[0]):
+            found.add(int(spoken[0]))
+    return found
 
 
 def _word_end(text: str, found: re.Match[str], pack: Language) -> int:
