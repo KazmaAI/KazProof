@@ -141,7 +141,7 @@ def eligible(candidate: Candidate, scope: Scope, question: str, rules: Sequence[
 def weigh(claim: Claim, occurrence: Occurrence, target: SourceRecord, question: str, candidates: Sequence[Candidate],
           authority: Authority, moment: str, products: Iterable[Scope] = ()) -> Ruling:
     """`products` are the captured versions of the product. A duty has to be met by each of them that it speaks about."""
-    scope, duty = claim.scope.inherit(target.scope), target.role == "obligation"
+    scope, duty = claim.scope.inherit(target.scope), target.role == "obligation" and question in ("behavior", "measurement")
     at = statement_time(scope, moment)
     rules = authority.applicable(claim, question, target.name)
     accepted, aside = [], []
@@ -159,7 +159,7 @@ def weigh(claim: Claim, occurrence: Occurrence, target: SourceRecord, question: 
             aside.append((candidate, f"{above[0]} governs {candidate.source.name}"))
         else:
             top.append(candidate)
-    ruling = _decide(claim, question, target, top, _untested(scope, top, products) if duty and question in ("behavior", "measurement") else [])
+    ruling = _decide(claim, question, target, top, _untested(scope, top, products) if duty else [])
     ruling.set_aside = aside
     ruling.expires_at = next_boundary([scope, *(c.scope for c in candidates)], moment)
     if not top:

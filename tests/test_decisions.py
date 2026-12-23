@@ -231,6 +231,8 @@ class DutyVersionTests(ProjectCase):
         self.more = f'[[selectors]]\nid = "law"\nsource = "law"\npath = "law.md"\nquote = "{KEPT}"\n'
         self.question = "obligation"
         self.assertEqual(self.decide(14, 14, linked='"law"')[0], "supported")
+        self.sources = (source_toml("law", role="obligation", extra='approval = "approved"\nscope = { version = "2" }'),)
+        self.assertEqual(self.decide(14, 14, linked='"law"')[0], "insufficient", "a law for one version says nothing about the others")
 
     def test_a_version_that_is_captured_later(self):
         self.old = False
