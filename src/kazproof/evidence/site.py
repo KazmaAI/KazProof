@@ -186,7 +186,7 @@ class Publication:
     def _load(self, view: View, path: str) -> Catalog:
         name = (view.snapshot, path)
         if name not in self._catalogs:
-            self._catalogs[name] = Catalog((k.replace('"', ""), str(n.value)) for k, n in view.node(path).leaves() if n.kind == "scalar" and isinstance(n.value, str))
+            self._catalogs[name] = Catalog(view.messages(path, "").texts())
         return self._catalogs[name]
 
     @cached_property

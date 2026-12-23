@@ -8,7 +8,7 @@ import re
 import stat
 import tomllib
 
-from .compare.translated import KINDS
+from .compare.translated import KINDS as DIFFERENCES
 from .domain.errors import InvalidInput
 from .domain.scope import Scope
 from .extract.html import Page
@@ -122,14 +122,14 @@ def _name(value, location):
     return value
 
 
-def _names(values, location, allowed=None):
+def _names(values, location, allowed=None, what="source"):
     if not isinstance(values, list) or not values:
         raise InvalidInput(f"{location} expected nonempty list")
     names = tuple(_name(v, location) for v in values)
     if len(set(map(str.casefold, names))) != len(names):
         raise InvalidInput(f"{location} duplicate name")
-    if allowed is not None and not set(names) <= allowed:
-        raise InvalidInput(f"{location} unknown source")
+    if allowed is not None and (unknown := [n for n in names if n not in allowed]):
+        raise InvalidInput(f"{location} unknown {what} {unknown[0]}")
     return names
 
 
@@ -424,10 +424,10 @@ def _exceptions(rows, loc, languages):
         if not row.keys() & {"headings", "texts", "kinds"}:
             raise InvalidInput(f"{where} expected headings, texts or kinds, so that it does not cover everything")
         kinds = _names(row["kinds"], f"{where}.kinds") if "kinds" in row else ()
-        if unknown := set(kinds) - set(KINDS):
-            raise InvalidInput(f"{where}.kinds has no kind {min(unknown)}, expected one of {', '.join(KINDS)}")
+        if unknown := set(kinds) - set(DIFFERENCES):
+            raise InvalidInput(f"{where}.kinds has no kind {min(unknown)}, expected one of {', '.join(DIFFERENCES)}")
         yield Exemption(row["id"], " ".join(row["reason"].split()), _patterns(row["pages"], f"{where}.pages") if "pages" in row else ("**",),
-                        *(_texts(row[k], f"{where}.{k}") if k in row else () for k in ("headings", "texts")), _names(row["languages"], f"{where}.languages", languages) if "languages" in row else (), kinds)
+                        *(_texts(row[k], f"{where}.{k}") if k in row else () for k in ("headings", "texts")), _names(row["languages"], f"{where}.languages", languages, "language") if "languages" in row else (), kinds)
 
 
 def _translations(data, sources, languages, terms):
@@ -443,7 +443,7 @@ def _translations(data, sources, languages, terms):
         if original not in languages:
             raise InvalidInput(f"{loc}.original expected one of {', '.join(languages)}")
         others = tuple(x for x in languages if x != original)
-        chosen = _names(row["languages"], f"{loc}.languages", others) if "languages" in row else others
+        chosen = _names(row["languages"], f"{loc}.languages", others, "language") if "languages" in row else others
         if not chosen:
             raise InvalidInput(f"{loc}.languages expected a second language of the project")
         if not row.keys() & {"pages", "catalogs"}:

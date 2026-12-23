@@ -9,16 +9,20 @@ from ..sources.manifest import Entry, Manifest
 from ..storage.store import Store
 from .view import View
 
-FORMAT, SCHEMA = "kazproof-past", 2
+FORMAT, SCHEMA = "kazproof-past", 3
 
 
 @dataclass(frozen=True)
 class Content:
-    """`since` is the number of the capture in which the file got this content last. It is comparable between sources."""
+    """`starts` numbers the captures in which the file got this content, the last one at the end. The numbers are comparable between sources."""
 
     entry: Entry
     revision: str
-    since: int
+    starts: tuple[int, ...]
+
+    @property
+    def since(self) -> int:
+        return self.starts[-1]
 
 
 @dataclass
@@ -35,11 +39,12 @@ class Past:
                 if known and known[0].entry.blob == entry.blob:
                     known[0] = replace(known[0], entry=entry, revision=manifest.revision)
                 else:
-                    known[:] = [Content(entry, manifest.revision, at), *(x for x in known if x.entry.blob != entry.blob)]
+                    before = next((x.starts for x in known if x.entry.blob == entry.blob), ())
+                    known[:] = [Content(entry, manifest.revision, (*before, at)), *(x for x in known if x.entry.blob != entry.blob)]
         self.captures.append((snapshot, at))
 
     def encode(self) -> bytes:
-        rows = {p: [[(e := c.entry).blob, e.status, e.size, e.media_type, e.language, c.revision, c.since] for c in known] for p, known in sorted(self.contents.items())}
+        rows = {p: [[(e := c.entry).blob, e.status, e.size, e.media_type, e.language, c.revision, c.starts] for c in known] for p, known in sorted(self.contents.items())}
         return canonical({"format": FORMAT, "schema": SCHEMA, "captures": self.captures, "contents": rows}).encode("utf-8")
 
     @classmethod
@@ -48,7 +53,7 @@ class Past:
         value = loads(data.decode("utf-8"), "earlier contents")
         if value.get("schema") != SCHEMA:
             return None
-        return cls({p: [Content(Entry(path=p, blob=b, status=s, size=n, media_type=m, language=x), when, at) for b, s, n, m, x, when, at in rows] for p, rows in value["contents"].items()},
+        return cls({p: [Content(Entry(path=p, blob=b, status=s, size=n, media_type=m, language=x), when, tuple(starts)) for b, s, n, m, x, when, starts in rows] for p, rows in value["contents"].items()},
                    [(ident, at) for ident, at in value["captures"]])
 
 
@@ -56,8 +61,8 @@ class Earlier:
     """Earlier contents of the files of one capture, read like any other capture."""
 
     def __init__(self, past: Past, current: View, content: Callable[[str], bytes]):
+        self._known = past.contents
         self._former = {p: found for p, known in past.contents.items() if (found := [x for x in known if (now := current.entry(p)) is None or now.blob != x.entry.blob])}
-        self._since = {p: known[0].since for p, known in past.contents.items() if (now := current.entry(p)) is not None and now.blob == known[0].entry.blob}
         self._current, self._content = current, content
         self._views: dict[int, View] = {}
 
@@ -66,10 +71,6 @@ class Earlier:
 
     def paths(self) -> list[str]:
         return sorted(self._former)
-
-    def since(self, path: str) -> int:
-        """The capture in which the file got its present content, or 0 if it is not known."""
-        return self._since.get(path, 0)
 
     def _view(self, depth: int) -> View:
         if depth not in self._views:
@@ -82,6 +83,14 @@ class Earlier:
         """Views in which the file has its earlier contents. The latest comes first."""
         for depth, content in enumerate(self._former.get(path, ())[:limit]):
             yield self._view(depth), content
+
+
+    def periods(self, path: str, limit: int) -> Iterator[tuple[int, View]]:
+        """Views of what the file said, each with the capture from which on it did. The latest comes first, a content that came back has several."""
+        depths = {x.entry.blob: depth for depth, x in enumerate(self._former.get(path, ()))}
+        spans = sorted(((start, x.entry.blob) for x in self._known.get(path, ()) for start in x.starts), reverse=True)
+        for start, blob in spans[:limit]:
+            yield start, self._view(depths[blob]) if blob in depths else self._current
 
 
 def past_of(store: Store, source: str, stored: Mapping[str, str] | None = None) -> Past:

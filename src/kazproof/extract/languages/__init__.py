@@ -225,13 +225,20 @@ class Language:
         return None
 
 
+# English names of languages, also of those without a vocabulary.
+NAMES = dict(x.split(":") for x in """af:Afrikaans am:Amharic az:Azerbaijani be:Belarusian bg:Bulgarian bn:Bangla bs:Bosnian ca:Catalan cs:Czech cy:Welsh da:Danish de:German el:Greek es:Spanish et:Estonian eu:Basque
+    fa:Persian fi:Finnish fil:Filipino fr:French ga:Irish gl:Galician gu:Gujarati ha:Hausa he:Hebrew hi:Hindi hr:Croatian hu:Hungarian hy:Armenian id:Indonesian is:Icelandic it:Italian ja:Japanese ka:Georgian kk:Kazakh
+    km:Khmer kn:Kannada ko:Korean ku:Kurdish ky:Kyrgyz lo:Lao lt:Lithuanian lv:Latvian mk:Macedonian ml:Malayalam mn:Mongolian mr:Marathi ms:Malay my:Burmese nb:Norwegian ne:Nepali nl:Dutch nn:Norwegian no:Norwegian
+    pa:Punjabi pl:Polish ps:Pashto pt:Portuguese ro:Romanian ru:Russian si:Sinhala sk:Slovak sl:Slovenian so:Somali sq:Albanian sr:Serbian sv:Swedish sw:Swahili ta:Tamil te:Telugu tg:Tajik th:Thai tk:Turkmen tr:Turkish
+    ug:Uyghur uk:Ukrainian ur:Urdu uz:Uzbek vi:Vietnamese yo:Yoruba zh:Chinese zu:Zulu""".split())
+
 _PACKS: dict[str, Language] = {}
 
 
 def register(pack: Language) -> Language:
     if not re.fullmatch(r"[a-z]{2,8}(-[a-z0-9]{1,8})*", pack.tag):
         raise InvalidInput("a language pack needs a lowercase language tag")
-    for name in ("units", "numbers", "scales", "duals", "months", "booleans", "synonyms"):
+    for name in ("units", "numbers", "ordinals", "scales", "duals", "months", "booleans", "synonyms"):
         if any(key(w) != w for w in getattr(pack, name)):
             raise InvalidInput(f"the {name} of language pack {pack.tag} must use folded words")
     _PACKS[pack.tag] = pack

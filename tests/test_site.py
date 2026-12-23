@@ -262,7 +262,7 @@ class PastTests(unittest.TestCase):
         self.assertEqual(Past.decode(past.encode()), past)
 
     def test_a_summary_of_another_schema_is_built_again(self):
-        self.assertIsNone(Past.decode(self.history("one").encode().replace(b'"schema":2', b'"schema":1')))
+        self.assertIsNone(Past.decode(self.history("one").encode().replace(b'"schema":3', b'"schema":2')))
 
 
 if __name__ == "__main__":

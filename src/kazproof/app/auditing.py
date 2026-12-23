@@ -234,7 +234,7 @@ def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]
 
 def incomplete(state: dict[str, Any]) -> bool:
     """True while something required is unknown, unresolved or waiting for a reviewer."""
-    return bool(any(state[k].get(v) for k in ("verdicts", "pages") for v in ("insufficient", "partial")) or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"]
+    return bool(any(state[k].get(v) for k in ("verdicts", *WHOLE) for v in ("insufficient", "partial")) or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"]
                 or any(n for k, n in state["occurrences"].items() if k != "resolved")
                 or any(n for k, n in state["evidence"].items() if k not in ("resolved", "moved")))
 

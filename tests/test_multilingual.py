@@ -1,0 +1,427 @@
+"""Translations from the project file to decisions, findings, baselines and later changes."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import random
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+from kazproof.domain.errors import InvalidInput
+from kazproof.project import load_project
+from kazproof.storage.store import Store
+from support import reference
+from support.project import ProjectCase, source_toml
+
+TRANSLATION = '''
+[[translations]]
+id = "help"
+source = "docs"
+pages = [{from = "{lang}/{page}.md", to = "{lang}/{page}.md"}]
+catalogs = [{from = "i18n/{lang}.json", to = "i18n/{lang}.json"}]
+labels = [{source = "docs", path = "i18n/{lang}.json"}]
+'''
+LOCALES = '[sources.locales]\nen = ["en/**", "i18n/en.json"]\nar = ["ar/**", "i18n/ar.json"]'
+EN = "# Delete records\n\nOnly administrators can delete records.\n\nRecords are kept for 30 days.\n\nClick **Save**.\n"
+AR = "# حذف السجلات\n\nيمكن للمسؤولين فقط حذف السجلات.\n\nتُحفظ السجلات لمدة 30 يومًا.\n\nانقر على **حفظ**.\n"
+
+
+class TranslationCase(ProjectCase):
+    """A small help in two languages with the texts of its program."""
+
+    def setUp(self):
+        super().setUp()
+        self.describe()
+        self.write("docs/en/delete.md", EN)
+        self.write("docs/ar/delete.md", AR)
+        self.write("docs/en/start.md", "# Start\n\nOpen the list.\n")
+        self.write("docs/ar/start.md", "# البداية\n\nافتح القائمة.\n")
+        self.texts({"save": "Save", "left": "{count} records left"}, {"save": "حفظ", "left": "بقي {count} من السجلات"})
+        self.cli("init", self.config)
+
+    def describe(self, translation: str = TRANSLATION, more: str = "") -> None:
+        self.configure(source_toml("docs", extra=LOCALES), rules=translation + more)
+
+    def texts(self, original: dict, version: dict) -> None:
+        for tag, x in (("en", original), ("ar", version)):
+            self.write(f"docs/i18n/{tag}.json", json.dumps(x, ensure_ascii=False))
+
+    def swap(self, path: str, old: str, new: str) -> None:
+        text = (self.base / path).read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        self.write(path, text.replace(old, new))
+
+    def findings(self) -> dict[str, tuple[str, str, str]]:
+        """Status, severity and owner by the type of the finding."""
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            return {f.type: (f.status, f.severity, f.owner) for f in store.heads("finding")}
+
+    def verdicts(self) -> dict[str, str]:
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            places = {o.id: o for o in store.heads("occurrence") if o.method == "translation" and o.state != "removed"}
+            return {places[i].path: d.verdict for d in store.heads("decision") if (i := d.occurrence.partition("@")[0]) in places}
+
+    def claim(self, verdict: str) -> str:
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            return next(d for d in store.heads("decision") if d.verdict == verdict).occurrence.partition("@")[0]
+
+
+class AuditTests(TranslationCase):
+    def test_right_versions_are_clean_and_ask_nobody(self):
+        report = self.run_json("audit", self.config)
+        self.assertEqual((report["result"]["state"]["versions"], self.findings()), ({"supported": 3}, {}))
+        self.assertRegex(self.cli("audit", self.config), r"translations as the original +3")
+
+    def test_a_difference_is_a_finding_for_the_translator(self):
+        self.swap("docs/ar/delete.md", "30", "14")
+        self.swap("docs/ar/delete.md", "فقط ", "")
+        self.cli("audit", self.config, code=1)
+        self.assertEqual(self.findings(), {"translation/value": ("open", "High", "translation"), "translation/scope": ("open", "High", "translation")})
+        text = self.cli("explain", self.config, self.claim("contradicted"))
+        self.assertIn("30 days", text)
+        self.assertIn("14 days", text)
+
+    def test_life_of_a_finding(self):
+        self.swap("docs/ar/delete.md", "30", "14")
+        self.cli("audit", self.config, code=1)
+        self.swap("docs/ar/delete.md", "14", "30")
+        self.cli("watch", self.config)
+        self.assertEqual(self.findings()["translation/value"][0], "awaiting_verification", "a correction is never its own proof")
+        self.swap("docs/ar/delete.md", "30", "14")
+        self.cli("watch", self.config, code=1)
+        self.assertEqual(self.findings()["translation/value"][0], "open")
+
+    def test_pages_that_appear_and_disappear(self):
+        (self.base / "docs/ar/start.md").unlink()
+        self.write("docs/ar/old.md", "# قديم\n\nنص.\n")
+        self.cli("audit", self.config, code=1)
+        self.assertEqual({k: v[:2] for k, v in self.findings().items()}, {"translation/page": ("open", "Medium"), "translation/origin": ("open", "Low")})
+        self.write("docs/ar/start.md", "# البداية\n\nافتح القائمة.\n")
+        (self.base / "docs/ar/old.md").unlink()
+        self.cli("watch", self.config)
+        self.assertEqual({v[0] for v in self.findings().values()}, {"awaiting_verification"})
+        (self.base / "docs/en/start.md").unlink()
+        self.cli("watch", self.config, code=1)
+        self.assertEqual(self.verdicts(), {"ar/delete.md": "supported", "ar/start.md": "contradicted", "i18n/ar.json": "supported"})
+
+    def test_a_changed_original_asks_for_a_new_translation(self):
+        self.cli("audit", self.config)
+        self.swap("docs/en/delete.md", "kept for 30 days", "kept for 30 days in the archive")
+        self.cli("watch", self.config, code=1)
+        self.assertEqual((self.verdicts()["ar/delete.md"], self.findings()), ("insufficient", {}), "nobody knows whether it matters, so it is a question and no error")
+        self.assertIn("did not change since", self.cli("explain", self.config, self.claim("insufficient")))
+        self.assertEqual(self.run_json("audit", self.config, code=3)["completeness"], "partial")
+        self.swap("docs/ar/delete.md", "30 يومًا", "30 يومًا في الأرشيف")
+        self.cli("watch", self.config)
+        self.assertEqual(self.verdicts()["ar/delete.md"], "supported")
+
+    def test_an_edit_of_one_version_leaves_the_others_alone(self):
+        self.cli("audit", self.config)
+        self.swap("docs/ar/start.md", "افتح", "أغلق")
+        result = self.run_json("watch", self.config, code=1)["result"]
+        self.assertEqual([x["place"].partition(":")[0] for x in result["direct"]], ["ar/start.md"])
+        self.swap("docs/i18n/ar.json", "حفظ", "تخزين")
+        result = self.run_json("watch", self.config, code=1)["result"]
+        self.assertEqual({x["place"].partition(":")[0] for x in result["direct"]}, {"ar/delete.md"}, "the page names a button that is called differently now")
+        self.assertEqual(self.findings()["translation/label"][:2], ("open", "Medium"))
+
+    def test_an_unreadable_version_is_no_proof_and_keeps_its_finding(self):
+        self.swap("docs/ar/delete.md", "30", "14")
+        self.cli("audit", self.config, code=1)
+        self.write("docs/ar/delete.md", b"\0\1\2" * 10)
+        self.cli("watch", self.config, code=1)
+        self.assertEqual((self.findings()["translation/value"][0], self.verdicts()["ar/delete.md"]), ("open", "insufficient"))
+        self.write("docs/ar/delete.md", AR)
+        self.cli("watch", self.config)
+        self.assertEqual(self.findings()["translation/value"][0], "awaiting_verification")
+
+    def test_a_declared_difference_stays_visible(self):
+        self.write("docs/en/delete.md", EN + "\n## Local law\n\nAn office answers within 5 days.\n")
+        self.cli("audit", self.config, code=1)
+        self.describe(more='exceptions = [{id = "law", reason = "Another law applies there", headings = ["Local law"]}, {id = "spare", reason = "Not needed", texts = ["Nothing*"]}]\n')
+        report = self.run_json("watch", self.config)["result"]
+        self.assertEqual(([(x["kind"], x["fields"]) for x in report["policy"]], self.verdicts()["ar/delete.md"]), ([("translation", ["exceptions"])], "supported"))
+        text = self.cli("translations", self.config)
+        self.assertIn("law. Another law applies there", text)
+        self.assertIn("exception spare (covers_nothing)", text)
+        self.describe(more='exceptions = [{id = "all", reason = "x", kinds = ["value"]}]\n')
+        self.cli("watch", self.config, code=1)
+        self.assertEqual(self.verdicts()["ar/delete.md"], "contradicted", "a missing section is another kind of difference")
+
+    def test_removing_the_translation_from_the_project_withdraws_its_answers(self):
+        self.swap("docs/ar/delete.md", "30", "14")
+        self.cli("audit", self.config, code=1)
+        self.describe("")
+        report = self.run_json("watch", self.config)
+        self.assertEqual((report["result"]["standing"]["versions"], self.findings()["translation/value"][0]), ({}, "awaiting_verification"))
+        self.describe()
+        self.cli("watch", self.config, code=1)
+        self.assertEqual(self.findings()["translation/value"][0], "open")
+
+    def test_a_person_confirms_each_version_if_the_project_asks_for_it(self):
+        self.describe(more="review = true\n")
+        report = self.run_json("audit", self.config, code=3)
+        self.assertEqual(report["result"]["state"]["versions"], {"insufficient": 3})
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            places = {o.path: o.id for o in store.heads("occurrence") if o.method == "translation"}
+        for path in sorted(places):
+            self.cli("review", "decide", self.config, places[path], "--verdict", "supported", "--reason", "Read by a native speaker", "--actor", "reader-1")
+        self.assertEqual(self.run_json("watch", self.config)["result"]["standing"]["versions"], {"supported": 3})
+        self.swap("docs/ar/start.md", "افتح القائمة", "افتح هذه القائمة")
+        self.cli("watch", self.config, code=1)
+        self.assertEqual(self.verdicts(), {"ar/delete.md": "supported", "ar/start.md": "insufficient", "i18n/ar.json": "supported"}, "the confirmation was for another text")
+
+    def test_versions_are_never_captured_before_their_originals(self):
+        """Otherwise an edit between both captures would look as if the version were older."""
+        self.configure(source_toml("arabic", role="translation", extra='[sources.locales]\nar = ["**"]'), source_toml("docs", extra=LOCALES),
+                       rules='\n[[translations]]\nid = "help"\nsource = "docs"\nversions = "arabic"\npages = [{from = "en/{page}.md", to = "{page}.md"}]\n')
+        for name in ("delete", "start"):
+            self.write(f"arabic/{name}.md", (self.base / f"docs/ar/{name}.md").read_bytes())
+        self.cli("audit", self.config)
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            self.assertLess(store.captures("source:docs")[-1][1], store.captures("source:arabic")[-1][1])
+        self.assertEqual(self.verdicts(), {"delete.md": "supported", "start.md": "supported"})
+
+
+class CommandTests(TranslationCase):
+    def test_versions_now(self):
+        self.swap("docs/ar/delete.md", "30", "14")
+        text = self.cli("translations", self.config, code=1)
+        self.assertIn("2 versions translated, 1 version different", text)
+        self.assertIn("High  docs/ar/delete.md:5", text)
+        self.assertEqual(self.findings(), {}, "only audit and watch keep findings")
+        self.assertEqual(self.run_json("translations", self.config, "--language", "ar", "--translation", "help", "--no-snapshot", code=1)["result"]["totals"], {"translated": 2, "different": 1})
+        self.cli("translations", self.config, "--language", "fr", code=2)
+        self.assertIn("no translation into fr, the project has ar", self.stderr)
+        self.cli("translations", self.config, "--translation", "x", code=2)
+        self.describe("")
+        self.cli("translations", self.config, code=2)
+        self.assertIn("add one with [[translations]]", self.stderr)
+
+    def test_what_was_not_captured_is_incomplete(self):
+        self.assertEqual(self.run_json("translations", self.config, "--no-snapshot", code=3)["completeness"], "partial")
+        self.describe(TRANSLATION.replace("i18n/{lang}.json", "strings/{lang}.json"))
+        report = self.run_json("translations", self.config, code=3)
+        self.assertIn(("translation help", "no_catalog"), [(x["subject"], x["reason"]) for x in report["diagnostics"]])
+
+    def test_links_and_classes_belong_to_statements(self):
+        self.cli("audit", self.config)
+        self.cli("review", "unlink", self.config, self.claim("supported"), "--reason", "x", "--actor", "reader-1", code=2)
+        self.assertIn("[[translations", self.stderr)
+
+
+class BaselineTests(TranslationCase):
+    def test_a_baseline_repeats_the_comparison_from_frozen_content(self):
+        self.cli("audit", self.config)
+        self.swap("docs/en/delete.md", "kept for 30 days", "kept for 30 days in the archive")
+        self.swap("docs/ar/start.md", "افتح", "أغلق")
+        self.cli("watch", self.config, code=1)
+        before = self.verdicts()
+        self.cli("baseline", "freeze", self.config)
+        self.assertTrue(self.run_json("baseline", "verify", self.config)["result"]["verified"])
+        self.swap("docs/en/delete.md", " in the archive", "")
+        self.write("docs/ar/start.md", "# البداية\n\nافتح القائمة.\n")
+        self.cli("watch", self.config)
+        self.assertNotEqual(self.verdicts(), before)
+        self.assertTrue(self.run_json("baseline", "verify", self.config)["result"]["verified"])
+
+
+class ConfigurationTests(TranslationCase):
+    def test_wrong_descriptions_are_refused(self):
+        def refused(old: str, new: str, message: str) -> None:
+            self.assertIn(old, TRANSLATION)
+            self.describe(TRANSLATION.replace(old, new))
+            with self.subTest(new=new), self.assertRaisesRegex(InvalidInput, message):
+                load_project(self.config)
+        labels = 'labels = [{source = "docs", path = "i18n/{lang}.json"}]'
+        refused('source = "docs"\npages', 'source = "other"\npages', r"translations\[0\].source unknown source")
+        refused('source = "docs"\npages', 'source = "docs"\nversions = "other"\npages', "versions unknown source")
+        refused('to = "{lang}/{page}.md"', 'to = "{lang}/{name}.md"', "uses {name} on one side only")
+        refused('from = "{lang}/{page}.md", to = "{lang}/{page}.md"', 'from = "{page}.md", to = "{page}.md"', "names the same file twice")
+        refused('to = "{lang}/{page}.md"', 'to = "../{lang}/{page}.md"', "to")
+        for new, message in (('original = "de"', "original expected one of en, ar"), ('languages = ["de"]', "languages"), ('languages = ["en"]', "languages"), ('names = {ar = "x", en = "x"}', "two languages the same name"),
+                             ('fallback = {ar = "ar"}', "fallback.ar expected another language"), ('fallback = {ar = "de"}', "fallback.ar"), ('labels = [{source = "x", path = "{lang}.json"}]', "unknown source"),
+                             ('labels = [{source = "docs", path = "a.json"}]', "expected {lang}"), ('labels = [{source = "docs", path = "{version}/{lang}.json"}]', "version"), ('review = "yes"', "review expected boolean"),
+                             ('base = "help"', "base expected a path"), ('content = "main >"', "content"), ('color = "red"', "color"), ('exceptions = [{id = "x", reason = "y"}]', "does not cover everything"),
+                             ('exceptions = [{id = "x", reason = " ", texts = ["a"]}]', "the reason why"), ('exceptions = [{id = "x", reason = "y", kinds = ["vibe"]}]', "has no kind vibe"),
+                             ('exceptions = [{id = "x", reason = "y", kinds = ["scope"]}, {id = "X", reason = "y", kinds = ["scope"]}]', "duplicate identifier"),
+                             ('exceptions = [{id = "x", reason = "y", kinds = ["scope"], languages = ["de"]}]', "languages")):
+            refused(labels, new, message)
+        self.describe("\n[[translations]]\nid = \"help\"\nsource = \"docs\"\n")
+        with self.assertRaisesRegex(InvalidInput, "expected pages or catalogs"):
+            load_project(self.config)
+        self.describe(TRANSLATION + TRANSLATION)
+        with self.assertRaisesRegex(InvalidInput, "duplicate"):
+            load_project(self.config)
+
+    def test_defaults(self):
+        found = load_project(self.config).translations[0]
+        self.assertEqual((found.original, found.versions, found.languages, found.known, found.review, found.base), ("en", "docs", ("ar",), ("ar",), False, "/"))
+
+
+class World:
+    """Edits a help at random and knows by itself which versions are wrong and which ones only have to be looked at."""
+
+    COLORS = {"red": "الأحمر", "green": "الأخضر", "blue": "الأزرق", "black": "الأسود", "yellow": "الأصفر"}
+
+    def __init__(self, seed: int, roots: list[Path]):
+        self.random, self.roots = random.Random(seed), roots
+        self.pages = {f"p{n}": self.fresh() for n in range(5)}
+        self.texts = {f"k{n}": f"Open box {n}" for n in range(4)}
+        self.versions = {k: f"افتح الصندوق {v[-1]}" for k, v in self.texts.items()}
+        for name in self.pages:
+            self.translate(name)
+        self.saved = {r: {} for r in roots}
+        self.told: dict[str, str] = {}  # sentence of each version in the last capture
+        self.basis: dict[str, str] = {}  # color that the original had when the version got its sentence
+        self.save()
+        self.captured()
+
+    def fresh(self) -> dict:
+        return {"color": self.random.choice([*self.COLORS]), "days": self.random.randint(3, 10), "version": None}
+
+    def translate(self, name: str) -> None:
+        self.pages[name]["version"] = {"color": self.pages[name]["color"], "days": self.pages[name]["days"], "only": True}
+
+    def step(self) -> str:
+        done = []
+        for _ in range(self.random.randint(1, 3)):
+            name, edit = self.random.choice(sorted(self.pages)), self.random.choice("color color days translate translate drop only typo add remove sweep key lost extra all".split())
+            page = self.pages[name]
+            gone, version = page["color"] is None, page["version"]
+            if edit in ("color", "days") and not gone:
+                page[edit] = self.fresh()[edit]
+            elif edit == "translate" and not gone:
+                self.translate(name)
+            elif edit == "drop" and not gone:
+                page["version"] = None
+            elif edit == "only" and version:
+                version["only"] = not version["only"]
+            elif edit == "typo" and version:
+                version["days"] = self.random.randint(3, 10)
+            elif edit == "add":
+                self.pages.setdefault(f"p{self.random.randint(5, 9)}", self.fresh())
+            elif edit == "remove" and sum(p["color"] is not None for p in self.pages.values()) > 2:
+                if version is None:
+                    del self.pages[name]
+                else:
+                    page["color"] = None
+            elif edit == "sweep":
+                self.pages = {n: p for n, p in self.pages.items() if p["color"] is not None}
+            elif edit == "key":
+                key = f"k{self.random.randint(0, 7)}"
+                self.texts[key], self.versions[key] = f"Open box {key[1]}", f"افتح الصندوق {key[1]}"
+            elif edit == "lost":
+                self.versions.pop(self.random.choice(sorted(self.texts)), None)
+            elif edit == "extra" and len(self.texts) > 2:
+                self.texts.pop(self.random.choice(sorted(self.texts)))
+            elif edit == "all":
+                for other in self.pages:
+                    if self.pages[other]["color"] is not None:
+                        self.translate(other)
+            done.append(f"{edit} {name}")
+        self.save()
+        return ", ".join(done)
+
+    def sentence(self, version: dict) -> str:
+        return f"يفتح الصندوق {self.COLORS[version['color']]} بعد {version['days']} أيام."
+
+    def captured(self) -> None:
+        """Every capture sees the present files, and nothing that happened between two captures."""
+        now = {n: self.sentence(p["version"]) for n, p in self.pages.items() if p["version"]}
+        for name, text in now.items():
+            if self.told.get(name) != text:
+                self.basis[name] = self.pages[name]["color"] or ""
+        self.told = now
+
+    def save(self) -> None:
+        files = {f"docs/i18n/{tag}.json": json.dumps(x, ensure_ascii=False) for tag, x in (("en", self.texts), ("ar", self.versions))}
+        for name, page in self.pages.items():
+            if page["color"] is not None:
+                files[f"docs/en/{name}.md"] = f"# Page {name}\n\nThe {page['color']} box opens after {page['days']} days.\n\nOnly administrators open box {name}.\n"
+            if version := page["version"]:
+                files[f"docs/ar/{name}.md"] = f"# صفحة {name}\n\n{self.sentence(version)}\n\nيفتح المسؤولون {'فقط ' if version['only'] else ''}الصندوق {name}.\n"
+        for root in self.roots:
+            for path in self.saved[root].keys() - files.keys():
+                (root / path).unlink()
+            for path, text in files.items():
+                if self.saved[root].get(path) != text:
+                    (root / path).parent.mkdir(parents=True, exist_ok=True)
+                    (root / path).write_text(text, encoding="utf-8", newline="\n")
+            self.saved[root] = dict(files)
+
+    def expected(self) -> tuple[dict[str, str], set[tuple[str, str]]]:
+        """Verdict of every version, and its errors by kind."""
+        verdicts, errors = {}, set()
+        for name, page in self.pages.items():
+            path, version, found, open_ = f"ar/{name}.md", page["version"], [], False
+            if page["color"] is None:
+                found.append("origin")
+            elif version is None:
+                found.append("page")
+            else:
+                found += (["value"] if version["days"] != page["days"] else []) + (["scope"] if not version["only"] else [])
+                open_ = self.basis[name] != page["color"] and version["days"] == page["days"]
+            errors |= {(kind, path) for kind in found}
+            verdicts[path] = "contradicted" if found else "insufficient" if open_ else "supported"
+        found = (["missing"] if self.texts.keys() - self.versions.keys() else []) + (["added"] if self.versions.keys() - self.texts.keys() else [])
+        errors |= {(kind, "i18n/ar.json") for kind in found}
+        verdicts["i18n/ar.json"] = "contradicted" if found else "supported"
+        return verdicts, errors
+
+
+class OracleTests(ProjectCase):
+    """An incremental run and a full run must both find exactly what the test did to the versions."""
+
+    def workspace(self, root: Path) -> Path:
+        config = root / "project.toml"
+        config.write_text('schema = 1\nproject = "sample-help"\nlanguages = ["en", "ar"]\nas_of = "2027-07-02T00:00:00Z"\n' + source_toml("docs", extra=LOCALES) + TRANSLATION.replace('labels = [{source = "docs", path = "i18n/{lang}.json"}]\n', ""), encoding="utf-8")
+        self.cli("init", config)
+        self.cli("watch", config, code=None)
+        return config
+
+    def observed(self, config: Path) -> tuple[dict[str, str], set[tuple[str, str]]]:
+        with Store.open(load_project(config).state, readonly=True) as store:
+            places = {o.id: o for o in store.heads("occurrence") if o.method == "translation"}
+            verdicts = {places[d.occurrence.partition("@")[0]].path: d.verdict for d in store.heads("decision") if places[d.occurrence.partition("@")[0]].state != "removed"}
+            errors = {(f.type.partition("/")[2], places[store.get(d).occurrence.partition("@")[0]].path) for f in store.heads("finding") if f.status == "open" for d in f.decisions}
+        return verdicts, errors
+
+    def replay(self, seed: int) -> None:
+        quick, full = self.base / "quick", self.base / "full"
+        world = World(seed, [quick, full])
+        left, right = self.workspace(quick), self.workspace(full)
+        self.assertEqual(self.observed(left), world.expected())
+        for step in range(8):
+            edits = world.step()
+            with self.subTest(step=step, edits=edits):
+                if world.random.random() < 0.3:  # A capture that no evaluation sees.
+                    world.captured()
+                    for config in (left, right):
+                        self.cli("snapshot", config)
+                    edits += ", then " + world.step()
+                world.captured()
+                self.cli("watch", left, code=None)
+                other = self.run_json("watch", right, "--full", code=None)
+                self.assertEqual([x for x in other["result"]["direct"] if x["unexplained"]], [])
+                self.assertEqual(self.observed(left), world.expected(), edits)
+                self.assertEqual(reference.state(left), reference.state(right))
+        self.assertEqual(self.run_json("watch", left, "--full", code=None)["result"]["direct"], [], "a full recheck repeats nothing")
+
+    def test_history_0(self):
+        self.replay(0)
+
+    def test_history_1(self):
+        self.replay(1)
+
+    def test_history_2(self):
+        self.replay(2)
+
+    def test_history_3(self):
+        self.replay(3)
+
+
+if __name__ == "__main__":
+    unittest.main()

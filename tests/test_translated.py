@@ -1,0 +1,240 @@
+"""Compare pages with their versions in another language. Labelled sets measure it, single cases explain it."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+from kazproof.compare.translated import name_of
+from kazproof.sources.translations import Exemption, Labels, Term, Translation, Way, alone, missing_fields, origin, places
+from support.site import page, told
+from support.translation import differences, translated
+
+EN = "# Delete records\n\nOnly administrators can delete records.\n\nRecords are kept for 30 days.\n"
+AR = "# حذف السجلات\n\nيمكن للمسؤولين فقط حذف السجلات.\n\nتُحفظ السجلات لمدة 30 يومًا.\n"
+
+
+class LabelledTests(unittest.TestCase):
+    def test_first_set(self):
+        self.assertEqual(differences("translations.toml"), ([], 55, 60))
+
+    def test_second_set(self):
+        self.assertEqual(differences("translations-check.toml"), ([], 30, 24))
+
+
+class PlaceTests(unittest.TestCase):
+    def spec(self, *pages: tuple[str, str], versions: str = "docs", languages: tuple[str, ...] = ("ar", "pt-BR"), **more) -> Translation:
+        return Translation("t", "docs", versions, "en", languages, more.pop("known", languages), tuple(Way(version, written) for written, version in pages), **more)
+
+    def found(self, spec: Translation, *paths: str) -> list[tuple[str, str, str]]:
+        return [(p.original, p.path, p.language) for p in places(spec, spec.pages, paths)]
+
+    def test_every_original_has_a_place_for_each_language(self):
+        spec = self.spec(("{lang}/{page}.md", "{lang}/{page}.md"), names={"pt-BR": "pt_br"})
+        self.assertEqual(self.found(spec, "en/a/b.md", "ar/x.md", "de/y.md", "en/c.txt"), [("en/a/b.md", "ar/a/b.md", "ar"), ("en/a/b.md", "pt_br/a/b.md", "pt-BR")])
+
+    def test_originals_without_a_language_in_their_path(self):
+        spec = self.spec(("{page}.md", "{page}.{lang}.md"))
+        self.assertEqual(self.found(spec, "a.md", "a.ar.md", "b/c.md")[:2], [("a.md", "a.ar.md", "ar"), ("a.md", "a.pt-BR.md", "pt-BR")])
+        self.assertEqual([x[0] for x in self.found(spec, "a.md", "a.ar.md", "a.fr.md")], ["a.md", "a.md", "a.fr.md", "a.fr.md"])  # `fr` is unknown here,
+        self.assertEqual([x[0] for x in self.found(self.spec(("{page}.md", "{page}.{lang}.md"), known=("ar", "pt-BR", "fr")), "a.md", "a.ar.md", "a.fr.md")], ["a.md", "a.md"])  # and here it is not.
+
+    def test_origin_of_a_version(self):
+        spec = self.spec(("{lang}/{page}.md", "{lang}/{page}.md"), names={"pt-BR": "pt_br"})
+        self.assertEqual([(x.original, x.language) if (x := origin(spec, spec.pages, p)) else None for p in ("pt_br/a.md", "ar/b/c.md", "en/a.md", "fr/a.md")], [("en/a.md", "pt-BR"), ("en/b/c.md", "ar"), None, None])
+
+    def test_versions_that_hold_their_original(self):
+        spec = self.spec(("", "{lang}/app.po"))
+        self.assertEqual([(p.original, p.path, p.language) for p in alone(spec, spec.pages, ("ar/app.po", "en/app.po", "ar/b.po"))], [("ar/app.po", "ar/app.po", "ar")])
+
+    def test_fields_that_only_one_side_has(self):
+        self.assertEqual(missing_fields(Way("{lang}/{page}.md", "{version}/{page}.md")), {"version"})
+        self.assertEqual(missing_fields(Way("{lang}.po")), set())
+
+
+class PageTests(unittest.TestCase):
+    def one(self, docs, path: str = "ar/a.md", **options) -> list[str]:
+        return told(translated(docs, **options).page(path))
+
+    def test_the_same_page_is_proven_with_its_measure(self):
+        found = translated({"en/a.md": EN, "ar/a.md": AR}).page("ar/a.md")
+        self.assertEqual((told(found), found.says), ([], "the Arabic version says the same, 3 of 3 passages were compared"))
+        self.assertEqual({*found.reads}, {"file:source:docs en/a.md", "file:source:docs ar/a.md"})
+
+    def test_both_directions(self):
+        self.assertEqual(self.one({"en/a.md": EN, "ar/a.md": AR}, "en/a.md", original="ar", languages=("en",)), [])
+        found = self.one({"en/a.md": EN.replace("Only administrators", "All users"), "ar/a.md": AR}, "en/a.md", original="ar", languages=("en",))
+        self.assertEqual([x.partition(":")[0] for x in found], ["High scope"])
+
+    def test_a_missing_page(self):
+        self.assertEqual(self.one({"en/a.md": EN}), ["Medium page: There is no Arabic version of en/a.md. It belongs at ar/a.md"])
+        self.assertEqual(self.one({"en/a.md": EN}, fallback={"ar": "en"}), ["Low page: There is no Arabic version of en/a.md. Readers get it in English, as the project declares"])
+        self.assertEqual(self.one({"en/a.md": EN}, "fr/a.md", languages=("fr",)), ["Medium page: There is no French version of en/a.md. It belongs at fr/a.md"])
+
+    def test_drafts_and_old_pages_need_no_version(self):
+        self.assertEqual(self.one({"en/a.md": f"---\ndraft: true\n---\n{EN}"}), [])
+        self.assertEqual(self.one({"en/a.md": f"---\ndraft: true\n---\n{EN}", "ar/a.md": AR}), ["High draft: The original is a draft, the Arabic version does not say so"])
+        self.assertEqual(self.one({"en/a.md": EN, "ar/a.md": f"---\ndraft: true\n---\n{AR.replace('30', '14')}"}), ["Medium draft: The Arabic version is a draft, the original is valid"])
+
+    def test_what_cannot_be_read_is_open(self):
+        self.assertTrue(self.one({"en/a.md": EN, "ar/a.md": b"\xff\xfe\x00"})[0].startswith("open Medium page: ar/a.md cannot be read"))
+        self.assertTrue(self.one({"en/a.md": b"\xc3\x28", "ar/a.md": AR})[0].startswith("open Medium page: en/a.md cannot be read"))
+        self.assertEqual(self.one({"en/a.md": EN, "ar/a.md": AR}, "ar/b.md"), ["open Medium page: No original belongs to ar/b.md any more"])
+
+    def test_a_language_without_vocabulary(self):
+        fr = "# Supprimer\n\nSeuls les administrateurs peuvent supprimer.\n\nConservé pendant 14 jours.\n"
+        found = self.one({"en/a.md": EN, "fr/a.md": fr}, "fr/a.md", languages=("fr",))
+        self.assertEqual([x.partition(":")[0] for x in found], ["High value", "open Medium unread"])
+
+    def test_versions_in_a_source_of_their_own(self):
+        found = translated({"en/a.md": EN, "en/b.md": EN}, {"a.md": AR.replace("30", "14")}, pages=(Way("{page}.md", "en/{page}.md"),))
+        self.assertEqual({p: [x.partition(":")[0] for x in told(found.page(p))] for p in found.pages}, {"a.md": ["High value"], "b.md": ["Medium page"]})
+
+    def test_links_can_name_pages_that_do_not_exist_yet(self):
+        docs = {"en/a.md": "# A\n\nRead [the guide](b.md) first.\n", "en/b.md": EN, "ar/a.md": "# أ\n\nاقرأ [الدليل](b.md) أولًا.\n"}
+        found = translated(docs)
+        self.assertEqual(told(found.page("ar/a.md")), [])
+        self.assertEqual([x.partition(":")[0] for x in told(found.page("ar/b.md"))], ["Medium page"])
+        docs |= {"ar/a.md": docs["ar/a.md"].replace("b.md", "../en/b.md"), "ar/b.md": AR}
+        self.assertEqual([x.partition(":")[0] for x in self.one(docs)], ["Low link"])
+
+    def test_captured_pages(self):
+        body = "<h1>Delete records</h1><p>Only administrators can delete records.</p><p class='x'>Kept for 30 days.</p>"
+        other = "<h1>حذف السجلات</h1><p>يمكن للمسؤولين فقط حذف السجلات.</p><p class='x'>تُحفظ لمدة 30 يومًا.</p>"
+        ways = {"pages": (Way("{lang}/{page}.html", "{lang}/{page}.html"),), "content": "main"}
+        self.assertEqual(self.one({"en/a.html": page(body), "ar/a.html": page(other, "ar")}, "ar/a.html", **ways), [])
+        hidden = page(other, "ar", head='<link rel="stylesheet" href="/a.css">')
+        self.assertEqual([x.partition(":")[0] for x in self.one({"en/a.html": page(body), "ar/a.html": hidden, "a.css": ".x { display: none }"}, "ar/a.html", **ways)], ["Medium missing"])
+        self.assertEqual([x.partition(":")[0] for x in self.one({"en/a.html": page(body), "ar/a.html": hidden}, "ar/a.html", **ways)], ["open Medium unread"])
+        self.assertEqual(self.one({"en/a.html": page(body), "ar/a.html": page(other, "ar").replace('lang="ar"', 'lang="en"')}, "ar/a.html", **ways), ["Medium language: ar/a.html says that it is in en, it should be in ar"])
+        self.assertTrue(self.one({"en/a.html": page(body), "ar/a.html": page(other, "ar")}, "ar/a.html", **{**ways, "content": "#text"})[0].startswith("open Medium page: en/a.html"))
+
+    def test_an_error_page_is_no_translation(self):
+        self.assertEqual([x.partition(":")[0] for x in self.one({"en/a.md": EN, "ar/a.md": "# الصفحة غير موجودة\n\nتعذر العثور على الصفحة.\n"})], ["High page"])
+
+    def test_a_version_without_an_original(self):
+        spec = translated([{"en/a.md": EN, "en/b.md": EN, "ar/a.md": AR, "ar/b.md": AR}, {"en/a.md": EN, "ar/a.md": AR, "ar/b.md": AR, "ar/c.md": AR}])
+        self.assertEqual({p: told(spec.stray(p)) for p in spec.strays}, {
+            "ar/b.md": ["Medium origin: The original en/b.md was removed, the Arabic version ar/b.md is still there"], "ar/c.md": ["Low origin: There is no original for ar/c.md. It belongs at en/c.md"]})
+        self.assertEqual({p.kind for p in spec.pairs()}, {"page", "origin"})
+
+    def test_a_person_has_to_confirm_if_the_project_asks_for_it(self):
+        found = translated({"en/a.md": EN, "ar/a.md": AR}, review=True)
+        self.assertEqual(told(found.page("ar/a.md")), ["open Medium review: Nobody who knows Arabic has confirmed ar/a.md yet. Record it with kazproof review decide"])
+        wrong = translated({"en/a.md": EN, "ar/a.md": AR.replace("30", "14")}, review=True)
+        self.assertEqual([x.partition(":")[0] for x in told(wrong.page("ar/a.md"))], ["High value"])
+
+
+class StaleTests(unittest.TestCase):
+    def one(self, *states: tuple[str, str], **options) -> list[str]:
+        return told(translated([{"en/a.md": en, "ar/a.md": ar} for en, ar in states], **options).page("ar/a.md"))
+
+    def test_a_change_that_the_version_does_not_have(self):
+        new = EN.replace("Records are kept for 30 days.", "Records are kept for 30 days in the archive.")
+        found = self.one((EN, AR), (new, AR))
+        self.assertEqual(found, ["open Medium stale: The original changed from “Records are kept for 30 days.” to “Records are kept for 30 days in the archive.”, the Arabic version did not change since"])
+
+    def test_the_version_followed(self):
+        new, version = EN.replace("30 days", "30 days in the archive"), AR.replace("يومًا", "يومًا في الأرشيف")
+        self.assertEqual(self.one((EN, AR), (new, AR), (new, version)), [])
+        self.assertEqual(self.one((EN, AR), (new, version)), [])  # Both changed between two captures.
+
+    def test_a_version_that_was_right_before_its_original(self):
+        self.assertEqual(self.one((EN.replace("30", "14"), AR), (EN, AR)), [])
+
+    def test_a_changed_value_is_one_difference_with_its_reason(self):
+        spec = translated([{"en/a.md": EN, "ar/a.md": AR}, {"en/a.md": EN.replace("30", "14"), "ar/a.md": AR}])
+        points = spec.page("ar/a.md").points
+        self.assertEqual([(p.severity, p.kind, p.open, p.note) for p in points], [("High", "value", False, "the original changed later")])
+
+    def test_marks_and_letters_need_no_translation(self):
+        self.assertEqual(self.one((EN, AR), (EN.replace("Records are kept for 30 days.", "Records are kept, for 30 Days"), AR)), [])
+
+    def test_a_version_that_came_later_follows_what_it_was_made_from(self):
+        new, last = EN.replace("30 days", "30 days in the archive"), EN.replace("30 days", "30 days in the old archive")
+        found = self.one((EN, "# حذف\n"), (new, AR), (last, AR))
+        self.assertEqual(len(found), 1)
+        self.assertIn("changed from “Records are kept for 30 days in the archive.”", found[0])
+
+    def test_an_earlier_content_that_could_not_be_read_says_nothing(self):
+        states = [{"en/a.md": b"\xc3\x28", "ar/a.md": AR}, {"en/a.md": EN, "ar/a.md": AR}]
+        self.assertEqual(told(translated(states).page("ar/a.md")), [])
+
+    def test_an_original_that_came_back_is_not_new(self):
+        new = EN.replace("30 days", "30 days in the archive")
+        self.assertEqual(len(self.one((EN, AR), (new, AR), (EN, AR))), 0)
+
+
+class DeclaredTests(unittest.TestCase):
+    def one(self, version: str, *rules: Exemption, original: str = EN) -> tuple[list[str], list[str]]:
+        found = translated({"en/a.md": original, "ar/a.md": version}, exceptions=rules).page("ar/a.md")
+        return [x.partition(":")[0] for x in told(found)], [r for r, _ in found.omitted]
+
+    def test_an_exception_covers_what_it_names_and_no_more(self):
+        original = EN + "\n## Legal notice\n\nA local office answers within 5 days.\n"
+        self.assertEqual(self.one(AR, original=original)[1], [])
+        self.assertEqual(self.one(AR, Exemption("law", "Another law applies", headings=("Legal notice",)), original=original), ([], ["law"]))
+        self.assertEqual(self.one(AR.replace("30", "14"), Exemption("law", "x", headings=("Legal notice",)), original=original)[0], ["High value"])
+        self.assertEqual(self.one(AR.replace("30", "14"), Exemption("days", "x", texts=("Records are kept*",))), ([], ["days"]))
+        for other in (Exemption("x", "x", texts=("Records are lost*",)), Exemption("x", "x", pages=("en/b.md",)), Exemption("x", "x", languages=("fr",)), Exemption("x", "x", kinds=("scope",))):
+            with self.subTest(other):
+                self.assertEqual(self.one(AR.replace("30", "14"), other), (["High value"], []))
+
+    def test_an_exception_never_covers_what_could_not_be_compared(self):
+        found = translated({"en/a.md": EN, "fr/a.md": "# Supprimer\n\nPhrase.\n\nConservé pendant 30 jours.\n"}, languages=("fr",), exceptions=(Exemption("all", "x"),)).page("fr/a.md")
+        self.assertEqual([x.partition(":")[0] for x in told(found)], ["open Medium unread"])
+
+    def test_names_of_the_program_come_from_the_edition_of_the_page(self):
+        app = {f"{version}/{tag}.json": json.dumps({"save": name}, ensure_ascii=False) for version, tag, name in (("v1", "en", "Save"), ("v1", "ar", "حفظ"), ("v2", "en", "Save"), ("v2", "ar", "تخزين"))}
+        docs = {f"{tag}/{version}/a.md": text for version in ("v1", "v2") for tag, text in (("en", "# Edit\n\nClick **Save**.\n"), ("ar", "# تعديل\n\nانقر على **حفظ**.\n"))}
+        found = translated(docs, labels=app, shown=(Labels("app", "{version}/{lang}.json"),), pages=(Way("{lang}/{version}/{page}.md", "{lang}/{version}/{page}.md"),))
+        self.assertEqual({p: [x.partition(":")[0] for x in told(found.page(p))] for p in found.pages}, {"ar/v1/a.md": [], "ar/v2/a.md": ["Medium label"]})
+        gone = translated(docs, labels={"v1/en.json": app["v1/en.json"]}, shown=(Labels("app", "{version}/{lang}.json"),), pages=(Way("{lang}/{version}/{page}.md", "{lang}/{version}/{page}.md"),))
+        self.assertIn("open Medium unread", [x.partition(":")[0] for x in told(gone.page("ar/v1/a.md"))])
+
+    def test_terms_belong_to_the_project(self):
+        terms = (Term("workspace", {"en": ("workspace",), "ar": ("مساحة العمل",)}, avoid={"ar": ("بيئة العمل",)}, gender={"ar": "f"}),)
+        docs = {"en/a.md": "# Share\n\nOpen the workspace.\n", "ar/a.md": "# مشاركة\n\nافتح بيئة العمل.\n"}
+        self.assertEqual([x.partition(":")[0] for x in told(translated(docs, terms=terms).page("ar/a.md"))], ["Medium term"])
+        self.assertEqual(told(translated({**docs, "ar/a.md": "# مشاركة\n\nافتح مساحة العمل.\n"}, terms=terms).page("ar/a.md")), [])
+
+
+class CatalogTests(unittest.TestCase):
+    WAYS = {"pages": (), "catalogs": (Way("i18n/{lang}.json", "i18n/{lang}.json"),)}
+
+    def files(self, original: dict, version: dict | None) -> dict[str, str]:
+        return {f"i18n/{tag}.json": json.dumps(x, ensure_ascii=False) for tag, x in (("en", original), ("ar", version)) if x is not None}
+
+    def test_catalogs_are_compared_and_missed(self):
+        self.assertEqual(told(translated(self.files({"a": "Save"}, {"a": "حفظ"}), **self.WAYS).catalog("i18n/ar.json")), [])
+        self.assertEqual(told(translated(self.files({"a": "Save"}, None), **self.WAYS).catalog("i18n/ar.json")), ["Medium page: There is no Arabic version of i18n/en.json. It belongs at i18n/ar.json"])
+        broken = translated({**self.files({"a": "Save"}, None), "i18n/ar.json": "{"}, **self.WAYS)
+        self.assertTrue(told(broken.catalog("i18n/ar.json"))[0].startswith("open Medium page: i18n/ar.json cannot be read"))
+
+    def test_texts_whose_original_changed(self):
+        one, two = {"a": "Save", "b": "Records are deleted after 30 days"}, {"a": "حفظ", "b": "تُحذف السجلات بعد 30 يومًا"}
+        new = {"a": "Save", "b": "Records are deleted from the archive after 30 days"}
+        found = told(translated([self.files(one, two), self.files(new, two)], **self.WAYS).catalog("i18n/ar.json"))
+        self.assertEqual([x.partition(":")[0] for x in found], ["open Medium stale"])
+        self.assertIn("1 Arabic text has not changed since the original did: b from", found[0])
+        fixed = {**two, "b": "تُحذف السجلات من الأرشيف بعد 30 يومًا"}
+        self.assertEqual(told(translated([self.files(one, two), self.files(new, two), self.files(new, fixed)], **self.WAYS).catalog("i18n/ar.json")), [])
+
+    def test_catalogs_that_hold_their_original(self):
+        entry = lambda en, ar, mark="": f'{mark}msgid "{en}"\nmsgstr "{ar}"\n\n'  # noqa: E731
+        text = entry("Save", "حفظ") + entry("Delete after %d days", "احذف بعد %d أيام") + entry("Never share it", "شاركه") + entry("Open", "") + entry("Close", "أغلق", "#, fuzzy\n")
+        found = translated({"ar/app.po": text}, pages=(), catalogs=(Way("{lang}/app.po"),))
+        self.assertEqual([p.kind for p in found.pairs()], ["catalog"])
+        self.assertEqual([x.partition(":")[0] for x in told(found.catalog("ar/app.po"))], ["High meaning", "Medium missing", "Medium draft"])
+
+
+class NameTests(unittest.TestCase):
+    def test_languages_are_named(self):
+        self.assertEqual([name_of(t) for t in ("ar", "en-GB", "pt_BR", "zh-Hant", "xx")], ["Arabic", "English (GB)", "Portuguese (BR)", "Chinese (Hant)", "xx"])
+
+
+if __name__ == "__main__":
+    unittest.main()

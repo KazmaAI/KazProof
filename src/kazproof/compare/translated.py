@@ -14,7 +14,7 @@ from math import log
 import re
 import unicodedata
 
-from ..extract.languages import GENERIC, Language, folded, key, language, vocabulary
+from ..extract.languages import GENERIC, NAMES, Language, folded, key, language, vocabulary
 from ..extract.quantities import Fact, convert, facts
 from ..extract.regions import Document
 from ..extract.statements import analyse, sentences
@@ -740,7 +740,10 @@ def _example(left: Unit, right: Unit) -> list[tuple[str, str, str]]:
 # Whole pages ----------------------------------------------------------------------------------------------------
 
 def name_of(tag: str) -> str:
-    return language(tag).name or tag
+    """The English name, with the region if the tag has one."""
+    main, _, rest = tag.replace("_", "-").partition("-")
+    name = language(tag).name or NAMES.get(main.casefold(), main)
+    return f"{name} ({rest})" if rest else name
 
 
 def foreign(text: str, tag: str, other: str, original: str = "") -> bool:

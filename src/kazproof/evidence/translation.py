@@ -21,7 +21,7 @@ from ..extract import css
 from ..extract.catalogs import Message, Messages, bare
 from ..sources.translations import Place, Translation, alone, exempts, origin, places
 from .links import TRANSLATED
-from .past import Content, Earlier, Past
+from .past import Earlier, Past
 from .points import Examined, Pair
 from .rendered import Rendered
 from .stated import Glossary, page_info
@@ -29,6 +29,7 @@ from .view import View
 
 VERSION = f"1.{COMPARISON}.{catalogs.VERSION}"
 PAGE, CATALOG, ORIGIN = "page", "catalog", "origin"  # what a pair says: a version says the same as its original, or it has one
+History = list[tuple[int, Mapping[str, str] | None]]
 EARLIER = 50  # earlier contents of a file in which the origin of a passage is looked for
 _STATES = {"draft": "a draft", "archived": "replaced or archived"}
 
@@ -294,42 +295,41 @@ class Translated:
     def _earlier(self) -> tuple[Earlier, Earlier]:
         return tuple(Earlier(self._pasts(v.source), v, v.content) for v in (self.source, self.versions))
 
-    def _history(self, side: int, path: str, read: Callable[[View], Mapping[str, str]]) -> tuple[int, list[tuple[Content, Mapping[str, str]]]]:
-        """When the file got its present content, and the texts that it had before, the latest first."""
-        past, found = self._earlier[side], []
-        for view, content in past.of(path, EARLIER):
+    def _history(self, side: int, path: str, read: Callable[[View], Mapping[str, str]]) -> History:
+        """What the file said and since when, the present first. Nothing can be said about a content that was not readable."""
+        found: History = []
+        for start, view in self._earlier[side].periods(path, EARLIER):
             try:
-                found.append((content, read(view)))
+                found.append((start, read(view)))
             except InvalidInput:
-                continue  # An earlier version was not readable, so nothing can be said about it.
-        return past.since(path), found
+                found.append((start, None))
+        return found
 
     @staticmethod
-    def _since(text: str, now: int, before: Iterable[tuple[Content, Mapping[str, str]]]) -> tuple[int, Mapping[str, str] | None]:
-        """The capture in which a passage appeared, and the texts right before it."""
-        for content, texts in before:
-            if text not in texts:
-                return now, texts
-            now = content.since
-        return 0, None
+    def _source_of(text: str, originals: History, versions: History) -> Mapping[str, str]:
+        """What the original said when the version got this passage."""
+        since = 0
+        for start, texts in versions:
+            if texts is None or text not in texts:
+                break
+            since = start
+        return next((texts for start, texts in originals if start <= since), originals[-1][1]) or {}
 
     def _stale(self, result: Examined, place: Place, rules: Pages) -> None:
         """Passages whose original changed later than they did."""
         spec, tag, name = self.spec, place.language, name_of(place.language)
         read = lambda language: lambda path: lambda view: {u.plain: u.text for u in read_version(view.document(path), language, spec.variables).units if u.form != "code"}  # noqa: E731
-        since, before = self._history(0, place.original, read(spec.original)(place.original))
-        if not before:
+        before = self._history(0, place.original, read(spec.original)(place.original))
+        if len(before) < 2:
             return
-        own, former = self._history(1, place.path, read(tag)(place.path))
+        own = self._history(1, place.path, read(tag)(place.path))
         known = {tidy(p.text) for p in result.points if not p.open and p.kind in ("value", "meaning", "scope")}
         for index, target in rules.stands.items():
             unit, other = rules.left.units[index], rules.right.units[target]
             if unit.form == "code" or target in rules.foreign:
                 continue
-            changed, texts = self._since(unit.plain, since, before)
-            if texts is None or self._since(other.plain, own, former)[0] >= changed:
-                continue
-            old = _nearest(unit.plain, texts)
+            texts = self._source_of(other.plain, before, own)
+            old = _nearest(unit.plain, texts) if unit.plain not in texts else None
             if old is None or not self._matters(old, unit.text, other.text, tag, rules.context):
                 continue
             told = f"The original changed from {quote(old, 120)} to {quote(unit.text, 120)}, the {name} version did not change since"
@@ -390,10 +390,10 @@ class Translated:
     def _stale_texts(self, result: Examined, place: Place, left: Messages, right: Messages) -> None:
         spec, tag = self.spec, place.language
         texts = lambda messages: {f"{k}\0{m.own.text}\0{m.own.forms}": m.own.text for k, m in messages.items.items()}  # noqa: E731
-        since, before = self._history(0, place.original, lambda view: texts(view.messages(place.original, spec.original)))
-        if not before:
+        before = self._history(0, place.original, lambda view: texts(view.messages(place.original, spec.original)))
+        if len(before) < 2:
             return
-        own, former = self._history(1, place.path, lambda view: texts(view.messages(place.path, tag)))
+        own = self._history(1, place.path, lambda view: texts(view.messages(place.path, tag)))
         told: list[tuple[str, Message, Message]] = []
         sure = {p.heading[0] for p in result.points if not p.open and p.heading and p.kind in ("value", "meaning", "scope", "placeholder")}
         context = self._context_of_texts(tag)
@@ -401,9 +401,9 @@ class Translated:
             two = right.items.get(key)
             if two is None or not two.text.strip() or two.state or key in sure:
                 continue
-            changed, old_texts = self._since(f"{key}\0{one.own.text}\0{one.own.forms}", since, before)
-            old = next((t for k, t in (old_texts or {}).items() if k.split("\0", 1)[0] == key), None)
-            if old is None or self._since(f"{key}\0{two.own.text}\0{two.own.forms}", own, former)[0] >= changed or not self._matters(bare(old), bare(one.own.text), bare(two.text), tag, context):
+            source = self._source_of(f"{key}\0{two.own.text}\0{two.own.forms}", before, own)
+            old = next((t for k, t in source.items() if k.split("\0", 1)[0] == key), None)
+            if old is None or f"{key}\0{one.own.text}\0{one.own.forms}" in source or not self._matters(bare(old), bare(one.own.text), bare(two.text), tag, context):
                 continue
             told.append((old, one.own, two))
         if told:
