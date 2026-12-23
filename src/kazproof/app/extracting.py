@@ -83,7 +83,7 @@ class PageWriter:
     def _recorded(self, former: str) -> tuple[list[r.Occurrence], list[r.Occurrence]]:
         """Extracted and hand-recorded statements on this page. `former` is its path before it was renamed."""
         found: dict[str, r.Occurrence] = {}
-        for path in {self.path, former}:
+        for path in dict.fromkeys((self.path, former)):
             for name, value in (("path", f"{self.view.source} {path}"), ("place", path)):
                 for ident in self.store.lookup(name, value, kind="occurrence"):
                     item = self.store.get(ident)

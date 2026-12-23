@@ -81,7 +81,7 @@ def _save(store: Store, change: Change, claim: r.Claim, found: dict[str, list[Li
         if store.find(selector.id) is None:
             change.save(selector)
         change.save(binding)
-    for ident in active - wanted.keys():
+    for ident in sorted(active - wanted.keys()):
         change.save(replace(own[ident], role="none"))
     return not active
 

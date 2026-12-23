@@ -97,6 +97,7 @@ class Language:
     group: str = ","
     units: Mapping[str, str] = field(default_factory=dict)
     rated: str = r"(?!)"  # `per` and its like, before the unit that an amount is for
+    repeated: str = r"(?!)"  # the same, but only for a time, as in `every day`
     briefly: str = r"(?!)"  # the same directly behind the amount and only for a time, as in `twice a day`
     recurring: Mapping[str, str] = field(default_factory=dict)  # `monthly` and its like
     unrated: str = r"(?!)"  # words behind such a unit that make it a date, as in `in the last month`

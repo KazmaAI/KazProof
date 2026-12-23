@@ -170,7 +170,7 @@ def related(store: Store, rows: Iterable[Mapping[str, Any]]) -> list[dict[str, A
                 key = (edges[0].kind, text)
                 groups[key].add(node)
                 why[key] = f"{RELATIONS[edges[0].kind]} of “{text[:80]}”"
-        for claim in {x["claim"] for x in members}:
+        for claim in sorted({x["claim"] for x in members}):
             for edge in graph.outgoing(claim):
                 key = (edge.kind, edge.target if edge.kind == "topic" else claim)
                 if edge.kind == "topic" and key not in groups:

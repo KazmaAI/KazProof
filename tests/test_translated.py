@@ -131,6 +131,86 @@ class PageTests(unittest.TestCase):
         self.assertEqual([x.partition(":")[0] for x in told(wrong.page("ar/a.md"))], ["High value"])
 
 
+class RuleTests(unittest.TestCase):
+    """One small page for each rule that the labelled sets do not decide."""
+
+    def one(self, original: str, version: str, tag: str = "ar") -> list[str]:
+        return told(translated({"en/a.md": original, f"{tag}/a.md": version}, languages=(tag,)).page(f"{tag}/a.md"))
+
+    def test_sentences_are_joined_and_split(self):
+        for original, version in (
+                ("Open the file. Choose a format. Click Save.", "افتح الملف واختر التنسيق ثم انقر فوق حفظ."),
+                ("Exports are kept for 30 days and are deleted after that, so download them early.", "تُحفظ ملفات التصدير لمدة 30 يومًا. ثم تُحذف. لذلك نزّلها مبكرًا.")):
+            with self.subTest(original):
+                self.assertEqual(self.one(original, version), [])
+
+    def test_a_neighbour_does_not_hide_a_missing_sentence(self):
+        plans = "The basic plan has 5 seats, the large plan has 25 seats.", "تشمل الخطة الأساسية 5 مقاعد، وتشمل الخطة الكبيرة 25 مقعدًا."
+        self.assertEqual(self.one(plans[0] + " Choose a format.", plans[1]), ["Medium missing: The sentence “Choose a format.” is missing in the Arabic version"])
+        self.assertEqual(self.one("Open `config/server.yaml` and set the port: Download links expire after 24 hours. The office is open every day except Friday.",
+                                  "افتح `config/server.yaml` وعيّن المنفذ: تنتهي صلاحية روابط التنزيل بعد يوم واحد."),
+                         ["High missing: The sentence “The office is open every day except Friday.” is missing in the Arabic version"])
+
+    def test_a_figure_that_moved_is_a_question(self):
+        self.assertEqual(self.one("Exports are deleted. Administrators can restore them within 30 days.", "تُحذف ملفات التصدير بعد 30 يومًا. ويمكن للمسؤولين استعادتها."),
+                         ["open Medium value: The passage “Administrators can restore them within 30 days.” says 30 days, the Arabic version says it in “تُحذف ملفات التصدير بعد 30 يومًا.”"])
+        found = self.one("The files are deleted after 30 days, and only administrators can restore them.\n\nEvery member can read the files.",
+                         "تُحذف الملفات، ولا يمكن استعادتها إلا للمسؤولين.\n\nخلال 30 يومًا يمكن لكل عضو قراءة الملفات.")
+        self.assertEqual([x.partition(":")[0] for x in found], ["open Medium value"])
+
+    def test_a_doubt_is_no_certain_difference(self):
+        self.assertEqual(self.one("To add a policy, your organization must verify the domain.", "لإضافة سياسة، على مؤسستك إثبات ملكية النطاق."),
+                         ["open Medium meaning: The passage “To add a policy, your organization must verify the domain.” may differ: no word says that this is a duty"])
+
+    def test_unknown_words_prove_nothing(self):
+        names = (("quorl", "bandrix", "flims"), ("tresk", "nubble", "gorps"), ("plinth", "cromlech", "tarries"), ("zither", "mandrel", "squeaks"))
+        version = "تطنّ السدفة في الدجى.\n\nيخفق النجاد على العتبة.\n\nتهمس الأسنّة للغدير.\n\nيرتجّ الخوان من القعقعة."
+        found = self.one("\n\n".join(f"The {a} of the {b} {c}." for a, b, c in names), version)
+        self.assertEqual(found, ["open Medium unread: 4 of 4 passages share too few words to tell that they belong together. Only their place matches, as in “The quorl of the bandrix flims.”"])
+
+    def test_figures_and_lengths_pair_passages_of_an_unknown_language(self):
+        found = self.one("Exports are kept for 30 days.\n\nOnly administrators can delete them.\n\nAsk them.", "Les exports sont conservés pendant 30 jours.\n\nDemandez-leur.", "fr")
+        self.assertEqual(found, ["open High missing: The passage “Only administrators can delete them.” is missing in the French version",
+                                 "open Medium unread: There is no vocabulary for French, so only figures, code, links and the number of passages were compared"])
+
+    def test_a_long_warning_is_one_report(self):
+        self.assertEqual(self.one("> [!WARNING]\n> Deleted records cannot be restored.\n>\n> Export the records first.\n", "لا يمكن استعادة السجلات المحذوفة.\n\nصدّر السجلات أولًا.\n"),
+                         ["Medium notice: The warning “Deleted records cannot be restored.” is ordinary text in the Arabic version"])
+
+    def test_code_and_examples(self):
+        self.assertEqual(self.one("Run `records export --days 30`.", "شغّل `30 records export --days`."), ["High direction: “records export --days 30” reads “30 records export --days”, its parts changed places"])
+        self.assertEqual(self.one("Run `records export`.", "شغّل `records \u200fexport`."), ["High direction: “records export” contains characters that nobody sees, so a copy of it does not work"])
+        self.assertEqual(self.one('```sh\necho "The export is finished"\n```', '```sh\necho "انتهى التصدير"\n```'), [])
+        self.assertEqual(self.one('```sh\necho "The export is finished"\n```', '```sh\necho "OK"\n```'), [])
+        self.assertEqual([x.partition(":")[0] for x in self.one('```sh\nkit export "csv"\n```', '```sh\nkit export "جدول"\n```')], ["High code"])  # One word can be a value.
+        self.assertEqual([x.partition(":")[0] for x in self.one('```sh\necho "The export is finished"\n```', '```sh\nprint "انتهى التصدير"\n```')], ["High code"])
+        self.assertEqual([x.partition(":")[0] for x in self.one("The message is `3 files`.", "الرسالة هي `3 ملف`.")], ["High code"])  # The grammar of code is nobody's business.
+
+    def test_tables(self):
+        table = "| Plan | Seats |\n|---|---|\n| Basic | 5 |\n| Medium | 10 |\n| Large | 25 |\n"
+        self.assertEqual(self.one(table, "| الخطة | المقاعد |\n|---|---|\n| الأساسية | 5 |\n| الكبيرة | 25 |\n"), ["Medium missing: The table row “Medium | 10” is missing in the Arabic version"])
+        self.assertEqual(self.one("| Role | What it can do |\n|---|---|\n| Administrator | Delete all records |\n| Member | Read the records |\n",
+                                  "| الدور | ما يمكنه فعله |\n|---|---|\n| Administrator | Delete all records |\n| العضو | قراءة السجلات |\n"),
+                         ["Medium untranslated: “Administrator | Delete all records” is still in English"])
+
+    def test_what_nobody_translated(self):
+        self.assertEqual(self.one(EN, EN), ["Medium untranslated: The page is still in English"])
+        warning = "\n\n> [!WARNING]\n> Deleted records cannot be restored by anyone.\n"
+        self.assertEqual(self.one("Export the records." + warning, "صدّر السجلات." + warning), ["High untranslated: “Deleted records cannot be restored by anyone.” is still in English"])
+
+    def test_links(self):
+        link = "[price list](https://example.com/prices)"
+        self.assertEqual(self.one(f"Export the records.\n\nRead the {link} before you order.\n", "صدّر السجلات.\n"), ["Medium missing: The passage “Read the price list before you order.” is missing in the Arabic version"])
+        self.assertEqual(self.one(f"Read the {link}.\n\nThe {link} changes every year.\n", "اقرأ [قائمة الأسعار](https://example.com/prices).\n\nتتغير قائمة الأسعار كل عام.\n"),
+                         ["Medium link: The link “price list” to https://example.com/prices is missing in the Arabic version"])
+
+    def test_pictures_and_settings(self):
+        self.assertEqual(self.one("Open the menu.\n\n![The menu](menu-en.png)\n", "افتح القائمة.\n\n![القائمة](menu-ar.png)\n"), [])
+        self.assertEqual(self.one("Open the menu.\n\n![The menu](menu.png)\n", "افتح القائمة.\n\n![](menu.png)\n"), ["Low image: The picture “The menu” has no description in the Arabic version"])
+        self.assertEqual(self.one("---\ntitle: Prices\ndescription: What our plans cost\n---\nExport the records.\n", "---\ntitle: الأسعار\n---\nصدّر السجلات.\n"),
+                         ["Low description: The description “What our plans cost” is missing in the Arabic version"])
+
+
 class StaleTests(unittest.TestCase):
     def one(self, *states: tuple[str, str], **options) -> list[str]:
         return told(translated([{"en/a.md": en, "ar/a.md": ar} for en, ar in states], **options).page("ar/a.md"))

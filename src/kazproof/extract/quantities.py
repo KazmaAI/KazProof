@@ -159,12 +159,14 @@ def _rates(text: str, at: int, pack: Language) -> tuple[str, ...]:
     rest = folded(re.split(r"[.;:\n\u061b]", text[at:at + 90])[0])[0]
     found: list[str] = []
     while True:
-        gap = r"(?:\s+[^\W\d]+){0,3}?" if not found else r"(?:\s+[^\W\d]+)?"
+        gap = r"(?P<gap>(?:\s+[^\W\d]+){0,3}?)" if not found else r"(?P<gap>(?:\s+[^\W\d]+)?)"
         behind = r"(?!\s+(?:" + pack.unrated + r")(?!\w))"
-        for pattern, timed in ((rf"{gap}\s*[(,]?\s*(?:/|(?<!\w)(?:{pack.rated})\s)\s*({_WORD}){behind}", False), (rf"\s+(?:{pack.briefly})\s+({_WORD}){behind}", True), (rf"\s+({_WORD})", None)):
+        for pattern, timed in ((rf"{gap}\s*[(,]?\s*(?:/|(?<!\w)(?:{pack.rated})\s)\s*(?P<unit>{_WORD}){behind}", False), (rf"{gap}\s+(?:{pack.repeated})\s+(?P<unit>{_WORD}){behind}", True),
+                               (rf"\s+(?:{pack.briefly})\s+(?P<unit>{_WORD}){behind}", True), (rf"\s+(?P<unit>{_WORD})", None)):
             if match := re.match(pattern, rest):
-                unit = pack.recurring.get(match[1]) if timed is None else pack.word(pack.units, match[1])
-                if unit and unit not in ("time", "version", "percent") and not (timed and UNITS.get(str(unit), ("",))[0] not in ("duration", "calendar")):
+                unit = pack.recurring.get(match["unit"]) if timed is None else pack.word(pack.units, match["unit"])
+                between = match.groupdict().get("gap") or ""
+                if unit and unit not in ("time", "version", "percent") and not (timed and UNITS.get(str(unit), ("",))[0] not in ("duration", "calendar")) and not any(w in pack.auxiliaries for w in between.split()):
                     break
         else:
             return tuple(sorted(set(found)))

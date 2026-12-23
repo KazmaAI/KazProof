@@ -156,6 +156,10 @@ class PeerTests(unittest.TestCase):
         self.assertEqual(peers([replace(first, scope=Scope(dims={"plan": ("pro",)})), replace(second, scope=Scope(dims={"plan": ("basic",)}))], NOW), [])
         self.assertEqual(peers([first, replace(second, text="Exports are kept for 30 days.", said="Exports are kept for 30 days.")], NOW), [])
 
+    def test_pages_that_give_another_rate(self):
+        found = peers([*page("# Limits\n\nEach key can send up to 100 requests per minute.\n", path="a.md"), *page("# API\n\nEach key can send up to 100 requests per hour.\n", path="b.md")], NOW)
+        self.assertEqual([(x.kind, [(d.aspect, d.governing, d.other) for d in x.differences]) for x in found], [("conflict", [("rate", "at most 100 requests per minute", "at most 100 requests per hour")])])
+
     def test_repeated_sentences(self):
         texts = ["Exports are kept for 30 days.", "Exports are  kept for 30 days", "Exports are kept for 14 days.", "Read more."]
         found = duplicates([one(t, path=f"{n}.md") for n, t in enumerate([*texts, "Read more."])])

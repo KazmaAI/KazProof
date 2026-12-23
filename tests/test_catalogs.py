@@ -208,6 +208,17 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual([x.partition(":")[0] for x in found], ["High value", "open Medium unread"])
         self.assertIn("There is no vocabulary for French", found[1])
 
+    def test_expressions_and_forms(self):
+        one = lambda original, version, **more: told(catalogs({"original": original, "version": version, **more}))  # noqa: E731
+        self.assertEqual(one({"a": "Hello %1$s, you have mail"}, {"a": "مرحبا %1$d، لديك بريد"}), ["High placeholder: a: the program fills in “%1$s”, the Arabic text expects “%1$d”"])
+        self.assertEqual(one({"a": "Delete {n} file"}, {"a": "حذف ملف واحد"}), [])
+        self.assertEqual(one({"a": "Delete {n} file"}, {"a": "حذف ملف"}), ["Medium placeholder: a: the Arabic text leaves out “n”"])
+        self.assertEqual(one({"a": "Save the file.<br>Close it."}, {"a": "احفظ الملف. أغلقه."}), [])
+        self.assertEqual(one({"a": "{n, plural, one {# file} other {# files}}"}, {"a": "{n, plural, =0 {لا ملفات} =1 {ملف واحد} =2 {ملفان} few {# ملفات} many {# ملفًا} other {# ملف}}"}), [])
+        file = lambda count, *forms: f'msgid ""\nmsgstr ""\n"Plural-Forms: nplurals={count}; plural=(n!=1);\\n"\n\nmsgid "%d file"\nmsgid_plural "%d files"\n' + "".join(f'msgstr[{n}] "{x}"\n' for n, x in enumerate(forms))  # noqa: E731
+        self.assertEqual([x for x in one(file(2, "%d file", "%d files"), file(6, "لا ملفات", "ملف واحد", "ملفان"), file="{lang}.po") if "plural" in x],
+                         ["Medium plural: %d file: the Arabic text lacks 6 forms as the file promises, it has 3"])
+
     def test_an_original_for_one_thing_can_name_the_number(self):
         self.assertEqual(self.found({"a": "%d file", "b": "%s podcast"}, {"a": "ملف واحد", "b": "بودكاست واحد"}), [])
         self.assertEqual(self.found({"a": "Delete %d files"}, {"a": "حذف ملف واحد"}), ["Medium placeholder: a: the Arabic text leaves out “%1$d”"])

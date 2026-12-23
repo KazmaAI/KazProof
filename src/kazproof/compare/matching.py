@@ -123,13 +123,13 @@ class Passage:
     def words(self) -> Mapping[str, float]:
         """Weight of each word. Conditions and exceptions count less, because a page may leave them out."""
         body, _, foreign = concepts(unvalued(self.main, self.tag), self.tag)
-        result = {w: _FOREIGN if w in foreign else 1.0 for w in body}
+        result = {w: _FOREIGN if w in foreign else 1.0 for w in sorted(body)}
         for kind in self.measures:  # What is measured identifies a statement. How much is what gets compared.
             result = {w: v for w, v in result.items() if w not in _IMPLIED.get(kind, ())} | {f"unit:{kind}": _MEASURE}
         paced = {language("en").stem(u) for f in self.values for u in f.per}
         result = {w: _QUALIFIER if w in paced else v for w, v in result.items()}
         for phrase in (*self.conditions, *self.exceptions):
-            for word in concepts(unvalued(phrase, self.tag), self.tag)[0]:
+            for word in sorted(concepts(unvalued(phrase, self.tag), self.tag)[0]):
                 result.setdefault(word, _QUALIFIER)
         for name in self.terms:
             for word in concepts(name, self.tag)[0]:

@@ -29,9 +29,11 @@ KINDS = ("page", "draft", "missing", "section", "untranslated", "added", "value"
          "direction", "language", "title", "description", "image", "link", "stale", "twice")  # differences that a project can declare as intended
 MERGED = ((1, 1), (1, 2), (2, 1), (2, 2))  # how many sentences can stand for how many
 WEAK = 0.25  # share of passages matched by nothing but their place, above which the comparison proves too little
-MERGE = {2: 0.0, 3: 0.05, 4: 0.3}  # what it costs, so that single pairs are preferred
+MERGE = {2: 0.0, 3: 0.05, 4: 0.6}  # what it costs, so that single pairs are preferred
+NEUTRAL = 0.3  # what two sentences without any known word have in common
 ALIKE = 0.36  # what two sentences need in common beyond their place
 BETWEEN = 0.2  # what they need if everything around them belongs together
+SAME = 0.45  # what they need in common without their figures
 MOVED = 0.6  # what they need if they stand elsewhere
 BAND = 12  # how far the place of a sentence in its section can shift, beyond the difference in length
 _MARKS = "\u200b\u200c\u200d\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff"
@@ -197,6 +199,11 @@ class Sense:
         """Figures without their unit, only to find the counterpart of a sentence."""
         return Counter(str(f.base) for f in self.facts) + self.numbers
 
+    @cached_property
+    def digits(self) -> Counter[str]:
+        """The same without knowing any unit."""
+        return Counter(str(f.value) for f in self.facts) + self.numbers
+
 
 def _joined(parts: Sequence[Sense]) -> Sense:
     """Several sentences read as one."""
@@ -228,10 +235,10 @@ def _contraries() -> dict[str, str]:
 class Scale:
     """How much two texts have in common. Words that stand everywhere on a page count less."""
 
-    def __init__(self, senses: Iterable[Sense]):
+    def __init__(self, senses: Iterable[Sense], blind: bool = False, usual: float = 0.0):
+        self.blind, self.usual = blind, usual  # no vocabulary, and how much longer the version is then as a rule
         seen = Counter(x for s in senses for x in set().union(*s.known, frozenset()))
         self.weights = {w: 1 / (1 + log(n)) for w, n in seen.items()}
-        self.contrary = _contraries()
 
     def _words(self, left: Sense, right: Sense) -> tuple[float, float]:
         shared = total = 0.0
@@ -240,18 +247,17 @@ class Scale:
             for senses in one.known:
                 weight = max(self.weights.get(x, 1.0) for x in senses)
                 total += weight
-                if hit := next((x for x in senses if pool[x] > 0), None):
+                if hit := min((x for x in senses if pool[x] > 0), default=None):
                     shared += weight
                     pool[hit] -= 1
-                elif any(pool[self.contrary[x]] > 0 for x in senses if x in self.contrary):
-                    shared += 0.7 * weight  # `Disabled` and `not enabled` belong together, whatever they say.
         return shared, total
 
-    def alike(self, left: Sense, right: Sense) -> float:
+    def alike(self, left: Sense, right: Sense, figures: bool = True) -> float:
         """From 0 to 1. A text without any common ground is neither similar nor different."""
         shared, total = self._words(left, right)
-        for mine, theirs, weight in ((left.values, right.values, 1.5), (Counter(left.codes + left.loose), Counter(right.codes + right.loose), 2.0), (Counter(left.names), Counter(right.names), 1.5), (Counter(left.terms), Counter(right.terms), 1.5)):
-            if mine is not None and (mine or theirs):
+        amounts = ((left.digits, right.digits, 1.5) if self.blind else (left.values, right.values, 1.5),) if figures else ()
+        for mine, theirs, weight in (*amounts, (Counter(left.codes + left.loose), Counter(right.codes + right.loose), 2.0), (Counter(left.names), Counter(right.names), 1.5), (Counter(left.terms), Counter(right.terms), 1.5)):
+            if mine or theirs:
                 if mine == Counter(left.names) and weight == 1.5 and not theirs:
                     continue  # A capital letter alone makes no name.
                 shared += 2 * weight * sum((mine & theirs).values())
@@ -260,7 +266,9 @@ class Scale:
         return (shared + 0.6 * doubt) / (total + 2 * doubt)
 
     def gain(self, left: Sense, right: Sense, parts: int = 2) -> float:
-        ratio = abs(log((right.length + 6) / (left.length + 6)))
+        ratio = abs(log((right.length + 6) / (left.length + 6)) - self.usual)
+        if self.blind:  # Only figures, code and the length tell something.
+            return (self.alike(left, right) - NEUTRAL + 0.1 - 0.3 * max(0.0, ratio - 0.2)) * parts / 2 - MERGE[parts]
         return (self.alike(left, right) - ALIKE - 0.22 * max(0.0, ratio - 0.35)) * parts / 2 - MERGE[parts]
 
 
@@ -350,7 +358,6 @@ def _match(left: list[Piece], right: list[Piece], scale: Scale, version: tuple[V
         return []
     shape = lambda x, side: "code" if (form := version[side].units[x.unit].form) == "code" else "label" if form == "label" else "text"  # noqa: E731
     kinds = [[shape(x, side) for x in pieces] for side, pieces in enumerate((left, right))]
-    orders = [[version[side].units[x.unit].attrs.get("ordinal") for x in pieces] for side, pieces in enumerate((left, right))]
     cache: dict[tuple[int, int, int, int], float] = {}
 
     def score(i: int, a: int, j: int, b: int) -> float:
@@ -365,7 +372,7 @@ def _match(left: list[Piece], right: list[Piece], scale: Scale, version: tuple[V
             else:
                 value = scale.gain(_joined([x.sense for x in left[i:i + a]]), _joined([x.sense for x in right[j:j + b]]), a + b)
                 same = a == b == 1 and version[0].units[left[i].unit].form == version[1].units[right[j].unit].form
-                cache[name] = value + (0.03 if same else 0.0) + (0.03 if same and orders[0][i] is not None and orders[0][i] == orders[1][j] else 0.0)
+                cache[name] = value + (0.03 if same else 0.0)
         return cache[name]
     if len(left) == len(right) and all(score(n, 1, n, 1) > 0.25 for n in range(len(left))):
         return [Group([a], [b]) for a, b in zip(left, right)]  # The usual case needs no search.
@@ -373,7 +380,7 @@ def _match(left: list[Piece], right: list[Piece], scale: Scale, version: tuple[V
     found = [Group(left[i:i + a], right[j:j + b]) for i, a, j, b in steps]
     same = {id(p): kind for side, pieces in enumerate((left, right)) for p, kind in zip(pieces, kinds[side])}
     if GENERIC not in (language(version[0].tag), language(version[1].tag)):
-        found += [Group([p], [q]) for p, q in _between(left, right, found, lambda p, q: same[id(p)] == same[id(q)] and scale.alike(p.sense, q.sense) >= BETWEEN)]
+        found += [Group([p], [q], weak=same[id(p)] != "code" and scale.alike(p.sense, q.sense) < NEUTRAL + 0.01) for p, q in _between(left, right, found, lambda p, q: same[id(p)] == same[id(q)] and scale.alike(p.sense, q.sense) >= BETWEEN)]
     return found
 
 
@@ -715,8 +722,6 @@ def _lines(text: str, info: str) -> list[tuple[str, str]]:
     kept = []
     for line in text.splitlines():
         plain = comment.sub("", line).rstrip()
-        if line.strip() and not plain.strip():
-            continue
         plain = _STRING.sub(lambda m: m[0][0] + "…" + m[0][0] if " " in m[0] or re.search(r"[^\W\d_a-zA-Z]", m[0]) else m[0], plain)
         if plain.strip():
             kept.append((line.strip(), squash(plain)))
@@ -809,13 +814,16 @@ class Comparison:
                     piece.foreign = True
                     piece.sense = Sense(piece.text, self.left.tag, self.right.tag, piece.sense.codes, piece.sense.terms)
         every = [p.sense for rows in parts for title, pieces in rows for p in (*([title] if title else []), *pieces)]
-        scale = Scale(every)
+        lengths = [[p.sense.length for title, pieces in rows for p in pieces if versions[side].units[p.unit].form != "code"] or [1] for side, rows in enumerate(parts)]
+        scale = Scale(every, self.blind, max(-1.2, min(0.4, log((sum(lengths[1]) / len(lengths[1]) + 6) / (sum(lengths[0]) / len(lengths[0]) + 6)))) if self.blind else 0.0)
         empty = Sense("", self.left.tag, self.right.tag)
         wholes = [[(_joined([title.sense]) if title else empty, _joined([p.sense for p in pieces]) if pieces else empty) for title, pieces in rows] for rows in parts]
         levels = [[versions[side].units[h].attrs.get("level", 0) if h is not None else 0 for h, _ in sides[side]] for side in (0, 1)]
         same = levels[0] == levels[1]
 
         def score(i: int, _a: int, j: int, _b: int) -> float:
+            if len(wholes[0]) == len(wholes[1]) == 1:
+                return 1.0
             (head, body), (title, text) = wholes[0][i], wholes[1][j]
             value = 0.5 * scale.alike(head, title) + 0.5 * scale.alike(body, text)
             if not body.length or not text.length:
@@ -847,9 +855,10 @@ class Comparison:
         moved = self._moved(rest, scale)
         groups += moved
         self._part(groups, rest)
+        moved += self._split(groups, rest, scale)
         code = lambda side, p: versions[side].units[p.unit].form == "code"  # noqa: E731
         for left, right, found in paired:
-            weak = [Group([p], [q], weak=scale.alike(p.sense, q.sense) < BETWEEN) for p, q in _between(
+            weak = [Group([p], [q], weak=not code(0, p) and scale.alike(p.sense, q.sense) < NEUTRAL + 0.01) for p, q in _between(
                 left, right, [*found, *moved], lambda p, q: code(0, p) == code(1, q) and (_few(p, q, self.blind) or not self.blind and scale.alike(p.sense, q.sense) >= BETWEEN))]
             groups += weak
             taken = {id(p) for g in weak for p in (*g.left, *g.right)}
@@ -874,11 +883,19 @@ class Comparison:
                     longer = sorted([*mine, piece], key=lambda p: next(n for n, q in enumerate(row) if q is p)) if all(p.unit == piece.unit for p in mine) else [*mine, piece]
                     before, after, other = _joined([p.sense for p in mine]), _joined([p.sense for p in longer]), _joined([p.sense for p in theirs])
                     ratios = [abs(log((x.length + 6) / (other.length + 6))) for x in (before, after)]
-                    if ratios[1] < ratios[0] - 0.2 and not self._strange(piece, other) and scale.alike(after, other) >= scale.alike(before, other) - 0.06:
+                    if (ratios[1] < ratios[0] - 0.2 and not self._strange(piece, other) or self._open(piece, before, other)) and scale.alike(after, other) >= scale.alike(before, other) - 0.06:
                         mine[:] = longer
                         where[side][id(piece)] = group
                         rest[side].remove(piece)
                         break
+
+    @staticmethod
+    def _open(piece: Piece, before: Sense, other: Sense) -> bool:
+        """Whether the other side has the words of a sentence and nothing yet that they stand for."""
+        used = frozenset().union(*before.known, frozenset())
+        free = frozenset().union(*(w for w in other.known if not w & used), frozenset())
+        known = piece.sense.known
+        return bool(known) and sum(bool(w & free) for w in known) >= 0.6 * len(known)
 
     def _strange(self, piece: Piece, other: Sense) -> bool:
         """Whether hardly any known word of a sentence stands on the other side."""
@@ -898,6 +915,25 @@ class Comparison:
                         mine.remove(piece)
                         rest[side].append(piece)
 
+    def _split(self, groups: list[Group], rest: list[list[Piece]], scale: Scale) -> list[Group]:
+        """A figure that moved to another sentence pulls sentences together that do not belong together."""
+        found: list[Group] = []
+        same = lambda p, q: scale.alike(p.sense, q.sense, False)  # noqa: E731
+        for group in groups if not self.blind else ():
+            if len(group.left) + len(group.right) != 3:
+                continue
+            side = 1 if len(group.right) == 2 else 0
+            many, one = (group.right, group.left[0]) if side else (group.left, group.right[0])
+            for piece in many:
+                near = max(rest[1 - side], key=lambda p: (same(p, piece), -p.unit, -p.start), default=None)
+                if near is not None and same(near, piece) >= max(SAME, same(one, piece)):
+                    many.remove(piece)
+                    rest[1 - side].remove(near)
+                    found.append(Group([near], [piece]) if side else Group([piece], [near]))
+                    break
+        groups += found
+        return found
+
     @staticmethod
     def _places(side: int, groups: Iterable[Group], rest: Iterable[Piece]) -> dict[int, list[Piece]]:
         """The sentences of each passage in order."""
@@ -916,7 +952,7 @@ class Comparison:
         pairs = []
         for m, piece in enumerate(rest[0]):
             near = Counter(n for mark in {x for w in piece.sense.known for x in w} | set(piece.sense.codes) | set(piece.sense.values) for n in places.get(mark, ()))
-            for n, _ in near.most_common(12):
+            for n, _ in sorted(near.items(), key=lambda x: (-x[1], x[0]))[:12]:
                 other = rest[1][n]
                 if (form(0, piece) == "heading") != (form(1, other) == "heading") or (form(0, piece) == "code") != (form(1, other) == "code"):
                     continue
@@ -1015,7 +1051,7 @@ class Comparison:
                     unit = version.units[index]
                     tag = self.left.tag if side and index in self.foreign else version.tag
                     senses[side][index] = Sense(unit.text, tag, versions[1 - side].tag, unit.codes, [t for _, _, t, _ in self.context.find(unit.text, version.tag)])
-        scale = Scale([*senses[0].values(), *senses[1].values()])
+        scale = Scale([*senses[0].values(), *senses[1].values()], self.blind)
         whole = [[_joined([senses[side][i] for row in table for i in row]) for table in sides[side]] for side in (0, 1)]
         pairs = _path(len(whole[0]), len(whole[1]), lambda i, _a, j, _b: scale.alike(whole[0][i], whole[1][j]) - ALIKE + (0.1 if i == j else 0.0), ((1, 1),), BAND) if all(whole) else []
         lost = set(senses[0])
@@ -1203,10 +1239,14 @@ class Comparison:
             self.gaps += [Gap(point, extra=f"value {f.base}") for f in sense.facts]
 
     def _settle(self) -> None:
-        """A figure that one sentence lost and another one has was only moved."""
-        lost, extra = (Counter(getattr(g, side) for g in self.gaps if getattr(g, side)) for side in ("lost", "extra"))
-        moved = {name for name in lost if extra[name]}
-        gone = {id(g.point) for g in self.gaps if g.point.kind == "value" and (g.lost or g.extra) in moved}
+        """A figure that one sentence lost and another one has. It can belong to something else now, so a person has to look."""
+        gone: set[int] = set()
+        for gap in self.gaps:
+            there = next((g for g in self.gaps if g.extra == gap.lost and id(g.point) not in gone and g.point.shown), None) if gap.lost else None
+            if there is not None:
+                gone |= {id(gap.point), *([id(there.point)] if there.point.kind == "value" else [])}
+                self.result.points.append(replace(gap.point, severity="Medium", open=True, shown=there.point.shown, shown_line=there.point.shown_line,
+                                                  told=gap.point.told.replace("which the", "the").replace("version leaves out", f"version says it in {quote(there.point.shown)}")))
         self.result.points = [p for p in self.result.points if id(p) not in gone]
 
 

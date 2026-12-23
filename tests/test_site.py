@@ -154,6 +154,12 @@ class PageTests(unittest.TestCase):
         shown = {"en/export/index.html": page('<h1>Export</h1><p aria-hidden="true">Choose a format.</p>', title="Export")}
         self.assertEqual(self.points({"en/export.md": EN}, shown), ["Low hidden: “Choose a format.” is hidden from assistive technology"])
 
+    def test_what_an_amount_is_for(self):
+        written = {"en/export.md": "# Limits\n\nEach key can send 100 requests per minute.\n"}
+        for unit, expected in (("minute", []), ("hour", ["High value"])):
+            shown = {"en/export/index.html": page(f"<h1>Limits</h1><p>Each key can send 100 requests per {unit}.</p>", title="Limits")}
+            self.assertEqual([x.partition(":")[0] for x in self.points(written, shown)], expected)
+
     def test_every_character_of_an_example_counts(self):
         written = {"en/export.md": "# Export\n\n```\nkit export --days 5 -- \"all\"\n```\n"}
         self.assertEqual(self.points(written, {"en/export/index.html": page("<h1>Export</h1><pre>kit export --days 5 -- &quot;all&quot;</pre>", title="Export")}), [])

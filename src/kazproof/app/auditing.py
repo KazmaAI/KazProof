@@ -75,7 +75,7 @@ def write(store: Store, change: Change, items: Iterable[Assessment], run: str, o
     """Persist one batch. Recheck work that no longer matches the state expires."""
     items = list(items)
     needed = {packet_id(item) for item in items}
-    for ident in {item.occurrence.id for item in items}:
+    for ident in sorted({item.occurrence.id for item in items}):
         for packet in pending.get(ident, ()):
             if packet.id not in needed:
                 change.save(replace(packet, status="expired"))

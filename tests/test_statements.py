@@ -13,7 +13,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.extract.documents import read
 from kazproof.extract.languages import Language, language, register
 from kazproof.extract.quantities import facts
-from kazproof.extract.statements import Reading, Statement, analyse, extract
+from kazproof.extract.statements import Reading, Statement, analyse, extract, sentences
 from kazproof.extract.text import squash
 
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -136,6 +136,10 @@ class MeaningTests(unittest.TestCase):
                                 ("الأسعار في 2027", "ar", False), ("ينتهي العرض في 1 مايو 2027", "ar", True)):
             found = extract(read(f"# {text}\n".encode(), "text/markdown", "page.md"), tag)
             self.assertEqual(bool(found.statements), said, text)
+
+    def test_a_mark_behind_code_that_ends_with_one(self):
+        text = "Write to Who?. Then wait. Run a.b now."
+        self.assertEqual([text[a:b] for a, b in sentences(text, language("en"), [(9, 13), (30, 33)])], ["Write to Who?.", "Then wait.", "Run a.b now."])
 
     def test_units_of_two_words(self):
         for text, unit in (("180 مللي ثانية", "millisecond"), ("5 ميغا بايت", "megabyte"), ("5 ثوان", "second")):

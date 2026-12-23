@@ -179,9 +179,9 @@ class QuantityTests(unittest.TestCase):
 
     def test_what_an_amount_is_for(self):
         for tag, table in {
-                "en": {"100 requests per minute": ["minute"], "$5 per user per month": ["month", "user"], "$5/month": ["month"], "$5 monthly": ["month"], "3 times a week": ["week"], "10 GB for every project": ["project"], "100 API calls per hour": ["hour"],
+                "en": {"100 requests per minute": ["minute"], "$5 per user per month": ["month", "user"], "$5/month": ["month"], "$5 monthly": ["month"], "3 times a week": ["week"], "10 GB for every project": ["project"], "within 30 days every member can": [], "5 projects each of us sees": [], "100 API calls per hour": ["hour"],
                        "300 requests in 5 minutes": [], "3 files a user added": [], "Pay $5. Each month we ask": [], "30 days each time": []},
-                "ar": {"100 طلب في الدقيقة": ["minute"], "5 دولارات لكل مستخدم في الشهر": ["month", "user"], "ثلاث مرات أسبوعيًا": ["week"], "3 ملفات في اليوم الأول": [], "50 طلبًا في الشهر الماضي": []}}.items():
+                "ar": {"100 طلب في الدقيقة": ["minute"], "5 دولارات لكل مستخدم في الشهر": ["month", "user"], "ثلاث مرات أسبوعيًا": ["week"], "30 يومًا يمكن لكل عضو": [], "3 ملفات في اليوم الأول": [], "50 طلبًا في الشهر الماضي": []}}.items():
             for text, units in table.items():
                 with self.subTest(text):
                     self.assertEqual([*facts(text, tag)[0].per], units)

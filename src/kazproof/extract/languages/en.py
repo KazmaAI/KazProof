@@ -71,7 +71,7 @@ EN = register(Language(
         "administrator": "administrator administrators admin admins", "attempt": "attempt attempts", "version": "",
         "USD": "dollar dollars usd", "EUR": "euro euros eur", "GBP": "pound pounds gbp", "SAR": "riyal riyals sar", "AED": "dirham dirhams aed",
     }.items() for w in words.split()}},
-    per=r"\bper\b|/|\beach\b", rated=r"per|each|every|for each|for every", briefly=r"an?",
+    per=r"\bper\b|/|\beach\b", rated=r"per|for each|for every", repeated=r"each|every", briefly=r"an?",
     recurring={"hourly": "hour", "daily": "day", "nightly": "day", "weekly": "week", "monthly": "month", "yearly": "year", "annually": "year"},
     workdays=r"(?:business|working|work)[ -]?days?|weekdays",
     numbers={"zero": 0, **_ONES, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
