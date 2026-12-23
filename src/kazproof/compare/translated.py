@@ -24,7 +24,7 @@ from .matching import measure
 from .published import SEVERE, Compared, Point, Unit, duty, gravity, lost_points, quote, tidy, written
 from .values import show
 
-VERSION = "1"
+VERSION = "2"
 KINDS = ("page", "draft", "missing", "section", "untranslated", "added", "value", "meaning", "scope", "term", "label", "code", "placeholder", "plural", "agreement", "order", "notice",
          "direction", "language", "title", "description", "image", "link", "stale", "twice")  # differences that a project can declare as intended
 MERGED = ((1, 1), (1, 2), (2, 1), (2, 2))  # how many sentences can stand for how many
@@ -193,7 +193,7 @@ class Sense:
                     continue
             senses = pack.senses(word) if pack.meanings else frozenset({pack.stem(word)}) if pack is not GENERIC else frozenset()
             shared = senses if both is None else senses & both
-            self.ideas.append((low, senses))
+            self.ideas.append((word, senses))  # as it is written, because messages quote it
             if any(a <= found.start() < b for a, b in times):
                 if shared:
                     self.timed.append(shared)
@@ -634,7 +634,7 @@ def _force(sense: Sense, other: Sense) -> Force:
     for _ in range(max(bounds, sum(_turned(f, sense) for f in sense.facts))):
         counts["not" if counts["not"] else "must_not"] -= 1  # `Not more than five` denies nothing.
     ideas = frozenset().union(*(s for _, s in other.ideas), frozenset())
-    ideas |= {x for word, _ in other.ideas if word.startswith(("un", "in")) for x in language(other.tag).senses(word[2:]) | {language("en").stem(word[2:])}}
+    ideas |= {x for word in (key(w) for w, _ in other.ideas) if word.startswith(("un", "in")) for x in language(other.tag).senses(word[2:]) | {language("en").stem(word[2:])}}
     ideas |= {b for a, b in _contraries().items() if a in ideas}
     lacking = sum(not (pack.senses(m["word"]) & ideas) for m in re.finditer(pack.undoes, plain))  # `Not suitable` can stand for one word that denies nothing.
     counts["not"] -= lacking
@@ -667,7 +667,7 @@ def _covered(phrase: str, tag: str, other: Sense) -> tuple[int, int, float]:
 def _behind(sense: Sense, stem: str) -> frozenset[str]:
     """What the next words after `before` or `after` say."""
     at = next((n for n, (_, senses) in enumerate(sense.ideas) if stem in senses), None)
-    found = [s for word, s in sense.ideas[at + 1:] if s and word not in language(sense.tag).stop][:3] if at is not None else []
+    found = [s for word, s in sense.ideas[at + 1:] if s and key(word) not in language(sense.tag).stop][:3] if at is not None else []
     return frozenset().union(*found, frozenset())
 
 

@@ -239,6 +239,11 @@ class RuleTests(unittest.TestCase):
     def one(self, original: str, version: str, tag: str = "ar") -> list[str]:
         return told(translated({"en/a.md": original, f"{tag}/a.md": version}, languages=(tag,)).page(f"{tag}/a.md"))
 
+    def test_words_are_quoted_as_they_stand_on_the_page(self):
+        """A reader looks for them there. Rules compare them without accents and with one form of each letter."""
+        self.assertEqual(self.one("Members can restore records.", "يمكن للمسؤولين استعادة السجلات."),
+                         ["High scope: The passage “Members can restore records.” differs: “Members” became “للمسؤولين”"])
+
     def test_sentences_are_joined_and_split(self):
         for original, version in (
                 ("Open the file. Choose a format. Click Save.", "افتح الملف واختر التنسيق ثم انقر فوق حفظ."),
