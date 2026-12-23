@@ -1,5 +1,6 @@
 """English."""
 from . import Language, Measures, Usage, register
+from .en_grammar import check
 
 _VERBS = """accept access add affect allow answer appear apply archive ask assign authorize back backup begin belong bill block buy call cancel change charge check
     choose clear click close compare complete compress configure confirm connect contact contain continue contract copy cost count cover create customize decide default
@@ -55,7 +56,7 @@ _MAY = r"(?<!\d )(?<!\bin )(?<!\bof )(?<!\bby )(?<!\bsince )(?<!\buntil )(?<!\bf
 _VAGUE = r"(?:before|ever|usual|normal|others?|other \w+|competitors|the competition|any)\b"
 
 EN = register(Language(
-    tag="en",
+    tag="en", name="English", letters=r"[A-Za-z]",
     units={**{w: u for u, words in {
         "millisecond": "ms millisecond milliseconds msec", "second": "s sec secs second seconds", "minute": "min mins minute minutes",
         "hour": "h hr hrs hour hours", "day": "d day days", "week": "week weeks wk wks", "month": "month months mo", "year": "year years yr yrs",
@@ -98,10 +99,10 @@ EN = register(Language(
               (rf"{_MAY}|\b(?:optional|optionally|might|(?:is|are) (?:allowed|permitted) to)\b", "may"),
               (r"\b(?:can|able to|lets you|allows you)\b", "can"), (r"\b(?:will|won't|going to)\b", "will")),
     negation=r"\b(?:not|no|never|none|neither|nor|cannot|unavailable|unsupported)\b|n't\b",
-    neutral=r"\bnot only\b|\bbut also\b|\bno matter\b|\bwhether or not\b|\bno later than\b|\bno more than\b|\bnot more than\b|\bno less than\b|\bnot less than\b|\bno fewer than\b|\bno limits?\b",
+    neutral=r"\bnot (?:only|just|merely|simply)\b|\bbut also\b|\bno matter\b|\bwhether or not\b|\bno later than\b|\bno more than\b|\bnot more than\b|\bno less than\b|\bnot less than\b|\bno fewer than\b|\bno limits?\b|^\s*no(?=,)",
     quantifiers=((r"(?<!-)\bonly\b|\bexclusively\b|\bsolely\b", "only"), (r"\b(?:all|every|each|any|always|everyone|anyone|everybody)\b", "all"),
-                 (r"\b(?:some|several|certain|sometimes|many|most)\b", "some"), (r"\b(?:none|nobody|no one)\b", "none")),
-    conditions=r"\b(?:if|when|whenever|while|provided(?: that)?|as long as|once|after|before|until|without|in case|where)\b",
+                 (r"\b(?:some|several|certain|sometimes|many|most|multiple|various|occasionally)\b", "some"), (r"\b(?:none|nobody|no one)\b", "none")),
+    conditions=r"\b(?:(?<!check )(?<!checks )(?<!see )(?<!know )(?<!ask )(?<!asks )(?<!sure )(?<!decide )(?<!determine )(?<!verify )(?<!verifies )(?<!wonder )(?<!as )(?<!even )if|when|whenever|while|provided(?: that)?(?! (?:by|in|for|with|to)\b)|as long as|once|after|before|until|without|in case|where)\b",
     exceptions=r"\b(?:except(?: for| when| if| that| on| in)?|unless|excluding|other than|apart from|but not|with the exception of)\b",
     separator=r"\s*;\s*|,?\s+(?:and|but|while|whereas)\s+|,\s+",
     sequence=r"^(?:first|second|third|next|then|finally|lastly|after that|afterwards)\b,?\s*",
@@ -206,4 +207,28 @@ EN = register(Language(
         "workspace": "workspaces", "limit": "limits limited", "upload": "uploads uploaded", "issue": "issues issued", "run": "runs ran running", "owner": "owners",
         "ship": "ships shipped shipping shipment deliver delivers delivered delivery", "order": "orders ordered", "pay": "pays paid payment payments", "key": "keys",
     }),
+    idioms=((r"(?:turn|switch)(?:s|es|ed|ing)? (?:(?!on\b|off\b)[\w']+ ){0,3}(?:on (?:and|or) off|off (?:and|or) on)", "enable/run disable/stop"), (r"(?:turn|switch)(?:s|es|ed|ing)? (?:(?!on\b)[\w']+ ){0,3}off", "disable/stop"),
+            (r"(?:turn|switch)(?:s|es|ed|ing)? (?:(?!off\b)[\w']+ ){0,3}on", "enable/run/start"), (r"(?:log|sign)(?:s|ged|ed|ging|ing)?[ -]?in", "login"), (r"(?:log|sign)(?:s|ged|ed|ging|ing)?[ -]?(?:out|off)", "logout"),
+            (r"sign(?:s|ed|ing)?[ -]?up", "register"), (r"sets? up|setting up|set-up", "setup"), (r"shuts? down|shutting down", "stop"), (r"back(?:s|ed|ing)? up", "backup"), (r"carr(?:y|ies|ied) out", "run"), (r"look(?:s|ed)? up", "search"),
+            (r"fill(?:s|ed)? (?:in|out)", "fill"), (r"roll(?:s|ed|ing)? back", "undo"), (r"e-mails?", "email"), (r"at (?:least|most|any time|once)|no (?:later|more|less|fewer) than|up to|as soon as|as well as|in order to|for example", ""),
+            (r"right away", ""), (r"find out", "find"), (r"pass(?:word|code)s?", "password"), (r"home ?pages?", "homepage"), (r"user ?names?", "username"), (r"(?:when(?:ever)?|if|where) possible", "")),
+    denials=((r"without|free of", "without"), (r"fail\w*|unable|trouble|problem", "fail"), (r"lack\w*|missing|lost|los(?:e|es|ing)|empty|absen\w*|nothing|out of", "lack"), (r"unless|except\w*|exclud\w*", "except"), (r"only|just", "only"),
+             (r"restrict\w*|refus\w*|prevent\w*|stop\w*|reject\w*|den(?:y|ies|ied)|forbid\w*|block\w*|cancel\w*|prohibit\w*", "refuse"), (r"before|until", "before"), (r"avoid\w*|ignor\w*|skip\w*|omit\w*", "avoid"),
+             (r"offline|disabl\w*|disconnect\w*|off|down|inactiv\w*|read-only", "off"), (r"end(?:s|ed)?|expir\w*", "end"), (r"hardly|rarely|seldom|less|fewer|little|few", "rarely"), (r"instead|rather than|other than|otherwise|else", "other"), (r"impossible|too", "impossible"),
+             (r"un[a-z]{4,}|in(?:valid|complete|correct|accurate|accessible|secure|compatible|consistent|sufficient|dependent|direct|eligible|appropriate|definite|visible|frequent|sensitive)\w*|dis[a-z]{4,}|non-?[a-z]{3,}"
+              r"|im(?:proper|mutable|perfect)\w*|ir(?:regular|relevant|reversible)\w*|il(?:legal|legible)\w*|mal\w+|mis\w{4,}|intrusive", "un")),
+    inflections=((r"ically$", "ic"), (r"ily$", "y"), (r"(?<=\w{3})ly$", ""), (r"(?<=\w{3})(?:s|es|ed|ing|er|ers|ion|ions|ment)$", ""), (r"(?<=\w{3})(?:ed|ing|er|ion|ation|able|age)$", "e"), (r"ies$|ied$", "y"), (r"(\w)\1(?:ed|ing|er)$", r"\1")),
+    filler=frozenset("""about others again like because out off across one but what how some while too where still same another already way now then there here it's that's you're you've you'll we've we're they've they're can't won't isn't aren't don't
+        doesn't didn't couldn't haven't hasn't wasn't weren't let lets let's also just please sure able yet even ever ago instead own both between through due per via such thus etc whether although though however therefore else away around whose which who
+        make made does doing being been get got go goes went come coming takes based able upon within under over against along among toward towards much more most less least few several very quite rather really actually usually currently""".split()),
+    bounding=r"(?:\b(?:not|cannot|never|no)|n't)(?: \w+){0,4} (?:exceed\w*|(?:more|less|fewer|longer|larger|later|earlier|bigger|smaller|higher|lower|older) than|over|under|above|below)\b",
+    exclusive=r"(?:\b(?:not|cannot|never|no|nobody|none|nothing)\b|n't\b).*\b(?:except|but|unless|other than|until)\b",
+    strict=r"\b(?:if|unless|except\w*|provided(?: that)?|as long as|excluding|with the exception of|in case)\b",
+    obliges=r"\b(?:must|shall|ha(?:ve|s) to|mandatory|obligatory|compulsory|(?:is|are|be|was|were)(?: \w+ly)? required(?! by)|needs? to|obliged)\b(?! not)",
+    restricts=r"\b(?:just|merely|limited|restricted to|reserved for|nothing but|alone|sole|solely|exclusive(?:ly)?|read-only)\b",
+    plurals=("one", "other"), counts={"one": 1, "other": 2}, grammar=check,
+    roles=frozenset("administrator owner member guest user customer employee manager editor viewer agent partner supplier student teacher parent child leader developer reviewer".split()),
+    contraries={a: b for pair in ("before after", "enable disable", "public private", "minimum maximum", "first last", "include exclude", "allow deny", "increase decrease", "start stop", "begin end", "open close", "import export",
+                                  "upload download", "internal external", "local remote", "automatic manual", "temporary permanent", "optional require", "encrypt decrypt", "show hide", "visible hidden", "old new", "lock unlock", "read write",
+                                  "input output", "accept reject", "full empty", "small large", "succeed fail", "add delete") for a, b in (pair.split(), pair.split()[::-1])},
 ))

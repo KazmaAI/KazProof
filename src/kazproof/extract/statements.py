@@ -177,7 +177,7 @@ def _named(words: list[str], pack: Language) -> int:
 def _qualifiers(clause: _Clause) -> tuple[list[tuple[int, int, str]], int]:
     """Condition and exception phrases with their range, and where the main clause starts."""
     pack, text = clause.pack, clause.text
-    marks = sorted([(a, b, "exception") for a, b in clause.find(pack.exceptions)] + [(a, b, "condition") for a, b in clause.find(pack.conditions)])
+    marks = sorted([(a, b, "exception") for a, b in clause.find(pack.exceptions) if not re.match(pack.denying, text[a:])] + [(a, b, "condition") for a, b in clause.find(pack.conditions)])
     commas = [i for i, c in enumerate(text) if c in ",،؛;" and not clause.hidden[i] and not (text[i - 1:i].isdigit() and text[i + 1:i + 2].isdigit())]
     stated = facts(text, pack.tag)
 

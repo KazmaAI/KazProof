@@ -1,0 +1,1081 @@
+# Pages and their versions in another language. `finds` lists every difference with severity and kind, no entry means that the version is right.
+# Without `from` and `to` the original is English and the version Arabic. This set was labelled before the first rule and used while the rules were written.
+
+# Right versions --------------------------------------------------------------------------------------------------
+
+[[case]]
+name = "a page translated freely"
+original = '''
+# Export records
+
+Exports contain at most 5,000 rows. Larger exports are split into several files.
+
+You can cancel an export while it is running.
+
+- Open **Settings**.
+- Select a format.
+- Save the file.
+'''
+version = '''
+# تصدير السجلات
+
+لا يحتوي ملف التصدير على أكثر من ٥٬٠٠٠ صف، وتقسم عمليات التصدير الأكبر إلى عدة ملفات.
+
+يمكنك إلغاء التصدير أثناء تشغيله.
+
+- افتح **الإعدادات**.
+- اختر الصيغة.
+- احفظ الملف.
+'''
+
+[[case]]
+name = "restriction in another order"
+original = '''
+# Access
+
+Only administrators can delete a workspace.
+
+Members can invite guests if the owner allows it.
+'''
+version = '''
+# الوصول
+
+حذف مساحة العمل متاح للمسؤولين فقط.
+
+إذا سمح المالك بذلك، يستطيع الأعضاء دعوة الضيوف.
+'''
+
+[[case]]
+name = "restriction with a denied exception"
+original = '''
+# Access
+
+Only administrators can delete a workspace.
+'''
+version = '''
+# الوصول
+
+لا يمكن لأحد حذف مساحة العمل إلا المسؤولون.
+'''
+
+[[case]]
+name = "units in words and other measures"
+original = '''
+# Links
+
+Download links expire after 24 hours.
+
+You can try again after two weeks.
+
+The report is kept for one year.
+'''
+version = '''
+# الروابط
+
+تنتهي صلاحية روابط التنزيل بعد يوم واحد.
+
+يمكنك المحاولة مرة أخرى بعد أسبوعين.
+
+يحتفظ بالتقرير لمدة سنة واحدة.
+'''
+
+[[case]]
+name = "two sentences become one and one becomes two"
+original = '''
+# Backups
+
+Backups run every night. They are encrypted.
+
+The first backup can take several hours because it contains every file of the workspace.
+'''
+version = '''
+# النسخ الاحتياطية
+
+تعمل النسخ الاحتياطية كل ليلة وتكون مشفرة.
+
+قد تستغرق النسخة الاحتياطية الأولى عدة ساعات. فهي تحتوي على كل ملفات مساحة العمل.
+'''
+
+[[case]]
+name = "paragraphs joined and split"
+original = '''
+# Invoices
+
+Invoices are sent by email.
+
+They are issued on the first day of each month.
+
+An invoice lists every seat. Seats that were added during the month are charged for the remaining days.
+'''
+version = '''
+# الفواتير
+
+ترسل الفواتير بالبريد الإلكتروني، وتصدر في اليوم الأول من كل شهر.
+
+تعرض الفاتورة كل المقاعد.
+
+تحتسب المقاعد التي أضيفت خلال الشهر عن الأيام المتبقية.
+'''
+
+[[case]]
+name = "examples with translated comments"
+original = '''
+# Schedule
+
+Run `records export --days 7` every night.
+
+```bash
+# every night
+records export --days 7 --to backup
+```
+
+```json
+{"days": 7, "title": "Weekly report"}
+```
+'''
+version = '''
+# الجدولة
+
+شغل `records export --days 7` كل ليلة.
+
+```bash
+# كل ليلة
+records export --days 7 --to backup
+```
+
+```json
+{"days": 7, "title": "تقرير أسبوعي"}
+```
+'''
+
+[[case]]
+name = "table with translated names"
+original = '''
+# Plans
+
+| Plan | Projects | Support |
+| --- | --- | --- |
+| Basic | 3 | Email |
+| Business | 50 | Phone |
+'''
+version = '''
+# الخطط
+
+| الخطة | المشاريع | الدعم |
+| --- | --- | --- |
+| الأساسية | 3 | البريد الإلكتروني |
+| الأعمال | 50 | الهاتف |
+'''
+
+[[case]]
+name = "links to the pages of the own language"
+original = '''
+# Start
+
+Read [the limits](limits.md) before you begin. See also [the status page](https://status.example.test/).
+
+![Export dialog](../media/dialog.png)
+'''
+version = '''
+# البداية
+
+اقرأ [الحدود](limits.md) قبل أن تبدأ. انظر أيضا [صفحة الحالة](https://status.example.test/).
+
+![نافذة التصدير](../media/dialog.png)
+'''
+
+[[case]]
+name = "a notice keeps its kind"
+original = '''
+# Delete
+
+> [!WARNING]
+> Deleted projects cannot be restored.
+
+:::note
+The owner receives an email.
+:::
+'''
+version = '''
+# الحذف
+
+> [!WARNING]
+> لا يمكن استعادة المشاريع المحذوفة.
+
+:::note
+يتلقى المالك رسالة بريد إلكتروني.
+:::
+'''
+
+[[case]]
+name = "negative words with a positive meaning"
+original = '''
+# Rules
+
+Not only owners but also administrators can see the report.
+
+The export stops no later than midnight.
+
+Sharing is disabled by default.
+'''
+version = '''
+# القواعد
+
+يستطيع المالكون والمسؤولون أيضا رؤية التقرير.
+
+يتوقف التصدير قبل منتصف الليل كحد أقصى.
+
+المشاركة غير مفعلة افتراضيا.
+'''
+
+[[case]]
+name = "Arabic original with an English version"
+from = "ar"
+to = "en"
+original = '''
+# الاسترداد
+
+يمكنك استرداد المبلغ خلال ثلاثين يوما من تاريخ الشراء.
+
+لا تسترد رسوم الشحن.
+
+يجب أن يرفق العميل الفاتورة.
+'''
+version = '''
+# Refunds
+
+You can get a refund within 30 days of purchase.
+
+Shipping fees are not refunded.
+
+The customer must attach the invoice.
+'''
+
+[[case]]
+name = "counted nouns agree"
+original = '''
+# Retention
+
+Records are kept for 3 days, reports for 30 days and invoices for 100 days.
+
+Two copies exist for 11 hours.
+'''
+version = '''
+# الاحتفاظ
+
+تحفظ السجلات لمدة 3 أيام، والتقارير لمدة 30 يوما، والفواتير لمدة 100 يوم.
+
+توجد نسختان لمدة 11 ساعة.
+'''
+
+[[case]]
+name = "conditions said in other words"
+original = '''
+# Trials
+
+If you do not cancel, the subscription starts automatically.
+
+When a trial ends, projects become read-only.
+
+You cannot export unless the workspace is active.
+'''
+version = '''
+# الفترة التجريبية
+
+يبدأ الاشتراك تلقائيا ما لم تلغه.
+
+بمجرد انتهاء الفترة التجريبية تصبح المشاريع للقراءة فقط.
+
+لا يمكنك التصدير إلا إذا كانت مساحة العمل نشطة.
+'''
+
+[[case]]
+name = "settings of the page"
+original = '''
+---
+title: Export records
+description: Save your records as a file.
+sidebar_position: 3
+---
+
+# Export records
+
+Choose a format.
+'''
+version = '''
+---
+title: تصدير السجلات
+description: احفظ سجلاتك في ملف.
+sidebar_position: 3
+---
+
+# تصدير السجلات
+
+اختر صيغة.
+'''
+
+[[case]]
+name = "names and commands need no translation"
+original = '''
+# GitHub
+
+```text
+Permission denied
+```
+
+## CSV
+
+- `--json`
+- PostgreSQL 16
+'''
+version = '''
+# GitHub
+
+```text
+Permission denied
+```
+
+## CSV
+
+- `--json`
+- PostgreSQL 16
+'''
+
+# Figures ---------------------------------------------------------------------------------------------------------
+
+[[case]]
+name = "another number of days"
+original = '''
+# Retention
+
+Deleted records can be restored within 14 days.
+'''
+version = '''
+# الاحتفاظ
+
+يمكن استعادة السجلات المحذوفة خلال 30 يوما.
+'''
+finds = ["High value: 14 days"]
+
+[[case]]
+name = "another unit"
+original = '''
+# Links
+
+Links expire after 24 hours.
+
+The maximum size is 20 MB.
+'''
+version = '''
+# الروابط
+
+تنتهي صلاحية الروابط بعد 24 دقيقة.
+
+الحد الأقصى للحجم هو 20 جيجابايت.
+'''
+finds = ["High value: 24 hours", "High value: 20 megabytes"]
+
+[[case]]
+name = "a dual instead of a number"
+original = '''
+# Trials
+
+A trial lasts three months.
+'''
+version = '''
+# الفترة التجريبية
+
+تستمر الفترة التجريبية شهرين.
+'''
+finds = ["High value: 3 months"]
+
+[[case]]
+name = "a limit became an exact value"
+original = '''
+# Limits
+
+A project has at least 2 owners and at most 10 guests.
+'''
+version = '''
+# الحدود
+
+يضم المشروع مالكين اثنين على الأقل و10 ضيوف على الأقل.
+'''
+finds = ["High value: 10"]
+
+[[case]]
+name = "one cell of a table"
+original = '''
+# Plans
+
+| Plan | Projects | Price |
+| --- | --- | --- |
+| Basic | 3 | $10 |
+| Business | 50 | $40 |
+'''
+version = '''
+# الخطط
+
+| الخطة | المشاريع | السعر |
+| --- | --- | --- |
+| الأساسية | 3 | ‎$10 |
+| الأعمال | 5 | ‎$40 |
+'''
+finds = ["High value: 50"]
+
+[[case]]
+name = "a figure was dropped"
+original = '''
+# Support
+
+We answer within 4 hours on business days.
+'''
+version = '''
+# الدعم
+
+نرد في أيام العمل بأسرع وقت ممكن.
+'''
+finds = ["High value: 4 hours"]
+
+# Duties and denials ----------------------------------------------------------------------------------------------
+
+[[case]]
+name = "a lost denial"
+original = '''
+# Keys
+
+Do not share your access key.
+
+Deleted keys cannot be restored.
+'''
+version = '''
+# المفاتيح
+
+شارك مفتاح الوصول الخاص بك.
+
+يمكن استعادة المفاتيح المحذوفة.
+'''
+finds = ["High meaning: Do not share", "High meaning: Deleted keys cannot"]
+
+[[case]]
+name = "an added denial"
+original = '''
+# Backups
+
+Backups are encrypted.
+'''
+version = '''
+# النسخ الاحتياطية
+
+النسخ الاحتياطية غير مشفرة.
+'''
+finds = ["High meaning: Backups are encrypted"]
+
+[[case]]
+name = "a duty became a suggestion"
+original = '''
+# Passwords
+
+Every member must use a password with 12 characters.
+
+You should change it every year.
+'''
+version = '''
+# كلمات المرور
+
+يستحسن أن يستخدم كل عضو كلمة مرور من 12 حرفا.
+
+ينصح بتغييرها كل سنة.
+'''
+finds = ["High meaning: Every member must"]
+
+[[case]]
+name = "a permission became a duty"
+original = '''
+# Invites
+
+You can add a message.
+'''
+version = '''
+# الدعوات
+
+يجب عليك إضافة رسالة.
+'''
+finds = ["High meaning: You can add"]
+
+[[case]]
+name = "the opposite word"
+original = '''
+# Export
+
+Save the file before you close the window.
+
+Sharing is enabled for new projects.
+'''
+version = '''
+# التصدير
+
+احفظ الملف بعد إغلاق النافذة.
+
+المشاركة معطلة في المشاريع الجديدة.
+'''
+finds = ["High meaning: Save the file before", "High meaning: Sharing is enabled"]
+
+# Scope -----------------------------------------------------------------------------------------------------------
+
+[[case]]
+name = "administrators became all users"
+original = '''
+# Audit log
+
+The audit log is available only for administrators.
+'''
+version = '''
+# سجل التدقيق
+
+سجل التدقيق متاح لجميع المستخدمين.
+'''
+finds = ["High scope: only for administrators"]
+
+[[case]]
+name = "the restriction is missing"
+original = '''
+# Audit log
+
+Only owners can export the audit log.
+
+Phone support is available on the Enterprise plan.
+'''
+version = '''
+# سجل التدقيق
+
+يمكن للمالكين تصدير سجل التدقيق.
+
+الدعم الهاتفي متاح.
+'''
+finds = ["High scope: Only owners", "High scope: Enterprise"]
+[case.terms.enterprise]
+names = { en = ["Enterprise plan"], ar = ["خطة المؤسسات"] }
+scope = { plan = ["enterprise"] }
+
+[[case]]
+name = "a condition is missing"
+original = '''
+# Refunds
+
+Refunds are paid within 10 days if the invoice is attached.
+
+You can change the plan at any time, except during a trial.
+'''
+version = '''
+# الاسترداد
+
+تدفع المبالغ المستردة خلال 10 أيام.
+
+يمكنك تغيير الخطة في أي وقت.
+'''
+finds = ["High scope: if the invoice is attached", "High scope: except during a trial"]
+
+[[case]]
+name = "a condition was added"
+original = '''
+# Refunds
+
+Refunds are paid within 10 days.
+'''
+version = '''
+# الاسترداد
+
+تدفع المبالغ المستردة خلال 10 أيام بشرط إرفاق الفاتورة.
+'''
+finds = ["High scope: بشرط إرفاق الفاتورة"]
+
+[[case]]
+name = "another role"
+original = '''
+# Guests
+
+Guests can read comments.
+'''
+version = '''
+# الضيوف
+
+يستطيع الأعضاء قراءة التعليقات.
+'''
+finds = ["High scope: Guests can read"]
+
+# Missing and added text ------------------------------------------------------------------------------------------
+
+[[case]]
+name = "a passage and a section are missing"
+original = '''
+# Export
+
+Choose a format.
+
+The export must finish before you close the window.
+
+## Formats
+
+CSV and JSON are supported.
+
+Every format contains the same columns.
+
+## Errors
+
+The report names each error.
+'''
+version = '''
+# التصدير
+
+اختر صيغة.
+
+## الأخطاء
+
+يذكر التقرير كل خطأ.
+'''
+finds = ["High missing: The export must finish", "Medium section: Formats"]
+
+[[case]]
+name = "a warning is missing"
+original = '''
+# Delete
+
+Open the project and select **Delete**.
+
+:::warning
+All files of the project are lost.
+:::
+
+The owner receives an email.
+'''
+version = '''
+# الحذف
+
+افتح المشروع واختر **Delete**.
+
+يتلقى المالك رسالة بريد إلكتروني.
+'''
+finds = ["High missing: All files of the project are lost"]
+
+[[case]]
+name = "a warning became a tip"
+original = '''
+# Delete
+
+:::warning
+All files of the project are lost.
+:::
+'''
+version = '''
+# الحذف
+
+:::tip
+تفقد كل ملفات المشروع.
+:::
+'''
+finds = ["High notice: warning"]
+
+[[case]]
+name = "a step is missing and two changed places"
+original = '''
+# Restore
+
+1. Stop the server.
+2. Run `kit restore`.
+3. Start the server.
+4. Check the log.
+'''
+version = '''
+# الاستعادة
+
+1. أوقف الخادم.
+2. شغل الخادم.
+3. شغل `kit restore`.
+'''
+finds = ["High order: Start the server", "Medium missing: Check the log"]
+
+[[case]]
+name = "a passage that the original does not have"
+original = '''
+# Export
+
+Choose a format.
+
+Save the file.
+'''
+version = '''
+# التصدير
+
+اختر صيغة.
+
+يكلف كل تصدير 5 دولارات.
+
+احفظ الملف.
+'''
+finds = ["Medium added: يكلف كل تصدير 5 دولارات"]
+
+[[case]]
+name = "a row and a column are missing"
+original = '''
+# Limits
+
+| Plan | Projects | Guests |
+| --- | --- | --- |
+| Basic | 3 | 1 |
+| Business | 50 | 20 |
+'''
+version = '''
+# الحدود
+
+| الخطة | المشاريع |
+| --- | --- |
+| الأساسية | 3 |
+'''
+finds = ["Medium missing: Business", "Medium missing: Guests"]
+
+[[case]]
+name = "a part of a passage is missing"
+original = '''
+# Backups
+
+Backups run every night. Each backup is encrypted. You cannot read a backup without the key of the workspace.
+'''
+version = '''
+# النسخ الاحتياطية
+
+تعمل النسخ الاحتياطية كل ليلة. كل نسخة احتياطية مشفرة.
+'''
+finds = ["High missing: You cannot read a backup"]
+
+# Untranslated text -----------------------------------------------------------------------------------------------
+
+[[case]]
+name = "a passage in the original language"
+original = '''
+# Export
+
+Choose a format for the new file.
+
+Save the file on your device.
+'''
+version = '''
+# التصدير
+
+اختر صيغة للملف الجديد.
+
+Save the file on your device.
+'''
+finds = ["Medium untranslated: Save the file"]
+
+[[case]]
+name = "the whole page in the original language"
+original = '''
+# Export
+
+Choose a format for the new file.
+
+Save the file on your device.
+'''
+version = '''
+# Export
+
+Choose a format for the new file.
+
+Save the file on your device.
+'''
+finds = ["Medium untranslated: English"]
+
+[[case]]
+name = "title, description and picture stayed"
+original = '''
+---
+title: Export records
+description: Save your records as a file.
+---
+
+# Export records
+
+![Dialog with two formats](dialog.png)
+
+Choose a format.
+'''
+version = '''
+---
+title: Export records
+description: Save your records as a file.
+---
+
+# تصدير السجلات
+
+![Dialog with two formats](dialog.png)
+
+اختر صيغة.
+'''
+finds = ["Medium title: Export records", "Low description: Save your records", "Low image: Dialog with two formats"]
+
+# Names, code and links -------------------------------------------------------------------------------------------
+
+[[case]]
+name = "an unwanted word and a missing name"
+original = '''
+# Workspaces
+
+A workspace holds projects.
+
+Each workspace has one owner.
+'''
+version = '''
+# مساحات العمل
+
+تضم بيئة العمل مشاريع.
+
+لكل واحدة منها مالك واحد.
+'''
+finds = ["Medium term: بيئة العمل"]
+[case.terms.workspace]
+names = { en = ["workspace", "workspaces"], ar = ["مساحة العمل", "مساحات العمل", "مساحة عمل"] }
+avoid = { ar = ["بيئة العمل"] }
+
+[[case]]
+name = "labels of the program"
+original = '''
+# Export
+
+Select **Export records**, then **Start**.
+
+Close the window with "Done".
+'''
+version = '''
+# التصدير
+
+اختر **تصدير السجلات** ثم **ابدأ الآن**.
+
+أغلق النافذة بالزر "تم".
+'''
+finds = ["Medium label: Start"]
+labels = { en = { "export.title" = "Export records", "export.start" = "Start", "export.done" = "Done" }, ar = { "export.title" = "تصدير السجلات", "export.start" = "بدء", "export.done" = "تم" } }
+
+[[case]]
+name = "commands and options"
+original = '''
+# Command line
+
+Use `records export --days 7` to export a week.
+
+The option `--format` accepts `csv` and `json`.
+
+```bash
+records export --days 7 --format csv
+```
+'''
+version = '''
+# سطر الأوامر
+
+استخدم `records export --day 7` لتصدير أسبوع.
+
+يقبل الخيار `--format` القيمة `csv`.
+
+```bash
+records export --days ٧ --format csv
+```
+'''
+finds = ["High code: --day 7", "Medium code: json", "High code: --days ٧"]
+
+[[case]]
+name = "characters that nobody sees in a command"
+original = '''
+# Command line
+
+Run `kit restore --all`.
+
+Set `KIT_HOME` first.
+'''
+version = '''
+# سطر الأوامر
+
+شغل `kit restore --all‏`.
+
+اضبط `КIT_HOME` أولا.
+'''
+finds = ["High direction: kit restore --all", "High code: КIT_HOME"]
+
+[[case]]
+name = "links"
+original = '''
+# Start
+
+Read [the limits](limits.md) and [the prices](prices.md).
+
+Ask [the support](https://support.example.test/new).
+'''
+version = '''
+# البداية
+
+اقرأ [الحدود](../en/limits.md) و[الأسعار](limits.md).
+
+اسأل الدعم.
+'''
+finds = ["Low link: ../en/limits.md", "Medium link: prices.md", "Medium link: https://support.example.test/new"]
+
+# Grammar ---------------------------------------------------------------------------------------------------------
+
+[[case]]
+name = "counted nouns that do not agree"
+original = '''
+# Retention
+
+Records are kept for 3 days and reports for 30 days.
+
+Invoices are kept for 5 years.
+'''
+version = '''
+# الاحتفاظ
+
+تحفظ السجلات لمدة 3 يوم والتقارير لمدة 30 أيام.
+
+تحفظ الفواتير لمدة خمسة سنوات.
+'''
+finds = ["Low agreement: 3 يوم", "Low agreement: 30 أيام", "Low agreement: خمسة سنوات"]
+
+[[case]]
+name = "counted nouns in English"
+from = "ar"
+to = "en"
+original = '''
+# الاحتفاظ
+
+تحفظ السجلات لمدة 30 يوما.
+
+تنتهي الروابط بعد يوم واحد.
+'''
+version = '''
+# Retention
+
+Records are kept for 30 day.
+
+Links expire after 1 days.
+'''
+finds = ["Low agreement: 30 day", "Low agreement: 1 days"]
+
+[[case]]
+name = "the name of the product has a gender"
+original = '''
+# Naseem
+
+Naseem supports three formats. Naseem encrypts every file.
+
+This is Naseem, which runs on your own server.
+
+The administrator starts Naseem.
+'''
+version = '''
+# نسيم
+
+يدعم نسيم ثلاث صيغ. نسيم تشفر كل ملف.
+
+هذا هو نسيم الذي يعمل على خادمك.
+
+تشغل المسؤولة نسيم.
+'''
+finds = ["Low agreement: يدعم نسيم", "Low agreement: نسيم الذي"]
+[case.terms.naseem]
+names = { en = ["Naseem"], ar = ["نسيم"] }
+gender = { ar = "feminine" }
+
+[[case]]
+name = "demonstratives"
+original = '''
+# Pages
+
+This page describes the plan. This project has one owner.
+'''
+version = '''
+# الصفحات
+
+هذا الصفحة تصف الخطة. لهذا المشروع مالك واحد.
+'''
+finds = ["Low agreement: هذا الصفحة"]
+
+# A language without vocabulary -----------------------------------------------------------------------------------
+
+[[case]]
+name = "figures and code in an unknown language"
+to = "fr"
+original = '''
+# Export
+
+Exports are kept for 14 days.
+
+Run `records export --days 7`.
+
+Save the file on your device.
+'''
+version = '''
+# Exportation
+
+Les exportations sont conservées pendant 30 jours.
+
+Exécutez `records export --day 7`.
+
+Save the file on your device.
+'''
+finds = ["High value: 14", "High code: --day 7", "Medium untranslated: Save the file", "open Medium unread: fr"]
+
+[[case]]
+name = "a right version in an unknown language"
+to = "fr"
+original = '''
+# Export
+
+Exports are kept for 14 days.
+
+Run `records export --days 7`.
+'''
+version = '''
+# Exportation
+
+Les exportations sont conservées pendant 14 jours.
+
+Exécutez `records export --days 7`.
+'''
+finds = ["open Medium unread: fr"]
+
+# Exceptions and history ------------------------------------------------------------------------------------------
+
+[[case]]
+name = "a declared difference"
+original = '''
+# Prices
+
+The plan costs $10.
+
+## Fax
+
+You can also send a fax.
+'''
+version = '''
+# الأسعار
+
+تكلف الخطة 37 ريالا.
+'''
+exceptions = [{ id = "currency", reason = "Prices in riyals are set by the Riyadh office", kinds = ["value"] }, { id = "fax", reason = "There is no fax in this country", headings = ["Fax"] }]
+
+[[case]]
+name = "the original changed and the version did not"
+original = '''
+# Export
+
+Choose a format. The preview shows the first page.
+'''
+before = '''
+# Export
+
+Choose a format. The preview shows the whole file.
+'''
+version = '''
+# التصدير
+
+اختر صيغة. تعرض المعاينة الملف كله.
+'''
+finds = ["open Medium stale: first page"]

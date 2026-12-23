@@ -1,0 +1,597 @@
+# A second set in the format of translations.toml. It was labelled before the first rule and compared for the first time after the rules handled the first set.
+
+[[case]]
+name = "installation guide"
+original = '''
+# Install the agent
+
+The agent needs a server with at least 4 GB of memory and 20 GB of free space.
+
+1. Download the package.
+2. Run `sudo agentctl install`.
+3. Enter the license key when the installer asks for it.
+
+The installation takes about ten minutes. Do not turn off the server during this time.
+'''
+version = '''
+# تثبيت الوكيل
+
+يحتاج الوكيل إلى خادم بذاكرة لا تقل عن 4 جيجابايت ومساحة خالية قدرها 20 جيجابايت.
+
+1. نزّل الحزمة.
+2. نفّذ `sudo agentctl install`.
+3. أدخل مفتاح الترخيص عندما يطلبه برنامج التثبيت.
+
+تستغرق عملية التثبيت حوالي عشر دقائق. لا توقف الخادم خلال هذه المدة.
+'''
+
+[[case]]
+name = "billing questions"
+original = '''
+# Billing questions
+
+## When am I charged?
+
+We charge your card on the first day of the month. If the payment fails, we try again three times.
+
+## Can I pay by bank transfer?
+
+Yes, for yearly plans. Bank transfers take up to five business days.
+'''
+version = '''
+# أسئلة الفوترة
+
+## متى يخصم المبلغ؟
+
+نخصم المبلغ من بطاقتك في اليوم الأول من الشهر. وإذا فشلت عملية الدفع نحاول مجددا ثلاث مرات.
+
+## هل يمكنني الدفع بتحويل بنكي؟
+
+نعم، للخطط السنوية. تستغرق التحويلات البنكية ما يصل إلى خمسة أيام عمل.
+'''
+
+[[case]]
+name = "roles in a table"
+original = '''
+# Roles
+
+| Role | Read | Edit | Delete |
+| --- | --- | --- | --- |
+| Viewer | Yes | No | No |
+| Editor | Yes | Yes | No |
+| Owner | Yes | Yes | Yes |
+'''
+version = '''
+# الأدوار
+
+| الدور | القراءة | التعديل | الحذف |
+| --- | --- | --- | --- |
+| مشاهد | نعم | لا | لا |
+| محرر | نعم | نعم | نعم |
+| مالك | نعم | نعم | نعم |
+'''
+finds = ["High meaning: No"]
+
+[[case]]
+name = "security advice"
+original = '''
+# Security
+
+Never send your password by email.
+
+Our support team will never ask for it.
+
+Two-factor authentication is required for all administrators.
+'''
+version = '''
+# الأمان
+
+لا ترسل كلمة مرورك بالبريد الإلكتروني أبدا.
+
+لن يطلبها منك فريق الدعم مطلقا.
+
+المصادقة الثنائية إلزامية لجميع المسؤولين.
+'''
+
+[[case]]
+name = "security advice with a mistake"
+original = '''
+# Security
+
+Two-factor authentication is required for all administrators.
+
+Sessions end after 30 minutes without activity.
+'''
+version = '''
+# الأمان
+
+المصادقة الثنائية اختيارية لجميع المسؤولين.
+
+تنتهي الجلسات بعد 30 دقيقة من دون نشاط.
+'''
+finds = ["High meaning: Two-factor"]
+
+[[case]]
+name = "English for an Arabic policy"
+from = "ar"
+to = "en"
+original = '''
+# سياسة الإجازات
+
+يحق لكل موظف 21 يوم إجازة سنوية.
+
+لا يجوز ترحيل أكثر من خمسة أيام إلى السنة التالية.
+
+يقدم الطلب قبل أسبوعين على الأقل من بداية الإجازة.
+'''
+version = '''
+# Leave policy
+
+Every employee is entitled to 21 days of annual leave.
+
+No more than five days may be carried over to the following year.
+
+The request is submitted at least two weeks before the leave begins.
+'''
+
+[[case]]
+name = "English for an Arabic policy with two mistakes"
+from = "ar"
+to = "en"
+original = '''
+# سياسة الإجازات
+
+لا يجوز ترحيل أكثر من خمسة أيام إلى السنة التالية.
+
+يقدم الطلب قبل أسبوعين على الأقل من بداية الإجازة.
+
+يوافق المدير المباشر على الطلب خلال ثلاثة أيام.
+'''
+version = '''
+# Leave policy
+
+Up to ten days may be carried over to the following year.
+
+The request is submitted at least two weeks after the leave begins.
+
+The line manager approves the request within three days.
+'''
+finds = ["High value: 5", "High meaning: يقدم الطلب قبل"]
+
+[[case]]
+name = "a page in another order"
+original = '''
+# Mobile app
+
+The app works on Android 12 and iOS 16.
+
+You can read reports without a connection.
+
+Changes are sent as soon as the device is online again.
+'''
+version = '''
+# تطبيق الهاتف
+
+يمكنك قراءة التقارير دون اتصال.
+
+ترسل التغييرات فور عودة الجهاز إلى الاتصال بالإنترنت.
+
+يعمل التطبيق على Android 12 وiOS 16.
+'''
+
+[[case]]
+name = "the list is shorter"
+original = '''
+# Supported files
+
+You can upload these files:
+
+- Images up to 10 MB
+- Videos up to 2 GB
+- Tables with at most 100 columns
+- Text files
+'''
+version = '''
+# الملفات المدعومة
+
+يمكنك رفع هذه الملفات:
+
+- الصور حتى 10 ميجابايت
+- مقاطع الفيديو حتى 2 جيجابايت
+- الملفات النصية
+'''
+finds = ["Medium missing: Tables with at most 100 columns"]
+
+[[case]]
+name = "a restriction for one region"
+original = '''
+# Data location
+
+Customers in the European Union can choose where their data is stored.
+
+Data is never moved without the consent of the owner.
+'''
+version = '''
+# موقع البيانات
+
+يمكن للعملاء اختيار مكان تخزين بياناتهم.
+
+لا تنقل البيانات أبدا دون موافقة المالك.
+'''
+finds = ["High scope: European Union"]
+[case.terms.eu]
+names = { en = ["European Union", "EU"], ar = ["الاتحاد الأوروبي"] }
+scope = { region = ["eu"] }
+
+[[case]]
+name = "a warning in ordinary words"
+original = '''
+# Reset
+
+> **Warning:** A reset deletes every setting and cannot be undone.
+
+The device restarts twice.
+'''
+version = '''
+# إعادة الضبط
+
+> **تحذير:** تحذف إعادة الضبط كل الإعدادات ولا يمكن التراجع عنها.
+
+يعاد تشغيل الجهاز مرتين.
+'''
+
+[[case]]
+name = "a warning that lost its end"
+original = '''
+# Reset
+
+> **Warning:** A reset deletes every setting and cannot be undone.
+
+The device restarts twice.
+'''
+version = '''
+# إعادة الضبط
+
+> **تحذير:** تحذف إعادة الضبط كل الإعدادات.
+
+يعاد تشغيل الجهاز مرتين.
+'''
+finds = ["High meaning: cannot be undone"]
+
+[[case]]
+name = "version numbers and dates"
+original = '''
+# Release notes
+
+Version 4.2 was released on 12 March 2026.
+
+Support for version 3 ends on 30 June 2026.
+'''
+version = '''
+# ملاحظات الإصدار
+
+صدر الإصدار 4.2 في 12 مارس 2026.
+
+ينتهي دعم الإصدار 3 في 30 يوليو 2026.
+'''
+finds = ["High value: 2026-06-30"]
+
+[[case]]
+name = "variables in a sentence"
+original = '''
+# Messages
+
+The text `Hello {name}, you have {count} files` is sent every morning.
+
+Replace `{name}` with the name of the member.
+'''
+version = '''
+# الرسائل
+
+يرسل النص `Hello {name}, you have {count} files` كل صباح.
+
+ضع اسم العضو مكان `{الاسم}`.
+'''
+finds = ["High code: {الاسم}"]
+
+[[case]]
+name = "percentages and money"
+original = '''
+# Discounts
+
+Schools get a discount of 40%.
+
+The setup costs $250 once.
+'''
+version = '''
+# الخصومات
+
+تحصل المدارس على خصم قدره ٤٠٪.
+
+تبلغ تكلفة الإعداد 250 دولارا مرة واحدة.
+'''
+
+[[case]]
+name = "another currency"
+original = '''
+# Discounts
+
+The setup costs $250 once.
+'''
+version = '''
+# الخصومات
+
+تبلغ تكلفة الإعداد 250 ريالا مرة واحدة.
+'''
+finds = ["High value: 250"]
+
+[[case]]
+name = "a section in the wrong language"
+original = '''
+# Notifications
+
+You receive an email for every comment.
+
+## Quiet hours
+
+No notification is sent between 22:00 and 07:00.
+
+You can change the hours in your profile.
+'''
+version = '''
+# الإشعارات
+
+تتلقى رسالة بريد إلكتروني لكل تعليق.
+
+## Quiet hours
+
+No notification is sent between 22:00 and 07:00.
+
+You can change the hours in your profile.
+'''
+finds = ["Medium untranslated: Quiet hours"]
+
+[[case]]
+name = "an added promise"
+original = '''
+# Service
+
+We answer every request.
+'''
+version = '''
+# الخدمة
+
+نرد على كل طلب.
+
+نضمن الرد خلال ساعة واحدة في جميع الأوقات.
+'''
+finds = ["Medium added: نضمن الرد"]
+
+[[case]]
+name = "some and all"
+original = '''
+# Themes
+
+Some themes are free.
+
+All themes support Arabic.
+'''
+version = '''
+# السمات
+
+كل السمات مجانية.
+
+بعض السمات تدعم العربية.
+'''
+finds = ["High scope: Some themes", "High scope: All themes"]
+
+[[case]]
+name = "exceptions kept in other words"
+original = '''
+# Holidays
+
+The office is open every day except Friday.
+
+Orders are shipped on the same day unless an item is missing.
+'''
+version = '''
+# العطلات
+
+يفتح المكتب كل يوم ما عدا يوم الجمعة.
+
+تشحن الطلبات في اليوم نفسه إلا إذا كانت إحدى السلع غير متوفرة.
+'''
+
+[[case]]
+name = "commands in the wrong order"
+original = '''
+# Move the database
+
+1. Stop the service with `dbctl stop`.
+2. Copy the folder with `dbctl copy`.
+3. Start the service with `dbctl start`.
+'''
+version = '''
+# نقل قاعدة البيانات
+
+1. أوقف الخدمة بالأمر `dbctl stop`.
+2. شغل الخدمة بالأمر `dbctl start`.
+3. انسخ المجلد بالأمر `dbctl copy`.
+'''
+finds = ["High order: dbctl start"]
+
+[[case]]
+name = "an example with another value"
+original = '''
+# Configuration
+
+```yaml
+retries: 3
+# seconds
+timeout: 30
+```
+'''
+version = '''
+# الإعداد
+
+```yaml
+retries: 5
+# بالثواني
+timeout: 30
+```
+'''
+finds = ["High code: retries: 3"]
+
+[[case]]
+name = "labels of buttons"
+original = '''
+# Share
+
+Press **Share** and choose **Copy link**.
+
+The button **Revoke** ends the access.
+'''
+version = '''
+# المشاركة
+
+اضغط على **مشاركة** واختر **نسخ الرابط**.
+
+ينهي الزر **سحب** الوصول.
+'''
+finds = ["Medium label: Revoke"]
+labels = { en = { share = "Share", copy = "Copy link", revoke = "Revoke" }, ar = { share = "مشاركة", copy = "نسخ الرابط", revoke = "إلغاء الوصول" } }
+
+[[case]]
+name = "plurals of people and things"
+original = '''
+# Seats
+
+The basic plan has 5 seats, the large plan has 25 seats.
+
+A team has two administrators and 12 members.
+'''
+version = '''
+# المقاعد
+
+تشمل الخطة الأساسية 5 مقاعد، وتشمل الخطة الكبيرة 25 مقعدا.
+
+يضم الفريق مسؤولين اثنين و12 عضوا.
+'''
+
+[[case]]
+name = "wrong plurals"
+original = '''
+# Seats
+
+Every link works for 7 days.
+
+A file is locked for 15 minutes.
+'''
+version = '''
+# المقاعد
+
+يعمل كل رابط لمدة 7 يوما.
+
+يقفل الملف لمدة 15 دقائق.
+'''
+finds = ["Low agreement: 7 يوما", "Low agreement: 15 دقائق"]
+
+[[case]]
+name = "a feminine product"
+original = '''
+# Rihla
+
+Rihla plans your day. You can connect Rihla with your calendar.
+
+Rihla is free for schools.
+'''
+version = '''
+# رحلة
+
+تخطط رحلة يومك. يمكنك ربط رحلة بتقويمك.
+
+رحلة مجاني للمدارس.
+'''
+finds = ["Low agreement: رحلة مجاني"]
+[case.terms.rihla]
+names = { en = ["Rihla"], ar = ["رحلة"] }
+gender = { ar = "feminine" }
+
+[[case]]
+name = "a sentence that lost its first half"
+original = '''
+# Import
+
+If a row has an error, the import stops. All rows before it are kept.
+'''
+version = '''
+# الاستيراد
+
+يتوقف الاستيراد. تحفظ كل الصفوف السابقة.
+'''
+finds = ["High scope: If a row has an error"]
+
+[[case]]
+name = "a German page without vocabulary"
+to = "de"
+original = '''
+# Backups
+
+Backups are kept for 90 days.
+
+Set `BACKUP_DIR` before you start.
+'''
+version = '''
+# Sicherungen
+
+Sicherungen werden 90 Tage aufbewahrt.
+
+Setzen Sie vor dem Start `BACKUP_DIR`.
+'''
+finds = ["open Medium unread: de"]
+
+[[case]]
+name = "public and private"
+original = '''
+# Visibility
+
+New projects are private.
+
+The owner can make a project public.
+'''
+version = '''
+# الظهور
+
+المشاريع الجديدة عامة.
+
+يستطيع المالك جعل المشروع عاما.
+'''
+finds = ["High meaning: New projects are private"]
+
+[[case]]
+name = "a long page with one lost duty"
+original = '''
+# Offboarding
+
+When an employee leaves, the team lead opens a request.
+
+The administrator closes the account on the last day.
+
+All devices must be returned within five days.
+
+The administrator must delete personal data after 30 days.
+
+Shared files are moved to the team lead.
+'''
+version = '''
+# إنهاء الخدمة
+
+عندما يغادر موظف، يفتح قائد الفريق طلبا.
+
+يغلق المسؤول الحساب في اليوم الأخير.
+
+يجب إعادة جميع الأجهزة خلال خمسة أيام.
+
+تنقل الملفات المشتركة إلى قائد الفريق.
+'''
+finds = ["High missing: must delete personal data"]

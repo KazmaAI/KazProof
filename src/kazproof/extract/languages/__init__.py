@@ -1,7 +1,7 @@
 """Language packs. English and Arabic ship with the product, others are registered the same way."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache
 import re
@@ -9,7 +9,7 @@ import unicodedata
 
 from ...domain.errors import InvalidInput
 
-_ARABIC = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي", "ـ": None})
+_ARABIC = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي", "ـ": None, **{chr(c): None for c in (0x200B, 0x200E, 0x200F, 0x061C, *range(0x202A, 0x202F), *range(0x2066, 0x206A), 0xFEFF)}})  # and marks that only steer the direction
 
 
 @lru_cache(maxsize=65536)
@@ -81,11 +81,17 @@ class Usage:
     contrary: Mapping[str, str] = field(default_factory=dict)  # stem to its opposite, such as `older` to `newer`
 
 
+Slip = tuple[int, int, str]  # where words do not agree, and what would
+Grammar = Callable[[str, Iterable[tuple[str, str]]], Iterable[Slip]]  # a text and names with their gender
+
+
 @dataclass(frozen=True)
 class Language:
     """Words that carry meaning for verification. Patterns match text after `key` folding."""
 
     tag: str
+    name: str = ""  # in English
+    letters: str = r"(?!)"  # a letter that shows that a text is not in a language with another script
     direction: str = "ltr"
     decimal: str = "."
     group: str = ","
@@ -140,6 +146,25 @@ class Language:
     opposites: Mapping[str, str] = field(default_factory=dict)  # stem of a word that denies another, as `exclude` denies `include`
     concepts: Mapping[str, str] = field(default_factory=dict)  # word to the English stem with the same meaning, to compare languages
     endings: tuple[tuple[str, str], ...] = ()  # pattern and replacement for words without an entry
+    meanings: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # word to every English word that it can stand for
+    idioms: tuple[tuple[str, str], ...] = ()  # several words that stand for other English words, with `/` between alternatives, or for nothing that needs a counterpart
+    filler: frozenset[str] = frozenset()  # words that another language often leaves out
+    behind: Mapping[str, int] = field(default_factory=dict)  # numbers that stand behind the noun
+    dual: str = r"(?!)"  # a noun that means two of something
+    inflections: tuple[tuple[str, str], ...] = ()  # pattern and replacement to find the entry of another form of a word
+    denials: tuple[tuple[str, str], ...] = ()  # words that can carry a denial without being one, as `fail`, by what they say
+    obliges: str = r"(?!)"  # a duty that leaves no choice
+    bounding: str = r"(?!)"  # a denial that makes a bound, as `not more than`
+    denying: str = r"(?!)"  # unfolded words that deny, although they look like an exception once their marks are gone
+    unlike: str = r"(?!)"  # unfolded words that look like a denial once their marks are gone
+    exclusive: str = r"(?!)"  # a denial with an exception, which is what `only` says
+    strict: str = r"(?!)"  # conditions that nobody states in passing, as `if` and `unless`
+    restricts: str = r"(?!)"  # restrictions beyond the words of `quantifiers`
+    plurals: tuple[str, ...] = ()  # forms that a counted text needs, as the Unicode plural rules name them
+    counts: Mapping[str, int] = field(default_factory=dict)  # a number for each of them
+    grammar: Grammar | None = None
+    roles: frozenset[str] = frozenset()  # English stems of people whose rights can differ
+    contraries: Mapping[str, str] = field(default_factory=dict)  # English word to its opposite
 
     def has(self, words: frozenset[str], word: str) -> bool:
         """`word` is folded already."""
@@ -168,6 +193,21 @@ class Language:
         shared = found or self.concepts.get(stem)
         return language("en").stem(str(shared)) if shared else stem
 
+    def senses(self, word: str) -> frozenset[str]:
+        """Every English stem that the word can stand for, nothing if the pack does not know it."""
+        return _senses(self.tag, word)
+
+    def bases(self, word: str) -> list[str]:
+        """The folded word, then its possible base forms, the most similar first."""
+        found = dict.fromkeys([word])
+        for _ in range(2):
+            for form in list(found):
+                found.update(dict.fromkeys(form[len(p):] for p in self.prefixes if form.startswith(p) and len(form) - len(p) >= 2))
+        for _ in range(2):
+            for form in list(found):
+                found.update(dict.fromkeys(x for pattern, other in self.inflections if (x := re.sub(pattern, other, form)) != form and len(x) >= 2))
+        return list(found)
+
     def word(self, table: Mapping[str, object], word: str) -> object | None:
         """Look a word up, also without an attached particle."""
         folded = key(word)
@@ -189,7 +229,8 @@ def register(pack: Language) -> Language:
         if any(key(w) != w for w in getattr(pack, name)):
             raise InvalidInput(f"the {name} of language pack {pack.tag} must use folded words")
     _PACKS[pack.tag] = pack
-    language.cache_clear()
+    for cache in (language, _senses, vocabulary):
+        cache.cache_clear()
     return pack
 
 
@@ -206,6 +247,22 @@ def language(tag: str) -> Language:
             return pack
         parts.pop()
     return GENERIC
+
+
+@lru_cache(maxsize=65536)
+def _senses(tag: str, word: str) -> frozenset[str]:
+    pack, english = language(tag), language("en")
+    if pack is english:
+        return frozenset(english.stem(x) for x in english.bases(key(word)))
+    entry = next((pack.meanings[x] for x in pack.bases(key(word)) if x in pack.meanings), ()) if pack.meanings else ()
+    return frozenset(english.stem(x) for x in entry)
+
+
+@lru_cache(maxsize=16)
+def vocabulary(tag: str) -> frozenset[str]:
+    """English stems for which the pack knows a word."""
+    english, pack = language("en"), language(tag)
+    return frozenset(english.stem(x) for names in (*pack.meanings.values(), *(name.replace("/", " ").split() for _, name in pack.idioms)) for x in names)
 
 
 def supported(tag: str) -> bool:

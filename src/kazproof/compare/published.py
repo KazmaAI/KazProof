@@ -432,7 +432,7 @@ def contrast(before: str, after: str, tag: str) -> tuple[str, str, str]:
 
 # Comparison -------------------------------------------------------------------------------------------------
 
-def _quote(text: str, size: int = 160) -> str:
+def quote(text: str, size: int = 160) -> str:
     text = squash(text)
     return f"“{text[:size]}{'…' if len(text) > size else ''}”"
 
@@ -445,7 +445,7 @@ def _hidden(unit: Unit, copies: list[Unit], tag: str) -> list[Point]:
     if all(c.gone for c in copies):
         copy = copies[0]
         rule = next((h for h in copy.hides if h.always and not h.on_demand), None)
-        return [Point("hidden", severity, told=f"{_quote(unit.text)} is on the page, but {f'{rule.origin} hides it' if rule else copy.unseen or 'hidden'}", shown_line=copy.line,
+        return [Point("hidden", severity, told=f"{quote(unit.text)} is on the page, but {f'{rule.origin} hides it' if rule else copy.unseen or 'hidden'}", shown_line=copy.line,
                       cause=f"hidden {rule.rule}" if rule else "", **base)]
     seen, found = [c for c in copies if not c.gone], []
     widths = css.EVERYWHERE
@@ -454,22 +454,22 @@ def _hidden(unit: Unit, copies: list[Unit], tag: str) -> list[Point]:
     first = seen[0]
     if widths:
         rule = next(h for h in first.hides if h.widths and not h.on_demand)
-        found.append(Point("hidden", severity, told=f"{_quote(unit.text)} is not shown {css.screens(widths)}, {rule.origin} hides it", shown_line=first.line, view=SCREENS, cause=f"hidden {rule.rule}", **base))
+        found.append(Point("hidden", severity, told=f"{quote(unit.text)} is not shown {css.screens(widths)}, {rule.origin} hides it", shown_line=first.line, view=SCREENS, cause=f"hidden {rule.rule}", **base))
     others = {h.other for h in first.hides if h.other}
     for other in sorted(others):
         if all(any(h.other == other for h in c.hides) for c in seen):
             rule = next(h for h in first.hides if h.other == other)
-            found.append(Point("hidden", lower, told=f"{_quote(unit.text)} is not shown {other}, {rule.origin} hides it", shown_line=first.line, view=PRINT if other == "in print" else SETTING,
+            found.append(Point("hidden", lower, told=f"{quote(unit.text)} is not shown {other}, {rule.origin} hides it", shown_line=first.line, view=PRINT if other == "in print" else SETTING,
                                cause=f"hidden {rule.rule} {other}", **base))
     doubt = next((h for h in first.hides if h.unsure), None)
     if doubt and not found and all(any(h.unsure for h in c.hides) for c in seen):
-        found.append(Point("hidden", "Medium", told=f"{doubt.origin} may hide {_quote(unit.text)}. The selector {doubt.unsure} was not understood", open=True, cause=f"hidden {doubt.rule}", **base))
+        found.append(Point("hidden", "Medium", told=f"{doubt.origin} may hide {quote(unit.text)}. The selector {doubt.unsure} was not understood", open=True, cause=f"hidden {doubt.rule}", **base))
     if all(c.unseen == "hidden from assistive technology" for c in seen):
-        found.append(Point("hidden", lower, told=f"{_quote(unit.text)} is hidden from assistive technology", shown_line=first.line, **base))
+        found.append(Point("hidden", lower, told=f"{quote(unit.text)} is hidden from assistive technology", shown_line=first.line, **base))
     return found
 
 
-def _lost(left: list[Unit], lost: set[int], view: str, tag: str) -> list[Point]:
+def lost_points(left: list[Unit], lost: set[int], view: str, tag: str, told: str = "is not shown") -> list[Point]:
     """Missing passages. A whole section is one point, and so is a row of a table."""
     found, done = [], set()
     levels = {i: u.attrs["level"] for i, u in enumerate(left) if u.form == "heading"}
@@ -480,7 +480,7 @@ def _lost(left: list[Unit], lost: set[int], view: str, tag: str) -> list[Point]:
         members = [k for k in range(i + 1, end) if k in lost]
         if members and len(members) >= 0.8 * (end - i - 1):
             grave = "High" if any(gravity(left[k].text, tag, left[k].attrs.get("notice", "")) == "High" for k in members) else "Medium"
-            found.append(Point("section", grave, left[i].text, f"The section {_quote(left[i].text)} with {len(members)} passage{'s' if len(members) != 1 else ''} is not shown", left[i].line,
+            found.append(Point("section", grave, left[i].text, f"The section {quote(left[i].text)} with {len(members)} passage{'s' if len(members) != 1 else ''} {told}", left[i].line,
                                heading=left[i].heading, view=view))
             done.update(range(i, end))
             for k in range(i + 1, end):
@@ -496,11 +496,11 @@ def _lost(left: list[Unit], lost: set[int], view: str, tag: str) -> list[Point]:
         unit = left[members[0]]
         text = " | ".join(left[k].text for k in members)
         if unit.template:
-            found.append(Point("unread", "Medium", text or unit.template, f"{_quote(unit.template)} was not expanded, so its text could not be compared", unit.line, heading=unit.heading, view=view, open=True,
+            found.append(Point("unread", "Medium", text or unit.template, f"{quote(unit.template)} was not expanded, so its text could not be compared", unit.line, heading=unit.heading, view=view, open=True,
                                cause=f"unread {unit.template}"))
             continue
         name = {"code": "The example", "heading": "The heading", "cell": "The table row", "label": "The label", "caption": "The caption"}.get(unit.form, "The passage")
-        found.append(Point("missing", gravity(text, tag, unit.attrs.get("notice", "")), text, f"{name} {_quote(text)} is not shown", unit.line, heading=unit.heading, view=view))
+        found.append(Point("missing", gravity(text, tag, unit.attrs.get("notice", "")), text, f"{name} {quote(text)} {told}", unit.line, heading=unit.heading, view=view))
     return found
 
 
@@ -526,7 +526,7 @@ def _order(left: list[Unit], pairs: _Pairs, view: str) -> list[Point]:
         wrong = next((k for k in range(1, len(places)) if places[k] < places[k - 1]), None)
         if wrong is not None:
             unit = left[members[wrong]]
-            found.append(Point("order", "High", unit.text, f"The step {_quote(unit.text)} is shown before {_quote(left[members[wrong - 1]].text)}, in the written page it comes later", unit.line,
+            found.append(Point("order", "High", unit.text, f"The step {quote(unit.text)} is shown before {quote(left[members[wrong - 1]].text)}, in the written page it comes later", unit.line,
                                shown_line=pairs.right[places[wrong]].line, heading=unit.heading, view=view))
     return found
 
@@ -546,11 +546,11 @@ def _notices(left: list[Unit], pairs: _Pairs, view: str, tag: str) -> list[Point
         box = next((names for name in own if (names := _BOX.findall(name))), [])
         base = dict(text=unit.text, line=unit.line, shown=other.text, shown_line=other.line, heading=unit.heading, view=view)
         if box and not any(x in SEVERE for x in box) and (mild := next((x for x in box if x in _MILD), "")) and kind != "important":
-            found.append(Point("notice", "High", told=f"The {kind} {_quote(unit.text)} is shown as {'an' if mild == 'info' else 'a'} {mild}", cause=f"notice {kind} {mild}", **base))
+            found.append(Point("notice", "High", told=f"The {kind} {quote(unit.text)} is shown as {'an' if mild == 'info' else 'a'} {mild}", cause=f"notice {kind} {mild}", **base))
         elif not box and not any(" " in name or name in _APART for name in own):
             before = pairs.right[at - 1].plain if at else ""
             if not _ICONS.search(other.text) and not any(re.match(titles, folded(text)[0]) for text in (before, other.plain)):
-                found.append(Point("notice", "Medium", told=f"The {kind} {_quote(unit.text)} looks like ordinary text", cause=f"notice {kind}", **base))
+                found.append(Point("notice", "Medium", told=f"The {kind} {quote(unit.text)} looks like ordinary text", cause=f"notice {kind}", **base))
     return found
 
 
@@ -600,28 +600,28 @@ def compare(left: list[Unit], content: list[Unit], tag: str, view: str = "", fra
             value = _expanded(unit, other.plain) if unit.template else None
             place = dict(line=unit.line, shown=other.text, shown_line=other.line, heading=unit.heading, view=view)
             if value is not None:
-                result.points.append(Point("unread", "Medium", unit.text, f"{unit.template} is shown as {_quote(value)}. The project does not say which value is right", open=True, cause=f"unread {unit.template}", **place))
+                result.points.append(Point("unread", "Medium", unit.text, f"{unit.template} is shown as {quote(value)}. The project does not say which value is right", open=True, cause=f"unread {unit.template}", **place))
             else:
                 kind, severity, told = contrast(unit.plain, other.plain, tag)
                 severity = "High" if severity == "Medium" and unit.attrs.get("notice") in SEVERE else "Medium" if severity == "Low" and unit.form == "code" else severity
                 name = "The example" if unit.form == "code" else "The passage"
                 if (mark := placeholder(other.text)) and mark not in unit.text:
-                    result.points.append(Point("placeholder", "High", unit.text, f"{name} {_quote(unit.text)} shows {_quote(mark)}, which nobody filled in", cause=f"placeholder {mark}", **place))
+                    result.points.append(Point("placeholder", "High", unit.text, f"{name} {quote(unit.text)} shows {quote(mark)}, which nobody filled in", cause=f"placeholder {mark}", **place))
                     continue
-                result.points.append(Point(kind, severity, unit.text, f"{name} {_quote(unit.text)} differs: {told}", open=bool(unit.template), **place))
+                result.points.append(Point(kind, severity, unit.text, f"{name} {quote(unit.text)} differs: {told}", open=bool(unit.template), **place))
         elif unit.form == "code" and (why := _layout(unit, others[0])) and len(others) == 1:
             strict = unit.attrs.get("info", "").split(" ")[0].casefold() in ("yaml", "yml", "python", "py", "makefile")  # There it has a meaning.
-            result.points.append(Point("layout", "High" if strict else "Medium", unit.text, f"The example {_quote(unit.text)} is shown, but {why}", unit.line, others[0].text, others[0].line, unit.heading, view))
+            result.points.append(Point("layout", "High" if strict else "Medium", unit.text, f"The example {quote(unit.text)} is shown, but {why}", unit.line, others[0].text, others[0].line, unit.heading, view))
         around = " ".join(o.text for o in others)
         for code in dict.fromkeys(unit.codes):
             if code not in around and tidy(code) in tidy(around):
-                result.points.append(Point("layout", "Medium", code, f"{_quote(code)} is shown with other characters, so a copy of it does not work", unit.line, others[0].text, others[0].line, unit.heading, view))
+                result.points.append(Point("layout", "Medium", code, f"{quote(code)} is shown with other characters, so a copy of it does not work", unit.line, others[0].text, others[0].line, unit.heading, view))
         for other in others:
             same = [c for c in copies.get(other.plain, ()) if not c.gone] or [other]
             if hides := _hidden(unit, same, tag):
                 result.points += [replace(p, view=view) if view and not p.view else p for p in hides]
                 break
-    result.points += _lost(left, lost, view, tag) + _order(left, pairs, view) + _notices(left, pairs, view, tag)
+    result.points += lost_points(left, lost, view, tag) + _order(left, pairs, view) + _notices(left, pairs, view, tag)
     known = {u.plain for u in left}
     texts = " ".join(u.plain for u in left)
     notices = language(tag).notices

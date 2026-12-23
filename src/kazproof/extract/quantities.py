@@ -248,7 +248,7 @@ def _suffix(text: str, at: int, value: Decimal, unit: str | None, pack: Language
         name = pack.word(pack.units, word)
         if word.upper() in _CODES and word.isupper():
             name = word
-        if name and (len(word) > 1 or attached or word in ("s", "h", "d")):
+        if name and (len(word) > 1 or attached and word != "D" or word in ("s", "h", "d")):  # `3D` is no duration.
             return value, str(name), after.end()
         break
     return value, unit, at
@@ -260,13 +260,26 @@ def _word(text: str, found: re.Match[str], pack: Language) -> Iterator[Fact]:
     if unit := pack.word(pack.duals, word):
         yield Fact("number", Decimal(2), str(unit), found.start(), found.end())
         return
-    if month := pack.months.get(key(word)):
-        named = re.compile(r"\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?!\d)").match(text, found.end())
+    if joint := re.compile(r"\s+(" + _WORD + ")").match(text, found.end()):  # Some months have two words.
+        month, stop = pack.months.get(f"{key(word)} {key(joint[1])}"), joint.end()
+    else:
+        month, stop = None, found.end()
+    if month is None:
+        month, stop = pack.months.get(key(word)), found.end()
+    if month:
+        if other := re.compile(r"\s*\((" + _WORD + r")\)").match(text, stop):  # A second name of the same month.
+            stop = other.end() if pack.months.get(key(other[1])) == month else stop
+        named = re.compile(r"\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?!\d)").match(text, stop)
         if named and (value := _date(_digits(named[2]), month, _digits(named[1]))):
             yield Fact("date", value, None, found.start(), named.end())
-        elif year := re.compile(r"\.?,?\s+(\d{4})(?!\d)").match(text, found.end()):
+        elif year := re.compile(r"\.?,?\s+(\d{4})(?!\d)").match(text, stop):
             yield Fact("period", f"{_digits(year[1]):04}-{month:02}", None, found.start(), year.end())
         return
+    if pack.behind and (after := re.compile(r"\s+(" + _WORD + ")").match(text, found.end())) and (count := pack.behind.get(key(after[1]))):
+        unit = pack.word(pack.units, word)
+        if unit or count == 2 and re.fullmatch(pack.dual, key(word)):
+            yield Fact("number", Decimal(count), str(unit) if unit else None, found.start() if unit else after.start(1), after.end())
+            return
     value = pack.word(pack.numbers, word)
     if value is None:
         return
