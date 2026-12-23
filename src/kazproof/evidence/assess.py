@@ -265,13 +265,13 @@ class Assessor:
             until = utc_text(datetime.fromisoformat(run["performed_at"]) + timedelta(days=self.max_age))
         return replace(Scope.of(run.get("scope") or {}), effective_to=until)
 
-    def _compared(self, claim: r.Claim, selector: r.Selector, binding: r.Binding) -> values.Judgment:
-        """A person said that both statements are about the same subject. The rules say whether they agree."""
+    def _compared(self, claim: r.Claim, selector: r.Selector, binding: r.Binding, scopes: tuple[Scope, Scope]) -> values.Judgment:
+        """A person said that both statements are about the same subject. The rules say whether they agree. `scopes` say what each of them holds for, and when is decided elsewhere."""
         _, governing = self._governing(selector)
         plain_ = Glossary(())
         left, right = (passage_of(c.id, c, plain_, source="", path="") for c in (governing, claim))
         shown = governing.text[:200].rstrip(".")
-        relation = relate(replace(left, scope=Scope()), replace(right, scope=Scope()), SURE + 0.1)
+        relation = relate(*(replace(p, scope=Scope(dims=s.dims)) for p, s in zip((left, right), scopes)), SURE + 0.1)
         told = "; ".join(f"{d.aspect}: {d.other or 'not stated'} instead of {d.governing or 'nothing'}" for d in relation.differences)
         if relation.kind in ("same", "agrees"):
             return values.Judgment("agrees", f"the governing statement says the same: “{shown}”", complete=True)
@@ -399,7 +399,7 @@ class Assessor:
                 continue
             judgment = None
             if evidence is not None and evidence.status == "resolved" and selector.form == "statement":
-                judgment = self._compared(claim, selector, binding)
+                judgment = self._compared(claim, selector, binding, (scope, claim.scope.inherit(target.scope)))
             elif evidence is not None and selector.form == "counterpart":
                 judgment = judge(evidence.observed)
             elif evidence is not None and evidence.status == "resolved" and selector.form in PROGRAM:

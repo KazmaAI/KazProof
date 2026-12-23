@@ -362,7 +362,7 @@ A name of a registry is found in the text and headings of a statement as a whole
 | `upcoming` | The page is right until the governing statement of `since` takes effect. `also` names what governs until then |
 | `disagreement` | Two governing statements contradict each other, or two pages that no document governs |
 | `unclear` | A difference that needs a person: a weak match, a unit without an exact conversion, or plans that differ while the page names none |
-| `qualifier` | Another condition, exception, bound or strength, such as `should` for `must` |
+| `qualifier` | Another condition, exception, bound or strength, such as `should` for `must`, or a governing statement that holds only for a plan or a version that the page does not mention. A page that speaks about less than the governing statement is right |
 | `missing` | A governing statement or step without a counterpart on a page that covers its neighbors |
 | `extra`, `order` | A step that the governing list does not have, or a step at another position |
 | `basis` | A measured figure on a published page that does not say how it was measured. See [figures and dates](#figures-and-dates) |

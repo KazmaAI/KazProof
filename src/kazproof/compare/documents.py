@@ -8,13 +8,14 @@ from decimal import Decimal
 from itertools import groupby
 import re
 
-from ..domain.scope import Scope
+from ..domain.scope import ANY, Scope
+from ..extract.languages import folded, language
 from ..extract.quantities import UNITS, Fact, convert, named, opposed, pace, rhythms, same_clock, told_rate, told_side
 from ..extract.text import squash
 from .matching import NEAR, SURE, Index, Passage, concepts, measure
 from .values import _SIGN, show
 
-VERSION = "2"
+VERSION = "3"
 MARGIN = 0.1  # candidates this close to the best one are considered together
 SAME_STEP = 0.4
 REVIEW = ("conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order")  # in order of urgency
@@ -23,7 +24,7 @@ _STRENGTH = {"must": 3, "should": 2, "may": 1, "can": 1}
 
 @dataclass(frozen=True)
 class Difference:
-    aspect: str  # value, currency, code, polarity, unit, scope, quantifier, strength, condition, exception, wording, step, edition, start
+    aspect: str  # value, currency, code, polarity, unit, scope, plan, version, quantifier, strength, condition, exception, wording, step, edition, start
     governing: str
     other: str
 
@@ -203,6 +204,37 @@ def _phrases(aspect: str, governing: Passage, other: Passage) -> list[tuple[str,
     return result
 
 
+def _offers(passage: Passage) -> dict[str, str]:
+    """Plans that a statement names although the project does not declare them, by the word that tells them apart."""
+    pack, (plain, at) = language(passage.tag), folded(passage.text)
+    result = {}
+    for found in re.finditer(pack.offers, plain):
+        shown = squash(passage.text[at[found.start()]:at[found.end()]])
+        for word in found["name"].split():
+            if word.strip(",") not in pack.imperatives:  # `If you change plans` names none.
+                result |= {name: shown for name in _phrase(word, passage.tag) if name not in result}
+    return result
+
+
+def _held(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
+    """A governing statement that holds only for some plans or a version, while the page does not say so. A page that speaks about less than the governing statement is right."""
+    result = []
+    declared = {name for name, values in governing.scope.dims.items() if ANY not in values}
+    if "plan" not in declared:
+        mine, theirs = _offers(governing), _offers(other)
+        around = other.words.keys() | other.around | {w for values in other.scope.dims.values() for v in values for w in _phrase(v, other.tag)}
+        foreign = {w for p in (governing, other) for w in concepts(p.text, p.tag)[2]} if governing.tag != other.tag else set()
+        beyond = [] if foreign & (mine.keys() | theirs.keys()) else [shown for name, shown in theirs.items() if name not in mine]
+        if mine and (beyond if theirs else not mine.keys() & around):
+            result.append(("qualifier", Difference("plan", next(iter(mine.values())), beyond[0] if beyond else "")))
+    versions = [f for f in governing.values if f.kind == "version"]
+    of_page = Scope(dims={k: v for k, v in other.scope.dims.items() if k == "version"})
+    if versions and "version" not in declared and not any(f.kind == "version" for f in other.values) and not any(Scope(dims={"version": (f.value, f"{f.value}.x")}).applies_to(of_page).state == "yes" for f in versions):
+        told = [re.search(r"(?:\S+\s+)?\Z", governing.text[:f.start])[0] + governing.text[f.start:f.end] for f in versions]
+        result.append(("qualifier", Difference("version", ", ".join(map(squash, told)), "")))
+    return result
+
+
 def relate(governing: Passage, other: Passage, score: float) -> Relation:
     """What two statements about the same subject have to say to each other."""
     if governing.tag == other.tag and governing.wording == other.wording:
@@ -219,7 +251,7 @@ def relate(governing: Passage, other: Passage, score: float) -> Relation:
     strength = [_STRENGTH.get(p.modality) for p in (governing, other)]
     if not governing.denied and not other.denied and strength[0] != strength[1] and (None not in strength or 2 in strength):
         found.append(("qualifier", Difference("strength", governing.modality, other.modality)))
-    found += _phrases("condition", governing, other) + _phrases("exception", governing, other)
+    found += _phrases("condition", governing, other) + _phrases("exception", governing, other) + _held(governing, other)
     if len(governing.codes) == len(other.codes) == 1 and governing.codes != other.codes:
         found.append(("conflict" if score >= SURE else "unclear", Difference("code", governing.codes[0], other.codes[0])))
     match = governing.scope.applies_to(other.scope)

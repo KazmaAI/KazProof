@@ -117,6 +117,7 @@ EN = register(Language(
     exceptions=r"\b(?:except(?: for| when| if| that| on| in)?|unless|excluding|other than|apart from|but not|with the exception of)\b",
     separator=r"\s*;\s*|,?\s+(?:and|but|while|whereas)\s+|,\s+",
     sequence=r"^(?:first|second|third|next|then|finally|lastly|after that|afterwards)\b,?\s*",
+    offers=r"\b(?P<name>[^\W\d_][\w'-]*(?:(?:, (?:and |or )?| and | or )[^\W\d_][\w'-]*)*)[ -](?:plans?|tiers?|editions?|subscriptions?)\b",
     fronted=r"^(?:\w+ed|built|made|written|given|seen|taken|sold|sent) (?:on|in|with|by|for|from|at|using|over|across|as)\b",
     since=r"(?:(?:effective|starting|beginning|applicable|valid)(?: from| on| as of)?|as of|from|since)$",
     until=r"(?:until|till|through|ending on|ends on|up to)$", before=r"(?:before|prior to)$",

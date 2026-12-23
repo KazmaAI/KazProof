@@ -82,6 +82,36 @@ class ProposalTests(ComparingCase):
         self.assertEqual(self.watch()["direct"], [])
         self.assertEqual(self.problems(), [])
 
+    def test_a_policy_that_later_holds_for_some_plans_only(self):
+        self.accept(self.every()[HELP[0]]["comparison"])
+        self.watch()
+        self.assertEqual(self.verdicts(), {HELP[0]: "supported"})
+        for line, verdict in (("Invoices are kept for 7 years on paid plans.", "insufficient"), ("Invoices are kept for 7 years.", "supported"), ("Invoices of version 3 are kept for 7 years.", "insufficient")):
+            self.policy("retention", [line, *POLICY[1:]])
+            self.watch()
+            self.assertEqual(self.verdicts(), {HELP[0]: verdict}, line)
+        with Store.open(load_project(self.config).state) as store:
+            self.assertIn("differs in version: not stated instead of version 3", next(iter(store.heads("decision"))).reason)
+
+    def test_a_declared_plan_is_compared_as_a_scope(self):
+        """Page and policy hold for the same plan, and only the policy says so in its sentence."""
+        term = '[[terms]]\nid = "plan.basic"\nnames = { en = ["Basic plan"] }\nscope = { plan = "basic" }\n'
+        self.write("help/data.md", "---\nplan: basic\n---\n# Your data\n\n" + HELP[0] + "\n")
+        self.policy("retention", ["Invoices are kept for 7 years."])
+        self.configure(source_toml("policy", role="obligation", extra='approval = "approved"'), source_toml("help"), rules=rule_toml("policy", "obligation", "all", ["policy"], ["help"], True) + "\n" + term)
+        self.accept(self.every()[HELP[0]]["comparison"])
+        self.policy("retention", ["Invoices on the Basic plan are kept for 7 years."])
+        self.watch()
+        self.assertEqual(self.verdicts(), {HELP[0]: "supported"})
+
+    def test_the_version_of_a_source_counts_for_its_pages(self):
+        self.configure(source_toml("policy", role="obligation", extra='approval = "approved"\nscope = { version = "*" }'), source_toml("help", extra='scope = { version = "3" }'), rules=rule_toml("policy", "obligation", "all", ["policy"], ["help"], True))
+        self.accept(self.every()[HELP[0]]["comparison"])
+        for number, verdict in ((3, "supported"), (4, "insufficient")):
+            self.policy("retention", [f"Invoices of version {number} are kept for 7 years."])
+            self.watch()
+            self.assertEqual(self.verdicts(), {HELP[0]: verdict}, number)
+
     def test_all_of_a_kind_can_be_accepted_at_once(self):
         self.every()
         self.cli("review", "accept", self.config, "--relation", "same", "--relation", "agrees", "--reason", "read them all", "--actor", "rana")

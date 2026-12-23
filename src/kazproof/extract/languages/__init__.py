@@ -176,6 +176,7 @@ class Language:
     attached: str = r"(?!)"  # ends right before a date phrase that describes a thing, as in `accounts created` before a day
     measures: Measures = field(default_factory=Measures)
     usage: Usage = field(default_factory=Usage)
+    offers: str = r"(?!)"  # one way in which a product is sold, with what tells it apart as `name`, as in `paid plans`
     limits: str = r"(?!)"  # `after` or `until` before a value state the value, not a condition
     verbs: frozenset[str] = frozenset()  # forms that make a clause a sentence
     verb: str = r"(?!)"  # further words that are verbs by their form

@@ -118,6 +118,59 @@ class RelationTests(unittest.TestCase):
         self.assertEqual(self.kind("Passwords must have 12 characters.", "Passwords should have 12 characters."), ("qualifier", ["strength"]))
 
 
+    def test_a_governing_statement_for_some_plans_only(self):
+        """The project declares none of these plans, so only the words can tell."""
+        every, arabic = "Admins can export reports for 30 days.", "يمكن للمسؤولين تصدير التقارير لمدة 30 يومًا."
+        for governing, other, left, right in (
+                ("Admins can export reports for 30 days on paid plans.", every, "en", "en"),
+                ("On paid plans, admins can export reports for 30 days.", every, "en", "en"),
+                ("Admins on the Pro plan can export reports for 30 days.", "Admins on the Free and Pro plans can export reports for 30 days.", "en", "en"),
+                ("Admins on the Business plan can export reports for 30 days.", "Admins on the Enterprise plan can export reports for 30 days.", "en", "en"),
+                ("Annual subscriptions can be refunded within 30 days.", "Subscriptions can be refunded within 30 days.", "en", "en"),
+                ("Admins can export reports for 30 days on paid plans.", arabic, "en", "ar"),
+                ("يمكن للمسؤولين في باقة الأعمال تصدير التقارير لمدة 30 يومًا.", arabic, "ar", "ar"),
+                ("يمكن للمسؤولين تصدير التقارير لمدة 30 يومًا في الخطط المدفوعة.", "يمكن للمسؤولين تصدير التقارير لمدة 30 يومًا في الخطط المدفوعة والمجانية.", "ar", "ar")):
+            with self.subTest(governing, other=other):
+                self.assertEqual(self.kind(governing, other, left=left, right=right), ("qualifier", ["plan"]))
+
+    def test_plans_that_make_no_difference(self):
+        for governing, other, left, right in (
+                ("Admins can export reports for 30 days.", "Admins on the Business plan can export reports for 30 days.", "en", "en"),  # The page says less, and that is right.
+                ("Admins on the Free and Pro plans can export reports for 30 days.", "Admins on the Pro plan can export reports for 30 days.", "en", "en"),
+                ("On the Pro plan, admins can export reports for 30 days.", "Admins with a Pro plan can export reports for 30 days.", "en", "en"),
+                ("The plan includes 5 projects.", "You get 5 projects.", "en", "en"),
+                ("Every plan includes 5 projects.", "You get 5 projects.", "en", "en"),
+                ("We plan to keep exports for 30 days.", "Exports are kept for 30 days.", "en", "en"),
+                ("If you change plans, exports are kept for 30 days.", "Exports are kept for 30 days if you change to another plan.", "en", "en"),
+                ("Admins can export reports for 30 days on paid plans.", "يمكن للمسؤولين تصدير التقارير لمدة 30 يومًا في الخطط المدفوعة.", "en", "ar"),
+                ("تتيح الباقة تنزيل التقارير لمدة 30 يومًا.", "يمكنك تصدير التقارير لمدة 30 يومًا.", "ar", "ar")):  # What follows is no name of the plan.
+            with self.subTest(governing, other=other):
+                self.assertEqual(self.kind(governing, other, left=left, right=right), ("agrees", []))
+
+    def test_a_plan_in_the_heading_or_the_scope_of_the_page(self):
+        policy = one("Admins on the Business plan can export reports for 30 days.")
+        page_ = one("Admins can export reports for 30 days.", source="help")
+        for known in (replace(page_, context=("Business plan",)), replace(page_, scope=Scope(dims={"plan": ("business",)}))):
+            self.assertEqual(relate(policy, known, 0.9).kind, "agrees")
+        for unknown in (replace(page_, context=("Exports",)), replace(page_, scope=Scope(dims={"plan": ("free",)}))):
+            self.assertEqual(relate(policy, unknown, 0.9).kind, "qualifier")
+        self.assertEqual(relate(replace(policy, scope=Scope(dims={"plan": ("business",)})), page_, 0.9).kind, "agrees")  # The project declares it, so the scopes are compared.
+        self.assertEqual(relate(replace(policy, scope=Scope(dims={"plan": ("*",)})), page_, 0.9).kind, "qualifier")
+
+    def test_a_governing_statement_for_a_version(self):
+        for governing, other, tag, shown in (("Admins can export reports for 30 days in version 3.", "Admins can export reports for 30 days.", "en", "version 3"),
+                                             ("يمكن للمسؤولين تصدير التقارير لمدة 30 يومًا في الإصدار 3.", "يمكن للمسؤولين تصدير التقارير لمدة 30 يومًا.", "ar", "الإصدار 3")):
+            policy, page_ = one(governing, tag=tag), one(other, source="help", tag=tag)
+            found = relate(policy, page_, 0.9)
+            self.assertEqual((found.kind, [(d.aspect, d.governing, d.other) for d in found.differences]), ("qualifier", [("version", shown, "")]))
+            for value, kind in (("3", "agrees"), ("3.2", "agrees"), ("4", "qualifier"), ("*", "qualifier")):
+                self.assertEqual(relate(policy, replace(page_, scope=Scope(dims={"version": (value,)})), 0.9).kind, kind, value)
+            for value, kind in (("3", "agrees"), ("*", "qualifier")):  # Any version is what a source says about itself, and the sentence says more.
+                self.assertEqual(relate(replace(policy, scope=Scope(dims={"version": (value,)})), page_, 0.9).kind, kind, value)
+            self.assertEqual(relate(page_, policy, 0.9).kind, "agrees")
+        self.assertEqual(self.kind("Admins can export reports for 30 days in version 3.", "In version 3, admins can export reports for 30 days."), ("agrees", []))
+
+
 class ScopeTests(unittest.TestCase):
     def relations(self, governing: list[Passage], others: list[Passage], moment: str = NOW) -> list[tuple[str, str | None, str | None]]:
         return [(x.kind, x.governing.id if x.governing else None, x.other.id if x.other else None) for x in match(governing, others, moment).relations]
