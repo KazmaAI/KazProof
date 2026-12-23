@@ -106,6 +106,16 @@ def _remedy(found: r.Finding, seen: Collection[str]) -> str:
     return f"State {next(iter(seen))} in every place, or show why the statement is right." if len(seen) == 1 else "Correct the statement in every place, or show why it is right."
 
 
+def unpublished(store: Store, found: r.Finding) -> bool:
+    """Whether a page of a site is only behind the written one, so that publishing it settles the finding."""
+    first = store.get(found.decisions[0])
+    return store.get(first.occurrence).method == SITE_PAGE and mechanism(store, found).key == _late((found.extra or {}).get(SITE_PAGE, ""))
+
+
+def _late(name: str) -> str:
+    return digest(["not published", name])
+
+
 def _pages(store: Store, found: r.Finding, decisions: list[r.Decision], occurrence: r.Occurrence) -> Mechanism:
     """Pages of a site or of a translation. Old text has one reason, whatever each page shows."""
     extra = found.extra or {}
@@ -120,7 +130,7 @@ def _pages(store: Store, found: r.Finding, decisions: list[r.Decision], occurren
         remedy = "Correct the site so that readers get what was written, publish it and capture it." if occurrence.method == SITE_PAGE else "Correct the version, or confirm that both say the same."
         return replace(_alone(found), remedy=found.suggested_fix or remedy)
     if occurrence.method == SITE_PAGE:
-        return Mechanism(digest(["not published", name]), f"The site {name} shows earlier texts", "The written pages changed and the site was not published again.", "Publish the site again and capture it.")
+        return Mechanism(_late(name), f"The site {name} shows earlier texts", "The written pages changed and the site was not published again.", "Publish the site again and capture it.")
     page = store.get(store.get(decisions[0].evidence[0]).selector).path
     passages = sorted({squash(p.text) for p in points})
     return Mechanism(digest(["not translated", name, page, passages]), f"{page} changed and a version did not follow", f"The original of “{passages[0][:200]}” changed later than its version.", "Translate the passage again in every language that is named.")

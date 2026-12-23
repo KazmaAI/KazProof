@@ -77,6 +77,14 @@ class Text:
         line = self.line_of(position)
         return self._bytes[line - 1] + len(self.text[self.starts[line - 1]:position].encode(self.encoding))
 
+    def position_of(self, byte: int) -> int:
+        """The character at a byte of the file."""
+        self.byte_of(0)
+        line = bisect_right(self._bytes, max(byte, self.offset)) - 1
+        stop = self.starts[line + 1] if line + 1 < len(self.starts) else len(self.text)
+        whole = self.text[self.starts[line]:stop].encode(self.encoding)
+        return self.starts[line] + len(whole[:max(byte, self.offset) - self._bytes[line]].decode(self.encoding))
+
     def locate(self, start: int, end: int, **extra) -> Locator:
         """Locator for a character range. The end is exclusive in bytes and inclusive in lines."""
         return Locator(start_line=self.line_of(start), end_line=self.line_of(max(start, end - 1)),

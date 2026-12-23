@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..domain.errors import Conflict
+from ..domain.errors import Conflict, InvalidInput
 from ..project import Project, load_project
 from ..review import causes
 from ..storage import database
@@ -19,6 +19,18 @@ def open_store(project: Project, *, readonly: bool = True, clock: Clock = system
         store.close()
         raise Conflict(f"the state directory belongs to project {name}, the configuration names {project.project}")
     return store
+
+
+def outside(project: Project, folder: Path) -> Path:
+    """A folder for results, outside of everything that is read or that holds the state."""
+    folder = folder.absolute().resolve()
+    if folder.is_file():
+        raise InvalidInput(f"{folder.name} is a file, name a folder")
+    for name, root in [("the state", project.state), *((f"the source {s.id}", s.root) for s in project.sources if s.kind in ("files", "html"))]:
+        root = root.resolve()
+        if folder == root or folder.is_relative_to(root) or root.is_relative_to(folder):
+            raise InvalidInput(f"nothing can be written there, the folder overlaps with {name}")
+    return folder
 
 
 def init(config: Path, *, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock) -> Outcome:

@@ -21,7 +21,7 @@ from .auditing import evaluated, inputs
 from .baselines import pick
 from .outcome import Outcome, count, table
 from .projecting import Frame, Projection
-from .workspace import open_store
+from .workspace import open_store, outside
 
 __all__ = ["FORMATS", "LANGUAGES", "PROPERTIES", "report"]
 FILES = "kazproof.report-files"
@@ -77,18 +77,6 @@ def project_view(store: Store, project: Project, *, ident: str | None = None, si
         return Projection(frame, past).report()
 
 
-def _target(project: Project, output: Path | None) -> Path:
-    """A folder outside of everything that is read or that holds the state."""
-    folder = (output or project.reports).absolute().resolve()
-    if folder.is_file():
-        raise InvalidInput(f"{folder.name} is a file, name a folder")
-    for name, root in [("the state", project.state), *((f"the source {s.id}", s.root) for s in project.sources if s.kind in ("files", "html"))]:
-        root = root.resolve()
-        if folder == root or folder.is_relative_to(root) or root.is_relative_to(folder):
-            raise InvalidInput(f"reports cannot be written there, the folder overlaps with {name}")
-    return folder
-
-
 def _lines(shown: view.Report) -> list[str]:
     by = lambda name, prop: ", ".join(f"{k} {n}" for k, n in shown.total(name, prop).counts.items())  # noqa: E731
     left = ", ".join(f"{n} {name}" for name, n in shown.left_out.items())
@@ -111,7 +99,7 @@ def report(config: Path, *, output: Path | None = None, formats: Iterable[str] =
     if audience is not None and output is None:
         raise InvalidInput("name the folder for a report for others with --output, so that it never mixes with your own")
     chosen = tuple(dict.fromkeys(formats))
-    folder, given = _target(project, output) if chosen or output else None, tuple(fonts)
+    folder, given = outside(project, output or project.reports) if chosen or output else None, tuple(fonts)
     if given and "pdf" not in chosen:
         raise InvalidInput("a font is only used with --format pdf")
     with open_store(project, clock=clock) as store:

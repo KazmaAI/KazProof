@@ -72,6 +72,20 @@ class Registry:
 
 
 @dataclass(frozen=True)
+class Reference:
+    """A table for readers that is generated from a program, or from a file with settings or rows."""
+
+    id: str
+    source: str
+    command: str | None
+    path: str | None
+    key: str | None
+    show: str  # options, commands, values or rows
+    columns: tuple[str, ...]
+    words: Mapping[str, Mapping[str, str]] = field(default_factory=dict)  # by language
+
+
+@dataclass(frozen=True)
 class Internal:
     """Names of the product that no document has to describe, and why."""
 
@@ -95,6 +109,7 @@ class Project:
     max_age_days: int | None = None  # after which a measured figure or a recorded run counts as old
     registries: tuple[Registry, ...] = ()
     internal: tuple[Internal, ...] = ()
+    references: tuple[Reference, ...] = ()
     sites: tuple[Site, ...] = ()
     translations: tuple[Translation, ...] = ()
     permissions: Permissions | None = None  # what the operator allows this run, never from the project file
@@ -104,6 +119,8 @@ QUESTIONS = {"behavior", "obligation", "publication", "measurement", "translatio
 KINDS = ("files", "html", "git", "live")
 LIVE_OPTIONS = ("address", "start", "max_pages", "max_age_days")
 APPROVALS = ("approved", "draft", "unstated")
+COLUMNS = {"options": ("name", "takes", "default", "allowed", "meaning"), "commands": ("name", "meaning"), "values": ("name", "value")}  # rows have those of their file
+TABLES = {"options": ("name", "default", "meaning"), "commands": ("name", "meaning"), "values": ("name", "value"), "rows": ("name",)}
 LISTS = ("keys", "symbols", "headings", "files")  # what a registry can list
 LIMIT = 256 * 1024
 CONDITIONS = ("screens", "paper", "setting")  # under which a style sheet can hide a part of a page
@@ -334,6 +351,39 @@ def _internal(data):
         yield Internal(row["id"], tuple(dict.fromkeys(" ".join(n.split()) for n in names)), " ".join(row["reason"].split()))
 
 
+def _references(data, ids):
+    for loc, row in _records(data, "references", ("id", "source"), ("command", "path", "key", "show", "columns", "words")) if "references" in data else ():
+        if row["source"] not in ids:
+            raise InvalidInput(f"{loc}.source unknown source")
+        command, path, key = row.get("command"), row.get("path"), row.get("key")
+        if (command is None) == (path is None):
+            raise InvalidInput(f"{loc} expected either command or path")
+        if command is not None and (not isinstance(command, str) or not command.strip()):
+            raise InvalidInput(f"{loc}.command expected a command such as records export")
+        if path is not None and "*" in _patterns([path], f"{loc}.path")[0]:
+            raise InvalidInput(f"{loc}.path expected one file")
+        if key is not None:
+            if path is None or not isinstance(key, str):
+                raise InvalidInput(f"{loc}.key expected a key in the file of path")
+            try:
+                parse_key(key)
+            except InvalidInput as error:
+                raise InvalidInput(f"{loc}.key {error}") from None
+        views = ("options", "commands") if command else ("values", "rows")
+        show = row.get("show", views[0])
+        if show not in views:
+            raise InvalidInput(f"{loc}.show expected {' or '.join(views)}")
+        columns, known = row.get("columns", TABLES[show]), COLUMNS.get(show)
+        if not isinstance(columns, (list, tuple)) or not columns or any(not isinstance(c, str) or not c.strip() for c in columns) or len(set(columns)) != len(columns):
+            raise InvalidInput(f"{loc}.columns expected a nonempty list of different names")
+        if known and (unknown := [c for c in columns if c not in known]):
+            raise InvalidInput(f"{loc}.columns unknown column {unknown[0]}, expected {', '.join(known)}")
+        words = row.get("words", {})
+        if not isinstance(words, dict) or any(not isinstance(x, dict) or any(not isinstance(v, str) or not v.strip() for v in x.values()) for x in words.values()):
+            raise InvalidInput(f"{loc}.words expected a table of words for each language")
+        yield Reference(row["id"], row["source"], " ".join(command.split()) if command else None, path, key, show, tuple(columns), {k: dict(v) for k, v in words.items()})
+
+
 def _texts(values, location, *, empty=False):
     """Texts without a line break, at least one unless `empty`."""
     if not isinstance(values, list) or not (values or empty) or any(not isinstance(v, str) or not v.strip() or not v.isprintable() for v in values):
@@ -510,7 +560,7 @@ def _translations(data, sources, languages, terms):
 
 def _validate(data, base, state_dir):
     _table(data, "project", ("schema", "project", "languages", "as_of", "sources"),
-           ("rules", "terms", "figures", "registries", "internal", "sites", "translations", "access", "state", "reports"))
+           ("rules", "terms", "figures", "registries", "internal", "references", "sites", "translations", "access", "state", "reports"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("unsupported schema, expected 1")
     name = _name(data["project"], "project")
@@ -585,7 +635,7 @@ def _validate(data, base, state_dir):
         raise InvalidInput("figures.max_age_days expected a number of days from 1 to 36500")
     terms = _terms(data, languages)
     return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports, terms, age,
-                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)))
+                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_references(data, ids)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)))
 
 
 def load_project(config: Path, *, state_dir: Path | None = None, permissions: Path | None = None) -> Project:

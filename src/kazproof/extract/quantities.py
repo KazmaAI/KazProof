@@ -26,18 +26,18 @@ UNITS: dict[str, tuple[str, Decimal]] = {
 _TIMES = ("duration", "calendar", "workday")  # families of time spans
 CURRENCIES = {"$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY", "₹": "INR", "﷼": "SAR", "ر.س": "SAR", "د.إ": "AED"}
 _CODES = {"USD", "EUR", "GBP", "JPY", "INR", "SAR", "AED", "CAD", "AUD", "CHF", "CNY", "EGP", "KWD", "QAR", "BHD", "OMR"}
-_WORD = r"[^\W\d_](?:[^\W\d_]|[\u0300-\u036f\u0610-\u061a\u064b-\u065f\u0670])*"
-_NUMBER = r"\d(?:[\d]|[.,\u066b\u066c\u00a0\u202f'](?=\d))*"
+WORD = r"[^\W\d_](?:[^\W\d_]|[\u0300-\u036f\u0610-\u061a\u064b-\u065f\u0670])*"
+NUMBER = r"\d(?:[\d]|[.,\u066b\u066c\u00a0\u202f'](?=\d))*"
 _TOKEN = re.compile(rf"""(?P<iso>(?<![\w.])\d{{4}}-\d{{2}}-\d{{2}}(?![\w-]))
     |(?P<slash>(?<![\w./])\d{{1,2}}[/.]\d{{1,2}}[/.]\d{{4}}(?![\w/]))
     |(?P<version>(?<![\w.])[vV]\d+(?:\.\d+)*(?![\w])|(?<![\w.])\d+\.\d+\.\d+(?:\.\d+)*(?![\w]))
-    |(?P<number>(?:(?<![\w.])|(?<=\b[وبلف]))(?P<sign>[-\u2212+](?=[\d$€£]))?(?:(?P<symbol>[$€£¥₹﷼])\s?)?(?P<digits>{_NUMBER}))
-    |(?P<word>{_WORD}(?:-{_WORD})?)""", re.X)
-_AFTER = re.compile(r"[\s\u00a0-]*(?:(?P<mark>[%٪]|[$€£¥₹﷼]|ر\.س|د\.إ)|(?P<word>" + _WORD + "))")
-_RANGE = re.compile(rf"\s*(?:[-\u2013\u2014]|to|إلى|الى)\s*(?P<symbol>[$€£¥₹﷼])?(?P<digits>{_NUMBER})")
+    |(?P<number>(?:(?<![\w.])|(?<=\b[وبلف]))(?P<sign>[-\u2212+](?=[\d$€£]))?(?:(?P<symbol>[$€£¥₹﷼])\s?)?(?P<digits>{NUMBER}))
+    |(?P<word>{WORD}(?:-{WORD})?)""", re.X)
+_AFTER = re.compile(r"[\s\u00a0-]*(?:(?P<mark>[%٪]|[$€£¥₹﷼]|ر\.س|د\.إ)|(?P<word>" + WORD + "))")
+_RANGE = re.compile(rf"\s*(?:[-\u2013\u2014]|to|إلى|الى)\s*(?P<symbol>[$€£¥₹﷼])?(?P<digits>{NUMBER})")
 _BETWEEN = re.compile(r"(?:\bbetween|\bfrom|(?:^|\s)بين|(?:^|\s)من)\s+$", re.I)
 _YEAR = re.compile(r"(?:\b(?:in|since|until|during|from|by|year|of|before|after)|(?:^|\s)(?:في|منذ|عام|سنة|حتى|خلال|قبل|بعد))\s+$", re.I)
-_AND = re.compile(rf"\s*(?:and|to|و|إلى|الى)\s*(?P<symbol>[$€£¥₹﷼])?(?P<digits>{_NUMBER})")
+_AND = re.compile(rf"\s*(?:and|to|و|إلى|الى)\s*(?P<symbol>[$€£¥₹﷼])?(?P<digits>{NUMBER})")
 
 
 @dataclass(frozen=True)
@@ -136,7 +136,7 @@ def label_unit(label: str, tag: str = "en") -> str | None:
     pack = language(tag)
     inside = re.search(r"\(([^()]+)\)", label)
     counted = re.split(pack.per, folded(inside[1] if inside else label)[0])[0]
-    found = [u for w in re.findall(_WORD + r"|[%$€£¥₹٪]", counted) if (u := unit_name(w, tag) or unit_name(w.upper(), tag)) and u not in ("time", "version")]
+    found = [u for w in re.findall(WORD + r"|[%$€£¥₹٪]", counted) if (u := unit_name(w, tag) or unit_name(w.upper(), tag)) and u not in ("time", "version")]
     return found[-1] if found else None
 
 
@@ -184,8 +184,8 @@ def _paces(pack: Language, first: bool) -> tuple[tuple[re.Pattern, bool | None],
     gap = r"(?P<gap>(?:\s+[^\W\d]+){0,3}?)" if first else r"(?P<gap>(?:\s+[^\W\d]+)?)"
     behind = r"(?!\s+(?:" + pack.unrated + r")(?!\w))"
     return tuple((re.compile(pattern), timed) for pattern, timed in (
-        (rf"{gap}\s*[(,]?\s*(?:/|(?<!\w)(?:{pack.rated})\s)\s*(?P<unit>{_WORD}){behind}", False), (rf"{gap}\s+(?:{pack.repeated})\s+(?P<unit>{_WORD}){behind}", True),
-        (rf"\s+(?:{pack.briefly})\s+(?P<unit>{_WORD}){behind}", True), (rf"\s+(?P<unit>{_WORD})", None)))
+        (rf"{gap}\s*[(,]?\s*(?:/|(?<!\w)(?:{pack.rated})\s)\s*(?P<unit>{WORD}){behind}", False), (rf"{gap}\s+(?:{pack.repeated})\s+(?P<unit>{WORD}){behind}", True),
+        (rf"\s+(?:{pack.briefly})\s+(?P<unit>{WORD}){behind}", True), (rf"\s+(?P<unit>{WORD})", None)))
 
 
 def _rates(text: str, at: int, pack: Language) -> tuple[str, ...]:
@@ -352,8 +352,8 @@ def _recurrences(pack: Language) -> tuple[re.Pattern, re.Pattern]:
     often = "|".join(sorted(map(re.escape, pack.often), key=len, reverse=True)) or r"(?!)"
     joined = "(?:" + "|".join(p for p in pack.prefixes if len(p) == 1) + ")?" if pack.prefixes else ""
     dated = rf"(?!\s+(?:{pack.unrated})(?!\w))"
-    return (re.compile(rf"(?<!\w){joined}(?:(?P<often>{often})\s+)?(?:{pack.repeated})\s+(?P<other>(?:{pack.alternate})\s+)?(?P<unit>{_WORD})"),
-            re.compile(rf"(?<!\w){joined}(?P<often>{often})\s+(?:{pack.briefly}|{pack.rated})\s+(?P<unit>{_WORD}){dated}"))
+    return (re.compile(rf"(?<!\w){joined}(?:(?P<often>{often})\s+)?(?:{pack.repeated})\s+(?P<other>(?:{pack.alternate})\s+)?(?P<unit>{WORD})"),
+            re.compile(rf"(?<!\w){joined}(?P<often>{often})\s+(?:{pack.briefly}|{pack.rated})\s+(?P<unit>{WORD}){dated}"))
 
 
 @lru_cache(maxsize=8192)
@@ -380,7 +380,7 @@ def rhythms(text: str, tag: str) -> tuple[Rhythm, ...]:
         fact = next((f for f in _facts(text, pack) if f.kind == "number" and f.start <= at < f.end and f.unit), None) or next((f for f in stated if f.start == places[match.end("unit")]), None)
         if fact is not None and UNITS.get(fact.unit or "", ("",))[0] in _TIMES and fact.value and fact.high is None:
             add(times, Decimal(fact.value), str(fact.unit), match.start(), match.end(), fact)
-        elif match["unit"] in pack.parts and (whole := re.compile(rf"\s+(?:{pack.partitive})?(?P<unit>{_WORD})").match(plain, match.end())) and (part := _PARTS.get((unit(whole["unit"]), pack.parts[match["unit"]]))):
+        elif match["unit"] in pack.parts and (whole := re.compile(rf"\s+(?:{pack.partitive})?(?P<unit>{WORD})").match(plain, match.end())) and (part := _PARTS.get((unit(whole["unit"]), pack.parts[match["unit"]]))):
             add(times, Decimal(part[0]), part[1], match.start(), whole.end())
         elif day := re.compile(rf"(?:{pack.workdays})(?!\w)").match(plain, match.start("unit")):
             add(times, Decimal(1), "workday", match.start(), day.end())
@@ -393,7 +393,7 @@ def rhythms(text: str, tag: str) -> tuple[Rhythm, ...]:
         if name := unit(match["unit"]):
             add(pack.often[match["often"]], Decimal(1), name, match.start(), match.end())
     before = ""
-    for word in re.finditer(rf"(?<![\w-]){_WORD}", plain):
+    for word in re.finditer(rf"(?<![\w-]){WORD}", plain):
         if name := pack.word(pack.recurring, word[0]):
             span = _PARTS.get((str(name), pack.parts.get(before, 0)), (1, str(name)))
             add(1, Decimal(span[0]), span[1], word.start(), word.end())
@@ -422,8 +422,8 @@ def named(text: str, tag: str) -> tuple[Named, ...]:
     plain, places = folded(text)
     dates = [f for f in _facts(text, pack) if f.kind in ("date", "period")]
     found = [Named("weekday", WEEKDAYS[pack.weekdays[m["day"]]], places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.weekday, plain)]
-    for match in re.finditer(_WORD + rf"(?:\s+{_WORD})?", plain):
-        for word, at in ((match[0], match.start()), *((w[0], match.start() + w.start()) for w in re.finditer(_WORD, match[0]))):
+    for match in re.finditer(WORD + rf"(?:\s+{WORD})?", plain):
+        for word, at in ((match[0], match.start()), *((w[0], match.start() + w.start()) for w in re.finditer(WORD, match[0]))):
             start = places[at]
             number = pack.word(pack.months, word)
             if number and not any(f.start <= start < f.end for f in dates) and (not pack.capital or text[start].isupper() and (len(word) > 3 or word == "may" and re.search(r"[^\s.!?:]\s+$", text[:start]))):
@@ -444,7 +444,7 @@ def _digits(text: str) -> int:
 
 def _month(text: str, at: int, end: int, digits: str, pack: Language) -> Fact | None:
     """`1 July 2027`, `١ يوليو ٢٠٢٧`."""
-    named = re.compile(r"(?:st|nd|rd|th)?\s+(?:of\s+)?(" + _WORD + r")\.?,?\s+(\d{4})(?!\d)").match(text, end)
+    named = re.compile(r"(?:st|nd|rd|th)?\s+(?:of\s+)?(" + WORD + r")\.?,?\s+(\d{4})(?!\d)").match(text, end)
     if named and digits.isdigit() and len(digits) <= 2 and (month := pack.word(pack.months, named[1])):
         if value := _date(_digits(named[2]), int(month), _digits(digits)):
             return Fact("date", value, None, at, named.end())
@@ -550,7 +550,7 @@ def _word(text: str, found: re.Match[str], pack: Language) -> Iterator[Fact]:
     if month is None:
         month, stop = pack.months.get(key(word)), found.end()
     if month:
-        if other := re.compile(r"\s*\((" + _WORD + r")\)").match(text, stop):  # A second name of the same month.
+        if other := re.compile(r"\s*\((" + WORD + r")\)").match(text, stop):  # A second name of the same month.
             stop = other.end() if pack.months.get(key(other[1])) == month else stop
         named = re.compile(r"\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?!\d)").match(text, stop)
         if named and (value := _date(_digits(named[2]), month, _digits(named[1]))):
@@ -573,9 +573,9 @@ def _word(text: str, found: re.Match[str], pack: Language) -> Iterator[Fact]:
         yield Fact("number", amount, unit, found.start(), end)
 
 
-_FOLLOWED = re.compile(rf"\s+({_WORD})")
-_SPOKEN = re.compile(rf"{_WORD}(?:-{_WORD})?")
-_NEXT = re.compile(rf"[\s-]+({_WORD})")
+_FOLLOWED = re.compile(rf"\s+({WORD})")
+_SPOKEN = re.compile(rf"{WORD}(?:-{WORD})?")
+_NEXT = re.compile(rf"[\s-]+({WORD})")
 
 
 def _numeral(text: str, at: int, pack: Language) -> tuple[Decimal, int] | None:

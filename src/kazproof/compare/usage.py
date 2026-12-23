@@ -11,12 +11,12 @@ import re
 from typing import Any
 
 from ..extract.languages import Language, folded, key, language
-from ..extract.quantities import Fact, convert, facts, label_unit, unit_name
+from ..extract.quantities import WORD, Fact, convert, facts, label_unit, unit_name
 from ..extract.text import squash
 from .matching import Passage, concepts
 from .values import Judgment, key_unit, show
 
-VERSION = "2"
+VERSION = "3"
 _OPTION = re.compile(r"(?<![\w-])--?[A-Za-z][\w-]*")
 _VARIABLE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
 _SETTING = re.compile(r"[a-z][\w-]*(?:\.[\w-]+)+")
@@ -27,7 +27,7 @@ _FIXED = ("duration", "calendar", "data", "mass", "length", "ratio")
 @lru_cache(maxsize=4096)
 def _units(text: str, tag: str) -> tuple[str, ...]:
     """Every unit that a description names."""
-    found = [u for w in re.findall(r"[^\W\d_]+", text) if len(w) > 1 and (u := unit_name(w, tag)) and u not in ("time", "version", "copy")]
+    found = [u for w in re.findall(WORD, text) if len(w) > 1 and (u := unit_name(w, tag)) and u not in ("time", "version", "copy")]
     return tuple(dict.fromkeys(found))
 
 
@@ -94,7 +94,7 @@ def _elsewhere(passage: Passage, command: str) -> str | None:
     pack = language(passage.tag)
     plain = {pack.stem(w) for w in pack.usage.generic} | pack.usage.generic | pack.stop
     for label in reversed(passage.context):
-        words = [w for w in re.findall(r"[^\W\d_]+", label)]
+        words = [w for w in re.findall(WORD, label)]
         if names.intersection(map(key, re.findall(r"[\w.-]*\w", label))):
             return None
         if any(key(w) not in plain and pack.stem(w) not in plain for w in words):
@@ -117,6 +117,8 @@ def _invocation(passage: Passage, observed: Mapping[str, Any]) -> Judgment:
 
 def _option(passage: Passage, option: Mapping[str, Any]) -> Judgment:
     said = _Sentence(passage, option)
+    if (cell := _entry(said)) is not None:
+        return cell
     found = [x for rule in (_unit, _default, _bounds, _choices, _required, _order, _together, _repeats, _names, _kind) for x in rule(said)]
     wrong = [reason for state, reason in found if state == "disagrees"]
     if wrong:
@@ -131,6 +133,68 @@ def _option(passage: Passage, option: Mapping[str, Any]) -> Judgment:
     if meaning.state == "agrees" and option.get("open"):
         return Judgment("unknown", f"{meaning.reason}; {'; '.join(option['open'])}") if not good else meaning
     return meaning
+
+
+def _entry(said: _Sentence) -> Judgment | None:
+    """A cell that says one thing with a fixed word, such as `Default: required`. The word is no value there."""
+    row, sep, rest = said.text.rpartition(" \u203a ")
+    head, colon, value = rest.partition(": ")
+    if said.passage.form != "cell" or not sep or not colon or said.passage.polarity == "negative" and not value.strip():
+        return None
+    usage, option, name = said.pack.usage, said.option, said.option["name"]
+    head, value = (folded(squash(x))[0].casefold().strip() for x in (head, value))
+    about = "default" if re.search(usage.default, head) else usage.column.get(head)
+    parts = [value] if value in usage.entry else re.split(r"\s*[,\u060c]\s*", value)
+    words = [usage.entry.get(p) or ("repeats" if re.fullmatch(rf"(?:{usage.repeats})", p) else None) for p in parts]
+    if None in words or about != "takes" and len(words) != 1:
+        return None
+    found = [_entered(option, about, w) for w in words]
+    if None in found:
+        return None
+    for state in ("disagrees", "unknown", "agrees"):
+        if reasons := [f"{name} {reason}" for s, reason in found if s == state]:
+            return Judgment(state, "; ".join(reasons), complete=state == "agrees")
+    return None
+
+
+def _entered(option: Mapping[str, Any], about: str, word: str) -> tuple[str, str] | None:
+    """What the program says to a fixed word in a column, or nothing if the word means something else there."""
+    takes, required, unsure = option.get("takes"), option.get("required", False), bool(option.get("open"))
+    rows, choices = list(option.get("default", ())), option.get("choices")
+    if about == "default" and word == "required":
+        return ("agrees", "is required") if required else ("unknown", "is optional for the parser, the code behind it is not known completely") if unsure else ("disagrees", "is optional")
+    if about == "default" and word in ("none", "unset") and takes != "flag":
+        if any(str(row["value"]).casefold() in ("none", "") for row in rows):
+            return None
+        if rows or unsure:
+            return ("disagrees", f"has the default {_told(option, rows)}") if rows else ("unknown", "has a default that is only known when it runs")
+        if required:
+            return "agrees", "is required and has no default"
+        if word == "none" and option.get("effect") == "unknown":
+            return "unknown", "is not set by the command line, what the program does then is only known when it runs"
+        return "agrees", "has no default"
+    if about == "allowed":
+        limits = [f"{side} {show(option[k])}" for k, side in (("least", "at least"), ("most", "at most")) if option.get(k) is not None]
+        if word == "none":
+            return ("agrees", "takes no value") if takes == "flag" else None
+        if word != "any" or takes == "flag":
+            return None
+        if choices is not None or limits:
+            return "disagrees", f"accepts only {', '.join(map(str, choices)) if choices is not None else ' and '.join(limits)}"
+        return ("unknown", "has limits that are only known when it runs") if unsure else ("agrees", "accepts any value for the parser")
+    if about != "takes" or word in ("required", "any"):
+        return None
+    if word == "repeats":
+        return ("agrees", "can be repeated") if option.get("repeatable") else ("disagrees", "cannot be repeated, only the last one counts")
+    if takes == "flag" or word in ("flag", "none"):
+        if takes in ("unknown", None) or word == "none" and takes != "flag":
+            return None
+        return ("agrees", "takes no value") if word in ("flag", "none") and takes == "flag" else ("disagrees", "takes no value" if takes == "flag" else "takes a value")
+    known = {"int": ("int", "number"), "float": ("number",), "text": ("text",), "path": ("path", "text")}
+    told = {"int": "takes a whole number", "float": "takes a number, also with a fraction", "text": "takes text for the parser", "path": "takes a path"}
+    if takes not in known:
+        return None
+    return ("agrees" if word in known[takes] else "unknown" if takes == "text" else "disagrees"), told[takes]
 
 
 # What a sentence can state about an option ----------------------------------------------------------------------
@@ -234,7 +298,7 @@ def _stated_defaults(said: _Sentence) -> list[tuple[int, Any, str | None]]:
         return result
     marker = said.says(usage.default)
     if said.option.get("takes") == "flag":
-        for match in re.finditer(r"[^\W\d_]+", said.folded):
+        for match in re.finditer(WORD, said.folded):
             state = said.pack.word(said.pack.booleans, match[0])
             if isinstance(state, bool):
                 return [(match.start(), state, None)]
@@ -476,14 +540,15 @@ def _claims(said: _Sentence) -> set[str]:
 
 def _spoken(said: _Sentence) -> frozenset[str]:
     plain, usage = said.plain, said.pack.usage
-    if len(said.folded) == len(plain):
-        for pattern in (usage.default, usage.omitted, usage.required, usage.optional, usage.accepts, usage.closed, usage.over, usage.under, usage.repeats, usage.apart, usage.most, usage.least, usage.alias, usage.counted, *(p for p, _ in said.pack.bounds)):
-            for match in re.finditer(rf"\w*(?:{pattern})\w*", said.folded):
-                plain = plain[:match.start()] + " " * len(match[0]) + plain[match.end():]
+    at = folded(plain)[1]
+    for pattern in (usage.default, usage.omitted, usage.required, usage.optional, usage.accepts, usage.closed, usage.over, usage.under, usage.repeats, usage.apart, usage.most, usage.least, usage.alias, usage.counted, *(p for p, _ in said.pack.bounds), *(rf"(?<!\w){re.escape(p)}(?!\w)" for p in said.pack.postfix)):
+        for match in re.finditer(rf"\w*(?:{pattern})\w*", said.folded):
+            first, last = at[match.start()], at[match.end()]
+            plain = plain[:first] + " " * (last - first) + plain[last:]
     told = {str(c).casefold() for c in said.option.get("choices", ())}
     for _, name, value in _mentions(said):  # `on the team plan`, once the default was compared for it
         told |= {value.casefold(), *_words(name.lstrip("-").replace("-", " "), "en")}
-    for match in reversed(list(re.finditer(r"[^\W\d_]+", plain))):  # A value that a rule has compared.
+    for match in reversed(list(re.finditer(WORD, plain))):  # A value that a rule has compared.
         if match[0].casefold() in told or _stem(match[0], said.passage.tag) in told or said.option.get("takes") == "flag" and isinstance(said.pack.word(said.pack.booleans, match[0]), bool):
             plain = plain[:match.start()] + " " * len(match[0]) + plain[match.end():]
     return _words(plain, said.passage.tag)
@@ -507,7 +572,7 @@ def _meaning(passage: Passage, option: Mapping[str, Any], good: list[str]) -> Ju
     unit = unit_of({"name": "", "takes": "", **option}) if "name" in option else None
     text = _claims(said) - ({language("en").stem(unit)} if unit else set())
     known = _words(help_, "en")
-    head = next((w for w in (_stem(w, "en") for w in re.findall(r"[^\W\d_]+", help_)) if w in known), "")
+    head = next((w for w in (_stem(w, "en") for w in re.findall(WORD, help_)) if w in known), "")
     contrary = {language("en").stem(a): language("en").stem(b) for a, b in language("en").usage.contrary.items()}
     spoken = _raw(said.plain, passage.tag)
     described = _raw(help_, "en")
@@ -536,7 +601,7 @@ def _meaning(passage: Passage, option: Mapping[str, Any], good: list[str]) -> Ju
 
 def _follows(text: str, tag: str, word: str) -> set[str]:
     """The first word with a meaning behind each place of a small word such as `before`."""
-    words = re.findall(r"[^\W\d_]+", text)
+    words = re.findall(WORD, text)
     found = (next((m for w in words[i + 1:] if (m := _words(w, tag))), frozenset()) for i, x in enumerate(words) if _stem(x, tag) == word)
     return {w for m in found for w in m}
 
@@ -544,7 +609,7 @@ def _follows(text: str, tag: str, word: str) -> set[str]:
 @lru_cache(maxsize=16384)
 def _raw(text: str, tag: str) -> frozenset[str]:
     """Stems with the small words that a comparison usually skips, such as `before`."""
-    return frozenset(_stem(w, tag) for w in re.findall(r"[^\W\d_]+", text))
+    return frozenset(_stem(w, tag) for w in re.findall(WORD, text))
 
 
 def _stem(word: str, tag: str) -> str:

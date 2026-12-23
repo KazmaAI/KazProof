@@ -26,8 +26,12 @@ class Check:
     test: Callable[[Any], bool]
 
 
+class _Exact(dict):
+    """The written form of an exact number. It differs from an object that somebody else wrote like this."""
+
+
 def plain(value: Any) -> Any:
-    """Return JSON primitives only. Floats and ambiguous objects are refused, never rounded."""
+    """Return JSON primitives only. Floats and ambiguous objects are refused, never rounded. A second call changes nothing."""
     if value is None or type(value) in (bool, int):
         return value
     if isinstance(value, str):
@@ -39,7 +43,9 @@ def plain(value: Any) -> Any:
     if isinstance(value, Decimal):
         if not value.is_finite():
             raise InvalidInput("non-finite number")
-        return {"decimal": str(value)}
+        return _Exact(decimal=str(value))
+    if isinstance(value, _Exact):
+        return value
     if isinstance(value, Mapping):
         if any(not isinstance(k, str) for k in value):
             raise InvalidInput("object keys must be text")
@@ -70,6 +76,8 @@ def digest(value: Any) -> str:
 
 def freeze(value: Any) -> Any:
     """Read-only copy of a JSON value."""
+    if isinstance(value, _Exact):
+        return Decimal(value["decimal"])
     if isinstance(value, Mapping):
         return MappingProxyType({k: freeze(v) for k, v in value.items()})
     if isinstance(value, (list, tuple)):

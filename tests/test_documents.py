@@ -52,6 +52,19 @@ class PageTests(unittest.TestCase):
         self.assertEqual({b.detail for b in page.blocks if b.status == "excluded"}, {"comment", "page settings", "hidden from every reader"})
         self.assertEqual(dict(page.data.leaves())["plan"].value, "basic")
 
+    def test_pipes_and_backticks_in_a_row(self):
+        """An escaped pipe is a pipe, also inside code. A bare one inside code ends a cell for some tools, so the header decides."""
+        for row, wanted in (("| `a|b` | c |", ["a|b", "c"]), ("| `a\\|b` | c |", ["a|b", "c"]), ("| ``a`\\|`` | c \\` |", ["a`|", "c `"]), ("| a \\` | b` |", ["a `", "b`"]), ("| ` | ` |", ["`", "`"]),
+                            ("| \\`x | y` |", ["`x", "y`"]), ("| `a` | `b\\|` |", ["a", "b|"]), ("| a\\\\ | b |", ["a\\", "b"])):
+            with self.subTest(row):
+                page = read(f"| h | i |\n| --- | --- |\n{row}\n".encode(), "text/markdown", "a.md")
+                cells = [b for b in page.blocks if b.form == "cell" and b.attrs["row"]]
+                self.assertEqual(([b.text.strip() for b in cells], page.problems), (wanted, []))
+        page = read("| h |\n| --- |\n| see `a\\|b` now |\n".encode(), "text/markdown", "a.md")
+        block = page.blocks[-1]
+        at = block.text.index("|")
+        self.assertEqual([page.text.text[slice(*block.source(a, b))] for a, b in ((at, at + 1), (at + 1, at + 2))], ["\\|", "b"], "every character is found again in the file")
+
     def test_emphasis_ends_with_its_link_or_picture(self):
         for text, wanted in {"![a **b](x.png)** d": "** d", "x **y ![a **b](x.png) c** d": "x y c d", "[a **b](x) c** d": "a **b c** d", "[a **b**](x) **c** d": "a b c d"}.items():
             with self.subTest(text=text):

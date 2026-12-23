@@ -32,6 +32,8 @@ _BLOCK_TAGS = {"address", "article", "aside", "blockquote", "body", "center", "d
 _INLINE = re.compile(r"""(?P<escape>\\[!-/:-@\[-`{-~\n])|(?P<ticks>`+)|(?P<template>\{\{.*?\}\}|\{%.*?%\})|(?P<comment><!--.*?-->)
     |(?P<auto><(?:[A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*|[^\s<>@]+@[\w.-]+)>)|(?P<tag></?[A-Za-z][^<>]*>)|(?P<entity>&(?:\#\d+|\#[xX][0-9a-fA-F]+|\w+);)
     |(?P<note>\[\^[^\]\s]+\])|(?P<image>!\[)|(?P<open>\[)|(?P<close>\])|(?P<mark>\*{1,3}|_{1,3}|~~)""", re.X | re.S)
+_BARS = re.compile(r"\\.|(?<!`)(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)|`+|(?P<bar>\|)")
+_BARE = re.compile(r"\\.|(?P<bar>\|)")
 _TARGET = re.compile(r"""\(\s*(<[^>]*>|[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+("[^"]*"|'[^']*'|\([^)]*\)))?\s*\)""")
 
 
@@ -336,8 +338,11 @@ class _Reader:
         self.problems += [p for p in page.problems if tag in ("pre", "script", "style", "textarea")]
         return last + 1
 
-    def split(self, line: Line) -> list[Line]:
-        """Cell ranges. Escaped pipes and pipes inside code do not separate cells."""
+    def split(self, line: Line, wanted: int = 0) -> list[Line]:
+        """Cell ranges. Escaped pipes do not separate cells.
+
+        Tools disagree about a bare pipe inside code. It counts as code unless only the other reading gives the wanted number of cells.
+        """
         start, end = line
         while start < end and self.source[start] in " \t":
             start += 1
@@ -346,12 +351,15 @@ class _Reader:
         start += self.source.startswith("|", start)
         if end > start and self.source[end - 1] == "|" and self.source[end - 2] != "\\":
             end -= 1
-        cells, first = [], start
-        for found in re.compile(r"\\.|`[^`]*`|(\|)").finditer(self.source, start, end):
-            if found[1]:
-                cells.append((first, found.start()))
-                first = found.end()
-        return [*cells, (first, end)]
+        def parts(pattern: re.Pattern[str]) -> list[Line]:
+            cells, first = [], start
+            for found in pattern.finditer(self.source, start, end):
+                if found["bar"]:
+                    cells.append((first, found.start()))
+                    first = found.end()
+            return [*cells, (first, end)]
+        cells = parts(_BARS)
+        return bare if wanted and len(cells) != wanted and len(bare := parts(_BARE)) == wanted else cells
 
     def table(self, lines: list[Line], at: int, attrs: dict[str, Any]) -> int:
         self.tables += 1
@@ -362,9 +370,9 @@ class _Reader:
                 index += 1
                 continue
             shown = []
-            for cell in self.split(lines[index]):
+            for cell in self.split(lines[index], len(header)):
                 visible = Visible()
-                self.inline(*cell, visible, attrs)
+                self.inline(*cell, visible, attrs, cell=True)
                 shown.append((cell, visible, squash(visible.text)))
             if header and len(shown) != len(header):
                 self.problem("cell", *lines[index], f"a row has {len(shown)} cells, the header has {len(header)}", "malformed")
@@ -378,8 +386,8 @@ class _Reader:
 
     # Inline ---------------------------------------------------------------------------------
 
-    def inline(self, start: int, end: int, out: Visible, attrs: dict[str, Any]) -> None:
-        """Reader text of a range. Emphasis marks count as text unless they pair up."""
+    def inline(self, start: int, end: int, out: Visible, attrs: dict[str, Any], *, cell: bool = False) -> None:
+        """Reader text of a range. Emphasis marks count as text unless they pair up. In a cell, an escaped pipe is a pipe even inside code."""
         tokens: list[list[Any]] = []  # visible text, source start, source width, kind
         openers: list[int] = []
         links: list[int] = []
@@ -433,9 +441,15 @@ class _Reader:
                 self.mark(tokens, openers, body, first, start, end)
         for text, first, width, kind in tokens:
             if kind != "gone":
-                if kind == "code":
-                    out.codes.append((out.length, out.length + len(text)))
-                out.add(text, first, width)
+                if kind != "code":
+                    out.add(text, first, width)
+                    continue
+                begin = out.length
+                for piece in re.finditer(r"\\\||(?:(?!\\\|).)+", text, re.S) if cell else ():
+                    out.add("|" if piece[0] == "\\|" else piece[0], first + piece.start(), len(piece[0]))
+                if not cell:
+                    out.add(text, first, width)
+                out.codes.append((begin, out.length))
 
     def mark(self, tokens: list[list[Any]], openers: list[int], body: str, first: int, start: int, end: int) -> None:
         before = self.source[first - 1] if first > start else " "

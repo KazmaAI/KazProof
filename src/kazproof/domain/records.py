@@ -534,6 +534,19 @@ class Cause(Record):
     positions: tuple[Position, ...] = ()  # of those who disagreed about the owner, oldest first
 
 
+@dataclass(frozen=True)
+class Edit(Structure):
+    """What one place needs. Without `after` a person has to write it, or somebody has to act elsewhere."""
+
+    occurrence: Text
+    decision: Text  # the revision that said what is wrong
+    way: Literal["text", "publish", "product", "policy"]
+    before: str = ""
+    after: str = ""
+    value: Any = None  # that the statement gives afterwards
+    note: str = ""
+
+
 @_register("remediation")
 @dataclass(frozen=True)
 class Remediation(Record):
@@ -550,8 +563,14 @@ class Remediation(Record):
     checks: tuple[_reference("receipt", False), ...] = ()
     approved_by: Text | None = None
     reason: str = ""
+    affected: tuple[_reference("occurrence", True), ...] = ()  # every place of the cause as it was when somebody proposed the correction
+    places: tuple[Edit, ...] = ()
 
     def check(self) -> None:
+        if self.places and [e.occurrence for e in self.places] != [split_ref(x)[0] for x in self.affected]:
+            raise InvalidInput("a correction names what every affected place needs")
+        if self.approved_by and self.approved_by.casefold() == self.editor.casefold():
+            raise InvalidInput("somebody else than the editor approves a correction")
         if self.status == "verified":
             if not self.verifier or self.verifier.casefold() == self.editor.casefold():
                 raise InvalidInput("verification needs a verifier other than the editor")

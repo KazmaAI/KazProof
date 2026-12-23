@@ -340,15 +340,16 @@ class Store:
 
     @contextmanager
     def preview(self) -> Iterator[None]:
-        """Changes inside the block are visible to it and never stored. Other writers wait until it ends."""
+        """Changes and content inside the block are visible to it and never stored. Other writers wait until it ends."""
         if self._depth or self._preview:
             raise InvalidInput("finish the current change before starting a preview")
         self._begin()
-        self._preview = True
+        self._preview, blobs = True, self.blobs
+        self.blobs = blobs.staged()
         try:
             yield
         finally:
-            self._preview = False
+            self._preview, self.blobs = False, blobs
             if self.db.in_transaction:
                 self.db.execute("ROLLBACK")
 

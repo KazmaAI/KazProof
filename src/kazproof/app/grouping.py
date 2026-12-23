@@ -27,13 +27,13 @@ def fixes(store: Store, cause: str) -> list[r.Remediation]:
     return store.referrers(cause, kind="remediation", role="cause")
 
 
-def _reason(text: str, what: str) -> str:
+def given(text: str, what: str) -> str:
     if not text.strip():
         raise InvalidInput(f"{what} needs a reason")
     return text.strip()
 
 
-def _cause(store: Store, ident: str) -> r.Cause:
+def active(store: Store, ident: str) -> r.Cause:
     record = store.get(ident)
     if record.kind != "cause":
         raise InvalidInput(f"name a cause, {ident} is a {record.kind}")
@@ -42,7 +42,7 @@ def _cause(store: Store, ident: str) -> r.Cause:
     return record
 
 
-def _agreed(cause: r.Cause) -> r.Cause:
+def agreed(cause: r.Cause) -> r.Cause:
     if cause.status == "disputed":
         raise Conflict(f"{cause.id} is disputed. Somebody who took no part has to decide with kazproof group assign first")
     return cause
@@ -166,7 +166,7 @@ def _changed(config: Path, state_dir: Path | None, clock: Clock, act: Callable[[
 def confirm(config: Path, idents: list[str], *, name: str | None = None, mechanism: str | None = None, remedy: str | None = None, owner: r.Owner | None = None, reason: str, actor: str,
             state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """Record a proposed cause, or one that a person sees in findings of their choice."""
-    why = _reason(reason, "a cause")
+    why = given(reason, "a cause")
 
     def act(store: Store) -> tuple[str, dict[str, Any], list[str]]:
         found, offered = [], {p.id: p for p in causes.proposals(store)}
@@ -175,7 +175,7 @@ def confirm(config: Path, idents: list[str], *, name: str | None = None, mechani
         for ident in [i for i in given if i.startswith("cause:")]:
             if store.find(ident) is None:
                 raise NotFound(f"{ident} is no longer proposed, the findings changed. Use kazproof group list")
-        known = [_agreed(_cause(store, i)) for i in given if i.startswith("cause:")]
+        known = [agreed(active(store, i)) for i in given if i.startswith("cause:")]
         with store.change("group", actor=actor, reason=why) as change:
             words = {k: v for k, v in (("title", name), ("mechanism", mechanism), ("remedy", remedy), ("owner", owner)) if v}
             if picked := _free(_findings(store, [i for i in given if not i.startswith("cause:")])):
@@ -196,10 +196,10 @@ def confirm(config: Path, idents: list[str], *, name: str | None = None, mechani
 
 def join(config: Path, ident: str, findings: list[str], *, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """Add findings to a cause, for example another copy of the same mistake. A proposal stands for all of its findings."""
-    why = _reason(reason, "a change of a cause")
+    why = given(reason, "a change of a cause")
 
     def act(store: Store) -> tuple[str, dict[str, Any], list[str]]:
-        cause, offered = _cause(store, ident), {p.id: [f.id for f in p.members] for p in causes.proposals(store)}
+        cause, offered = active(store, ident), {p.id: [f.id for f in p.members] for p in causes.proposals(store)}
         members = _free(_findings(store, [f for i in findings for f in offered.get(i, [i])]))
         with store.change("group", actor=actor, reason=why) as change:
             cause = _put(change, replace(cause, members=(*cause.members, *(f.id for f in members)), reason=why), members)
@@ -210,10 +210,10 @@ def join(config: Path, ident: str, findings: list[str], *, reason: str, actor: s
 def merge(config: Path, idents: list[str], *, name: str | None = None, mechanism: str | None = None, remedy: str | None = None, owner: r.Owner | None = None, reason: str, actor: str, state_dir: Path | None = None,
           clock: Clock = system_clock) -> Outcome:
     """One new cause for the findings of several. The earlier ones keep their members and say what became of them."""
-    why = _reason(reason, "a merge")
+    why = given(reason, "a merge")
 
     def act(store: Store) -> tuple[str, dict[str, Any], list[str]]:
-        olds = [_agreed(_cause(store, i)) for i in dict.fromkeys(idents)]
+        olds = [agreed(active(store, i)) for i in dict.fromkeys(idents)]
         if len(olds) < 2:
             raise InvalidInput("name at least two causes")
         for item in olds:
@@ -233,10 +233,10 @@ def merge(config: Path, idents: list[str], *, name: str | None = None, mechanism
 def split(config: Path, ident: str, findings: list[str], *, name: str | None = None, mechanism: str | None = None, remedy: str | None = None, owner: r.Owner | None = None, reason: str, actor: str, state_dir: Path | None = None,
           clock: Clock = system_clock) -> Outcome:
     """Two new causes, one for the named findings and one for the others. The earlier one keeps its members."""
-    why = _reason(reason, "a split")
+    why = given(reason, "a split")
 
     def act(store: Store) -> tuple[str, dict[str, Any], list[str]]:
-        old = _agreed(_cause(store, ident))
+        old = agreed(active(store, ident))
         _idle(store, old)
         chosen = {f.id for f in _findings(store, findings)}
         if foreign := chosen - set(old.members):
@@ -256,10 +256,10 @@ def split(config: Path, ident: str, findings: list[str], *, name: str | None = N
 
 def withdraw(config: Path, ident: str, *, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """The findings have no common cause after all. They stay open, each on its own."""
-    why = _reason(reason, "a withdrawal")
+    why = given(reason, "a withdrawal")
 
     def act(store: Store) -> tuple[str, dict[str, Any], list[str]]:
-        cause = _neutral(_cause(store, ident), actor)
+        cause = _neutral(active(store, ident), actor)
         _idle(store, cause)
         members = _findings(store, cause.members)
         with store.change("group", actor=actor, reason=why) as change:
@@ -273,10 +273,10 @@ def withdraw(config: Path, ident: str, *, reason: str, actor: str, state_dir: Pa
 
 def dispute(config: Path, ident: str, *, owner: r.Owner, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """Somebody else should act. Every position is kept until a person decides with `assign`."""
-    why = _reason(reason, "a dispute")
+    why = given(reason, "a dispute")
 
     def act(store: Store) -> tuple[str, dict[str, Any], list[str]]:
-        cause = _cause(store, ident)
+        cause = active(store, ident)
         if owner == cause.owner and cause.status != "disputed":
             raise InvalidInput(f"{cause.id} already names {owner}")
         said = r.Position(actor=actor, owner=owner, reason=why, at=utc_text(store.clock()))
@@ -288,10 +288,10 @@ def dispute(config: Path, ident: str, *, owner: r.Owner, reason: str, actor: str
 
 def assign(config: Path, ident: str, *, owner: r.Owner, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """Decide who has to act for all findings of a cause. New evidence does not change that any more."""
-    why = _reason(reason, "a decision about the owner")
+    why = given(reason, "a decision about the owner")
 
     def act(store: Store) -> tuple[str, dict[str, Any], list[str]]:
-        cause = _neutral(_cause(store, ident), actor)
+        cause = _neutral(active(store, ident), actor)
         with store.change("group", actor=actor, reason=why) as change:
             _put(change, replace(cause, status="confirmed", owner=owner, reason=why), _findings(store, cause.members), owner)
         return "group assign", {"causes": [cause.id]}, [f"{owner} has to act on {cause.id}"]

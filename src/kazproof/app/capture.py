@@ -35,7 +35,7 @@ def pick(project: Project, names: Iterable[str]) -> list[Source]:
 def source_record(project: Project, source: Source) -> r.SourceRecord:
     return r.SourceRecord(id=r.named_id("source", source.id), rev=1, project=project.project, name=source.id,
                           connector=source.kind, role=source.role, owner=source.owner,
-                          languages=tuple(source.locales) or (source.language or project.languages[0],),
+                          languages=tuple(dict.fromkeys((source.language or project.languages[0], *source.locales))),  # A page outside of every pattern has the first one.
                           revision_policy="pinned" if source.revision and source.revision != "HEAD" else "latest",
                           approval=source.approval, scope=source.scope, readers=source.readers)
 

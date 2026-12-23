@@ -170,6 +170,9 @@ EN = register(Language(
         counted=r"\b(?:number of|how many|amount of|count of|counts|(?:measured|given|specified|expressed|entered|is|value) in|in|per) (?P<unit>[a-z]+)\b",
         other=r"\b(?:otherwise|others?|elsewhere|in all other cases|every other|all other)\b",
         joins=("and", "or"),
+        column={w: v for v, words in {"takes": "value|type|argument|takes|accepts", "allowed": "allowed|allowed values|possible values|valid values|choices|range"}.items() for w in words.split("|")},
+        entry={w: v for v, words in {"required": "required|mandatory|yes, required", "none": "none|no default|nothing|n/a", "unset": "not set|unset", "any": "any|any value|anything", "int": "whole number|integer|int", "number": "number|float|decimal",
+                                     "text": "text|string|str", "path": "path|file|folder|directory", "flag": "flag|switch|no value"}.items() for w in words.split("|")},
         generic=frozenset("""option setting example more detail note argument parameter flag value default use set give specify define control choose select name pass provide command determine number amount count how many max
             maximum min minimum limit large small least mandatory optional require variable environment line omit leave unless otherwise mean stand give several exceed reach accept support allow take possible valid
             one either between together cover each every time change adjust configure configuration valid override precedence priority repeat several multiple once more input enter tell say switch description meaning purpose explanation function type""".split()),

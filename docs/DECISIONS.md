@@ -165,6 +165,19 @@ Actors are names that the operator gives. KazProof compares them and cannot prov
 
 Applies to S08, S10 and S11.
 
+## D027 · A proposal is tried and never applied · initial design
+
+23 December 2026. A tool that edits the pages it judges would sooner or later adapt the pages to its own mistakes. KazProof writes patches, and a person applies them with the tools of that source.
+
+- **The rules write only what follows from the evidence.** This is one number in a sentence, with the words that agree with it. Everything else names a place for a person and the reason. A language model may suggest words later, as a patch of its editor, and it takes the same path.
+- **Every proposal is evaluated on a copy of the state** by the rules of the audit, with all copies, translations and comparisons. It shows new mistakes before somebody approves it. The trial is no verification, because it knows only the words of the proposal and not what was published.
+- **Every place of a cause is listed**, also those that no patch can reach: published pages, the product, a policy. A correction that counts only its own files would leave the others wrong and look finished.
+- **The editor cannot approve.** Everybody who wrote a part of the correction since its last verification counts as an editor.
+- **An imported finding continues with local decisions.** A second finding for the same place would split its history. The verdict of an archive belongs to the words that were compared then, and does not cover later ones.
+- **Generated tables are all or nothing.** The generator reads the same facts as the audit. If one of them is open, there is no table. The marker in the page holds a digest over the cells, so that a change by hand is noticed without a second file that could get lost.
+
+Applies to S08, S09 and S10.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

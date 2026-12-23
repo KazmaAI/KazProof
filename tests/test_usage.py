@@ -82,6 +82,35 @@ class LabelledSetTests(unittest.TestCase):
             with self.subTest(page):
                 self.assertEqual({(x[1].split(" ")[-1], x[2]) for x in programs.said(page, "en", known)}, wanted)
 
+    def test_a_fixed_word_in_a_cell(self):
+        """`Default: required` names no value. Each word is right for some options and wrong for others."""
+        known, none = programs.fixtures(), "unknown"
+        columns = {"en": {"default": "Default", "takes": "Type", "allowed": "Allowed values"}, "ar": {"default": "القيمة الافتراضية", "takes": "النوع", "allowed": "القيم المسموح بها"}}
+        for about, name, column, words, wanted in (
+                ("records purge", "--before", "default", ("required", "مطلوب"), "agrees"), ("records export", "--days", "default", ("Required", "إلزامي"), "disagrees"),
+                ("records purge", "--before", "default", ("none", "لا يوجد"), "agrees"),
+                ("records export", "--limit", "default", ("none", "لا يوجد"), "disagrees"), ("records export", "--limit", "default", ("not set", "غير محددة"), "disagrees"),
+                ("records export", "--state-dir", "default", ("not set", "غير محدد"), "agrees"), ("records export", "--compress", "default", ("off", "معطّل"), "agrees"), ("records export", "--compress", "default", ("on", "مُفعَّل"), "disagrees"),
+                ("records export", "--days", "takes", ("integer", "عدد صحيح"), "agrees"), ("records export", "--days", "takes", ("text", "نص"), "disagrees"), ("records export", "--days", "takes", ("flag", "بدون قيمة"), "disagrees"),
+                ("records serve", "--timeout", "takes", ("number", "رقم"), "agrees"), ("records serve", "--timeout", "takes", ("int", "رقم صحيح"), "disagrees"),
+                ("records export", "--compress", "takes", ("switch", "مفتاح"), "agrees"), ("records export", "--compress", "takes", ("string", "نص"), "disagrees"), ("records export", "--days", "takes", ("integer, may be repeated", "عدد صحيح، يمكن تكراره"), "disagrees"),
+                ("records export", "--format", "takes", ("number", "عدد"), none), ("records export", "--format", "allowed", ("any", "أي قيمة"), "disagrees"), ("records export", "--limit", "allowed", ("any value", "أي قيمة"), "disagrees"),
+                ("records purge", "--keep", "allowed", ("any", "أي قيمة"), "agrees"), ("records export", "--limit", "allowed", ("at most 5000", "5000 على الأكثر"), "agrees"), ("records export", "--limit", "allowed", ("at most 800", "800 على الأكثر"), "disagrees"),
+                ("records export", "--format", "allowed", ("`csv`, `json`", "`csv`، `json`"), "agrees"), ("records export", "--format", "allowed", ("`csv`, `xml`", "`csv`، `xml`"), "disagrees"),
+                ("records export", "--limit", "allowed", ("none", "لا يوجد"), none), ("records export", "--limit", "takes", ("rows", "صفوف"), none)):
+            for tag, word in zip(columns, words):
+                with self.subTest(option=name, column=column, word=word):
+                    page = f"# {about}\n\n| Option | {columns[tag][column]} |\n|---|---|\n| `{name}` | {word} |\n"
+                    self.assertEqual({(x[1].split(" ")[-1], x[2]) for x in programs.said(page, tag, known)}, {(name, wanted)})
+
+    def test_what_an_unknown_part_of_a_program_does_with_a_missing_value(self):
+        """The command line says that nothing is set. Whether the program then takes a value of its own is not known."""
+        code = "import argparse\nfrom elsewhere import run\nparser = argparse.ArgumentParser(prog='tool')\nparser.add_argument('--days', type=int)\nargs = parser.parse_args()\n"
+        page = "| Option | Default |\n|---|---|\n| `tool --days` | {} |\n"
+        for ending, word, wanted in (("run(args)\n", "none", "unknown"), ("run(args)\n", "not set", "agrees"), ("print(args.days)\n", "none", "agrees")):
+            with self.subTest(ending, word=word):
+                self.assertEqual([x[2] for x in programs.said(page.format(word), "en", [programs.faces({"tool.py": code + ending})])], [wanted])
+
     def test_a_changed_program_changes_every_answer(self):
         """The same labels against programs with other values: agreement must not survive."""
         known = programs.fixtures()

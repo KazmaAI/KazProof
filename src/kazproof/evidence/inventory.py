@@ -65,7 +65,7 @@ def programs(face: Interface) -> list[Catalog]:
     return list(found.values())
 
 
-def _rows(node: Node) -> Iterator[tuple[str, Node]]:
+def rows_of(node: Node) -> Iterator[tuple[str, Node]]:
     if node.kind == "map":
         yield from node.members.items()
     for item in node.items:
@@ -75,7 +75,7 @@ def _rows(node: Node) -> Iterator[tuple[str, Node]]:
         yield named.value, item
 
 
-def _shy(node: Node) -> str:
+def shy(node: Node) -> str:
     """A registry can say itself that a name is not for the public."""
     for word, meaning in (("internal", True), ("hidden", True), ("public", False)):
         member = node.members.get(word)
@@ -108,7 +108,7 @@ def registry(view: View, spec: Registry) -> Catalog:
                     places = lookup(root, spec.key)
                     if not places:
                         raise InvalidInput(f"it has no {spec.key}")
-                    rows = [(name, line(node.start), _shy(node)) for place in places for name, node in _rows(place)]
+                    rows = [(name, line(node.start), shy(node)) for place in places for name, node in rows_of(place)]
         except InvalidInput as error:
             catalog.unread.append((path, str(error)))
             continue

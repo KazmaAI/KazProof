@@ -11,7 +11,7 @@ from .regions import Block, Document, Outline
 from .structured import PARSERS, Malformed, parse
 from .text import Text
 
-VERSION = "2"  # Part of every cache key. Raise it when a reader interprets the same bytes differently.
+VERSION = "3"  # Part of every cache key. Raise it when a reader interprets the same bytes differently.
 
 
 def parse_plain(text: Text) -> Document:

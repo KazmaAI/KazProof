@@ -86,6 +86,8 @@ class Usage:
     counted: str = r"(?!)"  # its group `unit` names what a value counts, as in `number of days`
     other: str = r"(?!)"  # `for all others`, the condition that is left
     joins: tuple[str, ...] = ()  # words between the last two entries of a list
+    column: Mapping[str, str] = field(default_factory=dict)  # heading of a table to what it lists: `takes` or `allowed`
+    entry: Mapping[str, str] = field(default_factory=dict)  # a whole cell to `required`, `none`, `unset`, `any`, `int`, `number`, `text`, `path` or `flag`
     generic: frozenset[str] = frozenset()  # stems that say nothing about what an option does
     contrary: Mapping[str, str] = field(default_factory=dict)  # stem to its opposite, such as `older` to `newer`
 

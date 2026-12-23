@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import auditing, authoring, baselines, capture, comparing, extracting, grouping, importing, observing, reporting, reviewing, sites, surface, tracing, translations, workspace
+from ..app import auditing, authoring, baselines, capture, comparing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, surface, tracing, translations, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -270,6 +270,33 @@ def register(commands) -> None:
     cmd.add_argument("id", help="cause")
     cmd.add_argument("--owner", required=True, choices=r.SIDES)
     _decided(cmd)
+    group = commands.add_parser("fix", help="propose a correction for a cause, try it and let somebody else approve it",
+                                description="Work on corrections. A source is never changed, a patch is a file for you.").add_subparsers(dest="action", required=True)
+    cmd = _add(group, "list", "show corrections, and causes without one", lambda a: fixing.listing(a.config, old=a.all, state_dir=a.state_dir))
+    cmd.add_argument("--all", action="store_true", help="also show corrections that were rejected or verified")
+    cmd = _add(group, "show", "show what a correction changes at every place, and its history", lambda a: fixing.show(a.config, a.id, output=a.output, state_dir=a.state_dir))
+    cmd.add_argument("id", help="correction, or its cause")
+    cmd.add_argument("--output", type=Path, metavar="FOLDER", help="write the patches there")
+    cmd = _add(group, "propose", "write the correction that the evidence asks for and try it on a copy of the state",
+               lambda a: fixing.propose(a.config, a.id, summary=a.summary, patches={n: Path(p) for n, p in _pairs(a.patch, "--patch").items()}, claims=a.claims, output=a.output, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", help="confirmed cause")
+    cmd.add_argument("--summary", default="", metavar="TEXT", help="what the correction does. Default is the remedy of the cause")
+    cmd.add_argument("--patch", action="append", default=[], metavar="SOURCE=FILE", help="a patch that you wrote for a source, repeatable")
+    cmd.add_argument("--claims", type=Path, metavar="FILE", help="also write a patch for this file of claims")
+    cmd.add_argument("--output", type=Path, metavar="FOLDER", help="write the patches there")
+    cmd.add_argument("--dry-run", action="store_true", help="show the correction without recording it")
+    cmd.add_argument("--actor", required=True, help="the person who answers for the words")
+    cmd = _add(group, "approve", "agree with a proposal that somebody else wrote", lambda a: fixing.approve(a.config, a.id, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", help="correction, or its cause")
+    _decided(cmd)
+    cmd = _add(group, "reject", "give a correction up, so that its findings wait for another one", lambda a: fixing.reject(a.config, a.id, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", help="correction, or its cause")
+    _decided(cmd)
+    cmd = _add(commands, "reference", "compare generated tables in the pages with the product, and write a patch for those that differ",
+               lambda a: referencing.references(a.config, a.names, output=a.output, edited=a.edited, state_dir=a.state_dir))
+    cmd.add_argument("names", nargs="*", metavar="reference", help="only these references of the project file")
+    cmd.add_argument("--edited", action="store_true", help="also replace a table that somebody changed by hand")
+    cmd.add_argument("--output", type=Path, metavar="FOLDER", help="write the patches there")
     cmd = _add(commands, "explain", "show passages, evidence, alternatives and history of one statement",
                lambda a: auditing.explain(a.config, a.id, as_of=a.as_of, state_dir=a.state_dir))
     cmd.add_argument("id", help="claim, occurrence, decision or finding")

@@ -42,6 +42,8 @@ def write_atomic(path: Path, data: bytes) -> None:
 
 
 class BlobStore:
+    """Content that stays."""
+
     def __init__(self, root: Path):
         self.root = root
 
@@ -83,6 +85,10 @@ class BlobStore:
                     if _DIGEST.fullmatch(folder.name + path.name):
                         yield folder.name + path.name
 
+    def staged(self) -> BlobStore:
+        """The same content, and room for more that is forgotten."""
+        return _Staged(self)
+
     def problems(self) -> list[str]:
         found = []
         for digest in self:
@@ -91,3 +97,21 @@ class BlobStore:
             except (IntegrityError, NotFound, OSError) as error:
                 found.append(str(error))
         return found
+
+
+class _Staged(BlobStore):
+    def __init__(self, below: BlobStore):
+        super().__init__(below.root)
+        self._below, self._new = below, dict[str, bytes]()
+
+    def has(self, digest: str) -> bool:
+        return digest in self._new or self._below.has(digest)
+
+    def put(self, data: bytes) -> str:
+        digest = digest_bytes(data)
+        if not self._below.has(digest):
+            self._new[digest] = bytes(data)
+        return digest
+
+    def get(self, digest: str) -> bytes:
+        return self._new[digest] if digest in self._new else self._below.get(digest)

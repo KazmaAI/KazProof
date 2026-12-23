@@ -12,7 +12,7 @@ from ..domain.scope import ANY, Scope
 from ..domain.wire import plain, utc_text
 from ..project import Rule
 
-VERSION = "2"  # Part of every dependency key.
+VERSION = "3"  # Part of every dependency key.
 OWNERS = {"obligation": "policy", "translation": "translation", "publication": "publication"}
 
 
@@ -179,7 +179,7 @@ def _decide(claim: Claim, question: str, target: SourceRecord, top: list[Candida
     for candidate in top:
         groups[candidate.judgment.state if candidate.judgment else "unresolved"].append(candidate)
     agrees, disagrees = groups["agrees"], groups["disagrees"]
-    doubt = [f"{c.name}: {c.judgment.reason if c.judgment else 'its place is ' + c.status}" for c in (*groups["unknown"], *groups["unresolved"])]
+    doubt = [f"{c.name}: {c.judgment.reason if c.judgment else 'no rule compares it with the statement' if c.status in ('resolved', 'moved') else f'its place is {c.status}'}" for c in (*groups["unknown"], *groups["unresolved"])]
     tell = lambda items: ". ".join(f"{c.name}: {c.judgment.reason}" for c in items)  # noqa: E731
     apart = all(a.scope.applies_to(d.scope).state == "no" for a in agrees for d in disagrees)  # One version meets a duty, another one breaks it.
     if agrees and disagrees and not apart:

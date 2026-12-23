@@ -196,6 +196,23 @@ Placeholders such as `{name}`, `{{count}}`, `%1$s` and `%(user)s`, markup, and t
 
 English and Arabic are built in. Python code can call `kazproof.extract.languages.register` with a `Language` to add one. `meanings` maps folded words to English ones, and the other fields hold units, numbers, denials, duties, conditions, times of day and names of days and months. Without a vocabulary a version is compared as far as figures, code, links and structure go, and the answer is `insufficient`.
 
+### Generated tables
+
+`[[references]]` describes a table that is written from the product. [Tables that write themselves](REMEDIATION.md#tables-that-write-themselves) shows how to use it.
+
+| Key | Meaning |
+| --- | --- |
+| `id`, `source` | Name used in the marker, and the source that states the content |
+| `command` | A command such as `records export`. Its Python code is read and never run |
+| `path`, `key` | Instead of `command`: a JSON, YAML or TOML file, and a table or list in it |
+| `show` | `options` (default) or `commands` for a command, `values` (default) or `rows` for a file |
+| `columns` | For options `name`, `takes`, `default`, `allowed` and `meaning`, by default `name`, `default` and `meaning`. For commands `name` and `meaning`, for values `name` and `value`. For rows `name` and any key that a row has |
+| `words` | Words of a language that is not built in, such as `words.fr = { option = "Option", default = "Valeur par défaut" }`. A missing word is reported with its name |
+
+The marker of a filled table is `<!-- kazproof:reference ID from SOURCE/PATH sha256:CHECK -->`, where `CHECK` is the beginning of a digest over the cells. Spaces that align the columns do not count. A marker stands alone on its line, and one inside a code sample means nothing.
+
+`kazproof reference CONFIG [ID…]` returns `references` with `source`, `revision`, `snapshot`, `stated_in`, `files` with their digests, `rows`, `left_out` and `places`, then `tables` with `place`, `line`, `reference`, `state`, `reason` and `columns`, the pages that were `unread`, and `patches` by source. Exit codes: 0 if every table is current, 1 if one is not or a reference has no place, 3 if a table could not be made or a page not be read. The state is not changed.
+
 ## Snapshot manifest, schema 1
 
 One capture of one source. `entries` lists every selected file with status, content digest, size, media type and language. `ignored` lists skipped paths with the responsible rule. `gaps` lists what was selected but not read: links, submodules, large file pointers, oversized, unreadable and unstable files, and unsafe paths. A capture with gaps is `partial`, and the command exits with 3 until you fix the cause or exclude the path on purpose. Links are never followed. A missing source is reported and never treated as deleted. The same content always produces the same snapshot.
@@ -224,6 +241,7 @@ What the import guarantees and what it does not:
 - Every declared total is compared with the rows. One broken row, unknown verdict or unresolved ID keeps the whole import out of the active view, with member and line of each problem.
 - The import is staged in batches. An interrupted import continues from its cursor. A changed archive starts a linked new run. The same archive is recognized and changes nothing.
 - A record that was reviewed here since the last import stops the next one. `--keep-local` keeps the local history of those records and lists them.
+- A finding continues with the decision that somebody makes about its statement here. An imported verdict does not apply to a statement that was reworded later.
 - Imported verdicts have `basis` set to `imported`. Nothing is verified until the evidence is resolved against a snapshot.
 - A group becomes a `cause`. A finding keeps the first group that names it, and `notes` lists the others. A group that a later pass does not repeat keeps the findings that no other group took. If none is left, it is `merged` and keeps its list.
 
@@ -414,6 +432,23 @@ Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lo
 The other `group` commands return the changed rows in `causes`. They need `--reason` and `--actor`. Exit codes: 0 when recorded, 2 if the request does not fit the recorded state.
 
 A statement or piece of evidence that disappears keeps its last known place. If its file is renamed later, `page` holds the new path, and the statement is found there when it returns.
+
+### Corrections
+
+`kazproof fix propose CONFIG CAUSE` returns `recorded` and `fix`, which `fix show`, `fix approve` and `fix reject` return too:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `revision`, `status`, `cause`, `title` | `proposed`, `approved`, `rejected`, and the later states up to `verified` |
+| `editor`, `approved_by`, `verifier`, `summary`, `reason` | Who answers for what. The editor can be neither of the others |
+| `before`, `after` | Snapshots from which the correction started, and those that show it |
+| `places` | One row for each place as it was: `occurrence` with its revision, `place`, `decision` that said what is wrong, `way` (`text`, `publish`, `product` or `policy`), `before`, `after`, `value`, `note`, and `state` in the trial (`settled`, `wrong`, `review`, `unwritten`, `publish`, `product`, `policy`) |
+| `opened` | What would be wrong elsewhere. `kind` is `finding`, `comparison`, or `unpublished` for pages that only wait for the site to be built |
+| `files` | Digest of every file before and after, and whether a person wrote the patch |
+| `patches` | A unified diff for each source, as Git writes and reads it |
+| `claims` | Hand-written claims that have to follow, with their file |
+
+Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request does not fit the recorded state. Patches describe UTF-8 files, and keep the line ends and a byte order mark. `--output` writes a folder with one file for each source and `manifest.json`. A folder that KazProof did not write is never replaced.
 
 ## Reports
 

@@ -79,6 +79,8 @@ Everything else stays apart, also if the sentences are the same. A plan, a versi
 | `group dispute` | Records who should act instead, and why. Every position is kept |
 | `group assign` | Ends the dispute. Nobody who took part can do that |
 
+[Correct what was found](REMEDIATION.md) continues from here.
+
 A finding belongs to one cause at most, and every outstanding finding is in one cause or in one proposal. `workspace check` verifies that causes and findings name each other.
 
 ## Duties of the product
@@ -128,6 +130,8 @@ An option with the right name proves nothing about a sentence. Each property tha
 | Names an option together with its command, such as `records export --days` | Judged as a sentence about that option |
 | Shows a part of a command, such as `records export --days 7` without its file name | `insufficient`, because prose may shorten. A code sample has to be complete |
 | Is a command in a code sample | `supported` if the program accepts it, `contradicted` with the reason if it refuses |
+
+In a table, the heading of the column decides what a cell means. `required` or `none` under `Default` is no value but says that there is none, and `whole number` or `text` under `Type` is compared with what the option takes.
 
 The help text is a statement of the program about itself. An option whose value no code uses is never supported by its help text alone.
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from contextlib import ExitStack
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,7 @@ from ..evidence.links import PAIRED, WITHDRAWN, linked
 from ..evidence.stated import METHOD
 from ..observe.affected import Affected, find
 from ..observe.graph import Graph
-from ..project import load_project
+from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, surface
 from .auditing import anchor, audit, evaluate, evaluated, inputs, moment_of, packet_id, standing, summary_line
@@ -259,6 +260,42 @@ def present(result: dict[str, Any], affected: Affected) -> tuple[list[str], int]
     return lines, hidden
 
 
+@dataclass
+class Followed:
+    """What the newest captures changed. `rows` are the answers that a reader has to know about."""
+
+    base: dict[str, Any] | None
+    affected: Affected
+    rows: list[dict[str, Any]]
+    assessed: int
+    run: str | None
+    opened: list[dict[str, Any]]  # points in documents
+    unnamed: list[dict[str, Any]]  # public names that no document describes any more
+    notes: list[dict[str, Any]]
+
+
+def follow(store: Store, project: Project, moment: str, *, actor: str, full: bool = False) -> Followed:
+    """Read changed pages again, link their statements, compare them and evaluate what the change can touch."""
+    read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
+    links = linking.refresh(store, project, actor=actor)
+    public = surface.refresh(store, project, actor=actor)
+    told = surface.reported(store)
+    unnamed = surface.opened(store, project, told)
+    shown = pairing.refresh(store, project, actor=actor)
+    pairs = comparing.follow(store, project, moment, actor=actor)
+    opened = [comparing.row(store, c) for c in pairs.opened]
+    base, now = evaluated(store), inputs(store, project, moment)
+    affected = find(store, base, now, older=lambda i: view_of(store, store.get(i)), current=lambda s: current_view(store, s))
+    only = None if full or affected.full else affected.occurrences
+    noted = surface.gaps(store)
+    result = Followed(base, affected, [], 0, None, opened, unnamed, [*read.gaps, *links.notes, *shown.notes, *pairs.notes, *(public.notes if public else [])])
+    if not affected.quiet or base != now or full or noted != told:
+        reporter = Reporter(store, affected, first=base is None, check=full and not affected.full)
+        done = evaluate(store, project, moment, actor=actor, reuse=only is not None, only=only, operation="watch", reporter=reporter, noted={surface.GAP: noted})
+        result.rows, result.assessed, result.run = order(plain(done.stats["rows"])), done.stats["assessed"], done.id
+    return result
+
+
 def observe(config: Path, *, as_of: str | None = None, capture: bool = True, full: bool = False, record: bool = True, state_dir: Path | None = None,
             actor: str = "operator", clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:
     """`record` keeps the new statements and decisions. Without it they are computed the same way and only the new snapshots stay."""
@@ -270,46 +307,27 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
         reports = take(store, project, project.sources, actor=actor, capture=capture)
         if not record:
             preview.enter_context(store.preview())
-        read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
-        links = linking.refresh(store, project, actor=actor)
-        public = surface.refresh(store, project, actor=actor)
-        told = surface.reported(store)
-        unnamed = surface.opened(store, project, told)
-        shown = pairing.refresh(store, project, actor=actor)
-        pairs = comparing.follow(store, project, moment, actor=actor)
-        opened = [comparing.row(store, c) for c in pairs.opened]
-        base, now = evaluated(store), inputs(store, project, moment)
-        affected = find(store, base, now, older=lambda i: view_of(store, store.get(i)), current=lambda s: current_view(store, s))
-        check = full and not affected.full
-        only = None if full or affected.full else affected.occurrences
-        reporter = Reporter(store, affected, first=base is None, check=check)
-        run = None
-        noted = surface.gaps(store)
-        if affected.quiet and base == now and not full and noted == told:
-            rows, assessed = [], 0
-        else:
-            done = evaluate(store, project, moment, actor=actor, reuse=only is not None, only=only, operation="watch", reporter=reporter, noted={surface.GAP: noted})
-            rows, assessed, run = plain(done.stats["rows"]), done.stats["assessed"], done.id if record else None
-        rows = order(rows)
+        done = follow(store, project, moment, actor=actor, full=full)
+        base, affected, rows = done.base, done.affected, done.rows
         gaps = unlinked(store, affected) if base is not None else []
         groups = related(store, rows)
         for group in groups:
             group["titles"] = [title(store, m) for m in group["members"]]
         state = standing(store)
-    missing = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
+    missing = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + done.notes
     missed = sum(x["unexplained"] for x in rows)
     if missed:
         missing.append({"source": "", "subject": "dependency index", "reason": "missed_invalidation",
                         "detail": f"{missed} answers changed that the incremental comparison would not have rechecked. This run corrected them"})
-    result = {"base": base["moment"] if base else None, "moment": moment, "full": affected.full or ("requested" if full else ""), "assessed": assessed,
+    result = {"base": base["moment"] if base else None, "moment": moment, "full": affected.full or ("requested" if full else ""), "assessed": done.assessed,
               "quiet": affected.quiet, "changes": plain([c for s in affected.sources for c in s.changes]), "policy": affected.policy,
-              "direct": rows, "comparisons": opened, "undocumented": unnamed, "gaps": gaps, "related": groups, "standing": state, "recorded": record}
+              "direct": rows, "comparisons": done.opened, "undocumented": done.unnamed, "gaps": gaps, "related": groups, "standing": state, "recorded": record}
     lines, hidden = present(result, affected)
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     lines += [f"Incomplete: {x['source']} {x['subject']} ({x['reason']}) {x['detail']}".rstrip() for x in missing[:GAPS]]
     lines.append(f"Standing: {summary_line(state)}" if record else f"A watch would leave: {summary_line(state)}. Nothing was recorded")
-    worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows) or bool(opened) or bool(unnamed)
-    return dated(Outcome(command, result, lines, "findings" if worse else "ok", completeness="partial" if missed or completeness(reports) != "complete" else "complete", run=run,
+    worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows) or bool(done.opened) or bool(done.unnamed)
+    return dated(Outcome(command, result, lines, "findings" if worse else "ok", completeness="partial" if missed or completeness(reports) != "complete" else "complete", run=done.run if record else None,
                          revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=missing, suppressed=hidden + max(0, len(missing) - GAPS)), reports)
 
 

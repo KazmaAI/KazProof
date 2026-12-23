@@ -51,7 +51,7 @@ def show(value: Any, unit: str | None = None) -> str:
     return f"{text} {_MANY.get(unit, unit + 's')}" if counts and text not in ("1", "-1") else f"{text} {unit}"
 
 
-def _number(value: Any) -> Decimal | None:
+def as_number(value: Any) -> Decimal | None:
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, (int, Decimal)):
@@ -106,7 +106,7 @@ def _compare(predicate: Predicate, claimed: Decimal, fact: Fact, note: str = "")
 
 
 def _numeric(predicate: Predicate, claimed: Decimal, observed: Any, *, prose: bool, language: str, unit: str | None, bound: str) -> Judgment:
-    plain = _number(observed)
+    plain = as_number(observed)
     if plain is not None and not (prose and isinstance(observed, str) and predicate.unit):
         note = ""
         if predicate.unit and unit is None:
@@ -151,9 +151,9 @@ def judge_run(predicate: Predicate | None, facts_: Mapping[str, Any]) -> Judgmen
         return Judgment("unknown", f"the recorded run {facts_['name']} was {outcome}")
     if lacking:
         return Judgment("unknown", f"the recorded run does not state its {' and '.join(lacking).replace('performed_at', 'date')}")
-    claimed = _number(predicate.value) if predicate is not None else None
+    claimed = as_number(predicate.value) if predicate is not None else None
     if claimed is not None and predicate.operator in _ORDER:
-        value = _number(facts_.get("value"))
+        value = as_number(facts_.get("value"))
         if value is None and outcome == "failed":
             return Judgment("disagrees", f"the recorded run {facts_['name']} failed at revision {facts_['revision']}")
         if value is None:
@@ -208,7 +208,7 @@ def judge(predicate: Predicate, observed: Any, *, form: str, name: str | None = 
         if not isinstance(seen, bool):
             return Judgment("unknown", f"{show(observed)} is not a yes or no value")
         return _settle((seen == predicate.value) is (operator == "eq"), show(predicate.value), show(seen))
-    claimed = _number(predicate.value) if not isinstance(predicate.value, str) or predicate.unit not in (None, "date", "clock", "version") else None
+    claimed = as_number(predicate.value) if not isinstance(predicate.value, str) or predicate.unit not in (None, "date", "clock", "version") else None
     if claimed is not None and operator in _ORDER:
         named = name if form in ("key", "symbol", "cell") else None
         return _numeric(predicate, claimed, observed, prose=prose, language=language, unit=key_unit(named), bound=key_bound(named))

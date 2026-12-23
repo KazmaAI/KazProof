@@ -58,6 +58,13 @@ def decision_id(occurrence: str, question: str) -> str:
     return r.make_id("decision", occurrence, question)
 
 
+def answer(store: Store, ident: str) -> r.Decision:
+    """The decision that counts now. A verdict of an earlier audit is replaced as soon as its statement was evaluated here."""
+    decision = store.get(ident)
+    newer = store.find(decision_id(r.split_ref(decision.occurrence)[0], decision.question))
+    return newer if newer is not None and newer.supersedes and r.split_ref(newer.supersedes)[0] == decision.id else decision
+
+
 class Assessor:
     def __init__(self, store: Store, sources: Iterable[r.SourceRecord], rules: Iterable[Any], moment: str, *,
                  current: Callable[[str], View | None], older: Callable[[str], View], reuse: bool = False, looked: Mapping[str, str] | None = None, max_age: int | None = None,
@@ -460,7 +467,7 @@ class Assessor:
         elif prior is not None and prior.basis in ("reviewed", "imported") and (imported is None or prior.supersedes == imported.ref):
             result.state, result.reasons = "stale", self._differences(prior, records)
             return result
-        elif imported is not None:
+        elif imported is not None and r.split_ref(self.store.get(imported.occurrence).claim)[0] == claim.id:
             doubt, unread = self._confirm(imported, candidates)
             verdict = "insufficient" if doubt else imported.verdict
             reason = f"The earlier audit recorded {imported.verdict}. {'. '.join(doubt[:5])}." if doubt else imported.reason
@@ -468,9 +475,9 @@ class Assessor:
                                   decided_at=imported.decided_at, basis="imported", evidence=proof, citations=imported.citations,
                                   policy=imported.policy, supersedes=imported.ref, extra={"unconfirmed_revision": unread} if unread else None, **common)
         else:
-            decision = r.Decision(verdict="insufficient", reason=ruling.reason + (" A reviewer has to decide." if ruling.used else "") if compared else
-                                  "The statement has no value that can be checked by rule. A reviewer has to decide.",
-                                  method="unjudged", actor="kazproof", decided_at=self.now, evidence=proof, **common)
+            why = ruling.reason + (" A reviewer has to decide." if ruling.used else "") if compared else "The statement has no value that can be checked by rule. A reviewer has to decide."
+            decision = r.Decision(verdict="insufficient", reason=why if imported is None else f"The statement was reworded after the earlier audit. {why}",
+                                  method="unjudged", actor="kazproof", decided_at=self.now, evidence=proof, supersedes=imported.ref if imported else None, **common)
         decision = replace(decision, rev=prior.rev + 1 if prior else 1)
         result.decision, result.state = decision, "revised" if prior else "new"
         result.reasons = self._differences(prior, records) if prior else ()

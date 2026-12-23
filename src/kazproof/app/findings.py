@@ -10,7 +10,7 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.wire import plain
-from ..evidence.assess import SEVERITIES, Assessment, decision_id
+from ..evidence.assess import SEVERITIES, Assessment, answer, decision_id
 from ..evidence.authority import responsible
 from ..evidence.comparisons import IMPACT
 from ..evidence.links import PAIRED, SITE_PAGE, TRANSLATED, WITHDRAWN
@@ -18,6 +18,7 @@ from ..evidence.points import Point, key, points_of
 from ..storage.store import Store
 
 WRONG = ("contradicted", "conflict")
+WAITS = ("open", "triaged", "proposed", "applied", "deferred")  # nothing here says yet that it was corrected
 UNRATED = "Not stated. Severity is the default until a reviewer sets it."
 TYPE = {SITE_PAGE: "publication", TRANSLATED: "translation"}
 
@@ -143,8 +144,6 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
         actual = decision.reason + remark
         if found is not None and (found.extra or {}).get("key") == decision.dependency_key and found.status == "accepted":
             return None  # Nothing is new.
-        if found is None and decision.supersedes and decision.method == "carried":
-            return None  # The imported finding already describes it.
         kind = "conflict" if decision.verdict == "conflict" else "contradiction"
         severity = extra.get("severity") if extra.get("severity") in SEVERITIES else "Medium"
         fields = dict(type=kind, severity=severity, title=item.claim.text[:300], owner=owner, actual=actual,
@@ -162,16 +161,65 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
     return None
 
 
+# Findings of an earlier audit ------------------------------------------------------------------------------------
+
+def _earlier(store: Store, item: Assessment) -> list[r.Finding]:
+    """Imported findings about the verdict that this decision replaces."""
+    older = item.decision.supersedes
+    if older is None or item.decision.id == r.split_ref(older)[0]:
+        return []
+    own = r.make_id("finding", item.decision.id)
+    found = {f.id: f for ident in (r.split_ref(older)[0], item.decision.id) for f in store.referrers(ident, kind="finding", role="decisions")}
+    return [f for _, f in sorted(found.items()) if f.id != own]
+
+
+def _ended(found: r.Finding) -> bool:
+    """Whether the earlier audit closed it. What was only settled here can open again."""
+    return found.status in ("closed", "withdrawn") and "key" not in (found.extra or {})
+
+
+def _settled(store: Store, ident: str, now: Mapping[str, Assessment]) -> bool:
+    """Whether a decision no longer says that something is wrong."""
+    decision = answer(store, ident)
+    if (item := now.get(decision.id)) is not None:
+        return item.state == "gone" or item.decision.method == WITHDRAWN or item.decision.verdict in ("supported", "partial")
+    place = store.get(r.split_ref(decision.occurrence)[0])
+    return place.state == "removed" or place.status == "missing" or decision.method == WITHDRAWN or decision.verdict in ("supported", "partial")
+
+
+def _taken_over(store: Store, item: Assessment, found: r.Finding, now: Mapping[str, Assessment]) -> r.Finding:
+    """An imported finding goes on with the decision that replaced the verdict of the earlier audit. Its title, severity and owner stay."""
+    decision, extra = item.decision, plain(found.extra) or {}
+    if decision.method != "carried":
+        older = r.split_ref(decision.supersedes)[0]
+        found = replace(found, decisions=tuple(dict.fromkeys(decision.id if d == older else d for d in found.decisions)))
+    if item.state != "gone" and decision.verdict in WRONG:
+        if decision.method == "carried" and found.status in WAITS:
+            return found  # The earlier audit said it already.
+        said, opens = extra.get("actual"), found.status not in WAITS and (found.status != "accepted" or extra.get("key", decision.dependency_key) != decision.dependency_key)
+        words = decision.reason + (f" The earlier audit said: {said}" if said and said != decision.reason else "")
+        return replace(found, status="open" if opens else found.status, reason="The evidence contradicts the statement again." if opens else found.reason, actual=words, extra={**extra, "key": decision.dependency_key})
+    if found.status in WAITS and all(_settled(store, d, now) for d in found.decisions):
+        reason = item.reasons[0] if item.state == "gone" else decision.reason if decision.method == WITHDRAWN else "The newest evidence no longer contradicts the statement."
+        return replace(found, status="awaiting_verification", reason=reason, extra={**extra, "key": "gone" if item.state == "gone" else decision.dependency_key})
+    return found
+
+
 # Differences between whole pages ---------------------------------------------------------------------------------
 
 def findings_for(store: Store, items: Iterable[Assessment]) -> list[r.Finding]:
     """New and changed findings of one batch. A pair of pages can have several, and one can concern many pages."""
     result: dict[str, r.Finding] = {}
+    items = [i for i in items if i.decision is not None]
+    now = {i.decision.id: i for i in items}
     for item in items:
-        if item.decision is None:
-            continue
         if item.occurrence.method not in PAIRED:
-            if (found := finding_for(store, item)) is not None:
+            earlier = _earlier(store, item)
+            going_on = [f for f in earlier if not _ended(f)]
+            result |= {f.id: _taken_over(store, item, result.get(f.id, f), now) for f in going_on}
+            # An earlier audit that described the place needs no second finding, and what it withdrew does not come back with its own verdict.
+            told = going_on or earlier and item.decision.method == "carried"
+            if (not told or store.find(r.make_id("finding", item.decision.id)) is not None) and (found := finding_for(store, item)) is not None:
                 result[found.id] = found
             continue
         points = _points(item)
