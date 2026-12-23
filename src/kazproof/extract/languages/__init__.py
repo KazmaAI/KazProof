@@ -1,7 +1,7 @@
 """Language packs. English and Arabic ship with the product, others are registered the same way."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 import re
@@ -21,16 +21,25 @@ def key(word: str) -> str:
     return plain.translate(_ARABIC).casefold()
 
 
-def folded(text: str) -> tuple[str, list[int]]:
+def folded(text: str) -> tuple[str, Sequence[int]]:
     """Folded text for the patterns of a pack, with the position of every character in the original."""
     if text.isascii():
-        return text.lower(), list(range(len(text) + 1))
+        return text.lower(), range(len(text) + 1)
+    return _folded(text) if len(text) < 1000 else _fold(text)  # Only sentences come again and again.
+
+
+@lru_cache(maxsize=8192)
+def _folded(text: str) -> tuple[str, Sequence[int]]:
+    return _fold(text)
+
+
+def _fold(text: str) -> tuple[str, Sequence[int]]:
     parts, places = [], []
     for index, char in enumerate(text):
         plain = "'" if char in "\u2019\u02bc" else key(char)
         parts.append(plain)
         places += [index] * len(plain)
-    return "".join(parts), [*places, len(text)]
+    return "".join(parts), (*places, len(text))
 
 
 @dataclass(frozen=True)
@@ -85,7 +94,7 @@ Slip = tuple[int, int, str]  # where words do not agree, and what would
 Grammar = Callable[[str, Iterable[tuple[str, str]]], Iterable[Slip]]  # a text and names with their gender
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Language:
     """Words that carry meaning for verification. Patterns match text after `key` folding."""
 

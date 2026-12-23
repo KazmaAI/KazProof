@@ -154,16 +154,23 @@ def _comparator(text: str, fact: Fact, pack: Language) -> str:
     return "eq"
 
 
+@lru_cache(maxsize=64)
+def _paces(pack: Language, first: bool) -> tuple[tuple[re.Pattern, bool | None], ...]:
+    """What can stand between an amount and the unit it is for, and whether only a time fits. `None` marks words like `monthly`."""
+    gap = r"(?P<gap>(?:\s+[^\W\d]+){0,3}?)" if first else r"(?P<gap>(?:\s+[^\W\d]+)?)"
+    behind = r"(?!\s+(?:" + pack.unrated + r")(?!\w))"
+    return tuple((re.compile(pattern), timed) for pattern, timed in (
+        (rf"{gap}\s*[(,]?\s*(?:/|(?<!\w)(?:{pack.rated})\s)\s*(?P<unit>{_WORD}){behind}", False), (rf"{gap}\s+(?:{pack.repeated})\s+(?P<unit>{_WORD}){behind}", True),
+        (rf"\s+(?:{pack.briefly})\s+(?P<unit>{_WORD}){behind}", True), (rf"\s+(?P<unit>{_WORD})", None)))
+
+
 def _rates(text: str, at: int, pack: Language) -> tuple[str, ...]:
     """The units behind an amount that say what it is for."""
     rest = folded(re.split(r"[.;:\n\u061b]", text[at:at + 90])[0])[0]
     found: list[str] = []
     while True:
-        gap = r"(?P<gap>(?:\s+[^\W\d]+){0,3}?)" if not found else r"(?P<gap>(?:\s+[^\W\d]+)?)"
-        behind = r"(?!\s+(?:" + pack.unrated + r")(?!\w))"
-        for pattern, timed in ((rf"{gap}\s*[(,]?\s*(?:/|(?<!\w)(?:{pack.rated})\s)\s*(?P<unit>{_WORD}){behind}", False), (rf"{gap}\s+(?:{pack.repeated})\s+(?P<unit>{_WORD}){behind}", True),
-                               (rf"\s+(?:{pack.briefly})\s+(?P<unit>{_WORD}){behind}", True), (rf"\s+(?P<unit>{_WORD})", None)):
-            if match := re.match(pattern, rest):
+        for pattern, timed in _paces(pack, not found):
+            if match := pattern.match(rest):
                 unit = pack.recurring.get(match["unit"]) if timed is None else pack.word(pack.units, match["unit"])
                 between = match.groupdict().get("gap") or ""
                 if unit and unit not in ("time", "version", "percent") and not (timed and UNITS.get(str(unit), ("",))[0] not in ("duration", "calendar")) and not any(w in pack.auxiliaries for w in between.split()):
@@ -183,11 +190,15 @@ def _halved(text: str, fact: Fact, pack: Language) -> Fact:
 
 def facts(text: str, tag: str) -> list[Fact]:
     """Every stated value in order. Ambiguous notation is kept and marked."""
-    pack = language(tag)
+    return list(_facts(text, language(tag)))
+
+
+@lru_cache(maxsize=8192)
+def _facts(text: str, pack: Language) -> tuple[Fact, ...]:
     found = [replace(f, operator=_comparator(text, f, pack), per=_rates(text, f.end, pack) if f.kind == "number" else ()) for f in (_halved(text, x, pack) for x in _scan(text, pack))]
     plain, places = folded(text)
     found += [Fact("unlimited", "unlimited", None, places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.unlimited, plain)]
-    return sorted(found, key=lambda f: f.start)
+    return tuple(sorted(found, key=lambda f: f.start))
 
 
 def _date(year: int, month: int, day: int) -> str | None:
@@ -302,7 +313,7 @@ def _word(text: str, found: re.Match[str], pack: Language) -> Iterator[Fact]:
     if unit := pack.word(pack.duals, word):
         yield Fact("number", Decimal(2), str(unit), found.start(), found.end())
         return
-    if joint := re.compile(r"\s+(" + _WORD + ")").match(text, found.end()):  # Some months have two words.
+    if joint := _FOLLOWED.match(text, found.end()):  # Some months have two words.
         month, stop = pack.months.get(f"{key(word)} {key(joint[1])}"), joint.end()
     else:
         month, stop = None, found.end()
@@ -317,7 +328,7 @@ def _word(text: str, found: re.Match[str], pack: Language) -> Iterator[Fact]:
         elif year := re.compile(r"\.?,?\s+(\d{4})(?!\d)").match(text, stop):
             yield Fact("period", f"{_digits(year[1]):04}-{month:02}", None, found.start(), year.end())
         return
-    if pack.behind and (after := re.compile(r"\s+(" + _WORD + ")").match(text, found.end())) and (count := pack.behind.get(key(after[1]))):
+    if pack.behind and (after := _FOLLOWED.match(text, found.end())) and (count := pack.behind.get(key(after[1]))):
         unit = pack.word(pack.units, word)
         if unit or count == 2 and re.fullmatch(pack.dual, key(word)):
             yield Fact("number", Decimal(count), str(unit) if unit else None, found.start() if unit else after.start(1), after.end())
@@ -330,12 +341,14 @@ def _word(text: str, found: re.Match[str], pack: Language) -> Iterator[Fact]:
         yield Fact("number", amount, unit, found.start(), end)
 
 
+_FOLLOWED = re.compile(rf"\s+({_WORD})")
+_SPOKEN = re.compile(rf"{_WORD}(?:-{_WORD})?")
 _NEXT = re.compile(rf"[\s-]+({_WORD})")
 
 
 def _numeral(text: str, at: int, pack: Language) -> tuple[Decimal, int] | None:
     """A number of one or more words, such as `one hundred and twenty`, and where it ends."""
-    first = re.compile(_WORD + rf"(?:-{_WORD})?").match(text, at)
+    first = _SPOKEN.match(text, at)
     if first is None:
         return None
     total, part, end, found = 0, 0, at, first
@@ -375,7 +388,7 @@ def _numeral(text: str, at: int, pack: Language) -> tuple[Decimal, int] | None:
 def numerals(text: str, tag: str) -> set[int]:
     """Whole numbers that a text writes with words, also those without a unit."""
     pack, found, at = language(tag), set(), 0
-    while word := re.compile(_WORD + rf"(?:-{_WORD})?").search(text, at):
+    while word := _SPOKEN.search(text, at):
         spoken = _numeral(text, word.start(), pack)
         at = spoken[1] if spoken else word.end()
         if spoken and spoken[0] == int(spoken[0]):

@@ -32,9 +32,11 @@ WEAK = 0.25  # share of passages matched by nothing but their place, above which
 MERGE = {2: 0.0, 3: 0.05, 4: 0.6}  # what it costs, so that single pairs are preferred
 NEUTRAL = 0.3  # what two sentences without any known word have in common
 ALIKE = 0.36  # what two sentences need in common beyond their place
+LIKELY = 0.28  # what two sections need so that their equal place counts
 BETWEEN = 0.2  # what they need if everything around them belongs together
-SAME = 0.45  # what they need in common without their figures
-MOVED = 0.6  # what they need if they stand elsewhere
+SAME = 0.45  # what they need in common without their figures, or if they stand elsewhere in the same section
+CLEAR = 0.6  # what two sections have in common that surely belong together
+MOVED = 0.6  # what they need in another section
 BAND = 12  # how far the place of a sentence in its section can shift, beyond the difference in length
 _MARKS = "\u200b\u200c\u200d\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff"
 _NUMBER = re.compile(r"\d+(?:[.,:/-]\d+)*")
@@ -254,6 +256,8 @@ class Scale:
 
     def alike(self, left: Sense, right: Sense, figures: bool = True) -> float:
         """From 0 to 1. A text without any common ground is neither similar nor different."""
+        if left.text and left.text == right.text:
+            return 1.0
         shared, total = self._words(left, right)
         amounts = ((left.digits, right.digits, 1.5) if self.blind else (left.values, right.values, 1.5),) if figures else ()
         for mine, theirs, weight in (*amounts, (Counter(left.codes + left.loose), Counter(right.codes + right.loose), 2.0), (Counter(left.names), Counter(right.names), 1.5), (Counter(left.terms), Counter(right.terms), 1.5)):
@@ -821,19 +825,24 @@ class Comparison:
         levels = [[versions[side].units[h].attrs.get("level", 0) if h is not None else 0 for h, _ in sides[side]] for side in (0, 1)]
         same = levels[0] == levels[1]
 
-        def score(i: int, _a: int, j: int, _b: int) -> float:
-            if len(wholes[0]) == len(wholes[1]) == 1:
-                return 1.0
+        def like(i: int, j: int) -> float:
             (head, body), (title, text) = wholes[0][i], wholes[1][j]
             value = 0.5 * scale.alike(head, title) + 0.5 * scale.alike(body, text)
             if not body.length or not text.length:
                 value = 0.7 * scale.alike(head, title) + 0.3 * (0.5 if body.length == text.length else 0.35)
-            return value - ALIKE + (0.05 if levels[0][i] == levels[1][j] else -0.05) + (0.12 if same and i == j else 0.0)
+            return value
+
+        def score(i: int, _a: int, j: int, _b: int) -> float:
+            if len(wholes[0]) == len(wholes[1]) == 1:
+                return 1.0
+            value = like(i, j)
+            return value - ALIKE + (0.05 if levels[0][i] == levels[1][j] else -0.05) + (0.12 if same and i == j and (value >= LIKELY or self.blind) else 0.0)
         groups: list[Group] = []
         rest: list[list[Piece]] = [[], []]
         used: list[set[int]] = [set(), set()]
         paired: list[tuple[list[Piece], list[Piece], list[Group]]] = []
-        for i, _, j, _ in _path(len(wholes[0]), len(wholes[1]), score, ((1, 1),), BAND + abs(len(wholes[0]) - len(wholes[1]))):
+        rows = [(i, j) for i, _, j, _ in _path(len(wholes[0]), len(wholes[1]), score, ((1, 1),), BAND + abs(len(wholes[0]) - len(wholes[1])))]
+        for i, j in rows if len(rows) == len(wholes[0]) == 1 else self._turned(rows, len(wholes[0]), len(wholes[1]), like):
             used[0].add(i)
             used[1].add(j)
             (head, left), (title, right) = parts[0][i], parts[1][j]
@@ -843,16 +852,18 @@ class Comparison:
                 rest[0] += [head] if head else []
                 rest[1] += [title] if title else []
             found = _match(left, right, scale, versions)
+            taken = {id(p) for g in found for p in (*g.left, *g.right)}
+            alone = [[p for p in side if id(p) not in taken] for side in (left, right)]
+            found += self._moved(alone, scale, SAME)
             groups += found
             paired.append((left, right, found))
-            taken = {id(p) for g in found for p in (*g.left, *g.right)}
-            rest[0] += [p for p in left if id(p) not in taken]
-            rest[1] += [p for p in right if id(p) not in taken]
+            rest[0] += alone[0]
+            rest[1] += alone[1]
         for side in (0, 1):
             for n, (title, pieces) in enumerate(parts[side]):
                 if n not in used[side]:
                     rest[side] += [*([title] if title else []), *pieces]
-        moved = self._moved(rest, scale)
+        moved = self._moved(rest, scale, MOVED)
         groups += moved
         self._part(groups, rest)
         moved += self._split(groups, rest, scale)
@@ -865,6 +876,21 @@ class Comparison:
             rest = [[p for p in side if id(p) not in taken] for side in rest]
         self._absorb(groups, rest, scale)
         return groups, rest[0], rest[1]
+
+    @staticmethod
+    def _turned(rows: list[tuple[int, int]], left: int, right: int, like: Callable[[int, int], float]) -> list[tuple[int, int]]:
+        """Pairs of sections, also of those that stand in another order. A pair that only its place suggests makes room for a better one."""
+        found = {i: j for i, j in rows if like(i, j) >= CLEAR}
+        taken = set(found.values())
+        for value, i, j in sorted((-like(i, j), i, j) for i in range(left) if i not in found for j in range(right) if j not in taken):
+            if -value >= SAME and i not in found and j not in taken:
+                found[i] = j
+                taken.add(j)
+        for i, j in rows:
+            if i not in found and j not in taken:
+                found[i] = j
+                taken.add(j)
+        return sorted(found.items())
 
     def _absorb(self, groups: list[Group], rest: list[list[Piece]], scale: Scale) -> None:
         """A sentence that others joined with its neighbour. It makes the lengths of both sides more alike."""
@@ -942,8 +968,8 @@ class Comparison:
             found[piece.unit].append(piece)
         return {k: sorted(v, key=lambda p: p.start) for k, v in found.items()}
 
-    def _moved(self, rest: list[list[Piece]], scale: Scale) -> list[Group]:
-        """Sentences that stand at another place. They need more in common than neighbours do."""
+    def _moved(self, rest: list[list[Piece]], scale: Scale, least: float) -> list[Group]:
+        """Sentences that stand at another place. They need more in common than neighbours do, above all in another section."""
         form = lambda side, p: (self.left, self.right)[side].units[p.unit].form  # noqa: E731
         places: dict[str, list[int]] = defaultdict(list)
         for n, piece in enumerate(rest[1]):
@@ -956,7 +982,7 @@ class Comparison:
                 other = rest[1][n]
                 if (form(0, piece) == "heading") != (form(1, other) == "heading") or (form(0, piece) == "code") != (form(1, other) == "code"):
                     continue
-                if (value := scale.gain(piece.sense, other.sense) + ALIKE) >= MOVED:
+                if (value := scale.gain(piece.sense, other.sense) + ALIKE) >= least:
                     pairs.append((-value, m, n))
         found, taken = [], [set(), set()]
         for _, m, n in sorted(pairs):
@@ -1156,6 +1182,8 @@ class Comparison:
             hit = next((n for n in free if base(self.right.pictures[n].target) == base(ref.target)), None)
             if hit is None and len(self.left.pictures) == len(self.right.pictures) and number in free:
                 hit = number  # A picture for each language has its own file.
+            if hit is None and next((n for n in range(len(self.left.units) - 1, -1, -1) if self.left.units[n].start <= ref.start), -1) in self.lost:
+                continue
             if hit is None:
                 self.result.points.append(Point("image", "Medium", ref.text or ref.target, f"The picture {quote(ref.text or ref.target)} is missing in the {name} version", ref.line))
                 continue

@@ -56,6 +56,23 @@ def examined(case: Mapping[str, Any]) -> Examined:
     return translated(states, labels=labels, languages=(two,), original=one, terms=_terms(case), exceptions=rules).page(f"{two}/page.md")
 
 
+def parts(*names: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """Labelled English pages with their Arabic version as sections of a longer page, first the right ones, then those with defects."""
+    lower = lambda text: re.sub(r"^#(?=#* )", "##", text.strip(), flags=re.M)  # noqa: E731
+    right, wrong = [], []
+    for case in (c for name in names for c in tomllib.loads((FIXTURES / name).read_text(encoding="utf-8"))["case"]):
+        pair = lower(case["original"]), lower(case["version"])
+        if (case.get("from", "en"), case.get("to", "ar")) == ("en", "ar") and not {"exceptions", "terms", "labels", "before"} & case.keys() and all(x.startswith("## ") for x in pair):
+            (wrong if case.get("finds") else right).append(pair)
+    return right, wrong
+
+
+def together(sections: list[tuple[str, str]], order: list[int] | None = None) -> list[str]:
+    """What is told about a page of these sections. `order` is the one of the version."""
+    return told(examined({"original": "# Page\n\n" + "\n\n".join(x for x, _ in sections) + "\n",
+                          "version": "# صفحة\n\n" + "\n\n".join(sections[n][1] for n in order or range(len(sections))) + "\n"}))
+
+
 def catalogs(case: Mapping[str, Any]) -> Examined:
     """A labelled pair of catalogs."""
     one = case.get("from", "en")

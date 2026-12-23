@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import random
 import sys
 import unittest
 
@@ -11,7 +12,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.compare.translated import name_of
 from kazproof.sources.translations import Exemption, Labels, Term, Translation, Way, alone, missing_fields, origin, places
 from support.site import page, told
-from support.translation import differences, translated
+from support.translation import differences, parts, together, translated
 
 EN = "# Delete records\n\nOnly administrators can delete records.\n\nRecords are kept for 30 days.\n"
 AR = "# حذف السجلات\n\nيمكن للمسؤولين فقط حذف السجلات.\n\nتُحفظ السجلات لمدة 30 يومًا.\n"
@@ -129,6 +130,29 @@ class PageTests(unittest.TestCase):
         self.assertEqual(told(found.page("ar/a.md")), ["open Medium review: Nobody who knows Arabic has confirmed ar/a.md yet. Record it with kazproof review decide"])
         wrong = translated({"en/a.md": EN, "ar/a.md": AR.replace("30", "14")}, review=True)
         self.assertEqual([x.partition(":")[0] for x in told(wrong.page("ar/a.md"))], ["High value"])
+
+
+class CombinedTests(unittest.TestCase):
+    """Sections of labelled pages in random company. What is told about one must not depend on the others."""
+
+    def setUp(self):
+        self.right, self.wrong = parts("translations.toml", "translations-check.toml", "translations-unseen.toml")
+
+    def test_right_sections_stay_right_in_any_order(self):
+        chance = random.Random(11)
+        for _ in range(60):
+            sections = chance.sample(self.right, chance.randrange(2, 6))
+            order = chance.sample(range(len(sections)), len(sections))
+            with self.subTest(order=order, sections=[x.partition("\n")[0] for x, _ in sections]):
+                self.assertEqual(together(sections, order), [])
+
+    def test_a_defect_is_told_the_same_way_everywhere(self):
+        chance = random.Random(12)
+        for defect in self.wrong:
+            near = chance.sample(self.right, 3)
+            place = chance.randrange(4)
+            with self.subTest(defect[0].partition("\n")[0], near=[x.partition("\n")[0] for x, _ in near]):
+                self.assertEqual(sorted(together([*near[:place], defect, *near[place:]])), sorted(together([defect])))
 
 
 class RuleTests(unittest.TestCase):
