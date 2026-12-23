@@ -138,7 +138,7 @@ Changed
   site  1 passage modified
 
 Direct effects: 2 of 5 rechecked answers
-still wrong for another reason  High  for publication  Readers get pages/en/delete.md as written at site/en/delete/index.html
+still wrong for another reason  Medium  for publication  Readers get pages/en/delete.md as written at site/en/delete/index.html
     pages/en/delete.md  en
   publication: still contradicted
     no longer: “Only administrators can delete records. This cannot be undone.” is not shown on screens up to 600 px, site.css:4 hides it

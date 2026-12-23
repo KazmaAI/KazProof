@@ -159,15 +159,15 @@ Changed
   guide  1 passage modified
 
 Direct effects: 5 of 6 rechecked answers
-now wrong  Medium  for publication  Readers get guide/en/keep.md as written at site/en/keep/index.html
+now wrong  High  for publication  Readers get guide/en/keep.md as written at site/en/keep/index.html
     guide/en/keep.md  en
   publication: supported → contradicted. site/en/keep/index.html: The passage “Records on the Regulated plan are kept for 14 days.” differs: “14” became “30”. The site shows the text of revision content:cf8323032a9e.
   because of guide/en/keep.md
-now wrong  Medium  for translation  guide/ar/keep.md says the same in Arabic as guide/en/keep.md
+now wrong  High  for translation  guide/ar/keep.md says the same in Arabic as guide/en/keep.md
     guide/ar/keep.md  ar
   translation: supported → contradicted. guide/en/keep.md: The passage “Records on the Regulated plan are kept for 14 days.” says 14 days, the Arabic version says 30 days.
   because of guide/en/keep.md
-now wrong  Medium  for translation  guide/fr/keep.md says the same in French as guide/en/keep.md
+now wrong  High  for translation  guide/fr/keep.md says the same in French as guide/en/keep.md
     guide/fr/keep.md  fr
   translation: supported → contradicted. guide/en/keep.md: The passage “Records on the Regulated plan are kept for 14 days.” says 14 days, the French version says 30. 1 more could not be checked.
   because of guide/en/keep.md
@@ -288,19 +288,19 @@ Changed
   site  2 passages modified
 
 Direct effects: 4 of 7 rechecked answers
-now wrong  Medium  for publication  Readers get guide/ar/delete.md as written at site/ar/delete/index.html
+now wrong  High  for publication  Readers get guide/ar/delete.md as written at site/ar/delete/index.html
     guide/ar/delete.md  ar
   publication: supported → contradicted. site/ar/delete/index.html: “يمكن لجميع المستخدمين حذف السجلات. لا يمكن التراجع عن ذلك.” is not shown on screens up to 600 px, site.css:1 hides it.
   because of guide/ar/delete.md
-now wrong  Medium  for publication  Readers get guide/en/delete.md as written at site/en/delete/index.html
+now wrong  High  for publication  Readers get guide/en/delete.md as written at site/en/delete/index.html
     guide/en/delete.md  en
   publication: supported → contradicted. site/en/delete/index.html: “Only administrators can delete records. This cannot be undone.” is not shown on screens up to 600 px, site.css:1 hides it.
   because of site/site.css
-now wrong  Medium  for publication  Readers get guide/fr/delete.md as written at site/fr/delete/index.html
+now wrong  High  for publication  Readers get guide/fr/delete.md as written at site/fr/delete/index.html
     guide/fr/delete.md  fr
   publication: supported → contradicted. site/fr/delete/index.html: “Seuls les administrateurs peuvent supprimer des données. Cette action est définitive.” is not shown on screens up to 600 px, site.css:1 hides it.
   because of site/site.css
-now wrong  Medium  for translation  guide/ar/delete.md says the same in Arabic as guide/en/delete.md
+now wrong  High  for translation  guide/ar/delete.md says the same in Arabic as guide/en/delete.md
     guide/ar/delete.md  ar
   translation: supported → contradicted. guide/en/delete.md: The passage “Only administrators can delete records.” differs: “administrators” became “المستخدمين”, the restriction is missing.
   because of guide/ar/delete.md

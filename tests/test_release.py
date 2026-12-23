@@ -60,8 +60,13 @@ class ReleaseCase(ProjectCase):
             self.cli("claims", self.config, self.root / "claims.toml", code=None)
         rows = self.result("watch", self.config, *self.extra, code=None)["direct"]
         with Store.open(load_project(self.config).state, readonly=True) as store:
-            owners = {d: f.owner for f in store.heads("finding") for d in f.decisions}
-        self.assertEqual([x["owner"] for x in rows], [owners[x["decision"]] if x["state"] in ("new", "revised") and x["after"] == "contradicted" else None for x in rows], "the report names the same owner")
+            told: dict[str, list] = {}
+            for finding in store.heads("finding"):
+                for decision in finding.decisions if finding.status == "open" else ():
+                    told.setdefault(decision, []).append((("High", "Medium", "Low").index(finding.severity), finding.severity, finding.owner))
+        wrong = [x for x in rows if x["state"] in ("new", "revised") and x["after"] == "contradicted"]
+        self.assertEqual([(x["severity"], x["owner"]) for x in wrong], [min(told[x["decision"]])[1:] for x in wrong], "the report says the same as the finding")
+        self.assertEqual({x["owner"] for x in rows if x not in wrong}, {None} if len(rows) > len(wrong) else set())
         for action, *words in scenario.get("review", ()):
             self.person(action, *words)
             self.cli("watch", self.config, *self.extra, code=None)

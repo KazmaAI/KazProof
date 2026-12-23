@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from ..domain import records as r
 from ..domain.errors import Cancelled, InvalidInput
@@ -28,6 +28,16 @@ from .workspace import open_store
 BATCH = 1000
 WHOLE = {"pages": ("page", {"supported": "shown as written", "contradicted": "shown differently", "conflict": "in conflict", "insufficient": "not compared completely", "partial": "compared partly"}),
          "versions": ("translation", {"supported": "as the original", "contradicted": "different", "conflict": "in conflict", "insufficient": "not compared completely", "partial": "compared partly"})}
+
+
+class Reports(Protocol):
+    """Tells what an evaluation changes."""
+
+    def row(self, item: Assessment) -> dict[str, Any] | None:
+        """Before the batch is written."""
+
+    def settle(self, row: dict[str, Any]) -> dict[str, Any]:
+        """After it is written."""
 
 
 def cancelled() -> bool:
@@ -101,11 +111,11 @@ def inputs(store: Store, project: Project, moment: str) -> dict[str, Any]:
 
 
 def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: bool = False, only: Mapping[str, Any] | None = None,
-             operation: str = "audit", describe: Callable[[Assessment, Mapping[str, r.Decision]], dict[str, Any] | None] | None = None,
+             operation: str = "audit", reporter: Reports | None = None,
              confirmed: Iterable[tuple[str, str]] = (), noted: Mapping[str, Any] | None = None) -> r.Run:
     """Assess occurrences in durable batches. Repeating an interrupted run continues behind the last batch.
 
-    `describe` turns an assessment into a report row before it is written, with the new decisions of its batch. Rows are saved with it.
+    `reporter` turns assessments into rows, which are saved with their batch.
     `noted` is kept with the finished run, so that the next one can tell what is new.
     """
     idents = sorted(only) if only is not None else store.ids("occurrence")
@@ -124,12 +134,11 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
             raise Cancelled(f"stopped after {run.cursor} of {len(idents)} statements, repeat the command to continue")
         batch = idents[start:start + BATCH]
         items = [a for ident in batch for a in worker.assess(ident)]
-        if describe is not None:
-            latest = {item.decision.id: item.decision for item in items if item.decision is not None}
-            rows += [row for item in items if (row := describe(item, latest)) is not None]
+        changed = [row for item in items if (row := reporter.row(item)) is not None] if reporter else []
         total += len(items)
         with store.change(operation, actor=actor, reason=f"Evaluated at {moment}") as change:
             write(store, change, items, run.id, start + 1, pending)
+            rows += [reporter.settle(row) for row in changed] if reporter else []
             run.advance(start + len(batch), {**basis, "assessed": total, "rows": rows})
     # The inputs are kept with the result, so a later run can tell which of them changed.
     run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents), **(noted or {})})

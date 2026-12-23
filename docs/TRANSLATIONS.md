@@ -126,7 +126,7 @@ Changed
   help  1 passage modified
 
 Direct effects: 2 of 3 rechecked answers
-now wrong  Medium  for translation  help/ar/backups.md says the same in Arabic as help/en/backups.md
+now wrong  High  for translation  help/ar/backups.md says the same in Arabic as help/en/backups.md
     help/ar/backups.md  ar
   translation: supported → contradicted. help/en/backups.md: The passage “Backups run every hour. They are encrypted.” says every hour, the Arabic version says every day.
   because of help/en/backups.md

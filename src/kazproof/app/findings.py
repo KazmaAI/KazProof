@@ -50,17 +50,11 @@ def _noted(found: r.Finding) -> bool:
     return found.status == "open" and (found.extra or {}).get("key") == "policy"
 
 
-def owner_of(store: Store, item: Assessment, latest: Mapping[str, r.Decision] | None = None) -> str:
-    """Who has to act on a contradiction. `latest` holds decisions of the same evaluation that are not written yet."""
-    return _owner(store, item, store.find(r.make_id("finding", item.decision.id)), latest)[0]
-
-
-def _owner(store: Store, item: Assessment, found: r.Finding | None, latest: Mapping[str, r.Decision] | None = None) -> tuple[str, str]:
+def _owner(store: Store, item: Assessment, found: r.Finding | None) -> tuple[str, str]:
     """Who has to act, and a remark if a policy decides that. A guide that repeats a valid promise is right, the product is not."""
     target = store.get(item.occurrence.source)
     owner = item.decision.decision_owner or responsible(item.question, target, item.decision.verdict)
-    name = decision_id(item.occurrence.id, "obligation")
-    policy = (latest or {}).get(name) or store.find(name) if owner == "docs" else None
+    policy = store.find(decision_id(item.occurrence.id, "obligation")) if owner == "docs" else None
     if policy is None or policy.method == WITHDRAWN:
         return owner, ""
     if policy.verdict == "supported":

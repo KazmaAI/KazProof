@@ -390,7 +390,7 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 
 `unexplained` is true for an answer that a full recheck changed although the incremental comparison saw no reason. The run is then reported as incomplete, corrects the answer and names the problem under `diagnostics`.
 
-The order of `direct` is: now wrong, lost its place, needs a new review, not proven, still wrong for another reason, now supported. The console view groups equal effects and prints every place. It shows ten gaps and five related groups, with totals. JSON holds everything.
+`severity` and `owner` are those of the gravest open finding about the statement. The order of `direct` is: now wrong, lost its place, needs a new review, not proven, still wrong for another reason, now supported. The console view groups equal effects and prints every place. It shows ten gaps and five related groups, with totals. JSON holds everything.
 
 Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lost answers and new entries about documents, 3 for incomplete input, which outweighs 1. An interrupted run is continued with `kazproof resume CONFIG`, which uses the same snapshots and time.
 

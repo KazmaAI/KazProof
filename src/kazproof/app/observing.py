@@ -20,7 +20,7 @@ from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, surface
 from .auditing import anchor, audit, evaluate, evaluated, inputs, moment_of, packet_id, standing, summary_line
 from .capture import completeness, current_view, dated, take, view_of
-from .findings import owner_of
+from .findings import CLOSED
 from .outcome import Outcome, count
 from .tracing import steps, title
 from .workspace import open_store
@@ -51,14 +51,18 @@ class Reporter:
         self.store, self.affected, self.first = store, affected, first
         self.check = check  # Everything is rechecked although only the affected part should differ.
 
-    def severity(self, item: Assessment, prior: r.Decision | None) -> str:
-        found = [str((item.claim.extra or {}).get("severity", ""))]
-        for ref in filter(None, (item.decision.id if item.decision else None, prior.id if prior else None, prior.supersedes if prior else None)):
-            found += [f.severity for f in self.store.referrers(r.split_ref(ref)[0], kind="finding", role="decisions")]
-        known = [s for s in found if s in SEVERITIES]
-        return min(known, key=SEVERITIES.index) if known else "Medium"
+    def settle(self, row: dict[str, Any]) -> dict[str, Any]:
+        """Add what the findings say, once those of the same batch are written. An open one decides alone."""
+        wrong = row["after"] in WRONG and row["state"] not in ("gone", "stale")
+        ids = [row["decision"], *(r.split_ref(d.supersedes)[0] for d in self.store.history(row["decision"]) if d.supersedes)]
+        found = [f for i in dict.fromkeys(ids) for f in self.store.referrers(i, kind="finding", role="decisions")]
+        now = [f for f in found if wrong and f.status not in (*CLOSED, "awaiting_verification")]
+        known = [f.severity for f in now or found] + [s for s in ((self.store.get(row["claim"]).extra or {}).get("severity"),) if not now and s in SEVERITIES]
+        first = min(now, key=lambda f: (SEVERITIES.index(f.severity), f.id), default=None)
+        return {**row, "severity": min(known, key=SEVERITIES.index, default="Medium"), "owner": first.owner if first else None}
 
-    def __call__(self, item: Assessment, latest: Mapping[str, r.Decision]) -> dict[str, Any] | None:
+    def row(self, item: Assessment) -> dict[str, Any] | None:
+        """What changed for a reader, read before the new answer replaces the old one."""
         if item.decision is None or item.occurrence.method in PAIRED and item.decision.method == WITHDRAWN:
             return None  # A page that was removed needs no answer. What the site still shows of it is told on its own.
         prior = self.store.find(item.decision.id)
@@ -74,7 +78,7 @@ class Reporter:
         return {"occurrence": place.id, "claim": item.claim.id, "decision": item.decision.id, "question": item.question, "text": item.claim.text,
                 "source": place.source.partition(":")[2], "place": place.locator.label() if place.locator.path else place.path, "language": place.language,
                 "before": before, "after": after, "state": item.state, "rank": rank(before, after, item.state),
-                "severity": self.severity(item, older), "owner": owner_of(self.store, item, latest) if after in WRONG and item.state not in ("gone", "stale") else None, "reason": item.decision.reason if item.state in ("new", "revised") else "; ".join(item.reasons),
+                "reason": item.decision.reason if item.state in ("new", "revised") else "; ".join(item.reasons),
                 "changes": list(item.reasons), "unexplained": missed, "path": steps(self.store, self.affected.occurrences.get(place.id, ()))}
 
 
@@ -285,7 +289,7 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
         if affected.quiet and base == now and not full and noted == told:
             rows, assessed = [], 0
         else:
-            done = evaluate(store, project, moment, actor=actor, reuse=only is not None, only=only, operation="watch", describe=reporter, noted={surface.GAP: noted})
+            done = evaluate(store, project, moment, actor=actor, reuse=only is not None, only=only, operation="watch", reporter=reporter, noted={surface.GAP: noted})
             rows, assessed, run = plain(done.stats["rows"]), done.stats["assessed"], done.id if record else None
         rows = order(rows)
         gaps = unlinked(store, affected) if base is not None else []
