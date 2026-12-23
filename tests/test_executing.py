@@ -122,7 +122,7 @@ class ProbeTests(unittest.TestCase):
         docker, sandbox = self.places().values()
         docker.image = "sha256:1"
         words = " ".join(docker.command("kazproof-1"))
-        for option in ("--rm", "--pull never", "--network none", "--read-only", "--cap-drop ALL", "--security-opt no-new-privileges", "--memory 512m --memory-swap 512m", "--pids-limit 64", "--cpus 1", "--ipc none", "--log-driver none", "--label kazproof.workspace=w"):
+        for option in ("--rm", "--pull never", "--network none", "--read-only", "--user 65534:65534", "--cap-drop ALL", "--security-opt no-new-privileges", "--memory 512m --memory-swap 512m", "--pids-limit 64", "--cpus 1", "--ipc none", "--log-driver none", "--label kazproof.workspace=w"):
             self.assertIn(f" {option} ", words)
         self.assertTrue(words.endswith(" --entrypoint sh sha256:1"))  # The image that was looked at, whatever its name means later.
         self.assertRegex(words, r"--tmpfs /work:rw,exec,nosuid,nodev,size=64m,\S+ --tmpfs /tmp:rw,exec,nosuid,nodev,size=64m")
@@ -251,7 +251,7 @@ class JudgingTests(unittest.TestCase):
         good, bad = self.found("x"), self.found("no such option", code=2)
         self.assertEqual(verdict(good, [], {"typo": (bad, ["the exit code is 2 and not 0"], ("no such option",))}).outcome, "passed")
         self.assertEqual(verdict(bad, ["the exit code is 2 and not 0"], {}).outcome, "failed")
-        for controls, told in (({"typo": (good, [], ())}, "The mistake typo was not noticed"), ({"typo": (bad, ["x"], ("unknown format",))}, "failed for another reason"), ({"typo": (Attempt("it did not end within 60 seconds"), [], ())}, "The control typo says nothing")):
+        for controls, told in (({"typo": (good, [], ())}, "The mistake typo was not noticed"), ({"typo": (bad, ["x"], ("unknown format",))}, "failed for another reason"), ({"typo": (Attempt("it did not end within 60 s"), [], ())}, "The control typo says nothing")):
             found = verdict(good, [], controls)
             self.assertEqual(found.outcome, "error")
             self.assertIn(told, found.reason)
@@ -261,7 +261,7 @@ class JudgingTests(unittest.TestCase):
         whole = {"facts": b"end yes\n", "code": b"3\n", "stdout": b"a\r\nb\xff", "stderr": b"", "files/x/y.txt": b"z"}
         found = attempt(Done(0, packed(whole), b""), rule(), Decimal(1))
         self.assertEqual((found.broken, found.code, found.out, dict(found.files)), ("", 3, "a\nb�", {"x/y.txt": "z"}))
-        for done, told in ((Done(None, b"", b"", missing="FileNotFoundError"), "could not be started"), (Done(None, b"", b"", stopped="time"), "did not end within 60 seconds"), (Done(None, b"", b"", stopped="size"), "more than 256 KiB"),
+        for done, told in ((Done(None, b"", b"", missing="FileNotFoundError"), "could not be started"), (Done(None, b"", b"", stopped="time"), "did not end within 60 s"), (Done(None, b"", b"", stopped="size"), "more than 256 KiB"),
                            (Done(125, b"", b"docker: no such image\n"), "exit code 125: docker: no such image"), (Done(97, packed(whole), b""), "broke off with exit code 97"), (Done(0, packed({k: v for k, v in whole.items() if k != "facts"}), b""), "broke off"),
                            (Done(0, packed({k: v for k, v in whole.items() if k != "code"}), b""), "exit code did not come back"), (Done(0, packed({**whole, "code": b"0; rm"}), b""), "exit code did not come back"), (Done(0, b"junk", b""), "no archive")):
             with self.subTest(told):
@@ -508,7 +508,7 @@ class ExecutingTests(ExecutingCase):
     def test_the_project_cannot_allow_anything(self):
         self.cli("example", "run", self.config, code=2)
         self.assertIn("no example is executed without a permission", self.stderr)
-        for change, told in ((dict(examples='["other"]'), "does not allow the example rows"), (dict(sources='["docs"]'), "needs files of product, which local does not allow"), (dict(until="2020-01-01T00:00:00Z"), "ended on 2020-01-01"),
+        for change, told in ((dict(examples='["other"]'), "does not allow the example rows"), (dict(sources='["docs"]'), "needs files of product, which local does not allow"), (dict(until="2020-01-01T00:00:00Z"), "ended on 2019-12-31"),
                              (dict(text=f'reviewed = ["{"0" * 64}"]\n'), "is not what somebody reviewed"), (dict(program=str(self.base / "docker")), "the program that isolates must lie outside of the project"), (dict(program="docker"), "expected the whole path")):
             with self.subTest(told):
                 self.permit(**change)
@@ -552,7 +552,7 @@ class ExecutingTests(ExecutingCase):
         self.assertEqual(self.execute()["examples"][0]["digest"], shown["digest"])
 
     def test_the_workspace_stays_reserved_for_the_longest_run(self):
-        self.assertLess(timedelta(seconds=480 + executing.ENDING + place.GONE + 2 * place.PATIENCE), LEASE)
+        self.assertLess(timedelta(seconds=480 + place.STARTING + executing.ENDING + place.GONE + 2 * place.PATIENCE), LEASE)
         self.permit("seconds = 481\n")
         self.cli("doctor", self.config, "--permissions", self.elsewhere / "allowed.toml", code=2)
         self.assertIn("seconds", self.stderr)

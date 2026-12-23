@@ -14,6 +14,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.domain.errors import InvalidInput, NotPermitted
+from kazproof import permissions
 from kazproof.permissions import load_permissions, origin_of
 from kazproof.project import load_project
 from kazproof.sources.robots import parse_robots
@@ -28,6 +29,10 @@ def at(text: str) -> datetime:
 
 
 class OriginTests(unittest.TestCase):
+    def test_the_end_is_told_as_the_file_names_it(self):
+        for told, shown in (("2027-08-31", "2027-08-31"), ("2027-08-31T00:00:00Z", "2027-08-30"), ("2027-08-31T12:30:00Z", "2027-08-31T12:30:00Z")):
+            self.assertEqual(permissions.ending(permissions._until(told, "x")), shown)
+
     def test_one_spelling(self):
         for text, origin in (("https://Help.Example/docs/", "https://help.example"), ("https://help.example:443", "https://help.example"), ("http://help.example:80/", "http://help.example"), ("http://help.example:8080/x", "http://help.example:8080"),
                              ("https://xn--mgbh0fb.example/", "https://xn--mgbh0fb.example"), ("http://[::1]:8000/", "http://[::1]:8000"), ("http://127.0.0.1:9/", "http://127.0.0.1:9")):
@@ -60,7 +65,7 @@ class PermissionTests(PermissionCase):
         rule = found.to_reach("site", "https://help.example", at("2027-08-31T23:59:59"))
         self.assertEqual((rule.private, rule.ignore_robots, len(found.digest)), (False, False, 64))
         for source, origin, moment, told in (("docs", "https://help.example", "2027-08-01", "does not name the source docs"), ("site", "http://help.example", "2027-08-01", "does not allow http://help.example"),
-                                             ("site", "https://help.example:8443", "2027-08-01", "does not allow"), ("site", "https://help.example", "2027-09-01", "ended on 2027-09-01")):
+                                             ("site", "https://help.example:8443", "2027-08-01", "does not allow"), ("site", "https://help.example", "2027-09-01", "ended on 2027-08-31")):
             with self.subTest(told), self.assertRaisesRegex(NotPermitted, told):
                 found.to_reach(source, origin, at(moment))
 
@@ -156,7 +161,7 @@ class AssistanceTests(PermissionCase):
         now = at("2027-08-01")
         self.assertEqual((found.to_assist("other", "judge", now).name, found.to_assist(None, "classify", now).name, found.to_assist("helper", None, now).name), ("other", "other", "helper"))
         for name, purpose, moment, error, told in ((None, "judge", now, InvalidInput, "name one of helper, other"), (None, None, now, InvalidInput, "several models, name"), ("helper", "classify", now, NotPermitted, "does not allow helper for classify"), ("third", "judge", now, NotPermitted, "no model third"),
-                                                   (None, "trial", now, NotPermitted, "for trial"), ("helper", "judge", at("2027-09-01"), NotPermitted, "ended on 2027-09-01")):
+                                                   (None, "trial", now, NotPermitted, "for trial"), ("helper", "judge", at("2027-09-01"), NotPermitted, "ended on 2027-08-31")):
             with self.subTest(told), self.assertRaisesRegex(error, told):
                 found.to_assist(name, purpose, moment)
         with self.assertRaisesRegex(NotPermitted, "allows no model"):

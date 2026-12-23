@@ -47,7 +47,7 @@ class PermissionTests(AssistCase):
         self.assertIn("allows no model other", self.stderr)
         self.permit().write_text(self.permit().read_text().replace("2099-12-31", "2020-01-01"))
         self.assist(fake=fake, code=2)
-        self.assertIn("permission of helper ended on 2020-01-02", self.stderr)
+        self.assertIn("permission of helper ended on 2020-01-01", self.stderr)
         self.assertEqual(fake.requests, [])
 
     def test_only_text_of_named_sources_is_shown(self):

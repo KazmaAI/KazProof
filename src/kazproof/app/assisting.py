@@ -12,7 +12,7 @@ from ..domain import records as r
 from ..domain.errors import Cancelled, Conflict, NotPermitted
 from ..domain.wire import digest, loads, utc_text
 from ..evidence.assess import Assessor
-from ..permissions import Assistance
+from ..permissions import Assistance, ending
 from ..project import Project, load_project
 from ..storage.store import Change, Clock, Store, system_clock
 from . import suggesting
@@ -241,14 +241,14 @@ def usage(config: Path, *, permissions: Path | None = None, state_dir: Path | No
         items = sorted(store.heads("usage"), key=lambda u: store.order(u.id + "@1"))
         known = totals(items)
         rows = [r.to_wire(u) for u in items]
-        left = {}
+        left, ends = {}, {}
         for rule in project.permissions.assistance if project.permissions else ():
-            used = spent(rule.name, items)
+            used, ends[rule.name] = spent(rule.name, items), ending(rule.until)
             left[rule.name] = {"calls": max(0, rule.calls - used.calls), "input_tokens": max(0, rule.input_tokens - used.input_tokens), "output_tokens": max(0, rule.output_tokens - used.output_tokens),
                                "cost": written(max(rule.cost - used.cost, rule.cost * 0)), "currency": rule.currency, "until": rule.until.isoformat()}
     lines = [_told(name, used) + (" (simulated)" if used["simulated"] else "") for name, used in known.items()] or ["No model was ever asked."]
     for name, x in left.items():
-        lines.append(f"  {name} may use {count(x['calls'], 'more request')}, {x['input_tokens']:,} tokens in, {x['output_tokens']:,} out" + (f", {x['cost']} {x['currency']}" if x["currency"] else "") + f" until {x['until'][:10]}")
+        lines.append(f"  {name} may use {count(x['calls'], 'more request')}, {x['input_tokens']:,} tokens in, {x['output_tokens']:,} out" + (f", {x['cost']} {x['currency']}" if x["currency"] else "") + f" until {ends[name]}")
     return Outcome("assist usage", {"requests": rows, "totals": known, "left": left}, lines)
 
 

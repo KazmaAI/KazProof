@@ -188,7 +188,7 @@ class DetailTests(unittest.TestCase):
     def test_the_last_moment(self):
         given = Permissions("p", "d", (), (rule(["guide"]),))
         self.assertEqual(given.to_share("public", LATER - timedelta(seconds=1)).title, "Help center")
-        with self.assertRaisesRegex(NotPermitted, "ended on 2100-01-01"):
+        with self.assertRaisesRegex(NotPermitted, "ended on 2099-12-31"):
             given.to_share("public", LATER)
 
     def test_a_part_of_a_shared_report(self):
@@ -330,7 +330,7 @@ class SourceTests(test_report.Origins):
                                (("--for", "press", "--permissions", good, *folder), "allows no report for press")):
             self.cli("report", self.config, *args, code=2)
             self.assertIn(expected, self.stderr)
-        for change, expected in ((dict(until="2020-01-01"), "ended on 2020-01-0"), (dict(sources=("guide", "wiki")), "names the source wiki")):
+        for change, expected in ((dict(until="2020-01-01"), "ended on 2020-01-01"), (dict(sources=("guide", "wiki")), "names the source wiki")):
             self.cli("report", self.config, "--for", "public", "--permissions", self.permit(**change), *folder, code=2)
             self.assertIn(expected, self.stderr)
         self.assertFalse((self.base / "public").exists())

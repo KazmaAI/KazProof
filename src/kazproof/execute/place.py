@@ -25,7 +25,9 @@ from .bundle import pack
 MIB = 1024 * 1024
 WORK = "/work"  # the only folder of the example, besides /tmp
 LABEL = "kazproof.workspace"
+NOBODY = 65534  # the user in a container, who owns no file of this computer
 PATIENCE = 30  # seconds for a question to the program that isolates
+STARTING = 20  # seconds that a place gets to start and to pack its results, besides the limit of the permission
 GONE = 15  # seconds until a place that was told to end has to be gone
 FRAME = 256 * 1024  # what the archive needs around the files that come back
 MOUNTS = r"/|/(proc|dev|sys)(/.*)?|/work|/tmp"  # what belongs to every place. Anything else would be a folder of this computer
@@ -166,7 +168,7 @@ class Place:
 
     def run(self, files: Mapping[str, bytes], command: Sequence[str], name: str) -> Done:
         """One run. `files` hold everything that the place gets, those of the example below `in`."""
-        self._program = Program([*self.command(name), "-c", SCRIPT, "kazproof", str(self.folder / "outside"), *command], seconds=self.rule.seconds, limit=self.rule.output * 1024 + FRAME, env=self.variables(), cwd=self.folder)
+        self._program = Program([*self.command(name), "-c", SCRIPT, "kazproof", str(self.folder / "outside"), *command], seconds=self.rule.seconds + STARTING, limit=self.rule.output * 1024 + FRAME, env=self.variables(), cwd=self.folder)
         return self._program.run(pack(files))
 
     def variables(self) -> dict[str, str]:
@@ -220,11 +222,9 @@ class Docker(Place):
 
     def command(self, name: str) -> list[str]:
         rule, storage = self.rule, f"rw,exec,nosuid,nodev,size={self.rule.disk}m"
-        user = f"{os.getuid()}:{os.getgid()}" if sys.platform != "win32" and os.getuid() else "65534:65534"
-        owner = ",".join(f"{k}={v}" for k, v in zip(("uid", "gid"), user.split(":")))
         return [rule.program, "run", "--interactive", "--rm", "--name", name, "--label", f"{LABEL}={self.workspace}", "--pull", "never", "--network", "none", "--read-only", "--cap-drop", "ALL",
-                "--security-opt", "no-new-privileges", "--user", user, "--memory", f"{rule.memory}m", "--memory-swap", f"{rule.memory}m", "--pids-limit", str(rule.processes), "--cpus", "1", "--ipc", "none",
-                "--log-driver", "none", "--hostname", "example", "--tmpfs", f"{WORK}:{storage},mode=0700,{owner}", "--tmpfs", f"/tmp:{storage},mode=1777", "--workdir", WORK,
+                "--security-opt", "no-new-privileges", "--user", f"{NOBODY}:{NOBODY}", "--memory", f"{rule.memory}m", "--memory-swap", f"{rule.memory}m", "--pids-limit", str(rule.processes), "--cpus", "1", "--ipc", "none",
+                "--log-driver", "none", "--hostname", "example", "--tmpfs", f"{WORK}:{storage},mode=0700,uid={NOBODY},gid={NOBODY}", "--tmpfs", f"/tmp:{storage},mode=1777", "--workdir", WORK,
                 "--env", f"HOME={WORK}/home", "--env", "TMPDIR=/tmp", "--env", "LANG=C.UTF-8", "--env", "TZ=UTC", "--entrypoint", "sh", self.image]
 
     def problems(self, facts: Facts) -> list[str]:

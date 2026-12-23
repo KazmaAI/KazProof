@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 import os
 from pathlib import Path
@@ -112,7 +112,7 @@ class Permissions:
         if len(known) > 1:
             raise InvalidInput(f"the permission file allows several places for examples, name one of {', '.join(e.name for e in known)}")
         if now >= known[0].until:
-            raise NotPermitted(f"the permission to execute in {known[0].name} ended on {known[0].until:%Y-%m-%d}")
+            raise NotPermitted(f"the permission to execute in {known[0].name} ended on {ending(known[0].until)}")
         return known[0]
 
     def to_assist(self, name: str | None, purpose: str | None, now: datetime) -> Assistance:
@@ -125,7 +125,7 @@ class Permissions:
         if len(fitting) > 1:
             raise InvalidInput(f"the permission file allows several models{f' for {purpose}' if purpose else ''}, name one of {', '.join(a.name for a in fitting)}")
         if now >= fitting[0].until:
-            raise NotPermitted(f"the permission of {fitting[0].name} ended on {fitting[0].until:%Y-%m-%d}")
+            raise NotPermitted(f"the permission of {fitting[0].name} ended on {ending(fitting[0].until)}")
         return fitting[0]
 
     def to_share(self, audience: str, now: datetime) -> Sharing:
@@ -133,7 +133,7 @@ class Permissions:
         if rule is None:
             raise NotPermitted(f"the permission file allows no report for {audience}")
         if now >= rule.until:
-            raise NotPermitted(f"the permission to share a report with {audience} ended on {rule.until:%Y-%m-%d}")
+            raise NotPermitted(f"the permission to share a report with {audience} ended on {ending(rule.until)}")
         return rule
 
     def to_reach(self, source: str, origin: str, now: datetime) -> Network:
@@ -144,7 +144,7 @@ class Permissions:
         if not (fitting := [n for n in mine if origin in n.origins]):
             raise NotPermitted(f"the permission file does not allow {origin} for {source}")
         if not (valid := [n for n in fitting if now < n.until]):
-            raise NotPermitted(f"the permission of {source} for {origin} ended on {max(n.until for n in fitting):%Y-%m-%d}")
+            raise NotPermitted(f"the permission of {source} for {origin} ended on {ending(max(n.until for n in fitting))}")
         return max(valid, key=lambda n: n.until)
 
 
@@ -176,6 +176,12 @@ def _table(value: object, where: str, required: Iterable[str], optional: Iterabl
     if missing := next((k for k in required if k not in value), None):
         raise InvalidInput(f"permissions: missing {where}.{missing}")
     return value
+
+
+def ending(until: datetime) -> str:
+    """The last day of a permission, or the exact time if it ends within a day."""
+    last = until.astimezone(timezone.utc)
+    return f"{last - timedelta(days=1):%Y-%m-%d}" if last.time() == time(0) else f"{last:%Y-%m-%dT%H:%M:%SZ}"
 
 
 def _until(value: object, where: str) -> datetime:

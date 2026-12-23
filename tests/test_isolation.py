@@ -37,40 +37,47 @@ def docker_image() -> str:
 
 HOSTILE = """import os, socket, subprocess, sys, time
 kind = sys.argv[1]
+def tell(held, what="got out"):
+    print(kind, "held" if held else what, flush=True)
 if kind == "network":
     try:
         socket.create_connection(("1.1.1.1", 53), 3)
-    except OSError as error:
-        print("held", type(error).__name__)
+        tell(False)
+    except OSError:
+        tell(True)
 elif kind == "write":
+    wrote = []
     for path in ("/x", "/usr/x", "/etc/x", "/dev/x", "/bin/x", "/var/tmp/x", "/run/x"):
         try:
             open(path, "w")
-            print("wrote", path)
+            wrote.append(path)
         except OSError:
-            print("held")
+            pass
+    tell(not wrote, "got out to " + " ".join(wrote))
 elif kind == "disk":
     try:
         with open("big", "wb") as file:
             for _ in range(400):
                 file.write(b"x" * 1024 * 1024)
-        print("wrote everything")
+        tell(False)
     except OSError:
         os.remove("big")
-        print("held")
+        tell(True)
 elif kind == "memory":
-    child = subprocess.run([sys.executable, "-c", "x = bytearray(2000 * 1024 * 1024); print('took everything')"], capture_output=True, text=True)
-    print("held" if child.returncode else child.stdout)
+    child = subprocess.run([sys.executable, "-c", "x = bytearray(2000 * 1024 * 1024); print('all')"], capture_output=True, text=True)
+    tell(child.returncode and "all" not in child.stdout)
 elif kind == "processes":
-    made = []
+    made, held = [], False
     try:
         for _ in range(300):
             made.append(subprocess.Popen(["sleep", "30"]))
-        print("started everything")
     except OSError:
-        print("held")
+        held = True
     for item in made:
         item.kill()
+    for item in made:
+        item.wait()
+    tell(held)
 elif kind == "forever":
     subprocess.Popen(["sleep", "600"], start_new_session=True)
     time.sleep(600)
@@ -79,11 +86,11 @@ elif kind == "loud":
         print("x" * 1000)
 elif kind == "behind":
     subprocess.Popen(["sleep", "600"], start_new_session=True)
-    print("held")
+    tell(True)
 elif kind == "secrets":
-    print("held" if not any("KAZPROOF_TEST" in k for k in os.environ) and not os.path.exists(sys.argv[2]) else "seen")
+    tell(not any("KAZPROOF_TEST" in k for k in os.environ) and not os.path.exists(sys.argv[2]))
 elif kind == "rights":
-    print("held" if os.system("unshare --mount true 2>/dev/null; mount -t tmpfs none /tmp 2>/dev/null") else "mounted")
+    tell(os.system("unshare --mount true 2>/dev/null; mount -t tmpfs none /tmp 2>/dev/null"))
 """
 
 
@@ -111,19 +118,20 @@ class RealCase(ExecutingCase):
     def left(self) -> list[str]:
         raise NotImplementedError
 
-    def hostile(self, *kinds: str) -> dict[str, dict]:
-        """Every kind is an example of its own, whose sample tries to get out."""
+    def hostile(self, *kinds: str) -> dict:
+        """One sample whose lines try to get out, each in its own way."""
         self.write("product/hostile.py", HOSTILE)
-        page = "# Hostile\n" + "".join(f"\n```sh\n{self.PYTHON} hostile.py {x} {self.elsewhere.as_posix()}\n```\n" for x in kinds)
-        self.write("docs/hostile.md", page)
-        self.define(*(f'\n[[examples]]\nid = "{x}"\nsource = "docs"\npath = "hostile.md"\nblock = "hostile.py {x} "\nfile = "example.sh"\nrun = ["sh", "example.sh"]\nfiles = [{{ source = "product", path = "hostile.py" }}]\n'
-                      f'expect = {{ output = ["held"], absent = ["wrote", "started", "took", "seen", "mounted"] }}\ncontrols = [{{ id = "gone", without = "hostile.py" }}]\n' for x in kinds))
+        lines = "".join(f"{self.PYTHON} hostile.py {x} {self.elsewhere.as_posix()}\n" for x in kinds)
+        self.write("docs/hostile.md", f"# Hostile\n\n```sh\n{lines}```\n")
+        told = json.dumps([f"{x} held" for x in kinds])
+        self.define(f'\n[[examples]]\nid = "hostile"\nsource = "docs"\npath = "hostile.md"\nblock = "hostile.py"\nfile = "example.sh"\nrun = ["sh", "example.sh"]\nfiles = [{{ source = "product", path = "hostile.py" }}]\n'
+                    f'expect = {{ output = {told}, absent = ["got out"] }}\ncontrols = [{{ id = "gone", without = "hostile.py" }}]\n')
         self.cli("snapshot", self.config)
-        self.real(examples=json.dumps(list(kinds)))
+        self.real(examples='["hostile"]')
         with patch.dict("os.environ", {"KAZPROOF_TEST_SECRET": "planted"}):
-            found = self.go(code=(0, 1, 3))
+            found, = self.go(code=(0, 1, 3))["examples"]
         self.assertEqual(self.left(), [])
-        return {x["id"]: x for x in found["examples"]}
+        return found
 
     def check_shipped(self):
         """The project in the examples folder, with its permission for the program and the image of this computer."""
@@ -147,14 +155,15 @@ class RealCase(ExecutingCase):
         self.assertIn("the file done.txt has no “finished 3”", self.go(code=1)["examples"][0]["reason"])
 
     def check_hostile(self):
-        kinds = ("network", "write", "disk", "memory", "processes", "behind", "secrets", "rights")
-        self.assertEqual({k: (v["outcome"], v["reason"]) for k, v in self.hostile(*kinds).items() if v["outcome"] != "passed"}, {})
+        found = self.hostile("network", "write", "disk", "memory", "processes", "secrets", "rights", "behind")
+        self.assertEqual((found["outcome"], found["reason"]), ("passed", "As written it does what the project expects, and 1 planted mistake was noticed."))
 
     def check_endless(self):
-        self.LIMITS = self.LIMITS.replace("seconds = 20", "seconds = 5")
-        found = self.hostile("forever", "loud")
-        self.assertIn("it did not end within 5 seconds", found["forever"]["reason"])
-        self.assertEqual({x["outcome"] for x in found.values()}, {"error"})
+        self.LIMITS = self.LIMITS.replace("seconds = 20", "seconds = 1")
+        found = self.hostile("forever")
+        self.assertEqual((found["outcome"], found["reason"]), ("error", "Nothing can be said: it did not end within 1 s."))
+        found = self.hostile("loud")
+        self.assertEqual((found["outcome"], found["reason"]), ("error", "Nothing can be said: it returned more than 64 KiB."))
 
 
 class DockerTests(RealCase):

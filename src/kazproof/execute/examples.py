@@ -136,7 +136,7 @@ class Attempt:
     seconds: Decimal = Decimal(0)
 
 
-STOPPED = {"time": "it did not end within {0.seconds} seconds", "size": "it returned more than {0.output} KiB", "request": "the operator stopped it"}
+STOPPED = {"time": "it did not end within {0.seconds} s", "size": "it returned more than {0.output} KiB", "request": "the operator stopped it"}
 
 
 def attempt(done: Done, rule: Any, seconds: Decimal, *, looked: bool = False) -> Attempt:

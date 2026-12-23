@@ -169,7 +169,7 @@ until = "2027-08-31"
 | `examples`, `sources` | The examples that may be executed, and the sources that their files may come from | required |
 | `until` | The last day in UTC, or an exact time | required |
 | `reviewed` | Digests of examples that somebody looked at, as `kazproof example show` tells them. With this key a changed example is refused until its new digest stands here | every state of the example |
-| `seconds` | The longest time of one run, up to 480 | 60 |
+| `seconds` | The longest time of one run, up to 480. Making the place and reading its results get 20 seconds more, because a busy computer needs them | 60 |
 | `memory`, `disk` | MiB of memory, and MiB in each of the two folders that can be written. These files lie in the memory | 512, 64 |
 | `processes`, `output` | The most processes, and the most KiB that may come back | 64, 256 |
 
