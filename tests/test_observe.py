@@ -424,7 +424,6 @@ class RecoveryTests(ProjectCase):
         self.cli("review", "decide", self.config, "claim:retention-basic", "--verdict", "supported", "--actor", "a", "--reason", "b", code=2)
 
 
-@unittest.skipUnless(GIT, "git is not installed")
 class RedefinedTests(ProjectCase):
     """The product stays the same, and somebody says that its evidence is at another place."""
 
@@ -488,6 +487,7 @@ class RedefinedTests(ProjectCase):
                     self.assertEqual(self.shown(config), ("supported", "one.toml:5" if "quote" in then else "one.toml:3"))
 
 
+@unittest.skipUnless(GIT, "git is not installed")
 class ImportedTests(ProjectCase):
     """An archive says which revision it read. Its verdicts are carried only from there."""
 
