@@ -7,6 +7,7 @@ from pathlib import Path
 from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..evidence.authored import LIMIT, Authored, Place, parse
+from ..evidence.links import linked
 from ..evidence.resolve import quotes
 from ..evidence.view import Unreadable, View
 from ..extract.text import text_digest
@@ -71,6 +72,13 @@ def _dropped(store: Store, authored: Authored) -> list[r.Occurrence]:
             if o.origin and o.origin.namespace == namespace and o.id not in listed and o.state != "removed"]
 
 
+def _unlinked(store: Store, authored: Authored) -> list[r.Binding]:
+    """Evidence of this file that its claims no longer name. What a person linked elsewhere stays."""
+    listed, namespace = {b.id for b in authored.bindings}, f"authored:{authored.name}"
+    return [replace(b, role="none") for claim in authored.claims for b in linked(store, claim.id)
+            if b.id not in listed and (origin := store.get(b.selector).origin) is not None and origin.namespace == namespace]
+
+
 def record_claims(config: Path, source: Path, *, name: str | None = None, dry_run: bool = False, state_dir: Path | None = None,
                   actor: str = "operator", clock: Clock = system_clock) -> Outcome:
     project: Project = load_project(config, state_dir=state_dir)
@@ -83,7 +91,7 @@ def record_claims(config: Path, source: Path, *, name: str | None = None, dry_ru
             known = store.find(claim.id)
             if known is not None and (known.origin is None or known.origin.namespace != claim.origin.namespace):
                 raise InvalidInput(f"{claim.id} already comes from {known.origin.namespace if known.origin else 'another origin'}")
-        dropped = _dropped(store, authored)
+        dropped, unlinked = _dropped(store, authored), _unlinked(store, authored)
         written = 0
         if not dry_run:
             with store.change("claims", actor=actor, reason=f"Recorded {source.name}") as change:
@@ -92,7 +100,7 @@ def record_claims(config: Path, source: Path, *, name: str | None = None, dry_ru
                     if r.named_id("source", item.id) in needed:
                         change.save(source_record(project, item))
                 revisions = {c.id: change.save(c).ref for c in authored.claims}
-                for record in (*authored.selectors, *authored.bindings):
+                for record in (*authored.selectors, *authored.bindings, *unlinked):
                     change.save(record)
                 for record in places:
                     change.save(replace(record, claim=revisions[r.split_ref(record.claim)[0]]))

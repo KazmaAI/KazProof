@@ -147,6 +147,25 @@ class AuthoringTests(ProjectCase):
         self.assertEqual(store.get("occ:help-en").claim, "claim:retention@2")
         self.assertEqual([o.state for o in store.history("occ:retention.2")], ["current", "removed"])
 
+    def test_evidence_that_the_file_no_longer_names_decides_nothing(self):
+        """Its history stays. What a person linked with a command is not in the file and stays linked."""
+        def verdicts() -> dict[str, str]:
+            self.cli("audit", self.config, code=None)
+            return {d.question: d.verdict for d in self.store().heads("decision") if d.occurrence.startswith("occ:help-en@")}
+        self.cli("snapshot", self.config)
+        self.claims.write_text(CLAIMS.replace('dependency = "policy"\n', "").replace('scope = { plan = "basic" }\n', "").replace('scope = { plan = ["basic"] }\n', ""), encoding="utf-8")
+        self.cli("claims", self.config, self.claims)
+        self.assertEqual(verdicts(), {"behavior": "contradicted", "obligation": "supported"})
+        only = self.claims.read_text(encoding="utf-8").replace('evidence = ["default-days", "policy-days"]', 'evidence = ["policy-days"]')
+        self.claims.write_text(only, encoding="utf-8")
+        self.cli("claims", self.config, self.claims)
+        self.assertEqual({(b.selector, b.role) for b in self.store().referrers("claim:retention", kind="binding")}, {("selector:default-days", "none"), ("selector:policy-days", "decisive")})
+        self.assertEqual(verdicts(), {"behavior": "insufficient", "obligation": "supported"})
+        self.assertEqual(self.result("claims", self.config, self.claims)["written"], 0)
+        self.cli("review", "link", self.config, "claim:retention", "--source", "product", "--path", "settings.toml", "--key", "retention.days", "--question", "behavior", "--reason", "It is the default", "--actor", "sam")
+        self.cli("claims", self.config, self.claims)
+        self.assertEqual(verdicts(), {"behavior": "contradicted", "obligation": "supported"})
+
     def test_invalid_files_name_the_field_and_write_nothing(self):
         for old, new, message in [("schema = 1", "schema = 2", "schema"), ('source = "product"', 'source = "absent"', "absent"),
                                   ('evidence = ["default-days"', 'evidence = ["nothing"', "nothing"),

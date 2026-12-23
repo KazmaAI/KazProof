@@ -79,11 +79,11 @@ Direct effects: 3 of 7 rechecked answers
 now wrong  High  Records on the Basic plan are kept for 30 days.
     help/guide.md:5  en
     site/index.html:6  en
-  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days.
+  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days. The policy asks for what the statement says, so the product has to be looked at first.
   because of product/settings.toml
 now wrong  High  تُحفظ السجلات في الخطة الأساسية لمدة 30 يومًا.
     help/ar/guide.md:5  ar
-  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days.
+  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days. The policy asks for what the statement says, so the product has to be looked at first.
   because of product/settings.toml
 
 Related: 2 statements in 1 group, not rechecked
@@ -100,11 +100,11 @@ Direct effects: 3 of 7 rechecked answers
 now wrong  High  Records on the Basic plan are kept for 30 days.
     help/guide.md:5  en
     site/index.html:6  en
-  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days.
+  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days. The policy asks for what the statement says, so the product has to be looked at first.
   because of product/settings.toml
 now wrong  High  تُحفظ السجلات في الخطة الأساسية لمدة 30 يومًا.
     help/ar/guide.md:5  ar
-  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days.
+  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days. The policy asks for what the statement says, so the product has to be looked at first.
   because of product/settings.toml
 
 Related: 2 statements in 1 group, not rechecked
@@ -123,7 +123,7 @@ claim   claim:retention-basic@1
 scope   plan basic
 states  retention.days eq 30 day
 help/guide.md:5  en  resolved
-  behavior: contradicted  default-days: stated 30 days, observed 14 days.
+  behavior: contradicted  default-days: stated 30 days, observed 14 days. The policy asks for what the statement says, so the product has to be looked at first.
     product/settings.toml retention.days  settings.toml:3  days = 14
     set aside: drafts answers obligation, not behavior
     set aside: policy answers obligation, not behavior
@@ -133,7 +133,7 @@ help/guide.md:5  en  resolved
     set aside: drafts is a draft
     set aside: it takes effect on 2027-08-01T00:00:00Z
 site/index.html:6  en  resolved
-  behavior: contradicted  default-days: stated 30 days, observed 14 days.
+  behavior: contradicted  default-days: stated 30 days, observed 14 days. The policy asks for what the statement says, so the product has to be looked at first.
     product/settings.toml retention.days  settings.toml:3  days = 14
     set aside: drafts answers obligation, not behavior
     set aside: policy answers obligation, not behavior
@@ -155,6 +155,8 @@ product/plans.json has 8 dependents
         behavior: supported  decision:db5cdd6e4fb018ea823ef1df  was decided for behavior
 ```
 
+The guide says 30 days, and so does the approved policy. The product is what changed, so these findings go to the owner `product`. Whoever only corrected the guide would write down a broken promise.
+
 ## 3. Let time pass
 
 No file changes here. A new policy applies from August. Until then the old one counts.
@@ -167,7 +169,7 @@ Standing: 3 contradicted, 9 supported, 0 waiting for a person, 3 open findings
 $ kazproof watch project.toml --as-of 2027-08-01T00:00:00Z
 Compared with the evaluation at 2027-07-31T23:59:59Z, now at 2027-08-01T00:00:00Z
 
-Direct effects: 3 of 6 rechecked answers
+Direct effects: 6 of 6 rechecked answers
 now wrong  High  Records on the Basic plan are kept for 30 days.
     help/guide.md:5  en
     site/index.html:6  en
@@ -177,11 +179,22 @@ now wrong  High  تُحفظ السجلات في الخطة الأساسية لم
     help/ar/guide.md:5  ar
   obligation: supported → contradicted. policy-days-august: stated 30 days, observed 14 days.
   because a date passed on 2027-08-01T00:00:00Z
+still wrong for another reason  High  Records on the Basic plan are kept for 30 days.
+    help/guide.md:5  en
+    site/index.html:6  en
+  behavior: contradicted → contradicted. default-days: stated 30 days, observed 14 days.
+  because a date passed on 2027-08-01T00:00:00Z
+still wrong for another reason  High  تُحفظ السجلات في الخطة الأساسية لمدة 30 يومًا.
+    help/ar/guide.md:5  ar
+  behavior: contradicted → contradicted. default-days: stated 30 days, observed 14 days.
+  because a date passed on 2027-08-01T00:00:00Z
 
 Related: 2 statements in 1 group, not rechecked
   2  the same subject retention.days
 Standing: 6 contradicted, 6 supported, 0 waiting for a person, 6 open findings
 ```
+
+From August the policy says 14 days as well. Now the guide is what has to change, so the findings of section 2 move on to the owner `docs`, with the date as the reason. The three new ones say that the guide contradicts the policy.
 
 ## 4. Move and reword
 

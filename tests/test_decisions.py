@@ -143,6 +143,82 @@ path = "guide.md"
 KEPT = "Records are kept for 30 days."
 
 
+DUTY = """schema = 1
+[[selectors]]
+id = "now"
+source = "product"
+path = "settings.toml"
+key = "retention.days"
+[[selectors]]
+id = "before"
+source = "product-1"
+path = "settings.toml"
+key = "retention.days"
+[[claims]]
+id = "duty"
+text = "Records are kept for 30 days."
+subject = "retention.days"
+operator = "eq"
+value = 30
+unit = "day"
+SCOPE
+question = "behavior"
+evidence = [EVIDENCE]
+[[claims.occurrences]]
+source = "policy"
+path = "policy.md"
+"""
+
+
+class DutyVersionTests(ProjectCase):
+    """A policy speaks about every version unless it says otherwise. One that breaks it is enough, one that meets it is not."""
+
+    def decide(self, now: int, before: int | None = None, scope: str = "", linked: str = '"now", "before"', role: str = "obligation", other: str = 'version = "1"') -> tuple[str, str, list[str]]:
+        self.write("policy/policy.md", KEPT + "\n")
+        for name, days in (("product", now), ("product-1", before)):
+            self.write(f"{name}/settings.toml", "" if days is None else f"[retention]\ndays = {days}\n")
+        self.write("claims.toml", DUTY.replace("SCOPE", scope and f"scope = {{ {scope} }}").replace("EVIDENCE", linked))
+        self.configure(source_toml("policy", role=role, extra='approval = "approved"'), source_toml("product", role="behavior", extra='scope = { version = "2" }'),
+                       source_toml("product-1", role="behavior", extra=f"scope = {{ {other} }}"))
+        self.cli("init", self.config, code=None)
+        self.cli("snapshot", self.config)
+        self.cli("claims", self.config, self.base / "claims.toml")
+        self.cli("audit", self.config, code=None)
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            decision, = store.heads("decision")
+            return decision.verdict, decision.reason, [f.owner for f in store.heads("finding") if f.status == "open"]
+
+    def test_one_version_that_breaks_it_is_enough(self):
+        for scope in ("", 'version = "*"', 'version = ["1", "2"]'):
+            with self.subTest(scope):
+                verdict, reason, owners = self.decide(14, 30, scope)
+                self.assertEqual((verdict, owners), ("contradicted", ["product"]), reason)
+                self.assertIn("now: stated 30 days, observed 14 days", reason)
+
+    def test_every_known_version_has_to_meet_it(self):
+        for scope in ("", 'version = "*"', 'version = ["1", "2"]'):
+            with self.subTest(scope):
+                self.assertEqual(self.decide(30, 30, scope)[0], "supported")
+                verdict, reason, owners = self.decide(30, 14, scope, linked='"now"')
+                self.assertEqual((verdict, "version 1" in reason, owners), ("partial", True, []), reason)
+
+    def test_versions_that_it_does_not_speak_about(self):
+        self.assertEqual(self.decide(30, 14, 'version = "2"')[0], "supported")
+        self.assertEqual(self.decide(30, 14, 'version = "2"', linked='"now"')[0], "supported")
+        self.assertEqual(self.decide(30, 14, linked='"now"', other='version = "1", product = "another"')[0], "supported", "evidence about another named product could not answer for it either")
+        self.assertEqual(self.decide(30, 14, 'product = "sample"', linked='"now"', other='version = "1", product = "another"')[0], "insufficient", "the evidence does not name its product")
+
+    def test_a_guide_does_not_speak_about_every_version(self):
+        self.assertEqual(self.decide(14, 14, role="publication")[0], "insufficient")
+        self.assertEqual(self.decide(14, 14, 'version = "2"', role="publication")[0], "contradicted")
+
+    def test_other_limits_stay_open_questions(self):
+        """A rule for all plans can have an exception for one of them in another sentence."""
+        self.write("claims.toml", "")
+        verdict, reason, _ = self.decide(14, 14, other='version = "1", plan = "basic"', linked='"before"')
+        self.assertEqual((verdict, "plan" in reason), ("insufficient", True), reason)
+
+
 class DecisionTests(ProjectCase):
     def setUp(self):
         super().setUp()
@@ -175,8 +251,30 @@ class DecisionTests(ProjectCase):
         self.assertEqual(self.decide(), {"behavior": "contradicted", "obligation": "supported"})
         self.assertIn("stated 30 days, observed 14 days", self.decisions["behavior"].reason)
         finding = self.findings[self.decisions["behavior"].id]
-        self.assertEqual((finding.owner, finding.severity, finding.status), ("docs", "High", "open"))
+        self.assertEqual((finding.owner, finding.severity, finding.status), ("product", "High", "open"), "the policy asks for what the guide says")
         self.assertEqual(len(self.findings), 1)
+
+    def test_who_has_to_look_at_a_contradiction(self):
+        """The product, as long as an approved policy asks for what the statement says. Otherwise the documentation."""
+        def owners() -> tuple[str, list[str]]:
+            verdicts = self.decide(code=None)
+            return verdicts["obligation"], [f.owner for f in self.findings.values() if f.status == "open" and f.decisions[0] == self.decisions["behavior"].id]
+        self.assertEqual(owners(), ("supported", ["product"]))
+        self.assertIn("The policy asks for what the statement says", self.decisions["behavior"].reason)
+        self.setup_project(policy=source_toml("policy", role="obligation", extra='approval = "draft"'))
+        self.assertEqual(owners(), ("insufficient", ["docs"]), "a draft asks for nothing")
+        self.assertNotIn("policy asks", self.decisions["behavior"].reason)
+        self.setup_project()
+        self.assertEqual(owners(), ("supported", ["product"]))
+        self.write("policy/policy.md", "Records are kept for 7 days.\n")
+        self.write("claims.toml", CLAIMS % "Records are kept for 7 days.")
+        self.assertEqual(owners(), ("contradicted", ["docs"]), "the statement is wrong either way")
+        self.write("claims.toml", (CLAIMS % KEPT).replace('questions = ["behavior", "obligation"]', 'question = "behavior"'))
+        self.write("policy/policy.md", KEPT + "\n")
+        self.cli("claims", self.config, self.claims, code=None)
+        self.cli("audit", self.config, code=None)
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            self.assertEqual([f.owner for f in store.heads("finding") if f.status == "open"], ["docs"], "nobody linked the policy")
 
     def test_a_draft_never_outweighs_an_approved_policy(self):
         self.setup_project(rule_toml("keep", "obligation", "retention", ["policy", "draft"], ["help"], True))

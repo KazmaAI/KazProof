@@ -341,7 +341,9 @@ A recorded run supports a figure only if it measured the same thing. If the sent
 | `[[claims]]` | `id`, `text`, `language`, `subject` with `operator`, `value`, `unit`, `modality`, `polarity`, `quantifier`, `conditions`, `exceptions`, `context`, `scope`, `effective_from`, `effective_to`, `question` or `questions`, `evidence`, `context_evidence`, `disposition` | `evidence` lists selector IDs |
 | `[[claims.occurrences]]` | `source`, `path`, `id`, `quote`, `line`, `heading`, `language`, `edition`, `state`, `translation_of`, `copy_of` | `quote` defaults to the claim text |
 
-An occurrence is `resolved` only when its quote matches exactly one place in the newest snapshot. White space and invisible direction marks are ignored, wording is not. Several matches give `ambiguous`, none gives `missing`, an unread file gives `inaccessible`, and the command exits with 3. Add `line` to choose between matches. Running the command again writes only what changed. An occurrence that was removed from the file is marked `removed` and keeps its history.
+An occurrence is `resolved` only when its quote matches exactly one place in the newest snapshot. White space and invisible direction marks are ignored, wording is not. Several matches give `ambiguous`, none gives `missing`, an unread file gives `inaccessible`, and the command exits with 3. Add `line` to choose between matches. Running the command again writes only what changed. An occurrence that was removed from the file is marked `removed` and keeps its history. Evidence that a claim no longer names is no longer used. What a person linked with `review link` stays.
+
+The file can be recorded before or after `kazproof extract`, with the same result. A sentence that the file names is not counted a second time as an extracted statement, unless a person already linked evidence to that one. A sentence that the file no longer names is read from the page again.
 
 Optional `severity` (Critical, High, Medium, Low) and `impact` on a claim describe a finding that it may open. Without them the severity is Medium until a reviewer sets it.
 

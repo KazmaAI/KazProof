@@ -19,6 +19,7 @@ from ..storage.store import Change, Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, surface
 from .capture import completeness, current_view, dated, latest_snapshot, source_record, take, view_of
 from .findings import CLOSED, findings_for
+from .following import evaluated, looked
 from .outcome import Outcome, count, table
 from .policy import moment_of, policy_digest, rule_wire
 from .tracing import title
@@ -37,7 +38,7 @@ def cancelled() -> bool:
 def assessor(store: Store, project: Project, moment: str, *, reuse: bool = False) -> Assessor:
     return Assessor(store, [source_record(project, s) for s in project.sources], project.rules, moment,
                     current=lambda source: current_view(store, source), older=lambda ident: view_of(store, store.get(ident)), reuse=reuse,
-                    looked={r.named_id("source", k): v for k, v in (evaluated(store) or {}).get("snapshots", {}).items() if v}, max_age=project.max_age_days,
+                    looked=looked(store), max_age=project.max_age_days,
                     pairs=pairing.specs(project), past=lambda source: pairing.past(store, source))
 
 
@@ -139,17 +140,6 @@ def ensure(store: Store, project: Project, moment: str, *, actor: str) -> None:
     if evaluated(store) != inputs(store, project, moment):
         told = surface.reported(store)
         evaluate(store, project, moment, actor=actor, noted=None if told is None else {surface.GAP: told})
-
-
-INPUTS = ("engine", "policy", "moment", "snapshots", "statements", "sources", "rules", "max_age_days", "pairs", "captured")
-
-
-def evaluated(store: Store) -> dict[str, Any] | None:
-    """Inputs of the newest completed evaluation of the whole workspace."""
-    for run in reversed(store.runs()):
-        if run.status == "completed" and run.operation in ("audit", "watch"):
-            return {k: plain(run.stats[k]) for k in INPUTS if k in run.stats}
-    return None
 
 
 def anchor(store: Store, project: Project, *, actor: str) -> list[str]:

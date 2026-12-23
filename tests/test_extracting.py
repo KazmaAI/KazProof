@@ -142,6 +142,58 @@ class ReadingTests(ExtractionCase):
         self.assertEqual(self.read()["changes"], {"new": 1, "recorded": 3})  # The policy has one more.
         self.assertEqual(len(self.rows(source="help")), 2)
 
+    def by_hand(self, *texts: str, page: str = "guide.md") -> None:
+        """A file of claims with these statements and nothing else."""
+        self.write("claims.toml", "schema = 1\n" + "".join(f'[[claims]]\nid = "hand-{n}"\ntext = "{t}"\n[[claims.occurrences]]\nsource = "help"\npath = "{page}"\n' for n, t in enumerate(texts)))
+        self.cli("claims", self.config, self.base / "claims.toml")
+
+    def told(self) -> list[tuple[str, str, bool]]:
+        return sorted((x["path"], x["text"], x["method"] == "extracted") for x in self.rows(source="help"))
+
+    def test_the_order_of_reading_and_recording_does_not_matter(self):
+        self.write("help/guide.md", "# Exports\n\nExports are kept for 30 days.\n\nLinks expire after 7 days.\n")
+        self.write("help/other.md", "# Other\n\nLinks expire after 7 days.\n")
+        self.read()
+        self.by_hand("Exports are kept for 30 days.")
+        self.assertEqual(self.read()["pages"], {"read": 1, "unchanged": 2}, "only the page with the recorded statement is read again")
+        expected = [("guide.md", "Exports are kept for 30 days.", False), ("guide.md", "Links expire after 7 days.", True), ("other.md", "Links expire after 7 days.", True)]
+        self.assertEqual(self.told(), expected)
+        self.assertEqual(self.read()["pages"], {"unchanged": 3})
+        self.by_hand("Links expire after 7 days.")
+        self.read()
+        self.assertEqual(self.told(), [(p, t, h if t.startswith("Links") and p == "other.md" else t.startswith("Exports")) for p, t, h in expected], "a statement that the author took out of the file is read from the page again")
+
+    def test_a_recorded_statement_is_found_where_it_stands_now(self):
+        self.write("help/guide.md", "# Exports\n\nExports are kept for 30 days.\n\nLinks expire after 7 days.\n")
+        self.write("help/other.md", "# Other\n\nDrafts expire after 9 days.\n")
+        self.cli("snapshot", self.config)
+        self.by_hand("Exports are kept for 30 days.")
+        self.read()
+        self.cli("audit", self.config, code=None)
+        recorded = ("guide.md", "Exports are kept for 30 days.", False)
+        self.write("help/guide.md", "# Exports\n\nA long note about downloads stands here now, so that every later line begins much further down the page.\n\nExports are kept for 30 days.\n\nLinks expire after 7 days.\n")
+        for command in ("watch", "extract", "watch"):
+            self.cli(command, self.config, code=None)
+            self.assertEqual([x for x in self.told() if "30 days" in x[1]], [recorded], command)
+        self.write("help/guide.md", "# Exports\n\nLinks expire after 7 days.\n")
+        self.write("help/other.md", "# Other\n\nDrafts expire after 9 days.\n\nExports are kept for 30 days.\n")
+        self.cli("watch", self.config, code=None)
+        first = [x for x in self.told() if "30 days" in x[1]]
+        self.cli("watch", self.config, code=None)
+        self.assertEqual([x for x in self.told() if "30 days" in x[1]], first)
+        events = len(list(self.store().events()))
+        self.cli("extract", self.config)
+        self.assertEqual(len(list(self.store().events())), events, "nothing is written again")
+
+    def test_a_person_who_linked_evidence_keeps_that_statement(self):
+        self.write("help/guide.md", "# Exports\n\nExports are kept for 30 days.\n")
+        self.read()
+        claim = self.one("Exports are kept for 30 days")["claim"]
+        self.cli("review", "link", self.config, claim, "--source", "policy", "--path", "rules.md", "--quote", "Basic exports are kept for 30 days.", "--reason", "Same period", "--actor", "sam")
+        self.by_hand("Exports are kept for 30 days.")
+        self.read()
+        self.assertEqual([x["claim"] for x in self.rows(source="help") if x["evidence"]], [claim], "the link and its decision are not dropped")
+
     def test_what_cannot_be_read_is_a_gap(self):
         self.write("help/broken.md", "Text.\n\n{% include 'x' %}\n\n```\nnever closed\n")
         self.write("help/image.html", b"\x00\x01\x02binary")
@@ -290,6 +342,66 @@ class RereadingTests(ExtractionCase):
                 self.cli(command, fresh)
             self.assertEqual(found(self.config), found(fresh), seed)
             self.assertEqual(self.store().problems(), [])
+
+
+class RecordedTests(ExtractionCase):
+    """Reading, recording by hand and editing in any order end like recording first and reading once."""
+
+    SENTENCES = [f"{name} are kept for {n} days." for n, name in enumerate(("Exports", "Drafts", "Links", "Reports", "Archives", "Logs"), 3)]
+
+    def history(self, seed: int, steps: int = 6) -> None:
+        chance = random.Random(seed)
+        self.config = self.write(f"history-{seed}.toml", self.base.joinpath("project.toml").read_text(encoding="utf-8").replace("schema = 1", f'schema = 1\nstate = "history-{seed}"'))
+        self.cli("init", self.config)
+        shutil.rmtree(self.base / "help")
+        pages = {name: chance.sample(self.SENTENCES, 3) for name in ("guide.md", "other.md")}
+        chosen: set[tuple[str, str]] = set()
+
+        def write() -> None:
+            for name, texts in pages.items():
+                self.write(f"help/{name}", "# Page\n\n" + "\n\n".join(texts) + "\n")
+
+        def record(*options: str) -> None:
+            self.write("claims.toml", "schema = 1\n" + "".join(f'[[claims]]\nid = "hand-{n}"\ntext = "{t}"\n[[claims.occurrences]]\nsource = "help"\npath = "{p}"\n' for n, (p, t) in enumerate(sorted(chosen))))
+            self.cli("claims", self.config, self.base / "claims.toml", *options, code=None)
+
+        def told(*options: str) -> list[tuple[str, str, bool]]:
+            rows = self.result("statements", self.config, *options)["statements"]
+            return sorted((x["path"], x["text"], x["method"] == "extracted") for x in rows if x["source"] == "help" and x["status"] == "resolved")
+        write()
+        self.read()
+        done = []
+        for step in range(steps):
+            name = chance.choice(sorted(pages))
+            action = chance.choice(("insert", "drop", "shuffle", "record", "forget", "record"))
+            if action == "insert" and (left := [s for s in self.SENTENCES if s not in pages[name]]):
+                pages[name].insert(chance.randrange(len(pages[name]) + 1), chance.choice(left))
+            elif action == "drop" and len(pages[name]) > 1 and (free := [s for s in pages[name] if (name, s) not in chosen]):
+                pages[name].remove(chance.choice(free))
+            elif action == "shuffle":
+                chance.shuffle(pages[name])
+            elif action == "record":
+                chosen.add((name, chance.choice(pages[name])))
+            elif action == "forget" and chosen:
+                chosen.discard(chance.choice(sorted(chosen)))
+            done.append((action, name))
+            write()
+            if action in ("record", "forget"):
+                self.cli("snapshot", self.config)
+                record()
+            self.cli(chance.choice(("watch", "extract", "audit")) if step else "extract", self.config, code=None)
+            self.read()
+            state = ("--state-dir", str(self.base / f"fresh-{seed}-{step}"))
+            self.cli("init", self.config, *state)
+            self.cli("snapshot", self.config, *state)
+            record(*state)
+            self.cli("extract", self.config, *state)
+            self.assertEqual(told(), told(*state), (seed, done))
+            self.assertEqual({(p, t) for p, t, extracted in told() if not extracted}, chosen, (seed, done))
+
+    def test_random_histories(self):
+        for seed in range(4):
+            self.history(seed)
 
 
 class StandingTests(ExtractionCase):

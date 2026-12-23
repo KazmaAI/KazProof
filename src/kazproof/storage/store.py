@@ -481,6 +481,15 @@ class Store:
             " AND (?3 IS NULL OR f.role=?3) ORDER BY v.id", (ident, kind, role)).fetchall()
         return [self._decode(body, checksum, f"{i}@{rev}") for body, checksum, i, rev in rows]
 
+    def placed(self, source: str, *without: str) -> list[r.Occurrence]:
+        """Current statements of a source that were not recorded by these methods."""
+        rows = self.db.execute(
+            "SELECT DISTINCT v.body, v.digest, v.id, v.rev FROM reference f JOIN head h ON h.id=f.id AND h.rev=f.rev"
+            " JOIN revision v ON v.id=f.id AND v.rev=f.rev WHERE f.target=? AND h.kind='occurrence' AND f.role='source'"
+            " AND ifnull(json_extract(v.body, '$.state'), '')<>'removed'"
+            f" AND ifnull(json_extract(v.body, '$.method'), '') NOT IN ({','.join('?' * len(without))}) ORDER BY v.id", (source, *without)).fetchall()
+        return [self._decode(body, checksum, f"{i}@{rev}") for body, checksum, i, rev in rows]
+
     def lookup(self, name: str, value: str, *, kind: str | None = None) -> list[str]:
         """IDs whose newest revision has this value in an indexed field."""
         return [row[0] for row in self.db.execute(

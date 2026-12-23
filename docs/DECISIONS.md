@@ -104,6 +104,14 @@ Everything that could make a sample look complete is a gap: limits, refusals, re
 
 A simpler rule was tried and rejected. If every file that cannot be read keeps the findings that name it, a dead link stays a finding after the author removed the link, because a published site only knows what it was asked for. So only files count that the comparison still looked for. Applies to S06, S08, S10 and S11.
 
+## D022 · Who has to act · initial design
+
+23 December 2026. The owner of a finding is the side that has to be looked at first, and not always the side on which the wrong sentence stands. If the product contradicts a guide and an approved policy asks for what the guide says, the finding belongs to the product. Before, every such finding went to the documentation, and following it would have documented a broken promise. The owner follows the evidence while the finding is open. It is a proposal, a person decides.
+
+A policy that names no version is taken to concern every captured version of the product. For a guide the same silence stays a question, because a guide is usually written for one version. So a duty is broken by one version and only met by all of them. The alternative, to treat both alike, left broken duties undecided in every project that names its versions. The other limits of scope stay a question for both.
+
+Reading pages and recording claims by hand can happen in any order. Both now look for a recorded statement where it stands now, with the same function. Applies to S06, S07 and S08.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

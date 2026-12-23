@@ -2,17 +2,17 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
 from ..compare.values import Judgment
 from ..domain.records import Claim, Occurrence, Part, SourceRecord
-from ..domain.scope import Scope
+from ..domain.scope import ANY, Scope
 from ..domain.wire import plain, utc_text
 from ..project import Rule
 
-VERSION = "1"  # Part of every dependency key.
+VERSION = "2"  # Part of every dependency key.
 OWNERS = {"obligation": "policy", "translation": "translation", "publication": "publication"}
 
 
@@ -96,7 +96,17 @@ def next_boundary(scopes: Iterable[Scope], moment: str) -> str | None:
     return min((t for s in scopes for t in (s.effective_from, s.effective_to) if t and t > moment), default=None)
 
 
-def eligible(candidate: Candidate, scope: Scope, question: str, rules: Sequence[Rule], at: str) -> str:
+def every_version(scope: Scope) -> Scope:
+    """What a policy speaks about. It is valid for each version of the product, unless it names some."""
+    return scope if "version" in scope.dims else replace(scope, dims={**scope.dims, "version": (ANY,)})
+
+
+def _within(part: Scope, duty: Scope) -> bool:
+    """Whether a duty holds for everything that this evidence is about, such as one of several versions."""
+    return "version" in part.dims and every_version(duty).applies_to(part).state == "yes"
+
+
+def eligible(candidate: Candidate, scope: Scope, question: str, rules: Sequence[Rule], at: str, *, duty: bool = False) -> str:
     """Why evidence cannot answer, or an empty text."""
     source = candidate.source
     if candidate.form == "counterpart":
@@ -116,19 +126,20 @@ def eligible(candidate: Candidate, scope: Scope, question: str, rules: Sequence[
             return f"the recorded run is too old since {until[:10]}"
         return f"it takes effect on {since}" if since and at < since else f"it ended on {until}"
     match = candidate.scope.applies_to(scope)
-    if match.state != "yes":
+    if match.state != "yes" and not (duty and _within(candidate.scope, scope)):
         return ("it applies to another scope: " if match.state == "no" else "its scope is not settled: ") + "; ".join(match.reasons)
     return ""
 
 
 def weigh(claim: Claim, occurrence: Occurrence, target: SourceRecord, question: str, candidates: Sequence[Candidate],
-          authority: Authority, moment: str) -> Ruling:
-    scope = claim.scope.inherit(target.scope)
+          authority: Authority, moment: str, products: Iterable[Scope] = ()) -> Ruling:
+    """`products` are the captured versions of the product. A duty has to be met by each of them that it speaks about."""
+    scope, duty = claim.scope.inherit(target.scope), target.role == "obligation"
     at = statement_time(scope, moment)
     rules = authority.applicable(claim, question, target.name)
     accepted, aside = [], []
     for candidate in candidates:
-        why = eligible(candidate, scope, question, rules, at)
+        why = eligible(candidate, scope, question, rules, at, duty=duty)
         if why:
             aside.append((candidate, why))
         else:
@@ -141,7 +152,7 @@ def weigh(claim: Claim, occurrence: Occurrence, target: SourceRecord, question: 
             aside.append((candidate, f"{above[0]} governs {candidate.source.name}"))
         else:
             top.append(candidate)
-    ruling = _decide(claim, question, target, top)
+    ruling = _decide(claim, question, target, top, _untested(scope, top, products) if duty and question == "behavior" else [])
     ruling.set_aside = aside
     ruling.expires_at = next_boundary([scope, *(c.scope for c in candidates)], moment)
     if not top:
@@ -149,14 +160,22 @@ def weigh(claim: Claim, occurrence: Occurrence, target: SourceRecord, question: 
     return ruling
 
 
-def _decide(claim: Claim, question: str, target: SourceRecord, top: list[Candidate]) -> Ruling:
+def _untested(duty: Scope, top: Sequence[Candidate], products: Iterable[Scope]) -> list[str]:
+    """Captured versions of the product that a duty speaks about and no evidence covers."""
+    only = lambda scope: Scope(dims={"version": scope.dims.get("version", (ANY,))})  # noqa: E731
+    wanted = dict.fromkeys(v for p in products if _within(p, duty) for v in p.dims["version"] if v != ANY)
+    return [v for v in wanted if not any(only(c.scope).applies_to(Scope(dims={"version": (v,)})).state == "yes" for c in top)]
+
+
+def _decide(claim: Claim, question: str, target: SourceRecord, top: list[Candidate], untested: Sequence[str]) -> Ruling:
     groups: dict[str, list[Candidate]] = {"agrees": [], "disagrees": [], "unknown": [], "unresolved": []}
     for candidate in top:
         groups[candidate.judgment.state if candidate.judgment else "unresolved"].append(candidate)
     agrees, disagrees = groups["agrees"], groups["disagrees"]
     doubt = [f"{c.name}: {c.judgment.reason if c.judgment else 'its place is ' + c.status}" for c in (*groups["unknown"], *groups["unresolved"])]
     tell = lambda items: ". ".join(f"{c.name}: {c.judgment.reason}" for c in items)  # noqa: E731
-    if agrees and disagrees:
+    apart = target.role == "obligation" and all(a.scope.applies_to(d.scope).state == "no" for a in agrees for d in disagrees)  # One version meets a duty, another one breaks it.
+    if agrees and disagrees and not apart:
         return Ruling("conflict", f"Equal authorities disagree. {tell([*agrees, *disagrees])}.", [*agrees, *disagrees], owner=OWNERS.get(question, "unassigned"))
     if disagrees:
         rest = f" Still open: {'; '.join(doubt)}." if doubt else ""
@@ -169,6 +188,10 @@ def _decide(claim: Claim, question: str, target: SourceRecord, top: list[Candida
         return Ruling("supported", f"{tell(agrees)}.", agrees)
     parts = [Part(subject=text, verdict="insufficient", reason=f"This {kind} was not tested by the linked evidence")
              for kind, items in (("condition", claim.conditions), ("exception", claim.exceptions)) for text in items]
+    if untested:
+        met = Part(subject=claim.predicate.subject if claim.predicate else claim.text[:300], verdict="supported", reason=tell(agrees))
+        lost = [Part(subject=f"version {v}", verdict="insufficient", reason="No linked evidence is about this version") for v in untested]
+        return Ruling("partial", f"{tell(agrees)}. Not compared with version {', '.join(untested)}.", agrees, breakdown=(met, *lost, *parts))
     if parts:
         value = Part(subject=claim.predicate.subject if claim.predicate else claim.text[:300], verdict="supported", reason=tell(agrees))
         return Ruling("partial", f"{'The value holds' if claim.predicate else tell(agrees)}. {len(parts)} conditions or exceptions are not tested.", agrees, breakdown=(value, *parts))

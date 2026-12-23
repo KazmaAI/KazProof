@@ -48,6 +48,10 @@ A finding opens with a contradiction or conflict. If later evidence agrees, it b
 
 A policy demands something and does not describe the product. Its statements are checked against the product like those of a guide, but a contradiction belongs to the owner `product`.
 
+A policy speaks about every version of the product, unless its `scope` names some. One captured version that breaks the duty is enough for `contradicted`. If all evidence agrees but another captured version was not compared, the answer is `partial` and names that version. Give the policy or the statement a `scope` if it does not concern old versions. Other limits, such as a plan that the policy does not name, stay an open question, because another sentence can be the exception.
+
+A guide can be right about a duty while the product is wrong. If linked evidence answers both questions, `behavior` with a contradiction and `obligation` with `supported`, the finding about the guide belongs to `product` too, and its reason says so. It goes back to `docs` as soon as no valid policy asks for the statement any more, for example after a new edition took effect.
+
 | What changes | The finding about the duty |
 | --- | --- |
 | The guide, in any way | Stays open. No guide is evidence for a duty |

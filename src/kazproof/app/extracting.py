@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -18,6 +18,7 @@ from ..extract.text import text_digest
 from ..project import Project, load_project
 from ..storage.store import Change, Clock, Store, system_clock
 from .capture import current_view, pick, source_record
+from .following import by_page, followed
 from .outcome import Outcome, count
 from .workspace import open_store
 
@@ -77,21 +78,22 @@ def _needed(store: Store, item: r.Occurrence) -> bool:
 
 
 class PageWriter:
-    def __init__(self, store: Store, change: Change, view: View, path: str, report: Refresh):
-        self.store, self.change, self.view, self.path, self.report = store, change, view, path, report
+    def __init__(self, store: Store, change: Change, view: View, path: str, report: Refresh, recorded: Iterable[r.Occurrence] = ()):
+        """`recorded` are statements that a person or an import recorded, where they stand on this page now."""
+        self.store, self.change, self.view, self.path, self.report, self.recorded = store, change, view, path, report, list(recorded)
 
-    def _recorded(self, former: str) -> tuple[list[r.Occurrence], list[r.Occurrence]]:
-        """Extracted and hand-recorded statements on this page. `former` is its path before it was renamed."""
+    def extracted(self, former: str) -> list[r.Occurrence]:
+        """Statements that were read from this page before. `former` is its path before it was renamed."""
         found: dict[str, r.Occurrence] = {}
         for path in dict.fromkeys((self.path, former)):
             for name, value in (("path", f"{self.view.source} {path}"), ("place", path)):
                 for ident in self.store.lookup(name, value, kind="occurrence"):
                     item = self.store.get(ident)
-                    if item.source == self.view.source and item.method not in PAIRED and item.state != "removed" and (item.locator.path or item.path) in (self.path, former):
+                    if item.source == self.view.source and item.method == METHOD and item.state != "removed" and (item.locator.path or item.path) in (self.path, former):
                         found[ident] = item
-        return [o for o in found.values() if o.method == METHOD], [o for o in found.values() if o.method != METHOD]
+        return list(found.values())
 
-    def _same_place(self, others: list[r.Occurrence], item: Stated, wholes: dict[str, tuple[int, int, str]]) -> bool:
+    def _same_place(self, item: Stated, wholes: dict[str, tuple[int, int, str]]) -> bool:
         """A person or an import already recorded this statement at this place."""
         text = self.view.document(self.path).text
         spans = [(text.byte_of(item.statement.start), text.byte_of(item.statement.end), text_digest(item.statement.text))]
@@ -101,7 +103,7 @@ class PageWriter:
             low, high = known.locator.start_byte, known.locator.end_byte
             common = min(high, end) - max(low, start)
             return common > 0 and (known.quote_digest == said or common >= 0.9 * (max(high, end) - min(low, start)))  # A quote can include the markup.
-        return any(same(o, *span) for o in others if o.locator.start_byte is not None and o.status == "resolved" for span in spans)
+        return any(same(o, *span) for o in self.recorded if _found(o) for span in spans)
 
     def remove(self, items: Iterable[r.Occurrence]) -> None:
         for item in items:
@@ -130,7 +132,7 @@ class PageWriter:
         store, change, path = self.store, self.change, self.path
         document = self.view.document(path)
         page = read_page(document, language, glossary, store.project)
-        mine, others = self._recorded(former)
+        mine = self.extracted(former)
         claims = {o.id: store.get(o.claim) for o in mine}
         matched = align([(o, claims[o.id]) for o in mine], page.items, text_digest)
         spans = {}
@@ -146,10 +148,12 @@ class PageWriter:
                 start, end = next((a, b) for a, b in spans if a <= item.statement.start and item.statement.end <= b)
                 wholes[item.claim.parent] = (document.text.byte_of(start), document.text.byte_of(end), spans[start, end])
         used, numbers = {o.id for o in matched.values()}, Counter()
+        kept = set(used)
         for index, item in enumerate(page.items):
             old = matched.get(index)
-            if old is None and self._same_place(others, item, wholes):
+            if (old is None or not _needed(store, old)) and self._same_place(item, wholes):
                 self.report.work["recorded"] += 1
+                kept.discard(old.id if old else "")
                 continue
             claim, said = merged(store.find(item.claim.id), item.claim), text_digest(item.statement.text)
             if old is not None and claims[old.id].id != claim.id:
@@ -175,7 +179,7 @@ class PageWriter:
                                      snapshot=self.view.snapshot, **place))
             self.report.work["new"] += 1
             self.report.touched.add(ident)
-        self.remove(o for o in mine if o.id not in {m.id for m in matched.values()})
+        self.remove(o for o in mine if o.id not in kept)
         counts, left_out, unread = coverage(page.reading, document)
         self.cover(language, key, "partial" if unread else "checked", counts, left_out, unread, document=page.info.document, supersedes=page.info.supersedes,
                    edition=page.info.edition, state=page.info.state, scope=plain(page.info.scope), ends=ends)
@@ -189,8 +193,15 @@ class PageWriter:
         self.report.gaps += [{"source": self.view.source.partition(":")[2], "subject": f"{self.path} {g.subject}", "reason": g.reason, "detail": g.detail} for g in unread]
 
 
-def _pages(store: Store, view: View, version: list[Any]) -> tuple[list[tuple[str, str, str]], list[r.Coverage], int]:
-    """Pages to read as path, former path and key, records of pages that are gone, and the number of unchanged pages."""
+def _found(item: r.Occurrence) -> bool:
+    return item.status == "resolved" and item.locator.start_byte is not None
+
+
+def _pages(store: Store, view: View, version: list[Any], recorded: Mapping[str, list[r.Occurrence]]) -> tuple[list[tuple[str, str, str]], list[r.Coverage], int]:
+    """Pages to read as path, former path and key, records of pages that are gone, and the number of unchanged pages.
+
+    A page is also read again if a person recorded a statement on it or took one back.
+    """
     known = {c.path: c for c in store.referrers(view.source, kind="coverage") if c.method == METHOD_COVERAGE and c.status != "not_inspected"}
     pages = {p: e for p, e in view.entries.items() if view.is_document(p)}
     gone = {p: c for p, c in known.items() if p not in pages and not view.hidden(p) and not (p in view.entries and view.entries[p].blob is None)}
@@ -203,7 +214,8 @@ def _pages(store: Store, view: View, version: list[Any]) -> tuple[list[tuple[str
             renamed[path] = next(p for p, c in gone.items() if c.extra["blob"] == blob)
     work, same = [], 0
     for path, entry in pages.items():
-        key = digest([entry.blob, entry.language, entry.status, *version])
+        places = sorted({(o.locator.start_byte, o.locator.end_byte, o.quote_digest or "") for o in recorded.get(path, ()) if _found(o)})
+        key = digest([entry.blob, entry.language, entry.status, *version, *([[list(p) for p in places]] if places else [])])
         if path in known and known[path].extra["key"] == key:
             same += 1
         else:
@@ -220,7 +232,12 @@ def refresh(store: Store, project: Project, sources: Iterable[str], *, actor: st
         if view is None:
             report.gaps.append({"source": source.partition(":")[2], "subject": "*", "reason": "no_snapshot", "detail": "run kazproof snapshot first"})
             continue
-        work, gone, same = _pages(store, view, version)
+        others = store.placed(source, METHOD, *PAIRED)
+        recorded = by_page(others)
+        work, gone, same = _pages(store, view, version, recorded)
+        if others and (work or gone):
+            recorded = by_page(followed(store, others))
+            work, gone, same = _pages(store, view, version, recorded)
         if same:
             report.pages["unchanged"] += same
         for start in range(0, max(len(work), 1), PAGES):
@@ -230,7 +247,7 @@ def refresh(store: Store, project: Project, sources: Iterable[str], *, actor: st
                 break
             with store.change("extract", actor=actor, reason=f"Read {len(batch)} pages of {source.partition(':')[2]}") as change:
                 for path, former, key in batch:
-                    writer = PageWriter(store, change, view, path, report)
+                    writer = PageWriter(store, change, view, path, report, recorded.get(path, ()))
                     language = view.entries[path].language or project.languages[0]
                     try:
                         view.document(path)
@@ -243,8 +260,7 @@ def refresh(store: Store, project: Project, sources: Iterable[str], *, actor: st
                 if last:
                     for page in gone:
                         writer = PageWriter(store, change, view, page.path, report)
-                        mine, _ = writer._recorded(page.path)
-                        writer.remove(mine)
+                        writer.remove(writer.extracted(page.path))
                         change.save(replace(page, status="not_inspected", completed=(), excluded=(), inaccessible=(), extra={**page.extra, "key": "gone", "counts": {}}))
                         report.pages["gone"] += 1
         _editions(store, source, actor, report)

@@ -70,7 +70,7 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
         if found is None:
             return r.Finding(id=ident, rev=1, project=store.project, decisions=(decision.id,), status="open", **fields)
         reopened = found.status in (*CLOSED, "awaiting_verification")
-        keep = {k: getattr(found, k) for k in ("severity", "impact", "owner")} if not reopened or found.severity != "Medium" else {}
+        keep = {k: getattr(found, k) for k in ("severity", "impact")} if not reopened or found.severity != "Medium" else {}
         return replace(found, status="open" if reopened else found.status, reason="The evidence contradicts the statement again." if reopened else found.reason,
                        **{**fields, **keep})
     if waits and decision.verdict in ("supported", "partial"):
