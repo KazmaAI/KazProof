@@ -15,11 +15,13 @@ from typing import Any
 from .interface import Command, Option, Program, limits
 from .text import squash
 
-VERSION = "2"
+VERSION = "3"
 SHELLS = ("", "sh", "bash", "shell", "zsh", "console", "terminal", "powershell", "pwsh", "ps1", "bat", "cmd", "text", "txt", "shell-session", "shellsession")
+SESSIONS = ("console", "terminal", "shell-session", "shellsession")  # what a terminal shows, with prompts and output
 LONGEST = 2000  # characters of one command
 MOST = 200  # commands of one sample
 _PROMPT = re.compile(r"^\s*(?:\$|%|>|#(?= \w)|PS [^>\n]*>|[A-Za-z]:\\[^>\n]*>|[\w.-]+@[\w.-]+[^$#\n]*[$#])\s+")
+_COMMENT = re.compile(r"\s*#")
 _PLACEHOLDER = re.compile(r"<[^<>\n]*>|\{[^{}\n]*\}|\[[^\[\]\n]*\]|\$\{?\w+\}?|%\w+%|\$\([^()\n]*\)|`[^`\n]*`|\.{3}|…")
 _WRAPPERS = {"sudo": 0, "time": 0, "env": 0, "exec": 0, "nohup": 0, "command": 0, "winpty": 0, "&": 0}
 _RUNNERS = {("uv", "run"), ("uvx",), ("pipx", "run"), ("poetry", "run"), ("pdm", "run"), ("hatch", "run"), ("rye", "run"), ("pipenv", "run")}
@@ -105,13 +107,20 @@ def _words(text: str, start: int, end: int) -> tuple[list[list[Word]], bool]:
     return groups, complete
 
 
+def _prompted(rows: list[str], language: str) -> list[bool]:
+    """Which lines begin with a prompt. A `#` is that of an administrator in a session, and otherwise it begins a comment."""
+    marked = [bool(_PROMPT.match(x)) for x in rows]
+    rooted = language.lower() in SESSIONS or language.lower() in ("", "text", "txt") and all(marked)
+    return [m and (rooted or not _COMMENT.match(x)) for m, x in zip(marked, rows)]
+
+
 def lines(text: str, language: str = "") -> list[Line]:
     """Commands of a code sample. A sample with prompts shows its output on the lines without one."""
     if language.lower() not in SHELLS:
         return []
     result: list[Line] = []
     rows = [(m.start(), m.end()) for m in re.finditer(r"[^\n]+", text)]
-    prompted = [bool(_PROMPT.match(text[a:b])) for a, b in rows]
+    prompted = _prompted([text[a:b] for a, b in rows], language)
     index = 0
     while index < len(rows):
         start, end = rows[index]

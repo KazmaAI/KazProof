@@ -163,6 +163,19 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual([[w.text for w in x.words] for x in lines(text)], [["tool", "a", "b c", "--days", "3"], ["sort"], ["sudo", "tool", "x"], ["echo", "done"]])
         self.assertEqual(lines(text)[0].shown, "tool a 'b c' --days 3")
 
+    def test_a_comment_above_a_command_is_no_prompt(self):
+        def shown(text, language):
+            return [x.shown for x in lines(text, language)]
+        text = "# Export everything\ntool export --all\n# and then clean\ntool clean"
+        for language in ("", "sh", "bash", "powershell", "text"):
+            with self.subTest(language):
+                self.assertEqual(shown(text, language), ["tool export --all", "tool clean"])
+        self.assertEqual(shown("$ tool export\n# a remark\nwrote 3 rows\n$ tool clean", "bash"), ["tool export", "tool clean"])
+        # What a terminal shows. The administrator has this prompt, and the rest is output.
+        self.assertEqual(shown("# tool export\nwrote 3 rows", "console"), ["tool export"])
+        self.assertEqual(shown("# tool export\n# tool clean", ""), ["tool export", "tool clean"])
+        self.assertEqual(shown("# tool export\n# tool clean", "bash"), [])
+
     def test_only_commands_count_in_a_sample_without_a_language(self):
         self.assertEqual([x.shown for x in examples("tool --days 3\nname: value\nimport os\nreturn x;\n{\n")], ["tool --days 3"])
         self.assertEqual(examples("tool --days 3", "python"), [])

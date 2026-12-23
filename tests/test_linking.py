@@ -193,6 +193,12 @@ class ChangeTests(LinkingCase):
         self.assertEqual(self.verdicts()["--keep-days defaults to 14 days for basic"], "contradicted")
         self.assertEqual(self.bindings(self.claim("--keep-days defaults to 14")), [("decisive", DERIVED), ("none", DERIVED)])
 
+    def test_a_command_below_a_comment_is_checked(self):
+        self.edit("help/export.md", "```console\n$ records export out.csv --days 7\n", "```sh\n# The last week\nrecords export out.csv --since 7\n")
+        self.watch(code=1)
+        self.assertEqual(self.verdicts()["records export out.csv --since 7"], "contradicted")
+        self.assertNotIn("The last week", self.verdicts())
+
     def test_a_removed_sentence_leaves_the_totals(self):
         self.edit("help/export.md", "$ records export out.csv --days 7\n", "$ records export out.csv --since 7\n")
         self.watch(code=1)
