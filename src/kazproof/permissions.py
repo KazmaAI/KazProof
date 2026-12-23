@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import os
 from pathlib import Path
 import re
 import tomllib
@@ -47,7 +48,7 @@ class Permissions:
 def origin_of(address: str) -> str:
     """Scheme, host and port of a web address in one spelling. Anything that could hide another host is refused."""
     if not isinstance(address, str) or not address.isascii() or not address.isprintable() or re.search(r"[\s\\]", address):
-        raise InvalidInput("expected an address such as https://help.example/docs/, other alphabets in the form xn--")
+        raise InvalidInput("expected an address such as https://help.example/docs/, other alphabets in the form xn-- or %D8")
     try:
         parts = urlsplit(address)
         port = parts.port
@@ -113,16 +114,28 @@ def _network(rows: object) -> Iterable[Network]:
         yield Network(row["source"], tuple(dict.fromkeys(found)), _until(row["until"], where), row.get("private", False), row.get("ignore_robots", False))
 
 
-def _outside(given: Path, path: Path, base: Path, roots: Iterable[Path]) -> None:
+def _steps(given: Path) -> Iterable[Path]:
+    """Every place that decides which file is read: the name itself, and each link on the way."""
+    for _ in range(40):
+        given = Path(os.path.abspath(given))  # Without `..`, so that a file beside the project does not seem to lie in it.
+        yield given
+        given = given.parent.resolve() / given.name
+        yield given
+        if not given.is_symlink():
+            return
+        given = given.parent / given.readlink()
+
+
+def _outside(given: Path, path: Path, base: Path) -> None:
     """A change to the project must not be able to change what it may do."""
     base = base.resolve()
-    tops = [base, *(p for p in base.parents if (p / ".git").exists()), *(r.resolve() for r in roots)]
-    for place in dict.fromkeys((given.absolute(), path)):
+    tops = [base, *(p for p in base.parents if (p / ".git").exists())]
+    for place in (*_steps(given), path):
         if any(place.is_relative_to(top) for top in tops):
-            raise InvalidInput("the permission file must lie outside of the project folder, its sources and its Git repository, because a change to the project could change it")
+            raise InvalidInput("the permission file must lie outside of the project folder and its Git repository, because a change to the project could change it")
 
 
-def load_permissions(path: Path, project: str, base: Path, roots: Iterable[Path] = ()) -> Permissions:
+def load_permissions(path: Path, project: str, base: Path) -> Permissions:
     """`base` is the folder of the project file."""
     try:
         real = path.resolve(strict=True)
@@ -130,7 +143,7 @@ def load_permissions(path: Path, project: str, base: Path, roots: Iterable[Path]
             raw = stream.read(LIMIT + 1)
     except (OSError, RuntimeError):
         raise InvalidInput("cannot read the permission file") from None
-    _outside(path, real, base, roots)
+    _outside(path, real, base)
     if len(raw) > LIMIT:
         raise InvalidInput("the permission file exceeds 256 KiB")
     try:

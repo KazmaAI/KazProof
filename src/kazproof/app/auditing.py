@@ -17,7 +17,7 @@ from ..observe import affected
 from ..project import Project, load_project
 from ..storage.store import Change, Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, surface
-from .capture import completeness, current_view, latest_snapshot, source_record, take, view_of
+from .capture import completeness, current_view, dated, latest_snapshot, source_record, take, view_of
 from .findings import CLOSED, findings_for
 from .outcome import Outcome, count, table
 from .policy import moment_of, policy_digest, rule_wire
@@ -280,9 +280,9 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         lines.append("Use kazproof inventory to see the public names that no document describes")
     if partial:
         lines.append("Incomplete. Use kazproof explain with a claim, or --json for every gap.")
-    return Outcome("audit", {"moment": moment, "state": state, "gaps": gaps}, lines, "findings" if opened else "ok",
-                   completeness="partial" if partial else "complete", run=run,
-                   revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=gaps)
+    return dated(Outcome("audit", {"moment": moment, "state": state, "gaps": gaps}, lines, "findings" if opened else "ok",
+                         completeness="partial" if partial else "complete", run=run,
+                         revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=gaps), reports)
 
 
 def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:

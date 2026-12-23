@@ -20,7 +20,7 @@ from ..observe import affected
 from ..project import Project, Rule, load_project
 from ..storage.store import Change, Clock, Store, system_clock
 from . import extracting
-from .capture import completeness, source_record, take
+from .capture import completeness, dated, source_record, take
 from .outcome import Outcome, count
 from .policy import moment_of, policy_digest
 from .workspace import open_store
@@ -330,9 +330,9 @@ def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rul
         lines.append(f"{hidden} more groups in --json")
     lines += [f"Incomplete: {g['source']} {g['subject']} ({g['reason']}) {g['detail']}".rstrip() for g in gaps[:SHOWN]]
     result = {"moment": moment, "totals": {k: v for k, v in done.totals.items() if rule in (None, k)}, "pages": done.pages if rule is None else {}, "skipped": done.skipped, "comparisons": rows, "duplicates": same, **lost}
-    return Outcome("compare", result, lines, "findings" if any(x["status"] == "open" and x["relation"] in WORK for x in rows) else "ok",
-                   completeness="partial" if gaps or completeness(reports) != "complete" else "complete",
-                   revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=gaps, suppressed=hidden + max(0, len(gaps) - SHOWN))
+    return dated(Outcome("compare", result, lines, "findings" if any(x["status"] == "open" and x["relation"] in WORK for x in rows) else "ok",
+                         completeness="partial" if gaps or completeness(reports) != "complete" else "complete",
+                         revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=gaps, suppressed=hidden + max(0, len(gaps) - SHOWN)), reports)
 
 
 def _links(store: Store, claim: str, question: str) -> Iterator[tuple[r.Binding, r.Selector]]:

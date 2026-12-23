@@ -59,11 +59,46 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 | `include`, `exclude` | Path patterns. `*` stays in one directory, `**` crosses directories | everything, nothing |
 | `revision` | Branch, tag or commit of a `git` source. Only committed content is read | `HEAD` |
 | `max_file_bytes` | Larger files become a gap | 20 MiB |
+| `address`, `start`, `max_pages`, `max_age_days` | Only for the kind `live`, see [below](#published-sites-and-permissions) | |
 | `language`, `locales` | Language of the source, and patterns per language | first project language |
 | `scope`, `effective_from`, `effective_to` | Applicability inherited by everything in the source | unknown |
 | `approval`, `owner`, `readers` | Approval state, responsible person or team, permitted principals | unstated, none, unrestricted |
 
 A `git` source may use the root `.`, because it reads committed objects and never the working copy.
+
+### Published sites and permissions
+
+A source of the kind `live` has an `address` instead of a `root`. [Read a published site](LIVE.md) shows how to use it.
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `address` | The folder in which the site lies, such as `https://help.example/docs/`. It ends in a slash. Nothing outside of it is asked | required |
+| `start` | Paths of the first pages below the address | the address itself |
+| `max_pages` | Pages that one capture asks for, up to 50,000 | 1,000 |
+| `max_age_days` | After this the last capture is a gap for every command that does not read the site again, up to 3,650 | 7 |
+
+`base` of a [site](#sites) or a [translation](#translations) is the address of such a source, unless you name another.
+
+The project file cannot allow anything. A permission file does, and `--permissions FILE` names it for one command. It must lie outside of the project folder and its Git repository, also if a link leads to it.
+
+```toml
+schema = 1
+project = "sample-help"
+
+[[network]]
+source = "site"
+origins = ["https://help.example"]
+until = "2027-08-31"
+```
+
+| Key of `[[network]]` | Meaning | Default |
+| --- | --- | --- |
+| `source`, `origins` | One source and the places that it may ask, each as scheme and host, with a port if it is not the usual one | required |
+| `until` | The last day in UTC, or an exact time such as `2027-08-31T12:00:00Z` | required |
+| `private` | Whether the host may belong to this computer or its network | `false` |
+| `ignore_robots` | Whether pages may be read that `robots.txt` closes to programs | `false` |
+
+An unknown key is an error. The history of the workspace names the digest of the file that allowed a capture, and not its content.
 
 Optional tables name lists of public names and exceptions from them.
 
@@ -156,6 +191,10 @@ English and Arabic are built in. Python code can call `kazproof.extract.language
 ## Snapshot manifest, schema 1
 
 One capture of one source. `entries` lists every selected file with status, content digest, size, media type and language. `ignored` lists skipped paths with the responsible rule. `gaps` lists what was selected but not read: links, submodules, large file pointers, oversized, unreadable and unstable files, and unsafe paths. A capture with gaps is `partial`, and the command exits with 3 until you fix the cause or exclude the path on purpose. Links are never followed. A missing source is reported and never treated as deleted. The same content always produces the same snapshot.
+
+The capture of a published site has more. `policy` holds its limits and, if it was completed later, `since`, the time of its oldest page. `address` of an entry says where the site shows the page if its path does not. `absent` lists the paths that were asked for and do not exist, `redirects` those that lead elsewhere. A path in neither was not asked for, and nothing is known about it. A missing path only counts as removed if it is in one of them. A site that is read again without a change keeps its snapshot, and `retrieved_at` of the new revision tells the time.
+
+Results that rest on an earlier capture of a site have `not_read` with its source and time.
 
 ## Audit archive, schema 1
 

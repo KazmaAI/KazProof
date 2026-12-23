@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from urllib.parse import quote, unquote_to_bytes
+
+from .address import spelled
 
 NAME = "kazproof"
 LIMIT = 500 * 1024
@@ -18,19 +19,12 @@ class Robots:
         """The longest pattern decides. If two are equally long, the one that allows does."""
         if path == "/robots.txt":
             return True
-        path = _plain(path)
+        path = spelled(path)
         fitting = [(len(pattern), allow) for allow, pattern in self.rules if pattern and _matches(pattern, path)]
         return max(fitting, default=(0, True))[1]
 
 
 EVERYTHING = Robots()
-NOTHING = Robots(((False, "/"),))
-
-
-def _plain(path: str) -> str:
-    """One spelling for each address. An encoded slash stays encoded, since it separates nothing."""
-    parts = re.split("(%2[fF])", path)
-    return "".join("%2F" if n % 2 else quote(unquote_to_bytes(x), safe="/!$&'()*+,;=:@~?") for n, x in enumerate(parts))
 
 
 def _matches(pattern: str, path: str) -> bool:
@@ -65,7 +59,7 @@ def parse_robots(data: bytes) -> Robots:
         elif name in ("allow", "disallow"):
             open_ = False
             if groups:
-                groups[-1][1].append((name == "allow", _plain(value)))
+                groups[-1][1].append((name == "allow", spelled(value)))
         elif name == "sitemap" and value:
             sitemaps.append(value)
     mine = [rules for agents, rules in groups if any(re.fullmatch(rf"{NAME}(?:[^a-z_-].*)?", a) for a in agents)]

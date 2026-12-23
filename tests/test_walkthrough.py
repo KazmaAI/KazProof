@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import date, timedelta
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import re
 import shlex
 import sys
+import threading
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
@@ -15,10 +19,11 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
+from kazproof.sources import fetch
 from support import reference
 from support.project import ProjectCase
 
-PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md")]
+PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md", "LIVE.md")]
 BLOCK = re.compile(r"^```(\w+)\n(.*?)^```\n", re.M | re.S)
 
 
@@ -36,13 +41,35 @@ def edit(root: Path, block: str) -> None:
     target.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
 
 
+class Quiet(SimpleHTTPRequestHandler):
+    def log_message(self, *_: object) -> None:
+        pass
+
+
 class WalkthroughTests(ProjectCase):
+    def serve(self, folder: Path) -> str:
+        """The command `python -m http.server`, at a free port."""
+        server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(folder)))
+        threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+        pause = patch.object(fetch, "PAUSE", 0.0)
+        pause.start()
+        for clean in (server.server_close, server.shutdown, pause.stop):
+            self.addCleanup(clean)
+        return f"127.0.0.1:{server.server_address[1]}"
+
     def played(self, page: str) -> Iterator[tuple[re.Match, str]]:
         """Each console block with the output that its commands give now."""
-        root, count = self.base, 0
+        root, count, place, here = self.base, 0, "127.0.0.1:8000", ""
         for block in BLOCK.finditer(page):
             kind, body = block.groups()
-            if kind == "sh":
+            if here:
+                body = body.replace(place, here)
+            if kind == "sh" and "http.server" in body:
+                here = self.serve(root / body.split()[-1])
+            elif kind == "toml" and body.startswith("# ../"):
+                text = re.sub(r'(?m)^until = .*$', f'until = "{date.today() + timedelta(days=30)}"', body)  # The page names a day that will pass.
+                (root / body.split()[1]).write_text(text, encoding="utf-8")
+            elif kind == "sh" and "examples/" in body:
                 count += 1
                 root = reference.copy(self.base / f"copy-{count}", re.search(r"examples/([\w-]+)", body)[1])
             elif kind == "diff":
@@ -53,7 +80,8 @@ class WalkthroughTests(ProjectCase):
                 for line in body.splitlines():
                     if line.startswith("$ kazproof "):
                         text.append(f"{line}\n{self.cli(*shlex.split(line[11:]), code=None).rstrip()}\n")
-                yield block, "\n".join(text)
+                        self.assertEqual(self.stderr, "", line)
+                yield block, re.sub(r"(?<=the capture of )[\d-]{10}", "2027-07-01", "\n".join(text).replace(here or place, place))
 
     def shown(self, page: Path, least: int) -> None:
         self.addCleanup(os.chdir, os.getcwd())
@@ -76,6 +104,9 @@ class WalkthroughTests(ProjectCase):
 
     def test_translations(self):
         self.shown(PAGES[3], 5)
+
+    def test_published_site(self):
+        self.shown(PAGES[4], 4)
 
     def test_examples_are_untouched(self):
         self.assertEqual([str(p) for p in reference.ROOT.parent.rglob(".kazproof")], [])

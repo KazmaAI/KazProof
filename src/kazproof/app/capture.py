@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable
+from dataclasses import replace
 from datetime import datetime, timedelta
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
@@ -58,11 +59,11 @@ def current_view(store: Store, source_id: str) -> View | None:
     return view_of(store, snapshot) if snapshot else None
 
 
-def _report(source: Source, snapshot: r.Snapshot | None, changed: bool, gaps: tuple[r.Gap, ...], kept: str = "") -> dict[str, Any]:
-    """`kept` tells why an earlier capture stands for the source."""
+def _report(source: Source, snapshot: r.Snapshot | None, changed: bool, gaps: tuple[r.Gap, ...], kept: str = "", captured: str = "") -> dict[str, Any]:
+    """`kept` tells why an earlier capture stands for the source, `captured` when a site was read that is not read now."""
     return {"source": source.id, "snapshot": snapshot.id if snapshot else None, "changed": changed,
             "revision": snapshot.revision if snapshot else None, "artifacts": snapshot.artifacts if snapshot else 0,
-            "completeness": "partial" if snapshot and gaps else snapshot.completeness if snapshot else "unknown", "gaps": plain(gaps), **({"kept": kept} if kept else {})}
+            "completeness": "partial" if snapshot and gaps else snapshot.completeness if snapshot else "unknown", "gaps": plain(gaps), **({"kept": kept} if kept else {}), **({"captured": captured} if captured else {})}
 
 
 def _expected(store: Store, project: Project, source: Source) -> Callable[[Collection[str]], dict[str, bool]]:
@@ -101,16 +102,20 @@ def _ask(store: Store, project: Project, source: Source, sink: Sink, retry: bool
     last, since = manifest_of(store, snapshot) if snapshot else None, ""
     if retry:
         same = lambda policy: {k: v for k, v in plain(policy).items() if k not in ("since", "robots")}  # noqa: E731
-        if last is None or same(last.policy) != same(live.policy(source)) or _age(store, snapshot, last) > timedelta(days=source.max_age_days):
+        if last is None or same(last.policy) != same(live.policy(source)) or too_old(store, snapshot, source.max_age_days, store.clock()):
             raise InvalidInput(f"{source.id} has no recent capture with the same settings that could be completed, capture it without --retry")
-        since = str(last.policy.get("since") or snapshot.retrieved_at)
+        since = read_at(store, snapshot)
     with fetch.Client(origin, private=allowed.private) as client:
         return live.capture(source, project.languages[0], sink, client, wanted=_expected(store, project, source), last=last, since=since, others=project.languages, ignore_robots=allowed.ignore_robots)
 
 
-def _age(store: Store, snapshot: r.Snapshot, manifest: Manifest) -> timedelta:
-    """Since the oldest page of a capture was read. One that was completed later has pages of several days."""
-    return store.clock() - datetime.fromisoformat(manifest.policy.get("since") or snapshot.retrieved_at)
+def read_at(store: Store, snapshot: r.Snapshot) -> str:
+    """When the oldest page of a capture was read. One that was completed later has pages of several days."""
+    return str(manifest_of(store, snapshot).policy.get("since") or snapshot.retrieved_at)
+
+
+def too_old(store: Store, snapshot: r.Snapshot, days: int, now: datetime) -> bool:
+    return now - datetime.fromisoformat(read_at(store, snapshot)) > timedelta(days=days)
 
 
 def _last(store: Store, project: Project, source: Source, why: str = "", asked: bool = False) -> dict[str, Any]:
@@ -122,12 +127,12 @@ def _last(store: Store, project: Project, source: Source, why: str = "", asked: 
     if snapshot is None:
         gap = r.Gap(subject=source.id, reason="not_permitted" if why else "no_snapshot", detail=why or "nothing was captured from it yet")
         return _report(source, None, False, (gap,), why)
-    gaps = snapshot.gaps
-    if source.kind == "live" and (age := _age(store, snapshot, manifest_of(store, snapshot))) > timedelta(days=source.max_age_days):
-        gaps = (*gaps, r.Gap(subject=source.id, reason="too_old", detail=f"the last capture is {age.days} days old, and max_age_days is {source.max_age_days}"))
+    gaps, captured = snapshot.gaps, read_at(store, snapshot) if source.kind == "live" else ""
+    if captured and too_old(store, snapshot, source.max_age_days, store.clock()):
+        gaps = (*gaps, r.Gap(subject=source.id, reason="too_old", detail=f"the last capture is of {captured[:10]}, and max_age_days is {source.max_age_days}"))
     if why and (asked or project.permissions is not None):
         gaps = (*gaps, r.Gap(subject=source.id, reason="not_permitted", detail=why))
-    return _report(source, snapshot, False, gaps, why)
+    return _report(source, snapshot, False, gaps, why, captured)
 
 
 def take(store: Store, project: Project, sources: Iterable[Source], *, actor: str, capture: bool = True, retry: bool = False, asked: bool = False) -> list[dict[str, Any]]:
@@ -166,7 +171,8 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
         with store.change("snapshot", actor=actor, reason=reason) as change:
             change.save(record)
             if previous is not None and previous.id == ident:
-                snapshot = previous
+                # A site was seen once more, and what is known about it is as new as that. Files can be read again at any time.
+                snapshot = change.save(replace(previous, retrieved_at=utc_text(store.clock()))) if source.kind == "live" else previous
             else:
                 # A source can return to an earlier state. That is a new observation of the same content.
                 snapshot = change.save(r.Snapshot(
@@ -178,6 +184,14 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
         reports.append(_report(source, snapshot, previous is None or previous.id != ident, snapshot.gaps))
     places = {s.id: n for n, s in enumerate(wanted)}
     return sorted(reports, key=lambda x: places[x["source"]])
+
+
+def dated(outcome: Outcome, reports: list[dict[str, Any]]) -> Outcome:
+    """Files are always as they are now. A site that was not read is as it was, and the result tells since when."""
+    if rows := [{"source": x["source"], "captured": x["captured"]} for x in reports if x.get("captured")]:
+        outcome.result = {**outcome.result, "not_read": rows}
+        outcome.lines += [f"{x['source']} was not read now, this is the capture of {x['captured'][:10]}" for x in rows]
+    return outcome
 
 
 def completeness(reports: list[dict[str, Any]]) -> str:

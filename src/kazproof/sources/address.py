@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import SplitResult, quote, unquote, urljoin, urlsplit
+from urllib.parse import SplitResult, quote, unquote, unquote_to_bytes, urljoin, urlsplit
 
 INDEX = "index.html"
 SAFE = "/!$&'()*+,;=:@~"  # what a path can hold as it is
@@ -16,6 +16,11 @@ def split(address: str, page: str = "") -> SplitResult | None:
     except ValueError:
         return None
     return parts
+
+
+def spelled(path: str) -> str:
+    """One spelling for each address. An encoded slash stays encoded, since it separates nothing."""
+    return "".join("%2F" if n % 2 else quote(unquote_to_bytes(x), safe=SAFE + "?") for n, x in enumerate(re.split("(%2[fF])", path)))
 
 
 def based(own: str, page: str) -> str:
@@ -35,7 +40,8 @@ class Place:
 
     def __init__(self, base: str):
         parts = urlsplit(base)
-        self.base, self.origin, self.prefix = base, f"{parts.scheme}://{parts.netloc}", parts.path
+        self.origin, self.prefix = f"{parts.scheme}://{parts.netloc}", spelled(parts.path)
+        self.base = self.origin + self.prefix
 
     def of(self, address: str, page: str = "") -> tuple[str | None, str]:
         """The path, and what is special: `outside`, `query` or `unusable`. `page` is the address that holds the link."""
@@ -44,7 +50,7 @@ class Place:
             return None, "unusable"
         if parts.scheme not in ("http", "https") or origin(parts) != self.origin:
             return None, "outside"
-        path = parts.path or "/"
+        path = spelled(parts.path or "/")
         if not path.startswith(self.prefix):
             if path + "/" != self.prefix:
                 return None, "outside"

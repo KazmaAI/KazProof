@@ -90,6 +90,14 @@ The bias is towards certainty in both directions. A difference is only called ce
 
 What is told about a passage must not depend on the passages around it or on the order of Python's sets. Tests put labelled sections together at random and repeat all labelled collections with other hash seeds. If a rule changes a result, its version has to be raised, because workspaces compare again only what an older version of the rules had compared. A test holds the results of the labelled collections and refuses a change without a new version. Applies to S06, S07 and S09.
 
+## D020 · Reading published sites · initial design
+
+23 December 2026. A source of the kind `live` is read with the standard library, one request after the other, only below its address and only with a permission file that D009 describes. The file names project, source, origin and an end, and it is refused inside of the project or its repository. The network code is one module, loaded after the permission was checked. A test holds that boundary.
+
+Pages are not rendered. A browser as a dependency was rejected: it executes foreign code, needs a sandbox and gives another result with each version. A page without text before its scripts is a gap, and a folder that a browser wrote can be compared instead. A pool of parallel requests was rejected too, because it strains a foreign server for little gain.
+
+Everything that could make a sample look complete is a gap: limits, refusals, redirects of an expected page, languages and queries that show something else, a change during the capture. The project says which pages it expects, so a page that nobody links to is asked for as well. Only an answer proves that a page is gone. Without a permission the last capture stands with its gaps, for `max_age_days`. The age counts from the last reading, also if nothing had changed. Applies to S06, S08, S10 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

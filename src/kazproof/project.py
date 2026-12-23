@@ -608,7 +608,7 @@ def load_project(config: Path, *, state_dir: Path | None = None, permissions: Pa
     project = _validate(data, path.parent, state_dir)
     if permissions is None:
         return project
-    return replace(project, permissions=load_permissions(permissions, project.project, path.parent, [s.root for s in project.sources if s.kind != "live"]))
+    return replace(project, permissions=load_permissions(permissions, project.project, path.parent))
 
 
 def doctor(config: Path, *, state_dir: Path | None = None, permissions: Path | None = None) -> dict:

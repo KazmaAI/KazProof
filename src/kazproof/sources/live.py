@@ -64,11 +64,13 @@ def _header(value: str) -> tuple[str, str]:
     return kind.strip().casefold(), found[1] if found else ""
 
 
-def _type(path: str, kind: str) -> str:
-    """The media type of an answer. A server calls many texts plain and many files unknown, their name says more."""
+def _type(path: str, kind: str, body: bytes) -> str:
+    """The media type of an answer. A server calls many texts plain and many files unknown, their name says more. Without any type a browser looks at the content."""
     named = media_type(path)
-    if kind == "text/plain" and named.startswith("text/") and named != "text/html" or kind in ("", "application/octet-stream"):
+    if kind == "text/plain" and named.startswith("text/") and named != "text/html":
         return named
+    if not kind and re.match(rb"(?i)(?:\xef\xbb\xbf)?\s*<(?:!doctype html|html|head|body)\b", body[:1024]):
+        return "text/html"
     return _TYPES.get(kind) or (kind if named == "application/octet-stream" else named)
 
 
@@ -90,7 +92,7 @@ class Reading:
 
     def __init__(self, answer: Answer, path: str):
         kind, charset = _header(answer.headers.get("content-type", ""))
-        self.media = _type(path, kind)
+        self.media = _type(path, kind, answer.body)
         self.body, self.note = converted(answer.body, charset) if self.media.startswith("text/") else (answer.body, "")
         self.page: Page | None = None
         self.words = ""
@@ -224,8 +226,6 @@ class Capture:
         shown = goal or f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path}"[:300]
         if _LOGIN_PAGE.fullmatch(goal) and not same_page(path, goal) if goal else _LOGIN.search(f"{parts.hostname}{parts.path}"):
             return shown, f"the site asks for a sign-in at {shown}"
-        if goal == path:
-            return shown, "the site redirects to the same address"
         return shown, f"the site leads readers to {goal} with a query, which was not asked" if special == "query" else ""
 
     def _move(self, path: str, answer: Answer) -> None:

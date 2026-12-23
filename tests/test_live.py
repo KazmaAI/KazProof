@@ -1,6 +1,7 @@
 """Published sites: what is asked, what may be asked and what stays a gap. Every server runs on this computer."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import gzip
 import json
@@ -15,6 +16,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app.auditing import audit
+from kazproof.app.baselines import freeze
 from kazproof.app.capture import snapshot
 from kazproof.app.workspace import open_store
 from kazproof.domain.errors import Incomplete, InvalidInput, NotPermitted
@@ -92,10 +94,18 @@ class CrawlTests(LiveCase):
         self.assertEqual(self.read(SITE).encode(), self.read(SITE).encode())
 
     def test_only_the_folder_of_the_address_is_read(self):
-        pages = {"/docs/": page("Docs", '<a href="a/">A</a> <a href="/shop/">Shop</a> <a href="../blog/">Blog</a> <a href="/docs/b.html">B</a>'), "/docs/a/": page("A", '<a href="../c">C</a>'), "/docs/b.html": page("B", "x"), "/docs/c": page("C", "x"), "/shop/": page("Shop", "x")}
+        pages = {"/docs/": page("Docs", '<a href="a/">A</a> <a href="/shop/">Shop</a> <a href="/shop/cart">Cart</a> <a href="../blog/">Blog</a> <a href="/docs/b.html">B</a>'), "/docs/a/": page("A", '<a href="../c">C</a>'), "/docs/b.html": page("B", "x"), "/docs/c": page("C", "x"), "/shop/": page("Shop", "x")}
         found = self.read(pages, address="https://help.example/docs/")
         self.assertEqual(sorted(self.states(found)), ["a/index.html", "b.html", "c", "index.html"])
-        self.assertNotIn("/shop/", self.client.asked)
+        self.assertEqual(found.absent, ())
+        self.assertFalse([x for x in self.client.asked if not x.startswith("/docs/") and x not in ("/robots.txt", "/sitemap.xml")])
+
+    def test_a_folder_in_another_alphabet(self):
+        """Links spell it as they like."""
+        base = "/%D8%AF%D9%84%D9%8A%D9%84/"
+        pages = {base: page("دليل", '<a href="/دليل/a">A</a><a href="/%d8%af%d9%84%d9%8a%d9%84/b">B</a>', "ar"), base + "a": page("A", "x"), base + "b": page("B", "x")}
+        for address in (f"https://help.example{base}", f"https://help.example{base.lower()}"):
+            self.assertEqual(sorted(self.states(self.read(pages, address=address))), ["a", "b", "index.html"])
 
     def test_lists_of_pages(self):
         pages = {**SITE, "/robots.txt": (200, {}, "User-agent: *\nDisallow: /private\nSitemap: https://help.example/maps.xml\nSitemap: https://other.example/maps.xml"),
@@ -122,6 +132,24 @@ class CrawlTests(LiveCase):
         self.assertEqual(sorted(self.states(found)), ["a.html", "index.html"])
         self.assertEqual({i.path: i.rule for i in found.ignored}, {"old/b.html": "old/**", "logo.png": "no page", "file.zip": "no page"})
         self.assertEqual(self.states(self.read(pages, include=("**", "*.png")))["logo.png"], "binary")
+        found = self.read(pages, include=("index.html", "old/**"))
+        self.assertEqual((sorted(self.states(found)), {i.rule for i in found.ignored}), (["index.html", "old/b.html"], {"not included"}))
+
+    def test_other_ways_to_name_a_page(self):
+        head = '<link rel="alternate" hreflang="ar" href="/ar/"><link rel="next" href="/two"><link rel="alternate" type="application/rss+xml" href="/feed"><meta http-equiv="Refresh" content="5; URL=\'/new\'"><meta name="x" content="url=/none">'
+        found = self.read({"/": page("Help", '<map><area href="/part"></map>', head=head), **{x: page(x, x) for x in ("/ar/", "/two", "/new", "/part", "/feed", "/none")}})
+        self.assertEqual(sorted(self.states(found)), ["ar/index.html", "index.html", "new", "part", "two"])
+
+    def test_lists_are_read_once_and_only_where_it_is_allowed(self):
+        rules = "User-agent: *\nDisallow: /closed\nSitemap: /maps.xml\nSitemap: https://other.example/two.xml\nSitemap: /closed.xml\nSitemap: /maps.xml?all=1"
+        self.read({**SITE, "/robots.txt": (200, {}, rules), "/maps.xml": (200, {}, "<sitemapindex><sitemap><loc>/maps.xml</loc></sitemap><sitemap><loc>/a.xml</loc></sitemap><sitemap><loc>/a.xml</loc></sitemap></sitemapindex>"), "/a.xml": (200, {}, SITEMAP.format(""))})
+        self.assertEqual([x for x in self.client.asked if x.endswith(".xml") or "?" in x], ["/maps.xml", "/a.xml"])
+
+    def test_another_address_is_another_site(self):
+        first = self.read({**SITE, "/old": page("Old", "x"), "/": page("Help", '<a href="/old">Old</a>')})
+        found = self.read({"/docs/": page("Docs", "x")}, last=first, address="https://help.example/docs/")
+        self.assertEqual((self.states(found), found.absent), ({"index.html": "captured"}, ()))
+        self.assertNotIn("/docs/old", self.client.asked)
 
     def test_style_sheets_and_what_they_import(self):
         pages = {"/": page("Help", "x", head='<link rel="stylesheet" href="/css/a.css?v=3">'), "/css/a.css": (200, {"Content-Type": "text/css"}, '@import "b.css"; p { color: red }'), "/css/b.css": (200, {"Content-Type": "text/css"}, ".x { display: none }")}
@@ -130,12 +158,13 @@ class CrawlTests(LiveCase):
         self.assertEqual(found.completeness, "complete")
 
     def test_addresses_in_every_spelling(self):
-        pages = {"/": page("Help", '<a href="/%D8%AF%D9%84%D9%8A%D9%84/">Arabic</a><a href="/دليل/">Again</a><a href="/a%20b.html">Space</a><a href="/x/%2e%2e/%2e%2e/etc">Up</a><a href="/a%2Fb">Slash</a><a href="/HELP.example">Name</a><a href="HTTPS://HELP.EXAMPLE:443/a%20b.html#part">Host</a>'),
-                 "/%D8%AF%D9%84%D9%8A%D9%84/": page("دليل", "x", "ar"), "/a%20b.html": page("Space", "x")}
+        pages = {"/": page("Help", '<a href="/%D8%AF%D9%84%D9%8A%D9%84/">Arabic</a><a href="/دليل/">Again</a><a href="/a%20b.html">Space</a><a href="/x/%2e%2e/%2e%2e/etc">Up</a><a href="/a%2Fb">Slash</a><a href="/HELP.example">Name</a><a href="HTTPS://HELP.EXAMPLE:443/port#part">Host</a><a href="/a//b">Empty</a><a href="https://help.example:8443/other">Port</a>'),
+                 "/%D8%AF%D9%84%D9%8A%D9%84/": page("دليل", "x", "ar"), "/a%20b.html": page("Space", "x"), "/port": page("Port", "x")}
         found = self.read(pages)
-        self.assertEqual(sorted(self.states(found)), ["a b.html", "index.html", "دليل/index.html"])
-        self.assertEqual({i.rule for i in found.ignored}, {"no usable address"})
-        self.assertFalse([x for x in self.client.asked if "etc" in x or "%2F" in x])
+        self.assertEqual(sorted(self.states(found)), ["a b.html", "index.html", "port", "دليل/index.html"])
+        self.assertEqual({i.path: i.rule for i in found.ignored}, {x: "no usable address" for x in ("/a%2Fb", "/a//b", "/x/%2e%2e/%2e%2e/etc")})
+        self.assertEqual(found.absent, ("HELP.example",))
+        self.assertFalse({"/a/b", "/other", "/a%2Fb"} & set(self.client.asked))
 
 
 class RedirectTests(LiveCase):
@@ -152,6 +181,8 @@ class RedirectTests(LiveCase):
                 found = self.read({**SITE, "/plans.html": moved(goal, status)}, {"plans.html": True})
                 self.assertEqual(self.gaps(found), [("plans.html", "unavailable")])
                 self.assertIn("leads readers to", found.gaps[0].detail)
+        found = self.read({**SITE, "/plans.html": moved("/guide?part=2")}, {"plans.html": False})
+        self.assertEqual((self.gaps(found), found.gaps[0].detail), ([("plans.html", "unavailable")], "the site leads readers to guide with a query, which was not asked"))
         self.assertEqual(self.gaps(self.read({**SITE, "/plans.html": moved("/guide")}, {"plans.html": False})), [])  # Another language can stand for it.
 
     def test_the_addresses_of_one_page_are_one_page(self):
@@ -241,7 +272,7 @@ class AccessTests(LiveCase):
         first = self.read(SITE)
         later = self.read({**SITE, "/guide": 403}, last=first)
         self.assertEqual((diff(first, later).unknown, diff(first, later).removed), (("guide",), ()))
-        gone = self.read({"/": page("Help", "Welcome.")}, last=first)
+        gone = self.read({"/": page("Help", "Welcome."), "/guide": 410}, last=first)
         self.assertEqual((diff(first, gone).unknown, diff(first, gone).removed, gone.completeness), ((), ("guide",), "complete"))
         after = self.read({"/": page("Help", "Welcome.")}, last=gone)
         self.assertEqual(after.encode(), gone.encode())
@@ -265,7 +296,7 @@ class AccessTests(LiveCase):
 
 class RenderingTests(LiveCase):
     def test_a_page_without_text_before_its_scripts(self):
-        for body in ('<div id="root"></div><script src="/app.js"></script>', '<noscript>You need to enable JavaScript to run this app.</noscript><div id="app"></div><script>x()</script>'):
+        for body in ('<div id="root"></div><script src="/app.js"></script>', '<noscript>Turn on JavaScript, please.</noscript><div id="main"></div><script>x()</script>', '<noscript>You need to enable JavaScript to run this app.</noscript><div id="app"></div><script>x()</script>'):
             shell = f"<!doctype html><title>Help</title><body>{body}</body>"
             found = self.read({"/": shell, "/guide": shell}, {"guide": True})
             self.assertEqual(self.gaps(found), [("guide", "unrendered"), ("index.html", "unrendered")])
@@ -315,6 +346,8 @@ class RenderingTests(LiveCase):
     def test_types_of_answers(self):
         pages = {"/": page("Help", '<a href="/a.md">A</a><a href="/b">B</a><a href="/c.html">C</a>'), "/a.md": (200, {"Content-Type": "text/plain"}, "# A\n"), "/b": (200, {"Content-Type": "application/xhtml+xml"}, GUIDE), "/c.html": (200, {}, GUIDE)}
         self.assertEqual({e.path: e.media_type for e in self.read(pages).entries}, {"a.md": "text/markdown", "b": "text/html", "c.html": "text/html", "index.html": "text/html"})
+        found = self.read({"/": page("Help", '<a href="/a">A</a><a href="/f">F</a>'), "/a": (200, {}, "\n" + page("A", '<a href="/b">B</a>')), "/b": page("B", "x"), "/f": (200, {}, "no page")})
+        self.assertEqual({e.path: e.media_type for e in found.entries}, {"a": "text/html", "b": "text/html", "f": "application/octet-stream", "index.html": "text/html"})
 
 
 class LimitTests(LiveCase):
@@ -358,13 +391,16 @@ class LimitTests(LiveCase):
 
 class RetryTests(LiveCase):
     def test_a_capture_is_completed(self):
-        broken = {**LimitTests.LONG, "/p3": 500, "/p4": 403}
+        shell = '<title>P0</title><div id="root"></div><script>x()</script>'
+        broken = {**LimitTests.LONG, "/p0": shell, "/p3": 500, "/p4": 403}
         first = self.read(broken, max_pages=8)
         self.assertEqual(first.completeness, "partial")
         found = self.read({**LimitTests.LONG, "/p4": 403}, max_pages=8, last=first, since="2027-07-01T00:00:00Z")
         self.assertEqual({k: v for k, v in self.states(found).items() if v != "captured"}, {"p4": "denied"})
+        self.assertEqual(self.gaps(found), [("p0", "unrendered"), ("p4", "denied")])  # What is known about a kept page stays known.
         self.assertEqual((len(found.entries), found.policy["since"]), (10, "2027-07-01T00:00:00Z"))
         self.assertFalse({"/p0", "/p1", "/p2"} & set(self.client.asked))
+        found = replace(found, gaps=tuple(g for g in found.gaps if g.subject != "p0"))
         whole = self.read(LimitTests.LONG, last=found, since="2027-07-01T00:00:00Z")
         self.assertEqual((whole.completeness, set(self.client.asked) & {f"/p{n}" for n in range(9)}), ("complete", {"/p4"}))
 
@@ -450,12 +486,12 @@ class ConnectionTests(unittest.TestCase):
 
     def test_size_and_packing(self):
         pack = lambda data: (200, {"Content-Encoding": "gzip"}, data)  # noqa: E731
-        web = self.serve({"/big": "x" * 5000, "/zip": pack(gzip.compress(b"small")), "/bomb": pack(gzip.compress(b"0" * 10 ** 6)), "/bad": pack(b"no gzip"), "/br": (200, {"Content-Encoding": "br"}, b"..")})
+        web = self.serve({"/big": "x" * 5000, "/zip": pack(gzip.compress(b"small")), "/bomb": pack(gzip.compress(b"0" * 10 ** 6)), "/bad": pack(b"no gzip"), "/half": pack(gzip.compress(b"half of it")[:-6]), "/br": (200, {"Content-Encoding": "br"}, b"..")})
         client = self.client(web)
         self.assertTrue(client.ask("/big", limit=1000).too_large)
         self.assertEqual(len(client.ask("/big", limit=5000).body), 5000)
         self.assertEqual(client.ask("/zip", limit=1000).body, b"small")
-        for path in ("/bomb", "/bad", "/br"):
+        for path in ("/bomb", "/bad", "/half", "/br"):
             self.assertTrue(client.ask(path, limit=5000).failure, path)
 
     def test_a_busy_site_gets_one_more_chance(self):
@@ -507,9 +543,10 @@ class ConnectionTests(unittest.TestCase):
         with self.assertRaisesRegex(NotPermitted, "private = true"):
             fetch.Client(web.address)
         self.assertEqual(web.requests, [])
-        for address in ("127.0.0.1", "10.0.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "fe80::1%eth0", "fd00::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::", "::", "255.255.255.255"):
+        for address in ("127.0.0.1", "10.0.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "fe80::1%eth0", "fd00::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::", "::", "255.255.255.255",
+                        "::127.0.0.1", "::ffff:0:127.0.0.1", "fec0::1", "ff02::1", "ff0e::1", "5f00::1", "2001:db8::1", "64:ff9b:1::808:808", "2001:0:4136:e378:8000:63bf:80ff:fffe"):
             self.assertFalse(fetch.public(address), address)
-        for address in ("93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946", "64:ff9b::5db8:d822"):
+        for address in ("93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946", "64:ff9b::5db8:d822", "::ffff:93.184.216.34", "2002:5db8:d822::1"):
             self.assertTrue(fetch.public(address), address)
 
     def test_one_private_address_among_public_ones_is_enough_to_refuse(self):
@@ -593,10 +630,10 @@ class LiveProjectCase(ProjectCase):
         pause.start()
         self.addCleanup(pause.stop)
 
-    def project(self, extra: str = "") -> None:
-        site = f'\n[[sources]]\nid = "site"\nkind = "live"\naddress = "{self.web.address}/"\nrole = "publication"\n{extra}\n'
+    def project(self, extra: str = "", folder: str = "", more: str = "", sites: bool = True) -> None:
+        site = f'\n[[sources]]\nid = "site"\nkind = "live"\naddress = "{self.web.address}/{folder}"\nrole = "publication"\n{extra}\n'
         ways = '\n[[sites]]\nid = "help"\nsource = "docs"\nrendered = "site"\npages = [{from = "{lang}/index.md", to = "{lang}/index.html"}, {from = "{lang}/{page}.md", to = "{lang}/{page}/index.html"}]\n'
-        self.configure(source_toml("docs", extra='[sources.locales]\nen = ["en/**"]\nar = ["ar/**"]\n'), site, ways)
+        self.configure(source_toml("docs", extra='[sources.locales]\nen = ["en/**"]\nar = ["ar/**"]\n'), site, ways if sites else "", more)
 
     def permit(self, until: str = "", origin: str = "", extra: str = "private = true\n", source: str = "site") -> None:
         until = until or (datetime.now(timezone.utc) + timedelta(days=2)).strftime("%Y-%m-%d")
@@ -606,7 +643,7 @@ class LiveProjectCase(ProjectCase):
         return [g["reason"] for g in (found.diagnostics if hasattr(found, "diagnostics") else found["diagnostics"]) if g["source"] == source]
 
     def later(self, days: int):
-        moment = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=days)
+        moment = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=days, minutes=-5)  # The captures of a test take some seconds.
         return lambda: moment
 
 
@@ -629,14 +666,37 @@ class PermittedTests(LiveProjectCase):
 
     def test_the_last_capture_stands_as_long_as_it_is_recent(self):
         self.cli("snapshot", self.config, "--permissions", self.allowed)
+        self.assertRegex(self.cli("audit", self.config), r"(?m)^site was not read now, this is the capture of \d{4}-\d\d-\d\d$")  # Complete: that is today.
+        self.assertEqual([x["source"] for x in self.result("watch", self.config, "--no-snapshot")["not_read"]], ["site"])
+        self.assertNotIn("not_read", self.result("audit", self.config, "--permissions", self.allowed))
         asked = len(self.web.requests)
-        self.cli("audit", self.config)  # Complete: the capture is of today.
         self.assertIn("not read, the last capture stands", self.cli("snapshot", self.config, code=3))
         for days, gaps in ((7, []), (8, ["too_old"])):
             for reading in (True, False):
                 found = audit(self.config, capture=reading, clock=self.later(days))
                 self.assertEqual((self.gaps(found), found.completeness), (gaps, "partial" if gaps else "complete"), days)
         self.assertEqual(len(self.web.requests), asked)
+
+    def test_a_site_that_is_read_again_is_as_new_as_that(self):
+        """Nothing changed and nothing is compared again, but the capture is no longer the old one."""
+        self.permit(until=(datetime.now(timezone.utc) + timedelta(days=30)).strftime("%Y-%m-%d"))
+        audit(self.config, permissions=self.allowed)
+        again = snapshot(self.config, permissions=self.allowed, clock=self.later(6))
+        self.assertFalse(any(x["changed"] for x in again.result["sources"]))
+        found = audit(self.config, clock=self.later(12))
+        self.assertEqual((self.gaps(found), found.result["not_read"][0]["captured"][:10]), ([], f"{datetime.now(timezone.utc) + timedelta(days=6, minutes=-5):%Y-%m-%d}"))
+        self.assertTrue(self.result("watch", self.config)["quiet"])
+        with open_store(load_project(self.config)) as store:
+            self.assertEqual(len(store.captures("source:site")), 1)
+
+    def test_a_clean_baseline_needs_a_recent_and_complete_capture(self):
+        def reasons(days: int) -> list[str]:
+            return [x["reason"] for x in freeze(self.config, clock=self.later(days)).result["blockers"] if "captur" in x["reason"] or "gaps" in x["reason"]]
+        audit(self.config, permissions=self.allowed)
+        self.assertEqual((reasons(7), reasons(8)), ([], ["published sites whose last capture is too old"]))
+        self.web.pages["/en/keep/"] = (500, {}, b"")
+        audit(self.config, permissions=self.allowed)
+        self.assertEqual(reasons(1), ["sources with gaps"])
 
     def test_a_permission_that_does_not_fit_is_a_gap(self):
         self.cli("snapshot", self.config, "--permissions", self.allowed)
@@ -655,6 +715,36 @@ class PermittedTests(LiveProjectCase):
         self.permit(until=(datetime.now(timezone.utc) + timedelta(days=20)).strftime("%Y-%m-%d"))
         self.assertEqual(snapshot(self.config, permissions=self.allowed, clock=self.later(10)).completeness, "complete")
         self.assertEqual(snapshot(self.config, permissions=self.allowed, clock=self.later(30)).completeness, "partial")
+
+    def test_a_page_that_was_written_after_the_capture_is_not_missing(self):
+        self.cli("snapshot", self.config, "--permissions", self.allowed)
+        self.write("docs/en/plans.md", "# Plans\n\nEverybody can export records.\n")
+        found = self.run_json("site", self.config, code=3)
+        self.assertIn("nobody asked the site for it", json.dumps(found))
+        self.assertEqual(found["status"], "ok")
+        self.assertIn("plans.md", self.cli("site", self.config, "--permissions", self.allowed, code=1))
+
+    def test_a_site_in_a_folder(self):
+        """A link from the top of the host leads to the same page as one from the folder."""
+        self.web.pages = {f"/help{k}": v for k, v in self.web.pages.items()}
+        self.web.pages.update({"/help/": moved("/help/en/"), "/help/en/": page("Help", '<p>All pages.</p><a href="/help/en/keep/">Keep</a>')})
+        self.project(folder="help/")
+        self.cli("site", self.config, "--permissions", self.allowed)
+        self.web.pages["/help/en/"] = page("Help", f'<p>All pages.</p><a href="{self.web.address}/help/en/lost/">Keep</a>')
+        self.assertIn("en/lost/index.html", self.cli("site", self.config, "--permissions", self.allowed, code=1))
+
+    def test_versions_that_the_project_expects_are_asked_for(self):
+        """Nobody links to the Arabic page. A page that a fallback can stand for may lead readers elsewhere."""
+        self.write("docs/en/plans.md", "# Plans\n\nEverybody can export records.\n")
+        self.web.pages.update({"/en/plans/": page("Plans", "<p>Everybody can export records.</p>"), "/ar/keep/": page("الحفظ", "<p>تُحفظ السجلات 30 يومًا.</p>", "ar"), "/ar/plans/": moved("/en/plans/"), "/ar/": moved("/en/")})
+        for source, ways, fallback, gaps in (("site", '{from = "{lang}/{page}/index.html", to = "{lang}/{page}/index.html"}', '{ar = "en"}', []), ("docs", '{from = "{lang}/{page}.md", to = "{lang}/{page}/index.html"}', '{ar = "en"}', []),
+                                             ("docs", '{from = "{lang}/{page}.md", to = "{lang}/{page}/index.html"}', "", ["unavailable"])):
+            with self.subTest(source=source, fallback=fallback):
+                self.project(more=f'\n[[translations]]\nid = "versions"\nsource = "{source}"\nversions = "site"\npages = [{ways}]\n' + (f"fallback = {fallback}\n" if fallback else ""), sites=source == "site")
+                found = self.run_json("snapshot", self.config, "--permissions", self.allowed, code=3 if gaps else 0)
+                self.assertEqual([g["reason"] for x in found["result"]["sources"] for g in x["gaps"]], gaps)
+                self.assertIn("/ar/keep/", self.web.asked())
+                self.web.requests.clear()
 
     def test_the_history_names_the_permission_and_not_its_content(self):
         self.cli("snapshot", self.config, "--permissions", self.allowed)

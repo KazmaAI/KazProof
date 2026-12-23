@@ -19,7 +19,7 @@ from ..observe import affected
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
 from . import extracting, linking
-from .capture import completeness, current_view, latest_snapshot, take
+from .capture import completeness, current_view, dated, latest_snapshot, take
 from .outcome import Outcome, count
 from .workspace import open_store
 
@@ -305,6 +305,6 @@ def inventory(config: Path, *, capture: bool = True, status: Iterable[str] = (),
         lines.append(f"{hidden} more lines in --json")
     totals = dict(Counter(x["status"] for x in surface.rows))
     partial = completeness(reports) != "complete" or bool(read.gaps) or any(c["unread"] for c in surface.catalogs) or not surface.catalogs
-    return Outcome("inventory", {"totals": {s: totals.get(s, 0) for s in STATES}, "catalogs": surface.catalogs, "names": [x for x in surface.rows if not wanted or x["status"] in wanted]}, lines,
-                   "findings" if missing else "ok", completeness="partial" if partial else "complete", revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=notes,
-                   suppressed=hidden)
+    return dated(Outcome("inventory", {"totals": {s: totals.get(s, 0) for s in STATES}, "catalogs": surface.catalogs, "names": [x for x in surface.rows if not wanted or x["status"] in wanted]}, lines,
+                         "findings" if missing else "ok", completeness="partial" if partial else "complete", revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=notes,
+                         suppressed=hidden), reports)

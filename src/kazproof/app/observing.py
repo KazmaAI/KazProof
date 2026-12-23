@@ -19,7 +19,7 @@ from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, surface
 from .auditing import anchor, audit, evaluate, evaluated, inputs, moment_of, packet_id, standing, summary_line
-from .capture import completeness, current_view, take, view_of
+from .capture import completeness, current_view, dated, take, view_of
 from .outcome import Outcome, count
 from .tracing import steps, title
 from .workspace import open_store
@@ -305,8 +305,8 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
     lines += [f"Incomplete: {x['source']} {x['subject']} ({x['reason']}) {x['detail']}".rstrip() for x in missing[:GAPS]]
     lines.append(f"Standing: {summary_line(state)}" if record else f"A watch would leave: {summary_line(state)}. Nothing was recorded")
     worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows) or bool(opened) or bool(unnamed)
-    return Outcome(command, result, lines, "findings" if worse else "ok", completeness="partial" if missed or completeness(reports) != "complete" else "complete", run=run,
-                   revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=missing, suppressed=hidden + max(0, len(missing) - GAPS))
+    return dated(Outcome(command, result, lines, "findings" if worse else "ok", completeness="partial" if missed or completeness(reports) != "complete" else "complete", run=run,
+                         revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=missing, suppressed=hidden + max(0, len(missing) - GAPS)), reports)
 
 
 def resume(config: Path, *, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock) -> Outcome:

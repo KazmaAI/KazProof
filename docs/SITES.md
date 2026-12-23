@@ -1,6 +1,6 @@
 # Compare a site with its written pages
 
-A page can be right in the repository and wrong for its readers. The generator drops a section, a style sheet hides a warning, a label stays old, a page is never built. `[[sites]]` tells KazProof which captured page shows which written one, and from then on every written page is checked on the site as well. Nothing is rendered or fetched: the site is a folder with the pages that your generator wrote.
+A page can be right in the repository and wrong for its readers. The generator drops a section, a style sheet hides a warning, a label stays old, a page is never built. `[[sites]]` tells KazProof which captured page shows which written one, and from then on every written page is checked on the site as well. Nothing is rendered or fetched here: the site is a folder with the pages that your generator wrote. [Read a published site](LIVE.md) asks the server instead.
 
 The example is a fictional help in English and Arabic. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one.
 
@@ -168,6 +168,7 @@ Differences that every generator makes are not reported, such as typographic quo
 
 ## What it cannot see
 
+- Whether the server sends the same pages, unless you [read it](LIVE.md).
 - Text that scripts write. Capture the pages after the scripts ran. A page that is empty without them is reported as not proven.
 - Rules that only a browser can decide, such as `:nth-child(3n)`. They are reported as open. Colours, sizes and positions are not judged, so white text on white ground is not found.
 - A passage that stands twice on the page. Many sites repeat text on purpose.

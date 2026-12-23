@@ -32,7 +32,7 @@ class OriginTests(unittest.TestCase):
 
     def test_addresses_that_could_mean_another_host(self):
         for text in ("https://user@help.example/", "https://user:secret@help.example/", "https://help.example\\@evil.example/", "https://help.example /", "ftp://help.example/", "//help.example/", "help.example", "https://", "https:///x", "https://hélp.example/",
-                     "https://help.example:99999/", "https://help.example:x/", "https://help..example/", "https://help.example%2eevil.example/", "file:///etc/passwd", "https://help.example\n/", None, 5):
+                     "https://help.example:99999/", "https://help.example:x/", "https://help..example/", "https://help.example%2eevil.example/", "file:///etc/passwd", "https://help.example/دليل/", "https://help.example\n/", None, 5):
             with self.subTest(text), self.assertRaises(InvalidInput):
                 origin_of(text)
 
@@ -75,7 +75,7 @@ class PermissionTests(ProjectCase):
             load_permissions(self.base / "none.toml", "sample-help", self.home)
 
     def test_the_project_cannot_allow_itself_anything(self):
-        """Neither its folder nor its sources nor its repository may hold the file, not even through a link."""
+        """Neither its folder nor its repository may hold the file, not even through a link."""
         for place in ("allowed.toml", "docs/allowed.toml", "deep/er/allowed.toml"):
             path = self.write(place, FILE)
             with self.subTest(place), self.assertRaisesRegex(InvalidInput, "outside of the project"):
@@ -88,12 +88,27 @@ class PermissionTests(ProjectCase):
         (self.base / ".git").rmdir()
         self.assertIsNotNone(load_project(inner, permissions=self.write("allowed.toml", FILE)).permissions)
         self.assertIsNone(load_project(inner).permissions)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(inner.parent)
+        self.assertIsNotNone(load_project(Path("project.toml"), permissions=Path("../allowed.toml")).permissions)
+        with self.assertRaisesRegex(InvalidInput, "outside of the project"):
+            load_project(Path("project.toml"), permissions=Path("docs/../project.toml"))
+
+    def test_no_link_of_the_project_decides_which_file_is_read(self):
+        inner = self.write("help/project.toml", self.config.read_text(encoding="utf-8"))
+        self.write("help/docs/hidden.toml", FILE)
+        self.write("allowed.toml", FILE)
+        links = {"into": "help/docs/hidden.toml", "help/out": "../allowed.toml", "chain": "help/out", "outside": "allowed.toml"}
         try:
-            os.symlink(self.write("help/docs/hidden.toml", FILE), self.base / "link.toml")
+            for name, goal in links.items():
+                os.symlink(Path(goal), self.base / name)
+            os.symlink(self.base / "help", self.base / "alias", target_is_directory=True)
         except OSError:
             self.skipTest("this computer does not allow links")
-        with self.assertRaisesRegex(InvalidInput, "outside of the project"):
-            load_project(inner, permissions=self.base / "link.toml")
+        for name in ("into", "help/out", "chain", "alias/out", "alias/docs/hidden.toml"):
+            with self.subTest(name), self.assertRaisesRegex(InvalidInput, "outside of the project"):
+                load_project(inner, permissions=self.base / name)
+        self.assertIsNotNone(load_project(inner, permissions=self.base / "outside").permissions)
 
     def test_the_project_file_still_refuses_access(self):
         text = self.config.read_text(encoding="utf-8")
@@ -136,6 +151,8 @@ class RobotsTests(unittest.TestCase):
         rules = "User-agent: *\nDisallow: /private\nAllow: /private/open\nDisallow: /*.pdf$\nDisallow: /a*b*c\n"
         self.assertEqual(self.allowed(rules, "/", "/private", "/private/x", "/private/open/x", "/x.pdf", "/x.pdf?y", "/a1b2c3", "/a1c2b", "/robots.txt"), [True, False, False, True, False, True, False, True, True])
         self.assertEqual(self.allowed("User-agent: *\nDisallow: /x\nAllow: /x", "/x"), [True])
+        self.assertEqual(self.allowed("User-agent: *\nAllow: /x\nDisallow: /x/y", "/x", "/x/y"), [True, False])
+        self.assertEqual(self.allowed("User-agent: *\nDisallow: /", "/", "/robots.txt"), [False, True])
         self.assertEqual(self.allowed("User-agent: *\nDisallow:\n", "/x"), [True])
         self.assertEqual(self.allowed("User-agent: *\nDisallow: /x$", "/x", "/xy"), [False, True])
 

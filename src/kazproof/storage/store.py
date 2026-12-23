@@ -424,10 +424,14 @@ class Store:
             (kind, source))]
 
     def captures(self, source: str) -> list[tuple[str, int]]:
-        """Every observation of a source with the number of its event, oldest first. The numbers order the captures of all sources."""
-        return [tuple(row) for row in self.db.execute(
+        """Every state of a source with the number of the event that first saw it, oldest first. The numbers order the captures of all sources.
+
+        A state that was only seen once more adds nothing. One that came back after another does.
+        """
+        rows = [tuple(row) for row in self.db.execute(
             "SELECT v.id, v.event FROM head h JOIN revision v ON v.id=h.id AND v.rev<=h.rev WHERE h.kind='snapshot' AND EXISTS"
             " (SELECT 1 FROM reference f WHERE f.id=h.id AND f.rev=h.rev AND f.role='source' AND f.target=?1) ORDER BY v.event, v.rowid", (source,))]
+        return [x for n, x in enumerate(rows) if not n or rows[n - 1][0] != x[0]]
 
     def last_change(self, kinds: Iterable[str], *, ignoring: Iterable[str] = ()) -> int:
         """Number of the newest event that wrote one of these kinds. Some operations can be left out."""

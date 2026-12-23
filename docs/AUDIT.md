@@ -4,7 +4,7 @@ This page describes the implemented behavior of `kazproof audit` and `kazproof e
 
 ## The steps
 
-1. Capture every configured source, unless `--no-snapshot` is given.
+1. Capture every configured source, unless `--no-snapshot` is given. A [published site](LIVE.md) is only read with `--permissions`. If a source is not read, its last capture counts with all of its gaps.
 2. Find each recorded statement again. A statement that moved keeps its identity. One that appears several times or nowhere stays unresolved.
 3. Resolve each evidence selector to one exact place. Missing, ambiguous and unreadable places are results, not errors.
 4. Answer each question about each occurrence separately: `behavior`, `obligation`, `publication`, `measurement` or `translation`.

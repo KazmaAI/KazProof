@@ -22,7 +22,7 @@ LONGEST = 60.0  # seconds for one answer
 PAUSE = 0.1  # seconds between two requests
 PATIENCE = 10  # seconds that a busy site can ask to wait
 BUSY = (429, 502, 503, 504)
-_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_NAT64, _GLOBAL = ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("2000::/3")
 
 
 def public(address: str) -> bool:
@@ -30,6 +30,8 @@ def public(address: str) -> bool:
     ip = ipaddress.ip_address(address.partition("%")[0])
     if isinstance(ip, ipaddress.IPv6Address):
         inner = ip.ipv4_mapped or ip.sixtofour or (ip.teredo or (None, None))[1] or (ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF) if ip in _NAT64 else None)
+        if inner is None and ip not in _GLOBAL:
+            return False  # Python calls some old forms global that carry a private address, such as ::127.0.0.1.
         ip = inner or ip
     return ip.is_global and not ip.is_multicast
 

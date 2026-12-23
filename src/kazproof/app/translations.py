@@ -8,7 +8,7 @@ from pathlib import Path
 from ..domain.errors import InvalidInput
 from ..project import load_project
 from ..storage.store import Clock, system_clock
-from .capture import completeness, take
+from .capture import completeness, dated, take
 from .outcome import Outcome, count
 from .pairing import Table, grouped, left_out
 from .workspace import open_store
@@ -48,5 +48,5 @@ def translations(config: Path, names: Iterable[str] = (), *, languages: Iterable
     if hidden:
         lines.append(f"{hidden} more differences in --json")
     partial = completeness(reports) != "complete" or bool(totals["not proven"]) or any(n["reason"] in ("no_snapshot", "no_page", "no_catalog") for n in notes)
-    return Outcome("translations", {"totals": dict(totals), "versions": found.rows, "differences": len(groups)}, lines, "findings" if totals["different"] else "ok", completeness="partial" if partial else "complete",
-                   revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=notes, suppressed=hidden)
+    return dated(Outcome("translations", {"totals": dict(totals), "versions": found.rows, "differences": len(groups)}, lines, "findings" if totals["different"] else "ok", completeness="partial" if partial else "complete",
+                         revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=notes, suppressed=hidden), reports)

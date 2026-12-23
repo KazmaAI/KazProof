@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,7 @@ from ..sources import select
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, surface
 from .auditing import ensure, exemption, inputs, moment_of, rule_wire, standing
-from .capture import current_view, view_of
+from .capture import current_view, too_old, view_of
 from .findings import CLOSED
 from .outcome import Outcome, table
 from .pairing import examined
@@ -88,6 +89,8 @@ def blockers(store: Store, basis: dict[str, Any], now: str) -> list[dict[str, An
     add((c.extra["name"] for c in surface.recorded(store) if c.inaccessible), "programs or registries that were not read completely")
     add((name for name, ident in basis["snapshots"].items() if ident is None), "sources without a snapshot")
     add((name for name, ident in basis["snapshots"].items() if ident and store.get(ident).completeness != "complete"), "sources with gaps")
+    sites = {name: (store.get(ident), days) for name, days in basis.get("max_ages", {}).items() if (ident := basis["snapshots"].get(name))}
+    add((name for name, (snapshot, days) in sites.items() if too_old(store, snapshot, days, datetime.fromisoformat(now))), "published sites whose last capture is too old")
     if not decisions:
         found.append({"reason": "no statement was decided", "count": 1, "examples": []})
     return found
@@ -106,6 +109,8 @@ def freeze(config: Path, *, as_of: str | None = None, reason: str = "", state_di
         basis = inputs(store, project, moment)
         # The event number of the statements is a local detail. The members already name every statement.
         basis.pop("statements")
+        if ages := {s.id: s.max_age_days for s in project.sources if s.kind == "live"}:
+            basis["max_ages"] = ages
         manifest = baseline.freeze(store, basis, [rule_wire(x) for x in project.rules])
         ident = r.make_id("baseline", "audit", manifest)
         found = store.find(ident)
