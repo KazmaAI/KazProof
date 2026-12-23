@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import approving, assisting, auditing, authoring, baselines, capture, comparing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, surface, tracing, translations, verifying, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, comparing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, surface, tracing, translations, verifying, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -270,6 +270,13 @@ def register(commands) -> None:
     _moment(cmd)
     cmd = _add(group, "list", "show suggestions, and statements for which no usable answer came", lambda a: assisting.listing(a.config, old=a.all, state_dir=a.state_dir))
     cmd.add_argument("--all", action="store_true", help="also those that a person settled or that are out of date")
+    cmd = _add(group, "accept", "take suggestions over as your own decision, if nothing speaks against them", lambda a: answering.accept(a.config, a.id, reason=a.reason, actor=a.actor, as_of=a.as_of, state_dir=a.state_dir))
+    cmd.add_argument("id", nargs="+", help="suggestions")
+    _moment(cmd, actor=False)
+    _decided(cmd)
+    cmd = _add(group, "dismiss", "set suggestions aside. The statements go on waiting for a person", lambda a: answering.dismiss(a.config, a.id, reason=a.reason, actor=a.actor, state_dir=a.state_dir))
+    cmd.add_argument("id", nargs="+", help="suggestions")
+    _decided(cmd)
     cmd = _add(group, "usage", "show every request that was sent, what it used and what is left", lambda a: assisting.usage(a.config, permissions=a.permissions, state_dir=a.state_dir))
     _permissions(cmd, "also show what is left of the limits in this file")
 

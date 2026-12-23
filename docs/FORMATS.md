@@ -475,7 +475,23 @@ Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lo
 | `usage` | One request. It is written before anything is sent, so an interrupted one counts as well. `request` and `response` name the exact texts, after private ones were taken out. `redacted` counts those. `counted` tells whether the numbers come from the provider (`report`), are the most that was possible (`reserve`) or are none because the provider did not work (`nothing`) |
 | `proposal` | What a model suggests about one place and question. `outcome` is `proposed` or `unresolved`, and `reason` tells why. `key` is the digest of everything that was shown, so the same question is asked once |
 
-Both are kept beside the audit. No rule, decision, finding, report or baseline reads them. `review list` shows them under `suggestions` of a statement, which still waits for a person.
+Both are kept beside the audit. No rule, finding, report or baseline reads them. `review list` shows them under `suggestions` of a statement, which still waits for a person.
+
+Every answer is checked against the passages that were shown, before anybody sees it as a suggestion.
+
+| Check | If it fails |
+| --- | --- |
+| Every citation names a passage that was shown, and its words stand there. Only space between the words may differ (`verbatim`, otherwise `altered` or `unknown`) | `unresolved`. The verdict is only told in the reason |
+| `supported`, `contradicted` and `partial` cite something, and `conflict` cites two passages | `unresolved` |
+| The words that make a sentence `checkable` stand in it | `unresolved` |
+| Every number of a statement that is called `supported` stands in a cited passage, also in another unit | Listed in `against` |
+| No rule found a difference, nobody decided something else about the former evidence, and every passage was shown as a whole | Listed in `against` |
+| A `narrative` or an `example` promises, forbids, denies and counts nothing | Listed in `against` |
+| No other model says something else about the same statement | Both are `disputed` |
+
+A suggestion with something in `against`, or one that another model contradicts, is `disputed`. It comes first in `review list` and cannot be taken over. A suggestion counts only for the words and the evidence that it was made for. After a change it is `outdated`.
+
+`assist accept` records your own decision, as `review decide` and `review classify` do. `suggested` in the decision or statement names the suggestion, and `kazproof explain` tells it. `assist dismiss` sets a suggestion aside. The statement goes on waiting, and the same model is not asked the same again.
 
 | `status` of a request | Meaning | Asked again by the next run |
 | --- | --- | --- |
@@ -485,7 +501,7 @@ Both are kept beside the audit. No rule, decision, finding, report or baseline r
 
 A run ends early if a limit could be broken, if the service refuses the key or asks for a payment, or if it used more than a request may use. The exit code is 3 then, and the rest stays with people. A passage that speaks to a model, such as one that asks to ignore instructions, is not sent.
 
-A program of the kind `command` reads one JSON object from its input: `schema` 1, `purpose`, `instructions`, `material` (a text that is JSON itself), `answer_schema`, `max_output_tokens` and `model`. It writes one object: `schema` 1, `status` (`answered`, `refused`, `busy` or `failed`), `text` (the answer as JSON), and if known `model`, `detail`, `wait` in seconds and `usage` with `input_tokens` and `output_tokens`. It starts in an empty folder with a small environment and the one variable that `key` names. It ends, with everything it started, when its time is over.
+A program of the kind `command` reads one JSON object from its input: `schema` 1, `purpose`, `instructions`, `material` (a text that is JSON itself), `answer_schema`, `max_output_tokens` and `model`. It writes one object: `schema` 1, `status` (`answered`, `refused`, `busy` or `failed`), `text` (the answer as JSON), and if known `model`, `detail`, `wait` in seconds and `usage` with `input_tokens` and `output_tokens`. The input is ASCII with escapes, so that every alphabet arrives whatever a program expects. The output is UTF-8 or the same. It starts in an empty folder with a small environment and the one variable that `key` names. It ends, with everything it started, when its time is over.
 
 ### Causes
 

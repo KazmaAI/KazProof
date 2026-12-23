@@ -743,6 +743,10 @@ class Proposal(Record):
         if (self.status in ("accepted", "dismissed")) != (self.actor is not None):
             raise InvalidInput("a person settles a proposal")
 
+    @property
+    def served_as(self) -> str:
+        return f"{self.provider}: {self.model}"
+
 
 @_register("event")
 @dataclass(frozen=True)

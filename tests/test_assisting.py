@@ -20,10 +20,10 @@ from kazproof.app.workspace import open_store
 from kazproof.assist.contract import Reply
 from kazproof.project import load_project
 from kazproof.storage.store import Store
-from support.models import GUIDE, ROWS, STORE, AssistCase, Fake, answered, verdict
+from support.models import GUIDE, ROWS, STORE, AssistCase, Fake, answered, quoting, verdict
 from support.project import source_toml
 
-RIGHT = verdict("contradicted", ("E1", "return sorted(items, reverse=True)"))
+RIGHT = quoting("contradicted")
 
 
 def sorting(request):
@@ -64,7 +64,7 @@ class PermissionTests(AssistCase):
 class AskingTests(AssistCase):
     def test_a_model_sees_the_statement_and_its_evidence_and_nothing_else(self):
         self.permit()
-        fake = Fake(verdict("supported", ("E1", "put(encrypt(report, key))")), RIGHT)
+        fake = Fake(RIGHT, verdict("supported", ("E1", "put(encrypt(report, key))")))
         result = self.assist(fake=fake)
         self.assertEqual(len(fake.requests), 2)
         first = next(x for x in fake.materials() if x["statement"]["text"].startswith("The export"))
@@ -317,7 +317,7 @@ class ReviewWorkTests(AssistCase):
         self.permit()
         busy = Reply("busy", detail="the limit of the service is reached", wait=2, free=True)
         with patch.object(asking, "rest") as rest:
-            result = self.assist(fake=Fake(busy, answered(RIGHT)))
+            result = self.assist(fake=Fake(busy, lambda q: answered(RIGHT(q))))
             self.assertEqual([x.args for x in rest.call_args_list], [(2,)])
             self.assertEqual((result["usage"]["calls"], result["usage"]["statuses"]), (3, {"answered": 2, "busy": 1}))
             fake = Fake(busy)
@@ -379,7 +379,7 @@ class LimitTests(AssistCase):
     def test_a_limit_on_money_counts_all_runs(self):
         text = self.permit().read_text(encoding="utf-8")
         (self.elsewhere / "allowed.toml").write_text(text.replace('cost = "1.00"', 'cost = "0.055"'), encoding="utf-8")
-        fake = Fake(answered(RIGHT, 3000, 500))  # 0.011 for each, and about 0.05 is reserved
+        fake = Fake(lambda q: answered(RIGHT(q), 3000, 500))  # 0.011 for each, and about 0.05 is reserved
         self.assertEqual(self.assist("--limit", "1", fake=fake)["stopped"], None)
         result = self.assist("--limit", "1", "--again", fake=fake, code=3)
         self.assertRegex(result["stopped"], r"helper may cost 0.055 USD, and the next request could bring that to 0\.05\d+")
@@ -387,13 +387,13 @@ class LimitTests(AssistCase):
 
     def test_what_is_not_reported_counts_with_the_most(self):
         self.permit()
-        result = self.assist(fake=Fake(answered(RIGHT, None, None)))
+        result = self.assist(fake=Fake(lambda q: answered(RIGHT(q), None, None)))
         self.assertEqual((result["usage"]["estimated"], result["usage"]["output_tokens"]), (2, 2 * 4096))
         self.assertGreater(result["usage"]["input_tokens"], 2 * 1000)
 
     def test_a_provider_that_uses_more_than_it_may_is_not_asked_again(self):
         self.permit()
-        fake = Fake(answered(RIGHT, 100, 5000))
+        fake = Fake(lambda q: answered(RIGHT(q), 100, 5000))
         result = self.assist(fake=fake, code=3)
         self.assertEqual((len(fake.requests), result["stopped"], result["usage"]["output_tokens"]), (1, "it used more than a request may use", 5000))
 
@@ -427,7 +427,7 @@ class LimitTests(AssistCase):
                     break
                 threading.Event().wait(0.05)
             return Reply("cancelled")
-        fake = Fake(answered(RIGHT), slow)
+        fake = Fake(lambda q: answered(RIGHT(q)), slow)
         with patch.object(asking, "cancelled", seen.is_set), patch.object(assisting, "provider_for", lambda rule: fake):
             self.cli("assist", "run", self.config, "--permissions", self.elsewhere / "allowed.toml", code=130)
         self.assertIn("stopped after 2 requests", self.stderr)
@@ -442,7 +442,7 @@ class LimitTests(AssistCase):
 
         def meanwhile(request):
             self.assist("--purpose", "classify", "--actor", "operator", fake=inner)
-            return answered(RIGHT)
+            return answered(RIGHT(request))
         fake = Fake(meanwhile)
         with patch.object(assisting, "provider_for", lambda rule: fake):
             self.cli("assist", "run", self.config, "--permissions", self.elsewhere / "allowed.toml", code=2)
@@ -484,7 +484,7 @@ class PrivacyTests(AssistCase):
 
     def test_the_name_of_a_model_can_be_a_private_path(self):
         self.permit()
-        self.assist(fake=Fake(answered(RIGHT, model="/home/sam/models/large.bin")))
+        self.assist(fake=Fake(lambda q: answered(RIGHT(q), model="/home/sam/models/large.bin")))
         self.assertRegex(self.result("assist", "usage", self.config)["requests"][0]["served_by"], r"\A\[PATH-\d\]\Z")
 
     def test_the_receipt_names_everything_that_was_chosen(self):

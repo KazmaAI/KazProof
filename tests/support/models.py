@@ -35,6 +35,14 @@ def verdict(said: str, *citations: tuple[str, str], reason: str = "The passage s
     return {"reason": reason, "verdict": said, "citations": [{"passage": p, "quote": q} for p, q in citations]}
 
 
+def quoting(said: str) -> Callable[[Request], dict[str, Any]]:
+    """A verdict that cites the last line of the first passage, whatever was asked."""
+    def answer(request: Request) -> dict[str, Any]:
+        first = json.loads(request.material)["evidence"][0]
+        return verdict(said, (first["id"], first["text"].splitlines()[-1].strip()))
+    return answer
+
+
 class Fake:
     """Answers with what a test gives it, one after another. The last one is repeated."""
 

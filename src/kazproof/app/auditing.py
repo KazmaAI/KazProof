@@ -349,6 +349,8 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
                     continue
                 lines.append(f"  {item.question}: {item.decision.verdict}{'' if item.state == 'fresh' else f' ({item.state})'}  {item.decision.reason}")
                 lines += [f"    changed: {x}" for x in item.reasons]
+                if "suggested" in (item.decision.extra or {}):
+                    lines.append(f"    {item.decision.actor} took over what a model suggested, {item.decision.extra['model']}{' (simulated)' if item.decision.extra['simulated'] else ''}")
                 if not pair and (found := store.find(r.make_id("finding", item.decision.id))) is not None:
                     lines.append(f"    finding for {found.owner}: {'  '.join(x for x in (found.severity, found.status, found.actual.removeprefix(item.decision.reason).strip(), found.reason) if x)}")
                 for ref in item.decision.evidence:

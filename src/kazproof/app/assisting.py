@@ -2,17 +2,20 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from ..assist import tasks
+from ..assist import checks, tasks
 from ..assist.budget import reserve, shortage, spent, written
 from ..domain import records as r
 from ..domain.errors import Cancelled, Conflict, NotPermitted
 from ..domain.wire import digest, loads, utc_text
+from ..evidence.assess import Assessor
 from ..permissions import Assistance
 from ..project import Project, load_project
 from ..storage.store import Change, Clock, Store, system_clock
+from . import suggesting
 from .asking import Asked, ask, interrupted, prepare, provider_for, readable, totals
 from .auditing import assessor, evaluated, inputs, moment_of
 from .outcome import Outcome, count
@@ -54,7 +57,7 @@ def _todo(store: Store, project: Project, rule: Assistance, purpose: str, moment
 def _answered(store: Store, item: Item, purpose: str, rule: Assistance) -> bool:
     """Whether this model was already asked exactly this."""
     found = store.find(proposal_id(item, purpose, rule.name))
-    if found is None or (found.key, found.model) != (item.key, rule.model):
+    if found is None or found.status == "outdated" or (found.key, found.model) != (item.key, rule.model):
         return False
     return found.usage is None or store.get(found.usage).status not in AGAIN
 
@@ -110,23 +113,38 @@ def _write(store: Store, change: Change, item: Item, purpose: str, run: str, rul
                                   simulated=rule.simulated, usage=asked.usage.id if asked.usage else None, proposed_at=now, **values))
 
 
-def _results(purpose: str, task: Task, asked: Asked) -> list[tuple[tuple[Item, ...], dict[str, Any]]]:
-    """What the answer says about every statement of the request."""
+def _verdict(item: Item, said: dict[str, Any], reason: str) -> dict[str, Any]:
+    found = checks.cited(said["citations"], item.passages)
+    if problem := checks.unusable(said["verdict"], found):
+        return {"outcome": "unresolved", "reason": f"{problem} It said {said['verdict']}.", "citations": found}
+    if said["verdict"] == tasks.UNCLEAR:
+        return {"outcome": "unresolved", "reason": f"The model cannot tell. {reason}", "citations": found}
+    return {"outcome": "proposed", "answer": said["verdict"], "reason": reason, "citations": found, "against": checks.against(said["verdict"], item.claim, item.passages, found, differs=item.differs, earlier=item.earlier)}
+
+
+def _kind(item: Item, said: dict[str, Any], reason: str) -> dict[str, Any]:
+    if said["kind"] == tasks.UNCLEAR:
+        return {"outcome": "unresolved", "reason": f"The model cannot tell. {reason}"}
+    if said["kind"] == "checkable" and not checks.quoted(said["quote"], item.sentence.text):
+        return {"outcome": "unresolved", "reason": f"The answer calls it checkable and names words that are not in the sentence: “{said['quote'][:200]}”."}
+    return {"outcome": "proposed", "answer": said["kind"], "reason": reason, "against": checks.doubts(said["kind"], item.claim)}
+
+
+def _results(purpose: str, task: Task, asked: Asked) -> list[tuple[Item, dict[str, Any]]]:
+    """What the answer says about every statement of the request, as far as it stands up to the checks."""
     if asked.status != "answered":
-        return [(same, {"outcome": "unresolved", "reason": _unresolved(asked)}) for same in task.items]
+        return [(x, {"outcome": "unresolved", "reason": _unresolved(asked)}) for x in task.all]
     if purpose == "judge":
-        rows = {"E": asked.data | {"kind": asked.data["verdict"]}}
-        names = ["E"]
-    else:
-        names = [f"S{n}" for n in range(1, len(task.items) + 1)]
-        rows = {x["id"]: x for x in asked.data["answers"]}
-        if sorted(x["id"] for x in asked.data["answers"]) != sorted(names):
-            return [(same, {"outcome": "unresolved", "reason": "The answer cannot be used: it does not answer every sentence exactly once."}) for same in task.items]
-    result = []
-    for name, same in zip(names, task.items):
-        said, reason = rows[name]["kind"], rows[name]["reason"].strip() or "The model gave no reason."
-        result.append((same, {"outcome": "unresolved", "reason": f"The model cannot tell. {reason}"} if said == tasks.UNCLEAR else {"outcome": "proposed", "answer": said, "reason": reason}))
-    return result
+        return [(x, _verdict(x, asked.data, _reason(asked.data))) for x in task.all]
+    names, rows = [f"S{n}" for n in range(1, len(task.items) + 1)], asked.data["answers"]
+    if sorted(x["id"] for x in rows) != sorted(names):
+        return [(x, {"outcome": "unresolved", "reason": "The answer cannot be used: it does not answer every sentence exactly once."}) for x in task.all]
+    said = {x["id"]: x for x in rows}
+    return [(x, _kind(x, said[name], _reason(said[name]))) for name, same in zip(names, task.items) for x in same]
+
+
+def _reason(said: dict[str, Any]) -> str:
+    return said["reason"].strip() or "The model gave no reason."
 
 
 def run(config: Path, *, purpose: str, permissions: Path | None, provider: str | None = None, idents: list[str] = (), again: bool = False, limit: int = SHOWN, as_of: str | None = None, state_dir: Path | None = None,
@@ -135,8 +153,10 @@ def run(config: Path, *, purpose: str, permissions: Path | None, provider: str |
     project = load_project(config, state_dir=state_dir, permissions=permissions)
     rule = _allowed(project, provider, purpose, clock)
     rows: list[r.Proposal] = []
+    moment = moment_of(project, as_of, clock)
     with open_store(project, readonly=False, clock=clock) as store:
-        todo, skipped = _todo(store, project, rule, purpose, moment_of(project, as_of, clock), list(idents), again)
+        todo, skipped = _todo(store, project, rule, purpose, moment, list(idents), again)
+        _retire(store, assessor(store, project, moment), actor)
         chosen, stopped, asked = todo[:limit], "", 0
         before = {u.ref for u in store.heads("usage")}
         if chosen:
@@ -145,8 +165,7 @@ def run(config: Path, *, purpose: str, permissions: Path | None, provider: str |
             client = provider_for(rule)
             for ordinal, task in enumerate(chosen, 1):
                 def keep(change: Change, asked: Asked, task: Task = task) -> None:
-                    for same, values in _results(purpose, task, asked):
-                        rows.extend(_write(store, change, item, purpose, work.id, rule, asked, utc_text(store.clock()), **values) for item in same)
+                    rows.extend(_write(store, change, item, purpose, work.id, rule, asked, utc_text(store.clock()), **values) for item, values in _results(purpose, task, asked))
                 answer = ask(store, work, rule, project.permissions.digest, client, task.ask, ordinal=ordinal, actor=actor, keep=keep)
                 asked = ordinal if answer.status != "limit" else asked
                 if answer.status == "cancelled":
@@ -170,6 +189,15 @@ def run(config: Path, *, purpose: str, permissions: Path | None, provider: str |
     return Outcome("assist run", result, lines, "incomplete" if stopped else "ok")
 
 
+def _retire(store: Store, worker: Assessor, actor: str) -> None:
+    """Suggestions about a former state of a statement, its evidence or the instructions stay in the history only."""
+    known = {p.id for p in suggesting.live(store, worker)}
+    if old := [p for places in suggesting.current(store).values() for p in places if p.id not in known]:
+        with store.change("assist", actor=actor, reason="Suggestions about a former state") as change:
+            for item in old:
+                change.save(replace(item, status="outdated", remark="The statement, its evidence or the question changed."))
+
+
 def described(store: Store, item: r.Proposal) -> dict[str, Any]:
     occurrence = store.get(r.split_ref(item.occurrence)[0])
     return {**r.to_wire(item), "place": title(store, occurrence.id), "text": store.get(occurrence.claim).text}
@@ -179,18 +207,25 @@ def _table(rows: Iterable[dict[str, Any]]) -> list[str]:
     lines = []
     listed = list(rows)
     for row in listed[:SHOWN]:
-        lines += [f"{row['text'][:160]}", f"  {row['place']}  {row['id']}", f"  {(row['answer'] + '. ') if row['answer'] else ''}{row['reason'][:300]}"]
+        by = f", {row['actor']}" if row["actor"] else ""
+        state = "" if row.get("current", True) else f"  {row['status'] if row['status'] != 'open' else 'out of date'}{by}"
+        lines += [f"{row['text'][:160]}", f"  {row['place']}  {row['id']}{state}", f"  {(row['answer'] + '. ') if row['answer'] else ''}{row['reason'][:300]}"]
+        lines += [f"    {c['passage']}: “{c['quote'][:200]}”" for c in row["citations"] if c["status"] == "verbatim"] + [f"    Against it: {x[:300]}" for x in row["against"]]
     if len(listed) > SHOWN:
         lines.append(f"{len(listed) - SHOWN} more in --json")
     return lines
 
 
-def listing(config: Path, *, old: bool = False, state_dir: Path | None = None) -> Outcome:
+def listing(config: Path, *, old: bool = False, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """Suggestions that count now. `old` adds those that a person settled, and those about a former state."""
     project = load_project(config, state_dir=state_dir)
-    with open_store(project) as store:
-        found = [described(store, p) for p in store.heads("proposal") if old or p.status == "open"]
-    found.sort(key=lambda x: (x["outcome"] != "proposed", x["place"], x["question"] or "", x["provider"]))
-    lines = [f"{count(sum(x['outcome'] == 'proposed' for x in found), 'suggestion')}, {count(sum(x['outcome'] != 'proposed' for x in found), 'statement')} without a usable answer", *_table(found)]
+    with open_store(project, clock=clock) as store:
+        now = {p.id: p for p in suggesting.live(store, assessor(store, project, moment_of(project, None, clock)))} if store.count("proposal") else {}
+        places = suggesting.by_place(now.values())
+        found = [{**described(store, p), "current": p.id in now, "disputed": p.id in now and suggesting.disputed(places[r.split_ref(p.occurrence)[0], p.question])} for p in store.heads("proposal") if old or p.id in now]
+    found.sort(key=lambda x: (not x["current"], not x["disputed"], x["outcome"] != "proposed", x["place"], x["question"] or "", x["provider"]))
+    live = [x for x in found if x["current"]]
+    lines = [f"{count(sum(x['outcome'] == 'proposed' for x in live), 'suggestion')}, {sum(x['disputed'] for x in live)} disputed, {count(sum(x['outcome'] != 'proposed' for x in live), 'statement')} without a usable answer", *_table(found)]
     return Outcome("assist list", {"proposals": found}, lines, suppressed=max(0, len(found) - SHOWN))
 
 

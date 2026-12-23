@@ -44,7 +44,7 @@ def places(store: Store, ident: str) -> tuple[list[str], str | None]:
     raise InvalidInput(f"name a claim, occurrence or decision, {ident} is a {record.kind}")
 
 
-def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
+def queue(config: Path, *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     with open_store(project) as store:
         rows = []
@@ -76,11 +76,12 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
             side = pair["other"] or pair["governing"]
             rows.append({"kind": "comparison", "packet": None, "occurrence": side["occurrence"], "claim": side["claim"], "place": comparing.at(side), "text": side["text"],
                          "question": pair["question"], "earlier": None, "decided_by": None, "reason": pair["reason"], "comparison": pair})
-        said = suggesting.current(store)
+        said = suggesting.by_place(suggesting.live(store, assessor(store, project, moment_of(project, None, clock)))) if store.count("proposal") else {}
         for row in rows:
             about = said.get((row["occurrence"], row["question"]), ()) if row["kind"] != "comparison" else ()
-            row["suggestions"] = [{"id": p.id, "provider": p.provider, "model": p.model, "simulated": p.simulated, "answer": p.answer, "reason": p.reason} for p in about]
-    rows.sort(key=lambda x: (KINDS.index(x["kind"]), x["place"], x["question"] or ""))
+            row["suggestions"] = [{"id": p.id, "provider": p.provider, "model": p.model, "simulated": p.simulated, "answer": p.answer, "reason": p.reason, "against": list(p.against)} for p in about]
+            row["disputed"] = suggesting.disputed(about)
+    rows.sort(key=lambda x: (KINDS.index(x["kind"]), not x["disputed"], x["place"], x["question"] or ""))
     kinds = {k: [x for x in rows if x["kind"] == k] for k in KINDS}
     lines = [f"{count(len(kinds['recheck']) + len(kinds['undecided']), 'statement')} waiting for a person"]
     hidden = 0
@@ -90,6 +91,8 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
         lines[0] += f", {count(len(kinds['uncertain']), 'page')} not compared completely"
     if kinds["unclassified"]:
         lines[0] += f", {len(kinds['unclassified'])} not classified"
+    if disputed := sum(x["disputed"] for x in rows):
+        lines[0] += f". {count(disputed, 'suggestion')} of a model {'is' if disputed == 1 else 'are'} disputed, look there first"
     for row in kinds["recheck"] + kinds["undecided"]:
         lines += [f"{row['text'][:160]}", f"  {row['place']}  {row['question']}  {row['claim']}",
                   f"  {'was ' + row['earlier'] + ' by ' + row['decided_by'] + '. ' if row['earlier'] else ''}{row['reason'][:300]}", *_suggested(row)]
@@ -113,10 +116,16 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
 
 
 def _suggested(row: dict[str, Any]) -> list[str]:
-    return [f"    {x['provider']} suggests {x['answer']}: {x['reason'][:200]}" if x["answer"] else f"    {x['provider']}: {x['reason'][:200]}" for x in row["suggestions"]]
+    lines = []
+    for item in row["suggestions"]:
+        lines.append(f"    {item['provider']} suggests {item['answer']}: {item['reason'][:200]}" if item["answer"] else f"    {item['provider']}: {item['reason'][:200]}")
+        lines += [f"      Against it: {x[:200]}" for x in item["against"]]
+    if row["disputed"] and not any(x["against"] for x in row["suggestions"]):
+        lines.append("      The models do not agree.")
+    return lines
 
 
-def _decided(store: Store, item: Assessment, verdict: str, reason: str, actor: str, now: str) -> r.Decision:
+def _decided(store: Store, item: Assessment, verdict: str, reason: str, actor: str, now: str, proposal: r.Proposal | None) -> r.Decision:
     ident = decision_id(item.occurrence.id, item.question)
     prior = store.find(ident)
     evidence = tuple(e.ref for e in item.records if e.kind == "evidence")
@@ -125,10 +134,31 @@ def _decided(store: Store, item: Assessment, verdict: str, reason: str, actor: s
         raise Conflict(f"{item.occurrence.id} has no evidence that can be read now, add some with kazproof claims or decide insufficient")
     rule = item.ruling.verdict if item.ruling and item.claim.predicate else None
     superseded = item.decision.supersedes if item.decision else None
+    extra = {**({"rule": rule} if rule and rule != verdict else {}), **({"suggested": proposal.ref, "model": proposal.served_as, "simulated": proposal.simulated} if proposal else {})}
     return r.Decision(id=ident, rev=prior.rev + 1 if prior else 1, project=store.project, occurrence=item.occurrence.ref, question=item.question,
                       verdict=verdict, reason=reason, method="review", actor=actor, role="reviewer", decided_at=now, evidence=evidence, basis="reviewed",
                       supersedes=superseded, dependency_key=item.key, expires_at=item.ruling.expires_at if item.ruling else None,
-                      decision_owner=item.ruling.owner if item.ruling else None, extra={"rule": rule} if rule and rule != verdict else None)
+                      decision_owner=item.ruling.owner if item.ruling else None, extra=extra or None)
+
+
+def record(store: Store, items: list[Assessment], verdict: str, reason: str, actor: str, *, proposal: r.Proposal | None = None) -> list[r.Decision]:
+    """Write the decision of a person with everything that follows from it. `proposal` is the suggestion that this person took over."""
+    pending, now, said = waiting(store), utc_text(store.clock()), suggesting.current(store)
+    decisions = [_decided(store, a, verdict, reason, actor, now, proposal) for a in items]
+    with store.change("review", actor=actor, reason=reason) as change:
+        for item, decision in zip(items, decisions):
+            for found in item.records:
+                if found.kind != "decision":
+                    change.save(found)
+            change.put(decision)
+            for finding in findings_for(store, [replace(item, decision=decision, state="revised"), *beside(store, item)]):
+                keep(store, change, finding)
+            for packet in pending.get(item.occurrence.id, ()):
+                if any(i.startswith(decision.id) for i in packet.items):
+                    change.save(replace(packet, status="answered", assignee=actor))
+            for other in said.get((item.occurrence.id, item.question), ()):
+                change.save(suggesting.settled(other, proposal, actor, verdict, reason))
+    return decisions
 
 
 def decide(config: Path, ident: str, *, verdict: str, reason: str, question: str | None = None, as_of: str | None = None, state_dir: Path | None = None,
@@ -142,7 +172,7 @@ def decide(config: Path, ident: str, *, verdict: str, reason: str, question: str
             raise Conflict("sources, statements or rules changed since the last evaluation, run kazproof watch first")
         idents, named = places(store, ident)
         question = question or named
-        worker, pending, now = assessor(store, project, moment), waiting(store), utc_text(store.clock())
+        worker = assessor(store, project, moment)
         items = [a for i in idents for a in worker.assess(i) if a.question and question in (None, a.question)]
         if not items:
             raise InvalidInput(f"{ident} has no evidence for {question or 'any question'}")
@@ -150,22 +180,27 @@ def decide(config: Path, ident: str, *, verdict: str, reason: str, question: str
             raise InvalidInput(f"name one --question, {ident} answers {', '.join(sorted({a.question for a in items}))}")
         if any(a.state == "gone" for a in items):
             raise Conflict("the statement is no longer in its document, confirm that with kazproof review remove")
-        decisions = [_decided(store, a, verdict, reason.strip(), actor, now) for a in items]
-        with store.change("review", actor=actor, reason=reason.strip()) as change:
-            for item, decision in zip(items, decisions):
-                for record in item.records:
-                    if record.kind != "decision":
-                        change.save(record)
-                change.put(decision)
-                for finding in findings_for(store, [replace(item, decision=decision, state="revised"), *beside(store, item)]):
-                    keep(store, change, finding)
-                for packet in pending.get(item.occurrence.id, ()):
-                    if any(i.startswith(decision.id) for i in packet.items):
-                        change.save(replace(packet, status="answered", assignee=actor))
+        decisions = record(store, items, verdict, reason.strip(), actor)
         rows: list[dict[str, Any]] = [r.to_wire(d) for d in decisions]
     lines = [f"{d.verdict}  {d.question}  {d.occurrence}" for d in decisions]
-    lines += [f"  A rule would have decided {d.extra['rule']}" for d in decisions if d.extra]
+    lines += [f"  A rule would have decided {d.extra['rule']}" for d in decisions if d.extra and "rule" in d.extra]
     return Outcome("review decide", {"decisions": rows}, lines)
+
+
+def sort(store: Store, claims: list[r.Claim], disposition: str, reason: str, actor: str, *, proposal: r.Proposal | None = None) -> None:
+    """Write what a person says about the kind of these statements."""
+    decided = [c.id for c in claims if disposition in ("narrative", "example") and linked(store, c.id)]
+    if decided:
+        raise Conflict(f"{decided[0]} has evidence and decisions, it cannot become {disposition}")
+    said = suggesting.current(store)
+    with store.change("classify", actor=actor, reason=reason) as change:
+        for claim in claims:
+            extra = {**(claim.extra or {}), "classified_by": actor, "classified_as": reason, **({"suggested": proposal.ref} if proposal else {})}
+            saved = change.save(replace(claim, disposition=disposition, extra=extra))
+            for occurrence in store.referrers(claim.id, kind="occurrence", role="claim"):
+                change.save(replace(occurrence, claim=saved.ref))
+                for other in said.get((occurrence.id, None), ()):
+                    change.save(suggesting.settled(other, proposal, actor, disposition, reason))
 
 
 def classify(config: Path, idents: list[str], *, disposition: str, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
@@ -182,15 +217,7 @@ def classify(config: Path, idents: list[str], *, disposition: str, reason: str, 
                 raise InvalidInput(f"name a claim or occurrence, {ident} is a {record.kind}")
             _own(store, record)
             claims[record.id] = record
-        decided = [c.id for c in claims.values() if disposition in ("narrative", "example") and linked(store, c.id)]
-        if decided:
-            raise Conflict(f"{decided[0]} has evidence and decisions, it cannot become {disposition}")
-        with store.change("classify", actor=actor, reason=reason.strip()) as change:
-            for claim in claims.values():
-                extra = {**(claim.extra or {}), "classified_by": actor, "classified_as": reason.strip()}
-                saved = change.save(replace(claim, disposition=disposition, extra=extra))
-                for occurrence in store.referrers(claim.id, kind="occurrence", role="claim"):
-                    change.save(replace(occurrence, claim=saved.ref))
+        sort(store, list(claims.values()), disposition, reason.strip(), actor)
     return Outcome("review classify", {"claims": sorted(claims), "disposition": disposition}, [f"{disposition}  {c.text[:160]}" for c in claims.values()])
 
 

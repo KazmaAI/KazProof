@@ -234,6 +234,18 @@ Applies to S08 and S11.
 
 Applies to S09 and S10.
 
+## D032 · A suggestion has to stand up to its own sources · initial design
+
+24 December 2026. A model can quote words that nobody wrote, and it can be right for a wrong reason. Whoever reads its answer under time pressure sees neither. So the answer is compared with what the model was shown, and with what rules already know.
+
+- **One wrong citation spoils the answer.** A quotation has to stand in the passage word by word. An answer with one invented quotation is no suggestion, even if others are right. The alternative of dropping only the wrong ones was rejected, because the reason may rest on them.
+- **Checks only take trust away.** No check makes a verdict better or turns it into another one. What passes is still a suggestion.
+- **A dispute goes to a person first.** If a rule, a number, an earlier decision or a second model speaks against a suggestion, it cannot be taken over in one step. The evidence has to be looked at, with the usual commands. Agreement of two models is no proof, and it is not shown as one.
+- **Taking over is a decision of the person.** It is recorded under the name of that person with the reason they give. A model cannot be the actor. The record says where the verdict came from, so that an audit can look at such decisions separately.
+- **The statement has to be the same.** A suggestion is bound to the exact words and evidence that were shown. A change makes it outdated, and it is not carried over.
+
+Applies to S09, S10 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

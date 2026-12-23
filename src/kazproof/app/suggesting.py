@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..assist import prose, redact, tasks
 from ..assist.contract import Question
@@ -16,6 +16,7 @@ from ..storage.store import Store
 from .auditing import waiting
 
 RULES = (tasks.VERSION, prose.VERSION, redact.VERSION)
+COMPARED = ("statement", "interface", "invocation")  # evidence that rules compare word by word
 
 
 @dataclass(frozen=True)
@@ -26,8 +27,11 @@ class Item:
     question: str | None
     key: str
     sentence: tasks.Sentence
+    claim: r.Claim
     passages: tuple[tasks.Passage, ...] = ()
     sources: frozenset[str] = frozenset()  # whose text it would show
+    differs: tuple[str, ...] = ()  # what rules found different, without being able to decide
+    earlier: tuple[str, str] | None = None  # who decided what about the former evidence
 
 
 @dataclass(frozen=True)
@@ -79,7 +83,9 @@ def judged(store: Store, worker: Assessor, item: Assessment) -> Item | None:
     passages = tuple(passage(worker, s, e) for s, e in zip(selectors, found))
     sentence = _sentence(item.occurrence, item.claim)
     key = digest(["judge", RULES, tasks.judging(sentence, item.question, passages).material])
-    return Item(item.occurrence, item.question, key, sentence, passages, frozenset(map(_name, (item.occurrence.source, *(s.source for s in selectors)))))
+    differs = tuple(c.judgment.reason for c in item.ruling.used if c.form in COMPARED and c.judgment and c.judgment.state == "unknown") if item.ruling else ()
+    before = item.decision if item.state == "stale" and item.decision and item.decision.basis == "reviewed" else None
+    return Item(item.occurrence, item.question, key, sentence, item.claim, passages, frozenset(map(_name, (item.occurrence.source, *(s.source for s in selectors)))), differs, (before.actor, before.verdict) if before else None)
 
 
 def undecided(store: Store) -> dict[str, set[str]]:
@@ -125,7 +131,7 @@ def to_classify(store: Store, only: Iterable[str] | None = None) -> list[Item]:
         if chosen is None or occurrence.id in chosen:
             sentence = _sentence(occurrence, claim)
             key = digest(["classify", RULES, sentence.text, sentence.under, sentence.scope])
-            found.append(Item(occurrence, None, key, sentence, (), frozenset([_name(occurrence.source)])))
+            found.append(Item(occurrence, None, key, sentence, claim, (), frozenset([_name(occurrence.source)])))
     return found
 
 
@@ -152,10 +158,38 @@ def proposal_id(item: Item, purpose: str, provider: str) -> str:
     return r.make_id("proposal", purpose, item.occurrence.id, item.question, provider)
 
 
-def current(store: Store) -> dict[tuple[str, str | None], list[r.Proposal]]:
-    """Open suggestions by occurrence and question."""
+def _open(store: Store) -> list[r.Proposal]:
+    return [p for p in store.heads("proposal") if p.status == "open"]
+
+
+def by_place(items: Iterable[r.Proposal]) -> dict[tuple[str, str | None], list[r.Proposal]]:
     result: dict[tuple[str, str | None], list[r.Proposal]] = {}
-    for item in store.heads("proposal"):
-        if item.status == "open":
-            result.setdefault((r.split_ref(item.occurrence)[0], item.question), []).append(item)
+    for item in items:
+        result.setdefault((r.split_ref(item.occurrence)[0], item.question), []).append(item)
     return result
+
+
+def current(store: Store) -> dict[tuple[str, str | None], list[r.Proposal]]:
+    """Open suggestions by occurrence and question, also those about a former state."""
+    return by_place(_open(store))
+
+
+def live(store: Store, worker: Assessor) -> list[r.Proposal]:
+    """Open suggestions about statements that still wait, and about exactly the evidence that they have now."""
+    items = _open(store)
+    asked = {p: {r.split_ref(x.occurrence)[0] for x in items if x.purpose == p} for p in ("judge", "classify")}
+    now = {(x.occurrence.id, x.question, x.key) for x in (*(to_judge(store, worker, asked["judge"])[0] if asked["judge"] else ()), *(to_classify(store, asked["classify"]) if asked["classify"] else ()))}
+    return [p for p in items if (r.split_ref(p.occurrence)[0], p.question, p.key) in now]
+
+
+def disputed(about: Iterable[r.Proposal]) -> bool:
+    """A rule or another model says something else, so a person looks there first."""
+    about = [p for p in about if p.outcome == "proposed"]
+    return any(p.against for p in about) or len({p.answer for p in about}) > 1
+
+
+def settled(item: r.Proposal, taken: r.Proposal | None, actor: str, answer: str, reason: str) -> r.Proposal:
+    """A suggestion after a person decided. What this person did not take over is only out of date."""
+    if taken is not None and item.id == taken.id:
+        return replace(item, status="accepted", actor=actor, remark=reason)
+    return replace(item, status="outdated", remark=f"{actor} decided {answer}.")
