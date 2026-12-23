@@ -7,13 +7,15 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.wire import plain
-from ..evidence import site
 from ..evidence.assess import SEVERITIES, Assessment
-from ..evidence.links import SITE_PAGE, WITHDRAWN
+from ..evidence.comparisons import IMPACT
+from ..evidence.links import PAIRED, SITE_PAGE, TRANSLATED, WITHDRAWN
+from ..evidence.points import Point, key, points_of
 from ..storage.store import Store
 
 CLOSED = ("closed", "withdrawn", "accepted")
 WRONG = ("contradicted", "conflict")
+TYPE = {SITE_PAGE: "publication", TRANSLATED: "translation"}
 
 
 def _rules(store: Store, item: Assessment) -> bool:
@@ -77,15 +79,15 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
     return None
 
 
-# Differences between a written page and a site -------------------------------------------------------------------
+# Differences between whole pages ---------------------------------------------------------------------------------
 
 def findings_for(store: Store, items: Iterable[Assessment]) -> list[r.Finding]:
-    """New and changed findings of one batch. A site can have several on one page and one on many pages."""
+    """New and changed findings of one batch. A pair of pages can have several, and one can concern many pages."""
     result: dict[str, r.Finding] = {}
     for item in items:
         if item.decision is None:
             continue
-        if item.occurrence.method != SITE_PAGE:
+        if item.occurrence.method not in PAIRED:
             if (found := finding_for(store, item)) is not None:
                 result[found.id] = found
             continue
@@ -93,10 +95,10 @@ def findings_for(store: Store, items: Iterable[Assessment]) -> list[r.Finding]:
         if item.decision.method == "review" and item.decision.verdict in WRONG and not points:
             if (found := finding_for(store, item)) is not None:  # A person saw what no rule did.
                 result[found.id] = found
-        name = _site(item)
-        groups: dict[str, list[site.Point]] = {}
+        name = _group(item)
+        groups: dict[str, list[Point]] = {}
         for point in points:
-            groups.setdefault(_ident(item.decision.id, name, point), []).append(point)
+            groups.setdefault(_ident(item, name, point), []).append(point)
         for ident, members in groups.items():
             result[ident] = _joined(store, result.get(ident) or store.find(ident), item, name, members)
         for found in store.referrers(item.decision.id, kind="finding", role="decisions"):
@@ -106,25 +108,26 @@ def findings_for(store: Store, items: Iterable[Assessment]) -> list[r.Finding]:
     return list(result.values())
 
 
-def _site(item: Assessment) -> str:
-    return (item.claim.extra or {}).get("site", "")
+def _group(item: Assessment) -> str:
+    """The site or the translation that describes the pair."""
+    return (item.claim.extra or {}).get(item.occurrence.method, "")
 
 
 def _observed(item: Assessment) -> Mapping[str, Any] | None:
     return next((e.observed for e in item.records if e.kind == "evidence" and isinstance(e.observed, Mapping) and "points" in e.observed), None)
 
 
-def _points(item: Assessment) -> list[site.Point]:
-    """What the decision holds against the site. A person can decide that all of it is right."""
+def _points(item: Assessment) -> list[Point]:
+    """What the decision holds against the page. A person can decide that all of it is right."""
     observed = _observed(item)
     if observed is None or item.decision.verdict not in WRONG:
         return []
-    return [p for p in site.points_of(observed) if not p.open]
+    return [p for p in points_of(observed) if not p.open]
 
 
-def _ident(decision: str, name: str, point: site.Point) -> str:
+def _ident(item: Assessment, name: str, point: Point) -> str:
     """One defect that many pages share, such as an old label or a rule of a style sheet, is one finding."""
-    return r.make_id("finding", "site", name, point.kind, point.cause) if point.cause else r.make_id("finding", decision, site.key(point))
+    return r.make_id("finding", item.occurrence.method, name, point.kind, point.cause) if point.cause else r.make_id("finding", item.decision.id, key(point))
 
 
 def _members(found: r.Finding) -> dict[str, list[str]] | None:
@@ -132,9 +135,9 @@ def _members(found: r.Finding) -> dict[str, list[str]] | None:
     return {k: list(v) for k, v in members.items()} if members is not None else None
 
 
-def _joined(store: Store, found: r.Finding | None, item: Assessment, name: str, points: list[site.Point]) -> r.Finding:
+def _joined(store: Store, found: r.Finding | None, item: Assessment, name: str, points: list[Point]) -> r.Finding:
     first = min(points, key=lambda p: SEVERITIES.index(p.severity))
-    keys = sorted({site.key(p)[:16] for p in points})
+    keys = sorted({key(p)[:16] for p in points})
     members = (_members(found) or {}) if found else {}
     if found is not None and found.status == "awaiting_verification":
         members = {}  # What the pages had before was gone, so only what is there now counts.
@@ -146,13 +149,14 @@ def _joined(store: Store, found: r.Finding | None, item: Assessment, name: str, 
     if shows == item.decision.id or shows not in members:
         shows = item.decision.id
         common.update(title=first.told[:300], actual=first.told)
-    extra = {"site": name, "difference": first.kind, "cause": first.cause, "severity": derived, "shows": shows, "members": dict(sorted(members.items()))}
+    method = item.occurrence.method
+    extra = {method: name, "difference": first.kind, "cause": first.cause, "severity": derived, "shows": shows, "members": dict(sorted(members.items()))}
     if found is None:
-        return r.Finding(id=_ident(item.decision.id, name, first), rev=1, project=store.project, type=f"publication/{first.kind}", severity=derived, owner=item.decision.decision_owner or "publication",
-                         impact=site.IMPACT.get(first.kind, site.IMPACT[""]), status="open", extra=extra, **common)
+        return r.Finding(id=_ident(item, name, first), rev=1, project=store.project, type=f"{TYPE[method]}/{first.kind}", severity=derived, owner=item.decision.decision_owner or TYPE[method],
+                         impact=IMPACT[method].get(first.kind, IMPACT[method][""]), status="open", extra=extra, **common)
     again = found.status in ("closed", "awaiting_verification")
     wider = found.status in ("accepted", "withdrawn") and fresh
-    changed = {"status": "open", "reason": "The site shows the same difference again." if again else f"The difference that was {found.status} now also concerns {item.occurrence.path}."} if again or wider else {}
+    changed = {"status": "open", "reason": "The page has the same difference again." if again else f"The difference that was {found.status} now also concerns {item.occurrence.path}."} if again or wider else {}
     severity = derived if found.severity == (found.extra or {}).get("severity") else found.severity  # A person may have changed it.
     return replace(found, severity=severity, extra=extra, **common, **changed)
 
@@ -162,7 +166,7 @@ def _words(store: Store, decision: str, keys: list[str]) -> str:
     for ref in store.get(decision).evidence:
         observed = store.get(r.split_ref(ref)[0]).observed
         if isinstance(observed, Mapping) and "points" in observed:
-            return next((p.told for p in site.points_of(observed) if site.key(p)[:16] in keys), "")
+            return next((p.told for p in points_of(observed) if key(p)[:16] in keys), "")
     return ""
 
 
@@ -179,7 +183,7 @@ def _left(store: Store, found: r.Finding, item: Assessment) -> r.Finding:
         return replace(found, decisions=tuple(sorted(members)), extra=extra, **words)
     if found.status in (*CLOSED, "awaiting_verification"):
         return found
-    reason = item.decision.reason if item.decision.method == WITHDRAWN else "A person decided that the page is right." if item.decision.method == "review" else "The site no longer shows this difference."
+    reason = item.decision.reason if item.decision.method == WITHDRAWN else "A person decided that the page is right." if item.decision.method == "review" else "The page no longer has this difference."
     return replace(found, status="awaiting_verification", reason=reason)
 
 
@@ -191,5 +195,5 @@ def _blind(item: Assessment, found: r.Finding) -> bool:
     if observed is None:
         return True
     keys = (_members(found) or {}).get(item.decision.id, [])
-    return any(p.open and p.kind in ("page", "more") or p.kind == "more" or p.open and (p.kind == "style" and kind == "hidden" or p.kind == "string" and kind == "string" or site.key(p)[:16] in keys)
-               for p in site.points_of(observed))
+    return any(p.open and p.kind in ("page", "more") or p.kind == "more" or p.open and (p.kind == "style" and kind == "hidden" or p.kind == "string" and kind == "string" or key(p)[:16] in keys)
+               for p in points_of(observed))

@@ -9,7 +9,8 @@ from typing import Any
 
 from kazproof.domain.wire import digest_bytes
 from kazproof.evidence.past import Past
-from kazproof.evidence.site import Examined, Publication
+from kazproof.evidence.points import Examined
+from kazproof.evidence.site import Publication
 from kazproof.evidence.view import View
 from kazproof.sources.manifest import Manifest, content_entry
 from kazproof.sources.routes import Route, Site
@@ -32,7 +33,7 @@ def publication(written: Mapping[str, str], shown: Mapping[str, str], *, before:
     history = [capture("docs", x, blobs, f"r{n}") for n, x in enumerate([*before, written], 1)]
     past = Past()
     for number, manifest in enumerate(history):
-        past.add(f"snapshot:{number}", manifest)
+        past.add(f"snapshot:{number}", number, manifest)
     site = Site("help", "docs", "site", options.pop("routes", ROUTES), **options)
     return Publication(site, View("source:docs", "snapshot:docs", history[-1], blobs.__getitem__), View("source:site", "snapshot:site", capture("site", shown, blobs), blobs.__getitem__),
                        languages, lambda: past)

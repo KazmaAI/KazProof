@@ -7,6 +7,8 @@ from ..domain import records as r
 from ..storage.store import Store
 
 SITE_PAGE = "site"  # method of a statement that kazproof makes about a whole page of a site
+TRANSLATED = "translation"  # and about a whole page and its version in another language
+PAIRED = (SITE_PAGE, TRANSLATED)  # statements about whole pages, which nobody wrote
 DERIVED = "derived"  # method of a link that a rule made, which a rule may also withdraw
 WITHDRAWN = "withdrawn"  # method of a decision whose question no longer has any link
 

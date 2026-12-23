@@ -692,7 +692,7 @@ def _example(left: Unit, right: Unit) -> list[tuple[str, str, str]]:
 
 # Whole pages ----------------------------------------------------------------------------------------------------
 
-def _name(tag: str) -> str:
+def name_of(tag: str) -> str:
     return language(tag).name or tag
 
 
@@ -888,16 +888,16 @@ class Comparison:
         kinds = one.attrs.get("notice"), two.attrs.get("notice")
         first = not any(self.left.units[k].attrs.get("notice") == kinds[0] for k in (group.left[0].unit - 1,) if k >= 0 and self.left.units[k].form != "label")
         if kinds[0] != kinds[1] and kinds[0] in SEVERE and kinds[1] not in SEVERE and one.form != "label" and first:
-            self.add("notice", "High" if kinds[1] else "Medium", f"The {kinds[0]} {quote(one.text)} is {f'only a {kinds[1]}' if kinds[1] else 'ordinary text'} in the {_name(self.right.tag)} version", one, two)
+            self.add("notice", "High" if kinds[1] else "Medium", f"The {kinds[0]} {quote(one.text)} is {f'only a {kinds[1]}' if kinds[1] else 'ordinary text'} in the {name_of(self.right.tag)} version", one, two)
 
     def compare(self, left: Sense, right: Sense, one: Unit | None, two: Unit | None, what: str = "The passage") -> None:
         told = f"{what} {quote(left.text)}"
         said = dict(left=one, right=two, text=left.text, shown=right.text)
         wrong, alone = _figures(left, right)
         for before, after in wrong:
-            self.add("value", "High", f"{told} says {before}, the {_name(self.right.tag)} version says {after}", **said)
+            self.add("value", "High", f"{told} says {before}, the {name_of(self.right.tag)} version says {after}", **said)
         for text, base, side in alone:
-            point = self.add("value", "High", f"{told} says {text}, which the {_name(self.right.tag)} version leaves out" if side == "left" else f"The {_name(self.right.tag)} version of {quote(left.text)} adds {text}", **said)
+            point = self.add("value", "High", f"{told} says {text}, which the {name_of(self.right.tag)} version leaves out" if side == "left" else f"The {name_of(self.right.tag)} version of {quote(left.text)} adds {text}", **said)
             self.gaps.append(Gap(point, **{"lost" if side == "left" else "extra": f"value {base}"}))
         meaning, scope = _meaning(left, right)
         for kind, reasons in (("meaning", meaning), ("scope", scope)):
@@ -908,14 +908,14 @@ class Comparison:
                 self.add(kind, "Medium", f"{told} may differ: {', '.join(x for x, _ in reasons)}", open=True, **said)
         for name in sorted(left.terms & self.context.scoped - right.terms):
             if not any(p.kind == "scope" and p.text == left.text and not p.open for p in self.result.points):
-                self.add("scope", "High", f"{told} applies to {name}, which the {_name(self.right.tag)} version does not say", **said)
+                self.add("scope", "High", f"{told} applies to {name}, which the {name_of(self.right.tag)} version does not say", **said)
         for kind, before, after in _codes(left, right, self.everywhere):
             if kind == "direction":
                 self.add(kind, "High", f"{quote(before)} contains characters that nobody sees, so a copy of it does not work" if _visible(after) == _visible(before) else f"{quote(before)} reads {quote(after)}, its parts changed places", **said)
             elif after:
                 self.add(kind, "High", f"{quote(before)} became {quote(after)}", **said)
             else:
-                self.add(kind, "Medium", f"{told} mentions {quote(before)}, the {_name(self.right.tag)} version does not", **said)
+                self.add(kind, "Medium", f"{told} mentions {quote(before)}, the {name_of(self.right.tag)} version does not", **said)
         self._labels(left, right, one, two)
 
     def _labels(self, left: Sense, right: Sense, one: Unit | None, two: Unit | None) -> None:
@@ -978,7 +978,7 @@ class Comparison:
                 lost -= set(mine[a]) if len(matched) == wide[0] else {mine[a][x] for x in range(len(mine[a]))}
             for x in range(wide[0]):
                 if x not in matched and x < len(mine[0]):
-                    self.add("missing", "Medium", f"The column {quote(self.left.units[mine[0][x]].text)} is missing in the {_name(self.right.tag)} version", self.left.units[mine[0][x]], None)
+                    self.add("missing", "Medium", f"The column {quote(self.left.units[mine[0][x]].text)} is missing in the {name_of(self.right.tag)} version", self.left.units[mine[0][x]], None)
         self.lost |= lost
 
     def _columns(self, mine: list[list[int]], theirs: list[list[int]], senses: list[dict[int, Sense]], scale: Scale) -> list[tuple[int, int]]:
@@ -994,7 +994,7 @@ class Comparison:
         if None not in answers:
             if answers[0] != answers[1]:
                 place = " in ".join(quote(x) for x in (one.attrs.get("row_name"), one.attrs.get("column_name")) if x)
-                self.add("meaning", "High", f"The cell {quote(one.text)}{f' of {place}' if place else ''} says {quote(two.text)} in the {_name(self.right.tag)} version", one, two)
+                self.add("meaning", "High", f"The cell {quote(one.text)}{f' of {place}' if place else ''} says {quote(two.text)} in the {name_of(self.right.tag)} version", one, two)
             return
         self.compare(senses[0][left], senses[1][right], one, two, "The cell")
 
@@ -1012,11 +1012,11 @@ class Comparison:
             wrong = next((n for n in range(1, len(places)) if places[n] < places[n - 1]), None)
             if wrong is not None:
                 one, before = self.left.units[members[wrong]], self.left.units[members[wrong - 1]]
-                self.add("order", "High", f"The step {quote(before.text)} comes after {quote(one.text)} in the {_name(self.right.tag)} version", before, self.right.units[places[wrong]], text=before.text)
+                self.add("order", "High", f"The step {quote(before.text)} comes after {quote(one.text)} in the {name_of(self.right.tag)} version", before, self.right.units[places[wrong]], text=before.text)
 
     def _untranslated(self) -> None:
         """Passages in the original language. A whole section or page is one point."""
-        units, name = self.right.units, _name(self.left.tag)
+        units, name = self.right.units, name_of(self.left.tag)
         spoken = [i for i, u in enumerate(units) if u.form != "code" and re.search(r"[^\W\d_]{2}", _CODE.sub("", u.text))]
         if self.foreign and len(self.foreign) >= 0.8 * len(spoken):
             self.add("untranslated", "Medium", f"The page is still in {name}", None, units[min(self.foreign)], text="page", shown=units[min(self.foreign)].text)
@@ -1041,12 +1041,12 @@ class Comparison:
         """Links and pictures. One that stands in a missing passage is no further defect."""
         kept = lambda ref: next((i for i, u in enumerate(self.left.units) if u.start <= ref.start < max(u.end, u.start + 1)), None)  # noqa: E731
         there = Counter()
-        name = _name(self.right.tag)
+        name = name_of(self.right.tag)
         for ref in self.right.links:
             target, other = self.context.target(ref.target, True)
             there[target] += 1
             if other:
-                self.result.points.append(Point("link", "Low", ref.text, f"{quote(ref.text)} leads to {ref.target}, the {_name(self.left.tag)} page, although there is one in {name}", None, ref.target, ref.line))
+                self.result.points.append(Point("link", "Low", ref.text, f"{quote(ref.text)} leads to {ref.target}, the {name_of(self.left.tag)} page, although there is one in {name}", None, ref.target, ref.line))
         for ref in self.left.links:
             target = self.context.target(ref.target, False)[0]
             if there[target] > 0:
@@ -1072,11 +1072,11 @@ class Comparison:
             if ref.text and not other.text:
                 self.result.points.append(Point("image", "Low", ref.text, f"The picture {quote(ref.text)} has no description in the {name} version", ref.line, other.target, other.line))
             elif ref.text and foreign(other.text, self.right.tag, self.left.tag, ref.text):
-                self.result.points.append(Point("image", "Low", ref.text, f"The description {quote(other.text)} of a picture is still in {_name(self.left.tag)}", ref.line, other.text, other.line))
+                self.result.points.append(Point("image", "Low", ref.text, f"The description {quote(other.text)} of a picture is still in {name_of(self.left.tag)}", ref.line, other.text, other.line))
 
     def _settings(self) -> None:
         """Title, description and other texts in the settings of the page."""
-        name = _name(self.right.tag)
+        name = name_of(self.right.tag)
         for key_, (text, line) in self.left.settings.items():
             kind = "title" if key_ in ("title", "sidebar_label", "nav_title", "linkTitle", "short_title", "og:title") else "description" if key_ in ("description", "summary", "og:description") else ""
             if not kind:
@@ -1087,7 +1087,7 @@ class Comparison:
                 self.result.points.append(Point(kind, severity, text, f"The {key_} {quote(text)} is missing in the {name} version", line))
             elif foreign(other[0], self.right.tag, self.left.tag, text):
                 if not any(p.kind == "untranslated" and p.text == "page" for p in self.result.points):
-                    self.result.points.append(Point(kind, severity, text, f"The {key_} {quote(other[0])} is still in {_name(self.left.tag)}", line, *other))
+                    self.result.points.append(Point(kind, severity, text, f"The {key_} {quote(other[0])} is still in {name_of(self.left.tag)}", line, *other))
             else:
                 unit = Unit(kind, text, text, line, 0)
                 self.compare(Sense(text, self.left.tag, self.right.tag), Sense(other[0], self.right.tag, self.left.tag), unit, Unit(kind, other[0], other[0], other[1], 0), f"The {key_}")
@@ -1113,8 +1113,8 @@ class Comparison:
         self._tables()
         for piece in missing:
             if piece.unit not in self.lost and not self.foreign:
-                self.add("missing", gravity(piece.text, self.left.tag, left[piece.unit].attrs.get("notice", "")), f"The sentence {quote(piece.text)} is missing in the {_name(self.right.tag)} version", left[piece.unit], right[self.stands[piece.unit]], text=piece.text)
-        self.result.points += lost_points(left, {i for i in self.lost if left[i].form != "label"}, "", self.left.tag, f"is missing in the {_name(self.right.tag)} version")
+                self.add("missing", gravity(piece.text, self.left.tag, left[piece.unit].attrs.get("notice", "")), f"The sentence {quote(piece.text)} is missing in the {name_of(self.right.tag)} version", left[piece.unit], right[self.stands[piece.unit]], text=piece.text)
+        self.result.points += lost_points(left, {i for i in self.lost if left[i].form != "label"}, "", self.left.tag, f"is missing in the {name_of(self.right.tag)} version")
         self._order(groups)
         self._added(extra)
         for index, unit in enumerate(right):

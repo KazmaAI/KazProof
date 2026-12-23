@@ -250,15 +250,19 @@ class PageTests(unittest.TestCase):
 class PastTests(unittest.TestCase):
     def history(self, *states: str) -> Past:
         past, blobs = Past(), {}
-        for state in states:
-            past.add(f"snapshot:{state}", capture("docs", {"a.md": state, "b.md": "same"}, blobs, f"r-{state}"))
+        for number, state in enumerate(states, 1):
+            past.add(f"snapshot:{state}", number, capture("docs", {"a.md": state, "b.md": "same"}, blobs, f"r-{state}"))
         return past
 
     def test_latest_content_comes_first_and_once(self):
         past = self.history("one", "two", "one")
-        self.assertEqual([(when, e.blob) for e, when in past.contents["a.md"]], [("r-one", digest_bytes(b"one")), ("r-two", digest_bytes(b"two"))])
-        self.assertEqual((past.snapshots, len(past.contents["b.md"])), (["snapshot:two", "snapshot:one"], 1))
+        self.assertEqual([(c.revision, c.entry.blob, c.since) for c in past.contents["a.md"]], [("r-one", digest_bytes(b"one"), 3), ("r-two", digest_bytes(b"two"), 2)])
+        self.assertEqual(past.captures, [("snapshot:one", 1), ("snapshot:two", 2), ("snapshot:one", 3)])
+        self.assertEqual([(c.revision, c.since) for c in past.contents["b.md"]], [("r-one", 1)])  # It never changed.
         self.assertEqual(Past.decode(past.encode()), past)
+
+    def test_a_summary_of_another_schema_is_built_again(self):
+        self.assertIsNone(Past.decode(self.history("one").encode().replace(b'"schema":2', b'"schema":1')))
 
 
 if __name__ == "__main__":

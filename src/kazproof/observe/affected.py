@@ -9,7 +9,8 @@ from ..domain import records as r
 from ..domain.errors import IntegrityError, NotFound
 from ..domain.wire import digest
 from ..evidence.authority import Authority
-from ..evidence.site import shared, site_from
+from ..evidence.comparisons import historic, shared, sources, spec_from
+from ..evidence.links import PAIRED
 from ..evidence.view import View
 from ..project import Rule
 from ..storage.store import Store
@@ -52,10 +53,10 @@ def _policy(base: Mapping[str, Any], now: Mapping[str, Any]) -> list[dict[str, A
         if left.get(name) != right.get(name):
             found.append({"kind": "rule", "name": name, "change": "removed" if name not in right else "added" if name not in left else "modified",
                           "before": left.get(name), "after": right.get(name)})
-    before, after = ({x["id"]: x for x in side.get("sites", ())} for side in (base, now))
+    before, after = ({(x["method"], x["id"]): x for x in side.get("pairs", ())} for side in (base, now))
     for name in sorted({*before, *after}):
         if before.get(name) != after.get(name):
-            found.append({"kind": "site", "name": name, "change": "removed" if name not in after else "added" if name not in before else "modified",
+            found.append({"kind": name[0], "name": name[1], "change": "removed" if name not in after else "added" if name not in before else "modified",
                           "fields": sorted(k for k in before[name] if before[name][k] != after[name].get(k)) if name in before and name in after else []})
     limits = [side.get("max_age_days") for side in (base, now)]
     if limits[0] != limits[1]:
@@ -87,15 +88,15 @@ def _tests(store: Store) -> list[str]:
     return [s.id for s in runs if any(o.source in ruling for b in store.referrers(s.id, kind="binding") if b.role != "none" for o in store.referrers(b.claim, kind="occurrence", role="claim"))]
 
 
-def _counterparts(graph: Graph, source: str, site: str) -> list[str]:
-    return [s.id for s in graph.trees(source) if s.form == "counterpart" and s.key.split(":")[1] == site]
+def _counterparts(store: Store, graph: Graph, method: str, name: str) -> list[str]:
+    return [s.id for source in store.heads("source") for s in graph.trees(source.id) if s.form == "counterpart" and s.key.split(":")[:2] == [method, name]]
 
 
 def _between(store: Store, source: str, before: str | None, after: str) -> bool:
     """Whether the source was captured more often than once since the evaluation, so that a comparison of both ends misses a state."""
     if before == after:
         return False
-    return digest(store.recorded("snapshot", source=source)[:-1]) != before
+    return digest(store.captures(source)[:-1]) != before
 
 
 def find(store: Store, base: Mapping[str, Any] | None, now: Mapping[str, Any], *, older: Callable[[str], View],
@@ -138,19 +139,21 @@ def find(store: Store, base: Mapping[str, Any] | None, now: Mapping[str, Any], *
                 node = record if record.kind == "occurrence" else graph.record(record.selector)
                 if node.source in unsettled:
                     starts.setdefault(node.id, (Edge("place", node.source, node.id, f"its place was {status} before this source changed"),))
-    for data in now.get("sites", ()):  # Some facts concern every page of a site, such as which pages exist and what they are called.
-        names = [r.named_id("source", data[k]) for k in ("source", "rendered")]
+    for data in now.get("pairs", ()):  # Some facts concern every page, such as which pages exist and what they are called.
+        spec, about = spec_from(data), (data["method"], data["id"])
+        names = [r.named_id("source", n) for n in sources(spec)]
         if any(s.source in names and s.changes for s in result.sources):
             views = [current(n) for n in names]
-            olds = [older(ident) if (ident := base["snapshots"].get(data[k])) else None for k in ("source", "rendered")]
-            if None not in views and (None in olds or shared(site_from(data), *views, olds)):
-                starts.update({i: (Edge("inventory", f"site:{data['id']}", i, "the pages of the site or their titles changed"),) for i in _counterparts(graph, names[1], data["id"])})
-        if _between(store, names[0], base.get("captured", {}).get(data["source"]), now["captured"][data["source"]]):
-            starts.update({i: (Edge("scope", f"source:{data['source']}", i, "captures between the two evaluations can explain an old text"),) for i in _counterparts(graph, names[1], data["id"])})
+            olds = [older(ident) if (ident := base["snapshots"].get(n)) else None for n in sources(spec)]
+            if None not in views and (None in olds or shared(spec, *views, olds)):
+                starts.update({i: (Edge("inventory", ":".join(about), i, f"the pages of the {data['method']} or their titles changed"),) for i in _counterparts(store, graph, *about)})
+        for name in historic(spec):
+            if _between(store, r.named_id("source", name), base.get("captured", {}).get(name), now["captured"][name]):
+                starts.update({i: (Edge("scope", f"source:{name}", i, "captures between the two evaluations can explain an old text"),) for i in _counterparts(store, graph, *about)})
     for item in result.policy:
-        if item["kind"] == "site":
-            starts.update({i: (Edge("scope", f"site:{item['name']}", i, f"the project describes the site differently: {', '.join(item['fields']) or item['change']}"),)
-                           for s in store.heads("source") for i in _counterparts(graph, s.id, item["name"])})
+        if item["kind"] in PAIRED:
+            starts.update({i: (Edge("scope", f"{item['kind']}:{item['name']}", i, f"the project describes the {item['kind']} differently: {', '.join(item['fields']) or item['change']}"),)
+                           for i in _counterparts(store, graph, item["kind"], item["name"])})
         elif item["kind"] == "source":
             node = r.named_id("source", item["name"])
             starts.setdefault(node, (Edge("scope", f"source:{item['name']}", node, f"the meaning of {item['name']} changed: {', '.join(item['fields']) or item['change']}"),))

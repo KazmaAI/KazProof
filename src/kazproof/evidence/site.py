@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import fields, replace
 from difflib import SequenceMatcher
 from functools import cached_property
 import json
@@ -13,10 +13,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 from ..compare.published import VERSION as COMPARISON
 from ..compare.published import Compared, Point, Unit, compare, contrast, failed, gravity, noisy, placeholder, root_of, shown, tidy, written
-from ..compare.values import Judgment
 from ..domain.errors import InvalidInput
-from ..domain.records import Part
-from ..domain.wire import digest, plain
 from ..extract import css
 from ..extract.html import Element, Page, hidden
 from ..extract.languages import language
@@ -24,17 +21,17 @@ from ..extract.quantities import facts
 from ..extract.text import squash
 from ..sources import routes, select
 from ..sources.routes import Address, Omission, Route, Site
+from .links import SITE_PAGE
 from .past import Earlier, Past
+from .points import Examined, Pair, key
 from .stated import page_info
 from .view import View
 
 VERSION = f"1.{COMPARISON}"
 SHOWN, STANDS, LISTS = "page", "origin", "index"  # what a pair says: a written page is shown, a shown page was written, a list names every page
 EARLIER, FORMER = 50, 1000  # earlier contents of a page and of a text catalog in which the origin of an old text is looked for
-LIMIT, TOLD = 200, 5  # differences of one page that are kept one by one, and that its answer names
 _FILLED = re.compile(r"\{\{.*?\}\}|\$\{.*?\}|%\(\w+\)[sd]|%\{\w+\}|\{[\w., ]*\}|%[sd]")
 _KEY = re.compile(r"[A-Za-z][\w-]*(?:[.:][\w-]+)+")
-_ORDER = ("High", "Medium", "Low")
 _LISTED = {"xml": re.compile(r"<loc>\s*(?:<!\[CDATA\[)?\s*([^<\s\]]+)"), "json": re.compile(r'"(?:url|href|loc|permalink|location|path|uri)"\s*:\s*"([^"]+)"'),
            "txt": re.compile(r"(?:\]\(|<|(?<![\w\"'(/]))((?:https?:/)?/[^\s\"'<>()]+)")}
 
@@ -77,58 +74,6 @@ def site_from(data: Mapping[str, Any]) -> Site:
     values["routes"] = tuple(Route(**x) for x in values["routes"])
     values["omissions"] = tuple(Omission(**{k: tuple(v) if isinstance(v, (list, tuple)) else v for k, v in x.items()}) for x in values["omissions"])
     return Site(**{f.name: tuple(v) if isinstance(v := values[f.name], list) else v for f in fields(Site)})
-
-
-@dataclass
-class Examined:
-    """`reads` names every file that the answer rests on, with its content or nothing if it is absent."""
-
-    points: list[Point] = field(default_factory=list)
-    omitted: list[tuple[str, Point]] = field(default_factory=list)
-    notes: list[str] = field(default_factory=list)
-    reads: dict[str, str | None] = field(default_factory=dict)
-    written: int = 0
-    found: int = 0
-
-    def content(self) -> str:
-        """Equal for equal differences. Line numbers and explanations do not count."""
-        return digest([[key(p), p.severity, p.open] for p in self.points])
-
-    def wire(self) -> dict[str, Any]:
-        return {"passages": self.written, "shown": self.found, "points": [{k: v for k, v in plain(p).items() if v not in ("", [], None, False)} for p in self.points],
-                "omitted": [{"omission": i, "kind": p.kind, "text": p.text[:300]} for i, p in self.omitted], "notes": self.notes}
-
-
-def key(point: Point) -> str:
-    """Identity of a difference while the page around it changes."""
-    return digest([point.kind, point.view, point.cause, "" if point.cause and point.kind != "hidden" else tidy(point.text), tidy(point.shown)])
-
-
-def point_from(data: Mapping[str, Any]) -> Point:
-    return Point(**{**data, "heading": tuple(data.get("heading", ()))})
-
-
-def points_of(observed: Mapping[str, Any]) -> list[Point]:
-    return [point_from(p) for p in observed["points"]]
-
-
-def judge(observed: Mapping[str, Any]) -> Judgment:
-    """Any difference contradicts that the page is shown as written. What could not be checked leaves it open."""
-    points = points_of(observed)
-    sure, doubt = [p for p in points if not p.open], [p for p in points if p.open]
-    told = lambda items: ". ".join(p.told.rstrip(".") for p in items[:TOLD]) + (f". And {len(items) - TOLD} more" if len(items) > TOLD else "")  # noqa: E731
-    parts = tuple(Part(subject=(p.text or p.kind)[:300], verdict="insufficient" if p.open else "contradicted", reason=p.told) for p in points)
-    if sure:
-        return Judgment("disagrees", told(sure) + (f". {len(doubt)} more could not be checked" if doubt else ""), parts=parts)
-    if doubt:
-        return Judgment("unknown", told(doubt), parts=parts)
-    return Judgment("agrees", f"readers get what was written, {observed['shown']} of {observed['passages']} passages were compared" if observed["passages"] else "nothing differs", complete=True)
-
-
-def news(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[str]:
-    """Differences that came or went."""
-    before, after = ({key(p): p for p in points_of(x)} for x in (old, new))
-    return [f"new: {p.told}" for k, p in after.items() if k not in before] + [f"no longer: {p.told}" for k, p in before.items() if k not in after] or ["the way it was compared changed"]
 
 
 class Catalog:
@@ -209,11 +154,36 @@ class Publication:
         options = [path + "index.html"] if path == "" or path.endswith("/") else [path, f"{path}.html", f"{path}/index.html"]
         return next((o for o in options if o in self.rendered.entries), options[-1] if "." not in path.rpartition("/")[2] or path.endswith("/") else options[0]), unquote(parts.fragment)
 
-    # Files --------------------------------------------------------------------------------------------------
+    # Statements ---------------------------------------------------------------------------------------------
 
-    def _read(self, result: Examined, view: View, path: str) -> None:
-        entry = view.entry(path)
-        result.reads[f"file:{view.source} {path}"] = entry.blob if entry else None
+    def pairs(self) -> Iterator[Pair]:
+        """One statement for each written page, and one for each page and list that only the site has."""
+        site, base = self.site, dict(method=SITE_PAGE, group=self.site.id, question="publication")
+        for path, place in self.pages.items():
+            yield Pair(kind=SHOWN, source=site.source, path=path, other=site.rendered, place=place.path, language=place.language,
+                       text=f"Readers get {site.source}/{path} as written at {site.rendered}/{place.path}", **base)
+        for kind, paths, told in ((STANDS, self.strays(), "stands for a written page"), (LISTS, self.indexes(), "names the pages of the site")):
+            for path in paths:
+                yield Pair(kind=kind, source=site.rendered, path=path, other=site.rendered, place=path, language=self.rendered.entries[path].language or self.languages[0], text=f"{site.rendered}/{path} {told}", **base)
+
+    def check(self, kind: str, path: str) -> Examined:
+        return {SHOWN: self.examine, STANDS: self.stray, LISTS: self.index}[kind](path)
+
+    def notes(self) -> list[dict[str, str]]:
+        """What the description of the site leaves open."""
+        site, found = self.site, []
+        lost = [p for p in self.source.entries if self.source.is_document(p) and p not in self.pages]
+        if lost:
+            found.append({"source": site.source, "subject": f"site {site.id}", "reason": "no_address", "detail": f"{len(lost)} written page{'s' if len(lost) > 1 else ''} without a route, such as {lost[0]}"})
+        if not self.pages:
+            found.append({"source": site.source, "subject": f"site {site.id}", "reason": "no_page", "detail": "no route fits any written page"})
+        return found
+
+    def unused(self, used: set[str]) -> Iterator[dict[str, str]]:
+        """Deliberate omissions that cover nothing any more."""
+        return ({"source": self.site.source, "subject": f"omission {o.id}", "reason": "covers_nothing", "detail": "everything it names is shown or no longer written"} for o in self.site.omissions if o.id not in used)
+
+    # Files --------------------------------------------------------------------------------------------------
 
     def _sheet(self, path: str, medium: str) -> tuple[css.Sheet, list[str]]:
         """The rules of a style sheet and of all that it imports, and what could not be read."""
@@ -252,7 +222,7 @@ class Publication:
                     if not node.attrs.get("href", "").startswith(self.site.outside):
                         missing.append(f"{node.attrs.get('href')} is outside of the capture")
                     continue
-                self._read(result, self.rendered, found[0])
+                result.read(self.rendered, found[0])
                 sheet, unread = self._sheet(found[0], node.attrs.get("media", ""))
                 missing += unread
             if sheet is not None:
@@ -271,7 +241,7 @@ class Publication:
             for path in self._strings(tag, self.past.paths()):
                 for view, when in self.past.of(path, FORMER):
                     try:
-                        found.append((self._load(view, path), path, when[:20]))
+                        found.append((self._load(view, path), path, when.revision[:20]))
                     except InvalidInput:
                         continue  # An earlier version was not readable. It is no text that the site could show.
             self._formers[tag] = found
@@ -329,14 +299,14 @@ class Publication:
             for pattern in self.site.includes:
                 if found := re.fullmatch(re.escape(squash(pattern)).replace(re.escape("{path}"), "(.+?)"), unit.template or squash(unit.text)):
                     for name in (posixpath.normpath(posixpath.join(posixpath.dirname(path), found[1])), posixpath.normpath(found[1])):
-                        self._read(result, self.source, name)
+                        result.read(self.source, name)
 
     # Examination --------------------------------------------------------------------------------------------
 
     def examine(self, path: str) -> Examined:
         """Everything that readers of the site get differently from what the written page says."""
         result = Examined()
-        self._read(result, self.source, path)
+        result.read(self.source, path)
         place = self.address(path)
         if place is None:
             return Examined([Point("address", "Medium", path, f"No route of the site {self.site.id} covers {path}", open=True)])
@@ -353,7 +323,7 @@ class Publication:
         if others := [p for p in self.origins[place.path] if p != path]:
             result.points.append(Point("address", "High", name, f"{path} and {others[0]} have the same address {place.path}", cause=f"address {place.path}"))
         for view, target in (("", place.path), *((v, place.view(p)) for v, p in self.site.views.items())):
-            self._read(result, self.rendered, target)
+            result.read(self.rendered, target)
             entry = self.rendered.entry(target)
             if entry is None:
                 if draft:
@@ -377,10 +347,7 @@ class Publication:
                 result.omitted.append((rule.id, point))
             else:
                 result.points.append(point)
-        result.points.sort(key=lambda p: (p.open, _ORDER.index(p.severity), bool(p.view), p.line or 0))
-        if len(result.points) > LIMIT:
-            rest = result.points[LIMIT:]
-            result.points[LIMIT:] = [Point("more", rest[0].severity, name, f"{path} has {len(rest)} more differences", open=all(p.open for p in rest))]
+        result.settle(name, path)
         return result
 
     @staticmethod
@@ -465,7 +432,7 @@ class Publication:
                 except InvalidInput:
                     continue  # An earlier version was not readable, so the text is not from there.
                 for unit in units:
-                    found.setdefault(unit.plain, f"revision {when[:20]}")
+                    found.setdefault(unit.plain, f"revision {when.revision[:20]}")
             self._former_texts[path] = found
         return self._former_texts[path].get(text, "")
 
@@ -504,7 +471,7 @@ class Publication:
         catalogs = []
         for other in self.languages:
             for name in self._strings(other):
-                self._read(result, self.source, name)
+                result.read(self.source, name)
                 try:
                     catalog = self._load(self.source, name)
                 except InvalidInput as error:
@@ -559,7 +526,7 @@ class Publication:
             found: dict[str, str] = {}
             for view, when in self.past.of(path, FORMER):
                 for title in self._titles(view, path):
-                    found.setdefault(title, when[:20])
+                    found.setdefault(title, when.revision[:20])
             self._former_titles[path] = found
         return self._former_titles[path]
 
@@ -591,7 +558,7 @@ class Publication:
         for node in shown_:
             goal = self.resolve(target, node.attrs.get("src", "")) if node.attrs.get("src", "").strip() and not node.attrs["src"].startswith("data:") else None
             if goal and goal[0] not in self.rendered.entries and not self._absent(goal[0]):
-                self._read(result, self.rendered, goal[0])
+                result.read(self.rendered, goal[0])
                 result.points.append(Point("image", "Medium", node.attrs["src"], f"The file of the picture {node.attrs['src'][:160]} is missing", shown_line=line(node.start), cause=f"file {goal[0]}"))
 
     def _anchors(self, path: str) -> set[str]:
@@ -611,10 +578,10 @@ class Publication:
                 continue
             if goal[0] not in self.rendered.entries:
                 if not self._absent(goal[0]):
-                    self._read(result, self.rendered, goal[0])
+                    result.read(self.rendered, goal[0])
                     result.points.append(Point("link", "Medium", text, f"The link “{text[:80]}” leads to {goal[0]}, which does not exist", shown=href, shown_line=line(node.start), cause=f"link {goal[0]}"))
             elif goal[1] and inside and self.rendered.entries[goal[0]].media_type == "text/html":
-                self._read(result, self.rendered, goal[0])
+                result.read(self.rendered, goal[0])
                 try:
                     known = self._anchors(goal[0])
                 except InvalidInput:
@@ -677,7 +644,7 @@ class Publication:
                 kind, severity, change = contrast(tidy(stated), text, tag)
                 add(Point("description", "High" if kind in ("value", "meaning") else "Low" if kind == "spelling" else "Medium", stated, f"{told}, the page says “{squash(stated)[:160]}”: {change}", shown=value, shown_line=line(start)))
             elif not stated and text.rstrip(". ") not in everything:
-                when = next((x[:20] for view, x in self.past.of(path, EARLIER) if text.rstrip(". ") in " ".join(u.plain for u in self._units(view, path))), "")
+                when = next((x.revision[:20] for view, x in self.past.of(path, EARLIER) if text.rstrip(". ") in " ".join(u.plain for u in self._units(view, path))), "")
                 add(Point("description", "Medium", value, f"{told}, which the page {f'no longer says since revision {when}' if when else 'does not say'}", shown=value, shown_line=line(start), note=when))
         self._language(result, target, tag, page, place)
         self._addresses(result, path, target, tag, page, place)
@@ -728,9 +695,9 @@ class Publication:
     def stray(self, path: str) -> Examined:
         """A page of the site that no written page explains."""
         result = Examined()
-        self._read(result, self.rendered, path)
+        result.read(self.rendered, path)
         for name in (options := routes.origins(self.site, path, self.languages)):
-            self._read(result, self.source, name)
+            result.read(self.source, name)
         if path not in self.rendered.entries or path not in self.strays():
             return result
         try:
@@ -739,7 +706,7 @@ class Publication:
             result.points.append(Point("stray", "Medium", path, f"{path} cannot be read: {error}", open=True))
             return result
         name = next((squash(b.text) for b in blocks if b.form in ("heading", "title") and b.status == "parsed"), path)
-        gone = next((when[:20] for o in options for _, when in self.past.of(o, 1)), "")
+        gone = next((when.revision[:20] for o in options for _, when in self.past.of(o, 1)), "")
         blocked = next((why for o in options if (why := self.source.hidden(o))), "")
         why = f"{options[0]} was removed" if gone else f"there is no {options[0]}" if options else "no route leads to it"
         result.points.append(Point("stray", "Medium", name, f"The site shows {path}, but {why if not blocked else blocked}", shown=path, open=bool(blocked), note=gone))
@@ -748,7 +715,7 @@ class Publication:
     def index(self, path: str) -> Examined:
         """A list such as a sitemap that misses pages or names pages that do not exist."""
         result = Examined()
-        self._read(result, self.rendered, path)
+        result.read(self.rendered, path)
         try:
             text = self.rendered.text(path).text
         except InvalidInput as error:

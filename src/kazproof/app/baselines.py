@@ -11,7 +11,7 @@ from ..domain.wire import plain, utc_text
 from ..evidence.assess import ENGINE, Assessor
 from ..evidence.links import decisions as current_decisions
 from ..evidence.links import proofs
-from ..evidence.site import site_from
+from ..evidence.comparisons import spec_from
 from ..observe import baseline
 from ..project import Rule, load_project
 from ..sources import select
@@ -21,7 +21,7 @@ from .auditing import ensure, exemption, inputs, moment_of, rule_wire, standing
 from .capture import current_view, view_of
 from .findings import CLOSED
 from .outcome import Outcome, table
-from .sites import examined
+from .pairing import examined
 from .workspace import open_store
 
 SHOWN = 20
@@ -43,7 +43,7 @@ def pick(store: Store, ident: str | None) -> r.Baseline:
 
 def unreviewed(store: Store, sources: Iterator[r.SourceRecord], described: Iterable[Mapping[str, Any]] = ()) -> Iterator[str]:
     """Pages of a publication or translation that nobody reviewed and whose statements are not recorded one by one either."""
-    compared, own = examined(store), {r.named_id("source", x["rendered"]): x["own"] for x in described}
+    compared, own = examined(store), {r.named_id("source", x["rendered"]): x["own"] for x in described if "own" in x}
     pages = [c for c in store.heads("coverage") if c.status == "checked"]
     checked = {(c.source, c.path) for c in pages if c.method != extracting.METHOD_COVERAGE}
     read = {(c.source, c.path): c.extra["blob"] for c in pages if c.method == extracting.METHOD_COVERAGE}
@@ -83,7 +83,7 @@ def blockers(store: Store, basis: dict[str, Any], now: str) -> list[dict[str, An
     add((c.id for c in comparing.work(store)), "differences, figures or dates in documents that nobody reviewed")
     pages = [c for c in store.heads("coverage") if c.status != "checked" and c.method != surface.METHOD and not (c.method == extracting.METHOD_COVERAGE and c.status == "not_inspected")]
     add((c.path for c in pages), "pages with an incomplete review")
-    add(unreviewed(store, store.heads("source"), basis.get("sites", ())), "pages that nobody reviewed")
+    add(unreviewed(store, store.heads("source"), basis.get("pairs", ())), "pages that nobody reviewed")
     add(surface.gaps(store), "public names that no document describes")
     add((c.extra["name"] for c in surface.recorded(store) if c.inaccessible), "programs or registries that were not read completely")
     add((name for name, ident in basis["snapshots"].items() if ident is None), "sources without a snapshot")
@@ -140,7 +140,7 @@ def replay(store: Store, frozen: baseline.Frozen) -> list[str]:
         worker = Assessor(past, (), rules, frozen.basis["moment"], older=lambda ident: view_of(past, past.get(ident)),
                           current=lambda source: view_of(past, past.get(names[source])) if names.get(source) else None,
                           looked={k: v for k, v in names.items() if v}, max_age=frozen.basis.get("max_age_days"),
-                          sites=[site_from(x) for x in frozen.basis.get("sites", ())])
+                          pairs=[spec_from(x) for x in frozen.basis.get("pairs", ())])
         for occurrence in past.heads("occurrence"):
             for item in worker.assess(occurrence.id):
                 if item.decision is None:

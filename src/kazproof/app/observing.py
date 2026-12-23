@@ -11,13 +11,13 @@ from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.wire import plain
 from ..evidence.assess import SEVERITIES, Assessment
-from ..evidence.links import SITE_PAGE, WITHDRAWN, linked
+from ..evidence.links import PAIRED, WITHDRAWN, linked
 from ..evidence.stated import METHOD
 from ..observe.affected import Affected, find
 from ..observe.graph import Graph
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, extracting, linking, sites, surface
+from . import comparing, extracting, linking, pairing, surface
 from .auditing import anchor, audit, evaluate, evaluated, inputs, moment_of, packet_id, standing, summary_line
 from .capture import completeness, current_view, take, view_of
 from .outcome import Outcome, count
@@ -58,7 +58,7 @@ class Reporter:
         return min(known, key=SEVERITIES.index) if known else "Medium"
 
     def __call__(self, item: Assessment) -> dict[str, Any] | None:
-        if item.decision is None or item.occurrence.method == SITE_PAGE and item.decision.method == WITHDRAWN:
+        if item.decision is None or item.occurrence.method in PAIRED and item.decision.method == WITHDRAWN:
             return None  # A page that was removed needs no answer. What the site still shows of it is told on its own.
         prior = self.store.find(item.decision.id)
         older = prior or (self.store.get(item.decision.supersedes) if item.decision.supersedes else None)
@@ -97,7 +97,7 @@ def unlinked(store: Store, affected: Affected) -> list[dict[str, Any]]:
     """Changed or new content that no recorded statement or evidence covers, and content that cannot be seen."""
     found = []
     exempt = {i for kind in ("narrative", "example") for i in store.lookup("disposition", kind, kind="claim")}
-    compared = sites.examined(store)
+    compared = pairing.examined(store)
     read = {(c.source, c.path) for c in store.heads("coverage") if c.method == extracting.METHOD_COVERAGE and c.status == "checked"}
 
     def unproven(items: Iterable[r.Occurrence]) -> list[r.Occurrence]:
@@ -111,7 +111,7 @@ def unlinked(store: Store, affected: Affected) -> list[dict[str, Any]]:
             if change.path not in places:
                 stored = [store.get(i) for field, value in (("path", f"{item.source} {change.path}"), ("place", change.path))
                           for i in store.lookup(field, value, kind="occurrence")]
-                places[change.path] = [o for o in {o.id: o for o in stored}.values() if o.source == item.source and o.method != SITE_PAGE and o.locator.path == change.path
+                places[change.path] = [o for o in {o.id: o for o in stored}.values() if o.source == item.source and o.method not in PAIRED and o.locator.path == change.path
                                        and o.state != "removed" and o.status == "resolved"]
             row = {"source": source.name, "path": change.path, "entity": change.entity, "name": change.name, "change": change.kind, "line": change.line,
                    "after": change.after}
@@ -212,7 +212,7 @@ def _direct_lines(rows: list[dict[str, Any]]) -> list[str]:
         lines.append(f"{LABELS[level]}  {severity}  {text[:160]}")
         lines += [f"    {m['source']}/{m['place']}  {m['language']}" for m in members]
         was = members[0]["before"] or "not decided"
-        if question == sites.QUESTION and was == after and members[0]["changes"]:  # The other differences of the page are known.
+        if question in ("publication", "translation") and was == after and members[0]["changes"]:  # The other differences of the page are known.
             lines += [f"  {question}: still {after}", *(f"    {x[:300]}" for x in members[0]["changes"][:5])]
         else:
             lines.append(f"  {question}: {'was ' + was if level in (1, 2) else was + ' → ' + after}. {reason[:300]}")
@@ -271,7 +271,7 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
         public = surface.refresh(store, project, actor=actor)
         told = surface.reported(store)
         unnamed = surface.opened(store, project, told)
-        shown = sites.refresh(store, project, actor=actor)
+        shown = pairing.refresh(store, project, actor=actor)
         pairs = comparing.follow(store, project, moment, actor=actor)
         opened = [comparing.row(store, c) for c in pairs.opened]
         base, now = evaluated(store), inputs(store, project, moment)
