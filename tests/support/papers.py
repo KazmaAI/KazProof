@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import io
 import re
+import unicodedata
 from xml.etree import ElementTree
 import zipfile
 import zlib
@@ -21,8 +22,18 @@ class Show:
     size: float
     font: int
     color: str
-    text: str
+    letters: tuple[str, ...]  # of each glyph, from left to right
     width: float
+
+    @property
+    def text(self) -> str:
+        return "".join(self.letters)
+
+    @property
+    def read(self) -> str:
+        """In the order of reading. Neighbours of one direction are written together, so the direction of one letter is that of all."""
+        rtl = any(unicodedata.bidirectional(x) in ("R", "AL") for x in self.text)
+        return "".join(re.sub(r"[^\W\u0590-\u08ff\ufb1d-\ufefc]+", lambda m: m[0][::-1], "".join(reversed(self.letters)))) if rtl else self.text
 
 
 @dataclass
@@ -115,7 +126,7 @@ class Paper:
             assert show, line
             letters, widths = self._font(fonts[int(show[2])])
             codes = re.findall("....", show[6])
-            leaf.shows.append(Show(float(show[4]), float(show[5]), float(show[3]), int(show[2]), show[1], "".join(letters[c] for c in codes), sum(widths[int(c, 16)] for c in codes) * float(show[3]) / 1000))
+            leaf.shows.append(Show(float(show[4]), float(show[5]), float(show[3]), int(show[2]), show[1], tuple(letters[c] for c in codes), sum(widths[int(c, 16)] for c in codes) * float(show[3]) / 1000))
         for note in re.findall(r"<</Type/Annot/Subtype/Link/Rect\[(.*?)\]/Border\[0 0 0\](.*?)>>(?=<<|\]|/A|$)", re.search(r"/Annots\[(.*)\]", about)[1] + "$" if "/Annots" in about else ""):
             goal = re.search(r"<([0-9A-F]+)>", note[1])
             other = re.search(r"/F\((.*?)\)", note[1])

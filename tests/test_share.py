@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import replace
+from dataclasses import dataclass, fields, replace
 from datetime import datetime, timedelta, timezone
 from itertools import combinations
 import json
@@ -16,11 +16,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app.reporting import FORMATS, WRITERS
-from kazproof.domain.errors import InvalidInput, NotPermitted
+from kazproof.domain.errors import IntegrityError, InvalidInput, NotPermitted
 from kazproof.permissions import DETAILS, Permissions, Sharing
 from kazproof.report import view
 from kazproof.report.select import select
-from kazproof.report.share import LONG, share
+from kazproof.report.share import LONG, only, share
 from support import invented, papers, typeface
 import test_report
 
@@ -120,6 +120,8 @@ class DetailTests(unittest.TestCase):
         """The invented answers rest on the first source. Here each kind of row says so as well, and only the second one is shared."""
         first, second = self.names[:2]
         both = (first, second)
+        asked = share(self.report, rule([second], DETAILS)).open
+        self.assertTrue(asked and all(o.rests_on == () for o in asked), "the questions rest on the first source, whose name is not told")
         places = tuple(replace(p, copy_of=self.report.places[3].id, translation_of=self.report.places[1].id) if n == 4 else p for n, p in enumerate(self.report.places))  # 1 and 4 lie in the second source, 3 in the first
         crossed = view.verify(replace(self.report, places=places, answers=tuple(replace(a, policy="decision:policy-hush") for a in self.report.answers),
                                       proofs=tuple(replace(p, rests_on=both) if p.spot.source == second and n % 2 else p for n, p in enumerate(self.report.proofs))))
@@ -141,6 +143,36 @@ class DetailTests(unittest.TestCase):
         shared = share(self.report, rule(self.names[:1], DETAILS))
         self.assertEqual({p.id for p in shared.proofs}, {e for a in shared.answers for e in a.evidence})
         self.assertLess(len(shared.proofs), sum(p.spot.source == self.names[0] for p in self.report.proofs))
+
+    def test_a_field_that_nobody_decided_about(self):
+        """A later version may add something to a row. Until somebody decides about it, nothing is exported at all."""
+        @dataclass(frozen=True)
+        class Later(view.Proof):
+            internal: str = "the reviewer's notebook"
+
+        proof = self.report.proofs[0]
+        own = " ".join(f.name for f in fields(proof) if f.name != "excerpt")
+        self.assertEqual(only(proof, own, excerpt="other"), replace(proof, excerpt="other"))
+        with self.assertRaisesRegex(IntegrityError, r"nobody decided whether an audience may see Later\.internal"):
+            only(Later(**{f.name: getattr(proof, f.name) for f in fields(proof)}), own, excerpt="other")
+
+    def test_how_an_answer_was_found(self):
+        methods = lambda *show: {a.method for a in share(self.report, rule(self.names, ("conclusions", *show))).answers}  # noqa: E731
+        self.assertEqual((methods(), methods("explanations")), ({"[…]"}, {a.method for a in self.report.answers}))
+        written = replace(self.report, findings=tuple(replace(f, person=True) for f in self.report.findings), open=tuple(replace(o, person=True) for o in self.report.open))
+        for show, told in (((), False), (("remarks",), True)):
+            shared = share(written, rule(self.names, ("conclusions", "open", *show)))
+            self.assertEqual({x.person for x in (*shared.findings, *shared.open)}, {told}, "whether somebody wrote a remark that is not shown")
+
+    def test_what_only_a_configuration_says(self):
+        """The owner and the readers of a source, and the edition of a page."""
+        full = replace(self.report, sources=tuple(replace(s, owner="team-blue", readers=("public",)) for s in self.report.sources), places=tuple(replace(p, edition="7.3") for p in self.report.places))
+        found = lambda *show: (lambda r: ({s.owner for s in r.sources}, {s.readers for s in r.sources}, {p.edition for p in r.places}))(share(full, rule(self.names, ("conclusions", *show))))  # noqa: E731
+        self.assertEqual([found(), found("owners"), found("scopes")], [({None}, {()}, {None}), ({"team-blue"}, {()}, {None}), ({None}, {()}, {"7.3"})])
+
+    def test_advice_for_those_who_can_follow_it(self):
+        advised = lambda *show: "kazproof watch" in WRITERS["markdown"](share(self.report, rule(self.names, ("conclusions", *show))), ("en",), ())["report.en.md"]  # noqa: E731
+        self.assertEqual([advised(), advised("owners"), advised("explanations"), advised("owners", "explanations")], [False, False, False, True])
 
     def test_the_last_moment(self):
         given = Permissions("p", "d", (), (rule(["guide"]),))

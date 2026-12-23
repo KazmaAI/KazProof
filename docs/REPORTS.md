@@ -241,7 +241,7 @@ Wrote 8 files to shared
 | `show` | Allows |
 | --- | --- |
 | `conclusions` | Answers that rest on a source that is not listed. Readers then learn that a statement is wrong, and nothing about the reason |
-| `explanations`, `evidence` | Reasons that rules wrote, and passages with values. Both only from the listed sources |
+| `explanations`, `evidence` | Reasons that rules wrote, how an answer was found and what closes a finding. Passages with values. Both only from the listed sources |
 | `remarks`, `people` | What persons wrote, and who decided what and when |
 | `owners`, `scopes`, `revisions` | Who has to act, for which edition, plan or time a statement holds, and which revision was read when |
 | `ids` | The IDs of the records. Otherwise they are numbered, because an ID can contain a name |

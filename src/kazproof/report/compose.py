@@ -320,8 +320,9 @@ class Composer:
             facts.append((w("cause"), (Name(cause.title), ". ", Name(cause.mechanism))))
         blocks.append(Facts(tuple(facts)))
         blocks += self._also(topic) + self._evidence(topic) + self._history(topic)
+        advise = first.outstanding and not any(map(self.report.hides, ("owners", "explanations")))
         settle = w("verify") if first.status == "awaiting_verification" else ((self.named("action", first.owner), " ") + w("check again", command=Code("kazproof watch")))
-        blocks.append(Facts((*(((w("next"), settle),) if first.outstanding and not self.report.hides("owners") else ()), (w("reference"), joined(((Code(f.id),) for f in topic.findings), " ")))))
+        blocks.append(Facts((*(((w("next"), settle),) if advise else ()), (w("reference"), joined(((Code(f.id),) for f in topic.findings), " ")))))
         return Card(self.title(topic.findings), tuple(blocks), anchor("c", first.id), TONES[first.severity], tuple(f.id for f in topic.findings), self.tags(topic.findings, places=topic.places))
 
     def _standing(self, item: Finding) -> Block:

@@ -5,10 +5,11 @@ Rows come from the listed sources. A text is shown if everything that it can quo
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable
-from dataclasses import replace
+from dataclasses import fields, replace
 import re
+from typing import Any, TypeVar
 
-from ..domain.errors import InvalidInput, NotPermitted
+from ..domain.errors import IntegrityError, InvalidInput, NotPermitted
 from ..domain.records import KINDS, SEVERITIES
 from ..domain.scope import Scope
 from ..evidence.comparisons import IMPACT
@@ -17,10 +18,20 @@ from .select import kept
 from .texts import VALUES
 from .view import Answer, Cause, Difference, Finding, Open, Place, Proof, Report, Shared, Source, State, Step, counted, verify
 
+Row = TypeVar("Row")
 _DIGEST = re.compile(r"(?<![\w-])(?:content:)?[0-9a-f]{12,64}(?![\w-])")
 _ID = re.compile(rf"(?<![\w-])(?:{'|'.join(KINDS)}):[\w.:@/-]*\w")
 RULED = {"", *(text for sentences in IMPACT.values() for text in sentences.values())}  # effects that a rule names, any other is somebody's opinion
+UNTOLD = "[…]"  # stands for a text that has to be there and is not shown
 LONG = 8  # Shorter remarks such as `ok` would be found in every other sentence.
+
+
+def only(item: Row, own: str, **decided: Any) -> Row:
+    """A new row of the named fields and nothing else. A field that nobody decided about stops the export, so a later version cannot make one public by accident."""
+    kept = own.split()
+    if left := sorted({f.name for f in fields(item)} - {*kept, *decided}):
+        raise IntegrityError(f"nobody decided whether an audience may see {type(item).__name__}.{left[0]}")
+    return type(item)(**{name: getattr(item, name) for name in kept}, **decided)
 
 
 class Numbers:
@@ -62,8 +73,8 @@ class Words:
         if "people" not in self.show and self.names and self.names.search(text):
             return ""
         if "revisions" not in self.show:
-            text = _DIGEST.sub("[…]", text)
-        return text if "ids" in self.show else _ID.sub("[…]", text)
+            text = _DIGEST.sub(UNTOLD, text)
+        return text if "ids" in self.show else _ID.sub(UNTOLD, text)
 
 
 class Export:
@@ -93,31 +104,34 @@ class Export:
                        sources=tuple(s for s in found.sources if s.name in self.words.sources))
 
     # One row each ----------------------------------------------------------------------------------------------------
+    # Every field is named, either in the list of those that belong to the row itself or with what decides about it.
+    # Places, evidence and causes are only kept if everything that they rest on is listed. Answers, findings and open questions can rest on more.
 
     def rests(self, names: Collection[str]) -> tuple[str, ...]:
         return tuple(x for x in names if x in self.words.sources)
 
     def steps(self, items: Iterable[Step], rests: Iterable[str]) -> tuple[Step, ...]:
-        return tuple(replace(s, reason=self.words(s.reason, rests, s.person)) for s in items) if "people" in self.show else ()
+        return tuple(only(s, "revision status actor at person", reason=self.words(s.reason, rests, s.person)) for s in items) if "people" in self.show else ()
 
     def source(self, item: Source) -> Source:
-        if "revisions" not in self.show:
-            item = replace(item, revision=None, snapshot=None, captured_at=None, files=0)
-        return replace(item, owner=item.owner if "owners" in self.show else None, scope=item.scope if "scopes" in self.show else Scope(), readers=(), snapshot=self.number(item.snapshot) if item.snapshot else None)
+        read = "revisions" in self.show
+        return only(item, "name role kind approval languages completeness", owner=item.owner if "owners" in self.show else None, scope=item.scope if "scopes" in self.show else Scope(), readers=(),
+                    revision=item.revision if read else None, snapshot=self.number(item.snapshot) if read and item.snapshot else None, captured_at=item.captured_at if read else None, files=item.files if read else 0)
 
     def place(self, item: Place, known: Collection[str]) -> Place:
         other = {k: self.number(i) if (i := getattr(item, k)) in known else None for k in ("copy_of", "translation_of")}
         scoped = "scopes" in self.show
-        return replace(item, id=self.number(item.id), claim=self.number(item.claim), scope=item.scope if scoped else Scope(), edition=item.edition if scoped else None, **other)
+        return only(item, "kind text spot language state found standing stated rests_on", id=self.number(item.id), claim=self.number(item.claim), scope=item.scope if scoped else Scope(), edition=item.edition if scoped else None, **other)
 
     def proof(self, item: Proof) -> Proof:
-        return replace(item, id=self.number(item.id), snapshot=self.number(item.snapshot), limitations=tuple(x for text in item.limitations if (x := self.words(text, item.rests_on))))
+        return only(item, "spot status observed excerpt rests_on", id=self.number(item.id), snapshot=self.number(item.snapshot), limitations=tuple(x for text in item.limitations if (x := self.words(text, item.rests_on))))
 
     def answer(self, item: Answer) -> Answer:
-        people = "people" in self.show
-        return replace(item, id=self.number(item.id), place=self.number(item.place), evidence=tuple(map(self.number, item.evidence)), rests_on=self.rests(item.rests_on), history=self.steps(item.history, item.rests_on),
-                       reason=self.words(item.reason, item.rests_on, item.basis != "verified"), policy=item.policy if "ids" in self.show and self.words.covers(item.rests_on) else None,
-                       **({} if people else {"actor": "", "decided_at": None, "expires_at": None, "revision": 1}))
+        people, ruled = "people" in self.show, "explanations" in self.show
+        return only(item, "question verdict basis current before", id=self.number(item.id), place=self.number(item.place), evidence=tuple(map(self.number, item.evidence)), rests_on=self.rests(item.rests_on),
+                    history=self.steps(item.history, item.rests_on), reason=self.words(item.reason, item.rests_on, item.basis != "verified"), method=item.method if ruled else UNTOLD,
+                    policy=item.policy if "ids" in self.show and self.words.covers(item.rests_on) else None, actor=item.actor if people else "", decided_at=item.decided_at if people else None, expires_at=item.expires_at if people else None,
+                    revision=item.revision if people else 1)
 
     def finding(self, item: Finding, places: dict[str, Place]) -> Finding:
         def told(text: str, person: bool = False) -> str:
@@ -125,34 +139,36 @@ class Export:
         texts = [places[p].text for p in item.places]
         known = item.type in VALUES["type"] or item.type.partition("/")[0] in ("translation", "publication")
         title = item.title if any(t.startswith(item.title) for t in texts) else told(item.title, True) or texts[0][:300]
-        return replace(item, id=self.number(item.id), title=title, detail=told(item.detail), impact=told(item.impact, item.impact not in RULED), fix=told(item.fix, True), reason=told(item.reason, item.person),
-                       type=item.type if known or "remarks" in self.show and self.words.covers(item.rests_on) else "imported", owner=item.owner if "owners" in self.show else "unassigned",
-                       cause=self.number(item.cause) if item.cause else None, answers=tuple(map(self.number, item.answers)), places=tuple(map(self.number, item.places)), rests_on=self.rests(item.rests_on),
-                       differences=tuple(self.difference(d, places[d.place]) for d in item.differences), history=self.steps(item.history, item.rests_on), supersedes=item.supersedes if "ids" in self.show else None,
-                       origin=item.origin if "ids" in self.show and "remarks" in self.show else None, **({} if "people" in self.show else {"revision": 1}))
+        remarks, ids = "remarks" in self.show, "ids" in self.show
+        return only(item, "status severity questions since", id=self.number(item.id), title=title, detail=told(item.detail), impact=told(item.impact, item.impact not in RULED), fix=told(item.fix, True), reason=told(item.reason, item.person),
+                    type=item.type if known or remarks and self.words.covers(item.rests_on) else "imported", owner=item.owner if "owners" in self.show else "unassigned", person=item.person and remarks,
+                    cause=self.number(item.cause) if item.cause else None, answers=tuple(map(self.number, item.answers)), places=tuple(map(self.number, item.places)), rests_on=self.rests(item.rests_on),
+                    differences=tuple(self.difference(d, places[d.place]) for d in item.differences), history=self.steps(item.history, item.rests_on), supersedes=item.supersedes if ids else None,
+                    origin=item.origin if ids and remarks else None, revision=item.revision if "people" in self.show else 1)
 
     def difference(self, item: Difference, place: Place) -> Difference:
-        return replace(item, place=self.number(item.place), told=self.words(item.told, place.rests_on))
+        """Both texts stand on pages that the place rests on, and the place is only shown if all of them are listed."""
+        return only(item, "kind severity written shown line shown_line view", place=self.number(item.place), told=self.words(item.told, place.rests_on))
 
     def open(self, item: Open) -> Open:
-        return replace(item, id=self.number(item.id), place=self.number(item.place) if item.place else None, answer=self.number(item.answer) if item.answer else None, rests_on=self.rests(item.rests_on),
-                       reason=self.words(item.reason, item.rests_on, item.person))
+        return only(item, "kind spot text question detail", id=self.number(item.id), place=self.number(item.place) if item.place else None, answer=self.number(item.answer) if item.answer else None, rests_on=self.rests(item.rests_on),
+                    reason=self.words(item.reason, item.rests_on, item.person), person=item.person and "remarks" in self.show)
 
     def cause(self, item: Cause) -> Cause:
-        words = {k: self.words(getattr(item, k), item.rests_on, True) or "[…]" for k in ("title", "mechanism", "remedy")}
-        return replace(item, id=self.number(item.id), findings=tuple(map(self.number, item.findings)), owner=item.owner if "owners" in self.show else "unassigned", **words)
+        words = {k: self.words(getattr(item, k), item.rests_on, True) or UNTOLD for k in ("title", "mechanism", "remedy")}
+        return only(item, "status rests_on", id=self.number(item.id), findings=tuple(map(self.number, item.findings)), owner=item.owner if "owners" in self.show else "unassigned", **words)
 
     def state(self, item: State | None) -> State | None:
-        return replace(item, id=self.number(item.id)) if item else None
+        return only(item, "label created_at moment", id=self.number(item.id)) if item else None
 
     def report_for(self) -> Report:
         rows = self.rows()
         places = {p.id: p for p in rows.places}
         shared = Shared(audience=self.rule.audience, hidden=tuple(x for x in DETAILS if x not in self.show))
-        return verify(counted(replace(
-            rows, project=self.rule.title, baseline=self.state(rows.baseline), since=self.state(rows.since), findings=tuple(self.finding(f, places) for f in rows.findings), places=tuple(self.place(p, places) for p in rows.places),
-            answers=tuple(map(self.answer, rows.answers)), proofs=tuple(map(self.proof, rows.proofs)), open=tuple(map(self.open, rows.open)), causes=tuple(map(self.cause, rows.causes)),
-            sources=tuple(map(self.source, rows.sources)), shared=shared)))
+        return verify(counted(only(
+            rows, "engine release moment complete selection left_out", project=self.rule.title, baseline=self.state(rows.baseline), since=self.state(rows.since), findings=tuple(self.finding(f, places) for f in rows.findings),
+            places=tuple(self.place(p, places) for p in rows.places), answers=tuple(map(self.answer, rows.answers)), proofs=tuple(map(self.proof, rows.proofs)), open=tuple(map(self.open, rows.open)), causes=tuple(map(self.cause, rows.causes)),
+            sources=tuple(map(self.source, rows.sources)), shared=shared, totals=())))
 
 
 def share(report: Report, rule: Sharing, readers: Iterable[tuple[str, Collection[str]]] = ()) -> Report:
