@@ -452,6 +452,11 @@ class Store:
         ident, rev = r.split_ref(ref)
         return self.db.execute("SELECT e.actor, e.time FROM revision v JOIN event e ON e.seq=v.event WHERE v.id=? AND v.rev=?", (ident, rev or 1)).fetchone()
 
+    def order(self, ref: str) -> int:
+        """Number of the event that wrote a revision. Everything in one event happened at once."""
+        ident, rev = r.split_ref(ref)
+        return self.db.execute("SELECT event FROM revision WHERE id=? AND rev=?", (ident, rev or 1)).fetchone()[0]
+
     def author(self, ref: str) -> str:
         return self.written(ref)[0]
 

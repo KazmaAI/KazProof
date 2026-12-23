@@ -13,6 +13,7 @@ from ..domain.wire import digest, plain, utc_text
 from ..evidence.assess import ENGINE, Assessment, Assessor, decision_id
 from ..evidence.comparisons import method
 from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs
+from ..evidence.view import View
 from ..observe import affected
 from ..project import Project, load_project
 from ..storage.store import Change, Clock, Store, system_clock
@@ -45,10 +46,12 @@ def cancelled() -> bool:
     return False
 
 
-def assessor(store: Store, project: Project, moment: str, *, reuse: bool = False) -> Assessor:
+def assessor(store: Store, project: Project, moment: str, *, reuse: bool = False, current: Callable[[str], View | None] | None = None) -> Assessor:
+    """`current` gives other captures than the newest ones."""
+    base = evaluated(store) or {}
     return Assessor(store, [source_record(project, s) for s in project.sources], project.rules, moment,
-                    current=lambda source: current_view(store, source), older=lambda ident: view_of(store, store.get(ident)), reuse=reuse,
-                    looked=looked(store), max_age=project.max_age_days,
+                    current=current or (lambda source: current_view(store, source)), older=lambda ident: view_of(store, store.get(ident)), reuse=reuse,
+                    looked=looked(store), since=base.get("statements", 0), max_age=project.max_age_days,
                     pairs=pairing.specs(project), past=lambda source: pairing.past(store, source))
 
 

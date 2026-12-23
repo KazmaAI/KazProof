@@ -425,6 +425,53 @@ class RecoveryTests(ProjectCase):
 
 
 @unittest.skipUnless(GIT, "git is not installed")
+class RedefinedTests(ProjectCase):
+    """The product stays the same, and somebody says that its evidence is at another place."""
+
+    def workspace(self, name: str) -> Path:
+        self.config = self.base / name / "project.toml"
+        self.configure(source_toml("help"), source_toml("product", role="behavior"))
+        (self.base / "project.toml").replace(self.config)
+        self.write(f"{name}/help/a.md", "# Limits\n\nThe limit is 10.\n")
+        self.write(f"{name}/product/one.toml", "[limits]\na = 10\nb = 20\n")
+        self.write(f"{name}/product/two.toml", "[limits]\na = 20\nb = 10\n")
+        self.cli("init", self.config)
+        self.cli("snapshot", self.config)
+        return self.config
+
+    def recorded(self, config: Path, path: str, place: str) -> None:
+        file = self.write("claims.toml", 'schema = 1\n[[claims]]\nid = "a"\ntext = "The limit is 10."\nsubject = "limits"\noperator = "eq"\nvalue = 10\nquestion = "behavior"\nevidence = ["here"]\n'
+                          f'[[claims.occurrences]]\nid = "a"\nsource = "help"\npath = "a.md"\n[[selectors]]\nid = "here"\nsource = "product"\npath = "{path}"\n{place}\n')
+        self.cli("claims", config, file)
+
+    def shown(self, config: Path) -> tuple[str, str]:
+        with Store.open(load_project(config).state, readonly=True) as store:
+            (decision,), (evidence,) = store.heads("decision"), store.heads("evidence")
+            return decision.verdict, f"{evidence.locator.path}:{evidence.locator.start_line}"
+
+    def test_the_next_run_reads_the_new_place(self):
+        """Every change of the place gives the answer of a workspace that never knew the former one."""
+        cases = [(path, place) for path in ("one.toml", "two.toml") for place in ('key = "limits.a"', 'key = "limits.b"', "lines = [2, 2]", "lines = [3, 3]")]
+        cases += [("one.toml", 'quote = "a = 10"'), ("one.toml", 'quote = "b = 20"'), ("two.toml", 'quote = "b = 10"')]
+        fresh = {}
+        for number, case in enumerate(cases):
+            (self.base / f"fresh-{number}").mkdir()
+            config = self.workspace(f"fresh-{number}")
+            self.recorded(config, *case)
+            self.cli("audit", config, code=None)
+            fresh[case] = self.shown(config)
+        self.assertEqual(len(set(fresh.values())), 4, fresh)
+        for full in (False, True):
+            (self.base / f"one-{full}").mkdir()
+            config = self.workspace(f"one-{full}")
+            order = [cases[n * step % len(cases)] for step in (1, 4) for n in range(len(cases))]
+            for number, case in enumerate(order):
+                with self.subTest(case, full=full, after=order[number - 1] if number else None):
+                    self.recorded(config, *case)
+                    self.cli("watch", config, *(["--full"] if full else []), code=None)
+                    self.assertEqual(self.shown(config), fresh[case])
+
+
 class ImportedTests(ProjectCase):
     """An archive says which revision it read. Its verdicts are carried only from there."""
 

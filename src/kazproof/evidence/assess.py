@@ -30,6 +30,7 @@ from .view import Unreadable, View
 
 ENGINE = f"assess-3.{AUTHORITY}.{values.VERSION}.{COMPARISON}.{documents.VERSION}.{figures.VERSION}.{usage.VERSION}.{interface.VERSION}.{comparisons.VERSION}"
 OBSERVED_LIMIT = 20_000
+PLACE = ("source", "form", "path", "key", "lines", "quote", "context", "statement")  # what a selector says about where its evidence is
 PROGRAM = ("interface", "invocation")  # evidence that several files of a source define together
 SEVERITIES = r.SEVERITIES
 
@@ -67,9 +68,10 @@ def answer(store: Store, ident: str) -> r.Decision:
 
 class Assessor:
     def __init__(self, store: Store, sources: Iterable[r.SourceRecord], rules: Iterable[Any], moment: str, *,
-                 current: Callable[[str], View | None], older: Callable[[str], View], reuse: bool = False, looked: Mapping[str, str] | None = None, max_age: int | None = None,
+                 current: Callable[[str], View | None], older: Callable[[str], View], reuse: bool = False, looked: Mapping[str, str] | None = None, since: int = 0, max_age: int | None = None,
                  pairs: Iterable[comparisons.Spec] = (), past: Callable[[str], Past] | None = None):
-        """`max_age` ends recorded runs after that many days. `looked` names the snapshot of each source that the last evaluation of the whole workspace used."""
+        """`max_age` ends recorded runs after that many days. `looked` names the snapshot of each source that the last evaluation of the whole workspace used,
+        and `since` the event with the newest statement that it knew."""
         self.store, self.moment, self.reuse, self.max_age = store, moment, reuse, max_age
         self.authority = Authority(tuple(rules))
         self.sources = {s.id: s for s in store.heads("source")} | {s.id: s for s in sources}
@@ -81,7 +83,7 @@ class Assessor:
         self.pairs = {(comparisons.method(x), x.id): x for x in pairs}
         self._comparisons: dict[tuple[str, str], Comparison] = {}
         self._past = past or (lambda source: past_of(store, source))
-        self._looked, self._order = dict(looked or {}), {}
+        self._looked, self._order, self._since = dict(looked or {}), {}, since
         self.lost: set[str] = set()  # earlier snapshots that cannot be read any more
         self.now = utc_text(store.clock())
         self.confirmed: frozenset[tuple[str, str]] = frozenset()  # source and revision name that the current view was taken at
@@ -154,6 +156,14 @@ class Assessor:
 
     # Evidence -------------------------------------------------------------------------------
 
+    def _redefined(self, selector: r.Selector, prior: r.Evidence) -> bool:
+        """Whether somebody named another place since the evidence was read. The former place is no hint then."""
+        known = max(self._since, self.store.order(prior.ref))
+        if self.store.order(selector.ref) <= known:
+            return False
+        before = next((s for s in reversed(self.store.history(selector.id)) if self.store.order(s.ref) <= known), None)
+        return before is not None and any(getattr(before, n) != getattr(selector, n) for n in PLACE)
+
     @staticmethod
     def _unchanged(selector: r.Selector, prior: Prior, view: View) -> bool:
         path = prior.locator.path
@@ -176,6 +186,9 @@ class Assessor:
         else:
             name = r.make_id("evidence", ident)
             prior_record = self.store.find(name)
+            if prior_record is not None and self._redefined(selector, prior_record):
+                self._evidence[ident] = selector, self._next(self._record(name, selector, view, resolve(selector, view)), ignore=("snapshot",))[0], ""
+                return self._evidence[ident]
             located = prior_record
             if prior_record is not None and prior_record.locator is None:
                 located = next((e for e in reversed(self.store.history(name)) if e.locator is not None), None)
