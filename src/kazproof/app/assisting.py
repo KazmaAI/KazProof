@@ -30,7 +30,7 @@ TOLD = {"withheld": "Not sent, because it holds {0}.", "refused": "The model ref
         "failed": "No answer: {0}.", "cancelled": "No answer: {0}."}
 
 
-def _allowed(project: Project, name: str | None, purpose: str | None, clock: Clock) -> Assistance:
+def allowed(project: Project, name: str | None, purpose: str | None, clock: Clock) -> Assistance:
     if project.permissions is None:
         raise NotPermitted("no model is asked without a permission. Name a permission file with --permissions, it lies outside of the project")
     return project.permissions.to_assist(name, purpose, clock())
@@ -77,7 +77,7 @@ def show(config: Path, *, purpose: str, permissions: Path | None, provider: str 
          state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """Exactly what `run` would send. Nothing is sent and nothing is written."""
     project = load_project(config, state_dir=state_dir, permissions=permissions)
-    rule = _allowed(project, provider, purpose, clock)
+    rule = allowed(project, provider, purpose, clock)
     with open_store(project, clock=clock) as store:
         todo, skipped = _todo(store, project, rule, purpose, moment_of(project, as_of, clock), list(idents), again)
         used, rows = spent(rule.name, store.heads("usage")), []
@@ -151,7 +151,7 @@ def run(config: Path, *, purpose: str, permissions: Path | None, provider: str |
         actor: str = "operator", clock: Clock = system_clock) -> Outcome:
     """Every answer is kept at once. Whatever is not asked, not answered or not usable stays with people."""
     project = load_project(config, state_dir=state_dir, permissions=permissions)
-    rule = _allowed(project, provider, purpose, clock)
+    rule = allowed(project, provider, purpose, clock)
     rows: list[r.Proposal] = []
     moment = moment_of(project, as_of, clock)
     with open_store(project, readonly=False, clock=clock) as store:
@@ -255,7 +255,7 @@ def usage(config: Path, *, permissions: Path | None = None, state_dir: Path | No
 def check(config: Path, *, permissions: Path | None, provider: str | None = None, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
     """Send one question about an invented product, to see whether the provider answers in the form that is asked for."""
     project = load_project(config, state_dir=state_dir, permissions=permissions)
-    rule = _allowed(project, provider, None, clock)
+    rule = allowed(project, provider, None, clock)
     with open_store(project, readonly=False, clock=clock) as store:
         work = store.start_run("assist", digest(["check", rule.name, store.last_event()[0]]), owner=actor)
         interrupted(store, actor=actor)

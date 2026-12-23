@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, comparing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, surface, tracing, translations, verifying, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, comparing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, surface, tracing, translations, trialing, verifying, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -279,6 +279,27 @@ def register(commands) -> None:
     _decided(cmd)
     cmd = _add(group, "usage", "show every request that was sent, what it used and what is left", lambda a: assisting.usage(a.config, permissions=a.permissions, state_dir=a.state_dir))
     _permissions(cmd, "also show what is left of the limits in this file")
+
+    group = commands.add_parser("trial", help="try a model with cases whose right answers were settled before",
+                                description="Try a model with cases whose right answers were settled before. A result never closes a finding.").add_subparsers(dest="action", required=True)
+    cmd = _add(group, "lock", "settle cases and labels before a model is asked, and part them", lambda a: trialing.lock(a.cases, output=a.output, labels=a.labels, seed=a.seed), config=False)
+    cmd.add_argument("cases", type=Path, help="TOML file with cases and their labels")
+    cmd.add_argument("--output", type=Path, required=True, metavar="FOLDER", help="new folder for the cases without their labels")
+    cmd.add_argument("--labels", type=Path, required=True, metavar="FILE", help="new file for the labels, outside of that folder. Nobody and nothing that answers may read it")
+    cmd.add_argument("--seed", metavar="TEXT", help="decides the order of the cases. Default is a random one, which is kept with the labels")
+    cmd = _add(group, "run", "ask every case once, without the labels",
+               lambda a: trialing.run(a.config, packet=a.packet, output=a.output, permissions=a.permissions, provider=a.provider, limit=a.limit, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("--packet", type=Path, required=True, metavar="FOLDER", help="cases as kazproof trial lock wrote them")
+    cmd.add_argument("--output", type=Path, required=True, metavar="FILE", help="file for the answers. If it exists already, the run goes on")
+    cmd.add_argument("--limit", type=_most, metavar="N", help="most cases of this run")
+    cmd.add_argument("--actor", default="operator")
+    _assistance(cmd, purpose=False)
+    cmd = _add(group, "score", "compare the answers with the labels, and say what the model may be used for",
+               lambda a: trialing.score(a.config, packet=a.packet, labels=a.labels, answers=a.answers, output=a.output, state_dir=a.state_dir))
+    cmd.add_argument("--packet", type=Path, required=True, metavar="FOLDER", help="cases as kazproof trial lock wrote them")
+    cmd.add_argument("--labels", type=Path, required=True, metavar="FILE")
+    cmd.add_argument("--answers", type=Path, required=True, metavar="FILE", help="file that kazproof trial run wrote")
+    cmd.add_argument("--output", type=Path, metavar="FILE", help="new file for the result as JSON")
 
     group = commands.add_parser("group", help="decide which findings have one cause and who has to act",
                                 description="Work on causes. No finding is closed here.").add_subparsers(dest="action", required=True)

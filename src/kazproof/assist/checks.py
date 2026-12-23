@@ -9,6 +9,7 @@ from ..domain.records import Cited, Claim
 from ..extract.quantities import UNITS, Fact, convert, facts
 from .tasks import Passage
 
+VERSION = 1  # Part of what is settled before a trial.
 GROUNDED = ("supported", "contradicted", "partial", "conflict")  # verdicts that need words to rest on
 _SPACE = re.compile(r"\s+")
 

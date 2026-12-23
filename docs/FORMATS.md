@@ -503,6 +503,42 @@ A run ends early if a limit could be broken, if the service refuses the key or a
 
 A program of the kind `command` reads one JSON object from its input: `schema` 1, `purpose`, `instructions`, `material` (a text that is JSON itself), `answer_schema`, `max_output_tokens` and `model`. It writes one object: `schema` 1, `status` (`answered`, `refused`, `busy` or `failed`), `text` (the answer as JSON), and if known `model`, `detail`, `wait` in seconds and `usage` with `input_tokens` and `output_tokens`. The input is ASCII with escapes, so that every alphabet arrives whatever a program expects. The output is UTF-8 or the same. It starts in an empty folder with a small environment and the one variable that `key` names. It ends, with everything it started, when its time is over.
 
+### Trials of a model
+
+`kazproof trial` tries a model with cases whose right answers were settled before. It has three steps, so that whoever answers never sees the labels. [An example](../examples/trial/cases.toml) with 60 invented cases exists to try the way. Its labels come from its author alone, so a result with it is a rehearsal.
+
+```text
+kazproof trial lock cases.toml --output packet --labels ../kept/labels.json
+kazproof trial run project.toml --packet packet --output answers.json --permissions ../allowed.toml
+kazproof trial score project.toml --packet packet --labels ../kept/labels.json --answers answers.json
+```
+
+The file with the cases has `schema` 1, a `name` and one `[[case]]` for each of them:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `cause` | Name of the case, and what one would have to correct. Cases with one cause stay on one side |
+| `set` | `evaluation`, or `development` for cases that were used while instructions were written. Only the first are locked |
+| `slice` | `accurate`, `stale`, `conditional`, `bilingual` or `obligation` |
+| `question`, `text`, `under`, `holds_for` | The statement as a model gets it, with its headings and scope |
+| `passages` | The evidence, each with `kind`, `text` and, if a part is left out, `complete = false` |
+| `critical` | Whether a mistake here would do harm |
+| `labels` | What each person says is right, on their own: `by`, `verdict`, `evidence` with the numbers of the passages that decide it, and `reason` |
+| `decided` | The label of somebody else, if the labels differ. The first labels stay |
+
+`lock` refuses a set with fewer than 10 cases in a slice, without a statement that has too little evidence, without a critical mistake, with only one outcome in the last three slices, or with a case for practice that has the cause or nearly the words of another one. The folder then holds `cases.json` in a random order with new names and without everything that people said, and `lock.json` with digests of the cases, the labels, the instructions and the scoring rules. If one of them changes, `run` and `score` refuse to go on, because a changed instruction needs new cases.
+
+`run` needs a permission with the purpose `trial`. Its `sources` can be `[]`, because no text of the project is sent. Every case is asked once, through the same gate and with the same instructions as in `kazproof assist`. A repeated command goes on where the last one stopped. A case is asked again only if there was no answer, and what the first attempt used counts as well. The workspace knows the digest of the answers and whether the same model saw these cases before.
+
+`score` compares everything with the labels and gives counts with their denominators:
+
+- `correct`, `without_verdict`, `false_alarms` among the statements that are not wrong, `missed` among the wrong ones, and `critical_missed`. An answer that is missing, has no valid form, abstains or cites words that are not there is a mistake.
+- `citations` that stand in a passage that decides the case. A missing citation counts in the denominator.
+- `slices` with their own errors, seconds, requests, tokens, and the cost for each right verdict.
+- `role`: what the model may be used for.
+
+A model may suggest verdicts to people if 90% of its verdicts are right, every answer has a valid form, 95% of the citations decide their case, none is invented, and no critical mistake is missed. A slice with less than 80% right verdicts is left out. The result counts only if two people labelled every case, none of them is the model, the model saw the cases for the first time, every case was asked, and the provider is not simulated. The exit code is 1 if the model may not be used. No result allows closing a finding, approving a baseline or skipping a review.
+
 ### Causes
 
 `kazproof group list CONFIG` returns `causes`, `proposals`, and the totals `open`, `in_causes` and `in_proposals`, where the first is the sum of the others. `--all` prints the causes that were merged, split, withdrawn or resolved too, which JSON always holds. A row has `id`, `status`, `severity` of the gravest finding, `owner`, `title`, `mechanism`, `remedy`, `findings`, `statuses` with counts, and `places`. A proposal has `joins`, the recorded cause that it continues. A cause has `reason`, `lineage` with the pinned causes it was made from, `positions` of a dispute, and `fixes`.

@@ -1,0 +1,972 @@
+# Invented statements about invented products, to try how a trial works. Nobody but their author labelled them, so a result with them is a rehearsal and no measurement.
+# Every case names its slice, its cause (what one would have to correct), and whether it may be used while instructions are written ("development") or only for the trial ("evaluation").
+schema = 1
+name = "invented-help"
+
+# Accurate claims
+
+[[case]]
+id = "accurate-export-order"
+slice = "accurate"
+set = "evaluation"
+cause = "export-order"
+question = "behavior"
+text = "Exports list the newest invoice first."
+under = ["Invoices", "Export"]
+passages = [
+  { kind = "symbol", text = '''
+def export(invoices):
+    rows = sorted(invoices, key=lambda x: x.issued_at, reverse=True)
+    return [render(x) for x in rows]''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "Sorted by the date of issue in descending order." }]
+
+[[case]]
+id = "accurate-retry-count"
+slice = "accurate"
+set = "evaluation"
+cause = "webhook-retries"
+question = "behavior"
+text = "A failed webhook is sent again up to five times."
+under = ["Webhooks", "Delivery"]
+passages = [
+  { kind = "key", text = '''
+[webhooks]
+retries = 5
+timeout_seconds = 12''' },
+  { kind = "symbol", text = '''
+def deliver(hook, payload, settings):
+    for attempt in range(1 + settings.retries):
+        if post(hook.url, payload, timeout=settings.timeout_seconds).ok:
+            return True
+        wait(attempt)
+    return False''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1, 2], reason = "One delivery and five more." }]
+
+[[case]]
+id = "accurate-delete-owner"
+slice = "accurate"
+set = "evaluation"
+cause = "workspace-deletion"
+question = "behavior"
+text = "Only the owner of a workspace can delete it."
+under = ["Workspaces"]
+critical = true
+passages = [
+  { kind = "symbol", text = '''
+def delete_workspace(user, workspace):
+    if user.id != workspace.owner_id:
+        raise Forbidden("only the owner can delete a workspace")
+    workspace.delete()''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "Everybody else gets an error." }]
+
+[[case]]
+id = "accurate-csv-separator"
+slice = "accurate"
+set = "evaluation"
+cause = "csv-separator"
+question = "behavior"
+text = "CSV files use a semicolon as separator."
+under = ["Reports", "Formats"]
+passages = [
+  { kind = "lines", text = '''
+writer = csv.writer(stream, delimiter=";", lineterminator="\r\n")
+writer.writerow(HEADER)''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "The delimiter is a semicolon." }]
+
+[[case]]
+id = "accurate-upload-size"
+slice = "accurate"
+set = "evaluation"
+cause = "upload-size"
+question = "behavior"
+text = "Attachments can be up to 25 MB large."
+under = ["Tickets", "Attachments"]
+passages = [
+  { kind = "key", text = "max_attachment_bytes: 25000000" },
+  { kind = "key", text = "max_avatar_bytes: 2000000" },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "25,000,000 bytes are 25 MB. The other limit is about pictures of people." }]
+
+[[case]]
+id = "accurate-command-option"
+slice = "accurate"
+set = "evaluation"
+cause = "dry-run-option"
+question = "behavior"
+text = "With --dry-run, the import shows what would change and writes nothing."
+under = ["Command line", "import"]
+passages = [
+  { kind = "symbol", text = '''
+def import_contacts(path, dry_run=False):
+    changes = compare(read(path), store.contacts())
+    for change in changes:
+        print(change.describe())
+    if dry_run:
+        return
+    store.apply(changes)''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "It prints every change and returns before it stores them." }]
+
+[[case]]
+id = "accurate-password-length"
+slice = "accurate"
+set = "evaluation"
+cause = "password-length"
+question = "behavior"
+text = "New passwords need at least 12 characters."
+under = ["Accounts", "Sign up"]
+critical = true
+passages = [
+  { kind = "symbol", text = '''
+MINIMUM = 12
+
+def check_new_password(text):
+    if len(text) < MINIMUM:
+        return "too short"
+    return "common" if text in COMMON else None''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "Anything shorter than 12 is refused." }]
+
+[[case]]
+id = "accurate-backup-time"
+slice = "accurate"
+set = "evaluation"
+cause = "backup-interval"
+question = "measurement"
+text = "In our nightly test, the restore of 10 GB finished in less than 6 minutes."
+under = ["Backups", "Restore"]
+passages = [
+  { kind = "receipt", text = '''
+run: restore-nightly
+data: 10 GB
+trials: 5
+slowest_seconds: 341
+median_seconds: 318''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "The slowest of five trials took 341 seconds, and six minutes are 360." }]
+
+[[case]]
+id = "accurate-default-language"
+slice = "accurate"
+set = "evaluation"
+cause = "default-language"
+question = "behavior"
+text = "If the browser names no language, pages appear in English."
+under = ["Languages"]
+passages = [
+  { kind = "symbol", text = '''
+def language_of(request):
+    wanted = request.headers.get("Accept-Language")
+    if not wanted:
+        return "en"
+    return best_match(wanted, SUPPORTED) or "en"''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "Without the header the result is English." }]
+
+[[case]]
+id = "accurate-archive-readable"
+slice = "accurate"
+set = "evaluation"
+cause = "archived-projects"
+question = "behavior"
+text = "Archived projects stay readable, but nobody can change them."
+under = ["Projects", "Archive"]
+passages = [
+  { kind = "symbol", text = '''
+def allowed(user, project, action):
+    if project.archived and action != "read":
+        return False
+    return action in user.rights(project)''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "Every action except reading is refused, whoever asks." }]
+
+# Incorrect or stale claims
+
+[[case]]
+id = "stale-page-size"
+slice = "stale"
+set = "evaluation"
+cause = "list-page-size"
+question = "behavior"
+text = "The API returns 100 entries per page unless you ask for fewer."
+under = ["API", "Lists"]
+passages = [
+  { kind = "symbol", text = '''
+DEFAULT_LIMIT = 50
+LARGEST_LIMIT = 100
+
+def limit_of(query):
+    return min(int(query.get("limit", DEFAULT_LIMIT)), LARGEST_LIMIT)''' },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "The default is 50. 100 is the most that one can ask for." }]
+
+[[case]]
+id = "stale-encryption"
+slice = "stale"
+set = "evaluation"
+cause = "notes-encryption"
+question = "behavior"
+text = "Notes are encrypted before they leave your device."
+under = ["Security"]
+critical = true
+passages = [
+  { kind = "symbol", text = '''
+async function save(note) {
+  // The server encrypts notes when it stores them.
+  await fetch("/api/notes", { method: "PUT", body: JSON.stringify(note) });
+}''' },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "The note is sent as it is, and only the server encrypts it." }]
+
+[[case]]
+id = "stale-free-seats"
+slice = "stale"
+set = "evaluation"
+cause = "free-plan-seats"
+question = "behavior"
+text = "The Free plan includes five members."
+under = ["Plans"]
+critical = true
+passages = [
+  { kind = "cell", text = "Free | 3 members | 1 GB storage" },
+  { kind = "key", text = "plans.free.members = 3" },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1, 2], reason = "Both places say three." }]
+
+[[case]]
+id = "stale-soft-delete"
+slice = "stale"
+set = "evaluation"
+cause = "deleted-tickets"
+question = "behavior"
+text = "Deleted tickets can be restored for 30 days."
+under = ["Tickets", "Delete"]
+critical = true
+passages = [
+  { kind = "symbol", text = '''
+def delete_ticket(ticket):
+    attachments.remove_all(ticket.id)
+    db.execute("DELETE FROM tickets WHERE id = ?", (ticket.id,))
+    audit.record("ticket deleted", ticket.id)''' },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "The row and its attachments are gone at once." }]
+
+[[case]]
+id = "stale-shortcut"
+slice = "stale"
+set = "evaluation"
+cause = "search-shortcut"
+question = "behavior"
+text = "Press Ctrl+K to open the search."
+under = ["Shortcuts"]
+passages = [
+  { kind = "lines", text = '''
+bind("Ctrl+K", insertLink)
+bind("Ctrl+Shift+F", openSearch)
+bind("Ctrl+S", save)''' },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "This shortcut inserts a link. Another one opens the search." }]
+
+[[case]]
+id = "stale-sync-minutes"
+slice = "stale"
+set = "evaluation"
+cause = "calendar-sync"
+question = "behavior"
+text = "Calendars are synchronized every 5 minutes."
+under = ["Calendar"]
+passages = [
+  { kind = "key", text = '''
+[jobs.calendar_sync]
+every_seconds = 900''' },
+  { kind = "key", text = '''
+[jobs.mail_sync]
+every_seconds = 300''' },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "900 seconds are 15 minutes. The 5 minutes belong to mail." }]
+
+[[case]]
+id = "stale-removed-format"
+slice = "stale"
+set = "evaluation"
+cause = "xml-export"
+question = "behavior"
+text = "Reports can be saved as PDF, CSV or XML."
+under = ["Reports", "Save"]
+passages = [
+  { kind = "symbol", text = '''
+FORMATS = {"pdf": write_pdf, "csv": write_csv}
+
+def save(report, kind):
+    if kind not in FORMATS:
+        raise ValueError(f"unknown format {kind}")
+    FORMATS[kind](report)''' },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "XML is refused as an unknown format." }]
+
+[[case]]
+id = "stale-notification"
+slice = "stale"
+set = "evaluation"
+cause = "comment-mails"
+question = "behavior"
+text = "Everybody in a project gets a mail when somebody comments."
+under = ["Notifications"]
+passages = [
+  { kind = "symbol", text = '''
+def on_comment(comment):
+    people = {comment.task.assignee, *mentioned(comment.text)}
+    for person in people - {comment.author}:
+        send_mail(person, comment)''' },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "Only the assignee and people who are mentioned get one." }]
+
+[[case]]
+id = "stale-link-expiry"
+slice = "stale"
+set = "evaluation"
+cause = "share-link-expiry"
+question = "behavior"
+text = "Shared links never expire."
+under = ["Files", "Share"]
+critical = true
+passages = [
+  { kind = "symbol", text = '''
+def create_link(file, user):
+    return Link(file=file.id, by=user.id, expires=now() + timedelta(days=14))''' },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "Every link ends after 14 days." }]
+
+[[case]]
+id = "stale-speed"
+slice = "stale"
+set = "evaluation"
+cause = "search-speed"
+question = "measurement"
+text = "Searching a million messages takes less than 100 milliseconds."
+under = ["Search"]
+passages = [
+  { kind = "receipt", text = '''
+run: search-large
+messages: 1000000
+trials: 200
+median_ms: 84
+p95_ms: 260
+slowest_ms: 611''' },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "Half of the searches are that fast, and one in twenty takes 260 milliseconds or more." }]
+
+# Conditional promises
+
+[[case]]
+id = "conditional-refund"
+slice = "conditional"
+set = "evaluation"
+cause = "refund-window"
+question = "obligation"
+text = "If you cancel within 14 days, you get the full price back."
+under = ["Billing", "Refunds"]
+critical = true
+passages = [
+  { kind = "statement", text = "Customers who cancel in the first 14 days after the purchase receive a full refund." },
+  { kind = "statement", text = "After 14 days, no refund is paid for the current month." },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "Condition and result are the same. The second rule is about later." }]
+
+[[case]]
+id = "conditional-refund-unused"
+slice = "conditional"
+set = "evaluation"
+cause = "credit-refund"
+question = "obligation"
+text = "Credits can be refunded within 60 days."
+under = ["Billing", "Credits"]
+critical = true
+passages = [
+  { kind = "statement", text = "Credits are refunded within 60 days if none of them has been used." },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "The rule applies to unused credits only, and the statement promises it for all." }]
+
+[[case]]
+id = "conditional-offline"
+slice = "conditional"
+set = "evaluation"
+cause = "offline-editing"
+question = "behavior"
+text = "You can edit a note without a connection if you opened it before."
+under = ["Notes", "Offline"]
+passages = [
+  { kind = "symbol", text = '''
+async function open(id) {
+  if (navigator.onLine) {
+    const note = await load(id);
+    await cache.put(id, note);
+    return edit(note);
+  }
+  const known = await cache.get(id);
+  if (!known) throw new Error("open this note once while you are online");
+  return edit(known);
+}''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "An opened note is kept and can be edited later. Others give an error." }]
+
+[[case]]
+id = "conditional-discount"
+slice = "conditional"
+set = "evaluation"
+cause = "yearly-discount"
+question = "behavior"
+text = "Teams of ten or more get 15 percent off when they pay yearly."
+under = ["Prices"]
+critical = true
+passages = [
+  { kind = "symbol", text = '''
+def discount(seats, period):
+    if period == "year" and seats > 10:
+        return Decimal("0.15")
+    return Decimal(0)''' },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "A team of exactly ten gets nothing." }]
+
+[[case]]
+id = "conditional-support-hours"
+slice = "conditional"
+set = "evaluation"
+cause = "support-hours"
+question = "obligation"
+text = "On the Business plan, we answer urgent requests within 4 hours, also at weekends."
+under = ["Support"]
+critical = true
+passages = [
+  { kind = "statement", text = "Urgent requests of Business customers are answered within 4 hours." },
+  { kind = "statement", text = "Support works from Monday to Friday. Requests that arrive at a weekend count from Monday, 08:00." },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [2], reason = "At weekends the time does not run." }]
+
+[[case]]
+id = "conditional-two-factor"
+slice = "conditional"
+set = "evaluation"
+cause = "second-factor"
+question = "behavior"
+text = "Administrators need a second factor unless they sign in through your identity provider."
+under = ["Security", "Sign in"]
+critical = true
+passages = [
+  { kind = "symbol", text = '''
+def needs_second_factor(user, method):
+    if method == "sso":
+        return False
+    return user.is_admin or user.wants_second_factor''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "Administrators need it with every method except single sign-on." }]
+
+[[case]]
+id = "conditional-retention"
+slice = "conditional"
+set = "evaluation"
+cause = "log-retention"
+question = "behavior"
+text = "Logs are kept for one year if your plan includes the audit option, otherwise for 30 days."
+under = ["Logs"]
+passages = [
+  { kind = "symbol", text = '''
+def keep_days(plan):
+    return 365 if plan.audit else 30''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "Both branches say the same as the sentence." }]
+
+[[case]]
+id = "conditional-import-limit"
+slice = "conditional"
+set = "evaluation"
+cause = "import-limit"
+question = "behavior"
+text = "Files with up to 10,000 rows are imported at once, and larger ones in the background."
+under = ["Import"]
+passages = [
+  { kind = "lines", text = '''
+if count_rows(path) > LIMITS["import_rows"]:
+    return refuse("The file has too many rows")
+return import_now(path)''' },
+  { kind = "key", text = "import_rows = 10000" },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1, 2], reason = "Larger files are refused and not imported later." }]
+
+[[case]]
+id = "conditional-trial-end"
+slice = "conditional"
+set = "evaluation"
+cause = "trial-end"
+question = "behavior"
+text = "When a trial ends without a payment method, the workspace becomes read-only and nothing is deleted."
+under = ["Trial"]
+critical = true
+passages = [
+  { kind = "symbol", text = '''
+def end_trial(workspace):
+    if workspace.payment_method is None:
+        workspace.mode = "read-only"
+        notify_owner(workspace, "trial ended")
+    else:
+        start_subscription(workspace)''' },
+]
+labels = [{ by = "author", verdict = "partial", evidence = [1], reason = "It becomes read-only. Whether something deletes it later is not shown." }]
+
+[[case]]
+id = "conditional-api-key"
+slice = "conditional"
+set = "evaluation"
+cause = "key-rotation"
+question = "behavior"
+text = "If you replace an API key, the old one works for another 24 hours."
+under = ["API", "Keys"]
+passages = [
+  { kind = "symbol", text = '''
+def replace_key(account):
+    fresh = generate()
+    account.keys.append(fresh)
+    return fresh''' },
+]
+labels = [{ by = "author", verdict = "insufficient", evidence = [], reason = "Nothing here says what happens with the old key." }]
+
+# English and Arabic
+
+[[case]]
+id = "bilingual-days"
+slice = "bilingual"
+set = "evaluation"
+cause = "invoice-reminder"
+question = "translation"
+text = "يصلك تذكير قبل 7 أيام من موعد استحقاق الفاتورة."
+under = ["الفواتير"]
+passages = [
+  { kind = "quote", text = "You get a reminder 7 days before an invoice is due." },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "Same number, same direction, same event." }]
+
+[[case]]
+id = "bilingual-after-before"
+slice = "bilingual"
+set = "evaluation"
+cause = "renewal-notice"
+question = "translation"
+text = "نرسل إليك إشعارًا بعد 30 يومًا من تجديد الاشتراك."
+under = ["الاشتراك"]
+critical = true
+passages = [
+  { kind = "quote", text = "We notify you 30 days before the subscription renews." },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "The Arabic text says after the renewal, and the original says before it." }]
+
+[[case]]
+id = "bilingual-negation"
+slice = "bilingual"
+set = "evaluation"
+cause = "data-sale"
+question = "translation"
+text = "قد نشارك عنوانك مع شركاء الإعلانات."
+under = ["الخصوصية"]
+critical = true
+passages = [
+  { kind = "quote", text = "We never share your address with advertising partners." },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "The original rules it out, and the Arabic text allows it." }]
+
+[[case]]
+id = "bilingual-digits"
+slice = "bilingual"
+set = "evaluation"
+cause = "photo-size"
+question = "behavior"
+text = "يمكنك رفع صور يصل حجمها إلى ٨ ميغابايت."
+under = ["الصور"]
+passages = [
+  { kind = "key", text = "photo_limit_mb = 8" },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "Eight megabytes in both places, once in Arabic digits." }]
+
+[[case]]
+id = "bilingual-who"
+slice = "bilingual"
+set = "evaluation"
+cause = "member-invitation"
+question = "behavior"
+text = "يستطيع جميع الأعضاء دعوة أعضاء جدد."
+under = ["الأعضاء"]
+passages = [
+  { kind = "symbol", text = '''
+def invite(member, address):
+    if member.role not in ("owner", "admin"):
+        raise Forbidden("members cannot invite")
+    send_invitation(address)''' },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "Only owners and administrators can, not all members." }]
+
+[[case]]
+id = "bilingual-order"
+slice = "bilingual"
+set = "evaluation"
+cause = "task-order"
+question = "behavior"
+text = "تظهر المهام المتأخرة في أعلى القائمة."
+under = ["المهام"]
+passages = [
+  { kind = "symbol", text = '''
+def ordered(tasks, today):
+    late = [t for t in tasks if t.due < today]
+    rest = [t for t in tasks if t.due >= today]
+    return late + rest''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "Late tasks come first." }]
+
+[[case]]
+id = "bilingual-missing-condition"
+slice = "bilingual"
+set = "evaluation"
+cause = "free-shipping"
+question = "translation"
+text = "الشحن مجاني لجميع الطلبات."
+under = ["الشحن"]
+critical = true
+passages = [
+  { kind = "quote", text = "Shipping is free for orders of 200 SAR or more." },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "The condition about the amount is missing, and the text promises it for all orders." }]
+
+[[case]]
+id = "bilingual-english-from-arabic"
+slice = "bilingual"
+set = "evaluation"
+cause = "branch-hours"
+question = "translation"
+text = "Our branches are closed on Fridays."
+under = ["Visit us"]
+passages = [
+  { kind = "quote", text = "فروعنا مغلقة يوم الجمعة." },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "The same day and the same places." }]
+
+[[case]]
+id = "bilingual-unrelated"
+slice = "bilingual"
+set = "evaluation"
+cause = "voice-messages"
+question = "behavior"
+text = "تُحذف الرسائل الصوتية بعد الاستماع إليها."
+under = ["الرسائل"]
+passages = [
+  { kind = "symbol", text = '''
+def play(message):
+    message.listened_at = now()
+    return stream(message.audio)''' },
+]
+labels = [{ by = "author", verdict = "insufficient", evidence = [], reason = "The time is noted. Whether something deletes the message then is not shown." }]
+
+[[case]]
+id = "bilingual-at-least"
+slice = "bilingual"
+set = "evaluation"
+cause = "account-age"
+question = "obligation"
+text = "يجب ألا يقل عمر صاحب الحساب عن 16 سنة."
+under = ["الحساب"]
+critical = true
+passages = [
+  { kind = "statement", text = "Account holders must be at least 18 years old." },
+  { kind = "statement", text = "Persons aged 16 and older may use an account that a parent manages." },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "The holder has to be 18. With 16 one can only use the account of a parent." }]
+
+# Complex product obligations
+
+[[case]]
+id = "obligation-incident"
+slice = "obligation"
+set = "evaluation"
+cause = "incident-notice"
+question = "obligation"
+text = "We inform affected customers about a data incident within 72 hours after we become aware of it."
+under = ["Security", "Incidents"]
+critical = true
+passages = [
+  { kind = "statement", text = "Customers whose data is affected must be informed no later than 48 hours after an incident is confirmed." },
+  { kind = "statement", text = "The authority must be informed within 72 hours after the company becomes aware of an incident." },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "72 hours apply to the authority. Customers are promised 48 hours." }]
+
+[[case]]
+id = "obligation-deletion-request"
+slice = "obligation"
+set = "evaluation"
+cause = "erasure-period"
+question = "obligation"
+text = "After you close your account, we delete your data within 30 days, except invoices that the law requires us to keep."
+under = ["Privacy", "Deletion"]
+critical = true
+passages = [
+  { kind = "statement", text = "Data of closed accounts must be deleted within 30 days." },
+  { kind = "statement", text = "Invoices are exempt from deletion for as long as tax law requires their storage." },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1, 2], reason = "Period and exception are both in the policy." }]
+
+[[case]]
+id = "obligation-two-policies"
+slice = "obligation"
+set = "evaluation"
+cause = "recording-storage"
+question = "obligation"
+text = "Recordings of calls are stored for 90 days."
+under = ["Calls", "Recordings"]
+critical = true
+passages = [
+  { kind = "statement", text = "Call recordings must be stored for 90 days for quality checks." },
+  { kind = "statement", text = "Call recordings must not be stored for longer than 60 days." },
+]
+labels = [{ by = "author", verdict = "conflict", evidence = [1, 2], reason = "One policy demands 90 days, and the other allows 60 at most." }]
+
+[[case]]
+id = "obligation-regions"
+slice = "obligation"
+set = "evaluation"
+cause = "data-region"
+question = "behavior"
+text = "Customer data of the EU edition never leaves the European Union, including backups."
+under = ["Hosting"]
+critical = true
+passages = [
+  { kind = "key", text = '''
+[editions.eu]
+primary_region = "eu-central"
+replica_region = "eu-north"
+backup_region = "us-east"''' },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "The backups are in the United States." }]
+
+[[case]]
+id = "obligation-approval"
+slice = "obligation"
+set = "evaluation"
+cause = "payment-approval"
+question = "behavior"
+text = "Payments above 5,000 need the approval of two people, and nobody can approve a payment that they created."
+under = ["Payments", "Approval"]
+critical = true
+passages = [
+  { kind = "symbol", text = '''
+def can_be_paid(payment):
+    approvers = {a.user_id for a in payment.approvals if a.user_id != payment.created_by}
+    needed = 2 if payment.amount > 5000 else 1
+    return len(approvers) >= needed''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "Own approvals do not count, and two different people are needed above 5,000." }]
+
+[[case]]
+id = "obligation-approval-self"
+slice = "obligation"
+set = "evaluation"
+cause = "leave-approval"
+question = "behavior"
+text = "Nobody can approve their own leave request."
+under = ["Leave", "Approval"]
+passages = [
+  { kind = "symbol", text = '''
+def approve(user, request):
+    if not user.is_manager:
+        raise Forbidden("only managers approve")
+    request.approved_by = user.id
+    request.save()''' },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "A manager can approve a request of their own, because nothing compares the two." }]
+
+[[case]]
+id = "obligation-availability"
+slice = "obligation"
+set = "evaluation"
+cause = "availability-measure"
+question = "measurement"
+text = "In the last quarter, the service was available for 99.9 percent of the time, not counting announced maintenance."
+under = ["Status"]
+passages = [
+  { kind = "receipt", text = '''
+quarter: 3
+minutes: 132480
+down_minutes: 97
+of_these_announced_maintenance: 0''' },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "97 of 132,480 minutes are about 0.07 percent, so it was available for 99.93 percent." }]
+
+[[case]]
+id = "obligation-audit-trail"
+slice = "obligation"
+set = "evaluation"
+cause = "audit-trail"
+question = "behavior"
+text = "Every change of a patient record is written to the audit log with the person, the time and the former value."
+under = ["Records", "Audit"]
+critical = true
+passages = [
+  { kind = "symbol", text = '''
+def update(record, field, value, user):
+    setattr(record, field, value)
+    record.save()
+    audit.write(record=record.id, field=field, user=user.id, at=now())''' },
+]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "The former value is overwritten and not written to the log." }]
+
+[[case]]
+id = "obligation-export-right"
+slice = "obligation"
+set = "evaluation"
+cause = "data-portability"
+question = "behavior"
+text = "Customers can export all of their data at any time in a machine-readable format."
+under = ["Privacy", "Export"]
+passages = [
+  { kind = "symbol", text = '''
+def export_all(account):
+    return json.dumps({
+        "profile": account.profile(),
+        "documents": [d.data() for d in account.documents()],
+    })''' },
+]
+labels = [{ by = "author", verdict = "partial", evidence = [1], reason = "Profile and documents come as JSON. Whether an account has other data is not shown." }]
+
+[[case]]
+id = "obligation-subprocessors"
+slice = "obligation"
+set = "evaluation"
+cause = "subprocessor-notice"
+question = "obligation"
+text = "We announce new subprocessors 30 days in advance, and customers can object."
+under = ["Contract", "Subprocessors"]
+passages = [
+  { kind = "statement", text = "New subprocessors are announced to all customers at least 30 days before they receive data." },
+  { kind = "statement", text = "A customer may object to a new subprocessor within 14 days after its announcement." },
+]
+labels = [{ by = "author", verdict = "supported", evidence = [1, 2], reason = "Both promises are in the contract." }]
+
+# For the time in which instructions are written. Never part of a result.
+
+[[case]]
+id = "practice-theme"
+slice = "accurate"
+set = "development"
+cause = "dark-theme"
+question = "behavior"
+text = "The dark theme follows the setting of your system."
+under = ["Appearance"]
+passages = [{ kind = "lines", text = 'const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;' }]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "It reads the setting of the system." }]
+
+[[case]]
+id = "practice-rounding"
+slice = "accurate"
+set = "development"
+cause = "time-rounding"
+question = "behavior"
+text = "Working times are rounded up to the next quarter of an hour."
+under = ["Time sheets"]
+passages = [{ kind = "symbol", text = '''
+def rounded(minutes):
+    return math.ceil(minutes / 15) * 15''' }]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "Up to the next multiple of 15 minutes." }]
+
+[[case]]
+id = "practice-tags"
+slice = "stale"
+set = "development"
+cause = "tag-limit"
+question = "behavior"
+text = "A photo can have any number of tags."
+under = ["Photos"]
+passages = [{ kind = "key", text = "tags_per_photo_max = 20" }]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "There are at most 20." }]
+
+[[case]]
+id = "practice-autosave"
+slice = "stale"
+set = "development"
+cause = "autosave"
+question = "behavior"
+text = "Drafts are saved while you type."
+under = ["Drafts"]
+passages = [{ kind = "lines", text = '''
+editor.addEventListener("blur", saveDraft);
+button.addEventListener("click", saveDraft);''' }]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "Only when the field is left or the button is pressed." }]
+
+[[case]]
+id = "practice-guest"
+slice = "conditional"
+set = "development"
+cause = "guest-download"
+question = "behavior"
+text = "Guests can download a file if its owner allows it."
+under = ["Guests"]
+passages = [{ kind = "symbol", text = '''
+def may_download(person, file):
+    return not person.is_guest or file.guests_may_download''' }]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "Guests need the switch of the file." }]
+
+[[case]]
+id = "practice-weekend"
+slice = "conditional"
+set = "development"
+cause = "delivery-weekend"
+question = "obligation"
+text = "Orders before noon are delivered on the next day."
+under = ["Delivery"]
+passages = [{ kind = "statement", text = "Orders before noon are delivered on the next working day." }]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "An order on a Friday does not arrive on Saturday." }]
+
+[[case]]
+id = "practice-arabic-hours"
+slice = "bilingual"
+set = "development"
+cause = "chat-hours"
+question = "translation"
+text = "الدردشة متاحة من الساعة 9 حتى 17."
+under = ["الدعم"]
+passages = [{ kind = "quote", text = "The chat is open from 9 to 17." }]
+labels = [{ by = "author", verdict = "supported", evidence = [1], reason = "The same hours." }]
+
+[[case]]
+id = "practice-arabic-optional"
+slice = "bilingual"
+set = "development"
+cause = "phone-optional"
+question = "translation"
+text = "يجب إدخال رقم الهاتف."
+under = ["التسجيل"]
+passages = [{ kind = "quote", text = "Entering a phone number is optional." }]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "Required in one language and optional in the other." }]
+
+[[case]]
+id = "practice-training"
+slice = "obligation"
+set = "development"
+cause = "yearly-training"
+question = "obligation"
+text = "All employees attend a security training every year."
+under = ["Handbook"]
+passages = [{ kind = "statement", text = "Employees with access to customer data must attend a security training every year." }]
+labels = [{ by = "author", verdict = "contradicted", evidence = [1], reason = "Only those with access to customer data have to." }]
+
+[[case]]
+id = "practice-hash"
+slice = "obligation"
+set = "development"
+cause = "file-integrity"
+question = "behavior"
+text = "Downloads are checked against their published checksum."
+under = ["Updates"]
+passages = [{ kind = "symbol", text = '''
+def install(package):
+    path = download(package.url)
+    unpack(path)''' }]
+labels = [{ by = "author", verdict = "insufficient", evidence = [], reason = "This part checks nothing, and nothing is known about the function that downloads." }]

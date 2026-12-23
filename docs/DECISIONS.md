@@ -246,6 +246,19 @@ Applies to S09 and S10.
 
 Applies to S09, S10 and S11.
 
+## D033 · A model is tried before anybody relies on it · initial design
+
+24 December 2026. A model that sounds right in three examples can be wrong in every tenth case, and only cases with known answers show that. The numbers of such a trial are easy to improve without improving the model, by looking at the answers first, asking twice or changing the instructions afterwards.
+
+- **Three steps with three files.** Labels are parted from the cases before the first question, and the command that asks has no way to name the file with the labels. The alternative of one command for everything was rejected, because nobody could tell afterwards what was known when.
+- **Everything is locked.** Digests cover the cases, the labels, the instructions, the checks and the scoring rules. A change of any of them ends the trial, also if it is an improvement.
+- **The first run counts.** The receipts of the workspace tell whether the same model saw the cases before. A second run is scored and marked as no trial.
+- **Raw numbers first.** Every share stands with its count and denominator. Silence, invalid answers and invented citations are mistakes. A denominator of zero cannot pass.
+- **The result is a role, and the largest role is small.** A model that passes may suggest verdicts to people. Fifty cases cannot show more than that. The floors are those of [the quality rules](QUALITY.md#blinded-pilot-for-optional-models).
+- **A rehearsal says so.** With a simulated provider or labels of one person the way can be tried from end to end, and the result allows nothing. The example in this repository is such a rehearsal. The pilot with a real model waits for P03 and for people who label the cases without talking about them.
+
+Applies to S09.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |
