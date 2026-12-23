@@ -16,7 +16,7 @@ from .quantities import Fact, facts
 from .regions import PROSE, Block, Document
 from .text import squash
 
-VERSION = f"3.{DOCUMENTS}.{commands.VERSION}"
+VERSION = f"4.{DOCUMENTS}.{commands.VERSION}"
 LONGEST = 4000  # characters of one sentence, longer ones are kept whole and stay unclassified
 _END = re.compile(r"[.!?؟。！？]+[\"'\u201d\u2019\u00bb)\]]*(?=\s|$)")
 _OPEN = {"(": ")", "[": "]", "«": "»", "\u201c": "\u201d", '"': '"'}

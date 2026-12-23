@@ -15,7 +15,7 @@ import re
 import unicodedata
 
 from ..extract.languages import GENERIC, NAMES, Language, folded, key, language, vocabulary
-from ..extract.quantities import Fact, Rhythm, convert, facts, named, numerals, pace, rhythms, told_rate
+from ..extract.quantities import Fact, Rhythm, convert, facts, named, numerals, opposed, pace, rhythms, same_clock, told_rate, told_side
 from ..extract.regions import Document
 from ..extract.statements import analyse, sentences
 from ..extract.text import squash
@@ -32,10 +32,11 @@ WEAK = 0.25  # share of passages matched by nothing but their place, above which
 MERGE = {2: 0.0, 3: 0.05, 4: 0.6}  # what it costs, so that single pairs are preferred
 NEUTRAL = 0.3  # what two sentences without any known word have in common
 ALIKE = 0.36  # what two sentences need in common beyond their place
-LIKELY = 0.28  # what two sections need so that their equal place counts
+LENGTH = 0.22  # how much another length counts against merged passages
+BARE = 0.1  # what a section with text and one without have in common apart from their headings
+LIKELY = 0.25  # what sections need in common if nothing fits them better
 BETWEEN = 0.2  # what they need if everything around them belongs together
 SAME = 0.45  # what they need in common without their figures, or if they stand elsewhere in the same section
-CLEAR = 0.6  # what two sections have in common that surely belong together
 MOVED = 0.6  # what they need in another section
 BAND = 12  # how far the place of a sentence in its section can shift, beyond the difference in length
 _MARKS = "\u200b\u200c\u200d\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff"
@@ -168,7 +169,7 @@ class Sense:
         latin = re.search(pack.letters, "a") is None and pack is not GENERIC
         self.ideas: list[tuple[str, frozenset[str]]] = []  # every word, also those that carry little meaning
         idioms = _idioms(self.plain, pack)
-        times = [(x.start, x.end) for x in (*self.rhythms, *named(self.plain, tag))]  # These are compared like figures.
+        times = [(x.start, x.end) for x in (*self.rhythms, *named(self.plain, tag), *(f for f in facts(self.plain, tag) if f.kind == "clock"))]  # These are compared like figures.
         for start, stop, names in idioms:
             for name in names.split():
                 stems = frozenset(language("en").stem(x) for x in name.split("/"))
@@ -277,7 +278,9 @@ class Scale:
         if left.text and left.text == right.text:
             return 1.0
         shared, total = self._words(left, right)
-        amounts = ((left.digits, right.digits, 1.5) if self.blind else (left.values, right.values, 1.5),) if figures else ()
+        amounts = [(left.digits, right.digits, 1.5)] if figures else []
+        if figures and not self.blind and sum((left.values & right.values).values()) >= sum((left.digits & right.digits).values()):
+            amounts = [(left.values, right.values, 1.5)]  # A day is 24 hours. But `sixteen` can stand without its years.
         for mine, theirs, weight in (*amounts, (Counter(left.codes + left.loose), Counter(right.codes + right.loose), 2.0), (Counter(left.names), Counter(right.names), 1.5), (Counter(left.terms), Counter(right.terms), 1.5)):
             if mine or theirs:
                 if mine == Counter(left.names) and weight == 1.5 and not theirs:
@@ -293,7 +296,8 @@ class Scale:
         ratio = abs(log((right.length + 6) / (left.length + 6)) - self.usual)
         if self.blind:  # Only figures, code and the length tell something.
             return (self.alike(left, right) - NEUTRAL + 0.1 - 0.3 * max(0.0, ratio - 0.2)) * parts / 2 - MERGE[parts]
-        return (self.alike(left, right) - ALIKE - 0.22 * max(0.0, ratio - 0.35)) * parts / 2 - MERGE[parts]
+        apart = LENGTH * max(0.0, ratio - 0.35) if parts > 2 else 0.0  # A sentence that is merged by mistake makes one side too long.
+        return (self.alike(left, right) - ALIKE - apart) * parts / 2 - MERGE[parts]
 
 
 # Alignment ------------------------------------------------------------------------------------------------------
@@ -388,9 +392,8 @@ def _match(left: list[Piece], right: list[Piece], scale: Scale, version: tuple[V
         name = (i, a, j, b)
         if name not in cache:
             forms = {*kinds[0][i:i + a], *kinds[1][j:j + b]}
-            units = [[version[0].units[x.unit] for x in left[i:i + a]], [version[1].units[x.unit] for x in right[j:j + b]]]
-            if len(forms) > 1 or forms == {"code"} and a + b > 2 or any(len({u.start for u in side}) > 1 and any(u.form != "paragraph" for u in side) for side in units):
-                return 0.0  # Items of a list and examples are never merged.
+            if len(forms) > 1 or forms == {"code"} and a + b > 2:
+                return 0.0  # Examples are never merged.
             if forms == {"code"}:
                 cache[name] = 0.1 + SequenceMatcher(None, left[i].text.split(), right[j].text.split(), autojunk=False).ratio()
             else:
@@ -426,6 +429,11 @@ def _equal(a: Fact, b: Fact) -> bool:
         if (value := convert(a.value, a.unit, b.unit)) is not None:
             return value == b.value and (a.high is None or b.high is None or convert(a.high, a.unit, b.unit) == b.high)
         return a.family.startswith("count:") and b.family.startswith("count:") and a.value == b.value
+    if a.kind == b.kind == "clock":
+        return same_clock(a, b)
+    if "clock" in (a.kind, b.kind):  # `At nine` and `9 am`
+        time, count = (a, b) if a.kind == "clock" else (b, a)
+        return count.kind == "number" and count.unit is None and count.high is None and str(time.value)[3:] == "00" and count.value <= 24 and int(count.value) % 12 == int(str(time.value)[:2]) % 12
     return a.value == b.value and a.high == b.high
 
 
@@ -540,6 +548,8 @@ def _figures(left: Sense, right: Sense) -> tuple[list[tuple[str, str]], list[tup
             if signs & set(_LOWER) and signs & set(_UPPER):
                 tell = {"le": "at most", "lt": "less than", "ge": "at least", "gt": "more than"}
                 wrong.append((f"{tell[_sign(a, left)]} {_tell(a)}", f"{tell[_sign(b, right)]} {_tell(b)}"))
+            elif opposed(a, b):
+                wrong.append((told_side(a, _tell(a)), told_side(b, _tell(b))))
             elif pace(a, b) == "other":
                 wrong.append((_tell(a), _tell(b)))
     kind = lambda f: "number" if (name := measure(f)).startswith("count:") else name  # noqa: E731
@@ -603,7 +613,11 @@ class Force:
 def _force(sense: Sense, other: Sense) -> Force:
     pack = language(sense.tag)
     plain = folded(sense.plain)[0]
-    counts = duty(sense.plain, sense.tag)
+    said = sense.plain
+    for fact in sense.facts:
+        if fact.kind == "unlimited":  # `No limit` is a value and denies nothing.
+            said = said[:fact.start] + " " * (fact.end - fact.start) + said[fact.end:]
+    counts = duty(said, sense.tag)
     signals = {name for pattern, name in pack.modality if name in ("may", "can", "should") and re.search(pattern, plain)}
     counts["not"] -= len(re.findall(pack.unlike, sense.plain))
     bounds = len(re.findall(pack.bounding, plain))
@@ -651,6 +665,7 @@ def _opposites(left: Sense, right: Sense) -> list[tuple[str, str]]:
     """Words of the version that say the opposite of a word of the original."""
     pairs, before, after = _contraries(), *map(language("en").stem, ("before", "after"))
     mine, theirs = (frozenset().union(*(s for _, s in x.ideas), frozenset()) for x in (left, right))
+    turned = any(opposed(a, b) and _equal(a, b) for a in left.facts for b in right.facts)  # This is told with the value.
     found = []
     for word, senses in left.ideas:
         for stem in senses:
@@ -658,7 +673,7 @@ def _opposites(left: Sense, right: Sense) -> list[tuple[str, str]]:
             if other is None or senses & theirs or other in mine or other not in theirs:
                 continue
             hit = next((w for w, s in right.ideas if other in s and stem not in s), None)
-            if hit is None or stem in (before, after) and not _behind(left, stem) & _behind(right, other):
+            if hit is None or stem in (before, after) and (turned or not _behind(left, stem) & _behind(right, other)):
                 continue  # `Save it before you close it` can become `close it after you saved it`.
             found.append((word, hit))
             break
@@ -673,6 +688,11 @@ def _people(left: Sense, right: Sense) -> tuple[list[str], list[str]]:
     return ([w for w, s in sides[0] if not s & pools[1]], [w for w, s in sides[1] if not s & pools[0]])
 
 
+def _limits(text: str, tag: str) -> bool:
+    """Whether a text speaks of a limit."""
+    return any(language(tag).senses(w) & {language("en").stem(x) for x in ("limit", "unlimited")} for w in WORD.findall(text))
+
+
 _CLASSES = {"must": 3, "should": 2, "may": 1}
 
 
@@ -684,6 +704,10 @@ def _meaning(left: Sense, right: Sense) -> tuple[list[tuple[str, bool]], list[tu
     meaning, scope = [], []
     for one, other, told in ((left, right, "is missing"), (right, left, "was added")):
         meaning += [(f"“{x}” {told}", False) for x in one.rhythms if not other.rhythms and not _timed(other, x.unit)][:1]
+    for one, other, told in ((left, right, "is missing"), (right, left, "was added")):
+        free = next((one.plain[f.start:f.end] for f in one.facts if f.kind == "unlimited"), None)
+        if free is not None and not other.facts and _limits(free, one.tag):  # `Forever` can be said in many ways.
+            meaning.append((f"“{squash(free)}” {told}", _limits(other.plain, other.tag)))
     opposites = _opposites(left, right)
     meaning += [(f"“{x}” became “{y}”", True) for x, y in opposites]
     if a.denies != b.denies and len(opposites) == 1:  # `Disabled` and `not enabled` are the same.
@@ -876,7 +900,7 @@ class Comparison:
             (head, body), (title, text) = wholes[0][i], wholes[1][j]
             value = 0.5 * scale.alike(head, title) + 0.5 * scale.alike(body, text)
             if not body.length or not text.length:
-                value = 0.7 * scale.alike(head, title) + 0.3 * (0.5 if body.length == text.length else 0.35)
+                value = 0.7 * scale.alike(head, title) + 0.3 * (0.5 if body.length == text.length else BARE)
             return value
 
         def score(i: int, _a: int, j: int, _b: int) -> float:
@@ -926,17 +950,16 @@ class Comparison:
 
     @staticmethod
     def _turned(rows: list[tuple[int, int]], left: int, right: int, like: Callable[[int, int], float]) -> list[tuple[int, int]]:
-        """Pairs of sections, also of those that stand in another order. A pair that only its place suggests makes room for a better one."""
-        found = {i: j for i, j in rows if like(i, j) >= CLEAR}
-        taken = set(found.values())
-        for value, i, j in sorted((-like(i, j) - 0.1 * ((i, j) in rows), i, j) for i in range(left) if i not in found for j in range(right) if j not in taken):
-            if -value >= SAME and i not in found and j not in taken:
-                found[i] = j
-                taken.add(j)
-        for i, j in rows:
-            if i not in found and j not in taken:
-                found[i] = j
-                taken.add(j)
+        """Pairs of sections or tables, also of those that stand in another order. What fits better comes first, and between equals the place decides."""
+        found: dict[int, int] = {}
+        placed, taken = set(rows), set()
+        values = {(i, j): like(i, j) for i in range(left) for j in range(right)}
+        every = sorted(values, key=lambda x: (-round(values[x], 6), x not in placed, x))
+        for pairs, least in ((every, SAME), (rows, 0.0), (every, LIKELY)):
+            for i, j in pairs:
+                if values[i, j] >= least and i not in found and j not in taken:
+                    found[i] = j
+                    taken.add(j)
         return sorted(found.items())
 
     def _absorb(self, groups: list[Group], rest: list[list[Piece]], scale: Scale) -> None:
@@ -1128,9 +1151,11 @@ class Comparison:
                     senses[side][index] = Sense(unit.text, tag, versions[1 - side].tag, unit.codes, [t for _, _, t, _ in self.context.find(unit.text, version.tag)])
         scale = Scale([*senses[0].values(), *senses[1].values()], self.blind)
         whole = [[_joined([senses[side][i] for row in table for i in row]) for table in sides[side]] for side in (0, 1)]
-        pairs = _path(len(whole[0]), len(whole[1]), lambda i, _a, j, _b: scale.alike(whole[0][i], whole[1][j]) - ALIKE + (0.1 if i == j else 0.0), ((1, 1),), BAND) if all(whole) else []
+        pairs = [(i, j) for i, _, j, _ in _path(len(whole[0]), len(whole[1]), lambda i, _a, j, _b: scale.alike(whole[0][i], whole[1][j]) - ALIKE + (0.1 if i == j else 0.0), ((1, 1),), BAND)] if all(whole) else []
         lost = set(senses[0])
-        for i, _, j, _ in pairs:
+        alone = set(range(len(sides[1])))
+        for i, j in self._turned(pairs, len(whole[0]), len(whole[1]), lambda i, j: scale.alike(whole[0][i], whole[1][j])):
+            alone.discard(j)
             mine, theirs = sides[0][i], sides[1][j]
             joined = [[_joined([senses[side][k] for k in row]) for row in table] for side, table in ((0, mine), (1, theirs))]
             rows = [(n, n) for n in range(len(mine))] if len(mine) == len(theirs) else [(a, b) for a, _, b, _ in _path(
@@ -1146,7 +1171,22 @@ class Comparison:
             for x in range(wide[0]):
                 if x not in matched and x < len(mine[0]):
                     self.add("missing", "Medium", f"The column {quote(self.left.units[mine[0][x]].text)} is missing in the {name_of(self.right.tag)} version", self.left.units[mine[0][x]], None)
+            for b in sorted(set(range(len(theirs))) - {b for _, b in rows}):
+                self._gained("row", theirs[b])
+            for y in sorted(set(range(wide[1])) - {y for _, y in columns}):
+                self._gained("column", [row[y] for row in theirs if y < len(row)])
+        for j in sorted(alone):
+            self._gained("table", [i for row in sides[1][j] for i in row])
         self.lost |= lost
+
+    def _gained(self, what: str, cells: Sequence[int]) -> None:
+        """A part of a table that only the version has."""
+        cells = [i for i in cells if i not in self.foreign]
+        shown = " | ".join(self.right.units[i].text for i in cells if self.right.units[i].text.strip())
+        if shown:
+            sense = Sense(shown, self.right.tag, self.left.tag)
+            grave = sense.facts or sense.numbers or duty(shown, self.right.tag)
+            self.add("added", "Medium" if grave else "Low", f"The {what} {quote(shown)} has no original", None, self.right.units[cells[0]], text=shown, shown=shown)
 
     def _columns(self, mine: list[list[int]], theirs: list[list[int]], senses: list[dict[int, Sense]], scale: Scale) -> list[tuple[int, int]]:
         columns = [[_joined([senses[side][row[n]] for row in table if n < len(row)]) for n in range(max(map(len, table)))] for side, table in ((0, mine), (1, theirs))]

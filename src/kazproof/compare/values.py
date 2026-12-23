@@ -13,7 +13,7 @@ from ..extract.languages import language as pack_for
 from ..extract.quantities import Fact, convert, facts, unit_name
 from ..extract.text import squash
 
-VERSION = "4"
+VERSION = "5"
 _ORDER = {"eq": lambda a, b: a == b, "ne": lambda a, b: a != b, "lt": lambda a, b: a < b, "le": lambda a, b: a <= b,
           "gt": lambda a, b: a > b, "ge": lambda a, b: a >= b}
 _SIGN = {"eq": "", "ne": "not ", "lt": "less than ", "le": "at most ", "gt": "more than ", "ge": "at least ", "approx": "about "}
@@ -208,12 +208,12 @@ def judge(predicate: Predicate, observed: Any, *, form: str, name: str | None = 
         if not isinstance(seen, bool):
             return Judgment("unknown", f"{show(observed)} is not a yes or no value")
         return _settle((seen == predicate.value) is (operator == "eq"), show(predicate.value), show(seen))
-    claimed = _number(predicate.value) if not isinstance(predicate.value, str) or predicate.unit not in (None, "date", "version") else None
+    claimed = _number(predicate.value) if not isinstance(predicate.value, str) or predicate.unit not in (None, "date", "clock", "version") else None
     if claimed is not None and operator in _ORDER:
         named = name if form in ("key", "symbol", "cell") else None
         return _numeric(predicate, claimed, observed, prose=prose, language=language, unit=key_unit(named), bound=key_bound(named))
-    if isinstance(predicate.value, str) and predicate.unit in ("date", "version") and isinstance(observed, str):
-        found = {f.value for f in facts(observed, language) if f.kind == predicate.unit and not f.ambiguous} if prose else {squash(observed)}
+    if isinstance(predicate.value, str) and predicate.unit in ("date", "clock", "version") and isinstance(observed, str):
+        found = {f.value for f in facts(observed, language) if f.kind == predicate.unit and not f.ambiguous} if prose or predicate.unit == "clock" else {squash(observed)}
         if len(found) != 1:
             return Judgment("unknown", f"the evidence states {len(found)} usable values of type {predicate.unit}")
         value = found.pop()

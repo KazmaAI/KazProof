@@ -9,12 +9,12 @@ from itertools import groupby
 import re
 
 from ..domain.scope import Scope
-from ..extract.quantities import UNITS, Fact, convert, named, pace, rhythms, told_rate
+from ..extract.quantities import UNITS, Fact, convert, named, opposed, pace, rhythms, same_clock, told_rate, told_side
 from ..extract.text import squash
 from .matching import NEAR, SURE, Index, Passage, concepts, measure
 from .values import _SIGN, show
 
-VERSION = "1"
+VERSION = "2"
 MARGIN = 0.1  # candidates this close to the best one are considered together
 SAME_STEP = 0.4
 REVIEW = ("conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order")  # in order of urgency
@@ -75,7 +75,11 @@ def _value(governing: Fact, other: Fact) -> tuple[str, str]:
     """How the second value relates to the first, as `equal`, `conflict`, `unclear` or `bound`, and the aspect."""
     if "unlimited" in (governing.kind, other.kind):
         return ("equal" if governing.kind == other.kind else "conflict"), "value"
+    if governing.kind == other.kind == "clock":
+        return ("equal" if same_clock(governing, other) and not opposed(governing, other) else "conflict"), "value"
     if governing.kind != "number":
+        if governing.value == other.value and opposed(governing, other):
+            return "conflict", governing.kind
         return ("equal" if governing.value == other.value else "unclear" if governing.ambiguous or other.ambiguous else "conflict"), governing.kind
     if governing.ambiguous or other.ambiguous:
         return "unclear", "value"
@@ -92,6 +96,8 @@ def _value(governing: Fact, other: Fact) -> tuple[str, str]:
             return ("equal" if (value, high) == (governing.value, governing.high) else "conflict"), "value"
         low, top, single = (governing.value, governing.high, value) if governing.high is not None else (value, high, governing.value)
         return ("bound" if low <= single <= top else "conflict"), "value"
+    if value == governing.value and opposed(governing, other):
+        return "conflict", "value"
     if value == governing.value:
         signs = {governing.operator, other.operator}
         return ("equal" if len(signs) == 1 else "conflict" if signs in ({"le", "ge"}, {"lt", "gt"}, {"le", "gt"}, {"lt", "ge"}) else "bound"), "value"
@@ -101,17 +107,26 @@ def _value(governing: Fact, other: Fact) -> tuple[str, str]:
     return "conflict", "value"
 
 
+def _bounds(governing: Passage, other: Passage) -> bool:
+    """Whether both say when the same thing ends, or begins. What one says about the time before a date and the other about the time after it can both be right, if there is more to it than the date."""
+    mine, theirs = ([f for f in p.values if f.kind in ("date", "period") and f.side[0]] for p in (governing, other))
+    if len(mine) != 1 or len(theirs) != 1:
+        return False
+    return mine[0].value == theirs[0].value and {*governing.measures, *other.measures} <= {"date", "period"} if opposed(mine[0], theirs[0]) else True
+
+
 def _values(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
     """Values are paired by kind of unit. Several of a kind are paired in the order of the text."""
     result = []
     left, right = defaultdict(list), defaultdict(list)
+    bounds = _bounds(governing, other)
     for table, passage in ((left, governing), (right, other)):
         for fact in passage.values:
-            if not (fact.kind in ("date", "period") and (passage.scope.effective_from or passage.scope.effective_to)):
+            if fact.kind not in ("date", "period") or fact.side[0] and bounds or not (passage.scope.effective_from or passage.scope.effective_to):
                 table[measure(fact)].append(fact)
     for one, far in ((left, right), (right, left)):  # `forever` and `unlimited projects` say how much without a unit of their own.
         endless = [f for f in one.get("number", ()) if f.kind == "unlimited"]
-        limited = [(family, items) for family, items in far.items() if family not in one and family not in ("date", "version")]
+        limited = [(family, items) for family, items in far.items() if family not in one and family not in ("date", "clock", "version")]
         if len(endless) == len(limited) == len(limited[0][1] if limited else ()) == 1:
             family, items = limited[0]
             one["number"].remove(endless[0])
@@ -143,7 +158,7 @@ def _values(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
             if state == "bound" and other.form == "cell" and b.operator == "eq" and b.high is None and a.value == b.value:
                 state = "equal"  # A table states a limit without the words around it.
             if state != "equal":
-                result.append(("qualifier" if state == "bound" else state, Difference(aspect, _tell(a), _tell(b))))
+                result.append(("qualifier" if state == "bound" else state, Difference(aspect, *((told_side(x, _tell(x)) for x in (a, b)) if opposed(a, b) else (_tell(a), _tell(b))))))
     return result
 
 

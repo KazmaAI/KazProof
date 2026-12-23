@@ -58,7 +58,7 @@ open  help/fr/backups.md
     There is no vocabulary for French, so only figures, code, links and the number of passages were compared
 ```
 
-One command in the text of a button, one number and one word each change what readers do. The Arabic numerals `٧ أيام` in the same page are right, and so is the reordered sentence about backups. Both are not reported.
+A lost denial in a text of the program, one number and one word each change what readers do. The Arabic numerals `٧ أيام` in the same page are right, and so is the reordered sentence about backups. Both are not reported.
 
 A missing French page is mentioned with low severity, because the project declares what readers get instead. Without `fallback` it would be a gap with medium severity. The French page itself stays open. KazProof has a vocabulary for English and Arabic, so in every other language it compares figures, code, links, names in the program and the number of passages, and says that this proves nothing about the rest.
 
@@ -183,8 +183,9 @@ The findings wait for a verification now. A corrected version never closes a fin
 
 | In a version | Reported |
 | --- | --- |
-| Passages, sections, table rows, steps, pictures | Missing, added, in another order, not translated, translated only in part |
+| Passages, sections, rows and columns of tables, steps, pictures | Missing, added, in another order, not translated, translated only in part |
 | Numbers, units, prices, dates, versions, rates | Another value. Digits and separators may differ between languages, and so may equal amounts such as 2 weeks and 14 days |
+| Times | Another rhythm, weekday, month or time of day, and `before` that became `after`. `2:30 pm`, `14:30` and `الساعة الثانية والنصف مساءً` are the same |
 | Denials, duties, permissions, conditions, exceptions | Missing or added |
 | Who may do something | A dropped "only", another group of people |
 | Notices | Missing, or a weaker kind than in the original |

@@ -1,6 +1,8 @@
 """Compare pages with their versions in another language. Labelled sets measure it, single cases explain it."""
 from __future__ import annotations
 
+from collections.abc import Sequence
+from itertools import permutations
 import json
 from pathlib import Path
 import random
@@ -12,7 +14,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.compare.translated import name_of
 from kazproof.sources.translations import Exemption, Labels, Term, Translation, Way, alone, missing_fields, origin, places
 from support.site import page, told
-from support.translation import differences, parts, together, translated
+from support.translation import differences, examined, parts, together, translated
 
 EN = "# Delete records\n\nOnly administrators can delete records.\n\nRecords are kept for 30 days.\n"
 AR = "# حذف السجلات\n\nيمكن للمسؤولين فقط حذف السجلات.\n\nتُحفظ السجلات لمدة 30 يومًا.\n"
@@ -26,7 +28,7 @@ class LabelledTests(unittest.TestCase):
         self.assertEqual(differences("translations-check.toml"), ([], 30, 24))
 
     def test_times(self):
-        self.assertEqual(differences("translations-times.toml"), ([], 17, 11))
+        self.assertEqual(differences("translations-times.toml"), ([], 34, 21))
 
     def test_third_set(self):
         self.assertEqual(differences("translations-unseen.toml"), ([], 36, 31))
@@ -148,6 +150,37 @@ class CombinedTests(unittest.TestCase):
             order = chance.sample(range(len(sections)), len(sections))
             with self.subTest(order=order, sections=[x.partition("\n")[0] for x, _ in sections]):
                 self.assertEqual(together(sections, order), [])
+
+    def test_sections_that_are_nearly_equal(self):
+        """Tables and short sections with the same words and other figures, in the order of the languages' alphabets."""
+        def page(names: Sequence[str], text: str, order: Sequence[int]) -> str:
+            return "\n\n".join(("# P", *(f"## {names[n]}\n\n{text.format(5 * n + 5, 10 * n + 10)}" for n in order))) + "\n"
+        english = ("Seats", "Projects", "Keys", "Guests"), "| Plan | Number |\n| --- | --- |\n| Basic | {0} |\n| Team | {1} |"
+        arabic = ("المقاعد", "المشاريع", "المفاتيح", "الضيوف"), "| الخطة | العدد |\n| --- | --- |\n| الأساسية | {0} |\n| الفريق | {1} |"
+        for order in permutations(range(4)):
+            self.assertEqual(told(examined({"original": page(*english, range(4)), "version": page(*arabic, order)})), [], order)
+        wrong = page(*arabic, (2, 0, 3, 1)).replace("| 15 |", "| 16 |")
+        self.assertEqual([x for x in told(examined({"original": page(*english, range(4)), "version": wrong})) if "16" not in x], [])
+        self.assertTrue(any("High value" in x and "16" in x for x in told(examined({"original": page(*english, range(4)), "version": wrong}))))
+
+    def test_sections_of_unknown_words_keep_their_figures(self):
+        original = "# P\n\n## Season\n\nThe pool is open in July and August.\n\n## Children\n\nChildren under 16 need a companion.\n"
+        version = "# ص\n\n## الأطفال\n\nيحتاج الأطفال دون سن 16 عامًا إلى مرافق.\n\n## الموسم\n\nالمسبح مفتوح في يوليو وأغسطس.\n"
+        self.assertEqual(told(examined({"original": original, "version": version})), [])
+
+    def test_a_section_in_the_place_of_another_one(self):
+        original = "# P\n\n## Season\n\nThe pool is open in July and August.\n\n## Billing\n\nWe send the invoice on the first day of the month.\n"
+        version = "# ص\n\n## الخطط\n\n| الخطة | السعر |\n| --- | --- |\n| الأساسية | 5 |\n\n## الفوترة\n\nنرسل الفاتورة في اليوم الأول من الشهر.\n"
+        reports = told(examined({"original": original, "version": version}))
+        self.assertTrue(any("section: The section “Season”" in x for x in reports), reports)
+        self.assertTrue(any("added" in x and "الخطط" in x for x in reports), reports)
+        self.assertFalse(any("Billing" in x or "invoice" in x for x in reports), reports)
+
+    def test_a_lost_section_names_its_picture(self):
+        original = "# P\n\n## Start\n\n![The start button](start.png)\n\nPress the button to start the engine.\n\n## Billing\n\nWe send the invoice by mail.\n"
+        version = "# ص\n\n## الفوترة\n\nنرسل الفاتورة بالبريد.\n"
+        reports = told(examined({"original": original, "version": version}))
+        self.assertEqual([x.partition(":")[0] for x in reports], ["Medium section"], reports)
 
     def test_a_defect_is_told_the_same_way_everywhere(self):
         chance = random.Random(12)

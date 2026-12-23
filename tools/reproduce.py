@@ -2,6 +2,9 @@
 
     python tools/reproduce.py --runs 8
     python tools/reproduce.py --show "sample-help audit" --seed 3
+
+After a deliberate change of the rules, raise the VERSION of their module and run it with --record. A workspace reads and compares again
+only what an older version of the rules had read, so a change without a new version would leave old results standing.
 """
 from __future__ import annotations
 
@@ -27,7 +30,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-EXAMPLES = ("sample-help", "policy-change", "published-help")
+EXAMPLES = ("sample-help", "policy-change", "published-help", "translated-help")
+RECORD = ROOT / "tests" / "fixtures" / "results.json"
 COMMANDS = ("init", "snapshot", "extract", "compare", "site", "translations", "inventory", "audit", "review list", "watch", "statements", "sources", "runs")
 
 
@@ -40,6 +44,8 @@ class Noon(datetime):
 
 
 def labelled() -> Iterator[tuple[str, str]]:
+    from kazproof.evidence.stated import Glossary, read_page
+    from kazproof.extract.documents import read as document
     from support import collections, programs, site, translation
     read = lambda path: tomllib.loads(path.read_text(encoding="utf-8"))  # noqa: E731
     for examine, names in ((translation.examined, "translations"), (translation.catalogs, "catalogs"), (site.examined, "sites")):
@@ -48,6 +54,8 @@ def labelled() -> Iterator[tuple[str, str]]:
     for path in sorted(collections.FIXTURES.glob("comparison*.toml")):
         result = collections.differences(path.name)[2]
         yield path.stem, "\n".join([*map(repr, result.relations), *(repr([p.id for p in x]) for x in (result.unmatched, result.uncovered, *result.duplicates))])
+    for path in sorted(collections.FIXTURES.glob("statements*.toml")):
+        yield path.stem, "\n".join(repr([x.claim for x in read_page(document(row["text"].encode(), "text/markdown", "a.md"), tag, Glossary(()), "sample").items]) for tag, rows in read(path).items() for row in rows)
     known = programs.fixtures()
     for path in sorted(collections.FIXTURES.glob("programs*.toml")):
         yield path.stem, "\n".join(repr(programs.said(x["text"], x.get("lang", "en"), known)) for x in read(path).get("sentence", ()))
@@ -106,6 +114,18 @@ def everything() -> Iterator[tuple[str, str]]:
             yield from played(name)
 
 
+def rules() -> str:
+    """Versions of everything that reads and compares."""
+    from kazproof.evidence import assess, stated
+    return f"{assess.ENGINE} {stated.VERSION}"
+
+
+def record(found: dict[str, list]) -> dict[str, object]:
+    """The labelled collections with a digest of their text and of the result."""
+    known = {p.stem: hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest() for p in RECORD.parent.glob("*.toml")}
+    return {"rules": rules(), "results": {name: [known[name], x[1]] for name, x in sorted(found.items()) if name in known}}
+
+
 def digests(seed: int) -> dict[str, list]:
     """Length and digest of every result, computed by a process of its own."""
     done = subprocess.run([sys.executable, "-B", __file__, "--digests"], env={**os.environ, "PYTHONHASHSEED": str(seed)}, capture_output=True, text=True, encoding="utf-8")
@@ -120,6 +140,7 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=1, help="the first of the hash seeds")
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     parser.add_argument("--show", metavar="NAME", help="print one result as it is with --seed")
+    parser.add_argument("--record", action="store_true", help="keep the results of the labelled collections for this version of the rules")
     parser.add_argument("--digests", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
@@ -130,6 +151,9 @@ def main() -> int:
         if os.environ.get("PYTHONHASHSEED") != str(args.seed):
             return subprocess.run([sys.executable, "-B", *sys.argv], env={**os.environ, "PYTHONHASHSEED": str(args.seed)}).returncode
         print("\n".join(text for name, text in everything() if name == args.show))
+        return 0
+    if args.record:
+        RECORD.write_text(json.dumps(record(digests(args.seed)), indent=1) + "\n", encoding="utf-8", newline="\n")
         return 0
     seeds = range(args.seed, args.seed + args.runs)
     with ThreadPoolExecutor(args.jobs) as pool:

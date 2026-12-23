@@ -120,7 +120,19 @@ class Language:
     article: str = ""  # attached to a word that is not counted
     weekdays: Mapping[str, int] = field(default_factory=dict)  # Monday is 0
     weekday: str = r"(?!)"  # one of them as `day`, with the words that make it one
-    capital: bool = False  # names of days and months start with a capital
+    capital: bool = False  # names of months start with a capital, which tells them from other words
+    morning: str = r"(?!)"  # behind an hour, as in `9 am`
+    evening: str = r"(?!)"
+    signs: tuple[str, str] = (r"(?!)", r"(?!)")  # letters for both that mean something else behind a bare number
+    night: str = r"(?!)"  # late in the evening or early in the morning
+    clock: str = r"(?!)"  # an hour named as `hour`, with what may follow as `more` and `part`
+    midnight: str = r"(?!)"
+    noon: str = r"(?!)"
+    ratio: str = r"(?!)"  # before or behind two numbers with a colon that are no time
+    sooner: tuple[str, str] = (r"(?!)", r"(?!)")  # what puts something before a time, and the same only for a day or an hour
+    later: tuple[str, str] = (r"(?!)", r"(?!)")
+    reckoned: tuple[str, str] = (r"(?!)", r"(?!)")  # behind an amount of time, as in `14 days before` and `14 days from`
+    beside: str = ""  # what can stand between such a word and the time
     unrated: str = r"(?!)"  # words behind such a unit that make it a date, as in `in the last month`
     per: str = r"(?!)"  # between a measure and what it refers to, as in `requests per minute`
     workdays: str = r"(?!)"  # days on which a business works

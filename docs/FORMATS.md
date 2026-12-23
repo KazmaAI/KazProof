@@ -63,6 +63,8 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 | `scope`, `effective_from`, `effective_to` | Applicability inherited by everything in the source | unknown |
 | `approval`, `owner`, `readers` | Approval state, responsible person or team, permitted principals | unstated, none, unrestricted |
 
+A `git` source may use the root `.`, because it reads committed objects and never the working copy.
+
 Optional tables name lists of public names and exceptions from them.
 
 | Table | Keys |
@@ -95,7 +97,7 @@ reason = "Only for the support team"
 | `base` | Path or address under which the site is published. Links and lists of pages are resolved with it | `/` |
 | `content` | Element with the text of a page, such as `div.article` | `main`, `article` or `body` |
 | `views` | Further captures of every page, such as `small = "small/{target}"`. `{target}` is the path of the page itself | none |
-| `strings` | JSON, YAML or TOML files with the labels of the site | none |
+| `strings` | Files with the labels of the site, in any [catalog format](#program-texts) | none |
 | `generated` | Other texts that the site adds. `*` stands for any text | none |
 | `own` | Path patterns of pages that nobody wrote as a page | none |
 | `variables` | Expressions and what the generator puts in their place, such as `"{{ version }}" = "2.4"` | none |
@@ -104,7 +106,52 @@ reason = "Only for the support team"
 
 `[[sites.omissions]]` has an `id`, a `reason` and at least one of `pages`, `headings` and `texts`. `views` limits it to some of the captured views, or to `page`, `screens`, `paper` and `setting` for the page itself, its narrow and wide screens, its print and the settings of the reader. It only covers text that is missing or hidden. A wrong value stays wrong. One that covers nothing is reported.
 
-A `git` source may use the root `.`, because it reads committed objects and never the working copy.
+### Translations
+
+`[[translations]]` names files that are versions of each other. [Compare translations](TRANSLATIONS.md) shows how to use it.
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `id`, `source` | A name, and the source with the originals. Its role is `publication`, `translation` or `behavior` | required |
+| `versions` | The source with the versions | the same source |
+| `original` | Language of the originals | first project language |
+| `languages` | Languages that need a version | all others of the project |
+| `pages`, `catalogs` | Tables with `from` and `to`, at least one of both keys. `{lang}` is a language, `{page}` a path with any number of folders, every other name one part of a path. Both sides use the same names. The first line that fits decides. A catalog that holds the original texts itself, such as XLIFF or gettext, only needs `to` | required |
+| `names` | How paths write a language, such as `pt-BR = "br"` | the language itself |
+| `fallback` | Language that readers get if a page or the texts of the program are missing, such as `fr = "en"` | none, so a missing page is a gap |
+| `labels` | Tables with `source` and `path`, the catalogs of the program that the pages describe. Names of folders from `from` can be used in the path, so that each edition is compared with its own release | none |
+| `variables` | Expressions and what the generator puts in their place | none |
+| `base`, `content` | The same as for [sites](#sites), for versions that are captured web pages | `/`, the main element |
+| `review` | `true` if no version counts as proven before a person has confirmed it | `false` |
+
+`[[translations.exceptions]]` has an `id`, a `reason` and at least one of `headings`, `texts` and `kinds`. `pages` and `languages` limit it further. The kinds are the last part of the type of a finding, such as `section` in `translation/section`. An exception that covers nothing is reported.
+
+A name in `[[terms]]` belongs to the comparison too. Its `names` are the agreed words in each language and `avoid` lists the others. A term with a `scope` has to appear in both versions. `gender` says how an Arabic text has to treat a name, for example `ar = "feminine"`.
+
+```toml
+[[terms]]
+id = "workspace"
+names = { en = ["workspace"], ar = ["مساحة العمل"] }
+avoid = { ar = ["بيئة العمل"] }
+gender = { ar = "feminine" }
+```
+
+#### Program texts
+
+| Format | Files |
+| --- | --- |
+| Nested or flat tables | `.json`, `.yaml`, `.yml`, `.toml`, also with plural forms such as `files_one` and `files: {one: …}` |
+| Application resources | `.arb`, and the `messages.json` of browser extensions |
+| gettext | `.po`, `.pot` |
+| XLIFF 1.2 and 2 | `.xlf`, `.xliff` |
+| Android, .NET, Java | `strings.xml`, `.resx`, `.properties` |
+| Apple | `.strings` |
+
+Placeholders such as `{name}`, `{{count}}`, `%1$s` and `%(user)s`, markup, and the plural and select forms of ICU messages are compared as such. Which plural forms a language needs comes from a table in KazProof. A file that cannot be read completely is reported and never counts as translated.
+
+#### Vocabulary of a language
+
+English and Arabic are built in. Python code can call `kazproof.extract.languages.register` with a `Language` to add one. `meanings` maps folded words to English ones, and the other fields hold units, numbers, denials, duties, conditions, times of day and names of days and months. Without a vocabulary a version is compared as far as figures, code, links and structure go, and the answer is `insufficient`.
 
 ## Snapshot manifest, schema 1
 

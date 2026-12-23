@@ -81,6 +81,28 @@ class RelationTests(unittest.TestCase):
     def test_a_month_and_thirty_days_are_not_equal_and_not_wrong(self):
         self.assertEqual(self.kind("Exports are kept for 1 month.", "Exports are kept for 30 days.")[0], "unclear")
 
+    def test_times_of_day(self):
+        for governing, other, expected in (
+                ("Orders placed before 2 pm ship on the same day.", "Orders placed before 14:00 ship on the same day.", ("agrees", [])),
+                ("Orders placed before 2 pm ship on the same day.", "Orders placed before 4 pm ship on the same day.", ("conflict", ["value"])),
+                ("Orders placed before 2 pm ship on the same day.", "Orders placed after 2 pm ship on the same day.", ("conflict", ["value"])),
+                ("Orders placed before 2 pm ship on the same day.", "Orders placed before 2:00 ship on the same day.", ("agrees", [])),
+                ("The gate opens at 9 am.", "The gate opens at 9 pm.", ("conflict", ["value"])),
+                ("The gate opens at 9 am.", "تفتح البوابة في الساعة التاسعة صباحًا.", ("agrees", [])),
+                ("The old key works until 1 July 2027.", "The old key works from 1 July 2027.", ("conflict", ["date"])),
+                ("The old key works until 1 July 2027.", "The old key works until 1 July 2028.", ("conflict", ["date"])),
+                ("The old key works until 1 July 2027.", "The old key works before 1 July 2027.", ("agrees", [])),
+                ("From 1 July 2027 exports are kept for 30 days.", "From 1 August 2027 exports are kept for 30 days.", ("conflict", ["date"])),
+                ("From 1 July 2027 exports are kept for 30 days.", "Until 1 July 2027 exports are kept for 30 days.", ("agrees", [])),
+                ("From 1 July 2027 exports are kept for 30 days.", "Exports are kept for 30 days.", ("agrees", [])),
+                ("The key works after 14 days.", "The key works before 14 days.", ("conflict", ["value"]))):
+            with self.subTest(governing=governing, other=other):
+                self.assertEqual(self.kind(governing, other, right="ar" if "ت" in other else "en"), expected)
+
+    def test_a_rhythm_measures_the_same_in_every_wording(self):
+        self.assertEqual(one("We send a report every seven days.").measures, one("We send a report weekly.").measures)
+        self.assertEqual(one("We keep the report for seven days.").measures, ("time",))
+
     def test_denial_and_its_double(self):
         self.assertEqual(self.kind("Guests can invite others.", "Guests cannot invite others.")[0], "conflict")
         self.assertIn(self.kind("Refunds are not included.", "Refunds are excluded.")[0], ("agrees", "similar"))

@@ -4,6 +4,7 @@ from __future__ import annotations
 from decimal import Decimal
 import json
 from pathlib import Path
+import random
 import sys
 import tomllib
 import unittest
@@ -211,12 +212,52 @@ class QuantityTests(unittest.TestCase):
 
     def test_days_and_months_by_name(self):
         for tag, table in {
-                "en": {"Closed on Sundays and Mondays": "Sunday Monday", "Open in March": "March", "They march on": "", "You may leave in May": "May", "May I leave?": "", "On 3 May 2027": ""},
+                "en": {"Closed on Sundays and Mondays": "Sunday Monday", "closed on fridays": "Friday", "Open in March": "March", "They march on": "", "You may leave in May": "May", "May I leave?": "", "On 3 May 2027": ""},
                 "ar": {"مغلق أيام الأحد والاثنين": "Sunday Monday", "كل يوم ثلاثاء": "Tuesday", "أحد الملفات": "", "في تموز وآب": "July August", "في 3 مايو 2027": ""}}.items():
             for text, names in table.items():
                 with self.subTest(text):
                     self.assertEqual(" ".join(x.name for x in named(text, tag)), names)
                     self.assertTrue(all(text[x.start:x.end].strip() for x in named(text, tag)))
+
+    def test_one_weekday_is_no_amount_of_days(self):
+        for text in ("يوم اثنين", "كل يوم اثنين نجتمع"):
+            self.assertEqual((self.read(text, "ar"), [x.name for x in named(text, "ar")]), ([], ["Monday"]))
+        self.assertEqual(self.read("يومين اثنين", "ar"), [("2", "day", "eq")])
+
+    def test_times_of_day(self):
+        """A question mark stands behind a time that does not say which half of the day it means."""
+        for tag, table in {
+                "en": {"at 02:00 UTC": "02:00", "open at 9:30 and closed at 18:00": "09:30 18:00", "open at 9:30": "09:30?", "from 9 am to 5:30 p.m.": "09:00 17:30", "call between 9 and 5 pm": "09:00? 17:00", "2-4 pm": "02:00? 16:00", "at noon and at midnight": "12:00 00:00",
+                       "at five o'clock": "05:00?", "12 am, 12 pm and 12:30 a.m.": "00:00 12:00 00:30", "9 at night, 2 at night": "21:00 02:00", "at 9.50 pm": "21:50", "until 24:00": "00:00",
+                       "a scale of 1:10": "", "16:09 aspect ratio": "", "1:32:10": "", "2027-07-02T10:00:00Z": "", "5 GB at night": "", "25:00": "", "9:75": "", "I am 9": "", "within 24 hours": ""},
+                "ar": {"من الساعة 9 صباحًا حتى الساعة 5 مساءً": "09:00 17:00", "في الساعة ٩:٣٠ مساءً": "21:30", "الساعة الثانية عشرة ظهرًا": "12:00", "الساعة الثانية والنصف بعد الظهر": "14:30", "الساعة السابعة والربع": "07:15?", "الساعة الواحدة ظهرًا": "13:00",
+                       "الساعة ١١ ليلًا والساعة ٢ ليلًا": "23:00 02:00", "عند منتصف الليل": "00:00", "الساعة 5:15 م": "17:15", "الساعة 9": "09:00?",
+                       "طول الكابل 5 م": "", "على مدار الساعة": "", "100 طلب في الساعة": "", "خلال 24 ساعة": "", "الساعة الأولى مجانية": "", "مقياس 1:50": ""}}.items():
+            for text, times in table.items():
+                with self.subTest(text):
+                    self.assertEqual(" ".join(f"{f.value}{'?' if f.ambiguous else ''}" for f in facts(text, tag) if f.kind == "clock"), times)
+
+    def test_before_and_after(self):
+        for tag, table in {
+                "en": {"before 2 pm": ("before", ""), "until 1 July 2027": ("until", ""), "from 1 July 2027": ("from", ""), "after 14 days": ("after", ""), "14 days before the end": ("", "before"), "14 days from the order": ("", "after"), "not before 1 July 2027": ("after", ""),
+                       "no later than 1 July 2027": ("before", ""), "on 1 July 2027": ("", ""), "after 5 attempts": ("", ""), "until 5 days pass": ("", "")},
+                "ar": {"قبل الساعة 2 ظهرًا": ("before", ""), "حتى 1 يوليو 2027": ("until", ""), "اعتبارًا من 1 يوليو 2027": ("from", ""), "بعد 14 يومًا": ("after", ""), "14 يومًا قبل النهاية": ("", "before"), "في 1 يوليو 2027": ("", "")}}.items():
+            for text, side in table.items():
+                with self.subTest(text):
+                    self.assertEqual(facts(text, tag)[0].side, side)
+
+    def test_a_long_text_says_what_its_sentences_say(self):
+        """Long texts are read in pieces. Reading them whole took minutes for a log of 150 KB."""
+        for tag, sentences in {
+                "en": ("Exports are kept for 30 days, at most 5 per user and month. ", "The job ends at 2:30 pm on 3 May 2027. ", "Guests see nothing. ", "It costs $1,200.50 without a limit.\n", "Wait for twenty five minutes, version 2.4.1 does not need it. "),
+                "ar": ("تُحفظ الملفات لمدة 30 يومًا. ", "تنتهي المهمة الساعة ٩:٣٠ مساءً في 3 مايو 2027. ", "لا يرى الضيوف شيئًا. ", "التكلفة ١٬٥٠٠٫٥ ريال بلا حدود.\n", "انتظر خمسة وعشرين دقيقة. ")}.items():
+            draw = random.Random(4)
+            chosen = [draw.choice(sentences) for _ in range(400)]
+            text, expected, at = "".join(chosen), [], 0
+            for sentence in chosen:
+                expected += [(str(f.value), f.unit, f.operator, f.per, f.start + at, f.end + at) for f in facts(sentence, tag)]
+                at += len(sentence)
+            self.assertEqual([(str(f.value), f.unit, f.operator, f.per, f.start, f.end) for f in facts(text, tag)], expected)
 
     def test_packs_can_be_added(self):
         self.assertTrue(supported("ar-EG") and supported("en"))

@@ -152,6 +152,14 @@ class AuditTests(TranslationCase):
         self.cli("watch", self.config)
         self.assertEqual(self.findings()["translation/value"][0], "awaiting_verification")
 
+    def test_what_could_not_be_compared_waits_for_a_person(self):
+        self.write("docs/ar/delete.md", b"\0\1\2" * 10)
+        self.cli("audit", self.config, code=3)
+        waiting = [x for x in self.run_json("review", "list", self.config, code=None)["result"]["items"] if x["kind"] == "uncertain"]
+        self.assertEqual([(x["place"].rpartition("ar/")[2], x["question"]) for x in waiting], [("delete.md", "translation")])
+        self.cli("review", "decide", self.config, waiting[0]["occurrence"], "--verdict", "supported", "--reason", "Read by a native speaker", "--actor", "reader-1")
+        self.assertEqual([x for x in self.run_json("review", "list", self.config, code=None)["result"]["items"] if x["kind"] == "uncertain"], [])
+
     def test_a_declared_difference_stays_visible(self):
         self.write("docs/en/delete.md", EN + "\n## Local law\n\nAn office answers within 5 days.\n")
         self.cli("audit", self.config, code=1)

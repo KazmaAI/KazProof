@@ -65,6 +65,14 @@ A policy demands something and does not describe the product. Its statements are
 
 Numbers are compared exactly. A setting without a unit takes the unit in its own name, such as `retention_hours`, or else the unit of the claim. A name such as `max_rows` or `min_length` states a bound. `At most 5000 rows` is then wrong for a maximum of 4000, and a statement about a minimum stays undecided. English and Arabic digits, number words, dual forms, currencies and dates are read. A date such as 01/07/2027 is ambiguous and never decides.
 
+## Times
+
+A text can say how often something happens (`every night`, `weekly`, `twice a day`), on which weekday or in which month, and for how long. These are compared like numbers. `Weekly` and `every 7 days` are the same, and so are `quarterly` and `every 3 months`. `Every month` and `every 30 days` are not the same, but nobody can tell whether one contradicts the other, so documents that differ in this way become a question.
+
+A time of day is the same in both notations, so `5 pm` is `17:00`. `5:30` alone can mean the morning or the evening and never contradicts `17:30`, unless the text shows that it writes 24 hours, as `09:30` does. Zones such as UTC are not converted.
+
+`Until 1 July` and `from 1 July` contradict each other if there is nothing more to the statement than the date. `Before 14 days` contradicts `after 14 days`. If a rule has another value before and after a date, each part is compared with what applies [at the time of the evaluation](#evaluation-time).
+
 ## Commands and options
 
 An option with the right name proves nothing about a sentence. Each property that a sentence states is compared with the code: existence, default, condition of the default, limits, choices, unit, kind of value, requirement, order against variables and settings files, exclusion, repetition, short names, and the described effect.
@@ -99,6 +107,14 @@ Each difference opens its own finding, with a type such as `publication/value`. 
 `review decide` can accept a page as it is, until its text or the site changes. A lasting exception belongs into `[[sites.omissions]]`, where it has a reason and a limit. [Compare a site](SITES.md) lists what is compared and what cannot be seen.
 
 An old text is only called old if a capture had it, so the history of the written source matters. Captures between two audits count too.
+
+## Versions in other languages
+
+With `[[translations]]` every version of a page or catalog is one more statement: it says the same as its original. The question and the owner are `translation`. The answer is `supported` if nothing differs, `contradicted` with every difference listed, and `insufficient` if a part could not be compared, for example because KazProof has no vocabulary for the language. The types of the findings start with `translation/`. The rules for shared causes, returning differences and pages that cannot be read are the same as for the pages of a site.
+
+If an original changes, KazProof looks at the versions of that passage. A version that states the old value is wrong. A version that did not change since the original was reworded is a question for a person, also if its values still fit. `kazproof review list` names every version that no rule could compare completely, and `review decide` confirms one until either text changes. A lasting exception belongs into `[[translations.exceptions]]`.
+
+Whether the original itself is right is another question. It is answered by the statements on that page, as for every other page.
 
 ## Public names without a statement
 

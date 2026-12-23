@@ -140,7 +140,7 @@ class Passage:
     def measures(self) -> tuple[str, ...]:
         paces = rhythms(self.main, self.tag)
         steady = {x.stated.start for x in paces if x.stated}  # `Every seven days` and `weekly` measure the same.
-        found = {measure(f) for f in self.values if (f.unit or f.kind == "date") and f.start not in steady}
+        found = {measure(f) for f in self.values if (f.unit or f.kind in ("date", "clock")) and f.start not in steady}
         return tuple(sorted(found | {x.kind for x in named(self.main, self.tag)} | ({"rhythm"} if paces else set())))
 
     @cached_property

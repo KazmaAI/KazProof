@@ -44,7 +44,7 @@ _AND = re.compile(rf"\s*(?:and|to|و|إلى|الى)\s*(?P<symbol>[$€£¥₹﷼
 class Fact:
     """`operator` is the relation the sentence states between its subject and the value."""
 
-    kind: str  # number, date, period (a month or year), version or unlimited
+    kind: str  # number, date, period (a month or year), clock (a time of day), version or unlimited
     value: Decimal | str
     unit: str | None
     start: int
@@ -53,6 +53,7 @@ class Fact:
     high: Decimal | None = None
     ambiguous: bool = False
     per: tuple[str, ...] = ()  # units that the amount is for, as in `10 GB per user and month`
+    side: tuple[str, str] = ("", "")  # `before`, `until`, `after` or `from` this time, and whether this amount of time is counted before or after something
 
     @property
     def family(self) -> str:
@@ -229,13 +230,117 @@ def _ones(text: str, plain: str, places: Sequence[int], pack: Language) -> Itera
             yield replace(fact, operator=_comparator(text, fact, pack))
 
 
+@lru_cache(maxsize=64)
+def _hours(pack: Language) -> tuple[re.Pattern, ...]:
+    half = rf"\s*(?:(?P<am>{pack.morning})|(?P<pm>{pack.evening})|(?P<night>{pack.night}))(?!\w)"
+    timed = rf"\s*(?:(?P<am>{pack.morning}|{pack.signs[0]})|(?P<pm>{pack.evening}|{pack.signs[1]})|(?P<night>{pack.night}))(?!\w)"
+    return (re.compile(rf"(?<![\w:.,/$€£])(?P<hour>\d{{1,2}}):(?P<minute>\d\d)(?![\d:])(?:{timed})?"), re.compile(rf"(?<![\w:.,/$€£])(?P<hour>\d{{1,2}})(?:\.(?P<minute>\d\d))?{half}"),
+            re.compile(rf"(?<!\w){pack.clock}(?!\w)(?:{timed})?"), re.compile(rf"(?<!\w)(?:(?P<midnight>{pack.midnight})|(?P<noon>{pack.noon}))(?!\w)"),
+            re.compile(rf"(?:{pack.ratio})(?:\W+\w+)?\W*$"), re.compile(rf"\s*(?:{pack.ratio})(?!\w)"))
+
+
+_SINCE = re.compile(r"(?<![\d:.,])(\d{1,2})\s*(?:[-\u2013\u2014]|to|and|until|till|الي|حتي|و)\s*$")
+
+
+def _clocks(text: str, plain: str, places: Sequence[int], pack: Language) -> list[Fact]:
+    """Times of day as HH:MM. One that does not say which half of the day it means is ambiguous, unless the text writes a time in 24 hours."""
+    full, short, spoken, fixed, ratio, behind = _hours(pack)
+    found: list[Fact] = []
+
+    def add(hour: int, minute: int, start: int, end: int, half: str | None = "") -> None:
+        if hour > 24 or minute > 59 or any(f.start < places[end - 1] + 1 and places[start] < f.end for f in found):
+            return
+        if half and 1 <= hour <= 12:
+            hour = hour % 12 + (12 if half == "pm" or half == "night" and 6 <= hour < 12 else 0)
+        found.append(Fact("clock", f"{hour % 24:02}:{minute:02}", None, places[start], places[end - 1] + 1, ambiguous=not half and 1 <= hour <= 12))
+
+    def part(match: re.Match[str]) -> str | None:
+        return next((h for h in ("am", "pm", "night") if match[h]), None)
+    military = False
+    for match in full.finditer(plain):
+        if part(match) or not ratio.search(plain[:match.start()]) and not behind.match(plain, match.end()):
+            hour = _digits(match["hour"])
+            military |= not part(match) and (hour > 12 or not _digits(match["hour"][0]))
+            add(hour, _digits(match["minute"]), *match.span(), part(match))
+    for match in short.finditer(plain):
+        add(_digits(match["hour"]), _digits(match["minute"] or "0"), *match.span(), part(match))
+    for match in spoken.finditer(plain):
+        word = match["hour"]
+        hour = _digits(word) if word.isdigit() else int(pack.word(pack.numbers, word) or pack.word(pack.ordinals, word) or 0) + (10 if match["more"] else 0)
+        if hour > 1 or pack.word(pack.numbers, word) or word.isdigit():  # `The first hour` is no time of day.
+            share = pack.word(pack.parts, match["part"].strip()) if match["part"] else None
+            add(hour, 60 // int(share) if share else 0, *match.span(), part(match))
+    for match in fixed.finditer(plain):
+        add(0 if match["midnight"] else 12, 0, *match.span(), "am" if match["midnight"] else "pm")
+    for later in list(found):  # `From 9 to 5 pm`
+        before = plain[:next(n for n, p in enumerate(places) if p == later.start)]
+        if first := _SINCE.search(before):
+            add(_digits(first[1]), 0, *first.span(1))
+    return [replace(f, ambiguous=False) for f in found] if military else found
+
+
+@lru_cache(maxsize=64)
+def _sides(pack: Language, exact: bool) -> tuple[tuple[str, re.Pattern], ...]:
+    words = (("before", pack.sooner[0]), ("after", pack.later[0]), *((("until", pack.sooner[1]), ("from", pack.later[1])) if exact else ()))
+    return tuple((name, re.compile(rf"(?<!\w)(?:{x})\s+(?:{pack.beside})?$")) for name, x in words)
+
+
+def _side(text: str, fact: Fact, pack: Language) -> tuple[str, str]:
+    """`Before 2 pm`, `from 1 July`, `after 14 days` and `14 days before`."""
+    exact = fact.kind in ("date", "period", "clock")
+    if not exact and not (fact.kind == "number" and UNITS.get(fact.unit or "", ("",))[0] in _TIMES):
+        return "", ""
+    start, behind = folded(text[max(0, fact.start - 40):fact.start])[0], folded(text[fact.end:fact.end + 20])[0]
+    first = next((name for name, words in _sides(pack, exact) if words.search(start)), "")
+    return first, "" if exact else next((name for name, words in zip(("before", "after"), pack.reckoned) if re.match(rf"\s+(?:{words})(?!\w)", behind)), "")
+
+
+_SOONER = ("before", "until")
+
+
+def opposed(a: Fact, b: Fact) -> bool:
+    """Whether one text means the time before what the other one means the time after."""
+    return any(x and y and (x in _SOONER) != (y in _SOONER) for x, y in zip(a.side, b.side))
+
+
+def told_side(fact: Fact, told: str) -> str:
+    return " ".join(filter(None, (fact.side[0], told, fact.side[1])))
+
+
+def same_clock(a: Fact, b: Fact) -> bool:
+    """`5:30` can be meant in the morning and in the evening."""
+    if a.value == b.value:
+        return True
+    hours = [(int(str(x.value)[:2]) % 12, str(x.value)[2:]) for x in (a, b)]
+    return (a.ambiguous or b.ambiguous) and hours[0] == hours[1]
+
+
+PIECE = 600  # characters that are read at once, because the search for a value looks at the text around it
+
+
+def _parts(text: str) -> Iterator[tuple[int, str]]:
+    """A long text in pieces with their places. They end where a sentence or a line ends, or else between two words without a digit nearby."""
+    start = 0
+    while len(text) - start > 2 * PIECE:
+        room = text[start + PIECE:start + 2 * PIECE]
+        cut = next((m.end() for m in (re.search(p, room) for p in (r"[.!?\u061f]\s+(?=[^\W\d_])|\n", r"[^\W\d_]\s+[^\W\d_]+\s+(?=[^\W\d_])", r"\s+")) if m), PIECE)
+        yield start, text[start:start + PIECE + cut]
+        start += PIECE + cut
+    yield start, text[start:]
+
+
 @lru_cache(maxsize=8192)
 def _facts(text: str, pack: Language) -> tuple[Fact, ...]:
-    found = [replace(f, operator=_comparator(text, f, pack), per=_rates(text, f.end, pack) if f.kind == "number" else ()) for f in (_halved(text, x, pack) for x in _scan(text, pack))]
+    if len(text) > 2 * PIECE:
+        return tuple(replace(f, start=f.start + at, end=f.end + at) for at, part in _parts(text) for f in _facts(part, pack))
     plain, places = folded(text)
+    clocks = _clocks(text, plain, places, pack)
+    found = [replace(f, operator=_comparator(text, f, pack)) for f in clocks]
+    found += [replace(f, operator=_comparator(text, f, pack), per=_rates(text, f.end, pack) if f.kind == "number" else ()) for f in (_halved(text, x, pack) for x in _scan(text, pack))
+              if not any(c.start < f.end and f.start < c.end for c in clocks)]
     found += [Fact("unlimited", "unlimited", None, places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.unlimited, plain)]
     found += [f for f in _ones(text, plain, places, pack) if not any(x.start < f.end and f.start < x.end for x in found)]
-    return tuple(sorted(found, key=lambda f: f.start))
+    return tuple(sorted((replace(f, side=side) if (side := _side(text, f, pack)) != ("", "") else f for f in found), key=lambda f: f.start))
 
 
 _PARTS = {("year", 4): (3, "month"), ("year", 2): (6, "month"), ("hour", 4): (15, "minute"), ("hour", 2): (30, "minute")}
@@ -316,7 +421,7 @@ def named(text: str, tag: str) -> tuple[Named, ...]:
     pack = language(tag)
     plain, places = folded(text)
     dates = [f for f in _facts(text, pack) if f.kind in ("date", "period")]
-    found = [Named("weekday", WEEKDAYS[pack.weekdays[m["day"]]], places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.weekday, plain) if not pack.capital or text[places[m.start("day")]].isupper()]
+    found = [Named("weekday", WEEKDAYS[pack.weekdays[m["day"]]], places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.weekday, plain)]
     for match in re.finditer(_WORD + rf"(?:\s+{_WORD})?", plain):
         for word, at in ((match[0], match.start()), *((w[0], match.start() + w.start()) for w in re.finditer(_WORD, match[0]))):
             start = places[at]

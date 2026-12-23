@@ -309,3 +309,290 @@ version = '''
 قس درجة الحرارة مرتين يوميًا.
 '''
 finds = ["High value: 3 times per day"]
+
+# Times of day, added with their rules. Labelled before the first run, which gave 10 of 10 cases.
+
+[[case]]
+name = "one time in two notations"
+original = '''
+# Support
+
+Support answers until 2:30 pm. Backups run at 02:00 UTC.
+
+The office opens at 9 am and closes at 5:30 p.m. on weekdays.
+'''
+version = '''
+# الدعم
+
+يرد فريق الدعم حتى الساعة 14:30. تُجرى النسخ الاحتياطية في الساعة 02:00 بالتوقيت العالمي.
+
+يفتح المكتب في الساعة 9 صباحًا ويغلق في الساعة الخامسة والنصف مساءً في أيام العمل.
+'''
+
+[[case]]
+name = "morning became evening"
+original = '''
+# Support
+
+Call us before 9 am.
+'''
+version = '''
+# الدعم
+
+اتصل بنا قبل الساعة 9 مساءً.
+'''
+finds = ["High value: 09:00"]
+
+[[case]]
+name = "another hour in words"
+original = '''
+# Delivery
+
+Orders placed before 4 pm ship on the same day.
+'''
+version = '''
+# التوصيل
+
+تُشحن الطلبات المقدمة قبل الساعة الخامسة مساءً في اليوم نفسه.
+'''
+finds = ["High value: 16:00"]
+
+[[case]]
+name = "nobody says which half of the day"
+original = '''
+# Lunch
+
+Lunch is served at 1:15 pm.
+'''
+version = '''
+# الغداء
+
+يُقدَّم الغداء في الساعة 1:15.
+'''
+
+[[case]]
+name = "from nine to five"
+original = '''
+# Office
+
+The office is open from 9 to 5 pm.
+
+Between 12 and 1 pm nobody answers the phone.
+'''
+version = '''
+# المكتب
+
+المكتب مفتوح من الساعة 9 صباحًا حتى 5 مساءً.
+
+بين الساعة 12 والساعة 1 ظهرًا لا يرد أحد على الهاتف.
+'''
+
+[[case]]
+name = "midnight and noon"
+original = '''
+# Reset
+
+The counter starts again at midnight.
+
+The report arrives at noon.
+'''
+version = '''
+# إعادة الضبط
+
+يبدأ العداد من جديد في الساعة 00:00.
+
+يصل التقرير في الساعة 12 ظهرًا.
+'''
+
+[[case]]
+name = "the time is lost"
+original = '''
+# Orders
+
+Orders placed before 14:00 ship on the same day.
+'''
+version = '''
+# الطلبات
+
+تُشحن الطلبات في اليوم نفسه.
+'''
+finds = ["High value: 14:00"]
+
+[[case]]
+name = "a scale and a duration are no time of day"
+original = '''
+# Plans
+
+The plan has a scale of 1:50.
+
+The film takes 1:32:10.
+'''
+version = '''
+# المخططات
+
+مقياس المخطط 1:50.
+
+تبلغ مدة الفيلم 1:32:10.
+'''
+
+[[case]]
+name = "around the clock"
+original = '''
+# Hotline
+
+The hotline is available around the clock.
+
+You receive an answer within 24 hours.
+'''
+version = '''
+# الخط الساخن
+
+الخط الساخن متاح على مدار الساعة.
+
+تتلقى ردًا خلال 24 ساعة.
+'''
+
+[[case]]
+name = "another minute"
+original = '''
+# Trains
+
+The train leaves at 18:45.
+'''
+version = '''
+# القطارات
+
+يغادر القطار في الساعة ٦:٥٤ مساءً.
+'''
+finds = ["High value: 18:45"]
+
+# Added with the rules that they test.
+
+[[case]]
+name = "before became after"
+original = '''
+# Keys
+
+The old key works until 1 July 2027.
+
+Requests after 14 days are refused.
+
+Call us before 9 am.
+
+Install the update before 5 May 2027.
+'''
+version = '''
+# المفاتيح
+
+يعمل المفتاح القديم من 1 يوليو 2027.
+
+تُرفض الطلبات قبل 14 يومًا.
+
+اتصل بنا بعد الساعة 9 صباحًا.
+
+ثبّت التحديث قبل 5 مايو 2027.
+'''
+finds = ["High value: until “2027-07-01”", "High value: after 14 days", "High value: before “09:00”"]
+
+[[case]]
+name = "one of two weekdays is lost"
+original = '''
+# Meetings
+
+Meetings take place on Monday and Thursday.
+'''
+version = '''
+# الاجتماعات
+
+تُعقد الاجتماعات يوم الاثنين.
+'''
+finds = ["High value: Thursday"]
+
+[[case]]
+name = "a weekday and a rhythm said in another way"
+original = '''
+# Meetings
+
+The team meets on Monday.
+
+Reports are sent every month.
+'''
+version = '''
+# الاجتماعات
+
+يجتمع الفريق في بداية الأسبوع.
+
+تُرسل التقارير في نهاية الشهر.
+'''
+
+[[case]]
+name = "no limit"
+original = '''
+# Plans
+
+The large plan has no limit.
+
+The archive is unlimited.
+
+Downloads are limited.
+'''
+version = '''
+# الخطط
+
+لا حد للخطة الكبيرة.
+
+الأرشيف محدود.
+
+التنزيلات محدودة.
+'''
+finds = ["High meaning: “unlimited” is missing"]
+
+[[case]]
+name = "steps in one sentence"
+original = '''
+# Finish
+
+- Save the file.
+- Close the window.
+- Restart the device.
+'''
+version = '''
+# الإنهاء
+
+- احفظ الملف وأغلق النافذة.
+- أعد تشغيل الجهاز.
+'''
+
+[[case]]
+name = "one step is lost"
+original = '''
+# Finish
+
+- Save the file.
+- Close the window.
+- Restart the device.
+'''
+version = '''
+# الإنهاء
+
+- احفظ الملف.
+- أعد تشغيل الجهاز.
+'''
+finds = ["Medium missing: Close the window."]
+
+[[case]]
+name = "a short sentence before a long one"
+original = '''
+# Photos
+
+Your photos stay on this PC and in the cloud. However, they won't appear in the Photos app.
+
+Deleting an album doesn't delete your photos. They're still in your gallery.
+'''
+version = '''
+# الصور
+
+تبقى صورك على هذا الكمبيوتر وفي السحابة. ومع ذلك، لن تظهر في تطبيق الصور.
+
+لا يؤدي حذف ألبوم إلى حذف صورك. فهي ما تزال في معرض الصور الخاص بك.
+'''

@@ -82,6 +82,14 @@ The mapping between pages is declared and never guessed, since a wrong pair woul
 
 The comparison knows every earlier content of a written page and label file, not only the last ones. This is what separates an old text from an unknown one, and it makes an incremental run and a full run agree. Differences with one cause are one finding with many pages. Otherwise a single rule of a style sheet would fill the list and nobody would read the rest. Applies to S06, S07 and S08.
 
+## D019 · Versions in other languages · initial design
+
+23 December 2026. A version is compared with its original passage by passage, with rules and a vocabulary in the language pack. Sentences are paired by meaning, figures, code and place, and the pairs are checked for what readers act on: values, times, denials, duties, conditions, groups of people, notices, code, names in the program. A second machine translation as a yardstick was rejected, because it needs a service or a model, gives another result with each version and hides which rule spoke. The price is that a wrong word outside of the rules is not found. The guide says so, and `review = true` asks a person for every version.
+
+The bias is towards certainty in both directions. A difference is only called certain if both texts can be read. Otherwise it is an open question. A language without a vocabulary is never called correct. Which files belong together, which language readers get instead and what differs on purpose is declared and never guessed. Each exception needs a reason and is reported once it covers nothing.
+
+What is told about a passage must not depend on the passages around it or on the order of Python's sets. Tests put labelled sections together at random and repeat all labelled collections with other hash seeds. If a rule changes a result, its version has to be raised, because workspaces compare again only what an older version of the rules had compared. A test holds the results of the labelled collections and refuses a change without a new version. Applies to S06, S07 and S09.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |
