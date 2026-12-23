@@ -1,7 +1,6 @@
 """Statements of whole pages as records: where they apply, what survives an edit and what a person decided."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 import random
 import shutil

@@ -9,7 +9,6 @@ from itertools import groupby
 import re
 
 from ..domain.scope import Scope
-from ..extract.languages import language
 from ..extract.quantities import Fact, convert
 from ..extract.text import squash
 from .matching import NEAR, SURE, Index, Passage, concepts, measure

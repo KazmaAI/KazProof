@@ -9,7 +9,7 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.wire import digest
-from ..evidence.interface import VERSION, Interface, Link
+from ..evidence.interface import VERSION, Link
 from ..evidence.links import DERIVED
 from ..evidence.stated import METHOD
 from ..evidence.view import Unreadable

@@ -17,7 +17,7 @@ from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.scope import DIMENSIONS, Scope
 from ..domain.wire import canonical
-from ..extract.languages import folded, key, language
+from ..extract.languages import folded, language
 from ..extract.quantities import facts, label_unit, tidy
 from ..extract.regions import Document
 from ..extract.statements import VERSION as STATEMENTS

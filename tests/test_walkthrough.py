@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import re
 import shlex
-import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]

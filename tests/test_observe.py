@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime, timezone
-import json
 from pathlib import Path
 import random
 import shutil
@@ -17,7 +16,6 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app import auditing
 from kazproof.app.observing import observe
 from kazproof.domain import records as r
-from kazproof.observe import affected
 from kazproof.observe.graph import Graph
 from kazproof.project import load_project
 from kazproof.storage.store import Store

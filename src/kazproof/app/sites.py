@@ -14,7 +14,6 @@ from ..evidence.links import SITE_PAGE, proofs
 from ..evidence.past import Past, past_of
 from ..evidence.site import LISTS, SHOWN, STANDS, VERSION, Examined, Publication, judge
 from ..project import Project, load_project
-from ..sources import routes
 from ..sources.routes import Site
 from ..storage.store import Clock, Store, system_clock
 from .capture import completeness, current_view, latest_snapshot, source_record, take

@@ -34,7 +34,19 @@ def newer_strings(source: str) -> list[int]:
     return found
 
 
+def unused(tree: ast.Module) -> list[str]:
+    """Names that a module imports and never mentions. Annotations are read as text here."""
+    names = {(a.asname or a.name).split(".")[0] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) and getattr(n, "module", "") != "__future__" for a in n.names}
+    texts = " ".join(n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str))
+    return sorted(names - {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} - {x for x in names if x in texts.split()})
+
+
 class SyntaxTests(unittest.TestCase):
+    def test_every_import_is_used(self):
+        wrong = [f"{p.relative_to(ROOT).as_posix()} {x}" for folder in ("src", "tools", "tests") for p in sorted((ROOT / folder).rglob("*.py")) if p.name != "__init__.py" for x in unused(ast.parse(p.read_text(encoding="utf-8")))]
+        self.assertEqual(wrong, [])
+        self.assertEqual(unused(ast.parse("import a, b.c\nfrom d import e as f\nb.c(1)")), ["a", "f"])
+
     def test_every_file_reads_with_the_oldest_python(self):
         wrong = []
         for path in sorted(p for folder in ("src", "tools", "tests") for p in (ROOT / folder).rglob("*.py")):

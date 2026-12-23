@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from ..domain import records as r
-from ..domain.errors import Incomplete, InvalidInput, NotFound
+from ..domain.errors import Incomplete, InvalidInput
 from ..domain.wire import plain, utc_text
 from ..evidence.view import View
 from ..project import Project, Source, load_project
@@ -133,10 +133,3 @@ def list_sources(config: Path, names: Iterable[str] = (), *, entries: bool = Fal
             lines.append(f"{source.id}  {source.kind}  {source.role}  {state}")
     known = all(row["snapshot"] for row in rows)
     return Outcome("sources", {"sources": rows}, lines, completeness=completeness(rows) if known else "unknown")
-
-
-def require_snapshot(store: Store, name: str) -> r.Snapshot:
-    found = latest_snapshot(store, r.named_id("source", name))
-    if found is None:
-        raise NotFound(f"source {name} has no snapshot, run kazproof snapshot first")
-    return found

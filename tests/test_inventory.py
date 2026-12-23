@@ -10,7 +10,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import auditing, surface
+from kazproof.app import auditing
 from kazproof.domain import records as r
 from kazproof.domain.errors import InvalidInput
 from kazproof.extract import flow

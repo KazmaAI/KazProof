@@ -9,11 +9,11 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.errors import Cancelled, InvalidInput
-from ..domain.wire import digest, is_time, plain, utc_text
+from ..domain.wire import digest, plain, utc_text
 from ..evidence.assess import ENGINE, Assessment, Assessor, decision_id
 from ..evidence.links import SITE_PAGE, decisions, proofs
 from ..observe import affected
-from ..project import Project, Rule, load_project
+from ..project import Project, load_project
 from ..storage.store import Change, Clock, Store, system_clock
 from . import comparing, extracting, linking, sites, surface
 from .capture import completeness, current_view, latest_snapshot, source_record, take, view_of
