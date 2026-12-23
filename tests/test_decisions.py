@@ -328,6 +328,16 @@ class DecisionTests(RetentionCase):
         with Store.open(load_project(self.config).state, readonly=True) as store:
             self.assertEqual([f.owner for f in store.heads("finding") if f.status == "open"], ["docs"], "nobody linked the policy")
 
+    def test_the_report_names_the_owner_at_once(self):
+        """Both answers are new in the same run, so the owner cannot come from what is recorded."""
+        self.cli("init", self.config)
+        self.cli("snapshot", self.config)
+        self.cli("claims", self.config, self.claims)
+        self.assertEqual([(x["question"], x["after"], x["owner"]) for x in self.result("impact", self.config, code=None)["direct"]], [("behavior", "contradicted", "product")])
+        text = self.cli("watch", self.config, code=None)
+        self.assertIn("for product  Retention is 30 days.", text)
+        self.assertEqual(self.open_owners(), {"behavior": "product"})
+
     def test_a_person_decides_about_the_policy(self):
         """The owner of the finding follows at once. Nothing has to be decided again."""
         self.decide()
