@@ -125,6 +125,18 @@ Reading pages and recording claims by hand can happen in any order. Both now loo
 
 Exit code 0 means that the report was written. Whether the audit is complete stands in the report. Applies to S07, S08 and S10.
 
+## D024 · One document for every readable format · initial design
+
+23 December 2026. What a report says to people is composed once, as a document of headings, tables and boxes without any markup. HTML, Markdown and later PDF only write it down. Two writers that each choose their content would soon tell different things.
+
+- **Brief and detailed reports are always written together.** Each number of the brief report is a link to its rows, and a link needs a target. There is no option for one of them alone.
+- **Text of the tool and text of others are different types.** A writer cannot forget to escape a quotation, because a quotation is never a plain string. Quotations carry their language, and with it their direction.
+- **No scripts.** Filters are rules of the style sheet, the only style allowed by the content policy of the page is the one inside of it. A report from an audit of somebody else's pages must be safe to open.
+- **Fixed texts have both languages next to each other** in one catalog. Tests run KazProof's own comparison of catalogs on it. Explanations that contain values and quotations come from the rules in English, and an Arabic report marks them as quotations instead of leaving them out. A translation of all rule messages would have to keep pace with the rules, and its errors would look like evidence.
+- **Findings are explained together** if side, severity, status and deciding evidence are the same. The rows and IDs stay separate. A shared cause that a person recorded takes precedence.
+
+Applies to S07, S11 and S12.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

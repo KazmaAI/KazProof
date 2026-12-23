@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from functools import cached_property
@@ -18,7 +18,7 @@ from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs
 from ..evidence.points import key, points_of
 from ..report import view as v
 from ..storage.store import Store
-from . import comparing, extracting, surface
+from . import comparing, extracting, findings, surface
 from .auditing import exemption, incomplete, standing
 from .capture import manifest_of, read_at, too_old
 
@@ -144,7 +144,7 @@ class Projection:
         source, stated = self.sources[item.source], claim.predicate
         return v.Place(id=item.id, claim=item.claim, kind="statement" if item.method not in PAIRED else "page" if item.method == SITE_PAGE else "version", text=claim.text,
                        spot=_spot(source.name, item.path, item.locator), language=item.language, edition=item.edition, state=item.state, found=item.status, standing=self.standings[item.id],
-                       scope=claim.scope.inherit(source.scope), rests_on=self.place_rests(item), stated=value_of(stated.value, stated.unit) if stated and stated.value is not None else None,
+                       scope=claim.scope.inherit(source.scope), rests_on=self.place_rests(item), stated=replace(value_of(stated.value, stated.unit), relation=stated.operator) if stated and stated.value is not None else None,
                        copy_of=item.copy_of, translation_of=item.translation_of)
 
     def proof_row(self, item: r.Evidence) -> v.Proof:
@@ -188,7 +188,7 @@ class Projection:
             rests |= {s for i in old.decisions for s in self.answer_rests(self.decisions[i])}
             rests |= {self.proof_source(self.store.get(x)) for x in (old.extra or {}).get("product", ())}  # what the product did when the finding was opened
         actor, _ = self.store.written(item.ref)
-        return v.Finding(id=item.id, revision=item.rev, status=item.status, severity=item.severity, type=item.type, title=item.title, detail=item.actual, impact=item.impact, fix=item.suggested_fix,
+        return v.Finding(id=item.id, revision=item.rev, status=item.status, severity=item.severity, type=item.type, title=item.title, detail=item.actual, impact=item.impact if item.impact != findings.UNRATED else "", fix=item.suggested_fix,
                          reason=item.reason, owner=item.owner, cause=item.cause, answers=item.decisions, places=places, questions=tuple(sorted({a.question for a in answers})), rests_on=tuple(sorted(rests)),
                          differences=tuple(self._differences(item)), since=None if before is None else _since(before.get(item.id), item.status), supersedes=item.supersedes,
                          origin=item.origin.id if item.origin else None, person=item.origin is not None or bool(item.reason) and item.status in ("accepted", "withdrawn", "deferred", "closed"),

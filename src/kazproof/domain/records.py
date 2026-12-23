@@ -139,12 +139,15 @@ class Gap(Structure):
     detail: str = ""
 
 
+Operator = Literal["eq", "ne", "lt", "le", "gt", "ge", "in", "contains", "exists", "absent", "matches", "states"]
+
+
 @dataclass(frozen=True)
 class Predicate(Structure):
     """The checkable core of a statement."""
 
     subject: Text
-    operator: Literal["eq", "ne", "lt", "le", "gt", "ge", "in", "contains", "exists", "absent", "matches", "states"]
+    operator: Operator
     value: Any = None
     unit: Text | None = None
 

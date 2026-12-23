@@ -92,11 +92,48 @@ since 2027-07-01      new 13
 The audit is incomplete.
 ```
 
-Without a format nothing is written. The state is compared with the newest baseline. `--compared-with` names another one, or `none`.
+Without a format or folder nothing is written. The state is compared with the newest baseline. `--compared-with` names another one, or `none`.
 
 A report shows an evaluation, so there has to be one that still holds. If sources were captured or statements recorded since then, the command says so and stops.
 
-## 3. Files for other programs
+## 3. Files for people
+
+```console
+$ kazproof report project.toml --format html --format markdown --in en --in ar
+State of 2027-07-02T00:00:00Z
+outstanding findings  13  (docs 6, product 7)
+affected places       13
+open questions        2  (insufficient 2)
+since 2027-07-01      new 13
+The audit is incomplete.
+
+Wrote 8 files to reports
+  brief.ar.html
+  brief.ar.md
+  brief.en.html
+  brief.en.md
+  report.ar.html
+  report.ar.md
+  report.en.html
+  report.en.md
+```
+
+Each language has two files that belong together.
+
+| File | Content |
+| --- | --- |
+| `brief.en.html` | One screen or one printed page: is the audit complete, how many findings has each side and how severe are they, what is most urgent, what changed, what nobody knows, which sources were read in which revision |
+| `report.en.html` | All findings with the exact passages, what was found instead, the lines on both sides, the evidence, other answers about the same place, and what closes them. Then open questions, changes, every statement by answer, all evidence, sources and limits |
+
+Every number in both files is a link to the rows that it counts. Copies of one mistake share one explanation if the same side has to act and the same evidence decides.
+
+- **Languages.** `--in` chooses the language of the report, `en` or `ar`, and can be repeated. Quotations keep their own language and direction, commands and paths always run from left to right. Explanations are written by the rules in English. An Arabic report shows them as quotations, everything else is Arabic.
+- **HTML** is one file without scripts. It loads nothing, so it can be read offline and sent as it is. The filters need no script either, only a browser that knows `:has()` (Chrome 105, Safari 15.4, Firefox 121). An older one shows everything. There are styles for paper, dark screens and phones.
+- **Markdown** uses tables and named anchors, as GitHub and GitLab show them. Text from sources is escaped, so it creates no link, mention or heading.
+
+`--language` is something else: it narrows the report to statements that are written in one language.
+
+## 4. Files for other programs
 
 ```console
 $ kazproof report project.toml --format json --format jsonl --format csv
@@ -127,11 +164,11 @@ Wrote 7 files to reports
 | `sources.csv`, `totals.csv` | What was read, and all numbers |
 | `manifest.json` | What the files show, with a digest of each. It is written last |
 
-The folder is the `reports` folder of the project or the one named with `--output`. It cannot overlap with a source or with the state. A repeated report replaces its own files. A file that somebody edited or added is never replaced or removed. The same state always gives the same bytes, also from a [restored copy](FORMATS.md#workspace-state-format-6) of the workspace.
+The folder is the `reports` folder of the project or the one named with `--output`, which writes HTML if no format is named. It cannot overlap with a source or with the state. A repeated report replaces its own files. A file that somebody edited or added is never replaced or removed. The same state always gives the same bytes, also from a [restored copy](FORMATS.md#workspace-state-format-6) of the workspace.
 
 [Reports](FORMATS.md#reports) describes every field.
 
-## 4. A part of it
+## 5. A part of it
 
 ```console
 $ kazproof report project.toml --owner docs --language ar
@@ -146,6 +183,6 @@ The audit is incomplete.
 
 `--owner`, `--severity`, `--status` and `--since` narrow the findings. `--source`, `--language` and `--question` narrow the whole report, and a finding then keeps only the places that are left. A narrowed report always tells how much it leaves out.
 
-## 5. An earlier state
+## 6. An earlier state
 
 `--baseline ID` shows the state that a baseline keeps, with the evidence of that time, whatever changed afterwards. `kazproof baseline list` prints the IDs.

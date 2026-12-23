@@ -15,6 +15,7 @@ from ..evidence.points import Point, key, points_of
 from ..storage.store import Store
 
 WRONG = ("contradicted", "conflict")
+UNRATED = "Not stated. Severity is the default until a reviewer sets it."
 TYPE = {SITE_PAGE: "publication", TRANSLATED: "translation"}
 
 

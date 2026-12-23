@@ -418,7 +418,7 @@ A statement or piece of evidence that disappears keeps its last known place. If 
 | `causes` | Causes that findings share |
 | `totals` | `table`, `by`, `total` and `counts`. The tables are `findings`, `outstanding`, `affected`, `places`, `answers`, its parts `statements`, `pages` and `versions`, `open` and `changes` |
 
-`owner` is the side that has to act. `since` of a finding is `new`, `reopened`, `corrected` (nobody has verified it), `closed`, `withdrawn`, `accepted`, or `passed` if it came and went between the two states. `person` marks a reason that somebody wrote. `rests_on` lists every source that a row can quote, over all its revisions. If the comparison behind an old finding is no longer configured, all sources are listed.
+`owner` is the side that has to act. `impact` is empty if nobody rated the effect, the severity is then only the default. `stated` and `observed` hold a value with `form`, `unit` and `relation`, which is `le` for "at most 30 days". `since` of a finding is `new`, `reopened`, `corrected` (nobody has verified it), `closed`, `withdrawn`, `accepted`, or `passed` if it came and went between the two states. `person` marks a reason that somebody wrote. `rests_on` lists every source that a row can quote, over all its revisions. If the comparison behind an old finding is no longer configured, all sources are listed.
 
 | `kind` in `open` | Meaning |
 | --- | --- |

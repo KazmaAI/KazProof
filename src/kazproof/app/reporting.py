@@ -1,7 +1,7 @@
 """Write reports for people and programs from one projection of the audit state."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
@@ -10,8 +10,9 @@ from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import canonical, digest_bytes
 from ..observe import baseline
 from ..project import Project, load_project
-from ..report import machine, view
+from ..report import machine, pages, view
 from ..report.select import PROPERTIES, select
+from ..report.texts import LANGUAGES
 from ..storage.folder import replace_all
 from ..storage.store import Clock, Store, system_clock
 from .auditing import evaluated, inputs
@@ -20,13 +21,15 @@ from .outcome import Outcome, count, table
 from .projecting import Frame, Projection
 from .workspace import open_store
 
-__all__ = ["FORMATS", "PROPERTIES", "report"]
+__all__ = ["FORMATS", "LANGUAGES", "PROPERTIES", "report"]
 FILES = "kazproof.report-files"
-FORMATS = ("json", "jsonl", "csv")
-WRITERS: dict[str, Callable[[view.Report], Mapping[str, str]]] = {
-    "json": lambda x: {"report.json": view.dumps(x)},
-    "jsonl": lambda x: {"report.jsonl": "".join(machine.json_lines(x))},
-    "csv": lambda x: {f"{t.name}.csv": machine.csv_text(t) for t in machine.tables(x)},
+FORMATS = ("html", "markdown", "json", "jsonl", "csv")
+WRITERS: dict[str, Callable[[view.Report, Sequence[str]], Mapping[str, str]]] = {
+    "html": lambda x, languages: pages.html(x, languages),
+    "markdown": lambda x, languages: pages.markdown(x, languages),
+    "json": lambda x, _: {"report.json": view.dumps(x)},
+    "jsonl": lambda x, _: {"report.jsonl": "".join(machine.json_lines(x))},
+    "csv": lambda x, _: {f"{t.name}.csv": machine.csv_text(t) for t in machine.tables(x)},
 }
 
 
@@ -90,9 +93,9 @@ def _lines(shown: view.Report) -> list[str]:
     return [f"State of {shown.moment}" + (f", kept by {shown.baseline.id}" if shown.baseline else ""), *table(rows), *([] if shown.complete else ["The audit is incomplete."])]
 
 
-def report(config: Path, *, output: Path | None = None, formats: Iterable[str] = (), selection: Mapping[str, Iterable[str]] | None = None, ident: str | None = None, since: str | None = None,
+def report(config: Path, *, output: Path | None = None, formats: Iterable[str] = (), languages: Iterable[str] = (), selection: Mapping[str, Iterable[str]] | None = None, ident: str | None = None, since: str | None = None,
            state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
-    """Reads the state and changes nothing in it. Without a format only the summary and the view itself are returned."""
+    """Reads the state and changes nothing in it. Without a format and a folder only the summary and the view itself are returned."""
     project = load_project(config, state_dir=state_dir)
     chosen = tuple(dict.fromkeys(formats))
     folder = _target(project, output) if chosen or output else None
@@ -101,7 +104,7 @@ def report(config: Path, *, output: Path | None = None, formats: Iterable[str] =
     lines, wire = _lines(shown), view.to_wire(shown)
     if folder is None:
         return Outcome("report", {"report": wire}, lines)
-    files = {name: text.encode("utf-8") for form in chosen or ("json",) for name, text in WRITERS[form](shown).items()}
+    files = {name: text.encode("utf-8") for form in chosen or FORMATS[:1] for name, text in WRITERS[form](shown, tuple(dict.fromkeys(languages)) or LANGUAGES[:1]).items()}
     about = {"project": shown.project, "moment": shown.moment, "complete": shown.complete, "baseline": shown.baseline.id if shown.baseline else None, "since": shown.since.id if shown.since else None,
              "selection": {k: list(x) for k, x in shown.selection.items()}, "release": shown.release, "view": digest_bytes(canonical(wire).encode("utf-8"))}
     manifest = replace_all(folder, FILES, files, about)

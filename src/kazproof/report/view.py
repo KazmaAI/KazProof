@@ -11,7 +11,7 @@ import json
 from typing import Any, Literal
 
 from ..domain.errors import IntegrityError, UnsupportedSchema
-from ..domain.records import CLOSED, FindingStatus, Owner, Question, Severity, Verdict
+from ..domain.records import CLOSED, FindingStatus, Operator, Owner, Question, Severity, Verdict
 from ..domain.scope import Scope
 from ..domain.wire import Count, Positive, Structure, Text, Time, build, loads, plain
 
@@ -73,6 +73,7 @@ class Value(Structure):
     form: Literal["number", "text", "truth", "list", "nothing"]
     value: str
     unit: Text | None = None
+    relation: Operator = "eq"  # what a statement says about it, `le` for `at most`
 
 
 @dataclass(frozen=True)
@@ -166,7 +167,7 @@ class Finding(Structure):
     type: Text
     title: Text
     detail: str
-    impact: str
+    impact: str  # empty if nobody rated it, then the severity is only the default
     fix: str
     reason: str
     owner: Owner

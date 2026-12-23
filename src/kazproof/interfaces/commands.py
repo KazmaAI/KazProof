@@ -215,8 +215,9 @@ def register(commands) -> None:
     cmd.add_argument("id", help="claim, occurrence, decision or finding")
     _moment(cmd, actor=False)
     cmd = _add(commands, "report", "write the result of the last evaluation, or of a baseline, for people and programs",
-               lambda a: reporting.report(a.config, output=a.output, formats=a.format, selection={k: getattr(a, k) for k in reporting.PROPERTIES}, ident=a.baseline, since=a.compared_with, state_dir=a.state_dir))
-    cmd.add_argument("--format", action="append", default=[], choices=reporting.FORMATS, help="kind of file, repeatable. Without one only a summary is shown")
+               lambda a: reporting.report(a.config, output=a.output, formats=a.format, languages=a.words, selection={k: getattr(a, k) for k in reporting.PROPERTIES}, ident=a.baseline, since=a.compared_with, state_dir=a.state_dir))
+    cmd.add_argument("--format", action="append", default=[], choices=reporting.FORMATS, help="kind of file, repeatable. Default is html if a folder is named, otherwise only a summary is shown")
+    cmd.add_argument("--in", dest="words", action="append", default=[], choices=reporting.LANGUAGES, help="language of the HTML and Markdown files, repeatable. Default is en")
     cmd.add_argument("--output", type=Path, metavar="DIR", help="folder for the files, default is the reports folder of the project")
     cmd.add_argument("--baseline", metavar="ID", help="show the state that this baseline keeps instead of the newest one")
     cmd.add_argument("--compared-with", metavar="ID", help="baseline to compare with, or none. Default is the newest one before the state that is shown")

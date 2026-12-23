@@ -721,7 +721,7 @@ class TargetTests(Cases):
         self.cli("report", self.config, "--format", "json", "--output", self.config, code=2)
         self.assertIn("is a file", self.stderr)
         self.cli("report", self.config, "--output", self.base / "elsewhere")
-        self.assertEqual({p.name for p in (self.base / "elsewhere").iterdir()}, {"report.json", "manifest.json"})
+        self.assertEqual({p.name for p in (self.base / "elsewhere").iterdir()}, {"brief.en.html", "report.en.html", "manifest.json"})
 
     def test_the_list_tells_what_the_files_show(self):
         self.changed()
