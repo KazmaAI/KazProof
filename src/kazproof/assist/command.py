@@ -1,11 +1,13 @@
 """A provider behind a program of the operator. It reads one JSON object and writes one."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
+import shutil
 import tempfile
 
 from ..domain.errors import InvalidInput
-from ..domain.wire import canonical, loads
+from ..domain.wire import loads, plain
 from .contract import LARGEST, SCHEMA, Reply, Request, tokens
 from .process import Program, environment
 
@@ -24,11 +26,14 @@ class Command:
             self._running.stop()
 
     def ask(self, request: Request) -> Reply:
-        with tempfile.TemporaryDirectory(prefix="kazproof-ask-", ignore_cleanup_errors=True) as folder:  # An empty place, so that a file of the project is never found by its bare name.
+        folder = tempfile.mkdtemp(prefix="kazproof-ask-")  # An empty place, so that a file of the project is never found by its bare name.
+        try:
             self._running = Program(self.command, seconds=self.seconds, limit=LARGEST, env=environment(*([self.key] if self.key else [])), cwd=Path(folder))
             if self._stopped:
                 return Reply("cancelled", detail="stopped before it started", free=True)
-            done = self._running.run(canonical({**request.wire(), "model": self.model}).encode("utf-8"))
+            done = self._running.run(json.dumps(plain({**request.wire(), "model": self.model})).encode("ascii"))  # With escapes, because many programs read in the alphabet of the computer.
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)  # Another program can hold it for a moment. The answer is worth more than an empty folder.
         if done.missing:
             return Reply("failed", detail=f"the program did not start ({done.missing})", free=True, final=True)
         if done.stopped:
@@ -43,7 +48,7 @@ class Command:
         try:
             data = loads(raw.decode("utf-8"), "the program")
         except (InvalidInput, UnicodeDecodeError):
-            return Reply("invalid", detail="the program wrote no JSON object", raw=raw)
+            return Reply("invalid", detail="the program wrote no JSON object in UTF-8", raw=raw)
         if not isinstance(data, dict) or data.get("schema") != SCHEMA or data.get("status") not in STATUSES or not all(isinstance(data.get(k, ""), str) for k in ("text", "model", "detail")):
             return Reply("invalid", detail="the program wrote an object of another form", raw=raw)
         used = data.get("usage") if isinstance(data.get("usage"), dict) else {}

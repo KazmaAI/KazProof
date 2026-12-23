@@ -222,8 +222,13 @@ class ProgramTests(unittest.TestCase):
         reply = self.answer("import json, sys; q = json.load(sys.stdin); print(json.dumps({'schema': 1, 'status': 'answered', 'text': q['material'] + q['model'], 'model': 'm-1', 'usage': {'input_tokens': 4, 'output_tokens': 2}}))")
         self.assertEqual((reply.status, reply.text, reply.model, reply.input_tokens, reply.output_tokens, reply.free), ("answered", '{"a": "ب"}m', "m-1", 4, 2, False))
 
+    def test_every_program_can_read_every_alphabet(self):
+        """Many programs read their input in the alphabet of the computer. Escapes are the same in all of them."""
+        reply = self.answer("import json, sys; raw = sys.stdin.buffer.read(); print(json.dumps({'schema': 1, 'status': 'answered', 'text': str(raw.isascii()) + json.loads(raw.decode('cp1252'))['material']}))")
+        self.assertEqual(reply.text, 'True{"a": "ب"}')
+
     def test_what_a_program_can_do_wrong(self):
-        for code, status, told in (("print('hello')", "invalid", "no JSON object"), ("print('[]')", "invalid", "another form"), ("print('{\"schema\": 2, \"status\": \"answered\"}')", "invalid", "another form"), ("print('{\"schema\": 1, \"status\": \"great\"}')", "invalid", "another form"),
+        for code, status, told in (("print('hello')", "invalid", "no JSON object in UTF-8"), ("print('[]')", "invalid", "another form"), ("print('{\"schema\": 2, \"status\": \"answered\"}')", "invalid", "another form"), ("print('{\"schema\": 1, \"status\": \"great\"}')", "invalid", "another form"),
                                    ("print('{\"schema\": 1, \"status\": \"answered\", \"text\": 5}')", "invalid", "another form"), ("raise SystemExit(3)", "failed", "code 3"), ("import sys; sys.stdout.buffer.write(b'x' * 2_000_000)", "invalid", "larger than 1 MiB"),
                                    ("import sys; sys.stdout.buffer.write(b'\\xff\\xfe')", "invalid", "no JSON object")):
             with self.subTest(told):
