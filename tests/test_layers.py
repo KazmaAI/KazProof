@@ -10,7 +10,7 @@ import unittest
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "kazproof"
 # Each layer may import itself and everything before it.
 ORDER = (("domain",), ("extract",), ("compare",), ("project", "permissions", "sources"), ("storage",), ("evidence",), ("observe", "review"),
-         ("assist",), ("report",), ("app",), ("interfaces",))
+         ("assist",), ("execute",), ("report",), ("app",), ("interfaces",))
 RANK = {name: rank for rank, names in enumerate(ORDER) for name in names}
 READER = "sources/fetch.py"  # reads published sites
 MODEL = "assist/remote.py"  # asks a permitted model, over the connection of the reader

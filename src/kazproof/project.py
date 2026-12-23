@@ -87,6 +87,52 @@ class Reference:
 
 
 @dataclass(frozen=True)
+class Given:
+    """A file of a source, or a folder with everything in it, that an example finds when it starts."""
+
+    source: str
+    path: str
+    to: str = ""  # in the folder of the example
+
+
+@dataclass(frozen=True)
+class Expected:
+    """What has to happen when an example is executed."""
+
+    code: int = 0
+    output: tuple[str, ...] = ()  # texts that have to be in it
+    absent: tuple[str, ...] = ()
+    shown: str = ""  # words of the sample in which the page shows the output
+    files: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # files that have to exist, with texts that have to be in them
+
+
+@dataclass(frozen=True)
+class Control:
+    """A small mistake that has to be noticed. Without it nobody knows whether the check could fail at all."""
+
+    id: str
+    replace: str = ""  # these words of the sample
+    by: str = ""
+    without: str = ""  # or leave out this file
+    because: tuple[str, ...] = ()  # texts that have to be in the output then
+
+
+@dataclass(frozen=True)
+class Example:
+    """A sample of a page that can be executed. Whether it may be is decided by the permission file."""
+
+    id: str
+    source: str
+    path: str
+    block: str  # words that stand in exactly one sample of the page
+    file: str  # the sample is written to it
+    run: tuple[str, ...]
+    expect: Expected
+    controls: tuple[Control, ...]
+    files: tuple[Given, ...] = ()
+
+
+@dataclass(frozen=True)
 class Internal:
     """Names of the product that no document has to describe, and why."""
 
@@ -111,6 +157,7 @@ class Project:
     registries: tuple[Registry, ...] = ()
     internal: tuple[Internal, ...] = ()
     references: tuple[Reference, ...] = ()
+    examples: tuple[Example, ...] = ()
     sites: tuple[Site, ...] = ()
     translations: tuple[Translation, ...] = ()
     permissions: Permissions | None = None  # what the operator allows this run, never from the project file
@@ -385,6 +432,68 @@ def _references(data, ids):
         yield Reference(row["id"], row["source"], " ".join(command.split()) if command else None, path, key, show, tuple(columns), {k: dict(v) for k, v in words.items()})
 
 
+def _inside(value, location):
+    """A path below the folder of an example."""
+    if not isinstance(value, str) or not value.isprintable() or len(value) > 200 or value.startswith("-") or any(p in ("", ".", "..") or "\\" in p for p in value.split("/")):
+        raise InvalidInput(f"{location} expected a path such as data/rows.csv in the folder of the example")
+    return value
+
+
+def _words(row, key, loc):
+    """Words that are looked for in a sample, on one or more of its lines."""
+    value = row.get(key)
+    if not isinstance(value, str) or not value.strip() or len(value) > 2000:
+        raise InvalidInput(f"{loc}.{key} expected words of a sample")
+    return value
+
+
+def _expected(row, loc):
+    _table(row, loc, (), ("code", "output", "absent", "shown", "files"))
+    if not row:
+        raise InvalidInput(f"{loc} expected what has to happen, at least code = 0")
+    code = row.get("code", 0)
+    if type(code) is not int or not 0 <= code <= 255:
+        raise InvalidInput(f"{loc}.code expected a number from 0 to 255")
+    files = _table(row.get("files", {}), f"{loc}.files", (), row.get("files", {}) if isinstance(row.get("files", {}), dict) else ())
+    return Expected(code, *(_texts(row[k], f"{loc}.{k}") if k in row else () for k in ("output", "absent")), _words(row, "shown", loc) if "shown" in row else "",
+                    {_inside(k, f"{loc}.files"): _texts(v, f"{loc}.files.{k}", empty=True) for k, v in files.items()})
+
+
+def _controls(rows, loc):
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 16:
+        raise InvalidInput(f"{loc} expected at least one mistake that has to be noticed")
+    for where, row in _records({"controls": rows}, "controls", ("id",), ("replace", "by", "without", "because")):
+        where = f"{loc}{where.removeprefix('controls')}"
+        if ("replace" in row) == ("without" in row) or ("by" in row) != ("replace" in row):
+            raise InvalidInput(f"{where} expected either replace with by, or without")
+        if "by" in row and (not isinstance(row["by"], str) or row["by"] == row["replace"]):
+            raise InvalidInput(f"{where}.by expected other words")
+        yield Control(row["id"], _words(row, "replace", where) if "replace" in row else "", row.get("by", ""), _inside(row["without"], f"{where}.without") if "without" in row else "",
+                      _texts(row["because"], f"{where}.because") if "because" in row else ())
+
+
+def _examples(data, ids):
+    for loc, row in _records(data, "examples", ("id", "source", "path", "block", "file", "run", "expect", "controls"), ("files",)) if "examples" in data else ():
+        if row["source"] not in ids:
+            raise InvalidInput(f"{loc}.source unknown source")
+        if "*" in _patterns([row["path"]], f"{loc}.path")[0]:
+            raise InvalidInput(f"{loc}.path expected one page")
+        run = row["run"]
+        if not isinstance(run, list) or not 1 <= len(run) <= 64 or any(not isinstance(x, str) or not x.isprintable() or len(x) > 2000 for x in run) or not run[0] or run[0].startswith("-"):
+            raise InvalidInput(f"{loc}.run expected a list with a program and its arguments, such as [\"python\", \"example.py\"]")
+        files, given = [], row.get("files", [])
+        if not isinstance(given, list) or len(given) > 64:
+            raise InvalidInput(f"{loc}.files expected at most 64 tables with source and path")
+        for index, item in enumerate(given):
+            where = f"{loc}.files[{index}]"
+            _table(item, where, ("source", "path"), ("to",))
+            if item["source"] not in ids:
+                raise InvalidInput(f"{where}.source unknown source")
+            path = "" if item["path"] == "." else _inside(item["path"], f"{where}.path")
+            files.append(Given(item["source"], path, _inside(item["to"], f"{where}.to") if "to" in item else ""))
+        yield Example(row["id"], row["source"], row["path"], _words(row, "block", loc), _inside(row["file"], f"{loc}.file"), tuple(run), _expected(row["expect"], f"{loc}.expect"), tuple(_controls(row["controls"], f"{loc}.controls")), tuple(files))
+
+
 def _texts(values, location, *, empty=False):
     """Texts without a line break, at least one unless `empty`."""
     if not isinstance(values, list) or not (values or empty) or any(not isinstance(v, str) or not v.strip() or not v.isprintable() for v in values):
@@ -561,7 +670,7 @@ def _translations(data, sources, languages, terms):
 
 def _validate(data, base, state_dir):
     _table(data, "project", ("schema", "project", "languages", "as_of", "sources"),
-           ("rules", "terms", "figures", "registries", "internal", "references", "sites", "translations", "access", "state", "reports"))
+           ("rules", "terms", "figures", "registries", "internal", "references", "examples", "sites", "translations", "access", "state", "reports"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("unsupported schema, expected 1")
     name = _name(data["project"], "project")
@@ -636,7 +745,7 @@ def _validate(data, base, state_dir):
         raise InvalidInput("figures.max_age_days expected a number of days from 1 to 36500")
     terms = _terms(data, languages)
     return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports, terms, age,
-                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_references(data, ids)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)))
+                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_references(data, ids)), tuple(_examples(data, ids)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)))
 
 
 def load_project(config: Path, *, state_dir: Path | None = None, permissions: Path | None = None) -> Project:
@@ -671,5 +780,5 @@ def doctor(config: Path, *, state_dir: Path | None = None, permissions: Path | N
         "rules": [asdict(rule) for rule in project.rules],
         "access": asdict(project.access), "acquired": False,
         **({key: [{k: str(v) if isinstance(v, Decimal) else v for k, v in {**asdict(rule), "until": rule.until.isoformat()}.items()} for rule in rules]
-            for key, rules in (("permissions", project.permissions.network), ("sharing", project.permissions.sharing), ("assistance", project.permissions.assistance))} if project.permissions else {}),
+            for key, rules in (("permissions", project.permissions.network), ("sharing", project.permissions.sharing), ("assistance", project.permissions.assistance), ("execution", project.permissions.execution))} if project.permissions else {}),
     }

@@ -114,6 +114,21 @@ def _prompted(rows: list[str], language: str) -> list[bool]:
     return [m and (rooted or not _COMMENT.match(x)) for m, x in zip(marked, rows)]
 
 
+def session(text: str, language: str = "") -> tuple[str, str]:
+    """What a reader types, and what a sample with prompts shows as the output. Without prompts all of it is typed."""
+    rows = text.split("\n")
+    if language.lower() not in SHELLS or not any(marks := _prompted(rows, language)):
+        return text, ""
+    typed, shown, goes_on = [], [], False
+    for row, mark in zip(rows, marks):
+        if mark or goes_on:
+            typed.append(row[_PROMPT.match(row).end():] if mark else re.sub(r"^\s*>\s", "", row))
+            goes_on = typed[-1].rstrip().endswith("\\")
+        else:
+            shown.append(row)
+    return "\n".join(typed) + "\n", "\n".join(shown)
+
+
 def lines(text: str, language: str = "") -> list[Line]:
     """Commands of a code sample. A sample with prompts shows its output on the lines without one."""
     if language.lower() not in SHELLS:

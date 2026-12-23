@@ -17,6 +17,7 @@ Use Python 3.11+ for the initial CLI and library. Start with SQLite, a content s
 | `observe` | Baselines, reverse indexes, changes, scheduled expiry | Ordered impact records and bounded review packets |
 | `review` | Findings, groups, decisions, remediation, reverification | Append-only decisions and effective states |
 | `assist` | Optional providers, quotas, redaction, blinded evaluations | Proposals and usage receipts |
+| `execute` | Isolated places for permitted examples, their self-test, what comes back and what it proves | Verdicts with the controls that they rest on |
 | `report` | Selection, localization, rendering, reconciliation | Safe exports and manifest |
 | `app` and `interfaces` | Shared use cases, CLI, agent, CI and future API | Versioned request, result and diagnostics |
 

@@ -259,6 +259,19 @@ Applies to S09, S10 and S11.
 
 Applies to S09.
 
+## D034 · Examples run in a place that proves itself first · initial design
+
+24 December 2026. A sample can use only declared options and still fail. The only way to know is to execute it, and that means executing text of a document on somebody's computer.
+
+- **Three people have to agree.** The page holds the sample, the project file says what it needs and what it should do, and only the permission file outside of the project allows it, for named examples, sources and a time. With `reviewed` it allows one exact state. `access.execute_examples` in the project stays `false`, because a branch under review can edit it.
+- **An existing isolation, not an own one.** Docker and bwrap are used as they are. A restricted Python, a temporary folder or a separate user were rejected, because none of them keeps a program from the network or from the files of its user. Without one of the two programs nothing is executed. Images are not loaded, because that would be a connection that nobody allowed.
+- **Asking for isolation is not having it.** An old version, another runtime or a wrong setting can ignore an option. The place therefore tells from the inside what it sees, before the example enters it, and silence counts as a hole.
+- **Nothing is mounted.** Files go in and out through pipes. A mounted folder would be a door to the disk, and with a container on Windows also a question of its settings.
+- **A check has to fail once.** An example without a planted mistake is refused by the project file. An expectation that also fits the mistake proves nothing, and that is an error and not a success.
+- **The result is evidence, and no decision.** It says what happened once, with these files and without a network. A person links it to a statement or does not.
+
+A program inside can write into its own results, so an example that wants to look right can do so. The isolation protects the computer. The review of the example protects the result. Applies to S09.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

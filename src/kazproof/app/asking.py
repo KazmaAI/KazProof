@@ -4,7 +4,6 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 import json
-import threading
 import time
 from typing import Any
 
@@ -19,9 +18,9 @@ from ..domain import records as r
 from ..domain.wire import canonical, plain, utc_text
 from ..permissions import Assistance
 from ..storage.store import Change, RunHandle, Store
+from .waiting import attend
 
 PATIENCE = 10  # seconds that a busy provider can ask to wait before the run ends
-NAP = 0.1
 ENDING = 15  # seconds for a provider that was told to stop
 
 
@@ -72,29 +71,12 @@ def prepare(rule: Assistance, question: Question) -> tuple[Request, Redactor, st
 
 
 def _call(provider: Provider, request: Request) -> Reply:
-    """The provider works in a thread, so that an interrupt is seen while a connection is silent."""
-    box: list[Reply | BaseException] = []
-
-    def work() -> None:
-        try:
-            box.append(provider.ask(request))
-        except BaseException as error:  # noqa: BLE001 - given to the thread that waits
-            box.append(error)
-    worker = threading.Thread(target=work, daemon=True)
-    worker.start()
-    try:
-        while worker.is_alive():
-            worker.join(NAP)
-            if cancelled():
-                raise KeyboardInterrupt
-    except KeyboardInterrupt:
-        provider.stop()
-        worker.join(ENDING)
-        came = box[0] if box and isinstance(box[0], Reply) else Reply("cancelled")
-        return replace(came, status="cancelled", detail="stopped by the operator")
-    if isinstance(box[0], BaseException):
-        return Reply("failed", detail=f"the provider broke off ({type(box[0]).__name__})", final=True)
-    return box[0]
+    came, stopped = attend(lambda: provider.ask(request), provider.stop, ending=ENDING, cancelled=cancelled)
+    if stopped:
+        return replace(came if isinstance(came, Reply) else Reply("cancelled"), status="cancelled", detail="stopped by the operator")
+    if isinstance(came, BaseException):
+        return Reply("failed", detail=f"the provider broke off ({type(came).__name__})", final=True)
+    return came
 
 
 def _identity(store: Store, run: str, ordinal: int) -> tuple[str, int]:

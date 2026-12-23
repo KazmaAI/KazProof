@@ -147,6 +147,32 @@ price_output = "15"
 | `effort`, `cap` | `effort` is passed on. `cap` says whether a chat service calls the longest answer `max_completion_tokens` or `max_tokens` | none, `max_completion_tokens` |
 | `simulated` | Marks a model that is none, for example in a test. Its results never count as a measurement | `false` |
 
+Each `[[execution]]` table lets `kazproof example run` execute examples of the project in [an isolated place](#examples-that-are-executed). Nothing else reads it.
+
+```toml
+[[execution]]
+name = "local"
+isolation = "docker"
+program = "/usr/bin/docker"
+image = "python:3.12-slim"
+examples = ["count-rows"]
+sources = ["docs", "product"]
+until = "2027-08-31"
+```
+
+| Key of `[[execution]]` | Meaning | Default |
+| --- | --- | --- |
+| `name` | Its name in commands and records | required |
+| `isolation` | `docker`, a container for Linux, or `bwrap`, a sandbox on Linux with the programs of the computer | required |
+| `program` | The whole path of docker or bwrap. It lies outside of the project | required |
+| `image` | An image that is already on the computer. None is loaded | required for `docker` |
+| `examples`, `sources` | The examples that may be executed, and the sources that their files may come from | required |
+| `until` | The last day in UTC, or an exact time | required |
+| `reviewed` | Digests of examples that somebody looked at, as `kazproof example show` tells them. With this key a changed example is refused until its new digest stands here | every state of the example |
+| `seconds` | The longest time of one run, up to 480 | 60 |
+| `memory`, `disk` | MiB of memory, and MiB in each of the two folders that can be written. These files lie in the memory | 512, 64 |
+| `processes`, `output` | The most processes, and the most KiB that may come back | 64, 256 |
+
 An unknown key is an error. The history of the workspace names the digest of the file that allowed a capture or a request, and not its content.
 
 Optional tables name lists of public names and exceptions from them.
@@ -538,6 +564,54 @@ The file with the cases has `schema` 1, a `name` and one `[[case]]` for each of 
 - `role`: what the model may be used for.
 
 A model may suggest verdicts to people if 90% of its verdicts are right, every answer has a valid form, 95% of the citations decide their case, none is invented, and no critical mistake is missed. A slice with less than 80% right verdicts is left out. The result counts only if two people labelled every case, none of them is the model, the model saw the cases for the first time, every case was asked, and the provider is not simulated. The exit code is 1 if the model may not be used. No result allows closing a finding, approving a baseline or skipping a review.
+
+### Examples that are executed
+
+A page can hold an example that fits every declared option and still does not work. `kazproof example` executes such a sample, if the operator allows it, and never anything else that a document says. [An example project](../examples/executed/project.toml) shows it with [its permission](../examples/executed/allowed.example.toml).
+
+```text
+kazproof example list project.toml
+kazproof example show project.toml count-rows --permissions ../allowed.toml
+kazproof example run project.toml --permissions ../allowed.toml
+```
+
+The project file describes an example. That allows nothing by itself.
+
+```toml
+[[examples]]
+id = "count-rows"
+source = "docs"
+path = "export.md"
+block = "rows.py"
+file = "example.sh"
+run = ["sh", "example.sh"]
+files = [{ source = "product", path = "." }]
+expect = { shown = "name,rows", files = { "rows.log" = ["finished 3"] } }
+controls = [
+  { id = "wrong-format", replace = "--as csv", by = "--as cvs", because = ["invalid choice"] },
+  { id = "no-data", without = "data.csv" },
+]
+```
+
+| Key of `[[examples]]` | Meaning |
+| --- | --- |
+| `source`, `path`, `block` | The page, and words that stand in exactly one of its samples. In a terminal session only the lines after a prompt are taken |
+| `file`, `run` | The file that the sample is written to, and the program with its arguments that is started. No shell reads them, unless `run` names one |
+| `files` | Files of a source, or a folder with everything in it, and `to`, where they go. All of them come from the last capture, never from the folder itself |
+| `expect` | What has to happen: `code` (default 0), `output` and `absent` with texts in the output, `files` that have to exist with texts in them, and `shown`, words of the sample in which the page shows the output. Its lines have to follow in the real output. Lines can be missing on either side of `...`, and a page may leave lines out |
+| `controls` | At least one mistake that has to be noticed: `replace` with `by`, words that stand once in the sample, or `without` one of the files. `because` names texts that have to be in the output then |
+
+`list` tells how the last run ended and whether something changed since. `show` prints word by word what would be executed, with its digest, and executes nothing.
+
+`run` first makes an empty place and lets it tell about itself. It has to have no network, no special rights, another user than the administrator, no variables and no mounted folder of the computer, a system that cannot be written, and the limits of the permission. If one of these is missing or not told, nothing is executed and the exit code is 2. Then the sample runs as written, and once with every mistake, each time in a new place. The files of the example reach it through a pipe, and what comes back is read in memory and never written. After every run KazProof looks whether the place is gone, and stops if it is not. Ctrl+C removes it as well, and places that a killed run left behind are removed by the next one.
+
+| Outcome | Meaning | Exit code |
+| --- | --- | --- |
+| `passed` | As written it does what the project expects, and every mistake was noticed for its reason | 0 |
+| `failed` | As written it does not | 1 |
+| `error` | Nothing can be said: a mistake was not noticed, a limit was reached, or the result did not come back | 3 |
+
+Every outcome becomes a receipt with the method `example-run`. Its file, `kazproof-example` schema 1, holds the digests of all files, the command, what the place told about itself, the limits, and the output of every run. A finding never appears or closes because of it. With `--receipts FILE` the results are also written as [recorded runs](#evidence-selectors), so that a source can hold them and a person can link one as evidence.
 
 ### Causes
 

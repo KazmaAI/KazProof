@@ -1,0 +1,13 @@
+# Copy this file to a place outside of the project and enter the program of this computer.
+# A change to the project can never allow itself anything.
+schema = 1
+project = "rows-help"
+
+[[execution]]
+name = "local"
+isolation = "docker"
+program = "/usr/bin/docker"
+image = "python:3.12-slim"
+examples = ["count-rows"]
+sources = ["docs", "product"]
+until = "2027-12-31"

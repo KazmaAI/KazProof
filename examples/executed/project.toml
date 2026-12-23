@@ -1,0 +1,31 @@
+# A page whose example can be executed. See docs/FORMATS.md, "Examples that are executed".
+schema = 1
+project = "rows-help"
+languages = ["en"]
+as_of = "2027-07-02T00:00:00Z"
+
+[[sources]]
+id = "docs"
+kind = "files"
+root = "docs"
+role = "publication"
+
+[[sources]]
+id = "product"
+kind = "files"
+root = "product"
+role = "behavior"
+
+[[examples]]
+id = "count-rows"
+source = "docs"
+path = "export.md"
+block = "rows.py"
+file = "example.sh"
+run = ["sh", "example.sh"]
+files = [{ source = "product", path = "." }]
+expect = { shown = "name,rows", files = { "rows.log" = ["finished 3"] } }
+controls = [
+  { id = "wrong-format", replace = "--as csv", by = "--as cvs", because = ["invalid choice"] },
+  { id = "no-data", without = "data.csv", because = ["No such file"] },
+]

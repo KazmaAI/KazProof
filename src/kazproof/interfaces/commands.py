@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, comparing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, surface, tracing, translations, trialing, verifying, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, comparing, executing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, surface, tracing, translations, trialing, verifying, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -302,6 +302,22 @@ def register(commands) -> None:
     cmd.add_argument("--labels", type=Path, required=True, metavar="FILE")
     cmd.add_argument("--answers", type=Path, required=True, metavar="FILE", help="file that kazproof trial run wrote")
     cmd.add_argument("--output", type=Path, metavar="FILE", help="new file for the result as JSON")
+
+    group = commands.add_parser("example", help="execute permitted examples of a page in an isolated place",
+                                description="Execute permitted examples of a page in an isolated place. Nothing else in KazProof executes what a document says.").add_subparsers(dest="action", required=True)
+    _add(group, "list", "show the examples of the project and how their last run ended", lambda a: executing.listing(a.config, state_dir=a.state_dir))
+    cmd = _add(group, "show", "show word by word what would be executed. Nothing is", lambda a: executing.show(a.config, a.id, permissions=a.permissions, place=a.place, state_dir=a.state_dir))
+    cmd.add_argument("id", help="example")
+    _permissions(cmd, "also tell whether this file allows it")
+    cmd.add_argument("--place", metavar="NAME", help="which place of the permission file. Needed if it has several")
+    cmd = _add(group, "run", "execute examples as they stand in the last captures, each with its planted mistakes",
+               lambda a: executing.run(a.config, a.id, permissions=a.permissions, place=a.place, receipts=a.receipts, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("--place", metavar="NAME", help="which place of the permission file. Needed if it has several")
+    cmd.add_argument("--receipts", type=Path, metavar="FILE", help="also write the results as recorded runs, which a source can hold as evidence")
+    cmd.add_argument("--actor", default="operator")
+    _permissions(cmd)
+    rest = cmd.add_argument("id", nargs="*", help="examples, instead of all that the permission file allows")
+    cmd.set_defaults(rest=rest)
 
     group = commands.add_parser("group", help="decide which findings have one cause and who has to act",
                                 description="Work on causes. No finding is closed here.").add_subparsers(dest="action", required=True)

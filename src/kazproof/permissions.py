@@ -20,6 +20,7 @@ DETAILS = ("conclusions", "explanations", "evidence", "remarks", "people", "owne
 MODELS = ("stub", "command", "chat", "messages")  # how a model is asked: not at all, through a program, or with one of two web interfaces
 PURPOSES = ("classify", "judge", "trial")  # sentences that the rules left open, statements with evidence, the cases of a trial
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+ISOLATIONS = ("docker", "bwrap")  # a container, or a sandbox of Linux
 CAPS = ("max_completion_tokens", "max_tokens")  # what a chat service calls the longest answer
 
 
@@ -76,12 +77,43 @@ class Assistance:
 
 
 @dataclass(frozen=True)
+class Execution:
+    """These examples may be executed in an isolated place until then, with files of these sources and within limits."""
+
+    name: str
+    isolation: str
+    program: str  # that isolates
+    examples: tuple[str, ...]
+    sources: tuple[str, ...]
+    until: datetime
+    image: str = ""
+    reviewed: tuple[str, ...] = ()  # digests that somebody looked at. If there are any, nothing else is executed
+    seconds: int = 60  # for one run
+    memory: int = 512  # MiB
+    processes: int = 64
+    disk: int = 64  # MiB in each of the two folders that can be written
+    output: int = 256  # KiB that can come back
+
+
+@dataclass(frozen=True)
 class Permissions:
     project: str
     digest: str
     network: tuple[Network, ...] = ()
     sharing: tuple[Sharing, ...] = ()
     assistance: tuple[Assistance, ...] = ()
+    execution: tuple[Execution, ...] = ()
+
+    def to_execute(self, name: str | None, now: datetime) -> Execution:
+        """The named place for examples, or the only one."""
+        known = [e for e in self.execution if name in (None, e.name)]
+        if not known:
+            raise NotPermitted(f"the permission file allows no execution{f' in {name}' if name else ''}")
+        if len(known) > 1:
+            raise InvalidInput(f"the permission file allows several places for examples, name one of {', '.join(e.name for e in known)}")
+        if now >= known[0].until:
+            raise NotPermitted(f"the permission to execute in {known[0].name} ended on {known[0].until:%Y-%m-%d}")
+        return known[0]
 
     def to_assist(self, name: str | None, purpose: str | None, now: datetime) -> Assistance:
         """The named model, or the only one for this purpose. Without a purpose no text of the project may follow."""
@@ -288,6 +320,37 @@ def _assistance(rows: object) -> Iterable[Assistance]:
                          effort=row.get("effort", ""), cap=row.get("cap", CAPS[0]))
 
 
+def _program(value: object, where: str) -> str:
+    if not isinstance(value, str) or "\0" in value or not Path(value).is_absolute():
+        raise InvalidInput(f"permissions: {where}.program expected the whole path of a program")
+    return value
+
+
+def _execution(rows: object) -> Iterable[Execution]:
+    if not isinstance(rows, list) or len(rows) > 64:
+        raise InvalidInput("permissions: execution expected at most 64 tables")
+    seen: set[str] = set()
+    for index, row in enumerate(rows):
+        where = f"execution[{index}]"
+        kind = row.get("isolation") if isinstance(row, dict) else None
+        if kind not in ISOLATIONS:
+            raise InvalidInput(f"permissions: {where}.isolation expected one of {', '.join(ISOLATIONS)}")
+        _table(row, where, ("name", "isolation", "program", "examples", "sources", "until", *(("image",) if kind == "docker" else ())), ("reviewed", "seconds", "memory", "processes", "disk", "output"))
+        name = _text(row, "name", where, r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+        if name in seen:
+            raise InvalidInput(f"permissions: {where} repeats the name {name}")
+        seen.add(name)
+        reviewed = _names(row["reviewed"], f"{where}.reviewed") if "reviewed" in row else ()
+        if any(not re.fullmatch(r"[0-9a-f]{64}", x) for x in reviewed):
+            raise InvalidInput(f"permissions: {where}.reviewed expected digests as kazproof example show tells them")
+        rule = Execution(name, kind, _program(row["program"], where), _names(row["examples"], f"{where}.examples"), _names(row["sources"], f"{where}.sources"), _until(row["until"], where),
+                         image=_text(row, "image", where, r"[A-Za-z0-9][A-Za-z0-9_./:@-]{0,254}") if kind == "docker" else "", reviewed=reviewed, seconds=_count(row, "seconds", where, 1, 480, 60),
+                         memory=_count(row, "memory", where, 16, 65_536, 512), processes=_count(row, "processes", where, 4, 4096, 64), disk=_count(row, "disk", where, 1, 4096, 64), output=_count(row, "output", where, 1, 16_384, 256))
+        if rule.disk > rule.memory:
+            raise InvalidInput(f"permissions: {where}.disk cannot exceed memory, because the files of an example lie in the memory")
+        yield rule
+
+
 def _steps(given: Path) -> Iterable[Path]:
     """Every place that decides which file is read: the name itself, and each link on the way."""
     for _ in range(40):
@@ -323,7 +386,7 @@ def load_permissions(path: Path, project: str, base: Path) -> Permissions:
         data = tomllib.loads(raw.decode("utf-8-sig"))
     except (ValueError, RecursionError):
         raise InvalidInput("the permission file is no valid UTF-8 TOML") from None
-    _table(data, "file", ("schema", "project"), ("network", "sharing", "assistance"))
+    _table(data, "file", ("schema", "project"), ("network", "sharing", "assistance", "execution"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("permissions: unsupported schema, expected 1")
     if data["project"] != project:
@@ -332,4 +395,7 @@ def load_permissions(path: Path, project: str, base: Path) -> Permissions:
     for part in (Path(x) for m in models for x in m.command):
         if part.is_absolute() and _within(part, part.resolve(), base):
             raise InvalidInput("a program that asks a model must lie outside of the project folder and its Git repository, because a change to the project could change it")
-    return Permissions(project, digest_bytes(raw), tuple(_network(data.get("network", []))), tuple(_sharing(data.get("sharing", []))), models)
+    places = tuple(_execution(data.get("execution", [])))
+    if any(_within(Path(x.program), Path(x.program).resolve(), base) for x in places):
+        raise InvalidInput("the program that isolates must lie outside of the project folder and its Git repository, because a change to the project could change it")
+    return Permissions(project, digest_bytes(raw), tuple(_network(data.get("network", []))), tuple(_sharing(data.get("sharing", []))), models, places)

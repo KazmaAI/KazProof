@@ -335,7 +335,7 @@ def resume(config: Path, *, state_dir: Path | None = None, actor: str = "operato
     """Continue the newest interrupted evaluation with the snapshots and time it started with."""
     project = load_project(config, state_dir=state_dir)
     with open_store(project, clock=clock) as store:
-        active, decided = [x for x in store.runs() if x.status in ("running", "staged") and x.operation not in ("assist", "trial")], evaluated(store) is not None
+        active, decided = [x for x in store.runs() if x.status in ("running", "staged") and x.operation not in ("assist", "trial", "example")], evaluated(store) is not None
     if not active:
         return Outcome("resume", {"resumed": None}, ["Nothing was interrupted."])
     run = active[-1]
