@@ -18,7 +18,7 @@ Defined in [records.py](../src/kazproof/domain/records.py). A record is one JSON
 | Unknown field | Refused with its name. Fields of an imported row that have no counterpart stay in `extra` |
 | Origin | `namespace` and `id` keep the identifier of the earlier system verbatim, with the digest and row of the raw record |
 
-The kinds are `source`, `snapshot`, `artifact`, `region`, `coverage`, `claim`, `occurrence`, `selector`, `binding`, `evidence`, `receipt`, `decision`, `finding`, `cause`, `remediation`, `baseline`, `run`, `packet`, `comparison` and `event`.
+The kinds are `source`, `snapshot`, `artifact`, `region`, `coverage`, `claim`, `occurrence`, `selector`, `binding`, `evidence`, `receipt`, `decision`, `finding`, `cause`, `remediation`, `baseline`, `run`, `packet`, `comparison`, `usage`, `proposal` and `event`.
 
 Some rules hold for every writer, including imports and tests.
 
@@ -106,7 +106,48 @@ until = "2027-08-31"
 | `until` | The last day in UTC, or an exact time | required |
 | `show` | The [details](REPORTS.md#7-a-report-for-others) that it may see: `conclusions`, `explanations`, `evidence`, `remarks`, `people`, `owners`, `scopes`, `revisions`, `ids`, `open`, `settled` | none |
 
-An unknown key is an error. The history of the workspace names the digest of the file that allowed a capture, and not its content.
+Each `[[assistance]]` table lets one model see text. No other command than `kazproof assist` reads it.
+
+```toml
+[[assistance]]
+name = "reader"
+kind = "messages"
+model = "the-name-of-the-model"
+address = "https://models.example/v1/messages"
+key = "READER_KEY"
+sources = ["docs", "product"]
+purposes = ["judge"]
+until = "2027-08-31"
+retention = "The provider keeps requests for 30 days and trains nothing with them."
+calls = 200
+input_tokens = 1000000
+output_tokens = 200000
+cost = "5.00"
+currency = "USD"
+price_input = "3"
+price_output = "15"
+```
+
+| Key of `[[assistance]]` | Meaning | Default |
+| --- | --- | --- |
+| `name` | Its name in commands and receipts. The limits count everything that was ever asked under this name in the workspace | required |
+| `kind` | `stub` runs here and always says that it cannot tell. `command` is a program of yours. `messages` and `chat` are the two usual web interfaces | required |
+| `sources` | The sources whose text the model may see. A statement whose evidence lies elsewhere is not shown at all | required |
+| `purposes` | `judge` (look at the evidence of a statement), `classify` (say what a sentence is) and `trial` | required |
+| `until` | The last day in UTC, or an exact time | required |
+| `calls`, `input_tokens`, `output_tokens` | The most that may be used | required |
+| `model`, `retention` | The model, and what its provider does with the text as far as you know. The receipts repeat both | required, not for a stub |
+| `cost`, `currency`, `price_input`, `price_output` | The most that it may cost, and the price of a million tokens. Amounts stand in quotes, so that they stay exact | required, not for a stub |
+| `address` | The whole address that is asked, with `https`. Redirects are not followed | required for `messages` and `chat` |
+| `private` | Whether the address may belong to this computer or its network. Only then `http` is possible | `false` |
+| `key` | The name of the environment variable that holds the key. The key itself belongs into no file | none |
+| `command` | The program with its options. It starts with a whole path and lies outside of the project | required for `command` |
+| `words` | Names that nobody outside may read. They are taken out like secrets | none |
+| `seconds`, `answer` | The longest wait for one answer, up to 540, and its most tokens | 120, 4,096 |
+| `effort`, `cap` | `effort` is passed on. `cap` says whether a chat service calls the longest answer `max_completion_tokens` or `max_tokens` | none, `max_completion_tokens` |
+| `simulated` | Marks a model that is none, for example in a test. Its results never count as a measurement | `false` |
+
+An unknown key is an error. The history of the workspace names the digest of the file that allowed a capture or a request, and not its content.
 
 Optional tables name lists of public names and exceptions from them.
 
@@ -424,6 +465,27 @@ Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lo
 `kazproof review list` shows what waits for a person: `recheck` (evidence of a reviewed or imported answer changed), `undecided` (no rule can decide it), `comparison` and `unclassified`. `review decide` records an answer with its reason and the person who gave it.
 
 `review triage` and `review withdraw` return the changed `findings` or the IDs in `withdrawn`. Values that a person decided are kept in `extra.decided`, the end of an exception in `extra.until`. The effects are explained under [findings](AUDIT.md#findings).
+
+### Suggestions of a model
+
+`kazproof assist` asks a model that a [permission file](#published-sites-and-permissions) names about `undecided` and `recheck` statements (`judge`) and about unclassified sentences (`classify`). `assist show` prints what would be sent, word by word, and sends nothing.
+
+| Record | Content |
+| --- | --- |
+| `usage` | One request. It is written before anything is sent, so an interrupted one counts as well. `request` and `response` name the exact texts, after private ones were taken out. `redacted` counts those. `counted` tells whether the numbers come from the provider (`report`), are the most that was possible (`reserve`) or are none because the provider did not work (`nothing`) |
+| `proposal` | What a model suggests about one place and question. `outcome` is `proposed` or `unresolved`, and `reason` tells why. `key` is the digest of everything that was shown, so the same question is asked once |
+
+Both are kept beside the audit. No rule, decision, finding, report or baseline reads them. `review list` shows them under `suggestions` of a statement, which still waits for a person.
+
+| `status` of a request | Meaning | Asked again by the next run |
+| --- | --- | --- |
+| `answered` | The answer has the form that was asked for | no |
+| `refused`, `invalid` | The model declined, or its answer cannot be used | no, unless with `--again` |
+| `busy`, `timeout`, `failed`, `cancelled` | There was no answer | yes |
+
+A run ends early if a limit could be broken, if the service refuses the key or asks for a payment, or if it used more than a request may use. The exit code is 3 then, and the rest stays with people. A passage that speaks to a model, such as one that asks to ignore instructions, is not sent.
+
+A program of the kind `command` reads one JSON object from its input: `schema` 1, `purpose`, `instructions`, `material` (a text that is JSON itself), `answer_schema`, `max_output_tokens` and `model`. It writes one object: `schema` 1, `status` (`answered`, `refused`, `busy` or `failed`), `text` (the answer as JSON), and if known `model`, `detail`, `wait` in seconds and `usage` with `input_tokens` and `output_tokens`. It starts in an empty folder with a small environment and the one variable that `key` names. It ends, with everything it started, when its time is over.
 
 ### Causes
 

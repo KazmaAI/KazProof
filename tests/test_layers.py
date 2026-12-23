@@ -12,7 +12,8 @@ PACKAGE = Path(__file__).resolve().parents[1] / "src" / "kazproof"
 ORDER = (("domain",), ("extract",), ("compare",), ("project", "permissions", "sources"), ("storage",), ("evidence",), ("observe", "review"),
          ("assist",), ("report",), ("app",), ("interfaces",))
 RANK = {name: rank for rank, names in enumerate(ORDER) for name in names}
-READER = "sources/fetch.py"  # the only module that opens a connection
+READER = "sources/fetch.py"  # reads published sites
+MODEL = "assist/remote.py"  # asks a permitted model, over the connection of the reader
 NETWORK = {"socket", "ssl", "http", "urllib.request", "ftplib", "smtplib", "asyncio", "webbrowser", "xmlrpc"}
 
 
@@ -46,14 +47,15 @@ class LayerTests(unittest.TestCase):
                  for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if ".db." in line or "import sqlite3" in line]
         self.assertEqual(wrong, [])
 
-    def test_only_the_reader_of_published_sites_opens_a_connection(self):
-        """Any import of a network module counts, also of a part such as `http.client`. The reader itself is imported in one place, behind the check of the permission."""
+    def test_two_modules_open_a_connection(self):
+        """Any import of a network module counts, also of a part such as `http.client`. Each of the two is imported in one place, behind the check of the permission."""
         found = [(p.relative_to(PACKAGE).as_posix(), name) for p in PACKAGE.rglob("*.py") for name, _ in imports(p)]
-        self.assertEqual({p for p, name in found if name in NETWORK or name.partition(".")[0] in NETWORK}, {READER})
-        self.assertEqual({p for p, name in found if name == "kazproof.sources.fetch"}, {"app/capture.py"})
+        self.assertEqual({p for p, name in found if name in NETWORK or name.partition(".")[0] in NETWORK}, {READER, MODEL})
+        self.assertEqual({p for p, name in found if name == "kazproof.sources.fetch"}, {"app/capture.py", MODEL})
+        self.assertEqual({p for p, name in found if name == "kazproof.assist.remote"}, {"app/asking.py"})
 
     def test_reading_local_files_loads_no_network_module(self):
-        code = "import sys, kazproof.interfaces.cli, kazproof.app.capture; print(sorted({'socket', 'ssl', 'http.client', 'kazproof.sources.fetch'} & sys.modules.keys()))"
+        code = "import sys, kazproof.interfaces.cli, kazproof.app.capture, kazproof.app.asking; print(sorted({'socket', 'ssl', 'http.client', 'kazproof.sources.fetch', 'kazproof.assist.remote'} & sys.modules.keys()))"
         done = subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(PACKAGE.parent)!r}); {code}"], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.stdout.strip(), "[]", done.stderr)
 

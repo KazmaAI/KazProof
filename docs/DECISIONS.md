@@ -221,6 +221,19 @@ Applies to S08, S10 and S12.
 
 Applies to S08 and S11.
 
+## D031 · A model is asked with a permission, and its answer is a suggestion · initial design
+
+24 December 2026. Rules leave some statements to people, because no value can be compared. A model can read them faster than a person. It can also be wrong with confidence, follow an instruction inside a page, or invent a quotation. So it takes part as an adviser whose words are marked, and KazProof stays complete without one.
+
+- **One gate for every request.** It needs a permission outside of the project that names the model, the sources, the purposes, an end and limits. It takes private texts out, holds back passages that speak to a model, reserves the most that the request can cost, and writes a receipt before anything is sent. A crash therefore never makes a request free.
+- **The most is reserved, not an estimate.** No tokenizer makes more tokens of a text than it has bytes. A run stops earlier than it had to, and never later. The alternative of counting with the tokenizer of a provider was rejected, because it is a dependency on that provider and can be wrong for the next model.
+- **Failures become review work.** A refusal, an answer in a wrong form, a timeout and a full quota leave the statement where it was, with the reason beside it. Only requests that brought no answer are repeated by the next run.
+- **Two web interfaces and a program.** The formats are plain texts, so no package of a provider is needed. A program covers everything else. The project cannot name it, because a change to the project could then run code.
+- **All of the evidence or nothing.** A statement whose evidence lies in a source that the permission does not name is not shown. Half of the evidence would lead to a confident mistake.
+- **Not proven.** Patterns find usual secrets and usual attacks, not all of them. `assist show` exists so that a person can read what would leave the computer. The web interfaces were tested with an invented service only, because no real one may be asked before P03 is decided.
+
+Applies to S09 and S10.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

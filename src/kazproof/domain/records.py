@@ -659,6 +659,91 @@ class Packet(Record):
     purpose: Literal["recheck", "review", "assist"] = "review"
 
 
+Money = Annotated[str, Check("an exact amount such as 0.0125", lambda v: bool(re.fullmatch(r"\d{1,30}(\.\d{1,12})?", v, re.ASCII)))]
+
+
+USAGES = ("sent", "answered", "refused", "invalid", "busy", "timeout", "failed", "cancelled")
+
+
+@_register("usage")
+@dataclass(frozen=True)
+class Usage(Record):
+    """One request to a model. It is written before anything is sent, so that an interrupted one counts as well."""
+
+    run: _reference("run", False)
+    ordinal: Positive
+    provider: Text  # its name in the permission file
+    model: Text
+    purpose: Literal["classify", "judge", "trial", "check"]
+    status: Literal["sent", "answered", "refused", "invalid", "busy", "timeout", "failed", "cancelled"]
+    request: Blob  # exactly what was sent, after everything private was taken out
+    permission: Digest  # of the file that allowed it
+    retention: Text
+    started_at: Time
+    attempt: Positive = 1
+    response: Blob | None = None
+    finished_at: Time | None = None
+    input_tokens: Count = 0
+    output_tokens: Count = 0
+    cost: Money = "0"
+    currency: str = ""
+    counted: Literal["reserve", "report", "nothing"] = "reserve"  # the most that it can have used, what the provider told, or no work
+    served_by: Text | None = None  # the model that the answer names
+    simulated: bool = False
+    redacted: Mapping[str, Count] = field(default_factory=dict)
+    items: tuple[Text, ...] = ()  # the statements that it was about
+    detail: str = ""
+
+    def check(self) -> None:
+        if (self.status == "sent") != (self.finished_at is None):
+            raise InvalidInput("a request is finished as soon as it has any other status than sent")
+        if self.status == "answered" and self.response is None:
+            raise InvalidInput("an answered request keeps its answer")
+
+
+@dataclass(frozen=True)
+class Cited(Structure):
+    """Words that a model says it found in one of the passages that it was shown."""
+
+    passage: Text
+    quote: str
+    status: Literal["verbatim", "altered", "unknown"]  # there word by word, not there, or no such passage
+    evidence: _reference("evidence", True) | None = None
+
+
+@_register("proposal")
+@dataclass(frozen=True)
+class Proposal(Record):
+    """What a model suggests about one statement. It decides nothing, and no rule reads it."""
+
+    run: _reference("run", False)
+    purpose: Literal["classify", "judge"]
+    occurrence: _reference("occurrence", True)
+    key: Digest  # of everything that the answer depends on
+    provider: Text
+    model: Text
+    outcome: Literal["proposed", "unresolved"]
+    reason: Text  # of the model, or why there is no usable answer
+    proposed_at: Time
+    question: Question | None = None
+    answer: Text | None = None  # a verdict or a disposition
+    citations: tuple[Cited, ...] = ()
+    usage: _reference("usage", False) | None = None  # none if nothing was sent
+    simulated: bool = False
+    against: tuple[Text, ...] = ()  # what speaks against it by rule
+    status: Literal["open", "accepted", "dismissed", "outdated"] = "open"
+    actor: Text | None = None
+    remark: str = ""
+
+    def check(self) -> None:
+        if (self.outcome == "proposed") != (self.answer is not None):
+            raise InvalidInput("a proposal has an answer, and something unresolved has none")
+        if (self.purpose == "judge") != (self.question is not None):
+            raise InvalidInput("a verdict answers a question, a classification does not")
+        if (self.status in ("accepted", "dismissed")) != (self.actor is not None):
+            raise InvalidInput("a person settles a proposal")
+
+
 @_register("event")
 @dataclass(frozen=True)
 class Event(Record):
@@ -795,6 +880,12 @@ def examples(moment: str) -> list[Record]:
         Run(id="run:1", operation="observe", input_digest=zero, engine="0", status="completed", started_at=moment,
             finished_at=moment, stats={"direct": 1}, **common),
         Packet(id="packet:1", run="run:1", ordinal=1, reason="changed evidence", items=("claim:retention",), **common),
+        Usage(id="usage:1", run="run:1", ordinal=1, provider="local", model="small-model", purpose="judge", status="answered", request=zero, response=zero, permission=zero,
+              retention="Nothing leaves this computer.", started_at=moment, finished_at=moment, input_tokens=900, output_tokens=60, cost="0.0012", currency="USD", counted="report",
+              redacted={"email": 1}, items=("occ:help-en-8",), **common),
+        Proposal(id="proposal:1", run="run:1", purpose="judge", occurrence="occ:help-en-8@1", question="behavior", key=zero, provider="local", model="small-model", outcome="proposed",
+                 answer="contradicted", reason="The settings keep data for 14 days.", proposed_at=moment, usage="usage:1",
+                 citations=(Cited(passage="E1", quote="days = 14", status="verbatim", evidence="evidence:defaults@1"),), **common),
         Event(id="event:1", sequence=1, operation="init", actor="operator", time=moment, content=zero, subjects=1,
               **common),
     ]

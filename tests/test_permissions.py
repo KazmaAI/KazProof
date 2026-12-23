@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
+import json
 import os
 from pathlib import Path
 import sys
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
@@ -37,7 +40,7 @@ class OriginTests(unittest.TestCase):
                 origin_of(text)
 
 
-class PermissionTests(ProjectCase):
+class PermissionCase(ProjectCase):
     def setUp(self):
         super().setUp()
         self.configure(source_toml("docs"))
@@ -50,6 +53,8 @@ class PermissionTests(ProjectCase):
         self.home.mkdir(exist_ok=True)
         return load_permissions(self.outside, project, self.home)
 
+
+class PermissionTests(PermissionCase):
     def test_a_permission_names_source_place_and_time(self):
         found = self.load(FILE)
         rule = found.to_reach("site", "https://help.example", at("2027-08-31T23:59:59"))
@@ -115,6 +120,70 @@ class PermissionTests(ProjectCase):
         for extra in ('\n[access]\nnetwork = true\n', NETWORK, '\n[permissions]\nfile = "x"\n'):
             with self.subTest(extra), self.assertRaises(InvalidInput):
                 load_project(self.write("project.toml", text + extra))
+
+
+class AssistanceTests(PermissionCase):
+    """Which model may see what, until when and up to which limits."""
+
+    ROWS = {"name": '"helper"', "kind": '"messages"', "model": '"m-1"', "address": '"https://models.example/v1/messages"', "key": '"MODEL_KEY"', "sources": '["docs"]', "purposes": '["judge"]', "until": '"2027-08-31"', "calls": "100",
+            "input_tokens": "200000", "output_tokens": "50000", "cost": '"12.50"', "currency": '"EUR"', "price_input": '"3"', "price_output": '"15.25"', "retention": '"Kept for 30 days."'}
+
+    def model(self, *tables, **changes):
+        rows = [{**self.ROWS, **changes}, *tables]
+        return self.load('schema = 1\nproject = "sample-help"\n' + "".join("\n[[assistance]]\n" + "".join(f"{k} = {v}\n" for k, v in row.items() if v) for row in rows))
+
+    def test_what_a_permission_can_say(self):
+        rule = self.model(words='["falcon"]', seconds="30", answer="1000", effort='"low"').to_assist(None, "judge", at("2027-08-31T23:59:59"))
+        self.assertEqual((rule.name, rule.model, rule.cost, rule.price_output, rule.words, rule.seconds, rule.answer, rule.effort, rule.key, rule.simulated), ("helper", "m-1", Decimal("12.50"), Decimal("15.25"), ("falcon",), 30, 1000, "low", "MODEL_KEY", False))
+        stub = self.load('schema = 1\nproject = "sample-help"\n[[assistance]]\nname = "none"\nkind = "stub"\nsources = ["docs"]\npurposes = ["judge", "trial"]\nuntil = "2027-08-31"\ncalls = 5\ninput_tokens = 1\noutput_tokens = 1\n').assistance[0]
+        self.assertEqual((stub.simulated, stub.cost, stub.retention, stub.model), (True, 0, "Nothing leaves this computer.", "stub"))
+
+    def test_what_it_cannot_say(self):
+        for changes, told in (({"model": ""}, "model"), ({"cost": "12.5"}, "in quotes"), ({"cost": '"-1"'}, "in quotes"), ({"cost": '"1e9"'}, "in quotes"), ({"price_input": ""}, "price_input"), ({"retention": '" "'}, "short text"), ({"currency": '"euro"'}, "short text"), ({"calls": "0"}, "calls"), ({"calls": "true"}, "calls"),
+                              ({"output_tokens": '"many"'}, "output_tokens"), ({"kind": '"magic"'}, "one of stub"), ({"purposes": '["judge", "close"]'}, "has no close"), ({"purposes": "[]"}, "purposes"), ({"sources": "[]"}, "sources"), ({"until": ""}, "until"), ({"key": '"sk-live 1"'}, "key"), ({"api_key": '"x"'}, "api_key"),
+                              ({"address": '"http://models.example/v1"'}, "needs https"), ({"address": '"https://models.example/"'}, "whole address"), ({"address": '"https://models.example/v1?key=1"'}, "whole address"), ({"address": '"https://me:x@models.example/v1"'}, "address"), ({"command": '["/bin/x"]'}, "command"),
+                              ({"seconds": "541"}, "seconds"), ({"effort": '"huge"'}, "effort"), ({"simulated": '"yes"'}, "simulated"), ({"words": '""'}, "words"), ({"cap": '"max_tokens"'}, "cap")):
+            with self.subTest(changes), self.assertRaisesRegex(InvalidInput, told):
+                self.model(**changes)
+        with self.assertRaisesRegex(InvalidInput, "repeats the name helper"):
+            self.model(self.ROWS)
+
+    def test_a_model_on_this_network_needs_no_certificate(self):
+        self.assertTrue(self.model(address='"http://127.0.0.1:8080/v1/messages"', private="true").assistance[0].private)
+
+    def test_who_is_asked(self):
+        found = self.model({**self.ROWS, "name": '"other"', "purposes": '["judge", "classify"]'})
+        now = at("2027-08-01")
+        self.assertEqual((found.to_assist("other", "judge", now).name, found.to_assist(None, "classify", now).name, found.to_assist("helper", None, now).name), ("other", "other", "helper"))
+        for name, purpose, moment, error, told in ((None, "judge", now, InvalidInput, "name one of helper, other"), (None, None, now, InvalidInput, "several models, name"), ("helper", "classify", now, NotPermitted, "does not allow helper for classify"), ("third", "judge", now, NotPermitted, "no model third"),
+                                                   (None, "trial", now, NotPermitted, "for trial"), ("helper", "judge", at("2027-09-01"), NotPermitted, "ended on 2027-09-01")):
+            with self.subTest(told), self.assertRaisesRegex(error, told):
+                found.to_assist(name, purpose, moment)
+        with self.assertRaisesRegex(NotPermitted, "allows no model"):
+            self.load(FILE).to_assist(None, "judge", now)
+
+    def test_the_project_cannot_bring_the_program(self):
+        """A program in the project is changed by everybody who proposes a change."""
+        command = {"kind": '"command"', "address": "", "key": ""}
+        self.home.mkdir(exist_ok=True)
+        inside, outside = (self.home / "ask.py").as_posix(), (self.base / "ask.py").as_posix()
+        self.assertEqual(self.model(**command, command=f'["{outside}", "--fast"]').assistance[0].command, (outside, "--fast"))
+        for parts in (f'["{inside}"]', f'["{outside}", "{inside}"]'):
+            with self.subTest(parts), self.assertRaisesRegex(InvalidInput, "must lie outside"):
+                self.model(**command, command=parts)
+        for parts in ('["python"]', "[]", '"python ask.py"', f'["{outside}", 5]'):
+            with self.subTest(parts), self.assertRaisesRegex(InvalidInput, "command"):
+                self.model(**command, command=parts)
+
+    def test_doctor_shows_the_limits_and_no_key(self):
+        self.outside.write_text('schema = 1\nproject = "sample-help"\n[[assistance]]\n' + "".join(f"{k} = {v}\n" for k, v in self.ROWS.items()), encoding="utf-8")
+        self.write("help/project.toml", self.config.read_text(encoding="utf-8"))
+        self.write("help/docs/a.md", "# A\n")
+        with patch.dict(os.environ, {"MODEL_KEY": "very-private"}):
+            text = self.cli("doctor", self.base / "help/project.toml", "--permissions", self.outside)
+        shown = json.loads(text)["assistance"][0]
+        self.assertEqual((shown["cost"], shown["key"], shown["until"][:10], shown["purposes"]), ("12.50", "MODEL_KEY", "2027-09-01", ["judge"]))
+        self.assertNotIn("very-private", text)
 
 
 class AddressTests(ProjectCase):

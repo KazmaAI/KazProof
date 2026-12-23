@@ -1,4 +1,4 @@
-"""The only module that opens a network connection. It reads public pages and sends nothing but their address.
+"""Read published sites. Apart from the connection to a permitted model in `assist/remote.py` this is the only module that opens one, and it sends nothing but the address of a page.
 
 There are no cookies, no credentials and no proxy from the environment. The host is looked up once, the address is checked, and every request goes to that address.
 """
@@ -47,11 +47,11 @@ def look_up(host: str, port: int, private: bool) -> tuple[str, ...]:
     return found
 
 
-class _Connection(http.client.HTTPConnection):
+class Connection(http.client.HTTPConnection):
     """Connects to an address that was checked, whatever the name leads to by now."""
 
-    def __init__(self, host: str, port: int, addresses: tuple[str, ...], context: ssl.SSLContext | None):
-        super().__init__(host, port, timeout=WAIT)
+    def __init__(self, host: str, port: int, addresses: tuple[str, ...], context: ssl.SSLContext | None, wait: float = WAIT):
+        super().__init__(host, port, timeout=wait)
         self.addresses, self.context = addresses, context
         self.default_port = 443 if context else 80  # which the Host header leaves out
         self.line: socket.socket | None = None  # The base class forgets its own while an answer is still being read.
@@ -90,7 +90,7 @@ class Client:
         self.host, self.port = parts.hostname or "", parts.port or (443 if secure else 80)
         self.addresses = look_up(self.host, self.port, private)
         self.context = ssl.create_default_context() if secure else None
-        self._open: _Connection | None = None
+        self._open: Connection | None = None
         self._last = 0.0
         self._late = False  # whether the last answer took too long
 
@@ -120,7 +120,7 @@ class Client:
     def _once(self, target: str, language: str, limit: int) -> Answer:
         time.sleep(max(0.0, self._last + self.pause - time.monotonic()))
         reused = self._open is not None
-        connection = self._open or _Connection(self.host, self.port, self.addresses, self.context)
+        connection = self._open or Connection(self.host, self.port, self.addresses, self.context)
         self._open, late = None, threading.Event()
 
         def stop() -> None:
@@ -155,7 +155,7 @@ class Client:
             return Answer(0, failure=f"no complete answer within {LONGEST:.0f} seconds")
         return answer
 
-    def _read(self, response: http.client.HTTPResponse, connection: _Connection, limit: int) -> Answer:
+    def _read(self, response: http.client.HTTPResponse, connection: Connection, limit: int) -> Answer:
         headers: dict[str, str] = {}
         for name, value in response.getheaders():
             name = name.casefold()

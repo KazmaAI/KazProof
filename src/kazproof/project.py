@@ -2,6 +2,7 @@
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
+from decimal import Decimal
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 import re
@@ -669,6 +670,6 @@ def doctor(config: Path, *, state_dir: Path | None = None, permissions: Path | N
         "sources": [{"id": s.id, "kind": s.kind, "role": s.role} for s in project.sources],
         "rules": [asdict(rule) for rule in project.rules],
         "access": asdict(project.access), "acquired": False,
-        **({key: [{**asdict(rule), "until": rule.until.isoformat()} for rule in rules]
-            for key, rules in (("permissions", project.permissions.network), ("sharing", project.permissions.sharing))} if project.permissions else {}),
+        **({key: [{k: str(v) if isinstance(v, Decimal) else v for k, v in {**asdict(rule), "until": rule.until.isoformat()}.items()} for rule in rules]
+            for key, rules in (("permissions", project.permissions.network), ("sharing", project.permissions.sharing), ("assistance", project.permissions.assistance))} if project.permissions else {}),
     }

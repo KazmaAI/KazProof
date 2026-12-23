@@ -20,10 +20,15 @@ class Web:
     def __init__(self, pages: Mapping[str, Any]):
         self.pages: dict[str, Any] = dict(pages)
         self.requests: list[tuple[str, dict[str, str]]] = []
+        self.bodies: list[bytes] = []  # of requests that sent something
         web = self
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
+
+            def do_POST(self) -> None:
+                web.bodies.append(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                self.do_GET()
 
             def do_GET(self) -> None:
                 web.requests.append((self.path, {k.casefold(): v for k, v in self.headers.items()}))

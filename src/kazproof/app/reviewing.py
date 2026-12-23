@@ -17,7 +17,7 @@ from ..evidence.stated import Glossary, read_page
 from ..extract.text import squash
 from ..project import Project, load_project
 from ..storage.store import Change, Clock, Store, system_clock
-from . import comparing
+from . import comparing, suggesting
 from .auditing import assessor, evaluated, inputs, keep, moment_of, waiting
 from .capture import current_view
 from .findings import beside, decided, findings_for
@@ -76,6 +76,10 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
             side = pair["other"] or pair["governing"]
             rows.append({"kind": "comparison", "packet": None, "occurrence": side["occurrence"], "claim": side["claim"], "place": comparing.at(side), "text": side["text"],
                          "question": pair["question"], "earlier": None, "decided_by": None, "reason": pair["reason"], "comparison": pair})
+        said = suggesting.current(store)
+        for row in rows:
+            about = said.get((row["occurrence"], row["question"]), ()) if row["kind"] != "comparison" else ()
+            row["suggestions"] = [{"id": p.id, "provider": p.provider, "model": p.model, "simulated": p.simulated, "answer": p.answer, "reason": p.reason} for p in about]
     rows.sort(key=lambda x: (KINDS.index(x["kind"]), x["place"], x["question"] or ""))
     kinds = {k: [x for x in rows if x["kind"] == k] for k in KINDS}
     lines = [f"{count(len(kinds['recheck']) + len(kinds['undecided']), 'statement')} waiting for a person"]
@@ -88,7 +92,7 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
         lines[0] += f", {len(kinds['unclassified'])} not classified"
     for row in kinds["recheck"] + kinds["undecided"]:
         lines += [f"{row['text'][:160]}", f"  {row['place']}  {row['question']}  {row['claim']}",
-                  f"  {'was ' + row['earlier'] + ' by ' + row['decided_by'] + '. ' if row['earlier'] else ''}{row['reason'][:300]}"]
+                  f"  {'was ' + row['earlier'] + ' by ' + row['decided_by'] + '. ' if row['earlier'] else ''}{row['reason'][:300]}", *_suggested(row)]
     if pairs:
         listed, hidden = comparing.grouped(pairs)
         lines += ["", "In documents. Use kazproof review accept or dismiss", *(f"  {x}" for x in listed)]
@@ -102,10 +106,14 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
             lines.append(f"  {len(kinds['uncertain']) - SHOWN} more in --json")
     if kinds["unclassified"]:
         lines += ["", "Not classified. Use kazproof review classify"]
-        lines += [f"  {x['claim']}  {x['place']}  {x['text'][:100]}" for x in kinds["unclassified"][:SHOWN]]
+        lines += [y for x in kinds["unclassified"][:SHOWN] for y in (f"  {x['claim']}  {x['place']}  {x['text'][:100]}", *_suggested(x))]
         if len(kinds["unclassified"]) > SHOWN:
             lines.append(f"  {len(kinds['unclassified']) - SHOWN} more in --json")
     return Outcome("review list", {"items": rows}, lines, suppressed=hidden + sum(max(0, len(kinds[k]) - SHOWN) for k in ("uncertain", "unclassified")))
+
+
+def _suggested(row: dict[str, Any]) -> list[str]:
+    return [f"    {x['provider']} suggests {x['answer']}: {x['reason'][:200]}" if x["answer"] else f"    {x['provider']}: {x['reason'][:200]}" for x in row["suggestions"]]
 
 
 def _decided(store: Store, item: Assessment, verdict: str, reason: str, actor: str, now: str) -> r.Decision:

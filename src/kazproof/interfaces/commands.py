@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import approving, auditing, authoring, baselines, capture, comparing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, surface, tracing, translations, verifying, workspace
+from ..app import approving, assisting, auditing, authoring, baselines, capture, comparing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, surface, tracing, translations, verifying, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -77,6 +77,22 @@ def captures(cmd: argparse.ArgumentParser, told: str) -> None:
 
 def _permissions(cmd: argparse.ArgumentParser, told: str = "what this run may do beyond reading local files, such as asking a published site") -> None:
     cmd.add_argument("--permissions", type=Path, metavar="FILE", help=f"{told}. The file lies outside of the project")
+
+
+def _assistance(cmd: argparse.ArgumentParser, *, purpose: bool = True) -> None:
+    _permissions(cmd, "names the models that may be asked, what they may see and what they may use")
+    cmd.add_argument("--provider", metavar="NAME", help="which of the permitted models, if there are several")
+    if purpose:
+        cmd.add_argument("--purpose", choices=["judge", "classify"], default="judge", help="judge: look at the evidence of a statement. classify: say what a sentence is that no rule recognized")
+        cmd.add_argument("--limit", type=_most, default=assisting.SHOWN, metavar="N", help="most requests of this run")
+        cmd.add_argument("--again", action="store_true", help="also ask what this model already answered")
+        cmd.add_argument("id", nargs="*", help="claims, occurrences or decisions, instead of everything that waits")
+
+
+def _most(value: str) -> int:
+    if not value.isdecimal() or not 0 < int(value) <= 100_000:
+        raise argparse.ArgumentTypeError("expected a number from 1 to 100000")
+    return int(value)
 
 
 def compare_options(cmd: argparse.ArgumentParser) -> None:
@@ -238,6 +254,24 @@ def register(commands) -> None:
                lambda a: reviewing.withdraw(a.config, a.id, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("id", nargs="+", help="finding, or a cause for all of its findings")
     _decided(cmd)
+
+    group = commands.add_parser("assist", help="let a permitted model suggest answers for statements that wait for a person",
+                                description="let a permitted model suggest answers for statements that wait for a person").add_subparsers(dest="action", required=True)
+    cmd = _add(group, "check", "ask one question about an invented product, to see whether a provider answers", lambda a: assisting.check(a.config, permissions=a.permissions, provider=a.provider, state_dir=a.state_dir, actor=a.actor))
+    _assistance(cmd, purpose=False)
+    cmd.add_argument("--actor", default="operator")
+    cmd = _add(group, "show", "show word by word what would be sent, and what it could cost. Nothing is sent",
+               lambda a: assisting.show(a.config, purpose=a.purpose, permissions=a.permissions, provider=a.provider, idents=a.id, again=a.again, limit=a.limit, as_of=a.as_of, state_dir=a.state_dir))
+    _assistance(cmd)
+    _moment(cmd, actor=False)
+    cmd = _add(group, "run", "ask, and keep every answer as a suggestion that decides nothing",
+               lambda a: assisting.run(a.config, purpose=a.purpose, permissions=a.permissions, provider=a.provider, idents=a.id, again=a.again, limit=a.limit, as_of=a.as_of, state_dir=a.state_dir, actor=a.actor))
+    _assistance(cmd)
+    _moment(cmd)
+    cmd = _add(group, "list", "show suggestions, and statements for which no usable answer came", lambda a: assisting.listing(a.config, old=a.all, state_dir=a.state_dir))
+    cmd.add_argument("--all", action="store_true", help="also those that a person settled or that are out of date")
+    cmd = _add(group, "usage", "show every request that was sent, what it used and what is left", lambda a: assisting.usage(a.config, permissions=a.permissions, state_dir=a.state_dir))
+    _permissions(cmd, "also show what is left of the limits in this file")
 
     group = commands.add_parser("group", help="decide which findings have one cause and who has to act",
                                 description="Work on causes. No finding is closed here.").add_subparsers(dest="action", required=True)

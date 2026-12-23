@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 import os
 from pathlib import Path
 import re
@@ -16,6 +17,10 @@ from .domain.wire import digest_bytes
 LIMIT = 256 * 1024
 # What a report for others can hold besides the statements of the listed sources and what is wrong with them.
 DETAILS = ("conclusions", "explanations", "evidence", "remarks", "people", "owners", "scopes", "revisions", "ids", "open", "settled")
+MODELS = ("stub", "command", "chat", "messages")  # how a model is asked: not at all, through a program, or with one of two web interfaces
+PURPOSES = ("classify", "judge", "trial")  # sentences that the rules left open, statements with evidence, the cases of a trial
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+CAPS = ("max_completion_tokens", "max_tokens")  # what a chat service calls the longest answer
 
 
 @dataclass(frozen=True)
@@ -41,11 +46,55 @@ class Sharing:
 
 
 @dataclass(frozen=True)
+class Assistance:
+    """One model may see text of these sources until then, within limits that count everything that was ever asked under this name."""
+
+    name: str
+    kind: str
+    model: str
+    sources: tuple[str, ...]
+    purposes: tuple[str, ...]
+    until: datetime
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    cost: Decimal = Decimal(0)
+    currency: str = ""
+    price_input: Decimal = Decimal(0)  # for a million tokens
+    price_output: Decimal = Decimal(0)
+    retention: str = ""  # what the provider does with the text, as the operator found out
+    simulated: bool = False  # answers that no model gave
+    address: str = ""
+    command: tuple[str, ...] = ()
+    key: str = ""  # the name of an environment variable, never the key
+    private: bool = False
+    words: tuple[str, ...] = ()  # that nobody outside may read
+    seconds: int = 120  # for one answer
+    answer: int = 4096  # tokens of one answer
+    effort: str = ""
+    cap: str = CAPS[0]
+
+
+@dataclass(frozen=True)
 class Permissions:
     project: str
     digest: str
     network: tuple[Network, ...] = ()
     sharing: tuple[Sharing, ...] = ()
+    assistance: tuple[Assistance, ...] = ()
+
+    def to_assist(self, name: str | None, purpose: str | None, now: datetime) -> Assistance:
+        """The named model, or the only one for this purpose. Without a purpose no text of the project may follow."""
+        known = [a for a in self.assistance if name in (None, a.name)]
+        if not known:
+            raise NotPermitted(f"the permission file allows no model{f' {name}' if name else ''}")
+        if not (fitting := [a for a in known if purpose is None or purpose in a.purposes]):
+            raise NotPermitted(f"the permission file does not allow {' or '.join(a.name for a in known)} for {purpose}")
+        if len(fitting) > 1:
+            raise InvalidInput(f"the permission file allows several models{f' for {purpose}' if purpose else ''}, name one of {', '.join(a.name for a in fitting)}")
+        if now >= fitting[0].until:
+            raise NotPermitted(f"the permission of {fitting[0].name} ended on {fitting[0].until:%Y-%m-%d}")
+        return fitting[0]
 
     def to_share(self, audience: str, now: datetime) -> Sharing:
         rule = next((x for x in self.sharing if x.audience == audience), None)
@@ -161,6 +210,84 @@ def _sharing(rows: object) -> Iterable[Sharing]:
         yield Sharing(row["audience"], row["title"], _names(row["sources"], f"{where}.sources"), _until(row["until"], where), show)
 
 
+def _count(row: dict, key: str, where: str, low: int, high: int, usual: int | None = None) -> int:
+    value = row.get(key, usual)
+    if type(value) is not int or not low <= value <= high:
+        raise InvalidInput(f"permissions: {where}.{key} expected a whole number from {low} to {high}")
+    return value
+
+
+def _money(value: object, where: str) -> Decimal:
+    """An exact amount. TOML numbers with a point are not exact."""
+    text = str(value) if type(value) is int else value
+    if not isinstance(text, str) or not re.fullmatch(r"\d{1,9}(\.\d{1,6})?", text, re.ASCII):
+        raise InvalidInput(f"permissions: {where} expected an amount in quotes such as \"12.50\"")
+    return Decimal(text)
+
+
+def _text(row: dict, key: str, where: str, pattern: str = r"[^\x00-\x1f]{1,500}") -> str:
+    value = row.get(key)
+    if not isinstance(value, str) or not value.strip() or not re.fullmatch(pattern, value):
+        raise InvalidInput(f"permissions: {where}.{key} expected a short text")
+    return value
+
+
+ASKED = ("name", "kind", "sources", "purposes", "until", "calls", "input_tokens", "output_tokens")
+PAID = ("model", "retention", "cost", "currency", "price_input", "price_output")  # what has to be known before anything is sent
+MORE = ("words", "seconds", "answer")
+OWN = {"stub": ((), ()), "command": (("command",), ("key", "simulated")), "chat": (("address",), ("key", "private", "simulated", "effort", "cap")), "messages": (("address",), ("key", "private", "simulated", "effort"))}
+
+
+def _assistance(rows: object) -> Iterable[Assistance]:
+    if not isinstance(rows, list) or len(rows) > 64:
+        raise InvalidInput("permissions: assistance expected at most 64 tables")
+    seen: set[str] = set()
+    for index, row in enumerate(rows):
+        where = f"assistance[{index}]"
+        kind = row.get("kind") if isinstance(row, dict) else None
+        if kind not in MODELS:
+            raise InvalidInput(f"permissions: {where}.kind expected one of {', '.join(MODELS)}")
+        needed, allowed = OWN[kind]
+        _table(row, where, (*ASKED, *(PAID if kind != "stub" else ()), *needed), (*MORE, *allowed))
+        name = _text(row, "name", where, r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+        if name in seen:
+            raise InvalidInput(f"permissions: {where} repeats the name {name}")
+        seen.add(name)
+        purposes = _names(row["purposes"], f"{where}.purposes")
+        if unknown := next((x for x in purposes if x not in PURPOSES), None):
+            raise InvalidInput(f"permissions: {where}.purposes has no {ascii(unknown)[1:-1]}, only {', '.join(PURPOSES)}")
+        for key in ("private", "simulated"):
+            if type(row.get(key, False)) is not bool:
+                raise InvalidInput(f"permissions: {where}.{key} expected boolean")
+        for key, known in (("effort", EFFORTS), ("cap", CAPS)):
+            if key in row and row[key] not in known:
+                raise InvalidInput(f"permissions: {where}.{key} expected one of {', '.join(known)}")
+        address, private = "", row.get("private", False)
+        if "address" in row:
+            address = _text(row, "address", where)
+            try:
+                origin = origin_of(address)
+            except InvalidInput as error:
+                raise InvalidInput(f"permissions: {where}.address {error}") from None
+            if "?" in address or "#" in address or urlsplit(address).path in ("", "/"):
+                raise InvalidInput(f"permissions: {where}.address expected the whole address that is asked, without a query")
+            if origin.startswith("http:") and not private:
+                raise InvalidInput(f"permissions: {where}.address needs https, except for a model on this computer or its network, which private = true allows")
+        command: tuple[str, ...] = ()
+        if "command" in row:
+            given = row["command"]
+            if not isinstance(given, list) or not 1 <= len(given) <= 64 or not all(isinstance(x, str) and x and "\0" not in x for x in given) or not Path(given[0]).is_absolute():
+                raise InvalidInput(f"permissions: {where}.command expected a list that starts with the whole path of a program")
+            command = tuple(given)
+        prices = {k: _money(row[k], f"{where}.{k}") for k in ("cost", "price_input", "price_output") if k in row}
+        yield Assistance(name, kind, _text(row, "model", where) if "model" in row else kind, _names(row["sources"], f"{where}.sources") if row["sources"] != [] or purposes != ("trial",) else (), purposes, _until(row["until"], where),
+                         _count(row, "calls", where, 1, 1_000_000), _count(row, "input_tokens", where, 1, 10**12), _count(row, "output_tokens", where, 1, 10**12), **prices,
+                         currency=_text(row, "currency", where, r"[A-Z]{3}") if "currency" in row else "", retention=_text(row, "retention", where) if "retention" in row else "Nothing leaves this computer.",
+                         simulated=row.get("simulated", False) or kind == "stub", address=address, command=command, key=_text(row, "key", where, r"[A-Za-z_][A-Za-z0-9_]{0,99}") if "key" in row else "", private=private,
+                         words=_names(row["words"], f"{where}.words") if row.get("words", []) != [] else (), seconds=_count(row, "seconds", where, 1, 540, 120), answer=_count(row, "answer", where, 64, 64_000, 4096),
+                         effort=row.get("effort", ""), cap=row.get("cap", CAPS[0]))
+
+
 def _steps(given: Path) -> Iterable[Path]:
     """Every place that decides which file is read: the name itself, and each link on the way."""
     for _ in range(40):
@@ -173,13 +300,11 @@ def _steps(given: Path) -> Iterable[Path]:
         given = given.parent / given.readlink()
 
 
-def _outside(given: Path, path: Path, base: Path) -> None:
-    """A change to the project must not be able to change what it may do."""
+def _within(given: Path, path: Path, base: Path) -> bool:
+    """Whether a change to the project could change this file."""
     base = base.resolve()
     tops = [base, *(p for p in base.parents if (p / ".git").exists())]
-    for place in (*_steps(given), path):
-        if any(place.is_relative_to(top) for top in tops):
-            raise InvalidInput("the permission file must lie outside of the project folder and its Git repository, because a change to the project could change it")
+    return any(place.is_relative_to(top) for place in (*_steps(given), path) for top in tops)
 
 
 def load_permissions(path: Path, project: str, base: Path) -> Permissions:
@@ -190,16 +315,21 @@ def load_permissions(path: Path, project: str, base: Path) -> Permissions:
             raw = stream.read(LIMIT + 1)
     except (OSError, RuntimeError):
         raise InvalidInput("cannot read the permission file") from None
-    _outside(path, real, base)
+    if _within(path, real, base):
+        raise InvalidInput("the permission file must lie outside of the project folder and its Git repository, because a change to the project could change it")
     if len(raw) > LIMIT:
         raise InvalidInput("the permission file exceeds 256 KiB")
     try:
         data = tomllib.loads(raw.decode("utf-8-sig"))
     except (ValueError, RecursionError):
         raise InvalidInput("the permission file is no valid UTF-8 TOML") from None
-    _table(data, "file", ("schema", "project"), ("network", "sharing"))
+    _table(data, "file", ("schema", "project"), ("network", "sharing", "assistance"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("permissions: unsupported schema, expected 1")
     if data["project"] != project:
         raise NotPermitted(f"the permission file belongs to another project, this one is {project}")
-    return Permissions(project, digest_bytes(raw), tuple(_network(data.get("network", []))), tuple(_sharing(data.get("sharing", []))))
+    models = tuple(_assistance(data.get("assistance", [])))
+    for part in (Path(x) for m in models for x in m.command):
+        if part.is_absolute() and _within(part, part.resolve(), base):
+            raise InvalidInput("a program that asks a model must lie outside of the project folder and its Git repository, because a change to the project could change it")
+    return Permissions(project, digest_bytes(raw), tuple(_network(data.get("network", []))), tuple(_sharing(data.get("sharing", []))), models)
