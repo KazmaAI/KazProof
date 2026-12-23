@@ -299,7 +299,7 @@ For each option the reader records what decides whether a sentence about it is r
 
 The page decides which command a sentence is about: the names in the sentence, its headings, then the page. An option that several commands share is judged for each of them. A program name that two files of one source define is not guessed. A page that never mentions a program is left alone.
 
-A link that KazProof made has the binding `method` `derived`. It is made again when the page or the code changes. If a link no longer applies, its `role` becomes `none` and its history stays. `kazproof review link` sets the evidence by hand and replaces derived links for that question. `kazproof review unlink` refuses one, and it is not made again. The run that links has the operation `link`. It continues after an interruption and writes nothing if nothing changed.
+A link that KazProof made has the binding `method` `derived`. It is made again when the page or the code changes. If a link no longer applies, its `role` becomes `none` and its history stays. `kazproof review link` sets the evidence by hand and replaces derived links for that question. It takes several statements, and for a finding or a cause all statements of it. If an earlier audit named only the line of the value, the new link takes its place, and what the statement says is read from its page, so that a rule can decide from then on. `kazproof review unlink` refuses one, and it is not made again. The run that links has the operation `link`. It continues after an interruption and writes nothing if nothing changed.
 
 ### Public names
 
@@ -364,7 +364,7 @@ A recorded run supports a figure only if it measured the same thing. If the sent
 | Table | Keys | Notes |
 | --- | --- | --- |
 | top level | `schema`, `project` | `project` is optional and must match the configuration |
-| `[[selectors]]` | `id`, `source`, `path`, one of `key`, `lines`, `quote`, or none for the whole file, `form`, `context`, `scope`, `effective_from`, `effective_to`, `dependency` | Names the place that decides a claim |
+| `[[selectors]]` | `id`, `source`, `path`, one of `key`, `lines`, `quote`, or none for the whole file, `form`, `context`, `scope`, `effective_from`, `effective_to`, `dependency`, `limit` | Names the place that decides a claim. `limit` is `maximum` or `minimum` if the value of a `key`, `symbol` or `cell` is one and its name does not say so |
 | `[[claims]]` | `id`, `text`, `language`, `subject` with `operator`, `value`, `unit`, `modality`, `polarity`, `quantifier`, `conditions`, `exceptions`, `context`, `scope`, `effective_from`, `effective_to`, `question` or `questions`, `evidence`, `context_evidence`, `disposition` | `evidence` lists selector IDs |
 | `[[claims.occurrences]]` | `source`, `path`, `id`, `quote`, `line`, `heading`, `language`, `edition`, `state`, `translation_of`, `copy_of` | `quote` defaults to the claim text |
 
@@ -481,8 +481,8 @@ Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request d
 | `answers` | Verdict, basis, reason and evidence for one question at one place. `current` is false for an answer that only explains an old finding. `before` is the verdict in the earlier state |
 | `proofs` | The evidence: place, status, observed value, excerpt and capture |
 | `open` | What nobody knows yet, see below |
-| `causes` | Causes that findings share |
-| `totals` | `table`, `by`, `total` and `counts`. The tables are `findings`, `outstanding`, `affected`, `places`, `answers`, its parts `statements`, `pages` and `versions`, `open` and `changes` |
+| `causes` | Causes that findings share, with their status, `owner`, `remedy` and `findings`. `since` is `new`, `reopened` or `resolved` compared with the earlier state. `correction` has the status, `editor`, `approved_by`, `verifier` and `reason` of the newest correction, and in `outstanding` the places that still have to follow |
+| `totals` | `table`, `by`, `total` and `counts`. The tables are `findings`, `outstanding`, `affected`, `places`, `answers`, its parts `statements`, `pages` and `versions`, `open`, `changes`, `causes` and `decisions`. The last one counts what a person has to decide next, by `dispute`, `approve`, `verify` and `triage`. A cause that was split, merged or withdrawn is not counted |
 
 `owner` is the side that has to act. `impact` is empty if nobody rated the effect, the severity is then only the default. `stated` and `observed` hold a value with `form`, `unit` and `relation`, which is `le` for "at most 30 days". `since` of a finding is `new`, `reopened`, `corrected` (nobody has verified it), `closed`, `withdrawn`, `accepted`, or `passed` if it came and went between the two states. `person` marks a reason that somebody wrote. `rests_on` lists every source that a row can quote, over all its revisions. If the comparison behind an old finding is no longer configured, all sources are listed.
 
@@ -503,7 +503,7 @@ Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request d
 
 The CSV files are flat extracts in UTF-8 with a byte order mark. `findings.csv` has one line for each place of a finding, so count different values of `finding` for the number of findings. A cell that a spreadsheet would run as a formula starts with an apostrophe. Control characters and marks that reorder text are written as `[U+202E]`. Columns are only added at the end of a file.
 
-`report.LANGUAGE.xlsx` has the sheets Summary, Findings, Statements, Evidence, Open questions and Sources. Rows and columns are those of the CSV files, heads and fixed values are translated. All cells are texts or whole numbers. A cell holds at most 32,767 characters, a longer text ends with a note.
+`report.LANGUAGE.xlsx` has the sheets Summary, Findings, Statements, Evidence, Common causes, Open questions and Sources. Rows and columns are those of the CSV files, heads and fixed values are translated. All cells are texts or whole numbers. A cell holds at most 32,767 characters, a longer text ends with a note.
 
 `report.sarif` follows SARIF 2.1.0 with one run.
 

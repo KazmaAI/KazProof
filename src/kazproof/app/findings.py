@@ -15,6 +15,8 @@ from ..evidence.authority import responsible
 from ..evidence.comparisons import IMPACT
 from ..evidence.links import PAIRED, SITE_PAGE, TRANSLATED, WITHDRAWN
 from ..evidence.points import Point, key, points_of
+from ..extract.quantities import facts
+from ..review import causes
 from ..storage.store import Store
 
 WRONG = ("contradicted", "conflict")
@@ -57,15 +59,14 @@ def lapse(store: Store, moment: str) -> list[r.Finding]:
 
 
 def regressed(store: Store, found: r.Finding) -> list[r.Record]:
-    """A finding that opens again takes its cause and the correction with it."""
-    if found.status != "open" or found.cause is None:
+    """A finding that opens again takes its cause and the correction with it. A cause that is still open gets the words of the newest evidence."""
+    if found.cause is None or found.status not in WAITS:
         return []
-    cause = store.get(found.cause)
-    if cause.status != "resolved":
-        fixed = [f for f in store.referrers(cause.id, kind="remediation", role="cause") if f.status == "awaiting_verification"]
-        return [replace(f, status="reopened", reason=f"{found.id} is wrong again.") for f in fixed]
-    return [replace(cause, status="confirmed", reason=f"{found.id} is wrong again."),
-            *(replace(f, status="reopened", reason=f"{found.id} is wrong again.") for f in store.referrers(cause.id, kind="remediation", role="cause") if f.status == "verified")]
+    cause, again = store.get(found.cause), f"{found.id} is wrong again."
+    settled = cause.status == "resolved"
+    now = replace(replace(cause, status="confirmed", reason=again) if settled else cause, **causes.renewed(store, cause, found))
+    fixed = [f for f in store.referrers(cause.id, kind="remediation", role="cause") if f.status == ("verified" if settled else "awaiting_verification")] if found.status == "open" else []
+    return [*([now] if now != cause else []), *(replace(f, status="reopened", reason=again) for f in fixed)]
 
 
 def _rules(store: Store, item: Assessment) -> bool:
@@ -187,6 +188,13 @@ def _settled(store: Store, ident: str, now: Mapping[str, Assessment]) -> bool:
     return place.state == "removed" or place.status == "missing" or decision.method == WITHDRAWN or decision.verdict in ("supported", "partial")
 
 
+def _outdated(item: Assessment, suggested: str) -> bool:
+    """Whether an earlier audit suggested a value that the evidence does not show any more. A rule names the right one then."""
+    def values(text: str) -> set[Any]:
+        return {f.value for f in facts(text, item.claim.language) if f.kind == "number"}
+    return item.decision.method == "structured" and bool(told := values(suggested)) and not told & values(item.decision.reason)
+
+
 def _taken_over(store: Store, item: Assessment, found: r.Finding, now: Mapping[str, Assessment]) -> r.Finding:
     """An imported finding goes on with the decision that replaced the verdict of the earlier audit. Its title, severity and owner stay."""
     decision, extra = item.decision, plain(found.extra) or {}
@@ -198,7 +206,8 @@ def _taken_over(store: Store, item: Assessment, found: r.Finding, now: Mapping[s
             return found  # The earlier audit said it already.
         said, opens = extra.get("actual"), found.status not in WAITS and (found.status != "accepted" or extra.get("key", decision.dependency_key) != decision.dependency_key)
         words = decision.reason + (f" The earlier audit said: {said}" if said and said != decision.reason else "")
-        return replace(found, status="open" if opens else found.status, reason="The evidence contradicts the statement again." if opens else found.reason, actual=words, extra={**extra, "key": decision.dependency_key})
+        return replace(found, status="open" if opens else found.status, reason="The evidence contradicts the statement again." if opens else found.reason, actual=words,
+                       suggested_fix="" if _outdated(item, found.suggested_fix) else found.suggested_fix, extra={**extra, "key": decision.dependency_key})
     if found.status in WAITS and all(_settled(store, d, now) for d in found.decisions):
         reason = item.reasons[0] if item.state == "gone" else decision.reason if decision.method == WITHDRAWN else "The newest evidence no longer contradicts the statement."
         return replace(found, status="awaiting_verification", reason=reason, extra={**extra, "key": "gone" if item.state == "gone" else decision.dependency_key})

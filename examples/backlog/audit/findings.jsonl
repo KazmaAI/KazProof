@@ -1,0 +1,6 @@
+{"id": "F-1", "claim_id": "C-1", "severity": "High", "fix_in": "docs", "topic": "How long export files are kept", "actual": "The product deletes them after 14 days.", "suggested_fix": "Say 14 days."}
+{"id": "F-2", "claim_id": "C-2", "severity": "High", "fix_in": "docs", "topic": "How long export files are kept, Arabic", "actual": "The product deletes them after 14 days.", "suggested_fix": "Say 14 days."}
+{"id": "F-3", "claim_id": "C-3", "severity": "High", "fix_in": "docs", "topic": "How long export files are kept, first steps", "actual": "The product deletes them after 14 days.", "suggested_fix": "Say 14 days."}
+{"id": "F-4", "claim_id": "C-4", "severity": "High", "fix_in": "docs", "topic": "How long export files are kept, Arabic first steps", "actual": "The product deletes them after 14 days.", "suggested_fix": "Say 14 days."}
+{"id": "F-5", "claim_id": "C-5", "severity": "Medium", "fix_in": "docs", "topic": "Size of an export", "actual": "The product stops after 400 rows.", "suggested_fix": "Say 400 rows, or raise the limit."}
+{"id": "F-6", "claim_id": "C-6", "severity": "Low", "fix_in": "docs", "topic": "Speed of an export", "actual": "Nobody has measured it.", "suggested_fix": "Measure it, or remove the promise."}

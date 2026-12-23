@@ -77,7 +77,7 @@ class DetailTests(unittest.TestCase):
         self.assertEqual(({f.owner for f in bare.findings}, {s.owner for s in bare.sources}), ({"unassigned"}, {None}))
         self.assertGreater(len({f.owner for f in full.findings}), 3)
         self.assertEqual((bare.open, [f for f in bare.findings if not f.outstanding], bare.causes, bare.proofs), ((), [], (), ()))
-        self.assertEqual((len(full.open), len(full.findings), len(full.causes), len(full.proofs)), (len(self.report.open), len(self.report.findings), 1, len(self.report.proofs)))
+        self.assertEqual((len(full.open), len(full.findings), len(full.causes), len(full.proofs)), (len(self.report.open), len(self.report.findings), len(self.report.causes), len(self.report.proofs)))
         self.assertTrue(all(not p.scope.dims and p.edition is None for p in bare.places) and all(not s.scope.dims and not s.scope.effective_from for s in bare.sources))
         self.assertTrue(any(p.scope.dims for p in full.places) and any(s.scope.dims for s in full.sources))
         self.assertTrue(all((s.revision, s.snapshot, s.captured_at, s.files, s.readers) == (None, None, None, 0, ()) for s in bare.sources))

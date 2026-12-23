@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
+import re
 from typing import Any
 
 from ..compare.values import key_unit, show
@@ -105,6 +106,21 @@ def _remedy(found: r.Finding, seen: Collection[str]) -> str:
     if found.owner == "policy":
         return "Decide what the policy says from now on."
     return f"State {next(iter(seen))} in every place, or show why the statement is right." if len(seen) == 1 else "Correct the statement in every place, or show why it is right."
+
+
+_RULED = re.compile(r"Decide which of the sources is right\.|Change the product back, or withdraw the promise where it was made\.|Decide what the policy says from now on\."
+                    r"|State .+ in every place, or show why the statement is right\.|Correct the statement in every place, or show why it is right\.", re.S)
+
+
+def renewed(store: Store, cause: r.Cause, found: r.Finding) -> dict[str, str]:
+    """The words of a cause that rest on earlier evidence, replaced by those of today. What a person wrote stays."""
+    past, why = store.history(found.id), mechanism(store, found)
+    result = {}
+    if any(x.actual.startswith(cause.mechanism) for x in past):
+        result["mechanism"] = why.text
+    if _RULED.fullmatch(cause.remedy) or cause.remedy in {x.suggested_fix for x in past}:
+        result["remedy"] = why.remedy
+    return result
 
 
 def unpublished(store: Store, found: r.Finding) -> bool:

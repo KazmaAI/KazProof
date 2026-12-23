@@ -1,6 +1,6 @@
 # Correct what was found
 
-`kazproof audit` says what is wrong and `kazproof group` says what belongs together. This page is about the correction. KazProof writes proposals and patches, and it never changes a source.
+`kazproof audit` says what is wrong and `kazproof group` says what belongs together. This page is about the correction. KazProof writes proposals and patches, and it never changes a source. [Bring an old audit to an approved release](BACKLOG.md) shows all steps with an example.
 
 ## From a cause to a correction
 
@@ -112,6 +112,10 @@ Every state that was ever frozen can be verified and reported later, whether it 
 ## Findings of an earlier audit
 
 An imported finding goes on with what people decide here. If somebody looks at the statement again and finds it wrong, that decision replaces the verdict of the archive, and the finding stays the same one. If the page was reworded since, the verdict of the archive no longer applies to it, because nobody has compared the new words.
+
+An old audit usually names a file and a line. `kazproof review link CONFIG CAUSE --source ID --path FILE --key KEY` replaces that by a value for all statements of a cause, a finding or a list of claims. What each statement says is then read from its page, and rules decide from there on. An advice such as "Say 400 rows" is dropped as soon as a rule sees another value, and the cause gets the words of the newest evidence. Words that a person wrote for a cause stay.
+
+A finding can also object to a statement that the old audit did not call wrong. If nobody could prove it, it is settled when the sentence is gone or when evidence supports it. If the objection was about something else, such as the style, the verifier has to read the place.
 
 ## Tables that write themselves
 

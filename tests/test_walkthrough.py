@@ -8,6 +8,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import re
+import runpy
 import shlex
 import sys
 import threading
@@ -23,14 +24,20 @@ from kazproof.sources import fetch
 from support import reference, reported
 from support.project import ProjectCase
 
-PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md", "LIVE.md", "RELEASE.md", "REPORTS.md")]
-# What another day or another run changes: dates of captures and baselines, and digests over them.
-DAILY = {r"(?m)(?<=the capture of )[\d-]{10}|(?<=^since )[\d-]{10}": "2027-07-01", r"(?<=baseline:)[0-9a-f]{24}": "5a1f386ccfcd045bea6e1dca", r"(?<=manifest    )[0-9a-f]{64}": "e0b9" * 16}
+PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md", "LIVE.md", "RELEASE.md", "REPORTS.md", "BACKLOG.md")]
+# What another day or another run changes: dates of captures, baselines and approvals, and digests over them.
+DAILY = {r"(?m)(?<=the capture of )[\d-]{10}|(?<=^since )[\d-]{10}|(?<= by )(\w+ on )[\d-]{10}": r"\g<1>2027-07-01", r"(?m)^[\d-]{10}T[\d:]{8}Z(?=  )": "2027-07-01T09:00:00Z", r"(?m)^(manifest +)[0-9a-f]{64}": r"\g<1>" + "e0b9" * 16}
+FROZEN = ("5a1f386ccfcd045bea6e1dca", "91c07d35be2246f8a03d61b2", "d84b20f6715a9cce3f0e7a18", "2e6f9b1047cd83a5f1b2906c")  # stand for the baselines of a page, in their order
+UNTIL = re.compile(r"(?<=--until )\S+")
 BLOCK = re.compile(r"^```(\w+)\n(.*?)^```\n", re.M | re.S)
 
 
 def edit(root: Path, block: str) -> None:
-    """Apply `--- old`, an optional `+++ new`, and single replaced lines."""
+    """For each file apply `--- old`, an optional `+++ new`, and single replaced lines."""
+    if len(files := re.split(r"(?m)^(?=--- )", block)) > 2:
+        for part in files[1:]:
+            edit(root, part)
+        return
     lines = block.splitlines()
     path = root / next(x[4:] for x in lines if x.startswith("--- "))
     target = root / next((x[4:] for x in lines if x.startswith("+++ ")), str(path.relative_to(root)))
@@ -62,6 +69,8 @@ class WalkthroughTests(ProjectCase):
     def played(self, page: str) -> Iterator[tuple[re.Match, str]]:
         """Each console block with the output that its commands give now."""
         root, count, place, here = self.base, 0, "127.0.0.1:8000", ""
+        known, until = {}, []
+        later = f"{date.today() + timedelta(days=30)}T00:00:00Z"
         for block in BLOCK.finditer(page):
             kind, body = block.groups()
             if here:
@@ -78,15 +87,22 @@ class WalkthroughTests(ProjectCase):
                 edit(root, body)
             elif kind == "console":
                 os.chdir(root)
-                text = []
+                text, until = [], UNTIL.findall(body) or until
                 for line in body.splitlines():
                     if line.startswith("$ kazproof "):
-                        text.append(f"{line}\n{self.cli(*shlex.split(line[11:]), code=None).rstrip()}\n")
-                        self.assertEqual(self.stderr, "", line)
+                        # A refusal is a part of the story. An unexpected one differs from the page.
+                        out = self.cli(*shlex.split(UNTIL.sub(later, line[11:])), code=(0, 1, 2, 3))
+                        text.append(f"{line}\n{(out + self.stderr).rstrip()}\n")
+                    elif line.startswith("$ python "):
+                        with patch.object(sys, "argv", shlex.split(line[9:])):
+                            runpy.run_path(str(root / sys.argv[0]), run_name="__main__")
+                        text.append(f"{line}\n")
                 reported.reconcile(self, root / "project.toml")
                 shown = "\n".join(text).replace(here or place, place)
+                shown = shown.replace(later, until[0]) if until else shown
                 for pattern, steady in DAILY.items():
                     shown = re.sub(pattern, steady, shown)
+                shown = re.sub(r"(?<=baseline:)[0-9a-f]{24}", lambda m: known.setdefault(m[0], FROZEN[min(len(known), len(FROZEN) - 1)]), shown)
                 yield block, shown
 
     def shown(self, page: Path, least: int) -> None:
@@ -119,6 +135,9 @@ class WalkthroughTests(ProjectCase):
 
     def test_reports(self):
         self.shown(PAGES[6], 5)
+
+    def test_backlog(self):
+        self.shown(PAGES[7], 9)
 
     def test_examples_are_untouched(self):
         self.assertEqual([str(p) for p in reference.ROOT.parent.rglob(".kazproof")], [])

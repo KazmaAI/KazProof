@@ -16,7 +16,7 @@ from ..evidence.comparisons import IMPACT
 from ..permissions import DETAILS, Sharing
 from .select import kept
 from .texts import VALUES
-from .view import Answer, Approval, Cause, Difference, Finding, Open, Place, Proof, Report, Shared, Source, State, Step, counted, verify
+from .view import PARTS, Answer, Approval, Cause, Correction, Difference, Finding, Open, Place, Proof, Report, Shared, Source, State, Step, counted, verify
 
 Row = TypeVar("Row")
 _DIGEST = re.compile(r"(?<![\w-])(?:content:)?[0-9a-f]{12,64}(?![\w-])")
@@ -57,7 +57,8 @@ class Words:
         self.sources, self.show = set(rule.sources), set(rule.show)
         steps = [s for row in (*report.answers, *report.findings) for s in row.history]
         approvers = {s.approval.by for s in (report.baseline, report.since) if s and s.approval}
-        people = ({x.actor for x in (*report.answers, *steps)} | approvers) - {"", "kazproof"}
+        correctors = {getattr(c.correction, k) for c in report.causes if c.correction for k in PARTS}
+        people = ({x.actor for x in (*report.answers, *steps)} | approvers | correctors) - {"", "kazproof"}
         self.names = re.compile("|".join(rf"(?<!\w){re.escape(n)}(?!\w)" for n in sorted(people, key=len, reverse=True))) if people else None
         remarks = [a.reason for a in report.answers if a.basis != "verified"] + [s.reason for s in steps if s.person] + [f.reason for f in report.findings if f.person]
         self.remarks = {x.strip() for x in remarks if x.strip()}
@@ -97,7 +98,8 @@ class Export:
         places = tuple(p for p in found.places if p.id in answered or p.id in waiting or open_ and p.standing != "decided")
         proofs = {p.id for p in found.proofs if "evidence" in self.show and covers((p.spot.source, *p.rests_on))}
         answers = tuple(replace(a, evidence=tuple(e for e in a.evidence if e in proofs)) for a in found.answers)
-        causes = tuple(c for c in found.causes if "remarks" in self.show and covers(c.rests_on))
+        told = {p.id for p in places}
+        causes = tuple(replace(c, correction=c.correction and replace(c.correction, outstanding=tuple(p for p in c.correction.outstanding if p in told))) for c in found.causes if "remarks" in self.show and covers(c.rests_on))
         named = {c.id for c in causes}
         first = {p.id: (p.spot.source, p.spot.path, p.spot.start_line or 0, p.id) for p in places}
         findings = sorted((f if f.cause in named else replace(f, cause=None) for f in found.findings), key=lambda f: (not f.outstanding, SEVERITIES.index(f.severity), min(first[p] for p in f.places), f.type, f.id))
@@ -157,7 +159,11 @@ class Export:
 
     def cause(self, item: Cause) -> Cause:
         words = {k: self.words(getattr(item, k), item.rests_on, True) or UNTOLD for k in ("title", "mechanism", "remedy")}
-        return only(item, "status rests_on", id=self.number(item.id), findings=tuple(map(self.number, item.findings)), owner=item.owner if "owners" in self.show else "unassigned", **words)
+        return only(item, "status rests_on since", correction=self.correction(item, item.correction) if item.correction and "open" in self.show else None, id=self.number(item.id), findings=tuple(map(self.number, item.findings)), owner=item.owner if "owners" in self.show else "unassigned", **words)
+
+    def correction(self, cause: Cause, item: Correction) -> Correction:
+        names = {k: getattr(item, k) if "people" in self.show else "" for k in PARTS}
+        return only(item, "status", id=self.number(item.id), outstanding=tuple(map(self.number, item.outstanding)), summary=self.words(item.summary, cause.rests_on, True), reason=self.words(item.reason, cause.rests_on, True), **names)
 
     def state(self, item: State | None) -> State | None:
         return only(item, "label created_at moment", id=self.number(item.id), approval=self.approval(item.approval)) if item else None

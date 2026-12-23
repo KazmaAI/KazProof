@@ -17,6 +17,7 @@ from ..evidence import comparisons
 from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs
 from ..evidence.points import key, points_of
 from ..report import view as v
+from ..review import causes
 from ..storage.store import Store
 from . import comparing, extracting, findings, surface
 from .auditing import exemption, incomplete, standing
@@ -199,6 +200,32 @@ class Projection:
                          origin=item.origin.id if item.origin else None, person=item.origin is not None or bool(item.reason) and (item.reason in written or item.status in ("accepted", "withdrawn", "deferred", "closed")),
                          history=self._steps(item, "status", written))
 
+    def earlier(self, item: r.Cause) -> set[str]:
+        """The causes that this one was made of, over all steps."""
+        found: set[str] = set()
+        todo = [item]
+        while todo:
+            for ident in (r.split_ref(x.source)[0] for x in todo.pop().lineage):
+                if ident not in found:
+                    found.add(ident)
+                    todo.append(self.store.get(ident))
+        return found
+
+    def cause_row(self, item: r.Cause, rests: Mapping[str, Iterable[str]], before: Mapping[str, str] | None) -> v.Cause:
+        fix = self.store.find(r.make_id("remediation", item.id))
+        correction = v.Correction(id=fix.id, status=fix.status, summary=fix.summary, outstanding=tuple(sorted({r.split_ref(o)[0] for o in fix.outstanding})), editor=fix.editor, approved_by=fix.approved_by or "",
+                                  verifier=fix.verifier or "", reason=fix.reason) if fix else None
+        since = None
+        if before is not None and item.status != before.get(item.id):
+            if item.status == "resolved":
+                since = "resolved"
+            elif item.status in causes.ACTIVE and before.get(item.id) == "resolved":
+                since = "reopened"
+            elif item.status in causes.ACTIVE and item.id not in before and not any(c in before for c in self.earlier(item)):
+                since = "new"
+        return v.Cause(id=item.id, title=item.title, mechanism=item.mechanism, remedy=item.remedy, owner=item.owner, status=item.status, findings=tuple(i for i in item.members if i in rests),
+                       rests_on=tuple(sorted({s for i in item.members for s in rests.get(i, ())})), since=since, correction=correction)
+
     # What nobody knows yet ---------------------------------------------------------------------------------------
 
     def _about(self, kind: str, item: r.Occurrence, ident: str, reason: str, answer: r.Decision | None = None, question: str | None = None, more: Iterable[str] = ()) -> v.Open:
@@ -309,15 +336,15 @@ class Projection:
         proofs_ = [self.proof_row(self.proof(ref)) for ref in sorted({e for a in answers for e in a.evidence})]
         opened = self.open_rows()
         rests = {f.id: f.rests_on for f in findings}
-        causes = tuple(v.Cause(id=c.id, title=c.title, mechanism=c.mechanism, remedy=c.remedy, owner=c.owner, status=c.status, findings=tuple(i for i in c.members if i in rests),
-                               rests_on=tuple(sorted({s for i in c.members for s in rests.get(i, ())}))) for c in self.store.heads("cause"))
+        before = {c.id: c.status for c in self.since.store.heads("cause")} if self.since else None
+        grouped = tuple(self.cause_row(c, rests, before) for c in self.store.heads("cause"))
         used = {x.spot.source for table in (places, proofs_, opened) for x in table}
         sources = tuple(self.source_rows(used))
         complete = not incomplete(standing(self.store, self.frame.basis["moment"])) and not any(x.kind == "gap" for x in opened)
         first = v.Report(project=self.store.project, engine=self.frame.engine, release=__version__, moment=self.frame.basis["moment"], complete=complete, baseline=self.frame.state,
                          since=self.since.state if self.since else None, selection={}, left_out={}, sources=sources,
                          findings=tuple(sorted(findings, key=lambda f: (not f.outstanding, r.SEVERITIES.index(f.severity), f.owner, f.title, f.id))),
-                         places=tuple(places), answers=tuple(answers), proofs=tuple(proofs_), open=tuple(opened), causes=causes)
+                         places=tuple(places), answers=tuple(answers), proofs=tuple(proofs_), open=tuple(opened), causes=grouped)
         return v.verify(v.counted(first))
 
 

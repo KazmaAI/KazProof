@@ -13,7 +13,7 @@ from ..domain.scope import Scope
 from ..project import Project, _name, _table
 
 LIMIT = 16 * 1024 * 1024
-SELECTOR = ("form", "key", "lines", "quote", "context", "scope", "dependency", "effective_from", "effective_to")
+SELECTOR = ("form", "key", "lines", "quote", "context", "scope", "dependency", "effective_from", "effective_to", "limit")
 CLAIM = ("subject", "operator", "value", "unit", "modality", "polarity", "quantifier", "conditions", "exceptions", "scope",
          "effective_from", "effective_to", "context", "question", "questions", "evidence", "context_evidence", "occurrences",
          "disposition", "severity", "impact")
@@ -104,7 +104,7 @@ def parse(raw: bytes, project: Project, name: str) -> Authored:
         record = _located(where, lambda: r.Selector(
             id=r.named_id("selector", row["id"]), source=source(row["source"], f"{where}.source"), form=form, path=row["path"],
             key=row.get("key"), lines=_list(lines, f"{where}.lines"), quote=row.get("quote"),
-            context=_list(row.get("context", []), f"{where}.context"), scope=Scope.written(row), dependency=row.get("dependency", "value"),
+            context=_list(row.get("context", []), f"{where}.context"), scope=Scope.written(row), dependency=row.get("dependency", "value"), limit=row.get("limit"),
             origin=origin(row["id"]), **common))
         selectors[row["id"]] = record
         result.selectors.append(record)

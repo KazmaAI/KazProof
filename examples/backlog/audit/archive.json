@@ -1,0 +1,39 @@
+{
+  "format": "kazproof.audit-archive",
+  "schema": 1,
+  "archive": "winter-audit",
+  "languages": [
+    "en",
+    "ar"
+  ],
+  "namespaces": {
+    "documents": "guide",
+    "product": "product"
+  },
+  "passes": [
+    {
+      "id": "winter",
+      "performed_at": "2027-01-15T00:00:00Z",
+      "scope": "full",
+      "members": {
+        "claims": "claims.jsonl",
+        "findings": "findings.jsonl"
+      },
+      "declared": {
+        "claims": 6,
+        "findings": 6,
+        "withdrawn": 0
+      }
+    }
+  ],
+  "files": {
+    "claims.jsonl": {
+      "bytes": 1181,
+      "sha256": "5aba5fea412193fcf061022cde3e8dd686cb68a9b76a88c4f077b4b43a6782c3"
+    },
+    "findings.jsonl": {
+      "bytes": 1238,
+      "sha256": "d69c7c21bc3ffeeafd586c9cd22e640921b438e3056e7e7771dad8ec8e9525eb"
+    }
+  }
+}

@@ -31,6 +31,7 @@ class Judgment:
 _SAME = {"percent", "ratio", "number"}
 _MANY = {"copy": "copies"}
 _BOUND = {"le": ("max", "maximum", "limit", "limits", "cap", "quota", "quotas"), "ge": ("min", "minimum")}
+_LIMIT = {"maximum": "le", "minimum": "ge"}
 _SHOWN = {"workday": "business day"}
 
 
@@ -170,8 +171,13 @@ def judge_run(predicate: Predicate | None, facts_: Mapping[str, Any]) -> Judgmen
     return _settle(outcome == wanted, wanted, outcome)
 
 
-def judge(predicate: Predicate, observed: Any, *, form: str, name: str | None = None, language: str = "en") -> Judgment:
-    """`form` is the selector form, `name` its key. Prose never contradicts by silence."""
+def open_bound(predicate: Predicate | None, name: str | None) -> bool:
+    """Whether a statement gives a bound and the name of the setting does not say that it holds one."""
+    return predicate is not None and predicate.operator in ("lt", "le", "gt", "ge") and key_bound(name) == "eq"
+
+
+def judge(predicate: Predicate, observed: Any, *, form: str, name: str | None = None, limit: str | None = None, language: str = "en") -> Judgment:
+    """`form` is the selector form, `name` its key and `limit` what a person said about the value. Prose never contradicts by silence."""
     prose = form in ("quote", "lines", "bytes", "heading", "element", "page")
     operator = predicate.operator
     if form == "receipt":
@@ -211,7 +217,7 @@ def judge(predicate: Predicate, observed: Any, *, form: str, name: str | None = 
     claimed = as_number(predicate.value) if not isinstance(predicate.value, str) or predicate.unit not in (None, "date", "clock", "version") else None
     if claimed is not None and operator in _ORDER:
         named = name if form in ("key", "symbol", "cell") else None
-        return _numeric(predicate, claimed, observed, prose=prose, language=language, unit=key_unit(named), bound=key_bound(named))
+        return _numeric(predicate, claimed, observed, prose=prose, language=language, unit=key_unit(named), bound=_LIMIT[limit] if limit else key_bound(named))
     if isinstance(predicate.value, str) and predicate.unit in ("date", "clock", "version") and isinstance(observed, str):
         found = {f.value for f in facts(observed, language) if f.kind == predicate.unit and not f.ambiguous} if prose or predicate.unit == "clock" else {squash(observed)}
         if len(found) != 1:

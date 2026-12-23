@@ -62,13 +62,14 @@ def spots(store: Store, cause: r.Cause, started: Collection[str] = ()) -> list[S
     """Every place at which an open finding of the cause was wrong since it was opened last.
 
     `started` names the answers that a correction began with. What was wrong in between was never its aim.
+    An earlier audit can also object to a statement that it did not call wrong, for example because nobody can prove it.
     """
     found = []
     for finding in map(store.get, cause.members):
         if finding.status in r.CLOSED:
             continue
         for ident, (was, keys) in _named(store, finding).items():
-            wrong = [d for d in reversed(_answers(store, ident)) if d.verdict in WRONG and set(keys) <= (_certain(store, d) if keys else set())]
+            wrong = [d for d in reversed(_answers(store, ident)) if (d.verdict in WRONG or d.basis == "imported") and set(keys) <= (_certain(store, d) if keys else set())]
             old = next((d for d in wrong if d.ref in started), wrong[0] if wrong else None)
             if old is None:
                 raise InvalidInput(f"nobody knows any more what was wrong at {title(store, r.split_ref(store.get(ident).occurrence)[0])}")
@@ -192,14 +193,17 @@ def _judged(store: Store, seen: Captures, spot: Spot, item: Assessment | None, e
         return "review", f"The former answer no longer holds, and nobody has given a new one ({'; '.join(item.reasons)}).", verdict
     if verdict in WRONG:
         return ("wrong" if words or proof and spot.finding.owner in ("product", "policy") else "waits"), decision.reason, verdict
-    if not words and not proof:
-        if spot.old.basis == "imported" and not _shown(store, spot):
+    proven = verdict == "supported" and spot.old.verdict in ("insufficient", "partial")  # Evidence was all that it lacked.
+    if not words and not proof and not proven:
+        if spot.old.basis == "imported" and spot.old.verdict in WRONG and not _shown(store, spot):
             return "inspect", "The earlier audit did not say what it had read, so nobody can see here whether something was corrected.", verdict
         return "same", "Neither the words nor the evidence changed. If the finding was wrong, use kazproof review withdraw.", verdict
     if decision.method == WITHDRAWN:
         return "inspect", decision.reason, verdict
     if verdict != "supported":
         return "review", decision.reason, verdict
+    if spot.old.verdict == "supported":
+        return "inspect", "The earlier audit objected to something else than the facts, and no rule checks that.", verdict
     if decision.method == "review" and decision.actor.casefold() in editors:
         return "own", f"{decision.actor} made the correction and also decided that it is right.", verdict
     if who := _relinked(store, spot, item, editors):

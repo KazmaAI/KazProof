@@ -88,6 +88,10 @@ def tables(report: Report) -> Iterator[Table]:
                                "answer", "evidence_ids"), tuple(lines))
     yield Table("evidence", ("evidence", "source", "path", "line", "status", "observed", "excerpt", "limits", "snapshot"),
                 tuple((p.id, p.spot.source, p.spot.path, p.spot.start_line, p.status, told(p.observed), p.excerpt, "\n".join(p.limitations), p.snapshot) for p in report.proofs))
+    known = {f.id: f for f in report.findings}
+    yield Table("causes", ("cause", "status", "owner", "title", "mechanism", "fix", "since", "findings", "places", "correction", "summary", "editor", "approved_by", "verifier", "reason", "outstanding", "finding_ids"),
+                tuple((c.id, c.status, c.owner, c.title, c.mechanism, c.remedy, c.since or "", len(c.findings), len({p for i in c.findings for p in known[i].places}),
+                       *((d.status, d.summary, d.editor, d.approved_by, d.verifier, d.reason, "\n".join(places[p].spot.label() for p in d.outstanding)) if (d := c.correction) else ("",) * 7), "\n".join(c.findings)) for c in report.causes))
     yield Table("open", ("kind", "source", "path", "line", "question", "text", "reason", "detail", "id", "place", "answer"),
                 tuple((o.kind, o.spot.source, o.spot.path, o.spot.start_line, o.question or "", o.text, o.reason, o.detail, o.id, o.place or "", o.answer or "") for o in report.open))
     yield Table("sources", ("source", "role", "kind", "owner", "approval", "languages", "scope", "revision", "captured_at", "completeness", "files", "snapshot"),

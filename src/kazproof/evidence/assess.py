@@ -392,7 +392,7 @@ class Assessor:
             at = statement_time(claim.scope, self.moment)
             # A place that moved with unchanged content proves the same as before.
             key.append([selector.id, binding.role, "resolved" if status == "moved" else status, evidence.content_digest if evidence else None,
-                        plain(surroundings(evidence)) if evidence else None, source.name, source.role, source.approval, scope_key(scope, at), *([binding.agreed] if binding.agreed else []), *(["old"] if old else [])])
+                        plain(surroundings(evidence)) if evidence else None, source.name, source.role, source.approval, scope_key(scope, at), *([binding.agreed] if binding.agreed else []), *(["old"] if old else []), *([selector.limit] if selector.limit else [])])
             if evidence is not None:
                 records.append(evidence)
             if binding.role != "decisive":
@@ -409,7 +409,7 @@ class Assessor:
                 judgment = self._run(claim, evidence.observed, old) if evidence.observed else values.Judgment("unknown", f"the recorded run {selector.key} is too large to compare")
             elif evidence is not None and evidence.status in ("resolved", "moved") and claim.predicate is not None:
                 language = view.entries[evidence.locator.path].language if (view := self.view(selector.source)) and evidence.locator.path else None
-                judgment = values.judge(claim.predicate, evidence.observed, form=selector.form, name=selector.key, language=language or claim.language)
+                judgment = values.judge(claim.predicate, evidence.observed, form=selector.form, name=selector.key, limit=selector.limit, language=language or claim.language)
             name = selector.origin.id if selector.origin else f"{source.name}: {selector.key}" if selector.form in PROGRAM else f"{source.name}/{selector.path}" if selector.form == "counterpart" else \
                 f"{source.name}/{selector.path}" + (f" {selector.key or selector.quote or ''}".rstrip()[:80] if selector.form != "lines" else f":{selector.lines[0]}")
             if selector.form == "statement":

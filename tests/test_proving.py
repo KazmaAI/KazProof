@@ -152,6 +152,17 @@ class VersionTests(PairCase):
         self.assertEqual(self.fix("applied", self.days, code=None)["states"], {"gone": 1})
 
 
+    def test_only_the_version_was_deleted(self):
+        """The wrong sentence is gone. That the page is missing now is another finding, and it stays."""
+        (self.base / "docs/ar/keep.md").unlink()
+        self.assertEqual(self.fix("applied", self.days, code=None)["states"], {"gone": 1})
+        self.assertEqual(self.fix("verify", self.days, code=None)["status"], "verified")
+        self.cli("audit", self.config, code=1)
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            self.assertEqual([f.title.partition(".")[0] for f in store.heads("finding") if f.status == "open"], ["There is no Arabic version of en/keep"])
+            self.assertEqual({o.state for o in store.heads("occurrence")}, {"current"})
+
+
 class LabelTests(PairCase):
     """The Arabic page names a button in another way than the program. Its texts are in a source of their own."""
 

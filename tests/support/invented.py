@@ -25,6 +25,9 @@ def text(number: int, word: str = "row") -> str:
     return f"{word}{number}q {HOSTILE[number % len(HOSTILE)]}"
 
 
+CAUSES = {1: "cause:1", 2: "cause:1", 4: "cause:2", 5: "cause:2", 7: "cause:3", 8: "cause:4", 10: "cause:4", 11: "cause:5"}  # the cause of a finding by its number
+
+
 def report(findings: int = 72, places: int = 2, sources: int = 3, *, complete: bool = False, compared: bool = True, shared: int = 1) -> view.Report:
     """`shared` neighbouring findings rest on the same evidence, as copies of one mistake do."""
     names = [f"source-{n}" if n else "=1+1|<b>" for n in range(sources)]
@@ -73,10 +76,15 @@ def report(findings: int = 72, places: int = 2, sources: int = 3, *, complete: b
         status = STATUSES[n // 3 % len(STATUSES)] if n % 3 == 0 else "open"
         steps = (view.Step(1, "open", "", "importer", MOMENT), view.Step(2, status, text(n, "step"), text(n, "person"), None, True)) if n % 5 == 0 else ()
         built["findings"].append(view.Finding(f"finding:{n}", 1, status, SEVERITIES[n // len(OWNERS) % 4], f"{kind}/{difference}" if lines else kind, text(n, "title"), text(n, "detail"), "" if n % 2 else text(n, "impact"), text(n, "fix") if n % 3 else "",
-                                              text(n, "reason") if status != "open" else "", OWNERS[n % len(OWNERS)], "cause:1" if n in (1, 2) else None, tuple(held), tuple(mine), (question,), (names[0],), lines,
+                                              text(n, "reason") if status != "open" else "", OWNERS[n % len(OWNERS)], CAUSES.get(n) if findings > (12 if n > 2 else 2) else None, tuple(held), tuple(mine), (question,), (names[0],), lines,
                                               view.SINCE[n % len(view.SINCE)] if compared and n % 2 else None, None, "origin:1" if kind == "imported" else None, bool(steps), steps))
-    if findings > 2:
-        built["causes"].append(view.Cause("cause:1", text(1, "cause"), text(2, "mechanism"), text(3, "remedy"), "docs", "open", ("finding:1", "finding:2"), (names[0],)))
+    for ident in sorted({f.cause for f in built["findings"] if f.cause}):
+        number = int(ident.partition(":")[2])
+        mine = [f for f in built["findings"] if f.cause == ident]
+        status, state = (("confirmed", "awaiting_verification"), ("disputed", ""), ("confirmed", "proposed"), ("confirmed", "applied"), ("resolved", "verified"))[number - 1]
+        done = view.Correction(f"fix:{number}", state, text(number, "summary"), (mine[0].places[0],) if state == "applied" else (), text(number, "editor"), text(number, "approver") if number != 3 else "", text(number, "verifier") if state == "verified" else "",
+                               text(number, "found")) if state else None
+        built["causes"].append(view.Cause(ident, text(1, "cause") if number == 1 else text(number, "cause"), text(2, "mechanism"), text(3, "remedy"), "docs", status, tuple(f.id for f in mine), (names[0],), (None, "new", "reopened", None, "resolved")[number - 1] if compared else None, done))
     if findings:
         for n, verdict in enumerate(VERDICTS):
             answer(count, place(count), verdict, QUESTIONS[n % len(QUESTIONS)], (proof(count),) if n % 2 else ())

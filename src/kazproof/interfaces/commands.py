@@ -195,10 +195,10 @@ def register(commands) -> None:
     cmd.add_argument("--as", dest="disposition", required=True, choices=["checkable", "procedure", "narrative", "example"])
     cmd.add_argument("--reason", required=True)
     cmd.add_argument("--actor", required=True, help="the person who decides")
-    cmd = _add(group, "link", "say which evidence answers a question about a statement",
-               lambda a: reviewing.link(a.config, a.id, source=a.source, path=a.path, key=a.key, lines=a.lines, quote=a.quote, option=a.option, symbol=a.symbol, run=a.run, question=a.question, context=a.context,
+    cmd = _add(group, "link", "say which evidence answers a question about statements",
+               lambda a: reviewing.link(a.config, a.ids, source=a.source, path=a.path, key=a.key, lines=a.lines, quote=a.quote, option=a.option, symbol=a.symbol, run=a.run, limit=a.limit, question=a.question, context=a.context,
                                         reason=a.reason, state_dir=a.state_dir, actor=a.actor))
-    cmd.add_argument("id", help="claim or occurrence")
+    cmd.add_argument("ids", nargs="+", metavar="id", help="claim or occurrence, or a finding or cause for all of its statements")
     cmd.add_argument("--source", required=True, metavar="ID", help="source that holds the evidence")
     cmd.add_argument("--path", help="file in that source")
     where = cmd.add_mutually_exclusive_group()
@@ -208,6 +208,7 @@ def register(commands) -> None:
     where.add_argument("--lines", type=_lines, default=(), metavar="FIRST-LAST")
     where.add_argument("--quote", metavar="TEXT", help="exact text in the file")
     where.add_argument("--option", metavar="COMMAND", help="command or option of a program, such as 'records export --days'")
+    cmd.add_argument("--limit", choices=["maximum", "minimum"], help="what the value of --key or --symbol is, if its name does not say so")
     cmd.add_argument("--question", default="behavior", choices=["behavior", "obligation", "publication", "measurement"])
     cmd.add_argument("--context", action="store_true", help="show it to reviewers, but do not decide with it")
     cmd.add_argument("--reason", required=True)

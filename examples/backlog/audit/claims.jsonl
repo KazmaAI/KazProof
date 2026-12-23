@@ -1,0 +1,6 @@
+{"id": "C-1", "doc": "en/export.md", "lang": "en", "line": 3, "claim": "Export files are kept for 30 days.", "verdict": "FALSE", "evidence": ["product:settings.toml:2"], "severity": "High"}
+{"id": "C-2", "doc": "ar/export.md", "lang": "ar", "line": 3, "claim": "تُحفظ ملفات التصدير لمدة 30 يومًا.", "verdict": "FALSE", "evidence": ["product:settings.toml:2"], "severity": "High"}
+{"id": "C-3", "doc": "en/questions.md", "lang": "en", "line": 3, "claim": "Export files are kept for 30 days.", "verdict": "FALSE", "evidence": ["product:settings.toml:2"], "severity": "High"}
+{"id": "C-4", "doc": "ar/questions.md", "lang": "ar", "line": 3, "claim": "تُحفظ ملفات التصدير لمدة 30 يومًا.", "verdict": "FALSE", "evidence": ["product:settings.toml:2"], "severity": "High"}
+{"id": "C-5", "doc": "en/export.md", "lang": "en", "line": 5, "claim": "An export has at most 500 rows.", "verdict": "FALSE", "evidence": ["product:settings.toml:3"], "severity": "Medium"}
+{"id": "C-6", "doc": "en/export.md", "lang": "en", "line": 7, "claim": "Most exports are ready within a minute.", "verdict": "UNVERIFIED", "evidence": [], "severity": "Low"}

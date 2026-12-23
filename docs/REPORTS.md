@@ -122,11 +122,13 @@ Each language has two files that belong together.
 
 | File | Content |
 | --- | --- |
-| `brief.en.html` | One screen or one printed page: is the audit complete, how many findings has each side and how severe are they, what is most urgent, what changed, what nobody knows, which sources were read in which revision |
-| `report.en.html` | All findings with the exact passages, what was found instead, the lines on both sides, the evidence, other answers about the same place, and what closes them. Then open questions, changes, every statement by answer, all evidence, sources and limits |
+| `brief.en.html` | One screen or one printed page: is the audit complete, how many findings has each side and how severe are they, what is most urgent, what changed, what nobody knows, which sources were read in which revision, and how many decisions wait for a person |
+| `report.en.html` | The decisions that wait for a person, with the command for each of them, and the causes that findings share, with their corrections. All findings with the exact passages, what was found instead, the lines on both sides, the evidence, other answers about the same place, and what closes them. Then open questions, changes, every statement by answer, all evidence, sources and limits |
 
 Every number in both files is a link to the rows that it counts. Copies of one mistake share one explanation if the same side has to act and the same evidence decides.
 
+- **Next decisions** are the steps that only a person can take: who is responsible for a disputed cause, whether proposed words are right, whether a correction can be closed, and what a new finding means. A place that somebody still has to change is work and no decision, so a correction only asks for its verification once no place is left. Findings that are read together count as one decision.
+- **Common causes** show who wrote a [correction](REMEDIATION.md), who approved and who verified it, and how many places are left. A cause that was split, merged or given up is not listed, its history stays in the workspace.
 - **Languages.** `--in` chooses the language of the report, `en` or `ar`, and can be repeated. Quotations keep their own language and direction, commands and paths always run from left to right. Explanations are written by the rules in English. An Arabic report shows them as quotations, everything else is Arabic.
 - **HTML** is one file without scripts. It loads nothing, so it can be read offline and sent as it is. The filters need no script either, only a browser that knows `:has()` (Chrome 105, Safari 15.4, Firefox 121). An older one shows everything. There are styles for paper, dark screens and phones.
 - **Markdown** uses tables and named anchors, as GitHub and GitLab show them. Text from sources is escaped, so it creates no link, mention or heading.
@@ -145,7 +147,8 @@ open questions        2  (insufficient 2)
 since 2027-07-01      new 13
 The audit is incomplete.
 
-Wrote 10 files to reports
+Wrote 11 files to reports
+  causes.csv
   evidence.csv
   findings.csv
   open.csv
@@ -165,6 +168,7 @@ Wrote 10 files to reports
 | `findings.csv` | One line for each place of each finding |
 | `statements.csv` | Every statement and every compared page with its answers |
 | `open.csv` | What nobody knows yet |
+| `causes.csv` | Causes that findings share, with their corrections |
 | `evidence.csv` | Every piece of evidence with its place, value and limits |
 | `sources.csv`, `totals.csv` | What was read, and all numbers |
 | `report.en.xlsx` | The same tables as sheets of one workbook, with a summary, filters and translated heads. It contains no formula and no link. `--in ar` writes `report.ar.xlsx`, from right to left |
@@ -222,8 +226,9 @@ affected places       12
 since 2027-07-01      new 12
 The audit is incomplete.
 
-Wrote 8 files to shared
+Wrote 9 files to shared
   brief.en.md
+  causes.csv
   evidence.csv
   findings.csv
   open.csv

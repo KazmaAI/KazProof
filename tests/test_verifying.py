@@ -30,9 +30,10 @@ class Steps:
         self.assertEqual(self.result("workspace", "check", self.config)["problems"], [])
         return self.outcome["result"]["fix"]
 
-    def state(self) -> tuple[int, ...]:
+    def state(self) -> tuple[object, ...]:
+        """New evidence can give a cause other words. That is no step of a correction."""
         with Store.open(load_project(self.config).state, readonly=True) as store:
-            return tuple(sum(x.rev for x in store.heads(k)) for k in ("remediation", "cause", "receipt"))
+            return *(sum(x.rev for x in store.heads(k)) for k in ("remediation", "receipt")), [(c.id, c.status, c.members) for c in store.heads("cause")]
 
     def refuses(self, action: str, ident: str, *args: object, actor: str = "", reason: str = "Read every page") -> str:
         """The step is refused, and neither the correction nor its cause has changed."""
@@ -77,6 +78,41 @@ class VerifyCase(Steps, FixCase):
     def corrected(self, *names: str, days: int = 14) -> None:
         self.correct(*(names or self.names), days=days)
         self.record()
+
+
+class ReturnTests(VerifyCase):
+    """The mistake is back before anybody verified its correction."""
+
+    def awaiting(self) -> str:
+        cause = self.approved()
+        self.corrected()
+        self.assertEqual(self.fix("applied", cause)["status"], "awaiting_verification")
+        return cause
+
+    def fixed(self, cause: str) -> r.Record:
+        return self.record_of(r.make_id("remediation", cause))
+
+    def test_one_place_is_wrong_again(self):
+        cause = self.awaiting()
+        self.corrected("page-01.md", days=30)
+        self.cli("watch", self.config, code=None)
+        self.assertEqual((self.fixed(cause).status, self.record_of(cause).status), ("reopened", "confirmed"))
+        self.assertIn("is wrong again", self.fixed(cause).reason)
+
+    def test_a_new_member_was_never_corrected(self):
+        """Its evidence changes, and it is as wrong as before. The correction of the others still holds."""
+        cause = self.awaiting()
+        with self.store() as store:
+            other = next(f for f in store.heads("finding") if f.cause is None and f.status == "open")
+        self.cli("group", "join", self.config, cause, other.id, "--reason", "The same table", "--actor", "kim")
+        before = self.record_of(other.id)
+        self.assertEqual(before.status, "triaged")
+        self.write("product/settings.toml", self.SETTINGS.replace("rows = 400", "rows = 333"))
+        self.cli("snapshot", self.config)
+        self.cli("watch", self.config, code=None)
+        now = self.record_of(other.id)
+        self.assertEqual((now.status, self.fixed(cause).status), ("triaged", "awaiting_verification"))
+        self.assertIn("333", now.actual)
 
 
 class ClosingTests(VerifyCase):
@@ -556,7 +592,7 @@ class EarlierTests(Steps, EarlierCase):
         self.cli("review", "decide", self.config, new, "--question", "behavior", "--verdict", "supported", "--reason", "Read the settings", "--actor", "ann")
         self.assertEqual(self.fix("verify", cause, code=3)["states"], {"right": 1, "unread": 2})
         fix = self.fix("verify", cause, *(x for place in unread for x in ("--inspected", place)))
-        self.assertEqual((fix["status"], [self.record_of(c).limitations for c in fix["checks"]]), ("verified", [("The verifier read 2 places, because no rule could judge them",), ("An earlier audit had called 3 places wrong, and no rule repeated that",)]))
+        self.assertEqual((fix["status"], [self.record_of(c).limitations for c in fix["checks"]]), ("verified", [("The verifier read 2 places, because no rule could judge them",), ("An earlier audit found the mistake at 3 places, and no rule repeated that",)]))
 
 
 class PromiseTests(Steps, ReleaseCase):

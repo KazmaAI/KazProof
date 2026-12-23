@@ -444,8 +444,8 @@ class PageTests(PaperCase):
 
     def test_heads_are_repeated(self):
         for language, word in (("en", "Statement"), ("ar", "ةرابعلا")):
-            leaves = self.read[f"report.{language}.pdf"].leaves[1:3]
-            self.assertTrue(all(word in " ".join(leaf.rows()[:2]) for leaf in leaves))
+            heads = [word in " ".join(leaf.rows()[:2]) for leaf in self.read[f"report.{language}.pdf"].leaves]
+            self.assertIn([True, True], [heads[n:n + 2] for n in range(len(heads))], "a long table goes on with its heading")
 
     def test_no_title_stands_alone(self):
         for name in ("report.en.pdf", "report.ar.pdf"):

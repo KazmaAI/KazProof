@@ -322,6 +322,9 @@ class Occurrence(Record):
     ended: Time | None = None  # when a later edition of its document takes over
 
 
+VALUES = ("key", "symbol", "cell")  # selectors that name one value
+
+
 @_register("selector")
 @dataclass(frozen=True)
 class Selector(Record):
@@ -337,6 +340,7 @@ class Selector(Record):
     dependency: Literal["value", "context", "policy", "absence", "inventory"] = "value"
     origin: Origin | None = None
     statement: _reference("occurrence", False) | None = None  # a recorded statement of a governing document, followed wherever it moves
+    limit: Literal["maximum", "minimum"] | None = None  # what the value is, if its name does not say so
 
     def check(self) -> None:
         if (self.form == "statement") is (self.statement is None):
@@ -350,6 +354,8 @@ class Selector(Record):
             raise InvalidInput(f"a {self.form} selector needs an ordered start and end")
         if self.form == "quote" and not (self.quote or "").strip():
             raise InvalidInput("a quote selector needs the exact quoted text")
+        if self.limit is not None and self.form not in VALUES:
+            raise InvalidInput(f"only a single value can be a {self.limit}, name it with {' or '.join(VALUES)}")
 
 
 @_register("binding")

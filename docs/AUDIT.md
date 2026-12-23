@@ -106,7 +106,7 @@ A guide can be right about a duty while the product is wrong. If linked evidence
 
 ## Units and names
 
-Numbers are compared exactly. A setting without a unit takes the unit in its own name, such as `retention_hours`, or else the unit of the claim. A name such as `max_rows` or `min_length` states a bound. `At most 5000 rows` is then wrong for a maximum of 4000, and a statement about a minimum stays undecided. English and Arabic digits, number words, dual forms, currencies and dates are read. A date such as 01/07/2027 is ambiguous and never decides.
+Numbers are compared exactly. A setting without a unit takes the unit in its own name, such as `retention_hours`, or else the unit of the claim. A name such as `max_rows` or `min_length` states a bound. `At most 5000 rows` is then wrong for a maximum of 4000, and a statement about a minimum stays undecided. The value of a plain name such as `rows` may be any number, so 4000 rows are within `at most 5000`. If such a setting is a limit, say so with `review link --limit maximum` or with `limit` in a claims file. English and Arabic digits, number words, dual forms, currencies and dates are read. A date such as 01/07/2027 is ambiguous and never decides.
 
 ## Times
 

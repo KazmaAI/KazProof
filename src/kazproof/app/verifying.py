@@ -29,6 +29,7 @@ from .outcome import Outcome, count
 from .policy import moment_of
 from .proving import DONE, TOLD, WAITING, Spot
 from .rehearsing import restate, reworded
+from .reviewing import drop
 from .tracing import title
 from .workspace import open_store
 
@@ -95,13 +96,13 @@ def _restated(store: Store, project: Project, found: Iterable[Spot], edits: Mapp
         for spot in found:
             before, now = store.get(spot.old.occurrence), store.get(spot.occurrence)
             claim, path = store.get(before.claim), before.locator.path or before.path
-            if before.method in (METHOD, *PAIRED) or before.snapshot is None or now.state == "removed" or now.claim != before.claim or claim.origin is not None and claim.origin.namespace.startswith("authored:"):
+            if before.method in (METHOD, *PAIRED) or before.snapshot is None or now.state == "removed" or store.get(now.claim).text != claim.text or claim.origin is not None and claim.origin.namespace.startswith("authored:"):
                 continue
             old, view = seen.then(before), seen.now(before.source)
             if view is None or path not in view.entries or view.entries[path].blob == old.entries[path].blob:
                 continue
             known = edits.get(before.id)
-            place = Place(before, spot.finding, known if known and known.way == "text" else r.Edit(occurrence=before.id, decision=spot.old.ref, way="text", before=claim.text))
+            place = Place(replace(before, claim=now.claim), spot.finding, known if known and known.way == "text" else r.Edit(occurrence=before.id, decision=spot.old.ref, way="text", before=claim.text))
             if place.edit.after and restate(store, change, place, view) is not None:
                 continue
             place = reworded(store, project, replace(place, edit=replace(place.edit, after="", value=None)), old, view)
@@ -229,7 +230,7 @@ def verify(config: Path, ident: str, *, reason: str, inspected: Collection[str] 
         item = _saved(store, item, found, "failed" if found.failed else "verified" if done else "", why, eased, actor=actor)
         told = {**_row(store, item, found), "eased": eased}
     lines = [f"{item.id}  {item.status}", *_told(told), *eased]
-    lines += [f"{count(len({s.finding.id for s in found.spots}), 'finding')} closed. The check finds the mistake in the former state of every place, and in none now" if done else "Nothing was closed"]
+    lines += [f"{count(len({s.finding.id for s in found.spots}), 'finding')} closed. {_backed(found.spots)}" if done else "Nothing was closed"]
     whole_ = completeness(found.reports) if done or found.failed else "partial"
     return dated(Outcome("fix verify", {"fix": told, "verified": done}, lines, "findings" if found.failed else "ok", whole_, suppressed=_hidden(told)), found.reports)
 
@@ -262,7 +263,7 @@ def _saved(store: Store, item: r.Remediation, found: Examined, verdict: str, why
     checked = [r.Receipt(id=r.make_id("receipt", item.id, item.rev + 1, "new"), name=f"New state of {item.id}", outcome="passed" if verdict == "verified" else "failed", revision=_revisions(store, after),
                          limitations=(f"The verifier read {count(by_hand, 'place')}, because no rule could judge {'it' if by_hand == 1 else 'them'}",) if by_hand else (), **common),
                r.Receipt(id=r.make_id("receipt", item.id, item.rev + 1, "former"), name=f"Former state of {item.id}", outcome="passed" if all(s.control == "contradicted" for s in found.spots) else "failed", revision=_revisions(store, proving.snapshots(store, found.spots)[0]),
-                         limitations=(*(f"{who[0].upper()}{who[1:]} had called {count(n, 'place')} wrong, and no rule repeated that" for who, n in sorted(told.items())),
+                         limitations=(*(f"{who[0].upper()}{who[1:]} found the mistake at {count(n, 'place')}, and no rule repeated that" for who, n in sorted(told.items())),
                                       *([f"The evidence of {count(n, 'place')} stands elsewhere now, where the former state had nothing, so the former place was read"] if (n := sum(s.elsewhere for s in found.spots)) else [])), **common)]
     with store.change("verify", actor=actor, reason=reason[:300]) as change:
         for receipt in checked:
@@ -271,6 +272,7 @@ def _saved(store: Store, item: r.Remediation, found: Examined, verdict: str, why
         if verdict == "failed":
             moved(store, change, item, "triaged", among=("open", "proposed", "applied"))
         else:
+            drop(store, change, [o for o in map(store.get, dict.fromkeys(s.occurrence for s in found.spots if s.state == "gone")) if o.state != "removed" and o.method not in PAIRED], actor=actor)
             settle(store, change, [change.save(replace(f, status="closed", reason=f"{actor} verified the correction by {item.editor}. {why}"[:1000])) for f in map(store.get, dict.fromkeys(s.finding.id for s in found.spots))])
     return item
 
@@ -289,6 +291,15 @@ def _summed(found: Examined) -> str:
     parts += [f"{count(len(found.disagreeing), 'other document contradicts', 'other documents contradict')} the new words"] if found.disagreeing else []
     parts += [f"{count(len(found.brought), 'new mistake stands', 'new mistakes stand')} on the corrected pages"] if found.brought else []
     return ". ".join(parts) + "."
+
+
+def _backed(found: Iterable[Spot]) -> str:
+    """Who or what says that the former state was wrong."""
+    told = Counter(s.witness for s in found)
+    if not (heard := sorted((who, n) for who, n in told.items() if who)):
+        return "The check finds the mistake in the former state of every place, and in none now"
+    people = " and ".join(f"{who} at {count(n, 'place')}" for who, n in heard)
+    return f"The mistake in the former state was found by {people}{' and by the check at the others' if told[''] else ''}. No rule could repeat that"
 
 
 def _plural(told: str) -> str:

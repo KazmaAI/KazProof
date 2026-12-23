@@ -132,18 +132,19 @@ def _translated(words: Words, table: str, name: str) -> Callable[[Value], Value]
     def kind(value: str) -> str:
         area, _, rest = value.partition("/")
         return f"{one('owner')(area)}: {one('difference')(rest)}" if rest and area in ("translation", "publication") else one("type")(value)
-    group = {"before": "verdict", "kind": {"open": "open", "statements": "kind"}.get(table, ""), "status": "read" if table == "evidence" else "status"}.get(name, name)
+    group = {"before": "verdict", "kind": {"open": "open", "statements": "kind"}.get(table, ""), "status": {"evidence": "read", "causes": "cause"}.get(table, "status"),
+             "since": "changed cause" if table == "causes" else "since"}.get(name, name)
     if name == "question":
         return several
     if name == "type":
         return lambda x: kind(str(x)) if x else x
-    if group in ("status", "read", "severity", "owner", "since", "verdict", "basis", "standing", "state", "role", "approval", "completeness", "open", "kind", "found", "language"):
+    if group in ("status", "read", "severity", "owner", "since", "verdict", "basis", "standing", "state", "role", "approval", "completeness", "open", "kind", "found", "language", "cause", "changed cause", "correction") and not (table, name) == ("findings", "cause"):
         return lambda x: one(group)(str(x)) if x and x != NONE else x
     return lambda x: x
 
 
 def sheets(report: Report, words: Words) -> Iterator[Sheet]:
-    names = {t: words.name("sheet", t) or t for t in ("summary", "findings", "statements", "evidence", "open", "sources")}
+    names = {t: words.name("sheet", t) or t for t in ("summary", "findings", "causes", "statements", "evidence", "open", "sources")}
     yield summary(Composer(report, words.language).brief(), names["summary"])
     for table in tables(report):
         if table.name not in names or not table.rows and report.shared:

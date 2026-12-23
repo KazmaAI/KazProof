@@ -1,18 +1,22 @@
 """Decisions by people. They rest on the evidence that is current at that moment and nothing else."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from ..compare.values import open_bound
 from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import is_time, plain, utc_text
 from ..evidence.assess import Assessment, decision_id
 from ..evidence.links import DERIVED, PAIRED, decisions, linked
-from ..evidence.resolve import resolve
-from ..project import load_project
-from ..storage.store import Clock, Store, system_clock
+from ..evidence.resolve import Resolution, resolve
+from ..evidence.stated import Glossary, read_page
+from ..extract.text import squash
+from ..project import Project, load_project
+from ..storage.store import Change, Clock, Store, system_clock
 from . import comparing
 from .auditing import assessor, evaluated, inputs, keep, moment_of, waiting
 from .capture import current_view
@@ -25,6 +29,7 @@ from .workspace import open_store
 
 KINDS = ("recheck", "undecided", "comparison", "uncertain", "unclassified")
 SHOWN = 20
+OPEN = "  {key} can be any value by its name. If it is the most or the least that is allowed, link it again with --limit maximum or --limit minimum"
 
 
 def places(store: Store, ident: str) -> tuple[list[str], str | None]:
@@ -196,9 +201,48 @@ def _own(store: Store, claim: r.Claim) -> None:
         raise Conflict(f"{claim.id} compares two whole pages and has no other evidence. Describe a deliberate difference with [[sites.omissions]] or [[translations.exceptions]] in the project file")
 
 
-def link(config: Path, ident: str, *, source: str, path: str | None = None, key: str | None = None, lines: tuple[int, ...] = (), quote: str | None = None, option: str | None = None,
-         symbol: str | None = None, run: str | None = None, question: str = "behavior", context: bool = False, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
-    """Say which evidence answers a question about a statement. It replaces links that kazproof found itself."""
+def _statements(store: Store, idents: list[str]) -> list[r.Claim]:
+    """The statements that these records are about. For a finding or a cause these are the ones that were found wrong."""
+    found: dict[str, r.Claim] = {}
+    for ident in idents:
+        record = store.get(ident)
+        if record.kind in ("finding", "cause"):
+            decided = [d for f in _settling(store, [ident]) for d in f.decisions]
+            claims = [_claim(store, r.split_ref(store.get(d).occurrence)[0]) for d in decided]
+        else:
+            claims = [_claim(store, ident)]
+        found |= {c.id: c for c in claims}
+    return list(found.values())
+
+
+def _stated(store: Store, project: Project, claim: r.Claim) -> r.Claim:
+    """An earlier audit only knows the words of a statement. What it states is read from its page as soon as somebody names evidence for it."""
+    if claim.origin is None or claim.origin.namespace.startswith("authored:"):
+        return claim
+    for item in store.referrers(claim.id, kind="occurrence", role="claim"):
+        view, path = current_view(store, item.source), item.locator.path
+        if item.status != "resolved" or item.locator.start_byte is None or view is None or path not in view.entries or not view.is_document(path):
+            continue
+        text = view.text(path)
+        page = read_page(view.document(path), item.language, Glossary(project.terms), store.project)
+        said = [s.claim for s in page.items if text.byte_of(s.statement.start) < item.locator.end_byte and item.locator.start_byte < text.byte_of(s.statement.end)]
+        if len(said) == 1 and squash(said[0].text) == squash(claim.text):
+            return replace(claim, context=said[0].context, **{n: getattr(said[0], n) for n in r.MATERIAL})
+    return claim
+
+
+def _within(selector: r.Selector, found: Resolution, other: r.Selector) -> bool:
+    """Whether new evidence says exactly what was named before: the same value, or what stands in the bare lines of an earlier audit, which no rule can read."""
+    if (other.source, other.form, other.path, other.key) == (selector.source, selector.form, selector.path, selector.key) and other.form in r.VALUES:
+        return True
+    at = found.locator
+    return other.form == "lines" and (other.source, other.path) == (selector.source, selector.path) and at is not None and at.start_line is not None \
+        and other.lines[0] <= at.start_line and (at.end_line or at.start_line) <= other.lines[1]
+
+
+def link(config: Path, idents: list[str], *, source: str, path: str | None = None, key: str | None = None, lines: tuple[int, ...] = (), quote: str | None = None, option: str | None = None,
+         symbol: str | None = None, run: str | None = None, limit: str | None = None, question: str = "behavior", context: bool = False, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """Say which evidence answers a question about statements. It replaces links that kazproof found itself."""
     project = load_project(config, state_dir=state_dir)
     if not reason.strip():
         raise InvalidInput("a link needs a reason")
@@ -206,7 +250,7 @@ def link(config: Path, ident: str, *, source: str, path: str | None = None, key:
         raise InvalidInput(f"unknown source {source}, configured sources are {', '.join(s.id for s in project.sources)}")
     name = r.named_id("source", source)
     with open_store(project, readonly=False, clock=clock) as store:
-        claim = _claim(store, ident)
+        claims = _statements(store, idents)
         view = current_view(store, name)
         if view is None:
             raise Conflict(f"nothing was captured from {source}, run kazproof snapshot first")
@@ -219,28 +263,33 @@ def link(config: Path, ident: str, *, source: str, path: str | None = None, key:
             raise InvalidInput("name the evidence with --path or --option")
         form = "interface" if option else "key" if key else "symbol" if symbol else "receipt" if run else "lines" if lines else "quote" if quote else "file"
         key = key or symbol or run
-        selector = r.Selector(id=r.make_id("selector", "reviewed", name, form, path, key, list(lines), quote), rev=1, project=store.project, source=name, form=form, path=path, key=key,
-                              lines=lines, quote=quote)
+        selector = r.Selector(id=r.make_id("selector", "reviewed", name, form, path, key, list(lines), quote, *([limit] if limit else [])), rev=1, project=store.project, source=name, form=form, path=path, key=key,
+                              lines=lines, quote=quote, limit=limit)
         result = resolve(selector, view)
         if not result.found:
             raise Conflict(f"{source}/{path}: {result.detail or result.status}")
-        binding = r.Binding(id=r.make_id("binding", claim.id, selector.id, question), rev=1, project=store.project, claim=claim.id, selector=selector.id, question=question,
-                            role="context" if context else "decisive")
+        unsaid = False
         with store.change("evidence", actor=actor, reason=reason.strip()) as change:
             if store.find(selector.id) is None:
                 change.save(selector)
-            change.save(binding)
-            if not context:
-                for other in linked(store, claim.id, question):
-                    if other.method == DERIVED:
-                        change.save(replace(other, role="none"))
-            if claim.disposition in ("unclassified", "example"):  # It is worth checking now.
-                saved = change.save(replace(claim, disposition="checkable"))
-                for occurrence in store.referrers(claim.id, kind="occurrence", role="claim"):
-                    change.save(replace(occurrence, claim=saved.ref))
+            for claim in claims:
+                change.save(r.Binding(id=r.make_id("binding", claim.id, selector.id, question), rev=1, project=store.project, claim=claim.id, selector=selector.id, question=question,
+                                      role="context" if context else "decisive"))
+                if not context:
+                    for other in linked(store, claim.id, question):
+                        if other.method == DERIVED or other.selector != selector.id and _within(selector, result, store.get(other.selector)):
+                            change.save(replace(other, role="none"))
+                new = _stated(store, project, claim) if not context else claim
+                unsaid = unsaid or limit is None and form in r.VALUES and open_bound(new.predicate, key)
+                new = replace(new, disposition="checkable") if new.disposition in ("unclassified", "example") else new  # It is worth checking now.
+                if new != claim:
+                    saved = change.save(new)
+                    for occurrence in store.referrers(claim.id, kind="occurrence", role="claim"):
+                        change.save(replace(occurrence, claim=saved.ref))
         place = f"{path}{f':{result.locator.start_line}' if result.locator and result.locator.start_line else ''}{f' {key}' if key else ''}"
-    return Outcome("review link", {"claim": claim.id, "selector": selector.id, "question": question, "place": f"{source}/{place}"},
-                   [f"linked  {claim.text[:160]}", f"  {question}: {source}/{place}", "The next audit or watch decides with it."])
+    told = [f"linked  {c.text[:160]}" for c in claims[:SHOWN]] + ([f"linked  {len(claims) - SHOWN} more"] if len(claims) > SHOWN else [])
+    return Outcome("review link", {"claims": [c.id for c in claims], "selector": selector.id, "question": question, "place": f"{source}/{place}"},
+                   [*told, f"  {question}: {source}/{place}{f', a {limit}' if limit else ''}", *([OPEN.format(key=key)] if unsaid else []), "The next audit or watch decides with it."], suppressed=max(0, len(claims) - SHOWN))
 
 
 def unlink(config: Path, ident: str, *, question: str | None = None, selector: str | None = None, reason: str, actor: str, state_dir: Path | None = None,
@@ -337,6 +386,15 @@ def withdraw(config: Path, idents: list[str], *, reason: str, actor: str, state_
     return Outcome("review withdraw", {"withdrawn": [f.id for f in found]}, [f"withdrawn  {f.title[:160]}" for f in found])
 
 
+def drop(store: Store, change: Change, found: Iterable[r.Occurrence], *, actor: str) -> None:
+    """Somebody confirmed that these statements are gone. That answers the question whether they were lost."""
+    pending = waiting(store)
+    for occurrence in found:
+        change.save(replace(occurrence, state="removed"))
+        for packet in pending.get(occurrence.id, ()):
+            change.save(replace(packet, status="answered", assignee=actor))
+
+
 def remove(config: Path, idents: list[str], *, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """Confirm that a lost statement was removed on purpose. Its history stays."""
     project = load_project(config, state_dir=state_dir)
@@ -347,12 +405,9 @@ def remove(config: Path, idents: list[str], *, reason: str, actor: str, state_di
         lost = [o for o in found if o.status == "missing"]
         if not lost:
             raise Conflict("the statement is still in its document. Only one that kazproof watch could not find any more can be removed")
-        pending, gone = waiting(store), {o.id for o in lost}
+        gone = {o.id for o in lost}
         with store.change("remove", actor=actor, reason=reason.strip()) as change:
-            for occurrence in lost:
-                change.save(replace(occurrence, state="removed"))
-                for packet in pending.get(occurrence.id, ()):
-                    change.save(replace(packet, status="answered", assignee=actor))
+            drop(store, change, lost, actor=actor)
             for finding in store.heads("finding"):
                 open_ = finding.status not in ("closed", "withdrawn", "accepted", "awaiting_verification")
                 if open_ and all(r.split_ref(store.get(d).occurrence)[0] in gone for d in finding.decisions):

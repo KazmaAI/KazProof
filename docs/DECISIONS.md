@@ -210,6 +210,17 @@ New optional fields were added to baseline records of schema 1. Older records ar
 
 Applies to S08, S10 and S12.
 
+## D030 · A statement of an old audit gets its meaning with its evidence · initial design
+
+23 December 2026. An archive has the words of a statement and at best a file with a line. Rules cannot compare these, so every correction would depend on somebody who reads both sides again. Reading the pages for a meaning during the import was rejected, because the archive speaks about the pages of that time, and nobody had agreed yet that the statement matters.
+
+- **Naming a value is the moment.** `review link` takes a cause, a finding or claims. It reads what each sentence states from its page, if the page still has exactly these words. The import itself stays as it was.
+- **A name does not always tell a limit.** A value of 300 is within "at most 500", and that is right for a measurement or for a duty. It is wrong for a setting that stops at 300. If the name does not say which case it is, the command says so, and the person can add `--limit`. Guessing would hide a mistake in one case or invent one in the other.
+- **Advice ages.** The remedy of an old audit names the value of that time. It is dropped as soon as a rule reads another one. Causes follow the newest evidence, except for words that a person wrote.
+- **An objection is more than a wrong statement.** A finding about an unproven or a badly written sentence can be settled too, but no rule can repeat what was found. The receipt and the console say that the word of the old audit counts.
+
+Applies to S08 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

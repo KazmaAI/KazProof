@@ -63,10 +63,11 @@ class SheetTests(unittest.TestCase):
                     continue
                 self.assertLessEqual(set(table.columns), set(VALUES["column"]), table.name)
                 rows = found[VALUES["sheet"][table.name][language]]
+                about = {**groups, "status": "cause", "since": "changed cause", "correction": "correction"} if table.name == "causes" else groups
                 for at, column in enumerate(table.columns):
-                    if column in groups and table.name != "evidence":
+                    if column in about and table.name != "evidence":
                         shown = {r[at] for r in rows[1:] if at < len(r)} - {None}
-                        self.assertLessEqual(shown, {x[language] for x in VALUES[groups[column]].values()}, (table.name, column))
+                        self.assertLessEqual(shown, {x[language] for x in VALUES[about[column]].values()}, (table.name, column))
         self.assertEqual(found["الأدلة"][1][4], "وُجد")
 
     def test_nothing_runs(self):
@@ -152,9 +153,9 @@ class SheetTests(unittest.TestCase):
                 self.assertEqual({x.date_time for x in archive.infolist()}, {(1980, 1, 1, 0, 0, 0)})
             self.assertEqual({int(x) % 3 for x in re.findall(r' s="(\d+)" t=', sheets_[0])}, {1 + rtl}, "the summary runs one way")
             self.assertEqual({'rightToLeft="1"' in x for x in sheets_}, {rtl})
-            self.assertEqual(["<autoFilter" in x for x in sheets_], [False, True, True, True, True, True])
-            self.assertEqual([x.count('state="frozen"') for x in sheets_], [0, 1, 1, 1, 1, 1])
-            self.assertEqual(book.count("_xlnm._FilterDatabase"), 5)
+            self.assertEqual(["<autoFilter" in x for x in sheets_], [False, True, True, True, True, True, True])
+            self.assertEqual([x.count('state="frozen"') for x in sheets_], [0, 1, 1, 1, 1, 1, 1])
+            self.assertEqual(book.count("_xlnm._FilterDatabase"), 6)
         rows = "".join(xlsx.Sheet("x", (1,), [[("سنة", 0), ("year", 0), ("12", 0)]], True).xml(False, ""))
         self.assertEqual(re.findall(r' s="(\d+)"', rows), ["2", "1", "0"])
 

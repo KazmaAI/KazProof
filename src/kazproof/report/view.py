@@ -24,6 +24,9 @@ OpenKind = Literal["recheck", "undecided", "insufficient", "partial", "compariso
 Since = Literal["new", "reopened", "corrected", "closed", "withdrawn", "accepted", "passed"]
 SINCE = ("new", "reopened", "corrected", "closed", "withdrawn", "accepted", "passed")
 OPEN_KINDS = ("recheck", "undecided", "insufficient", "partial", "comparison", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty")
+DECISIONS = ("dispute", "approve", "verify", "triage")
+PARTS = ("editor", "approved_by", "verifier")  # who takes part in a correction
+LIVE = ("candidate", "confirmed", "disputed", "resolved")  # causes that were not replaced by others or given up
 HARMLESS = ("duty",)  # what is told, although an audit is complete with it
 WHOLE = {"statements": "statement", "pages": "page", "versions": "version"}  # tables of answers by what they are about
 
@@ -208,6 +211,20 @@ class Open(Structure):
 
 
 @dataclass(frozen=True)
+class Correction(Structure):
+    """What people do about a cause. Whoever wrote a part of it can neither approve nor verify it."""
+
+    id: Text
+    status: Text
+    summary: str
+    outstanding: tuple[Text, ...]  # places that still have to follow
+    editor: str = ""
+    approved_by: str = ""
+    verifier: str = ""
+    reason: str = ""
+
+
+@dataclass(frozen=True)
 class Cause(Structure):
     id: Text
     title: Text
@@ -217,6 +234,8 @@ class Cause(Structure):
     status: Text
     findings: tuple[Text, ...]
     rests_on: tuple[Text, ...]
+    since: Literal["new", "reopened", "resolved"] | None = None
+    correction: Correction | None = None
 
 
 @dataclass(frozen=True)
@@ -254,7 +273,7 @@ class Shared(Structure):
 class Tally(Structure):
     """Rows of one table by one property. Each row counts once, so the counts always add up to the total."""
 
-    table: Literal["findings", "outstanding", "affected", "places", "answers", "statements", "pages", "versions", "open", "changes"]
+    table: Literal["findings", "outstanding", "affected", "places", "answers", "statements", "pages", "versions", "open", "changes", "causes", "decisions"]
     by: Text
     total: Count
     counts: Mapping[str, Count]
@@ -307,6 +326,53 @@ def affected(report: Report) -> Iterator[tuple[Finding, Place]]:
     return ((f, places[i]) for f in report.findings if f.outstanding for i in f.places)
 
 
+@dataclass(frozen=True)
+class Decision:
+    """A step that only a person can take. It follows from the rows, so it is counted and not stored."""
+
+    kind: str
+    owner: str
+    findings: tuple[Finding, ...]
+    cause: Cause | None = None
+
+
+def explained(answers: Mapping[str, Answer], item: Finding) -> tuple[Any, ...]:
+    """Equal for findings that are read together: they have one cause, or the same evidence contradicts them."""
+    if item.cause:
+        return "cause", item.cause
+    cited = tuple(sorted({e for a in item.answers for e in answers[a].evidence}))
+    return ("evidence", item.type, item.questions, cited) if cited and not item.differences else ("finding", item.id)
+
+
+def decisions(report: Report) -> Iterator[Decision]:
+    """What has to be decided next. A place that nobody has corrected yet is work and no decision."""
+    waiting: dict[str | None, list[Finding]] = {}
+    for item in report.findings:
+        if item.outstanding:
+            waiting.setdefault(item.cause, []).append(item)
+    changed: set[str | None] = set()
+    for cause in report.causes:
+        if not (found := tuple(waiting.get(cause.id, ()))):
+            continue
+        state = cause.correction.status if cause.correction else ""
+        if state in ("applied", "awaiting_verification"):
+            changed.add(cause.id)
+        if cause.status == "disputed":
+            yield Decision("dispute", cause.owner, found, cause)
+        if state == "proposed":
+            yield Decision("approve", cause.owner, found, cause)
+        elif cause.id in changed and not cause.correction.outstanding:
+            yield Decision("verify", cause.owner, found, cause)
+    answers, owners = {a.id: a for a in report.answers}, {c.id: c.owner for c in report.causes}
+    single: dict[tuple[Any, ...], list[Finding]] = {}
+    for item in report.findings:
+        kind = "triage" if item.status == "open" else "verify" if item.status == "awaiting_verification" and item.cause not in changed else ""
+        if kind:
+            single.setdefault((kind, owners.get(item.cause, item.owner), *explained(answers, item)), []).append(item)
+    for (kind, owner, *_), found in single.items():
+        yield Decision(kind, owner, tuple(found))
+
+
 def _by_place(of: Callable[[Any], Place]) -> dict[str, Callable[[Any], str]]:
     return {"source": lambda x: of(x).spot.source, "language": lambda x: of(x).language, "state": lambda x: of(x).state, "edition": lambda x: of(x).edition or NONE,
             "scope": lambda x: scope_text(of(x).scope) or NONE, "kind": lambda x: of(x).kind}
@@ -328,6 +394,10 @@ def _groups(report: Report) -> Iterator[tuple[str, list[Any], Mapping[str, Calla
     for name, kind in WHOLE.items():
         yield name, [a for a in current if places[a.place].kind == kind], said
     yield "open", list(report.open), {"kind": lambda o: o.kind, "source": lambda o: o.spot.source, "question": lambda o: o.question or NONE}
+    live = [c for c in report.causes if c.status in LIVE and c.findings]
+    yield "causes", live, {"status": lambda c: c.status, "owner": lambda c: c.owner, "since": lambda c: c.since or NONE}
+    if not (report.hides("open") or report.hides("remarks")):
+        yield "decisions", list(decisions(report)), {"kind": lambda d: d.kind, "owner": lambda d: d.owner}
     if report.since is not None:
         yield "changes", [f for f in report.findings if f.since], {"since": lambda f: f.since, "owner": lambda f: f.owner, "severity": lambda f: f.severity}
 
@@ -358,6 +428,7 @@ def problems(report: Report) -> list[str]:
     linked(report.findings, "answers", "answers")
     linked(report.findings, "places", "places")
     linked(report.findings, "causes", "cause")
+    linked([c.correction for c in report.causes if c.correction], "places", "outstanding")
     linked(report.answers, "places", "place")
     linked(report.answers, "proofs", "evidence")
     linked(report.open, "places", "place")

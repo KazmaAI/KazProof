@@ -1,0 +1,43 @@
+schema = 1
+project = "export-help"
+languages = ["en", "ar"]
+as_of = "2027-07-02T00:00:00Z"
+
+[[sources]]
+id = "product"
+kind = "files"
+root = "product"
+role = "behavior"
+
+# What authors and translators write
+[[sources]]
+id = "guide"
+kind = "files"
+root = "guide"
+role = "publication"
+
+[sources.locales]
+en = ["en/**"]
+ar = ["ar/**"]
+
+# What readers get
+[[sources]]
+id = "site"
+kind = "html"
+root = "site"
+role = "publication"
+
+[sources.locales]
+en = ["en/**"]
+ar = ["ar/**"]
+
+[[sites]]
+id = "help"
+source = "guide"
+rendered = "site"
+pages = [{ from = "{lang}/{page}.md", to = "{lang}/{page}/index.html" }]
+
+[[translations]]
+id = "help"
+source = "guide"
+pages = [{ from = "{lang}/{page}.md", to = "{lang}/{page}.md" }]

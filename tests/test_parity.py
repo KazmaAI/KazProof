@@ -49,6 +49,8 @@ class Told:
     severities: dict[str, int] | None = None  # of outstanding findings
     total: int | None = None
     open: int | None = None
+    causes: set[str] | None = None
+    steps: int | None = None  # what a person has to decide
 
 
 def _matrix(rows: list[list[str]], language: str) -> dict[str, int]:
@@ -70,7 +72,9 @@ def told(files: Mapping[str, bytes]) -> dict[str, Told]:
 
     def brief(name: str, rows: list[list[str]], language: str) -> None:
         numbers = _matrix(rows, language)
-        found[name] = Told(severities={k: n for k, n in numbers.items() if k != "total"}, total=numbers.get("total", 0))
+        said = re.sub(r"<[^>]+>|\]\([^)]*\)", " ", files[name].decode("utf-8")) if name in files else "\n".join(" ".join(r) for r in rows)
+        steps = re.search(re.escape(Words(language).text("decisions")) + r"[^\d\n]*?\n?[^\d\n]*(\d+)", said)
+        found[name] = Told(severities={k: n for k, n in numbers.items() if k != "total"}, total=numbers.get("total", 0), steps=int(steps[1]) if steps else 0)
     for name, data in files.items():
         language = name.split(".")[1] if name.count(".") > 1 else "en"
         if name.endswith(".html"):
@@ -97,16 +101,17 @@ def told(files: Mapping[str, bytes]) -> dict[str, Told]:
             names = VALUES["sheet"]
             column = LANGUAGES.index(language)
             brief(f"{name} summary", [[str(c or "") for c in row] for row in sheets[names["summary"][column]]], language)
-            rows = {t: sheets.get(names[t][column], [[]])[1:] for t in ("findings", "evidence", "open")}
-            found[name] = Told({str(r[0]) for r in rows["findings"]}, {str(r[0]) for r in rows["evidence"]}, open=len(rows["open"]))
+            rows = {t: sheets.get(names[t][column], [[]])[1:] for t in ("findings", "evidence", "open", "causes")}
+            found[name] = Told({str(r[0]) for r in rows["findings"]}, {str(r[0]) for r in rows["evidence"]}, open=len(rows["open"]), causes={str(r[0]) for r in rows["causes"]})
         elif name == "report.json":
             wire = json.loads(data)
             done = ("closed", "withdrawn", "accepted")
             left = Counter(f["severity"] for f in wire["findings"] if f["status"] not in done)
-            found[name] = Told({f["id"] for f in wire["findings"]}, {p["id"] for p in wire["proofs"]}, severities=dict(left), total=sum(left.values()), open=len(wire["open"]))
+            found[name] = Told({f["id"] for f in wire["findings"]}, {p["id"] for p in wire["proofs"]}, severities=dict(left), total=sum(left.values()), open=len(wire["open"]), causes={c["id"] for c in wire["causes"]},
+                               steps=next((t["total"] for t in wire["totals"] if t["table"] == "decisions"), 0))
         elif name == "report.jsonl":
             lines = [json.loads(x) for x in data.decode("utf-8").splitlines()]
-            found[name] = Told({x["id"] for x in lines if x["row"] == "finding"}, {x["id"] for x in lines if x["row"] == "proof"}, open=sum(x["row"] == "open" for x in lines))
+            found[name] = Told({x["id"] for x in lines if x["row"] == "finding"}, {x["id"] for x in lines if x["row"] == "proof"}, open=sum(x["row"] == "open" for x in lines), causes={x["id"] for x in lines if x["row"] == "cause"})
         elif name == "report.sarif":
             run = json.loads(data)["runs"][0]
             about = run["properties"]["notInThisFile"]
@@ -119,9 +124,11 @@ def told(files: Mapping[str, bytes]) -> dict[str, Told]:
                 found[name] = Told(evidence={x["evidence"] for x in rows})
             elif name == "open.csv":
                 found[name] = Told(open=len(rows))
+            elif name == "causes.csv":
+                found[name] = Told(causes={x["cause"] for x in rows})
             elif name == "totals.csv":
                 counts = {x["value"]: int(x["count"]) for x in rows if (x["table"], x["by"]) == ("outstanding", "severity")}
-                found[name] = Told(severities={k: n for k, n in counts.items() if n}, total=sum(counts.values()))
+                found[name] = Told(severities={k: n for k, n in counts.items() if n}, total=sum(counts.values()), steps=sum(int(x["count"]) for x in rows if (x["table"], x["by"]) == ("decisions", "kind")))
     return found
 
 
@@ -150,8 +157,9 @@ class ParityCase(unittest.TestCase):
         """Each file against the view, record by record and number by number."""
         findings, evidence, marks = {f.id for f in report.findings}, {p.id for p in report.proofs}, {anchor("e", p.id) for p in report.proofs}
         severities = {k: n for k, n in report.total("outstanding", "severity").counts.items() if n}
+        causes, steps = {c.id for c in report.causes}, report.count("decisions")
         seen = told(files)
-        self.assertEqual(len(seen), 23)
+        self.assertEqual(len(seen), 24)
         for name, one in seen.items():
             with self.subTest(file=name):
                 shown = {f.id for f in report.findings if f.status not in ("closed", "withdrawn")} if name.endswith(".sarif") else findings
@@ -161,6 +169,8 @@ class ParityCase(unittest.TestCase):
                 self.assertEqual({k: n for k, n in (one.severities or severities).items() if n}, severities)
                 self.assertEqual(one.total if one.total is not None else report.count("outstanding"), report.count("outstanding"))
                 self.assertEqual(one.open if one.open is not None else report.count("open"), report.count("open"))
+                self.assertEqual(one.causes if one.causes is not None else causes, causes)
+                self.assertEqual(one.steps if one.steps is not None else steps, steps)
 
 
 class InventedTests(ParityCase):
@@ -170,7 +180,7 @@ class InventedTests(ParityCase):
         for report in (self.report, invented.report(60, shared=60, places=1), invented.report(0), invented.report(5, compared=False, complete=True)):
             files = self.files(report)
             self.agree(report, files)
-        self.assertEqual(len(files), 23)
+        self.assertEqual(len(files), 24)
 
     def test_parts_of_it(self):
         for wanted in ({"severity": ["High", "Low"]}, {"source": ["source-1"], "status": ["closed", "accepted"]}, {"question": ["translation"], "owner": ["docs", "policy"]}):
@@ -192,7 +202,7 @@ class InventedTests(ParityCase):
         proofs = {e for a in report.answers if a.id in gone.answers for e in a.evidence}
         less = view.verify(view.counted(replace(report, findings=tuple(f for f in report.findings if f is not gone), answers=tuple(a for a in report.answers if a.id not in gone.answers), proofs=tuple(p for p in report.proofs if p.id not in proofs), open=report.open[1:])))
         first, second = told(self.files(report)), told(self.files(less))
-        self.assertEqual([name for name in first if first[name] == second[name]], [])
+        self.assertEqual([name for name in first if first[name] == second[name]], ["causes.csv"], "this finding has no cause")
 
 
 class RealCase(test_report.Cases):
@@ -215,7 +225,7 @@ class RestoredTests(RealCase):
         kept, = {x["id"] for x in self.result("baseline", "list", self.config)["baselines"]} - {self.frozen}
         asked = ((), ("--baseline", kept), ("--baseline", self.frozen, "--compared-with", "none"), ("--severity", "High", "--language", "ar"))
         first = [self.every(self.config, self.base / f"first-{n}", *args) for n, args in enumerate(asked)]
-        self.assertEqual([len(x) for x in first], [24] * 4)
+        self.assertEqual([len(x) for x in first], [25] * 4)
         self.assertEqual(len({x["report.json"] for x in first}), 4)
         self.cli("workspace", "backup", self.config, self.base / "saved")
         other = self.base / "elsewhere"
