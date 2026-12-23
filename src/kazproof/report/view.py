@@ -220,13 +220,26 @@ class Cause(Structure):
 
 
 @dataclass(frozen=True)
+class Approval(Structure):
+    """What somebody made of a frozen state. It ends by itself at `until`, whatever `standing` says."""
+
+    at: Time
+    until: Time | None
+    standing: Literal["current", "superseded", "revoked"]
+    revoked_at: Time | None = None
+    by: str = ""  # empty if the audience may not see it
+    reason: str = ""  # of the approval, or why it was taken back
+
+
+@dataclass(frozen=True)
 class State(Structure):
     """A frozen state that a report shows or is compared with."""
 
     id: Text
     label: Text
-    created_at: Time
+    created_at: Time  # when it was frozen, not when somebody approved it
     moment: Time
+    approval: Approval | None = None
 
 
 @dataclass(frozen=True)

@@ -16,7 +16,7 @@ from ..evidence.comparisons import IMPACT
 from ..permissions import DETAILS, Sharing
 from .select import kept
 from .texts import VALUES
-from .view import Answer, Cause, Difference, Finding, Open, Place, Proof, Report, Shared, Source, State, Step, counted, verify
+from .view import Answer, Approval, Cause, Difference, Finding, Open, Place, Proof, Report, Shared, Source, State, Step, counted, verify
 
 Row = TypeVar("Row")
 _DIGEST = re.compile(r"(?<![\w-])(?:content:)?[0-9a-f]{12,64}(?![\w-])")
@@ -56,7 +56,8 @@ class Words:
     def __init__(self, report: Report, rule: Sharing):
         self.sources, self.show = set(rule.sources), set(rule.show)
         steps = [s for row in (*report.answers, *report.findings) for s in row.history]
-        people = {x.actor for x in (*report.answers, *steps)} - {"", "kazproof"}
+        approvers = {s.approval.by for s in (report.baseline, report.since) if s and s.approval}
+        people = ({x.actor for x in (*report.answers, *steps)} | approvers) - {"", "kazproof"}
         self.names = re.compile("|".join(rf"(?<!\w){re.escape(n)}(?!\w)" for n in sorted(people, key=len, reverse=True))) if people else None
         remarks = [a.reason for a in report.answers if a.basis != "verified"] + [s.reason for s in steps if s.person] + [f.reason for f in report.findings if f.person]
         self.remarks = {x.strip() for x in remarks if x.strip()}
@@ -159,7 +160,11 @@ class Export:
         return only(item, "status rests_on", id=self.number(item.id), findings=tuple(map(self.number, item.findings)), owner=item.owner if "owners" in self.show else "unassigned", **words)
 
     def state(self, item: State | None) -> State | None:
-        return only(item, "label created_at moment", id=self.number(item.id)) if item else None
+        return only(item, "label created_at moment", id=self.number(item.id), approval=self.approval(item.approval)) if item else None
+
+    def approval(self, item: Approval | None) -> Approval | None:
+        """Everybody may know that an approval was taken back. Otherwise a report would claim more than its authors do."""
+        return only(item, "at until standing revoked_at", by=item.by if "people" in self.show else "", reason=self.words(item.reason, (), True)) if item else None
 
     def report_for(self) -> Report:
         rows = self.rows()

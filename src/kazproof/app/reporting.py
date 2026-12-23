@@ -18,7 +18,7 @@ from ..report.texts import LANGUAGES
 from ..storage.folder import replace_all
 from ..storage.store import Clock, Store, system_clock
 from .auditing import evaluated, inputs
-from .baselines import pick
+from .baselines import AUDIT, frozen_states, pick, rank, state_of
 from .outcome import Outcome, count, table
 from .projecting import Frame, Projection
 from .workspace import open_store, outside
@@ -56,7 +56,13 @@ def _frozen(store: Store, item: r.Baseline) -> Iterator[Frame]:
     if wrong := baseline.differences(store, frozen):
         raise Conflict(f"the baseline cannot be shown, {wrong[0]}")
     with baseline.reopen(store, frozen) as past:
-        yield Frame(past, frozen.basis, frozen.engine, item)
+        yield Frame(past, frozen.basis, frozen.engine, item, state_of(store, item).created_at, _approval(store, item))
+
+
+def _approval(store: Store, item: r.Baseline) -> view.Approval | None:
+    if item.label == AUDIT:
+        return None
+    return view.Approval(at=item.created_at, until=item.expires_at, standing=rank(store, item), revoked_at=item.revoked_at, by=item.approved_by, reason=item.reason)
 
 
 def _earlier(store: Store, shown: r.Baseline | None, wanted: str | None) -> r.Baseline | None:
@@ -65,9 +71,10 @@ def _earlier(store: Store, shown: r.Baseline | None, wanted: str | None) -> r.Ba
         return None
     if wanted is not None:
         return pick(store, wanted)
-    known = store.recorded("baseline")
-    found = map(store.get, reversed(known[:known.index(shown.id)] if shown else known))
-    return next((x for x in found if shown is None or x.manifest != shown.manifest), None)  # The same state can be kept twice, the second time as approved.
+    known = frozen_states(store)  # An approval must not change what a report is compared with.
+    if shown is not None:
+        known = known[:next(n for n, x in enumerate(known) if x.manifest == shown.manifest)]
+    return known[-1] if known else None
 
 
 def project_view(store: Store, project: Project, *, ident: str | None = None, since: str | None = None) -> view.Report:

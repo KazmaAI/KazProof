@@ -578,9 +578,19 @@ class Remediation(Record):
                 raise InvalidInput("verification needs a new revision, checks and no outstanding occurrences")
 
 
+@dataclass(frozen=True)
+class Remainder(Structure):
+    """Something that was still open when a state was approved."""
+
+    reason: Text
+    count: Positive
+
+
 @_register("baseline")
 @dataclass(frozen=True)
 class Baseline(Record):
+    """A frozen state with the label `audit`, or what somebody made of one. An approval names its state as parent."""
+
     label: Literal["audit", "provisional", "exceptions", "clean"]
     manifest: Blob
     snapshots: tuple[_reference("snapshot", False), ...]
@@ -594,15 +604,23 @@ class Baseline(Record):
     approved_by: Text | None = None
     expires_at: Time | None = None
     reason: str = ""
+    frozen_by: Text | None = None
+    left_open: tuple[Remainder, ...] = ()
+    revoked_by: Text | None = None
+    revoked_at: Time | None = None
 
     def check(self) -> None:
         if self.label == "clean":
-            if self.open_findings or self.unknowns or self.exceptions:
+            if self.open_findings or self.unknowns or self.exceptions or self.left_open:
                 raise InvalidInput("a clean baseline cannot carry open findings, unknowns or exceptions")
             if not self.approved_by:
                 raise InvalidInput("a clean baseline needs an approver")
-        if self.label == "exceptions" and not (self.exceptions and self.expires_at and self.approved_by):
-            raise InvalidInput("a baseline with exceptions needs its exceptions, an approver and an expiry")
+        if self.label == "exceptions" and (self.left_open or not (self.exceptions and self.expires_at and self.approved_by)):
+            raise InvalidInput("a baseline with exceptions needs its exceptions, an approver and an expiry, and leaves nothing else open")
+        if self.label == "provisional" and not (self.expires_at and self.approved_by):
+            raise InvalidInput("a provisional baseline needs an approver and an expiry")
+        if (self.revoked_by is None) != (self.revoked_at is None) or self.revoked_by and self.label == "audit":
+            raise InvalidInput("a revoked approval needs a person and a time, and a frozen state cannot be revoked")
 
 
 @_register("run")

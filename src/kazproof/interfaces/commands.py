@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import auditing, authoring, baselines, capture, comparing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, surface, tracing, translations, verifying, workspace
+from ..app import approving, auditing, authoring, baselines, capture, comparing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, surface, tracing, translations, verifying, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -342,13 +342,19 @@ def register(commands) -> None:
     _moment(cmd)
     cmd = _add(group, "verify", "check every member and decide every statement again from the frozen content",
                lambda a: baselines.verify(a.config, a.id, state_dir=a.state_dir))
-    cmd.add_argument("id", nargs="?", help="baseline ID, default is the newest")
-    _add(group, "list", "list baselines", lambda a: baselines.listing(a.config, state_dir=a.state_dir))
-    cmd = _add(group, "promote", "approve a verified baseline without open issues as clean",
-               lambda a: baselines.promote(a.config, a.id, approver=a.approver, reason=a.reason, state_dir=a.state_dir))
-    cmd.add_argument("id", nargs="?")
-    cmd.add_argument("--approver", required=True, help="a person who neither froze the baseline nor edited its fixes")
-    cmd.add_argument("--reason", default="")
+    cmd.add_argument("id", nargs="?", help="baseline ID, or approved for the approval that counts now. Default is the newest state")
+    _add(group, "list", "list baselines and approvals", lambda a: baselines.listing(a.config, state_dir=a.state_dir))
+    cmd = _add(group, "promote", "approve a verified baseline as clean, with its exceptions, or for a limited time",
+               lambda a: approving.promote(a.config, a.id, approver=a.approver, label=a.label, until=a.until, reason=a.reason, state_dir=a.state_dir))
+    cmd.add_argument("id", nargs="?", help="baseline ID, default is the newest state")
+    cmd.add_argument("--approver", required=True, help="a person who neither froze the baseline nor worked on its corrections or exceptions")
+    cmd.add_argument("--label", choices=approving.LABELS, default=approving.LABELS[0], help="clean needs that nothing is open, exceptions that nothing except accepted findings is, provisional names what is. Default is clean")
+    cmd.add_argument("--until", metavar="TIME", help="end of the approval, not for clean. Default for exceptions is the end of the first one")
+    cmd.add_argument("--reason", default="", help="needed for provisional")
+    cmd = _add(group, "rollback", "take the newest approval back, so that the one before counts again",
+               lambda a: approving.rollback(a.config, a.id, reason=a.reason, actor=a.actor, state_dir=a.state_dir))
+    cmd.add_argument("id", nargs="?", help="the approval to return to, default is the one before")
+    _decided(cmd)
     cmd = _add(commands, "uses", "show what depends on a file, statement or piece of evidence",
                lambda a: tracing.uses(a.config, a.item, related=a.related, state_dir=a.state_dir))
     cmd.add_argument("item", metavar="ITEM", help="SOURCE/PATH or a record ID")

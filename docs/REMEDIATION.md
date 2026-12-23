@@ -83,6 +83,32 @@ Published pages and other languages that no longer agree with the new words beco
 
 A verified correction has two receipts, one for the new state and one for the former one, with the revisions, the number of places and the answer for each of them. If the mistake comes back later, the next audit opens the finding, the cause and the correction again. The former receipts stay.
 
+## Approve the result
+
+`kazproof baseline freeze` keeps the whole state of an audit, also with open findings. An approval is a label on such a state. It says what somebody answers for, and it never changes the state.
+
+| Label | When it fits | End |
+| --- | --- | --- |
+| `clean` | Nothing is open: no finding, also no accepted one, no gap, no page that nobody read, no question without an answer | None |
+| `exceptions` | Nothing is open except findings that somebody accepted with `kazproof review triage --status accepted` | With the first exception, or earlier with `--until` |
+| `provisional` | Something is open. The approval lists what, and needs a reason | `--until` is required |
+
+```
+kazproof baseline promote CONFIG --approver NAME --label exceptions
+```
+
+If the label does not fit, the command lists what is in the way and exits with 1. The approval is refused for whoever froze the state, worked on one of its corrections or accepted one of its exceptions. Corrections that an earlier `clean` or `exceptions` approval already covered do not count again, so a small team does not run out of people.
+
+The newest approval counts. If it was a mistake, take it back:
+
+```
+kazproof baseline rollback CONFIG --reason TEXT --actor NAME
+```
+
+The approval before it counts again, or the one that you name. Findings, decisions, corrections and all frozen states stay as they are, and so do your pages. Putting an older edition online again is up to the tools of your site. An approval that has expired still counts as the newest one, because its release is still in use. `baseline list` shows it as `expired`, and somebody has to look at it again.
+
+Every state that was ever frozen can be verified and reported later, whether it is approved, superseded or taken back. `baseline verify CONFIG approved` and `report CONFIG --baseline approved` use the approval that counts now, and `report CONFIG --compared-with approved` shows what has changed since.
+
 ## Findings of an earlier audit
 
 An imported finding goes on with what people decide here. If somebody looks at the statement again and finds it wrong, that decision replaces the verdict of the archive, and the finding stays the same one. If the page was reworded since, the verdict of the archive no longer applies to it, because nobody has compared the new words.

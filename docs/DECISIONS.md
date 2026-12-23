@@ -196,6 +196,20 @@ An operator who invents a second name can approve and verify the own work. Accou
 
 Applies to S08, S10 and S11.
 
+## D029 · An approval is a label that names what it leaves open · initial design
+
+23 December 2026. A release sometimes cannot wait for the last finding. If the only label is "clean", people will either not use it or accept findings away. Three labels keep these cases apart, and each approval carries the list of what it leaves open.
+
+- **Accepted is not clean.** An accepted finding is still wrong for readers. It fits the label `exceptions`, which ends with the first of its exceptions. A gap or an unanswered question is no exception, because nobody knows what is behind it.
+- **An approval is a record next to the state.** It has the same manifest. Neither an approval nor its end changes what was frozen, and reports are not compared with another state because of it.
+- **The newest approval that nobody took back counts.** Rolling back adds a revision with a person and a reason. It touches no finding and no decision, because these are still true after a release was withdrawn. An expired approval stays the newest one. Returning to an older one without a person would hide that the release needs attention.
+- **The approver is somebody else** than whoever froze the state, worked on a correction or accepted an exception. Corrections count since the last approval without open points. Otherwise nobody could approve anything after some years.
+- **Reports show an approval by its dates and not by the clock.** The same state gives the same report on every day.
+
+New optional fields were added to baseline records of schema 1. Older records are read as before, and an older release refuses records with the new fields.
+
+Applies to S08, S10 and S12.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

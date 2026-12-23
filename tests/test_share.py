@@ -86,6 +86,17 @@ class DetailTests(unittest.TestCase):
         self.assertNotIn("a type of", view.dumps(bare))
         self.assertIn("a type of", view.dumps(full))
 
+    def test_who_approved_a_state(self):
+        """That an approval was taken back is for everybody. Who gave it and what they said is not."""
+        said = "Dana Q. wants it"
+        report = replace(self.report, baseline=view.State("baseline:9", "clean", "2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z", view.Approval("2026-12-02T00:00:00Z", None, "revoked", "2026-12-03T00:00:00Z", "Dana Q.", said)))
+        for show, by, reason in (((), "", ""), (("people",), "Dana Q.", ""), (("remarks",), "", ""), (("people", "remarks"), "Dana Q.", said)):
+            with self.subTest(show=show):
+                given = share(report, rule(self.names, show)).baseline.approval
+                self.assertEqual((given.by, given.reason, given.standing, given.revoked_at), (by, reason, "revoked", "2026-12-03T00:00:00Z"), "a remark can name a person")
+        plain = replace(report, baseline=replace(report.baseline, approval=replace(report.baseline.approval, reason="Too early")))
+        self.assertEqual(share(plain, rule(self.names, ["remarks"])).baseline.approval.reason, "Too early")
+
     def test_records_get_new_names(self):
         ids = {x.id for table in (self.report.places, self.report.answers, self.report.findings, self.report.proofs) for x in table} | {"baseline:<b>1", "origin:1", "snapshot:0"}
         odd = replace(self.report, findings=tuple(replace(f, id=f"{f.id}-hush") for f in self.report.findings), causes=(), places=tuple(replace(p, claim=f"{p.claim}-hush") for p in self.report.places))

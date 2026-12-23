@@ -25,7 +25,7 @@ Some rules hold for every writer, including imports and tests.
 - `supported` and `contradicted` need evidence. `conflict` needs two pieces. `partial` lists its parts. `out_of_scope` names a policy. An imported decision keeps its earlier verdict with `basis` set to `imported` and is never presented as verified here.
 - A page that was sampled or partly inaccessible cannot be `checked`. A partial snapshot names its gaps.
 - A remediation is `verified` only by somebody other than its editor, with checks, a new revision and nothing outstanding. Its two receipts name one stored document, `kazproof-verification` schema 1, with every place, its state now, what the check said about the former state, and everything else that was found around it.
-- A `clean` baseline has no open findings, unknowns or exceptions and names its approver.
+- A `clean` baseline has no open findings, unknowns or exceptions and names its approver. The labels `exceptions` and `provisional` need an approver and an end.
 - A claim revision that changes the predicate, modality, polarity, quantifier, conditions, exceptions or scope is material and needs new decisions.
 
 ## Scope
@@ -473,7 +473,7 @@ Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request d
 | `project`, `moment` | The project, and the time at which statements were judged |
 | `engine`, `release` | The rules that decided, and the release that wrote the report |
 | `complete` | Whether the audit examined everything that it had to. It speaks of the whole audit, also in a narrowed report |
-| `baseline`, `since` | The frozen state that is shown, and the one that it is compared with. Null for the newest evaluation and for no comparison |
+| `baseline`, `since` | The frozen state that is shown, and the one that it is compared with. Null for the newest evaluation and for no comparison. `created_at` is the time when it was frozen. `approval` has `at`, `until`, `by`, `reason`, `revoked_at` and `standing`, which is `current`, `superseded` or `revoked`. It does not say `expired`, so that the same state always gives the same report |
 | `selection`, `left_out` | What the reader asked for, and how many rows of each table are missing because of it |
 | `sources` | Role, approval, scope, revision, capture time and completeness of each source |
 | `findings` | Status, severity, `owner`, texts, `answers`, `places`, `differences` between two pages, `since` and earlier states in `history` |
@@ -526,4 +526,16 @@ The PDF files are of version 1.7 with embedded fonts and an outline. They have n
 
 `baseline verify` recalculates every digest, checks all captured content and decides every statement again from that content. It needs neither the sources nor the network. It exits with 1 if a member was modified or a decision does not follow from its evidence. If a later release changed the decision rules, only verdicts are compared.
 
-`baseline promote --approver NAME` adds a clean label if nothing is open. Contradicted, undecided, imported, expired and unlocated statements, open findings and review work, incomplete captures and pages without a finished review all prevent it, and each reason is listed with a count. The approver must differ from the person who froze the baseline and from every editor of a fix. Names are recorded as given. The tool does not authenticate people.
+`baseline promote --approver NAME [--label LABEL]` adds an [approval](REMEDIATION.md#approve-the-result), which is a baseline record of its own with the label `clean`, `exceptions` or `provisional`. Contradicted, undecided, imported, expired and unlocated statements, open and accepted findings, review work, incomplete captures and pages without a finished review all prevent a clean label, and each reason is listed with a count in `blockers`. With `exceptions`, accepted findings and their statements are left out of this list. Names are recorded as given. The tool does not authenticate people.
+
+| Field of a baseline | Content |
+| --- | --- |
+| `label`, `manifest`, `parent` | `audit` for the frozen state itself. An approval has the same manifest and names the state in `parent` |
+| `created_at`, `frozen_by`, `approved_by`, `reason` | Who did it, when and why. `created_at` of an approval is the time of the approval |
+| `open_findings`, `unknowns` | Counts of the state. Zero for `clean` and `exceptions` |
+| `exceptions`, `expires_at` | Accepted findings that the approval names, and its end |
+| `left_open` | For `provisional`: each `reason` and `count` that would prevent a clean label |
+| `revoked_by`, `revoked_at` | Set by `baseline rollback`, whose reason replaces the former one. The earlier revision keeps that |
+| `standing` | Not stored: `current`, `superseded`, `expired` or `revoked`, and empty for a frozen state |
+
+`baseline rollback CONFIG [ID] --reason TEXT --actor NAME` returns `revoked`, the approval that counts now in `current`, and `problems` if its content is damaged. It exits with 0 when recorded, 1 if there are problems, and 2 if there is nothing to take back.

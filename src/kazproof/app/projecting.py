@@ -31,16 +31,18 @@ class Frame:
     basis: Mapping[str, Any]
     engine: str
     baseline: r.Baseline | None = None
+    frozen_at: str | None = None  # an approval of the baseline is younger than its state
+    approval: v.Approval | None = None
 
     @property
     def state(self) -> v.State | None:
         b = self.baseline
-        return v.State(id=b.id, label=b.label, created_at=b.created_at, moment=self.basis["moment"]) if b else None
+        return v.State(id=b.id, label=b.label, created_at=self.now, moment=self.basis["moment"], approval=self.approval) if b else None
 
     @property
     def now(self) -> str:
         """A frozen state is judged at the time when it was frozen."""
-        return self.baseline.created_at if self.baseline else utc_text(self.store.clock())
+        return self.frozen_at or self.baseline.created_at if self.baseline else utc_text(self.store.clock())
 
 
 def value_of(value: Any, unit: str | None = None) -> v.Value | None:

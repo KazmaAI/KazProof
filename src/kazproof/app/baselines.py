@@ -1,4 +1,4 @@
-"""Freeze, verify and promote baselines."""
+"""Freeze, verify and list baselines."""
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ..domain import records as r
-from ..domain.errors import Conflict, InvalidInput, NotFound
+from ..domain.errors import InvalidInput, NotFound
 from ..domain.wire import plain, utc_text
 from ..evidence.assess import ENGINE, Assessor
 from ..evidence.links import decisions as current_decisions
@@ -25,14 +25,47 @@ from .pairing import examined
 from .workspace import open_store
 
 SHOWN = 20
+AUDIT, APPROVED = "audit", "approved"  # the label of a frozen state, and the word for the approval that counts now
+
+
+# Which state counts ----------------------------------------------------------------------------------------------
+
+def frozen_states(store: Store) -> list[r.Baseline]:
+    """Each state once, oldest first. An approval is another record about one of them."""
+    return [b for b in map(store.get, store.recorded("baseline")) if b.label == AUDIT]
 
 
 def newest(store: Store) -> r.Baseline | None:
-    found = store.recorded("baseline")
-    return store.get(found[-1]) if found else None
+    return found[-1] if (found := frozen_states(store)) else None
+
+
+def state_of(store: Store, item: r.Baseline) -> r.Baseline:
+    """The record of the frozen state itself, which knows who froze it and when."""
+    return store.get(r.make_id("baseline", AUDIT, item.manifest))
+
+
+def approvals(store: Store) -> list[r.Baseline]:
+    """Approvals that nobody took back, newest first. The first one counts, also if it has expired."""
+    found = [b for b in map(store.get, store.recorded("baseline")) if b.label != AUDIT and b.revoked_at is None]
+    return sorted(found, key=lambda b: (b.created_at, store.order(b.ref)), reverse=True)
+
+
+def rank(store: Store, item: r.Baseline, now: str | None = None) -> str:
+    """What an approval is worth. Without a time nothing expires, because a frozen report must not change with the clock."""
+    if item.label == AUDIT:
+        return ""
+    if item.revoked_at is not None:
+        return "revoked"
+    if approvals(store)[0].id != item.id:
+        return "superseded"
+    return "expired" if now is not None and item.expires_at and item.expires_at <= now else "current"
 
 
 def pick(store: Store, ident: str | None) -> r.Baseline:
+    if ident == APPROVED:
+        if not (known := approvals(store)):
+            raise NotFound("no baseline is approved, use kazproof baseline promote")
+        return known[0]
     found = store.get(ident) if ident else newest(store)
     if found is None:
         raise NotFound("this workspace has no baseline, run kazproof baseline freeze first")
@@ -60,15 +93,17 @@ def unreviewed(store: Store, sources: Iterator[r.SourceRecord], described: Itera
                 yield f"{source.name}/{path}"
 
 
-def blockers(store: Store, basis: dict[str, Any], now: str) -> list[dict[str, Any]]:
-    """What a clean label would hide. An empty list is the only way to that label."""
+def blockers(store: Store, basis: dict[str, Any], now: str, accepted: Iterable[r.Finding] = ()) -> list[dict[str, Any]]:
+    """What a clean label would hide. An empty list is the only way to that label. `accepted` are findings that the label names itself."""
+    named = {f.id for f in accepted}
+    known = {r.split_ref(d)[0] for f in accepted for d in f.decisions}
     found: list[dict[str, Any]] = []
     decisions = current_decisions(store)
     decided = {r.split_ref(d.occurrence)[0] for d in decisions}
     occurrences = [o for o in store.heads("occurrence") if o.state != "removed"]
     add = lambda items, reason: found.extend(baseline.count_by(items, reason))  # noqa: E731
-    add((f.id for f in store.heads("finding") if f.status not in ("closed", "withdrawn")), "findings that are not closed")
-    add((d.id for d in decisions if d.verdict in ("contradicted", "conflict")), "statements that are contradicted or in conflict")
+    add((f.id for f in store.heads("finding") if f.status not in ("closed", "withdrawn") and f.id not in named), "findings that are not closed")
+    add((d.id for d in decisions if d.verdict in ("contradicted", "conflict") and d.id not in known), "statements that are contradicted or in conflict")
     add((d.id for d in decisions if d.verdict in ("insufficient", "partial")), "statements without a full decision")
     add((d.id for d in decisions if d.basis == "imported"), "imported decisions that were not verified here")
     add((d.id for d in decisions if d.expires_at and d.expires_at <= now), "decisions that expired")
@@ -95,8 +130,18 @@ def blockers(store: Store, basis: dict[str, Any], now: str) -> list[dict[str, An
     return found
 
 
-def _describe(item: r.Baseline) -> dict[str, Any]:
-    return {**plain(item), "ref": item.ref}
+def describe(store: Store, item: r.Baseline) -> dict[str, Any]:
+    return {**plain(item), "ref": item.ref, "standing": rank(store, item, utc_text(store.clock()))}
+
+
+def told(store: Store, item: r.Baseline) -> str:
+    """One line about an approval, or nothing about a state that nobody approved."""
+    if item.label == AUDIT:
+        return ""
+    standing = rank(store, item, utc_text(store.clock()))
+    ends = f", {'ended' if standing == 'expired' else 'until'} {item.expires_at}" if item.expires_at else ""
+    taken = f", taken back by {item.revoked_by} on {item.revoked_at[:10]}: {item.reason}" if item.revoked_at else ""
+    return f"{item.label}, {standing}, approved by {item.approved_by} on {item.created_at[:10]}{ends}{taken}"
 
 
 def freeze(config: Path, *, as_of: str | None = None, reason: str = "", state_dir: Path | None = None,
@@ -119,7 +164,7 @@ def freeze(config: Path, *, as_of: str | None = None, reason: str = "", state_di
             record = r.Baseline(id=ident, rev=1, project=store.project, label="audit", manifest=manifest, engine=basis["engine"],
                                 snapshots=tuple(sorted(i for i in basis["snapshots"].values() if i)), policy=basis["policy"],
                                 created_at=utc_text(store.clock()), parent=parent.id if parent else None, reason=reason,
-                                open_findings=sum(n for k, n in state["findings"].items() if k not in r.CLOSED),
+                                open_findings=sum(n for k, n in state["findings"].items() if k not in r.CLOSED), frozen_by=actor,
                                 unknowns=state["verdicts"].get("insufficient", 0) + state["verdicts"].get("partial", 0) + state["unlinked"])
             with store.change("baseline", actor=actor, reason=reason or "Froze the audit state") as change:
                 found = change.save(record)
@@ -130,7 +175,7 @@ def freeze(config: Path, *, as_of: str | None = None, reason: str = "", state_di
         members = {k: v["count"] for k, v in baseline.open_manifest(store, manifest).members.items() if v["count"]}
     lines = [f"{'Froze' if created else 'Unchanged,'} {found.id}", *table([("label", found.label), ("manifest", manifest), *members.items()]),
              f"{len(open_items)} reasons prevent a clean label. Run kazproof baseline verify to see them." if open_items else "Nothing prevents a clean label."]
-    return Outcome("baseline freeze", {"baseline": _describe(found), "created": created, "members": members, "blockers": open_items}, lines)
+    return Outcome("baseline freeze", {"baseline": describe(store, found), "created": created, "members": members, "blockers": open_items}, lines)
 
 
 def replay(store: Store, frozen: baseline.Frozen) -> list[str]:
@@ -171,55 +216,24 @@ def verify(config: Path, ident: str | None = None, *, state_dir: Path | None = N
         if not problems:
             with baseline.reopen(store, frozen) as past:
                 open_items = blockers(past, frozen.basis, utc_text(store.clock()))
-        members = sum(m["count"] for m in frozen.members.values())
+        members, about, words = sum(m["count"] for m in frozen.members.values()), describe(store, item), told(store, item)
     sound = not problems and not changed
-    lines = [f"{item.id}  {item.label}  {'verified' if sound else 'FAILED'}", *table([("members", members), ("modified", len(problems)),
+    lines = [f"{item.id}  {item.label}  {'verified' if sound else 'FAILED'}", *([words] if words else []), *table([("members", members), ("modified", len(problems)),
                                                                                    ("decided differently", len(changed))])]
     lines += [f"  {x}" for x in (problems + changed)[:SHOWN]]
     lines += [f"open: {b['count']} {b['reason']}" for b in open_items]
-    return Outcome("baseline verify", {"baseline": _describe(item), "verified": sound, "problems": problems, "changed": changed,
+    return Outcome("baseline verify", {"baseline": about, "verified": sound, "problems": problems, "changed": changed,
                                        "blockers": open_items}, lines, "ok" if sound else "findings",
                    suppressed=max(0, len(problems) + len(changed) - SHOWN))
 
 
-def actors_of(store: Store, frozen: baseline.Frozen, item: r.Baseline) -> set[str]:
-    """People whose own work an approval would cover."""
-    names = {store.author(f"{item.id}@1")}
-    with baseline.reopen(store, frozen) as past:
-        names |= {x.editor for x in past.heads("remediation")}
-    return {n.casefold() for n in names}
-
-
-def promote(config: Path, ident: str | None, *, approver: str, reason: str = "", state_dir: Path | None = None,
-            clock: Clock = system_clock) -> Outcome:
-    """Give a verified baseline the clean label. The frozen state itself never changes."""
+def listing(config: Path, *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     project = load_project(config, state_dir=state_dir)
-    with open_store(project, readonly=False, clock=clock) as store:
-        item = pick(store, ident)
-        frozen = baseline.open_manifest(store, item.manifest)
-        problems = baseline.differences(store, frozen) or replay(store, frozen)
-        if problems:
-            raise Conflict(f"the baseline cannot be verified: {problems[0]}")
-        if approver.casefold() in actors_of(store, frozen, item):
-            raise Conflict(f"{approver} froze this baseline or edited a fix in it, another person has to approve")
-        with baseline.reopen(store, frozen) as past:
-            open_items = blockers(past, frozen.basis, utc_text(store.clock()))
-        if open_items:
-            lines = ["Not promoted. A clean label needs all of this resolved:", *(f"  {b['count']} {b['reason']}" for b in open_items)]
-            return Outcome("baseline promote", {"promoted": False, "blockers": open_items}, lines, "findings")
-        record = r.Baseline(id=r.make_id("baseline", "clean", item.manifest), rev=1, project=store.project, label="clean", manifest=item.manifest,
-                            snapshots=item.snapshots, engine=item.engine, policy=item.policy, created_at=utc_text(store.clock()), parent=item.id,
-                            approved_by=approver, reason=reason)
-        found = store.find(record.id)
-        if found is None:
-            with store.change("promote", actor=approver, reason=reason or "Approved a clean baseline") as change:
-                found = change.save(record)
-    return Outcome("baseline promote", {"promoted": True, "baseline": _describe(found), "blockers": []}, [f"{found.id} is clean, approved by {approver}"])
-
-
-def listing(config: Path, *, state_dir: Path | None = None) -> Outcome:
-    project = load_project(config, state_dir=state_dir)
-    with open_store(project) as store:
+    with open_store(project, clock=clock) as store:
         items = [store.get(ident) for ident in store.recorded("baseline")]
-    lines = [f"{b.created_at}  {b.label:11} {b.id}  {b.open_findings} open  {b.unknowns} unknown" for b in items] or ["No baseline yet"]
-    return Outcome("baseline list", {"baselines": [_describe(b) for b in items]}, lines)
+        lines = []
+        for b in items:
+            lines.append(f"{b.created_at}  {b.label:11} {b.id}  {b.open_findings} open  {b.unknowns} unknown" + (f"  {len(b.exceptions)} accepted" if b.exceptions else ""))
+            lines += [f"  {told(store, b)}"] if b.label != AUDIT else []
+        rows = [describe(store, b) for b in items]
+    return Outcome("baseline list", {"baselines": rows}, lines or ["No baseline yet"])

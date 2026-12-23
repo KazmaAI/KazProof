@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import Any
@@ -11,11 +11,12 @@ from ..domain.records import OWNERS, SEVERITIES
 from ..domain.scope import Scope
 from .document import Block, Card, Choice, Code, Document, Excerpt, Facts, Heading, Inline, Items, Link, Mark, Name, Paragraph, Quote, Row, Strong, Table, Text, drop
 from .texts import VALUES, Words, shorten
-from .view import HARMLESS, OPEN_KINDS, SINCE, Answer, Difference, Finding, Place, Proof, Report
+from .view import HARMLESS, OPEN_KINDS, SINCE, Answer, Difference, Finding, Place, Proof, Report, State
 
 URGENT, FEW_SOURCES, FEW = 5, 6, 12  # problems and sources that a page of paper has room for, and lines that a card repeats from its evidence
 VERDICTS = ("contradicted", "conflict", "partial", "insufficient", "out_of_scope", "supported")
 STANDINGS = ("unlinked", "unclassified", "set aside", "governs", "asserts nothing")
+APPROVED = {"clean": "approved clean", "exceptions": "approved exceptions", "provisional": "approved provisional"}
 TONES = {"Critical": "critical", "High": "high", "Medium": "medium", "Low": "low"}
 FILTERS = ("severity", "owner", "status", "since", "verdict", "question", "source", "language")
 
@@ -178,6 +179,7 @@ class Composer:
         blocks: list[Block] = [Paragraph(w("state", moment=self.moment()), "note")]
         if report.baseline:
             blocks.append(Paragraph(w("kept", baseline=Code(report.baseline.id), date=self.date(report.baseline.created_at)), "note"))
+            blocks += self.approval(report.baseline)
         if report.shared:
             names = joined(((self.named("hidden", x),) for x in report.shared.hidden), self.comma)
             blocks.append(Paragraph(w("for", audience=Name(report.shared.audience)) + ((". ", *w("hidden", details=names)) if names else ()), "note"))
@@ -187,6 +189,18 @@ class Composer:
             blocks.append(Paragraph(w("selected", selection=chosen, left=left), "warning"))
         blocks.append(Paragraph(w("complete" if report.complete else "incomplete"), "plain" if report.complete else "warning"))
         return blocks
+
+    def approval(self, state: State) -> Iterator[Block]:
+        """What the approval says, and what became of it."""
+        if (item := state.approval) is None:
+            return
+        w, ends = self.words, {"until": self.date(item.until)} if item.until else {}
+        said = [w(APPROVED[state.label], date=self.date(item.at), **ends), *([w("approved by", name=Name(item.by))] if item.by else [])]
+        if item.standing != "current":
+            said.append(w("taken back", date=self.date(item.revoked_at)) if item.revoked_at else w("superseded"))
+        if item.reason:
+            said.append(w("reason given", reason=self.told(item.reason)))
+        yield Paragraph(joined(said, " "), "note" if item.standing == "current" else "warning")
 
     def _choice(self, name: str, value: str) -> Inline:
         return self.named(name, value) if name in VALUES else Name(value)

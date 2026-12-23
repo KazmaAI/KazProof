@@ -133,6 +133,23 @@ class DomainRuleTests(unittest.TestCase):
         imported = decision(basis="imported", evidence=(), citations=("settings.toml:2",))
         self.assertEqual(imported.basis, "imported")
 
+    def test_labels_of_a_baseline(self):
+        """Each label is whole, and nothing that contradicts it can be stored."""
+        end = dict(approved_by="rita", expires_at=T1)
+        def item(label: str, **fields) -> r.Baseline:
+            return r.Baseline(id="baseline:one", rev=1, project="sample-help", label=label, manifest=SHA, snapshots=(), engine="1", policy=SHA, created_at=T0, **fields)
+        rest = dict(left_open=(r.Remainder("pages that nobody reviewed", 2),))
+        item("audit", open_findings=3)
+        item("clean", approved_by="rita", revoked_by="olga", revoked_at=T1)
+        item("exceptions", exceptions=("finding:one",), **end)
+        item("provisional", open_findings=1, **rest, **end)
+        for label, fields in (("clean", {}), ("clean", {**rest, "approved_by": "rita"}), ("clean", {"approved_by": "rita", "unknowns": 1}), ("clean", {"approved_by": "rita", "exceptions": ("finding:one",)}),
+                              ("exceptions", end), ("exceptions", {"exceptions": ("finding:one",), "approved_by": "rita"}), ("exceptions", {"exceptions": ("finding:one",), **rest, **end}),
+                              ("provisional", {"approved_by": "rita"}), ("provisional", {"expires_at": T1}), ("clean", {"approved_by": "rita", "revoked_by": "olga"}), ("clean", {"approved_by": "rita", "revoked_at": T1}),
+                              ("audit", {"revoked_by": "olga", "revoked_at": T1})):
+            with self.subTest(label=label, fields=sorted(fields)), self.assertRaises(InvalidInput):
+                item(label, **fields)
+
     def test_reference_checks(self):
         good = [*support(), claim(), occurrence(), evidence(), decision()]
         r.check_references(good)

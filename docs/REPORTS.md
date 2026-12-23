@@ -92,7 +92,7 @@ since 2027-07-01      new 13
 The audit is incomplete.
 ```
 
-Without a format or folder nothing is written. The state is compared with the newest baseline. `--compared-with` names another one, or `none`.
+Without a format or folder nothing is written. The state is compared with the newest baseline. `--compared-with` names another one, `approved` for the [approval that counts now](REMEDIATION.md#approve-the-result), or `none`. Approving an older state does not change what a report is compared with.
 
 A report shows an evaluation, so there has to be one that still holds. If sources were captured or statements recorded since then, the command says so and stops.
 
@@ -194,7 +194,7 @@ The audit is incomplete.
 
 ## 6. An earlier state
 
-`--baseline ID` shows the state that a baseline keeps, with the evidence of that time, whatever changed afterwards. `kazproof baseline list` prints the IDs.
+`--baseline ID` shows the state that a baseline keeps, with the evidence of that time, whatever changed afterwards. `kazproof baseline list` prints the IDs, and `approved` stands for the approval that counts now. The report of an approved state also tells its label, who approved it, when the approval ends, and whether it was taken back or another one came later.
 
 ## 7. A report for others
 
