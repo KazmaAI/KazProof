@@ -88,7 +88,7 @@ Evaluated at 2027-07-02T00:00:00Z
 translations different                4
 translations not compared completely  1
 translations as the original          2
-open findings                         8
+open findings                         8  (translation 8)
 not linked                            0
 waiting for a person                  0
 Incomplete. Use kazproof explain with a claim, or --json for every gap.
@@ -126,7 +126,7 @@ Changed
   help  1 passage modified
 
 Direct effects: 2 of 3 rechecked answers
-now wrong  Medium  help/ar/backups.md says the same in Arabic as help/en/backups.md
+now wrong  Medium  for translation  help/ar/backups.md says the same in Arabic as help/en/backups.md
     help/ar/backups.md  ar
   translation: supported → contradicted. help/en/backups.md: The passage “Backups run every hour. They are encrypted.” says every hour, the Arabic version says every day.
   because of help/en/backups.md
@@ -137,7 +137,7 @@ not proven  Medium  help/fr/backups.md says the same in French as help/en/backup
 
 Not covered: 1
   help/en/backups.md:3  text without a recorded statement  Backups
-Standing: 5 translations different, 1 translation not compared completely, 1 translation as the original, 0 waiting for a person, 9 open findings
+Standing: 5 translations different, 1 translation not compared completely, 1 translation as the original, 0 waiting for a person, 9 open findings (translation 9)
 ```
 
 The Arabic version says something else now, and the confirmation of the French one no longer counts, since it was about another text. A rewording that no rule can compare gives the same question: the original is newer than its version.
@@ -174,7 +174,7 @@ now supported  High  help/ar/members.md says the same in Arabic as help/en/membe
     help/ar/members.md  ar
   translation: contradicted → supported. help/en/members.md: the Arabic version says the same, 6 of 6 passages were compared.
   because of help/ar/members.md
-Standing: 4 translations different, 1 translation not compared completely, 2 translations as the original, 0 waiting for a person, 9 open findings
+Standing: 4 translations different, 1 translation not compared completely, 2 translations as the original, 0 waiting for a person, 9 open findings (translation 9, 3 to verify)
 ```
 
 The findings wait for a verification now. A corrected version never closes a finding by itself.

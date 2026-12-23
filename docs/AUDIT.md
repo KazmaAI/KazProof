@@ -38,11 +38,13 @@ A governing statement that a person linked with `review accept` counts like any 
 
 A missing place never becomes a contradiction. Prose that does not mention a value is `insufficient`. Two currencies differ, a month and 30 days are not comparable.
 
-An imported verdict is carried with the basis `imported`. A statement without a checkable value needs a reviewer. When the evidence behind either changes, the decision is marked stale and a review packet is written. The old verdict is not replaced by a guess.
+An imported verdict is carried with the basis `imported`. A statement without a checkable value needs a reviewer. When the evidence behind either changes, the decision is marked stale and a review packet is written. The old verdict is not replaced by a guess. An earlier decision never returns on its own, also not if the change is undone.
 
 ## Findings
 
-A finding opens with a contradiction or conflict. If later evidence agrees, it becomes `awaiting_verification`. Only an independent verification closes it. If the evidence contradicts the statement again, it reopens.
+A finding opens with a contradiction or conflict. If later evidence agrees, it becomes `awaiting_verification`. Only an independent verification closes it, and until then `audit` exits with 1. If the evidence contradicts the statement again, it reopens.
+
+The owner of a finding is the side that has to act first. `audit`, `watch` and `explain` name it.
 
 ## Duties of the product
 
@@ -50,12 +52,12 @@ A policy demands something and does not describe the product. Its statements are
 
 A policy speaks about every version of the product, unless its `scope` names some. One captured version that breaks the duty is enough for `contradicted`. If all evidence agrees but another captured version was not compared, the answer is `partial` and names that version. Give the policy or the statement a `scope` if it does not concern old versions. Other limits, such as a plan that the policy does not name, stay an open question, because another sentence can be the exception.
 
-A guide can be right about a duty while the product is wrong. If linked evidence answers both questions, `behavior` with a contradiction and `obligation` with `supported`, the finding about the guide belongs to `product` too, and its reason says so. It goes back to `docs` as soon as no valid policy asks for the statement any more, for example after a new edition took effect.
+A guide can be right about a duty while the product is wrong. If linked evidence answers both questions, `behavior` with a contradiction and `obligation` with `supported`, the finding about the guide belongs to `product` too, and says why. It goes to `docs` as soon as a valid policy asks for something else, for example after a new edition took effect, or when a person decides that. While nobody knows what the policy asks for, because its sentence was changed or its approval was withdrawn, the finding stays with the product.
 
-| What changes | The finding about the duty |
+| What changes | The findings for the product |
 | --- | --- |
-| The guide, in any way | Stays open. No guide is evidence for a duty |
-| The policy asks for less, says it differently, or drops the sentence or the whole source, while the product stays the same | Stays open, with the reason that a person has to confirm that the duty was lifted |
+| The guide, in any way | Stay open, also the one about the edited sentence |
+| The policy asks for less, says it differently, or drops the sentence or the whole source, while the product stays the same | Stay open, with the reason that a person has to confirm that the duty was lifted |
 | A person confirms that with `review decide` or `review remove` | `awaiting_verification` |
 | The product meets the duty | `awaiting_verification` |
 

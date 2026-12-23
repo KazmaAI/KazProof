@@ -23,7 +23,7 @@ from kazproof.sources import fetch
 from support import reference
 from support.project import ProjectCase
 
-PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md", "LIVE.md")]
+PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md", "LIVE.md", "RELEASE.md")]
 BLOCK = re.compile(r"^```(\w+)\n(.*?)^```\n", re.M | re.S)
 
 
@@ -107,6 +107,9 @@ class WalkthroughTests(ProjectCase):
 
     def test_published_site(self):
         self.shown(PAGES[4], 4)
+
+    def test_release(self):
+        self.shown(PAGES[5], 7)
 
     def test_examples_are_untouched(self):
         self.assertEqual([str(p) for p in reference.ROOT.parent.rglob(".kazproof")], [])

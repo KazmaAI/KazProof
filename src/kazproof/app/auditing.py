@@ -101,11 +101,11 @@ def inputs(store: Store, project: Project, moment: str) -> dict[str, Any]:
 
 
 def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: bool = False, only: Mapping[str, Any] | None = None,
-             operation: str = "audit", describe: Callable[[Assessment], dict[str, Any] | None] | None = None,
+             operation: str = "audit", describe: Callable[[Assessment, Mapping[str, r.Decision]], dict[str, Any] | None] | None = None,
              confirmed: Iterable[tuple[str, str]] = (), noted: Mapping[str, Any] | None = None) -> r.Run:
     """Assess occurrences in durable batches. Repeating an interrupted run continues behind the last batch.
 
-    `describe` turns an assessment into a report row before it is written. Rows are saved with their batch.
+    `describe` turns an assessment into a report row before it is written, with the new decisions of its batch. Rows are saved with it.
     `noted` is kept with the finished run, so that the next one can tell what is new.
     """
     idents = sorted(only) if only is not None else store.ids("occurrence")
@@ -125,7 +125,8 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
         batch = idents[start:start + BATCH]
         items = [a for ident in batch for a in worker.assess(ident)]
         if describe is not None:
-            rows += [row for item in items if (row := describe(item)) is not None]
+            latest = {item.decision.id: item.decision for item in items if item.decision is not None}
+            rows += [row for item in items if (row := describe(item, latest)) is not None]
         total += len(items)
         with store.change(operation, actor=actor, reason=f"Evaluated at {moment}") as change:
             write(store, change, items, run.id, start + 1, pending)
@@ -232,9 +233,15 @@ def incomplete(state: dict[str, Any]) -> bool:
 def summary_line(state: dict[str, Any]) -> str:
     verdicts = {k: n - (state["undecided"] if k == "insufficient" else 0) for k, n in state["verdicts"].items()}
     parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + [f"{count(n, noun)} {told[k]}" for name, (noun, told) in WHOLE.items() for k, n in state[name].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else [])
-    return ", ".join([*parts, f"{state['review'] + state['undecided']} waiting for a person", count(open_findings(state), "open finding"),
+    return ", ".join([*parts, f"{state['review'] + state['undecided']} waiting for a person", count(open_findings(state), "open finding") + (f" ({_owners(state)})" if open_findings(state) else ""),
                       *([count(sum(state["comparisons"].values()), "point") + " to review in documents"] if state["comparisons"] else []),
                       *([count(state["undocumented"], "public name") + " in no document"] if state["undocumented"] else [])])
+
+
+def _owners(state: dict[str, Any]) -> str:
+    """Who has to act, and how many corrections nobody has verified."""
+    corrected = state["findings"].get("awaiting_verification", 0)
+    return ", ".join([*(f"{owner} {n}" for owner, n in sorted(state["owners"].items())), *([f"{corrected} to verify"] if corrected else [])])
 
 
 def open_findings(state: dict[str, Any]) -> int:
@@ -258,7 +265,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
     partial = incomplete(state) or completeness(reports) != "complete"
     opened = open_findings(state)
-    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", opened), ("not linked", state["unlinked"]),
+    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" if opened else 0), ("not linked", state["unlinked"]),
                                                ("waiting for a person", state["review"] + state["undecided"]),
                                                *((f"{relation} in documents", n) for relation, n in state["comparisons"].items()),
                                                *([("public names in no document", state["undocumented"])] if state["undocumented"] else []),
@@ -305,6 +312,8 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
                     continue
                 lines.append(f"  {item.question}: {item.decision.verdict}{'' if item.state == 'fresh' else f' ({item.state})'}  {item.decision.reason}")
                 lines += [f"    changed: {x}" for x in item.reasons]
+                if not pair and (found := store.find(r.make_id("finding", item.decision.id))) is not None:
+                    lines.append(f"    finding for {found.owner}: {'  '.join(x for x in (found.severity, found.status, found.actual.removeprefix(item.decision.reason).strip(), found.reason) if x)}")
                 for ref in item.decision.evidence:
                     evidence = next((e for e in item.records if e.kind == "evidence" and e.ref == ref), None) or store.get(ref)
                     lines.append(f"    {title(store, evidence.selector)}  {evidence.locator.label() if evidence.locator else evidence.status}"

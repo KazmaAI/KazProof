@@ -16,6 +16,13 @@ VERSION = "2"  # Part of every dependency key.
 OWNERS = {"obligation": "policy", "translation": "translation", "publication": "publication"}
 
 
+def responsible(question: str, target: SourceRecord, verdict: str = "contradicted") -> str:
+    """Who looks first at a statement that is wrong."""
+    if verdict == "conflict" or question in ("translation", "publication"):
+        return OWNERS.get(question, "unassigned")
+    return "product" if target.role == "obligation" else "docs"
+
+
 @dataclass(frozen=True)
 class Candidate:
     """One bound piece of evidence. `judgment` is empty when its place could not be resolved."""
@@ -103,7 +110,7 @@ def every_version(scope: Scope) -> Scope:
 
 def _within(part: Scope, duty: Scope) -> bool:
     """Whether a duty holds for everything that this evidence is about, such as one of several versions."""
-    return "version" in part.dims and every_version(duty).applies_to(part).state == "yes"
+    return every_version(duty).applies_to(part).state == "yes"
 
 
 def eligible(candidate: Candidate, scope: Scope, question: str, rules: Sequence[Rule], at: str, *, duty: bool = False) -> str:
@@ -152,7 +159,7 @@ def weigh(claim: Claim, occurrence: Occurrence, target: SourceRecord, question: 
             aside.append((candidate, f"{above[0]} governs {candidate.source.name}"))
         else:
             top.append(candidate)
-    ruling = _decide(claim, question, target, top, _untested(scope, top, products) if duty and question == "behavior" else [])
+    ruling = _decide(claim, question, target, top, _untested(scope, top, products) if duty and question in ("behavior", "measurement") else [])
     ruling.set_aside = aside
     ruling.expires_at = next_boundary([scope, *(c.scope for c in candidates)], moment)
     if not top:
@@ -163,7 +170,7 @@ def weigh(claim: Claim, occurrence: Occurrence, target: SourceRecord, question: 
 def _untested(duty: Scope, top: Sequence[Candidate], products: Iterable[Scope]) -> list[str]:
     """Captured versions of the product that a duty speaks about and no evidence covers."""
     only = lambda scope: Scope(dims={"version": scope.dims.get("version", (ANY,))})  # noqa: E731
-    wanted = dict.fromkeys(v for p in products if _within(p, duty) for v in p.dims["version"] if v != ANY)
+    wanted = dict.fromkeys(v for p in products if _within(p, duty) for v in p.dims.get("version", ()) if v != ANY)
     return [v for v in wanted if not any(only(c.scope).applies_to(Scope(dims={"version": (v,)})).state == "yes" for c in top)]
 
 
@@ -174,13 +181,12 @@ def _decide(claim: Claim, question: str, target: SourceRecord, top: list[Candida
     agrees, disagrees = groups["agrees"], groups["disagrees"]
     doubt = [f"{c.name}: {c.judgment.reason if c.judgment else 'its place is ' + c.status}" for c in (*groups["unknown"], *groups["unresolved"])]
     tell = lambda items: ". ".join(f"{c.name}: {c.judgment.reason}" for c in items)  # noqa: E731
-    apart = target.role == "obligation" and all(a.scope.applies_to(d.scope).state == "no" for a in agrees for d in disagrees)  # One version meets a duty, another one breaks it.
+    apart = all(a.scope.applies_to(d.scope).state == "no" for a in agrees for d in disagrees)  # One version meets a duty, another one breaks it.
     if agrees and disagrees and not apart:
-        return Ruling("conflict", f"Equal authorities disagree. {tell([*agrees, *disagrees])}.", [*agrees, *disagrees], owner=OWNERS.get(question, "unassigned"))
+        return Ruling("conflict", f"Equal authorities disagree. {tell([*agrees, *disagrees])}.", [*agrees, *disagrees], owner=responsible(question, target, "conflict"))
     if disagrees:
         rest = f" Still open: {'; '.join(doubt)}." if doubt else ""
-        owner = OWNERS[question] if any(c.form == "counterpart" for c in disagrees) else "product" if target.role == "obligation" else "docs"
-        return Ruling("contradicted", f"{tell(disagrees)}.{rest}", disagrees, breakdown=tuple(p for c in disagrees for p in c.judgment.parts), owner=owner)
+        return Ruling("contradicted", f"{tell(disagrees)}.{rest}", disagrees, breakdown=tuple(p for c in disagrees for p in c.judgment.parts), owner=responsible(question, target))
     if doubt or not agrees:
         return Ruling("insufficient", ". ".join(doubt) + "." if doubt else "", [*agrees, *groups["unknown"], *groups["unresolved"]],
                       breakdown=tuple(p for c in groups["unknown"] for p in c.judgment.parts))

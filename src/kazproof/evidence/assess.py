@@ -415,27 +415,23 @@ class Assessor:
         for decision in self.store.referrers(ident, kind="decision", role="occurrence"):
             if decision.basis == "imported" and decision.id != decision_id(ident, decision.question):
                 imported[decision.question] = decision
-        results, asked = [], False
-        for question in sorted(by_question.keys() | imported.keys(), key=lambda q: (q != "obligation", q)):
-            result = self._question(occurrence, claim, question, by_question.get(question, []), imported.get(question), asked)
-            asked = asked or question == "obligation" and result.state not in ("stale", "gone") and result.decision is not None and result.decision.verdict == "supported"
+        results = []
+        for question in sorted(by_question.keys() | imported.keys()):
+            result = self._question(occurrence, claim, question, by_question.get(question, []), imported.get(question))
             if occurrence.status == "missing" and stored.locator.start_byte is not None:
                 place = occurrence.page or occurrence.locator.path or occurrence.path
                 exists = (view := self.view(occurrence.source)) is not None and place in view.entries
                 result.state, result.reasons = "gone", (f"the statement is no longer in {place}" + ("" if exists else ", the file is gone"),)
+            result.records = [*moved, *result.records]
+            moved = []
             results.append(result)
-        results.sort(key=lambda x: x.question)
-        if results:
-            results[0].records = [*moved, *results[0].records]
-        elif moved:
+        if not results and moved:
             results.append(Assessment(occurrence, claim, "", None, "fresh", records=moved))
         return results
 
     def _question(self, occurrence: r.Occurrence, claim: r.Claim, question: str, bindings: list[r.Binding],
-                  imported: r.Decision | None, asked: bool = False) -> Assessment:
-        """`asked` tells that an approved policy asks for what the statement says."""
+                  imported: r.Decision | None) -> Assessment:
         target = self.sources[occurrence.source]
-        asked = asked and question in ("behavior", "measurement")
         products = [s.scope for _, s in sorted(self.sources.items()) if s.role == "behavior" and "version" in s.scope.dims] if target.role == "obligation" else []
         if imported is None and all(b.role == "none" for b in bindings):
             return self._withdrawn(occurrence, claim, question)
@@ -443,12 +439,10 @@ class Assessor:
         statement = [claim.text, *(plain(getattr(claim, n)) for n in r.MATERIAL), list(claim.context), occurrence.source, occurrence.edition,
                      occurrence.state]
         key = digest([ENGINE, statement, question, self.authority.key(claim, question), [target.name, target.role, plain(target.scope)],
-                      parts, imported.ref if imported else None, *(["asked"] if asked else []), *([[plain(s) for s in products]] if products else [])])
+                      parts, imported.ref if imported else None, *([[plain(s) for s in products]] if products else [])])
         name = decision_id(occurrence.id, question)
         prior = self.store.find(name)
         ruling = weigh(claim, occurrence, target, question, candidates, self.authority, self.moment, products)
-        if asked and ruling.verdict == "contradicted" and ruling.owner == "docs":
-            ruling.owner, ruling.reason = "product", f"{ruling.reason} The policy asks for what the statement says, so the product has to be looked at first."
         result = Assessment(occurrence, claim, question, prior, "fresh", records=list(records), ruling=ruling, key=key)
         if prior is not None and prior.dependency_key == key:
             return result

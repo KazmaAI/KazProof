@@ -1,0 +1,6 @@
+{
+  "plans": [
+    {"id": "standard"},
+    {"id": "regulated", "retention_days": 30}
+  ]
+}

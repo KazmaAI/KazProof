@@ -1,0 +1,86 @@
+schema = 1
+project = "one-release"
+languages = ["en", "ar", "fr"]
+as_of = "2027-07-02T00:00:00Z"
+
+# What the product does, and what the version before did
+[[sources]]
+id = "product"
+kind = "files"
+root = "product"
+role = "behavior"
+scope = { version = "2" }
+
+[[sources]]
+id = "product-1"
+kind = "files"
+root = "product-1"
+role = "behavior"
+scope = { version = "1" }
+
+# What the company has promised
+[[sources]]
+id = "policy"
+kind = "files"
+root = "policy"
+role = "obligation"
+approval = "approved"
+
+# What authors and translators write, and the edition for the version before
+[[sources]]
+id = "guide"
+kind = "files"
+root = "guide"
+role = "publication"
+scope = { version = "2" }
+
+[sources.locales]
+en = ["en/**", "i18n/en.json"]
+ar = ["ar/**", "i18n/ar.json"]
+fr = ["fr/**", "i18n/fr.json"]
+
+[[sources]]
+id = "guide-1"
+kind = "files"
+root = "guide-1"
+role = "publication"
+scope = { version = "1" }
+
+# What readers get
+[[sources]]
+id = "site"
+kind = "html"
+root = "site"
+role = "publication"
+scope = { version = "2" }
+
+[sources.locales]
+en = ["en/**"]
+ar = ["ar/**"]
+fr = ["fr/**"]
+
+[[rules]]
+id = "support-policy"
+question = "obligation"
+within = "all"
+authority = ["policy"]
+targets = ["guide", "site"]
+require_approval = true
+
+[[sites]]
+id = "help"
+source = "guide"
+rendered = "site"
+strings = ["i18n/{lang}.json"]
+pages = [{ from = "{lang}/{page}.md", to = "{lang}/{page}/index.html" }]
+
+[[sites.omissions]]
+id = "note-for-support"
+reason = "The support team reads the source. Readers do not need this note."
+pages = ["*/delete.md"]
+headings = ["For the support team", "لفريق الدعم", "Pour l’équipe d’assistance"]
+
+[[translations]]
+id = "help"
+source = "guide"
+pages = [{ from = "{lang}/{page}.md", to = "{lang}/{page}.md" }]

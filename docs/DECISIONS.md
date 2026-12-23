@@ -106,7 +106,7 @@ A simpler rule was tried and rejected. If every file that cannot be read keeps t
 
 ## D022 · Who has to act · initial design
 
-23 December 2026. The owner of a finding is the side that has to be looked at first, and not always the side on which the wrong sentence stands. If the product contradicts a guide and an approved policy asks for what the guide says, the finding belongs to the product. Before, every such finding went to the documentation, and following it would have documented a broken promise. The owner follows the evidence while the finding is open. It is a proposal, a person decides.
+23 December 2026. The owner of a finding is the side that has to act first, and not always the side on which the wrong sentence stands. If the product contradicts a guide and an approved policy asks for what the guide says, the finding belongs to the product. Before, every such finding went to the documentation, and following it would have documented a broken promise. Such a finding does not move on when only the guide or the policy is edited. The owner belongs to the finding and not to the decision, because it depends on two answers. So a new answer about the policy moves the owner and does not make a decision about the product outdated.
 
 A policy that names no version is taken to concern every captured version of the product. For a guide the same silence stays a question, because a guide is usually written for one version. So a duty is broken by one version and only met by all of them. The alternative, to treat both alike, left broken duties undecided in every project that names its versions. The other limits of scope stay a question for both.
 

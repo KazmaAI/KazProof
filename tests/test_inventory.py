@@ -533,6 +533,18 @@ class TestedDutyTests(SurfaceCase):
         self.record(outcome="passed", performed_at="2027-07-01T10:00:00Z")
         self.assertEqual((self.state()[0], self.findings()[0].status), ("supported", "awaiting_verification"))
 
+    def test_a_run_for_one_of_two_versions(self):
+        self.link("Deleted notes")
+        self.assertEqual(self.state()[0], "supported")
+        text = self.config.read_text(encoding="utf-8")
+        self.write("old/notes.py", "")
+        self.config.write_text(text + source_toml("old", role="behavior", extra='scope = { version = "1" }'), encoding="utf-8")
+        self.record(scope={"version": "2"})
+        verdict, reason = self.state()
+        self.assertEqual((verdict, "Not compared with version 1" in reason), ("partial", True), reason)
+        self.record(scope={"version": ["1", "2"]})
+        self.assertEqual(self.state()[0], "supported")
+
     def test_a_run_without_an_outcome_proves_nothing(self):
         self.link("Deleted notes")
         for changes in ({"outcome": "skipped"}, {"outcome": "error"}, {"revision": None}, {"performed_at": None}):

@@ -16,7 +16,7 @@ from ..storage.store import Clock, Store, system_clock
 from . import comparing
 from .auditing import assessor, evaluated, inputs, moment_of, waiting
 from .capture import current_view
-from .findings import findings_for
+from .findings import beside, findings_for
 from .outcome import Outcome, count
 from .tracing import title
 from .workspace import open_store
@@ -143,7 +143,7 @@ def decide(config: Path, ident: str, *, verdict: str, reason: str, question: str
                     if record.kind != "decision":
                         change.save(record)
                 change.put(decision)
-                for finding in findings_for(store, [replace(item, decision=decision, state="revised")]):
+                for finding in findings_for(store, [replace(item, decision=decision, state="revised"), *beside(store, item)]):
                     change.save(finding)
                 for packet in pending.get(item.occurrence.id, ()):
                     if any(i.startswith(decision.id) for i in packet.items):

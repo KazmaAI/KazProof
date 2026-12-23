@@ -1,0 +1,178 @@
+schema = 1
+
+[[selectors]]
+id = "default-days"
+source = "product"
+path = "settings.toml"
+key = "retention.days"
+
+[[selectors]]
+id = "regulated-days"
+source = "product"
+path = "plans.json"
+key = "plans[id=regulated].retention_days"
+scope = { plan = "regulated" }
+
+[[selectors]]
+id = "regulated-duty"
+source = "policy"
+path = "support.md"
+quote = "Records on the Regulated plan are kept for 30 days."
+scope = { plan = "regulated", version = "*" }
+
+[[selectors]]
+id = "version-1-days"
+source = "product-1"
+path = "settings.toml"
+key = "retention.days"
+
+[[selectors]]
+id = "regulated-days-1"
+source = "product-1"
+path = "plans.json"
+key = "plans[id=regulated].retention_days"
+scope = { plan = "regulated" }
+
+[[claims]]
+id = "default"
+text = "Records are kept for 30 days."
+subject = "retention.days"
+operator = "eq"
+value = 30
+unit = "day"
+question = "behavior"
+evidence = ["default-days"]
+
+[[claims.occurrences]]
+source = "guide"
+path = "en/keep.md"
+
+[[claims.occurrences]]
+source = "site"
+path = "en/keep/index.html"
+
+[[claims]]
+id = "default-ar"
+text = "تُحفظ السجلات لمدة 30 يومًا."
+language = "ar"
+subject = "retention.days"
+operator = "eq"
+value = 30
+unit = "day"
+question = "behavior"
+evidence = ["default-days"]
+
+[[claims.occurrences]]
+source = "guide"
+path = "ar/keep.md"
+
+[[claims.occurrences]]
+source = "site"
+path = "ar/keep/index.html"
+
+[[claims]]
+id = "default-fr"
+text = "Les données sont conservées pendant 30 jours."
+language = "fr"
+subject = "retention.days"
+operator = "eq"
+value = 30
+unit = "day"
+question = "behavior"
+evidence = ["default-days"]
+
+[[claims.occurrences]]
+source = "guide"
+path = "fr/keep.md"
+
+[[claims.occurrences]]
+source = "site"
+path = "fr/keep/index.html"
+
+[[claims]]
+id = "regulated"
+text = "Records on the Regulated plan are kept for 30 days."
+subject = "retention.days"
+operator = "eq"
+value = 30
+unit = "day"
+scope = { plan = "regulated" }
+questions = ["behavior", "obligation"]
+evidence = ["regulated-days", "regulated-duty"]
+
+[[claims.occurrences]]
+source = "guide"
+path = "en/keep.md"
+
+[[claims.occurrences]]
+source = "site"
+path = "en/keep/index.html"
+
+[[claims]]
+id = "regulated-ar"
+text = "تُحفظ السجلات في الخطة المنظَّمة لمدة 30 يومًا."
+language = "ar"
+subject = "retention.days"
+operator = "eq"
+value = 30
+unit = "day"
+scope = { plan = "regulated" }
+questions = ["behavior", "obligation"]
+evidence = ["regulated-days", "regulated-duty"]
+
+[[claims.occurrences]]
+source = "guide"
+path = "ar/keep.md"
+
+[[claims.occurrences]]
+source = "site"
+path = "ar/keep/index.html"
+
+[[claims]]
+id = "regulated-fr"
+text = "Les données de la formule Réglementée sont conservées pendant 30 jours."
+language = "fr"
+subject = "retention.days"
+operator = "eq"
+value = 30
+unit = "day"
+scope = { plan = "regulated" }
+questions = ["behavior", "obligation"]
+evidence = ["regulated-days", "regulated-duty"]
+
+[[claims.occurrences]]
+source = "guide"
+path = "fr/keep.md"
+
+[[claims.occurrences]]
+source = "site"
+path = "fr/keep/index.html"
+
+[[claims]]
+id = "duty"
+text = "Records on the Regulated plan are kept for 30 days."
+subject = "retention.days"
+operator = "eq"
+value = 30
+unit = "day"
+scope = { plan = "regulated", version = "*" }
+question = "behavior"
+evidence = ["regulated-days", "regulated-days-1"]
+
+[[claims.occurrences]]
+source = "policy"
+path = "support.md"
+
+[[claims]]
+id = "version-1"
+text = "Records are kept for 30 days."
+subject = "retention.days"
+operator = "eq"
+value = 30
+unit = "day"
+question = "behavior"
+evidence = ["version-1-days"]
+
+[[claims.occurrences]]
+source = "guide-1"
+path = "en/keep.md"

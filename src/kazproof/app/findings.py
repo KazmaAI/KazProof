@@ -1,13 +1,14 @@
 """Open, reopen and move findings with the decisions that they describe. A correction never closes one here."""
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import replace
 from typing import Any
 
 from ..domain import records as r
 from ..domain.wire import plain
-from ..evidence.assess import SEVERITIES, Assessment
+from ..evidence.assess import SEVERITIES, Assessment, decision_id
+from ..evidence.authority import responsible
 from ..evidence.comparisons import IMPACT
 from ..evidence.links import PAIRED, SITE_PAGE, TRANSLATED, WITHDRAWN
 from ..evidence.points import Point, key, points_of
@@ -22,22 +23,58 @@ def _rules(store: Store, item: Assessment) -> bool:
     return store.get(item.occurrence.source).role == "obligation"
 
 
-def _product(item: Assessment) -> dict[str, str]:
+def _product(store: Store, item: Assessment) -> dict[str, str]:
     """The state of the product that the decision rests on."""
-    return {e.id: e.content_digest or e.status for e in item.records if e.kind == "evidence"}
+    return {e.id: e.content_digest or e.status for e in item.records if e.kind == "evidence" and store.get(store.get(e.selector).source).role != "obligation"}
 
 
 def _same_product(store: Store, item: Assessment, found: r.Finding) -> r.Finding | None:
-    """A defect of the product stays open if only the policy was edited. A person has to confirm that the duty was lifted."""
+    """A defect of the product stays open if only the policy or the guide was edited. A person has to confirm that the duty was lifted."""
     before = (found.extra or {}).get("product")
-    if not before or not _rules(store, item):
+    if not before:
         return None
-    now = _product(item)
+    now = _product(store, item)
     held = {i: now.get(i) or ((e := store.find(i)) and (e.content_digest or e.status)) for i in before}
     if held != dict(before):
         return None
-    done = "was removed from the policy" if item.state == "gone" else "was changed in the policy"
-    return replace(found, reason=f"The duty {done}, the product is the same. A person has to confirm that the duty was lifted.", extra={**plain(found.extra), "key": "policy"})
+    gone = item.state == "gone"
+    if _rules(store, item):
+        reason = f"The duty was {'removed from' if gone else 'changed in'} the policy, the product is the same. A person has to confirm that the duty was lifted."
+    else:
+        reason = f"{'The statement was removed, the product is the same' if gone else 'The product is the same as before'}. A policy asked for what the statement said, so a person has to confirm that this is settled."
+    return replace(found, reason=reason if found.status == "open" else found.reason, extra={**plain(found.extra), "key": "policy"})
+
+
+def _noted(found: r.Finding) -> bool:
+    """Whether the reason is the one of `_same_product` and not the words of a person."""
+    return found.status == "open" and (found.extra or {}).get("key") == "policy"
+
+
+def owner_of(store: Store, item: Assessment, latest: Mapping[str, r.Decision] | None = None) -> str:
+    """Who has to act on a contradiction. `latest` holds decisions of the same evaluation that are not written yet."""
+    return _owner(store, item, store.find(r.make_id("finding", item.decision.id)), latest)[0]
+
+
+def _owner(store: Store, item: Assessment, found: r.Finding | None, latest: Mapping[str, r.Decision] | None = None) -> tuple[str, str]:
+    """Who has to act, and a remark if a policy decides that. A guide that repeats a valid promise is right, the product is not."""
+    target = store.get(item.occurrence.source)
+    owner = item.decision.decision_owner or responsible(item.question, target, item.decision.verdict)
+    name = decision_id(item.occurrence.id, "obligation")
+    policy = (latest or {}).get(name) or store.find(name) if owner == "docs" else None
+    if policy is None or policy.method == WITHDRAWN:
+        return owner, ""
+    if policy.verdict == "supported":
+        return "product", " The policy asks for what the statement says, so the product has to be looked at first."
+    if policy.verdict in ("partial", "insufficient", "conflict") and found is not None and found.owner == "product":
+        return "product", " Nobody has confirmed that the policy no longer asks for what the statement says."
+    return owner, ""
+
+
+def beside(store: Store, item: Assessment) -> Iterator[Assessment]:
+    """What else was decided about a statement. A new answer about the policy can change who has to act on it."""
+    for question in ("behavior", "measurement"):
+        if (decision := store.find(decision_id(item.occurrence.id, question))) is not None:
+            yield Assessment(item.occurrence, item.claim, question, decision, "fresh", records=[store.get(e) for e in decision.evidence])
 
 
 def finding_for(store: Store, item: Assessment) -> r.Finding | None:
@@ -47,7 +84,7 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
     found = store.find(ident)
     extra = plain(item.claim.extra) if item.claim.extra else {}
     waits = found is not None and found.status not in (*CLOSED, "awaiting_verification")
-    if waits and decision.method != "review" and (item.state == "gone" or decision.verdict not in ("contradicted", "conflict")) and (kept := _same_product(store, item, found)):
+    if waits and (item.state == "gone" or decision.verdict not in WRONG and decision.method != "review") and (kept := _same_product(store, item, found)):
         return kept
     if item.state == "gone":
         if waits:
@@ -56,22 +93,23 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
         return None
     if decision.method == WITHDRAWN and waits:
         return replace(found, status="awaiting_verification", reason=decision.reason, extra={"key": decision.dependency_key})
-    if decision.verdict in ("contradicted", "conflict"):
-        if found is not None and (found.extra or {}).get("key") == decision.dependency_key:
-            return None
+    if decision.verdict in WRONG:
+        owner, remark = _owner(store, item, found)
+        actual = decision.reason + remark
+        if found is not None and (found.extra or {}).get("key") == decision.dependency_key and found.status in ("accepted", "withdrawn"):
+            return None  # Nothing is new. A person can still find a corrected statement wrong again.
         if found is None and decision.supersedes and decision.method == "carried":
             return None  # The imported finding already describes it.
         kind = "conflict" if decision.verdict == "conflict" else "contradiction"
         severity = extra.get("severity") if extra.get("severity") in SEVERITIES else "Medium"
-        owner = decision.decision_owner or "unassigned"
-        fields = dict(type=kind, severity=severity, title=item.claim.text[:300], owner=owner, actual=decision.reason,
+        fields = dict(type=kind, severity=severity, title=item.claim.text[:300], owner=owner, actual=actual,
                       impact=extra.get("impact") or "Not stated. Severity is the default until a reviewer sets it.",
-                      extra={"key": decision.dependency_key, **({"product": _product(item)} if _rules(store, item) else {})})
+                      extra={"key": decision.dependency_key, **({"product": _product(store, item)} if owner == "product" else {})})
         if found is None:
             return r.Finding(id=ident, rev=1, project=store.project, decisions=(decision.id,), status="open", **fields)
         reopened = found.status in (*CLOSED, "awaiting_verification")
         keep = {k: getattr(found, k) for k in ("severity", "impact")} if not reopened or found.severity != "Medium" else {}
-        return replace(found, status="open" if reopened else found.status, reason="The evidence contradicts the statement again." if reopened else found.reason,
+        return replace(found, status="open" if reopened else found.status, reason="The evidence contradicts the statement again." if reopened else "" if _noted(found) else found.reason,
                        **{**fields, **keep})
     if waits and decision.verdict in ("supported", "partial"):
         return replace(found, status="awaiting_verification", reason="The newest evidence no longer contradicts the statement.",

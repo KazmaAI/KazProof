@@ -76,19 +76,19 @@ Changed
   product  1 value modified
 
 Direct effects: 3 of 7 rechecked answers
-now wrong  High  Records on the Basic plan are kept for 30 days.
+now wrong  High  for product  Records on the Basic plan are kept for 30 days.
     help/guide.md:5  en
     site/index.html:6  en
-  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days. The policy asks for what the statement says, so the product has to be looked at first.
+  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days.
   because of product/settings.toml
-now wrong  High  تُحفظ السجلات في الخطة الأساسية لمدة 30 يومًا.
+now wrong  High  for product  تُحفظ السجلات في الخطة الأساسية لمدة 30 يومًا.
     help/ar/guide.md:5  ar
-  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days. The policy asks for what the statement says, so the product has to be looked at first.
+  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days.
   because of product/settings.toml
 
 Related: 2 statements in 1 group, not rechecked
   2  the same subject retention.days
-A watch would leave: 3 contradicted, 9 supported, 0 waiting for a person, 3 open findings. Nothing was recorded
+A watch would leave: 3 contradicted, 9 supported, 0 waiting for a person, 3 open findings (product 3). Nothing was recorded
 
 $ kazproof watch project.toml
 Compared with the evaluation at 2027-07-15T00:00:00Z
@@ -97,19 +97,19 @@ Changed
   product  1 value modified
 
 Direct effects: 3 of 7 rechecked answers
-now wrong  High  Records on the Basic plan are kept for 30 days.
+now wrong  High  for product  Records on the Basic plan are kept for 30 days.
     help/guide.md:5  en
     site/index.html:6  en
-  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days. The policy asks for what the statement says, so the product has to be looked at first.
+  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days.
   because of product/settings.toml
-now wrong  High  تُحفظ السجلات في الخطة الأساسية لمدة 30 يومًا.
+now wrong  High  for product  تُحفظ السجلات في الخطة الأساسية لمدة 30 يومًا.
     help/ar/guide.md:5  ar
-  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days. The policy asks for what the statement says, so the product has to be looked at first.
+  behavior: supported → contradicted. default-days: stated 30 days, observed 14 days.
   because of product/settings.toml
 
 Related: 2 statements in 1 group, not rechecked
   2  the same subject retention.days
-Standing: 3 contradicted, 9 supported, 0 waiting for a person, 3 open findings
+Standing: 3 contradicted, 9 supported, 0 waiting for a person, 3 open findings (product 3)
 ```
 
 Three places are wrong now, among them the translation. The Enterprise plan has its own setting and version 1 has its own product, so their statements are listed only as related. The status is 1 because something new needs attention.
@@ -123,7 +123,8 @@ claim   claim:retention-basic@1
 scope   plan basic
 states  retention.days eq 30 day
 help/guide.md:5  en  resolved
-  behavior: contradicted  default-days: stated 30 days, observed 14 days. The policy asks for what the statement says, so the product has to be looked at first.
+  behavior: contradicted  default-days: stated 30 days, observed 14 days.
+    finding for product: High  open  The policy asks for what the statement says, so the product has to be looked at first.
     product/settings.toml retention.days  settings.toml:3  days = 14
     set aside: drafts answers obligation, not behavior
     set aside: policy answers obligation, not behavior
@@ -133,7 +134,8 @@ help/guide.md:5  en  resolved
     set aside: drafts is a draft
     set aside: it takes effect on 2027-08-01T00:00:00Z
 site/index.html:6  en  resolved
-  behavior: contradicted  default-days: stated 30 days, observed 14 days. The policy asks for what the statement says, so the product has to be looked at first.
+  behavior: contradicted  default-days: stated 30 days, observed 14 days.
+    finding for product: High  open  The policy asks for what the statement says, so the product has to be looked at first.
     product/settings.toml retention.days  settings.toml:3  days = 14
     set aside: drafts answers obligation, not behavior
     set aside: policy answers obligation, not behavior
@@ -164,37 +166,28 @@ No file changes here. A new policy applies from August. Until then the old one c
 ```console
 $ kazproof watch project.toml --as-of 2027-07-31T23:59:59Z
 No change since the evaluation at 2027-07-15T00:00:00Z.
-Standing: 3 contradicted, 9 supported, 0 waiting for a person, 3 open findings
+Standing: 3 contradicted, 9 supported, 0 waiting for a person, 3 open findings (product 3)
 
 $ kazproof watch project.toml --as-of 2027-08-01T00:00:00Z
 Compared with the evaluation at 2027-07-31T23:59:59Z, now at 2027-08-01T00:00:00Z
 
-Direct effects: 6 of 6 rechecked answers
-now wrong  High  Records on the Basic plan are kept for 30 days.
+Direct effects: 3 of 6 rechecked answers
+now wrong  High  for docs  Records on the Basic plan are kept for 30 days.
     help/guide.md:5  en
     site/index.html:6  en
   obligation: supported → contradicted. policy-days-august: stated 30 days, observed 14 days.
   because a date passed on 2027-08-01T00:00:00Z
-now wrong  High  تُحفظ السجلات في الخطة الأساسية لمدة 30 يومًا.
+now wrong  High  for docs  تُحفظ السجلات في الخطة الأساسية لمدة 30 يومًا.
     help/ar/guide.md:5  ar
   obligation: supported → contradicted. policy-days-august: stated 30 days, observed 14 days.
-  because a date passed on 2027-08-01T00:00:00Z
-still wrong for another reason  High  Records on the Basic plan are kept for 30 days.
-    help/guide.md:5  en
-    site/index.html:6  en
-  behavior: contradicted → contradicted. default-days: stated 30 days, observed 14 days.
-  because a date passed on 2027-08-01T00:00:00Z
-still wrong for another reason  High  تُحفظ السجلات في الخطة الأساسية لمدة 30 يومًا.
-    help/ar/guide.md:5  ar
-  behavior: contradicted → contradicted. default-days: stated 30 days, observed 14 days.
   because a date passed on 2027-08-01T00:00:00Z
 
 Related: 2 statements in 1 group, not rechecked
   2  the same subject retention.days
-Standing: 6 contradicted, 6 supported, 0 waiting for a person, 6 open findings
+Standing: 6 contradicted, 6 supported, 0 waiting for a person, 6 open findings (docs 6)
 ```
 
-From August the policy says 14 days as well. Now the guide is what has to change, so the findings of section 2 move on to the owner `docs`, with the date as the reason. The three new ones say that the guide contradicts the policy.
+From August the policy says 14 days as well. Now the guide is what has to change, so the findings of section 2 move on to the owner `docs`. The three new ones say that the guide contradicts the policy.
 
 ## 4. Move and reword
 
@@ -215,7 +208,7 @@ Changed
   help  1 file reformatted, 1 file renamed
 
 Direct effects: 0 of 6 rechecked answers
-Standing: 6 contradicted, 6 supported, 0 waiting for a person, 6 open findings
+Standing: 6 contradicted, 6 supported, 0 waiting for a person, 6 open findings (docs 6)
 ```
 
 Now the sentence disappears. KazProof does not guess whether the new wording means the same.
@@ -241,11 +234,11 @@ lost its place  Medium  Exports contain at most 5000 rows.
 
 Not covered: 1
   help/start/guide.md:13  text without a recorded statement  Sample Help > Export
-Standing: 6 contradicted, 6 supported, 1 waiting for a person, 6 open findings
+Standing: 6 contradicted, 6 supported, 1 waiting for a person, 6 open findings (docs 6)
 
 $ kazproof watch project.toml --as-of 2027-08-01T00:00:00Z --full
 No change since the evaluation at 2027-08-01T00:00:00Z.
-Standing: 6 contradicted, 6 supported, 1 waiting for a person, 6 open findings
+Standing: 6 contradicted, 6 supported, 1 waiting for a person, 6 open findings (docs 6)
 ```
 
 `--full` rechecks everything from the content and compares the answers with the incremental ones. A difference would be reported as a missed invalidation.
@@ -279,11 +272,11 @@ $ kazproof watch project.toml
 First evaluation at 2027-07-15T00:00:00Z
 
 Direct effects: 0 of 5 rechecked answers
-Standing: 1 insufficient, 4 supported, 0 waiting for a person, 1 open finding
+Standing: 1 insufficient, 4 supported, 0 waiting for a person, 1 open finding (docs 1)
 
 $ kazproof watch project.toml
 No change since the evaluation at 2027-07-15T00:00:00Z.
-Standing: 1 insufficient, 4 supported, 0 waiting for a person, 1 open finding
+Standing: 1 insufficient, 4 supported, 0 waiting for a person, 1 open finding (docs 1)
 ```
 
 ```diff
@@ -308,7 +301,7 @@ needs a new review  Medium  تُحفظ السجلات في الخطة الأسا
     help/ar/guide.md:5  ar
   behavior: was supported. settings.toml:3: “days = 30” became “days = 14”
   because of product/settings.toml
-Standing: 1 insufficient, 4 supported, 2 waiting for a person, 1 open finding
+Standing: 1 insufficient, 4 supported, 2 waiting for a person, 1 open finding (docs 1)
 
 $ kazproof review list project.toml
 2 statements waiting for a person

@@ -80,7 +80,7 @@ $ kazproof audit project.toml
 Evaluated at 2027-07-02T00:00:00Z
 pages shown differently  6
 pages shown as written   1
-open findings            6
+open findings            6  (publication 6)
 not linked               0
 waiting for a person     0
 ```
@@ -103,21 +103,21 @@ Changed
   pages  1 value modified
 
 Direct effects: 3 of 5 rechecked answers
-now wrong  Medium  Readers get pages/en/index.md as written at site/en/index.html
+now wrong  Medium  for publication  Readers get pages/en/index.md as written at site/en/index.html
     pages/en/index.md  en
   publication: supported → contradicted. site/en/index.html: The site still shows “Edit this page”. i18n/en.json says “Improve this page” now.
   because of pages/i18n/en.json
-still wrong for another reason  High  Readers get pages/en/delete.md as written at site/en/delete/index.html
+still wrong for another reason  High  for publication  Readers get pages/en/delete.md as written at site/en/delete/index.html
     pages/en/delete.md  en
   publication: still contradicted
     new: The site still shows “Edit this page”. i18n/en.json says “Improve this page” now
   because of pages/i18n/en.json
-still wrong for another reason  High  Readers get pages/en/export.md as written at site/en/export/index.html
+still wrong for another reason  High  for publication  Readers get pages/en/export.md as written at site/en/export/index.html
     pages/en/export.md  en
   publication: still contradicted
     new: The site still shows “Edit this page”. i18n/en.json says “Improve this page” now
   because of pages/i18n/en.json
-Standing: 7 pages shown differently, 0 waiting for a person, 7 open findings
+Standing: 7 pages shown differently, 0 waiting for a person, 7 open findings (publication 7)
 ```
 
 The old label is recognised because an earlier capture had it. The same works for passages and for titles in menus: the answer names the last revision that said so.
@@ -138,7 +138,7 @@ Changed
   site  1 passage modified
 
 Direct effects: 2 of 5 rechecked answers
-still wrong for another reason  High  Readers get pages/en/delete.md as written at site/en/delete/index.html
+still wrong for another reason  High  for publication  Readers get pages/en/delete.md as written at site/en/delete/index.html
     pages/en/delete.md  en
   publication: still contradicted
     no longer: “Only administrators can delete records. This cannot be undone.” is not shown on screens up to 600 px, site.css:4 hides it
@@ -147,7 +147,7 @@ now supported  High  Readers get pages/ar/delete.md as written at site/ar/delete
     pages/ar/delete.md  ar
   publication: contradicted → supported. site/ar/delete/index.html: readers get what was written, 5 of 5 passages were compared.
   because of site/site.css
-Standing: 6 pages shown differently, 1 page shown as written, 0 waiting for a person, 7 open findings
+Standing: 6 pages shown differently, 1 page shown as written, 0 waiting for a person, 7 open findings (publication 7, 1 to verify)
 ```
 
 The finding waits for a verification now. A corrected site never closes a finding by itself.

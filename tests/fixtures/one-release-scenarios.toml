@@ -1,0 +1,347 @@
+# Expected results of the example one-release, written by hand from its files before the first run.
+# The engine never reads this file. Only the test harness does.
+#
+# Each row says: place, what stands there, question, verdict, finding.
+# `page` is the published page as a whole, `version` is a translated page compared with the English one.
+# A finding is `-` or its state and owner, such as `open:docs`. `fixed:docs` waits for somebody to verify the correction.
+# `waiting` as a verdict means that a person has to look at the statement again. `removed` means that a person confirmed its removal.
+#
+# `usual` is the state before each scenario. A person confirmed the two French pages, because there is no vocabulary for French.
+# `now` lists the rows that differ. All other rows have to be as usual. A scenario with `after` continues another one.
+
+usual = [
+  "guide/en/keep.md           default       behavior     supported  -",
+  "guide/ar/keep.md           default-ar    behavior     supported  -",
+  "guide/fr/keep.md           default-fr    behavior     supported  -",
+  "site/en/keep/index.html    default       behavior     supported  -",
+  "site/ar/keep/index.html    default-ar    behavior     supported  -",
+  "site/fr/keep/index.html    default-fr    behavior     supported  -",
+  "guide/en/keep.md           regulated     behavior     supported  -",
+  "guide/ar/keep.md           regulated-ar  behavior     supported  -",
+  "guide/fr/keep.md           regulated-fr  behavior     supported  -",
+  "site/en/keep/index.html    regulated     behavior     supported  -",
+  "site/ar/keep/index.html    regulated-ar  behavior     supported  -",
+  "site/fr/keep/index.html    regulated-fr  behavior     supported  -",
+  "guide/en/keep.md           regulated     obligation   supported  -",
+  "guide/ar/keep.md           regulated-ar  obligation   supported  -",
+  "guide/fr/keep.md           regulated-fr  obligation   supported  -",
+  "site/en/keep/index.html    regulated     obligation   supported  -",
+  "site/ar/keep/index.html    regulated-ar  obligation   supported  -",
+  "site/fr/keep/index.html    regulated-fr  obligation   supported  -",
+  "policy/support.md          duty          behavior     supported  -",
+  "guide-1/en/keep.md         version-1     behavior     supported  -",
+  "site/en/keep/index.html    page          publication  supported  -",
+  "site/ar/keep/index.html    page          publication  supported  -",
+  "site/fr/keep/index.html    page          publication  supported  -",
+  "site/en/delete/index.html  page          publication  supported  -",
+  "site/ar/delete/index.html  page          publication  supported  -",
+  "site/fr/delete/index.html  page          publication  supported  -",
+  "guide/ar/keep.md           version       translation  supported  -",
+  "guide/fr/keep.md           version       translation  supported  -",
+  "guide/ar/delete.md         version       translation  supported  -",
+  "guide/fr/delete.md         version       translation  supported  -",
+]
+
+# The same release, read from a server. `fails` lists pages that answer with an error.
+
+[[served]]
+name = "a published translation cannot be fetched"
+why = "Nothing is known about this page now. It is not gone, it is not right, and the release does not pass."
+exit = 3
+fails = ["/ar/delete/"]
+now = ["site/ar/delete/index.html  page  publication  insufficient  -"]
+
+[[served]]
+name = "the defect of a translation is known and the page cannot be fetched any more"
+why = "The template lost the Arabic warning. While the server fails, nobody can say that it is back."
+exit = 3
+fails = ["/ar/delete/"]
+before = "the template loses the Arabic warning"
+now = ["site/ar/delete/index.html  page  publication  insufficient  open:publication"]
+
+[[scenario]]
+name = "nothing changes"
+exit = 0
+now = []
+
+[[scenario]]
+name = "a comment changes"
+exit = 0
+replace = [{ file = "product/settings.toml", old = "# Defaults of version 2.", new = "# What a new workspace starts with." }]
+now = []
+
+[[scenario]]
+name = "the default becomes 14 days"
+why = "The Regulated plan has its own value and the old edition is about version 1. Nobody promised the default, so the texts are what is wrong."
+exit = 1
+replace = [{ file = "product/settings.toml", old = "days = 30", new = "days = 14" }]
+now = [
+  "guide/en/keep.md         default     behavior  contradicted  open:docs",
+  "guide/ar/keep.md         default-ar  behavior  contradicted  open:docs",
+  "guide/fr/keep.md         default-fr  behavior  contradicted  open:docs",
+  "site/en/keep/index.html  default     behavior  contradicted  open:docs",
+  "site/ar/keep/index.html  default-ar  behavior  contradicted  open:docs",
+  "site/fr/keep/index.html  default-fr  behavior  contradicted  open:docs",
+]
+
+[[scenario]]
+name = "the Regulated plan gets 14 days as well"
+why = "The policy promises 30 days for this plan. The guide repeats the promise, so the product has to be looked at."
+after = "the default becomes 14 days"
+exit = 1
+replace = [{ file = "product/plans.json", old = '"retention_days": 30', new = '"retention_days": 14' }]
+now = [
+  "guide/en/keep.md         default       behavior  contradicted  open:docs",
+  "guide/ar/keep.md         default-ar    behavior  contradicted  open:docs",
+  "guide/fr/keep.md         default-fr    behavior  contradicted  open:docs",
+  "site/en/keep/index.html  default       behavior  contradicted  open:docs",
+  "site/ar/keep/index.html  default-ar    behavior  contradicted  open:docs",
+  "site/fr/keep/index.html  default-fr    behavior  contradicted  open:docs",
+  "guide/en/keep.md         regulated     behavior  contradicted  open:product",
+  "guide/ar/keep.md         regulated-ar  behavior  contradicted  open:product",
+  "guide/fr/keep.md         regulated-fr  behavior  contradicted  open:product",
+  "site/en/keep/index.html  regulated     behavior  contradicted  open:product",
+  "site/ar/keep/index.html  regulated-ar  behavior  contradicted  open:product",
+  "site/fr/keep/index.html  regulated-fr  behavior  contradicted  open:product",
+  "policy/support.md        duty          behavior  contradicted  open:product",
+]
+
+[[scenario]]
+name = "only the Regulated plan gets 14 days"
+exit = 1
+replace = [{ file = "product/plans.json", old = '"retention_days": 30', new = '"retention_days": 14' }]
+now = [
+  "guide/en/keep.md         regulated     behavior  contradicted  open:product",
+  "guide/ar/keep.md         regulated-ar  behavior  contradicted  open:product",
+  "guide/fr/keep.md         regulated-fr  behavior  contradicted  open:product",
+  "site/en/keep/index.html  regulated     behavior  contradicted  open:product",
+  "site/ar/keep/index.html  regulated-ar  behavior  contradicted  open:product",
+  "site/fr/keep/index.html  regulated-fr  behavior  contradicted  open:product",
+  "policy/support.md        duty          behavior  contradicted  open:product",
+]
+
+[[scenario]]
+name = "somebody edits the English guide instead of the product"
+why = "The promise in the policy is still broken. The statement that stood in the guide is gone, and only a person can say that this is right. The Arabic and French versions still say 30 days."
+after = "only the Regulated plan gets 14 days"
+exit = 3
+rebuild = true
+replace = [{ file = "guide/en/keep.md", old = "Records on the Regulated plan are kept for 30 days.", new = "Records on the Regulated plan are kept for 14 days." }]
+now = [
+  "guide/en/keep.md         regulated     behavior     waiting       open:product",
+  "guide/en/keep.md         regulated     obligation   waiting       -",
+  "guide/ar/keep.md         regulated-ar  behavior     contradicted  open:product",
+  "guide/fr/keep.md         regulated-fr  behavior     contradicted  open:product",
+  "site/en/keep/index.html  regulated     behavior     waiting       open:product",
+  "site/en/keep/index.html  regulated     obligation   waiting       -",
+  "site/ar/keep/index.html  regulated-ar  behavior     contradicted  open:product",
+  "site/fr/keep/index.html  regulated-fr  behavior     contradicted  open:product",
+  "policy/support.md        duty          behavior     contradicted  open:product",
+  "guide/ar/keep.md         version       translation  contradicted  open:translation",
+  "guide/fr/keep.md         version       translation  contradicted  open:translation",
+]
+
+[[scenario]]
+name = "somebody edits the policy instead of the product"
+why = "The promise can be withdrawn or only reworded. Nobody has confirmed either, so all findings stay with the product."
+after = "only the Regulated plan gets 14 days"
+exit = 3
+replace = [{ file = "policy/support.md", old = "30 days", new = "14 days" }]
+now = [
+  "guide/en/keep.md         regulated     behavior    contradicted  open:product",
+  "guide/ar/keep.md         regulated-ar  behavior    contradicted  open:product",
+  "guide/fr/keep.md         regulated-fr  behavior    contradicted  open:product",
+  "site/en/keep/index.html  regulated     behavior    contradicted  open:product",
+  "site/ar/keep/index.html  regulated-ar  behavior    contradicted  open:product",
+  "site/fr/keep/index.html  regulated-fr  behavior    contradicted  open:product",
+  "guide/en/keep.md         regulated     obligation  insufficient  -",
+  "guide/ar/keep.md         regulated-ar  obligation  insufficient  -",
+  "guide/fr/keep.md         regulated-fr  obligation  insufficient  -",
+  "site/en/keep/index.html  regulated     obligation  insufficient  -",
+  "site/ar/keep/index.html  regulated-ar  obligation  insufficient  -",
+  "site/fr/keep/index.html  regulated-fr  obligation  insufficient  -",
+  "policy/support.md        duty          behavior    waiting       open:product",
+]
+
+[[scenario]]
+name = "the promise is withdrawn and the guide still repeats it"
+why = "A person confirmed that. Now only the texts are wrong. The claims file still names a sentence that the policy no longer has, so the evidence is not complete."
+after = "somebody edits the policy instead of the product"
+exit = 3
+review = [
+  ["remove", "policy/support.md", "duty"],
+  ["decide", "contradicted", "obligation"],
+]
+now = [
+  "guide/en/keep.md         regulated     behavior    contradicted  open:docs",
+  "guide/ar/keep.md         regulated-ar  behavior    contradicted  open:docs",
+  "guide/fr/keep.md         regulated-fr  behavior    contradicted  open:docs",
+  "site/en/keep/index.html  regulated     behavior    contradicted  open:docs",
+  "site/ar/keep/index.html  regulated-ar  behavior    contradicted  open:docs",
+  "site/fr/keep/index.html  regulated-fr  behavior    contradicted  open:docs",
+  "guide/en/keep.md         regulated     obligation  contradicted  open:docs",
+  "guide/ar/keep.md         regulated-ar  obligation  contradicted  open:docs",
+  "guide/fr/keep.md         regulated-fr  obligation  contradicted  open:docs",
+  "site/en/keep/index.html  regulated     obligation  contradicted  open:docs",
+  "site/ar/keep/index.html  regulated-ar  obligation  contradicted  open:docs",
+  "site/fr/keep/index.html  regulated-fr  obligation  contradicted  open:docs",
+  "policy/support.md        duty          behavior    removed       fixed:product",
+]
+
+[[scenario]]
+name = "the claims file follows the new policy"
+why = "The same without a decision by hand. The rule reads 14 days in the policy."
+after = "somebody edits the policy instead of the product"
+exit = 1
+replace = [{ file = "claims.toml", old = "quote = \"Records on the Regulated plan are kept for 30 days.\"", new = "quote = \"Records on the Regulated plan are kept for 14 days.\"" }]
+claims = true
+review = [["remove", "policy/support.md", "duty"]]
+now = [
+  "guide/en/keep.md         regulated     behavior    contradicted  open:docs",
+  "guide/ar/keep.md         regulated-ar  behavior    contradicted  open:docs",
+  "guide/fr/keep.md         regulated-fr  behavior    contradicted  open:docs",
+  "site/en/keep/index.html  regulated     behavior    contradicted  open:docs",
+  "site/ar/keep/index.html  regulated-ar  behavior    contradicted  open:docs",
+  "site/fr/keep/index.html  regulated-fr  behavior    contradicted  open:docs",
+  "guide/en/keep.md         regulated     obligation  contradicted  open:docs",
+  "guide/ar/keep.md         regulated-ar  obligation  contradicted  open:docs",
+  "guide/fr/keep.md         regulated-fr  obligation  contradicted  open:docs",
+  "site/en/keep/index.html  regulated     obligation  contradicted  open:docs",
+  "site/ar/keep/index.html  regulated-ar  obligation  contradicted  open:docs",
+  "site/fr/keep/index.html  regulated-fr  obligation  contradicted  open:docs",
+  "policy/support.md        duty          behavior    removed       fixed:product",
+]
+
+[[scenario]]
+name = "the guide was edited and the product is corrected later"
+why = "Now the product has changed, so the promise is kept. The lost sentences still wait for a person, and the translations differ from the English page."
+after = "somebody edits the English guide instead of the product"
+exit = 3
+replace = [{ file = "product/plans.json", old = '"retention_days": 14', new = '"retention_days": 30' }]
+now = [
+  "guide/en/keep.md         regulated     behavior     waiting       fixed:product",
+  "guide/en/keep.md         regulated     obligation   waiting       -",
+  "guide/ar/keep.md         regulated-ar  behavior     supported     fixed:product",
+  "guide/fr/keep.md         regulated-fr  behavior     supported     fixed:product",
+  "site/en/keep/index.html  regulated     behavior     waiting       fixed:product",
+  "site/en/keep/index.html  regulated     obligation   waiting       -",
+  "site/ar/keep/index.html  regulated-ar  behavior     supported     fixed:product",
+  "site/fr/keep/index.html  regulated-fr  behavior     supported     fixed:product",
+  "policy/support.md        duty          behavior     supported     fixed:product",
+  "guide/ar/keep.md         version       translation  contradicted  open:translation",
+  "guide/fr/keep.md         version       translation  contradicted  open:translation",
+]
+
+[[scenario]]
+name = "the product keeps its promise again"
+why = "A correction is not verified because the next run is clean. Until somebody has verified it, the audit does not pass."
+after = "only the Regulated plan gets 14 days"
+exit = 1
+replace = [{ file = "product/plans.json", old = '"retention_days": 14', new = '"retention_days": 30' }]
+now = [
+  "guide/en/keep.md         regulated     behavior  supported  fixed:product",
+  "guide/ar/keep.md         regulated-ar  behavior  supported  fixed:product",
+  "guide/fr/keep.md         regulated-fr  behavior  supported  fixed:product",
+  "site/en/keep/index.html  regulated     behavior  supported  fixed:product",
+  "site/ar/keep/index.html  regulated-ar  behavior  supported  fixed:product",
+  "site/fr/keep/index.html  regulated-fr  behavior  supported  fixed:product",
+  "policy/support.md        duty          behavior  supported  fixed:product",
+]
+
+[[scenario]]
+name = "version 1 was changed afterwards"
+why = "Only the edition for this version speaks about it."
+exit = 1
+replace = [{ file = "product-1/settings.toml", old = "days = 30", new = "days = 14" }]
+now = ["guide-1/en/keep.md  version-1  behavior  contradicted  open:docs"]
+
+[[scenario]]
+name = "version 1 breaks the promise"
+why = "The policy names no version, so it holds for the old one too. The current guide says nothing about it."
+exit = 1
+replace = [{ file = "product-1/plans.json", old = '"retention_days": 30', new = '"retention_days": 14' }]
+now = ["policy/support.md  duty  behavior  contradicted  open:product"]
+
+[[scenario]]
+name = "the warning is hidden on small screens"
+why = "The guide and its translations are right. Readers with a phone still do not see the warning."
+exit = 1
+replace = [{ file = "site/site.css", old = ".warning { border: 1px solid }", new = ".warning { border: 1px solid }\n@media (max-width: 600px) {\n  .warning { display: none }\n}" }]
+now = [
+  "site/en/delete/index.html  page  publication  contradicted  open:publication",
+  "site/ar/delete/index.html  page  publication  contradicted  open:publication",
+  "site/fr/delete/index.html  page  publication  contradicted  open:publication",
+]
+
+[[scenario]]
+name = "the template loses the Arabic warning"
+exit = 1
+replace = [{ file = "site/ar/delete/index.html", old = '<div class="warning"><p>يمكن للمسؤولين فقط حذف السجلات. لا يمكن التراجع عن ذلك.</p></div>', new = "" }]
+now = ["site/ar/delete/index.html  page  publication  contradicted  open:publication"]
+
+[[scenario]]
+name = "the Arabic version lets all users delete"
+why = "The site shows exactly what the translator wrote, so the page is as written and the translation is wrong."
+exit = 1
+rebuild = true
+replace = [{ file = "guide/ar/delete.md", old = "يمكن للمسؤولين فقط حذف السجلات.", new = "يمكن لجميع المستخدمين حذف السجلات." }]
+now = ["guide/ar/delete.md  version  translation  contradicted  open:translation"]
+
+[[scenario]]
+name = "the Arabic version is corrected and the site is not built again"
+why = "A correct source never clears the page that readers get."
+after = "the Arabic version lets all users delete"
+exit = 1
+replace = [{ file = "guide/ar/delete.md", old = "يمكن لجميع المستخدمين حذف السجلات.", new = "يمكن للمسؤولين فقط حذف السجلات." }]
+now = [
+  "guide/ar/delete.md         version  translation  supported     fixed:translation",
+  "site/ar/delete/index.html  page     publication  contradicted  open:publication",
+]
+
+[[scenario]]
+name = "the English page changes and nobody translates it"
+why = "The confirmation of the French page was about the old text. The words cannot be compared, so a person has to look again."
+exit = 3
+rebuild = true
+replace = [{ file = "guide/en/delete.md", old = "Only administrators can delete records.", new = "All users can delete records." }]
+now = [
+  "guide/ar/delete.md  version  translation  contradicted  open:translation",
+  "guide/fr/delete.md  version  translation  insufficient  -",
+]
+
+[[scenario]]
+name = "the English page is put back"
+why = "The answer of a person never returns silently, so somebody has to look at the French page again."
+after = "the English page changes and nobody translates it"
+exit = 3
+rebuild = true
+replace = [{ file = "guide/en/delete.md", old = "All users can delete records.", new = "Only administrators can delete records." }]
+now = [
+  "guide/ar/delete.md  version  translation  supported     fixed:translation",
+  "guide/fr/delete.md  version  translation  insufficient  -",
+]
+
+[[scenario]]
+name = "the French version names another number of days"
+why = "Figures are compared without a vocabulary. The sentence that the claims file names is gone from both places."
+exit = 3
+rebuild = true
+replace = [{ file = "guide/fr/keep.md", old = "sont conservées pendant 30 jours.\n\nLes", new = "sont conservées pendant 3 jours.\n\nLes" }]
+now = [
+  "guide/fr/keep.md         default-fr  behavior     waiting       -",
+  "site/fr/keep/index.html  default-fr  behavior     waiting       -",
+  "guide/fr/keep.md         version     translation  contradicted  open:translation",
+]
+
+[[scenario]]
+name = "the French note for the support team is no longer left out on purpose"
+why = "What a project declares is no defect. The same gap without a declaration is one."
+exit = 1
+replace = [{ file = "project.toml", old = ', "Pour l’équipe d’assistance"]', new = "]" }]
+now = ["site/fr/delete/index.html  page  publication  contradicted  open:publication"]
+
+[[scenario]]
+name = "an Arabic page is not published"
+exit = 1
+delete = ["site/ar/delete/index.html"]
+now = ["site/ar/delete/index.html  page  publication  contradicted  open:publication"]

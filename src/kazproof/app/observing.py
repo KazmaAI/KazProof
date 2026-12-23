@@ -20,6 +20,7 @@ from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, surface
 from .auditing import anchor, audit, evaluate, evaluated, inputs, moment_of, packet_id, standing, summary_line
 from .capture import completeness, current_view, dated, take, view_of
+from .findings import owner_of
 from .outcome import Outcome, count
 from .tracing import steps, title
 from .workspace import open_store
@@ -57,7 +58,7 @@ class Reporter:
         known = [s for s in found if s in SEVERITIES]
         return min(known, key=SEVERITIES.index) if known else "Medium"
 
-    def __call__(self, item: Assessment) -> dict[str, Any] | None:
+    def __call__(self, item: Assessment, latest: Mapping[str, r.Decision]) -> dict[str, Any] | None:
         if item.decision is None or item.occurrence.method in PAIRED and item.decision.method == WITHDRAWN:
             return None  # A page that was removed needs no answer. What the site still shows of it is told on its own.
         prior = self.store.find(item.decision.id)
@@ -73,7 +74,7 @@ class Reporter:
         return {"occurrence": place.id, "claim": item.claim.id, "decision": item.decision.id, "question": item.question, "text": item.claim.text,
                 "source": place.source.partition(":")[2], "place": place.locator.label() if place.locator.path else place.path, "language": place.language,
                 "before": before, "after": after, "state": item.state, "rank": rank(before, after, item.state),
-                "severity": self.severity(item, older), "reason": item.decision.reason if item.state in ("new", "revised") else "; ".join(item.reasons),
+                "severity": self.severity(item, older), "owner": owner_of(self.store, item, latest) if after in WRONG and item.state not in ("gone", "stale") else None, "reason": item.decision.reason if item.state in ("new", "revised") else "; ".join(item.reasons),
                 "changes": list(item.reasons), "unexplained": missed, "path": steps(self.store, self.affected.occurrences.get(place.id, ()))}
 
 
@@ -206,10 +207,10 @@ def _direct_lines(rows: list[dict[str, Any]]) -> list[str]:
     """Equal effects share an entry, but every place is printed."""
     groups: dict[tuple[Any, ...], list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
-        groups[(row["rank"], row["severity"], row["text"], row["question"], row["after"], row["reason"])].append(row)
+        groups[(row["rank"], row["severity"], row["text"], row["question"], row["after"], row["reason"], row.get("owner"))].append(row)
     lines = []
-    for (level, severity, text, question, after, reason), members in groups.items():
-        lines.append(f"{LABELS[level]}  {severity}  {text[:160]}")
+    for (level, severity, text, question, after, reason, owner), members in groups.items():
+        lines.append(f"{LABELS[level]}  {severity}  {f'for {owner}  ' if owner else ''}{text[:160]}")
         lines += [f"    {m['source']}/{m['place']}  {m['language']}" for m in members]
         was = members[0]["before"] or "not decided"
         if question in ("publication", "translation") and was == after and members[0]["changes"]:  # The other differences of the page are known.
