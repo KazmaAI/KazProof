@@ -1,0 +1,311 @@
+# How often, on which day and for how long. Written and labelled before the first run, which gave 15 of 17 cases.
+# One label named the unit in another way than the message does. One was a real error, a month behind an attached conjunction.
+
+[[case]]
+name = "equal rhythms in other words"
+original = '''
+# Backups
+
+Backups run every night at the same time.
+
+The database is checked weekly, and the report arrives every month.
+
+We test the restore twice a year.
+'''
+version = '''
+# النسخ الاحتياطية
+
+تُجرى النسخ الاحتياطية كل ليلة في الوقت نفسه.
+
+تُفحص قاعدة البيانات أسبوعيًا، ويصل التقرير شهريًا.
+
+نختبر الاستعادة مرتين في السنة.
+'''
+
+[[case]]
+name = "another rhythm"
+original = '''
+# Backups
+
+Backups run every hour.
+
+The database is checked every week.
+'''
+version = '''
+# النسخ الاحتياطية
+
+تُجرى النسخ الاحتياطية يوميًا.
+
+تُفحص قاعدة البيانات كل أسبوع.
+'''
+finds = ["High value: every hour"]
+
+[[case]]
+name = "an adjective says another rhythm"
+original = '''
+# Reports
+
+You receive a weekly report by email.
+
+The annual plan costs less than the monthly plan.
+'''
+version = '''
+# التقارير
+
+تتلقى تقريرًا شهريًا عبر البريد الإلكتروني.
+
+تكلف الخطة السنوية أقل من الخطة الشهرية.
+'''
+finds = ["High value: every week"]
+
+[[case]]
+name = "a number of days and an adverb are the same rhythm"
+original = '''
+# Passwords
+
+The key is renewed every 7 days.
+
+The certificate is renewed every 12 months.
+
+Logs are deleted every 24 hours.
+'''
+version = '''
+# كلمات المرور
+
+يُجدَّد المفتاح أسبوعيًا.
+
+تُجدَّد الشهادة سنويًا.
+
+تُحذف السجلات يوميًا.
+'''
+
+[[case]]
+name = "every two weeks and every other week"
+original = '''
+# Payments
+
+Salaries are paid every other week.
+
+Taxes are paid every quarter.
+'''
+version = '''
+# المدفوعات
+
+تُدفع الرواتب كل أسبوعين.
+
+تُدفع الضرائب كل ثلاثة أشهر.
+'''
+
+[[case]]
+name = "every two weeks became every week"
+original = '''
+# Payments
+
+Salaries are paid every two weeks.
+'''
+version = '''
+# المدفوعات
+
+تُدفع الرواتب كل أسبوع.
+'''
+finds = ["High value: every 2 weeks"]
+
+[[case]]
+name = "the rhythm is lost"
+original = '''
+# Safety
+
+Check the filter every month.
+
+Close the valve before you start.
+'''
+version = '''
+# السلامة
+
+افحص المرشح.
+
+أغلق الصمام قبل أن تبدأ.
+'''
+finds = ["open Medium meaning: every month"]
+
+[[case]]
+name = "opening hours"
+original = '''
+# Opening hours
+
+We are open from Sunday to Thursday.
+
+On Fridays and Saturdays the office is closed.
+'''
+version = '''
+# ساعات العمل
+
+نعمل من الأحد إلى الخميس.
+
+المكتب مغلق أيام الجمعة والسبت.
+'''
+
+[[case]]
+name = "another day"
+original = '''
+# Opening hours
+
+We are open from Sunday to Thursday.
+
+The market takes place every Saturday.
+'''
+version = '''
+# ساعات العمل
+
+نعمل من الأحد إلى الأربعاء.
+
+يُقام السوق كل يوم سبت.
+'''
+finds = ["High value: Thursday"]
+
+[[case]]
+name = "months"
+original = '''
+# Season
+
+The pool is open from May to September.
+
+New prices apply from January.
+'''
+version = '''
+# الموسم
+
+المسبح مفتوح من مايو إلى سبتمبر.
+
+تسري الأسعار الجديدة ابتداءً من فبراير.
+'''
+finds = ["High value: January"]
+
+[[case]]
+name = "months of both Arabic calendars"
+original = '''
+# Season
+
+The pool is open in July and August.
+'''
+version = '''
+# الموسم
+
+المسبح مفتوح في تموز وآب.
+'''
+
+[[case]]
+name = "spans of one"
+original = '''
+# Retention
+
+We keep invoices for a year.
+
+You can restore a file within a week.
+
+The link works for an hour.
+'''
+version = '''
+# الاحتفاظ
+
+نحتفظ بالفواتير لمدة سنة.
+
+يمكنك استعادة الملف خلال أسبوع واحد.
+
+يعمل الرابط لمدة ساعة.
+'''
+
+[[case]]
+name = "another span"
+original = '''
+# Retention
+
+We keep invoices for a year.
+
+You can restore a file within a week.
+
+The link works for an hour.
+'''
+version = '''
+# الاحتفاظ
+
+نحتفظ بالفواتير لمدة سنتين.
+
+يمكنك استعادة الملف خلال شهر.
+
+يعمل الرابط لمدة ساعة.
+'''
+finds = ["High value: 1 year", "High value: 1 week"]
+
+[[case]]
+name = "a working day is not a day"
+original = '''
+# Support
+
+We answer within a business day.
+'''
+version = '''
+# الدعم
+
+نرد خلال يوم.
+'''
+finds = ["High value: 1 business day"]
+
+[[case]]
+name = "words that only look like times"
+original = '''
+# Colours
+
+Choose midnight blue or daylight.
+
+You may march through the hall at any second.
+
+One of the members speaks for all.
+'''
+version = '''
+# الألوان
+
+اختر الأزرق الليلي أو ضوء النهار.
+
+يجوز لك السير عبر القاعة في أي لحظة.
+
+يتحدث أحد الأعضاء نيابة عن الجميع.
+'''
+
+[[case]]
+name = "Arabic original with another day"
+from = "ar"
+to = "en"
+original = '''
+# الصيانة
+
+نوقف الخدمة كل يوم ثلاثاء لمدة ساعة.
+
+نرسل ملخصًا يوميًا.
+'''
+version = '''
+# Maintenance
+
+We stop the service every Thursday for an hour.
+
+We send a daily summary.
+'''
+finds = ["High value: Tuesday"]
+
+[[case]]
+name = "twice and three times"
+original = '''
+# Medicine
+
+Take the medicine three times a day.
+
+Measure the temperature twice a day.
+'''
+version = '''
+# الدواء
+
+تناول الدواء مرتين في اليوم.
+
+قس درجة الحرارة مرتين يوميًا.
+'''
+finds = ["High value: 3 times per day"]

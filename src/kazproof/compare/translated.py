@@ -15,7 +15,7 @@ import re
 import unicodedata
 
 from ..extract.languages import GENERIC, NAMES, Language, folded, key, language, vocabulary
-from ..extract.quantities import Fact, convert, facts, numerals, pace, told_rate
+from ..extract.quantities import Fact, Rhythm, convert, facts, named, numerals, pace, rhythms, told_rate
 from ..extract.regions import Document
 from ..extract.statements import analyse, sentences
 from ..extract.text import squash
@@ -161,18 +161,22 @@ class Sense:
         self.loose = [m[0] for m in _CODE.finditer(plain)]  # code that nobody marked
         self.plain = _CODE.sub(" ", plain)
         self.known: list[frozenset[str]] = []
+        self.timed: list[frozenset[str]] = []  # the same for words that are compared as times
         self.names: set[str] = set()
         self.unknown = 0
         both = None if pack is far else vocabulary(tag if tag.partition("-")[0] != "en" else other)
         latin = re.search(pack.letters, "a") is None and pack is not GENERIC
         self.ideas: list[tuple[str, frozenset[str]]] = []  # every word, also those that carry little meaning
         idioms = _idioms(self.plain, pack)
+        times = [(x.start, x.end) for x in (*self.rhythms, *named(self.plain, tag))]  # These are compared like figures.
         for start, stop, names in idioms:
             for name in names.split():
                 stems = frozenset(language("en").stem(x) for x in name.split("/"))
                 self.ideas.append((squash(self.plain[start:stop]), stems))
-                if shared := stems if both is None else stems & both:
+                if (shared := stems if both is None else stems & both) and not any(a <= start < b for a, b in times):
                     self.known.append(shared)
+                elif shared:
+                    self.timed.append(shared)
         for found in WORD.finditer(self.plain):
             word, low = found[0], key(found[0])
             if any(c.isdigit() for c in word) or any(a <= found.start() < b for a, b, _ in idioms):
@@ -184,6 +188,10 @@ class Sense:
             senses = pack.senses(word) if pack.meanings else frozenset({pack.stem(word)}) if pack is not GENERIC else frozenset()
             shared = senses if both is None else senses & both
             self.ideas.append((low, senses))
+            if any(a <= found.start() < b for a, b in times):
+                if shared:
+                    self.timed.append(shared)
+                continue
             if low in pack.stop or low in pack.filler or pack.word(pack.numbers, word) is not None or pack.word(pack.units, word) is not None and not shared:
                 continue
             if shared:
@@ -202,6 +210,15 @@ class Sense:
         return Counter(str(f.base) for f in self.facts) + self.numbers
 
     @cached_property
+    def times(self) -> frozenset[object]:
+        """Rhythms, weekdays and months."""
+        return frozenset(x.pace for x in self.rhythms if not x.stated) | frozenset(x.name for x in named(self.plain, self.tag))
+
+    @cached_property
+    def rhythms(self) -> tuple[Rhythm, ...]:
+        return rhythms(self.plain, self.tag)
+
+    @cached_property
     def digits(self) -> Counter[str]:
         """The same without knowing any unit."""
         return Counter(str(f.value) for f in self.facts) + self.numbers
@@ -218,6 +235,7 @@ def _joined(parts: Sequence[Sense]) -> Sense:
     whole.terms = frozenset().union(*(p.terms for p in parts))
     whole.codes, whole.loose = [c for p in parts for c in p.codes], [c for p in parts for c in p.loose]
     whole.known, whole.ideas = [w for p in parts for w in p.known], [w for p in parts for w in p.ideas]
+    whole.timed = [w for p in parts for w in p.timed]
     whole.names = set().union(*(p.names for p in parts))
     whole.unknown, whole.length = sum(p.unknown for p in parts), sum(p.length for p in parts)
     whole.numbers = sum((p.numbers for p in parts), Counter())
@@ -266,6 +284,8 @@ class Scale:
                     continue  # A capital letter alone makes no name.
                 shared += 2 * weight * sum((mine & theirs).values())
                 total += weight * (sum(mine.values()) + sum(theirs.values()))
+        same = 2 * len(left.times & right.times) if figures else 0  # Another day speaks against a pair no more than another word does.
+        shared, total = shared + same, total + same
         doubt = 1 + min(1.5, 0.15 * (left.unknown + right.unknown))
         return (shared + 0.6 * doubt) / (total + 2 * doubt)
 
@@ -490,10 +510,28 @@ def _spelled(fact: Fact, words: str, other: Sense) -> bool:
     return all(n in said or n == 1 for n in (fact.value, fact.high) if n is not None)
 
 
+def _recurring(left: Sense, right: Sense, mine: list[Fact], theirs: list[Fact]) -> list[tuple[str, str]]:
+    """What happens at another pace. Amounts that belong to a pace, such as seven days for `weekly`, are taken off the lists."""
+    one, two = ({x.pace: x for x in sense.rhythms} for sense in (left, right))
+    both = one.keys() & two.keys()
+    pairs = [(one[p], two[p]) for p in one if p in both]
+    apart = [(a, b) for a, b in zip([x for p, x in one.items() if p not in both], [x for p, x in two.items() if p not in both]) if not (a.stated and b.stated)]
+    for rest, side in ((mine, 0), (theirs, 1)):
+        settled = {x[side].stated.start for x in pairs + apart if x[side].stated}
+        rest[:] = [f for f in rest if f.start not in settled]
+    return [(str(a), str(b)) for a, b in apart]
+
+
+def _timed(sense: Sense, unit: str) -> bool:
+    """Whether a text names this unit of time in any way."""
+    pack = language(sense.tag)
+    return any(unit in (pack.word(pack.units, w), pack.word(pack.moments, w), pack.word(pack.recurring, w)) for w in WORD.findall(sense.plain)) or any(f.unit == unit or unit in f.per for f in sense.facts)
+
+
 def _figures(left: Sense, right: Sense) -> tuple[list[tuple[str, str]], list[tuple[str, str, str]]]:
     """Pairs that differ, and values without a counterpart as name, value and side."""
     mine, theirs = list(left.facts), list(right.facts)
-    wrong: list[tuple[str, str]] = []
+    wrong = _recurring(left, right, mine, theirs)
     for a in left.facts:
         if (b := next((x for x in theirs if _equal(a, x)), None)) is not None:
             mine.remove(a)
@@ -531,6 +569,12 @@ def _figures(left: Sense, right: Sense) -> tuple[list[tuple[str, str]], list[tup
         for text, count in loose.items():
             if not any(text.replace(",", "") == str(f.value) for f in other.facts) and not (text.isdigit() and int(text) in _said(other)):
                 alone += [(text, text, "left" if not side else "right")] * count
+    for kind in ("weekday", "month"):
+        one, two = (list(dict.fromkeys(x.name for x in named(s.plain, s.tag) if x.kind == kind)) for s in (left, right))
+        lost, new = [x for x in one if x not in two], [x for x in two if x not in one]
+        wrong += zip(lost, new)
+        if one and two:  # A day that only one side names at all can be said in another way.
+            alone += [(x, x, side) for side, rest in (("left", lost[len(new):]), ("right", new[len(lost):])) for x in rest]
     pairs = {"left": [x for x in alone if x[2] == "left"], "right": [x for x in alone if x[2] == "right"]}
     while pairs["left"] and pairs["right"]:
         a, b = pairs["left"].pop(0), pairs["right"].pop(0)
@@ -592,7 +636,8 @@ def _covered(phrase: str, tag: str, other: Sense) -> tuple[int, int, float]:
         phrase = phrase[places[marker.end() - 1] + 1:]
     sense = Sense(phrase, tag, other.tag)
     pool = frozenset().union(*other.known, *(s for _, s in other.ideas), frozenset())
-    return len(sense.known), sense.unknown, sum(bool(w & pool) for w in sense.known) / len(sense.known) if sense.known else float(not sense.unknown)
+    known = sense.known + sense.timed
+    return len(known), sense.unknown, sum(bool(w & pool) for w in known) / len(known) if known else float(not sense.unknown)
 
 
 def _behind(sense: Sense, stem: str) -> frozenset[str]:
@@ -637,6 +682,8 @@ def _meaning(left: Sense, right: Sense) -> tuple[list[tuple[str, bool]], list[tu
         return [], []
     a, b = _force(left, right), _force(right, left)
     meaning, scope = [], []
+    for one, other, told in ((left, right, "is missing"), (right, left, "was added")):
+        meaning += [(f"“{x}” {told}", False) for x in one.rhythms if not other.rhythms and not _timed(other, x.unit)][:1]
     opposites = _opposites(left, right)
     meaning += [(f"“{x}” became “{y}”", True) for x, y in opposites]
     if a.denies != b.denies and len(opposites) == 1:  # `Disabled` and `not enabled` are the same.
@@ -882,7 +929,7 @@ class Comparison:
         """Pairs of sections, also of those that stand in another order. A pair that only its place suggests makes room for a better one."""
         found = {i: j for i, j in rows if like(i, j) >= CLEAR}
         taken = set(found.values())
-        for value, i, j in sorted((-like(i, j), i, j) for i in range(left) if i not in found for j in range(right) if j not in taken):
+        for value, i, j in sorted((-like(i, j) - 0.1 * ((i, j) in rows), i, j) for i in range(left) if i not in found for j in range(right) if j not in taken):
             if -value >= SAME and i not in found and j not in taken:
                 found[i] = j
                 taken.add(j)
@@ -1045,7 +1092,9 @@ class Comparison:
             names = labels.named.get(tidy(text).rstrip(":.\u2026").casefold(), [])
             wanted = [labels.version[n] for n in names if labels.version.get(n, "").strip()]
             if wanted and not any(folded(tidy(w).rstrip(":.\u2026"))[0] in shown for w in wanted):
-                self.add("label", "Medium", f"The program calls {quote(text)} {' or '.join(quote(w) for w in dict.fromkeys(wanted))}, which this passage does not name", one, two, text=text, shown=right.text)
+                names = " or ".join(quote(w) for w in dict.fromkeys(wanted))
+                called = "shows" if names == quote(text) else f"calls {quote(text)}"  # A program without texts in this language shows the original ones.
+                self.add("label", "Medium", f"The program {called} {names}, which this passage does not name", one, two, text=text, shown=right.text)
 
     def _language(self, unit: Unit) -> None:
         """Words of the version that do not fit together, and names that the project does not want."""

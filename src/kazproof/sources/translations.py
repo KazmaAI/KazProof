@@ -35,6 +35,9 @@ class Labels(Structure):
     source: Text
     path: Text
 
+    def at(self, tag: str, values: Mapping[str, str], spec: Translation) -> str:
+        return fill(self.path, {**values, LANG: spec.name(tag)})
+
 
 @dataclass(frozen=True)
 class Exemption(Structure):

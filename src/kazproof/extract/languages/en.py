@@ -48,6 +48,7 @@ _AUXILIARY = "(?:is|are|was|were|has|have|had|does|do|did|can|could|will|would|m
 _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
 _ONES = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9}
 
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _RATIO = r"\d+(?:[.,]\d+)?\s?(?:%|percent\b)"
 _SMALL = "one|two|three|four|five|six|seven|eight|nine|ten"
 _MORE = "faster|slower|quicker|more|less|fewer|higher|lower|better|cheaper|smaller|larger|shorter|longer|increase|decrease|reduction|improvement|drop|growth|gain"
@@ -72,7 +73,11 @@ EN = register(Language(
         "USD": "dollar dollars usd", "EUR": "euro euros eur", "GBP": "pound pounds gbp", "SAR": "riyal riyals sar", "AED": "dirham dirhams aed",
     }.items() for w in words.split()}},
     per=r"\bper\b|/|\beach\b", rated=r"per|for each|for every", repeated=r"each|every", briefly=r"an?",
-    recurring={"hourly": "hour", "daily": "day", "nightly": "day", "weekly": "week", "monthly": "month", "yearly": "year", "annually": "year"},
+    recurring={"hourly": "hour", "daily": "day", "nightly": "day", "weekly": "week", "monthly": "month", "quarterly": "quarter", "yearly": "year", "annually": "year", "annual": "year"},
+    often={"once": 1, "twice": 2}, moments={"night": "day", "morning": "day", "evening": "day", "weekday": "workday", "weekend": "week", "quarter": "quarter"}, alternate="other|second(?= (?:day|week|month|year))",
+    parts={"half": 2, "quarter": 4}, partitive=r"(?:of )?an? ",
+    weekdays={w: n for n, w in enumerate(_WEEKDAYS)}, weekday=rf"\b(?P<day>{'|'.join(_WEEKDAYS)})s?\b", capital=True,
+    lasting=r"within|for(?: up to| at least| at most| more than| less than)?|after|(?:up to|at least|at most|more than|less than|longer than|shorter than)", lone=r"an? ", dated=r"\w+ or two\b|an? \w+ or two\b|an? second \w",
     workdays=r"(?:business|working|work)[ -]?days?|weekdays",
     numbers={"zero": 0, **_ONES, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
              "seventeen": 17, "eighteen": 18, "nineteen": 19, **_TENS,

@@ -109,6 +109,18 @@ class Language:
     repeated: str = r"(?!)"  # the same, but only for a time, as in `every day`
     briefly: str = r"(?!)"  # the same directly behind the amount and only for a time, as in `twice a day`
     recurring: Mapping[str, str] = field(default_factory=dict)  # `monthly` and its like
+    often: Mapping[str, int] = field(default_factory=dict)  # `once` and `twice`
+    moments: Mapping[str, str] = field(default_factory=dict)  # what comes again with a unit, such as the night with every day
+    alternate: str = r"(?!)"  # `every other week`
+    parts: Mapping[str, int] = field(default_factory=dict)  # `half` and `quarter` of a unit
+    partitive: str = r"(?!)"  # what can stand between both
+    lasting: str = r"(?!)"  # words before a span of time, as in `for a year`
+    lone: str = r"(?!)"  # what stands before the unit if the amount is one, such as an article
+    dated: str = r"(?!)"  # what makes such a span a date or a figure of speech
+    article: str = ""  # attached to a word that is not counted
+    weekdays: Mapping[str, int] = field(default_factory=dict)  # Monday is 0
+    weekday: str = r"(?!)"  # one of them as `day`, with the words that make it one
+    capital: bool = False  # names of days and months start with a capital
     unrated: str = r"(?!)"  # words behind such a unit that make it a date, as in `in the last month`
     per: str = r"(?!)"  # between a measure and what it refers to, as in `requests per minute`
     workdays: str = r"(?!)"  # days on which a business works
@@ -255,7 +267,7 @@ _PACKS: dict[str, Language] = {}
 def register(pack: Language) -> Language:
     if not re.fullmatch(r"[a-z]{2,8}(-[a-z0-9]{1,8})*", pack.tag):
         raise InvalidInput("a language pack needs a lowercase language tag")
-    for name in ("units", "numbers", "ordinals", "before_ten", "recurring", "scales", "duals", "months", "booleans", "synonyms"):
+    for name in ("units", "numbers", "ordinals", "before_ten", "recurring", "often", "moments", "parts", "weekdays", "scales", "duals", "months", "booleans", "synonyms"):
         if any(key(w) != w for w in getattr(pack, name)):
             raise InvalidInput(f"the {name} of language pack {pack.tag} must use folded words")
     _PACKS[pack.tag] = pack

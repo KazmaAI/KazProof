@@ -14,7 +14,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.extract.documents import read
 from kazproof.extract.languages import Language, language, register, supported
 from kazproof.extract.python import Module
-from kazproof.extract.quantities import facts, numerals
+from kazproof.extract.quantities import facts, named, numerals, rhythms
 from kazproof.extract.structured import Malformed, lookup, parse
 from kazproof.extract.text import Text
 from kazproof.extract.xml import parse_xml
@@ -185,6 +185,38 @@ class QuantityTests(unittest.TestCase):
             for text, units in table.items():
                 with self.subTest(text):
                     self.assertEqual([*facts(text, tag)[0].per], units)
+
+    def test_how_often_something_happens(self):
+        for tag, table in {
+                "en": {"Backups run every night": "every day", "Runs hourly": "every hour", "every other week": "every 2 weeks", "every second day": "every 2 days", "every second": "every second", "twice a week": "2 times per week",
+                       "once a month": "every month", "three times a day": "3 times per day", "every 90 days": "every 90 days", "once every 24 hours": "every 24 hours", "every business day": "every workday", "every weekday": "every workday",
+                       "every half hour": "every 30 minutes", "a quarterly report": "every quarter", "Daily reports": "every day", "every file": "", "$5 every month": "", "It costs $30 annually": "", "semi-annually": "", "every Monday": "", "in the morning": ""},
+                "ar": {"كل ساعة": "every hour", "وكل ليلة": "every day", "كل أسبوعين": "every 2 weeks", "النسخة اليومية": "every day", "مرتين في الأسبوع": "2 times per week", "مرة كل ساعة": "every hour", "كل ثلاثة أشهر": "every 3 months",
+                       "كل يوم عمل": "every workday", "تقرير نصف سنوي": "every 6 months", "كل ربع سنة": "every 3 months", "كل ملف": "", "كل الأيام": "", "كل يوم اثنين": "", "5 دولارات شهريًا": "", "أزرق ليلي": ""}}.items():
+            for text, told in table.items():
+                with self.subTest(text):
+                    self.assertEqual(", ".join(map(str, rhythms(text, tag))), told)
+        same = [rhythms(t, tag)[0].pace for t, tag in (("weekly", "en"), ("every 7 days", "en"), ("أسبوعيًا", "ar"), ("once a week", "en"))]
+        self.assertEqual(len(set(same)), 1)
+        self.assertEqual(rhythms("every 3 months", "en")[0].pace, rhythms("quarterly", "en")[0].pace)
+
+    def test_spans_of_one(self):
+        for tag, table in {
+                "en": {"Files are kept for a year.": ("1", "year", "eq"), "We answer within a business day.": ("1", "workday", "le"), "less than an hour": ("1", "hour", "lt"), "after a while": None, "for a second time": None,
+                       "after a day or two": None, "for a file": None, "a year ago": None},
+                "ar": {"لمدة سنة": ("1", "year", "eq"), "خلال يوم عمل": ("1", "workday", "le"), "أقل من ساعة": ("1", "hour", "lt"), "خلال اليوم": None, "خلال شهر يناير": None, "خلال شهر رمضان": None}}.items():
+            for text, value in table.items():
+                with self.subTest(text):
+                    self.assertEqual(self.read(text, tag), [value] if value else [])
+
+    def test_days_and_months_by_name(self):
+        for tag, table in {
+                "en": {"Closed on Sundays and Mondays": "Sunday Monday", "Open in March": "March", "They march on": "", "You may leave in May": "May", "May I leave?": "", "On 3 May 2027": ""},
+                "ar": {"مغلق أيام الأحد والاثنين": "Sunday Monday", "كل يوم ثلاثاء": "Tuesday", "أحد الملفات": "", "في تموز وآب": "July August", "في 3 مايو 2027": ""}}.items():
+            for text, names in table.items():
+                with self.subTest(text):
+                    self.assertEqual(" ".join(x.name for x in named(text, tag)), names)
+                    self.assertTrue(all(text[x.start:x.end].strip() for x in named(text, tag)))
 
     def test_packs_can_be_added(self):
         self.assertTrue(supported("ar-EG") and supported("en"))

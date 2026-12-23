@@ -22,7 +22,7 @@ from .tracing import title
 from .workspace import open_store
 
 
-KINDS = ("recheck", "undecided", "comparison", "unclassified")
+KINDS = ("recheck", "undecided", "comparison", "uncertain", "unclassified")
 SHOWN = 20
 
 
@@ -54,8 +54,9 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
         current = decisions(store)
         for decision in current:  # Never decided, because no rule applies to prose.
             occurrence = store.get(r.split_ref(decision.occurrence)[0])
-            if decision.method == "unjudged" and (occurrence.id, decision.question) not in seen:
-                rows.append({"kind": "undecided", "packet": None, "occurrence": occurrence.id, "claim": r.split_ref(occurrence.claim)[0], "place": title(store, occurrence.id),
+            unsure = occurrence.method in PAIRED and decision.verdict == "insufficient" and decision.method != "review"  # A version or page that no rule could compare completely.
+            if (unsure or decision.method == "unjudged") and (occurrence.id, decision.question) not in seen:
+                rows.append({"kind": "uncertain" if unsure else "undecided", "packet": None, "occurrence": occurrence.id, "claim": r.split_ref(occurrence.claim)[0], "place": title(store, occurrence.id),
                              "text": store.get(occurrence.claim).text, "question": decision.question, "earlier": None, "decided_by": None,
                              "reason": decision.reason})
         decided = {r.split_ref(d.occurrence)[0] for d in current}
@@ -75,6 +76,8 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
     hidden = 0
     if pairs:
         lines[0] += f", {count(len(pairs), 'point')} in documents"
+    if kinds["uncertain"]:
+        lines[0] += f", {count(len(kinds['uncertain']), 'page')} not compared completely"
     if kinds["unclassified"]:
         lines[0] += f", {len(kinds['unclassified'])} not classified"
     for row in kinds["recheck"] + kinds["undecided"]:
@@ -85,12 +88,18 @@ def queue(config: Path, *, state_dir: Path | None = None) -> Outcome:
         lines += ["", "In documents. Use kazproof review accept or dismiss", *(f"  {x}" for x in listed)]
         if hidden:
             lines.append(f"  {hidden} more groups in --json")
+    if kinds["uncertain"]:
+        lines += ["", "Not compared completely. Use kazproof review decide"]
+        for row in kinds["uncertain"][:SHOWN]:
+            lines += [f"  {row['occurrence']}  {row['text'][:160]}", f"    {row['reason'][:300]}"]
+        if len(kinds["uncertain"]) > SHOWN:
+            lines.append(f"  {len(kinds['uncertain']) - SHOWN} more in --json")
     if kinds["unclassified"]:
         lines += ["", "Not classified. Use kazproof review classify"]
         lines += [f"  {x['claim']}  {x['place']}  {x['text'][:100]}" for x in kinds["unclassified"][:SHOWN]]
         if len(kinds["unclassified"]) > SHOWN:
             lines.append(f"  {len(kinds['unclassified']) - SHOWN} more in --json")
-    return Outcome("review list", {"items": rows}, lines, suppressed=hidden + max(0, len(kinds["unclassified"]) - SHOWN))
+    return Outcome("review list", {"items": rows}, lines, suppressed=hidden + sum(max(0, len(kinds[k]) - SHOWN) for k in ("uncertain", "unclassified")))
 
 
 def _decided(store: Store, item: Assessment, verdict: str, reason: str, actor: str, now: str) -> r.Decision:

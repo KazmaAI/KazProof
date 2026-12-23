@@ -9,7 +9,7 @@ from itertools import groupby
 import re
 
 from ..domain.scope import Scope
-from ..extract.quantities import UNITS, Fact, convert, pace, told_rate
+from ..extract.quantities import UNITS, Fact, convert, named, pace, rhythms, told_rate
 from ..extract.text import squash
 from .matching import NEAR, SURE, Index, Passage, concepts, measure
 from .values import _SIGN, show
@@ -147,6 +147,22 @@ def _values(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
     return result
 
 
+def _recurring(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
+    """Statements about how often or on which day something happens, if they have nothing in common."""
+    result = []
+    one, two = ({x.pace: x for x in rhythms(p.main, p.tag)} for p in (governing, other))
+    if one and two and not one.keys() & two.keys():
+        a, b = next(iter(one.values())), next(iter(two.values()))
+        if not (a.stated and b.stated):  # Both amounts are compared as values.
+            sure = len(one) == len(two) == 1 and a.pace[0] == b.pace[0]  # Nobody can tell whether 30 days are meant to be a month.
+            result.append(("conflict" if sure else "unclear", Difference("rate", str(a), str(b))))
+    for kind in ("weekday", "month"):
+        mine, theirs = (list(dict.fromkeys(x.name for x in named(p.main, p.tag) if x.kind == kind)) for p in (governing, other))
+        if mine and theirs and not {*mine} & {*theirs}:
+            result.append(("conflict" if len(mine) == len(theirs) == 1 else "unclear", Difference("value", " and ".join(mine), " and ".join(theirs))))
+    return result
+
+
 def _phrase(text: str, tag: str) -> frozenset[str]:
     return concepts(text, tag)[0]
 
@@ -176,7 +192,7 @@ def relate(governing: Passage, other: Passage, score: float) -> Relation:
     """What two statements about the same subject have to say to each other."""
     if governing.tag == other.tag and governing.wording == other.wording:
         return Relation("same", governing, other, score=score)
-    found = _values(governing, other)
+    found = _values(governing, other) + _recurring(governing, other)
     only = "only" in (governing.quantifier, other.quantifier)
     if governing.denied != other.denied:
         exact = governing.main if not only else ""

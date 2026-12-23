@@ -26,6 +26,8 @@ def _persons(word: str) -> tuple[str, ...]:
 _RATIO = r"\d+(?:[.,٫]\d+)?\s?[%٪]"
 _SMALL = "واحد|اثنان|اثنين|ثلاثة|اربعة|خمسة|ستة|سبعة|ثمانية|تسعة|عشرة"
 
+_WEEKDAYS = {key(w): n for n, w in enumerate("اثنين ثلاثاء أربعاء خميس جمعة سبت أحد".split())}
+
 AR = register(Language(
     tag="ar", name="Arabic", letters=r"[\u0621-\u064a]", direction="rtl", decimal="٫", group="٬",
     units=_table({
@@ -49,7 +51,12 @@ AR = register(Language(
                   "time": "مرتان مرتين", "copy": "نسختان نسختين", "page": "صفحتان صفحتين", "device": "جهازان جهازين"}),
     prefixes=("وال", "بال", "لل", "ال", "و", "ف", "ب", "ل", "ك"),
     rated=r"لكل|عن كل", repeated=r"كل", briefly=r"في", unrated=r"\d|ال(?:او[ل]\w*|ثاني\w*|ثالث\w*|رابع\w*|خامس\w*|سادس\w*|سابع\w*|ماضي\w*|قادم\w*|مقبل\w*|سابق\w*|تالي\w*|جاري\w*|حالي\w*|اخير\w*|نفس\w*)|من|نفسه|نفسها|ذاته|ذاتها",
-    recurring={key(w): unit for w, unit in (("يوميا", "day"), ("أسبوعيا", "week"), ("شهريا", "month"), ("سنويا", "year"))},
+    recurring={key(w): unit for w, unit in (("يوميا", "day"), ("أسبوعيا", "week"), ("شهريا", "month"), ("سنويا", "year"), ("يومي", "day"), ("يومية", "day"), ("ليليا", "day"),
+                                               ("أسبوعي", "week"), ("أسبوعية", "week"), ("شهري", "month"), ("شهرية", "month"), ("سنوي", "year"), ("سنوية", "year"))},
+    often={key("مرة"): 1, key("مرتين"): 2, key("مرة واحدة"): 1}, moments={key(w): "day" for w in "ليلة ليلي ليلية صباح مساء".split()},
+    parts={key("نصف"): 2, key("ربع"): 4},
+    weekdays=_WEEKDAYS, weekday=rf"(?<!\w)(?:[وفبل]{{0,2}}(?:يوم|ايام)\s+(?:ال)?|[وفبل]{{0,2}}ال)(?P<day>{'|'.join(_WEEKDAYS)})(?!\w)",
+    lasting=key("خلال|في غضون|لمدة|مدة|بعد|قبل|لفترة|أقل من|أكثر من|حتى"), lone="", dated=r"\w+ (?:\d|رمضان|شوال|من (?:ال)?(?:عام|سنة|شهر|يوم))", article="ال",
     auxiliaries=frozenset("يمكن يمكنك يمكنه يمكنها يمكنهم يجب يجوز ينبغي يحق يستطيع تستطيع".split()),
     per=r"(?:^|\s)(?:لكل|في|كل)(?:\s|$)|/",
     compound=((r"(?:مللي|ملي|ميلي)[ -]?ثاني(?:ة|تين|تان)", "millisecond"), (r"كيلو[ -]?بايت", "kilobyte"), (r"مي[جغ]ا[ -]?بايت", "megabyte"), (r"[جغ]ي[جغ]ا[ -]?بايت", "gigabyte"),

@@ -10,7 +10,7 @@ import re
 
 from ..domain.scope import Scope
 from ..extract.languages import folded, key, language
-from ..extract.quantities import Fact, facts, label_unit
+from ..extract.quantities import Fact, facts, label_unit, named, rhythms
 from ..extract.text import squash
 
 NEAR = 0.42  # below this, two statements are not about the same subject
@@ -69,9 +69,9 @@ def measure(fact: Fact) -> str:
 
 @lru_cache(maxsize=65536)
 def unvalued(text: str, tag: str) -> str:
-    """The text without its values and their units."""
-    for fact in reversed(facts(text, tag)):
-        text = text[:fact.start] + " " + text[fact.end:]
+    """The text without its values and their units, and without what it says about how often and on which day something happens."""
+    for item in sorted({(x.start, x.end) for x in (*facts(text, tag), *rhythms(text, tag), *named(text, tag))}, reverse=True):
+        text = text[:item[0]] + " " * (item[1] - item[0]) + text[item[1]:]
     return text
 
 
@@ -138,7 +138,10 @@ class Passage:
 
     @cached_property
     def measures(self) -> tuple[str, ...]:
-        return tuple(sorted({measure(f) for f in self.values if f.unit or f.kind == "date"}))
+        paces = rhythms(self.main, self.tag)
+        steady = {x.stated.start for x in paces if x.stated}  # `Every seven days` and `weekly` measure the same.
+        found = {measure(f) for f in self.values if (f.unit or f.kind == "date") and f.start not in steady}
+        return tuple(sorted(found | {x.kind for x in named(self.main, self.tag)} | ({"rhythm"} if paces else set())))
 
     @cached_property
     def around(self) -> frozenset[str]:

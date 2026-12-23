@@ -242,18 +242,21 @@ class Translated:
                        labels=self._labels(result, place), target=lambda href, version: self._target(result, place, href, version))
 
     def _labels(self, result: Examined, place: Place) -> Labels:
-        """Texts of the program that belong to the edition of this page."""
+        """Texts of the program that belong to the edition of this page. If it has none in this language, readers see those of the declared fallback."""
         sides: list[dict[str, str]] = []
         for tag in (self.spec.original, place.language):
             found: dict[str, str] = {}
             for number, item in enumerate(self.spec.labels):
                 view = self.labels.get(item.source)
-                path = re.sub(r"\{([a-z]+)\}", lambda m: self.spec.name(tag) if m[1] == "lang" else place.values[m[1]], item.path)
+                spoken, path = tag, item.at(tag, place.values, self.spec)
                 try:
                     if view is None:
                         raise InvalidInput(f"{item.source} was not captured")
                     result.read(view, path)
-                    found |= {f"{number}:{key}": bare(text) for key, text in view.messages(path, tag).texts()}
+                    if (other := self.spec.fallback.get(tag)) and view.entry(path) is None and not view.hidden(path):
+                        spoken, path = other, item.at(other, place.values, self.spec)
+                        result.read(view, path)
+                    found |= {f"{number}:{key}": bare(text) for key, text in view.messages(path, spoken).texts()}
                 except InvalidInput as error:
                     result.points.append(Point("unread", "Medium", path, f"The names in the program could not be compared. {error}", open=True, cause=f"labels {path}"))
             sides.append(found)

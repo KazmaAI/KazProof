@@ -106,6 +106,21 @@ class AuditTests(TranslationCase):
         self.cli("watch", self.config, code=1)
         self.assertEqual(self.verdicts(), {"ar/delete.md": "supported", "ar/start.md": "contradicted", "i18n/ar.json": "supported"})
 
+    def test_a_program_without_texts_in_a_language_shows_those_of_the_declared_fallback(self):
+        (self.base / "docs/i18n/ar.json").unlink()
+        pages = TRANSLATION.replace('catalogs = [{from = "i18n/{lang}.json", to = "i18n/{lang}.json"}]\n', "")
+        self.describe(pages)
+        text = self.cli("translations", self.config, code=3)
+        self.assertIn("ar.json was not read (absent)", text)
+        self.describe(pages + 'fallback = {ar = "en"}\n')
+        self.assertIn("The program shows “Save”, which this passage does not name", self.cli("translations", self.config, code=1))
+        self.cli("audit", self.config, code=1)
+        self.swap("docs/ar/delete.md", "حفظ", "Save")
+        self.cli("watch", self.config)
+        self.assertEqual(self.verdicts()["ar/delete.md"], "supported")
+        self.write("docs/i18n/ar.json", '{"save": "حفظ"}')
+        self.assertIn("The program calls “Save” “حفظ”", self.cli("watch", self.config, code=1))
+
     def test_a_changed_original_asks_for_a_new_translation(self):
         self.cli("audit", self.config)
         self.swap("docs/en/delete.md", "kept for 30 days", "kept for 30 days in the archive")

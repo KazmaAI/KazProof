@@ -160,6 +160,15 @@ class PeerTests(unittest.TestCase):
         found = peers([*page("# Limits\n\nEach key can send up to 100 requests per minute.\n", path="a.md"), *page("# API\n\nEach key can send up to 100 requests per hour.\n", path="b.md")], NOW)
         self.assertEqual([(x.kind, [(d.aspect, d.governing, d.other) for d in x.differences]) for x in found], [("conflict", [("rate", "at most 100 requests per minute", "at most 100 requests per hour")])])
 
+    def test_pages_that_name_another_time(self):
+        for one_, other, expected in (
+                ("Backups run every night.", "Backups run every hour.", ("rate", "every day", "every hour")), ("Backups run every night.", "Backups run daily.", None), ("The key is renewed weekly.", "The key is renewed every 7 days.", None),
+                ("The office is closed on Fridays.", "The office is closed on Saturdays.", ("value", "Friday", "Saturday")), ("Files are kept for a year.", "Files are kept for a month.", ("value", "1 year", "1 month")),
+                ("Files are kept for a year.", "Files are kept for 12 months.", None), ("The filter must be cleaned every month.", "The filter must be cleaned every 30 days.", None), ("Backups run daily, and logs are deleted weekly.", "Backups run daily.", None)):
+            with self.subTest(one_, other=other):
+                found = peers([*page(f"# Data\n\n{one_}\n", path="a.md"), *page(f"# Data\n\n{other}\n", path="b.md")], NOW)
+                self.assertEqual([(x.kind, [(d.aspect, d.governing, d.other) for d in x.differences]) for x in found], [("conflict", [expected])] if expected else [])
+
     def test_repeated_sentences(self):
         texts = ["Exports are kept for 30 days.", "Exports are  kept for 30 days", "Exports are kept for 14 days.", "Read more."]
         found = duplicates([one(t, path=f"{n}.md") for n, t in enumerate([*texts, "Read more."])])

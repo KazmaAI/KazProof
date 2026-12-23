@@ -1,0 +1,40 @@
+schema = 1
+project = "translated-help"
+languages = ["en", "ar", "fr"]
+as_of = "2027-07-02T00:00:00Z"
+
+# What the authors and translators write
+[[sources]]
+id = "help"
+kind = "files"
+root = "help"
+role = "publication"
+
+[sources.locales]
+en = ["en/**"]
+ar = ["ar/**"]
+fr = ["fr/**"]
+
+# The texts of the program
+[[sources]]
+id = "app"
+kind = "files"
+root = "app"
+role = "behavior"
+
+[sources.locales]
+en = ["en.json"]
+ar = ["ar.json"]
+
+[[translations]]
+id = "help"
+source = "help"
+pages = [{ from = "{lang}/{page}.md", to = "{lang}/{page}.md" }]
+labels = [{ source = "app", path = "{lang}.json" }]
+fallback = { fr = "en" }
+
+[[translations]]
+id = "app"
+source = "app"
+languages = ["ar"]
+catalogs = [{ from = "{lang}.json", to = "{lang}.json" }]

@@ -412,7 +412,7 @@ issue: إصدار يصدر مشكلة مشاكل مشكلات
 item: عنصر عناصر سلعة سلع بند بنود
 job: مهمة وظيفة
 join: انضمام ينضم
-keep: حفظ يحفظ محفوظ احتفاظ يحتفظ إبقاء يبقي يستبقي
+keep: حفظ يحفظ محفوظ احتفاظ يحتفظ احتفظ إبقاء يبقي يستبقي
 key: مفتاح مفاتيح
 kind: نوع
 know: معرفة يعرف علم يعلم معروف
@@ -908,6 +908,9 @@ yearly: سنوي سنويا
 """
 
 
+_OTHERS = frozenset("قبل بعد كون اكون عند عبر علي".split())  # look like a form of a verb and mean something else
+
+
 def table(key: Callable[[str], str]) -> dict[str, tuple[str, ...]]:
     """English words by folded Arabic word, in the order of the list."""
     found: dict[str, list[str]] = {}
@@ -917,4 +920,9 @@ def table(key: Callable[[str], str]) -> dict[str, tuple[str, ...]]:
             meanings = found.setdefault(key(word), [])
             if name not in meanings:
                 meanings.append(name)
+    for word in [w for w in found if w.startswith("ي") and len(w) >= 4]:  # `يراجع` also gives `راجع`, `يطلب` gives `اطلب` and `يعيد` gives `اعد`.
+        short = word[2] == "ي" and len(word) == 4
+        for form in ("ا" + word[1] + word[3] if short else "ا" + word[1:], *([word[1:]] if not short and not word.startswith("يست") else [])):
+            if form not in _OTHERS:
+                found.setdefault(form, found[word])
     return {k: tuple(v) for k, v in found.items()}

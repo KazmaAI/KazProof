@@ -1,0 +1,12 @@
+{
+  "team": "الفريق",
+  "invite": "دعوة",
+  "send": "إرسال",
+  "files_zero": "لا ملفات",
+  "files_one": "ملف واحد",
+  "files_two": "ملفان",
+  "files_many": "{{count}} ملفًا",
+  "files_other": "{{count}} ملف",
+  "deleted": "تم الحذف.",
+  "offline": "يمكنك رفع الملفات دون اتصال."
+}

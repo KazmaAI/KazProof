@@ -1,10 +1,11 @@
 """Numbers with units, prices, dates and versions as stated in prose. Values are exact, positions are kept."""
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
+from fractions import Fraction
 from functools import lru_cache
 import re
 import unicodedata
@@ -14,7 +15,7 @@ from .languages import GENERIC, Language, folded, key, language
 # Family and factor to the base of the family. Calendar months never convert to days.
 UNITS: dict[str, tuple[str, Decimal]] = {
     **{n: ("duration", Decimal(f)) for n, f in (("millisecond", "0.001"), ("second", "1"), ("minute", "60"), ("hour", "3600"), ("day", "86400"), ("week", "604800"))},
-    "month": ("calendar", Decimal(1)), "year": ("calendar", Decimal(12)),
+    "month": ("calendar", Decimal(1)), "quarter": ("calendar", Decimal(3)), "year": ("calendar", Decimal(12)),
     **{n: ("data", Decimal(f)) for n, f in (("byte", 1), ("kilobyte", 10**3), ("megabyte", 10**6), ("gigabyte", 10**9), ("terabyte", 10**12),
                                             ("kibibyte", 2**10), ("mebibyte", 2**20), ("gibibyte", 2**30), ("tebibyte", 2**40))},
     **{n: ("mass", Decimal(f)) for n, f in (("milligram", "0.001"), ("gram", "1"), ("kilogram", "1000"))},
@@ -22,6 +23,7 @@ UNITS: dict[str, tuple[str, Decimal]] = {
     "workday": ("workday", Decimal(1)),
     "percent": ("ratio", Decimal("0.01")), "ratio": ("ratio", Decimal(1)),
 }
+_TIMES = ("duration", "calendar", "workday")  # families of time spans
 CURRENCIES = {"$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY", "₹": "INR", "﷼": "SAR", "ر.س": "SAR", "د.إ": "AED"}
 _CODES = {"USD", "EUR", "GBP", "JPY", "INR", "SAR", "AED", "CAD", "AUD", "CHF", "CNY", "EGP", "KWD", "QAR", "BHD", "OMR"}
 _WORD = r"[^\W\d_](?:[^\W\d_]|[\u0300-\u036f\u0610-\u061a\u064b-\u065f\u0670])*"
@@ -63,6 +65,27 @@ class Fact:
     @property
     def base(self) -> Decimal | str:
         return self.value * UNITS[self.unit][1] if self.kind == "number" and self.unit in UNITS else self.value
+
+
+@dataclass(frozen=True)
+class Rhythm:
+    """How often something happens, as in `every hour`, `weekly`, `every 90 days` or `twice a day`."""
+
+    times: Decimal
+    span: Decimal
+    unit: str
+    start: int
+    end: int
+    stated: Fact | None = None  # the amount behind it, which counts as a value of its own
+
+    @property
+    def pace(self) -> tuple[str, Fraction]:
+        family, factor = UNITS[self.unit]
+        return family, Fraction(self.times) / (Fraction(self.span) * Fraction(factor))
+
+    def __str__(self) -> str:
+        often = "every" if self.times == 1 else f"{self.times} times per"
+        return f"{often} {self.unit}" if self.span == 1 else f"{often} {self.span} {self.unit}s"
 
 
 def pace(first: Fact, second: Fact) -> str:
@@ -193,12 +216,114 @@ def facts(text: str, tag: str) -> list[Fact]:
     return list(_facts(text, language(tag)))
 
 
+def _ones(text: str, plain: str, places: Sequence[int], pack: Language) -> Iterator[Fact]:
+    """`For a year` and `within a business day` state an amount of one."""
+    for match in re.finditer(rf"(?<!\w)(?:{pack.lasting})\s+(?P<one>{pack.lone})", plain):
+        start = places[match.start("one")]
+        if pack.article and plain.startswith(pack.article, match.end()):
+            continue  # `Within the day` is a date.
+        value, unit, end = _suffix(text, places[match.end() - 1], Decimal(1), None, pack)
+        named = _FOLLOWED.match(text, end)
+        if value == 1 and unit in UNITS and UNITS[unit][0] in _TIMES and not re.match(pack.dated, folded(text[start:end + 40])[0]) and not (named and pack.word(pack.months, named[1])):
+            fact = Fact("number", value, unit, start, end)
+            yield replace(fact, operator=_comparator(text, fact, pack))
+
+
 @lru_cache(maxsize=8192)
 def _facts(text: str, pack: Language) -> tuple[Fact, ...]:
     found = [replace(f, operator=_comparator(text, f, pack), per=_rates(text, f.end, pack) if f.kind == "number" else ()) for f in (_halved(text, x, pack) for x in _scan(text, pack))]
     plain, places = folded(text)
     found += [Fact("unlimited", "unlimited", None, places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.unlimited, plain)]
+    found += [f for f in _ones(text, plain, places, pack) if not any(x.start < f.end and f.start < x.end for x in found)]
     return tuple(sorted(found, key=lambda f: f.start))
+
+
+_PARTS = {("year", 4): (3, "month"), ("year", 2): (6, "month"), ("hour", 4): (15, "minute"), ("hour", 2): (30, "minute")}
+
+
+@lru_cache(maxsize=64)
+def _recurrences(pack: Language) -> tuple[re.Pattern, re.Pattern]:
+    """`every week` and `twice a week`."""
+    often = "|".join(sorted(map(re.escape, pack.often), key=len, reverse=True)) or r"(?!)"
+    joined = "(?:" + "|".join(p for p in pack.prefixes if len(p) == 1) + ")?" if pack.prefixes else ""
+    dated = rf"(?!\s+(?:{pack.unrated})(?!\w))"
+    return (re.compile(rf"(?<!\w){joined}(?:(?P<often>{often})\s+)?(?:{pack.repeated})\s+(?P<other>(?:{pack.alternate})\s+)?(?P<unit>{_WORD})"),
+            re.compile(rf"(?<!\w){joined}(?P<often>{often})\s+(?:{pack.briefly}|{pack.rated})\s+(?P<unit>{_WORD}){dated}"))
+
+
+@lru_cache(maxsize=8192)
+def rhythms(text: str, tag: str) -> tuple[Rhythm, ...]:
+    """Everything that is said to happen again and again. What an amount is for, as in `5 GB a month`, belongs to the amount."""
+    pack = language(tag)
+    plain, places = folded(text)
+    stated = [f for f in _facts(text, pack) if f.kind == "number"]
+    found = [Rhythm(Decimal(f.value), Decimal(1), f.per[0], f.start, f.end, f) for f in stated if f.unit == "time" and len(f.per) == 1 and UNITS.get(f.per[0], ("",))[0] in _TIMES and f.high is None and f.value]
+
+    def unit(word: str) -> str | None:
+        name = pack.moments.get(word) or pack.word(pack.units, word)
+        return str(name) if name and UNITS.get(str(name), ("",))[0] in _TIMES else None
+
+    def add(times: int, span: Decimal, name: str, start: int, end: int, fact: Fact | None = None) -> None:
+        start, end = places[start], places[end - 1] + 1
+        if not any(x.start < end and start < x.end for x in found) and not any(name in f.per and 0 <= start - f.end < 45 for f in stated):
+            found.append(Rhythm(Decimal(times), span, name, start, end, fact))
+    every, within = _recurrences(pack)
+    for match in every.finditer(plain):
+        if re.compile(pack.weekday).match(plain, match.start("unit")):
+            continue
+        times, at = pack.often.get(match["often"] or "", 1), places[match.start("unit")]
+        fact = next((f for f in _facts(text, pack) if f.kind == "number" and f.start <= at < f.end and f.unit), None) or next((f for f in stated if f.start == places[match.end("unit")]), None)
+        if fact is not None and UNITS.get(fact.unit or "", ("",))[0] in _TIMES and fact.value and fact.high is None:
+            add(times, Decimal(fact.value), str(fact.unit), match.start(), match.end(), fact)
+        elif match["unit"] in pack.parts and (whole := re.compile(rf"\s+(?:{pack.partitive})?(?P<unit>{_WORD})").match(plain, match.end())) and (part := _PARTS.get((unit(whole["unit"]), pack.parts[match["unit"]]))):
+            add(times, Decimal(part[0]), part[1], match.start(), whole.end())
+        elif day := re.compile(rf"(?:{pack.workdays})(?!\w)").match(plain, match.start("unit")):
+            add(times, Decimal(1), "workday", match.start(), day.end())
+        elif (name := unit(match["unit"])) and not (pack.article and match["unit"].startswith(pack.article)):  # `كل الأيام` counts nothing.
+            add(times, Decimal(2 if match["other"] else 1), name, match.start(), match.end())
+    for match in re.finditer(rf"(?<!\w)(?:{pack.repeated})\s+(?=\d)", plain):  # `every 90 days`
+        if (fact := next((f for f in stated if f.start == places[match.end()]), None)) and UNITS.get(fact.unit or "", ("",))[0] in _TIMES and fact.value and fact.high is None:
+            add(1, Decimal(fact.value), str(fact.unit), match.start(), match.end(), fact)
+    for match in within.finditer(plain):
+        if name := unit(match["unit"]):
+            add(pack.often[match["often"]], Decimal(1), name, match.start(), match.end())
+    before = ""
+    for word in re.finditer(rf"(?<![\w-]){_WORD}", plain):
+        if name := pack.word(pack.recurring, word[0]):
+            span = _PARTS.get((str(name), pack.parts.get(before, 0)), (1, str(name)))
+            add(1, Decimal(span[0]), span[1], word.start(), word.end())
+        before = word[0]
+    return tuple(sorted(found, key=lambda x: x.start))
+
+
+@dataclass(frozen=True)
+class Named:
+    """A weekday or a month, with its English name."""
+
+    kind: str
+    name: str
+    start: int
+    end: int
+
+
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+
+
+@lru_cache(maxsize=8192)
+def named(text: str, tag: str) -> tuple[Named, ...]:
+    """The weekdays and months in a text, except months that belong to a date."""
+    pack = language(tag)
+    plain, places = folded(text)
+    dates = [f for f in _facts(text, pack) if f.kind in ("date", "period")]
+    found = [Named("weekday", WEEKDAYS[pack.weekdays[m["day"]]], places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.weekday, plain) if not pack.capital or text[places[m.start("day")]].isupper()]
+    for match in re.finditer(_WORD + rf"(?:\s+{_WORD})?", plain):
+        for word, at in ((match[0], match.start()), *((w[0], match.start() + w.start()) for w in re.finditer(_WORD, match[0]))):
+            start = places[at]
+            number = pack.word(pack.months, word)
+            if number and not any(f.start <= start < f.end for f in dates) and (not pack.capital or text[start].isupper() and (len(word) > 3 or word == "may" and re.search(r"[^\s.!?:]\s+$", text[:start]))):
+                found.append(Named("month", MONTHS[int(str(number)) - 1], start, places[at + len(word) - 1] + 1))
+    return tuple(sorted(dict.fromkeys(found), key=lambda x: x.start))
 
 
 def _date(year: int, month: int, day: int) -> str | None:
@@ -330,6 +455,8 @@ def _word(text: str, found: re.Match[str], pack: Language) -> Iterator[Fact]:
         return
     if pack.behind and (after := _FOLLOWED.match(text, found.end())) and (count := pack.behind.get(key(after[1]))):
         unit = pack.word(pack.units, word)
+        if re.search(rf"^(?:{pack.weekday})", folded(text[found.start():after.end()])[0]) and not re.fullmatch(pack.dual, key(word)):
+            return  # `يوم اثنين` is a Monday.
         if unit or count == 2 and re.fullmatch(pack.dual, key(word)):
             yield Fact("number", Decimal(count), str(unit) if unit else None, found.start() if unit else after.start(1), after.end())
             return

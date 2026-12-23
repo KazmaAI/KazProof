@@ -18,7 +18,7 @@ from unittest.mock import patch
 from support import reference
 from support.project import ProjectCase
 
-PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md")]
+PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md")]
 BLOCK = re.compile(r"^```(\w+)\n(.*?)^```\n", re.M | re.S)
 
 
@@ -73,6 +73,9 @@ class WalkthroughTests(ProjectCase):
 
     def test_site(self):
         self.shown(PAGES[2], 4)
+
+    def test_translations(self):
+        self.shown(PAGES[3], 5)
 
     def test_examples_are_untouched(self):
         self.assertEqual([str(p) for p in reference.ROOT.parent.rglob(".kazproof")], [])
