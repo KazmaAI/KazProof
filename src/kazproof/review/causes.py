@@ -69,11 +69,12 @@ def mechanism(store: Store, found: r.Finding) -> Mechanism:
     occurrence = store.get(decisions[0].occurrence)
     if occurrence.method in PAIRED:
         return _pages(store, found, decisions, occurrence)
-    first, *others = (_statement(store, found, d) for d in decisions)
+    first, *others = (stated(store, found, d) for d in decisions)
     return first if all(x.key == first.key for x in others) else _alone(found)
 
 
-def _statement(store: Store, found: r.Finding, first: r.Decision) -> Mechanism:
+def stated(store: Store, found: r.Finding, first: r.Decision) -> Mechanism:
+    """Why a statement is wrong, by one answer about it."""
     claim = store.get(store.get(first.occurrence).claim)
     evidence = [store.get(e) for e in first.evidence]
     said = [claim.predicate.operator, plain(claim.predicate.value), claim.predicate.unit] if claim.predicate else [squash(claim.text).casefold()]

@@ -27,6 +27,18 @@ def fixes(store: Store, cause: str) -> list[r.Remediation]:
     return store.referrers(cause, kind="remediation", role="cause")
 
 
+def editors(store: Store, item: r.Remediation) -> set[str]:
+    """Everybody who wrote a part of the correction since it was last verified."""
+    names: set[str] = set()
+    done = False
+    for old in store.history(item.id):
+        if old.status == "verified":
+            names, done = set(), True
+        elif not done or old.status != "reopened":  # Whoever wrote the former words did not make the mistake that is there now.
+            names, done = names | {old.editor.casefold()}, False
+    return names
+
+
 def given(text: str, what: str) -> str:
     if not text.strip():
         raise InvalidInput(f"{what} needs a reason")
@@ -84,7 +96,7 @@ def _shared(scopes: Iterable[Scope]) -> Scope:
     return first if all(s == first for s in others) else Scope()
 
 
-def _put(change: Change, cause: r.Cause, members: Iterable[r.Finding], owner: r.Owner | None = None) -> r.Cause:
+def put(change: Change, cause: r.Cause, members: Iterable[r.Finding], owner: r.Owner | None = None) -> r.Cause:
     """Findings follow their cause. An owner that a person names applies to all of them."""
     saved = change.save(cause)
     for found in members:
@@ -183,13 +195,13 @@ def confirm(config: Path, idents: list[str], *, name: str | None = None, mechani
                     raise InvalidInput("say what the findings have in common with --title, --mechanism and --remedy")
                 new = r.Cause(id=r.make_id("cause", "chosen", *sorted(f.id for f in picked)), rev=1, project=store.project, members=tuple(f.id for f in picked), status="confirmed", reason=why, scope=_shared(causes.mechanism(store, f).scope for f in picked),
                               **{"owner": causes.side(picked), **words})
-                found.append(_put(change, new, picked, owner))
+                found.append(put(change, new, picked, owner))
             for item in chosen:
                 new = r.Cause(id=item.id, rev=1, project=store.project, title=item.mechanism.title, mechanism=item.mechanism.text, remedy=item.mechanism.remedy, members=tuple(f.id for f in item.members), status="confirmed", reason=why,
                               scope=item.mechanism.scope, owner=item.owner)
-                found.append(_put(change, replace(new, **words), item.members, owner))
+                found.append(put(change, replace(new, **words), item.members, owner))
             for item in known:
-                found.append(_put(change, replace(item, status="confirmed", reason=why, **words), [f for f in _findings(store, item.members) if f.status not in r.CLOSED], owner))
+                found.append(put(change, replace(item, status="confirmed", reason=why, **words), [f for f in _findings(store, item.members) if f.status not in r.CLOSED], owner))
         return "group confirm", {"causes": [c.id for c in found]}, [f"{c.id}  {count(len(c.members), 'finding')} for {c.owner}  {c.title[:160]}" for c in found]
     return _changed(config, state_dir, clock, act)
 
@@ -202,7 +214,7 @@ def join(config: Path, ident: str, findings: list[str], *, reason: str, actor: s
         cause, offered = active(store, ident), {p.id: [f.id for f in p.members] for p in causes.proposals(store)}
         members = _free(_findings(store, [f for i in findings for f in offered.get(i, [i])]))
         with store.change("group", actor=actor, reason=why) as change:
-            cause = _put(change, replace(cause, members=(*cause.members, *(f.id for f in members)), reason=why), members)
+            cause = put(change, replace(cause, members=(*cause.members, *(f.id for f in members)), reason=why), members)
         return "group join", {"causes": [cause.id]}, [f"{cause.id} has {count(len(cause.members), 'finding')} now"]
     return _changed(config, state_dir, clock, act)
 
@@ -225,7 +237,7 @@ def merge(config: Path, idents: list[str], *, name: str | None = None, mechanism
         with store.change("group", actor=actor, reason=why) as change:
             for item in olds:
                 change.save(replace(item, status="merged", reason=f"Merged into {new.id}. {why}"))
-            _put(change, new, members, owner)
+            put(change, new, members, owner)
         return "group merge", {"causes": [new.id, *(c.id for c in olds)]}, [f"{new.id}  {count(len(members), 'finding')} from {count(len(olds), 'cause')}"]
     return _changed(config, state_dir, clock, act)
 
@@ -249,7 +261,7 @@ def split(config: Path, ident: str, findings: list[str], *, name: str | None = N
             for own, words in ((True, {k: v for k, v in (("title", name), ("mechanism", mechanism), ("remedy", remedy), ("owner", owner)) if v}), (False, {})):
                 members = _findings(store, (f for f in old.members if (f in chosen) is own))
                 new = replace(old, id=r.make_id("cause", "split", old.ref, *sorted(f.id for f in members)), rev=1, members=tuple(f.id for f in members), status="confirmed", reason=why, lineage=(r.Lineage("split", old.ref),), positions=(), origin=None)
-                parts.append(_put(change, replace(new, **words), members, words.get("owner")))
+                parts.append(put(change, replace(new, **words), members, words.get("owner")))
         return "group split", {"causes": [c.id for c in parts] + [old.id]}, [f"{c.id}  {count(len(c.members), 'finding')}  {c.title[:160]}" for c in parts]
     return _changed(config, state_dir, clock, act)
 
@@ -293,6 +305,6 @@ def assign(config: Path, ident: str, *, owner: r.Owner, reason: str, actor: str,
     def act(store: Store) -> tuple[str, dict[str, Any], list[str]]:
         cause = _neutral(active(store, ident), actor)
         with store.change("group", actor=actor, reason=why) as change:
-            _put(change, replace(cause, status="confirmed", owner=owner, reason=why), _findings(store, cause.members), owner)
+            put(change, replace(cause, status="confirmed", owner=owner, reason=why), _findings(store, cause.members), owner)
         return "group assign", {"causes": [cause.id]}, [f"{owner} has to act on {cause.id}"]
     return _changed(config, state_dir, clock, act)

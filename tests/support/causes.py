@@ -19,7 +19,7 @@ REST = 'project = "sample-help"\nschema = 1\n'
 def claim_toml(name: str, text: str, evidence: str, places: list[tuple[str, str]], extra: str = "", value: object = 30, unit: str | None = "day") -> str:
     told = f"value = {json.dumps(value)}\n" + (f'unit = "{unit}"\n' if unit else "")
     return (f'\n[[claims]]\nid = "{name}"\ntext = {json.dumps(text)}\nsubject = "{name}"\noperator = "eq"\n{told}question = "behavior"\nevidence = ["{evidence}"]\n{extra}'
-            + "".join(f'\n[[claims.occurrences]]\nid = "{name.partition("-")[0]}-{p.partition(".")[0]}"\nsource = "{s}"\npath = "{p}"\n' for s, p in places))
+            + "".join(f'\n[[claims.occurrences]]\nid = "{name.partition("-")[0]}-{p.partition(".")[0].replace("/", "-")}"\nsource = "{s}"\npath = "{p}"\n' for s, p in places))
 
 
 def selector_toml(name: str, key: str, source: str = "product", extra: str = "") -> str:

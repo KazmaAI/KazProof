@@ -55,7 +55,8 @@ class ProjectCase(unittest.TestCase):
     def configure(self, *sources: str, rules: str = "") -> None:
         self.write("project.toml", CONFIG.format(sources="".join(sources), rules=rules))
 
-    def cli(self, *args, code: int = 0) -> str:
+    def cli(self, *args, code: int | tuple[int, ...] | None = 0) -> str:
+        """`None` takes every answer of a command that did its work. A refusal or a failure is never one."""
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
             try:
@@ -63,7 +64,7 @@ class ProjectCase(unittest.TestCase):
             except SystemExit as stop:
                 result = stop.code
         self.stderr = err.getvalue()
-        self.assertEqual(result, result if code is None else code, f"{args}\n{out.getvalue()}\n{self.stderr}")
+        self.assertIn(result, (0, 1, 3) if code is None else code if isinstance(code, tuple) else (code,), f"{args}\n{out.getvalue()}\n{self.stderr}")
         return out.getvalue()
 
     def run_json(self, *args, code: int = 0) -> dict:

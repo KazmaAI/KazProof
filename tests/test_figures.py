@@ -195,7 +195,7 @@ class WorkspaceTests(ProjectCase):
     def test_an_answer_holds_until_the_statement_changes(self):
         found = self.compared()
         idents = [x["comparison"] for x in found.values()]
-        self.cli("review", "accept", self.config, idents[0], "--reason", "fine", "--actor", "rana", code=None)
+        self.cli("review", "accept", self.config, idents[0], "--reason", "fine", "--actor", "rana", code=2)
         self.assertIn("has no pair", self.stderr)
         self.cli("review", "dismiss", self.config, *idents, "--reason", "marketing agreed", "--actor", "rana")
         self.assertEqual(self.compared(code=0), {})

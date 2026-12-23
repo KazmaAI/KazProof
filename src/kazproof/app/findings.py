@@ -4,7 +4,7 @@ What a person decided about the owner, the severity or the impact of a finding o
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -233,9 +233,9 @@ def findings_for(store: Store, items: Iterable[Assessment]) -> list[r.Finding]:
         for ident, members in groups.items():
             result[ident] = _joined(store, result.get(ident) or store.find(ident), item, name, members)
         for found in store.referrers(item.decision.id, kind="finding", role="decisions"):
-            now = result.get(found.id, found)
-            if found.id not in groups and _members(now) is not None and item.decision.id in now.decisions and not _blind(item, now):
-                result[found.id] = _left(store, now, item)
+            listed = result.get(found.id, found)
+            if found.id not in groups and _members(listed) is not None and item.decision.id in listed.decisions and not _blind(item, listed):
+                result[found.id] = _left(store, listed, item)
     return [timed(f) for f in result.values()]
 
 
@@ -321,9 +321,10 @@ def _blind(item: Assessment, found: r.Finding) -> bool:
     """Whether the page could not be examined well enough to say that a difference is gone."""
     if item.decision.method == WITHDRAWN or item.decision.method == "review" and item.decision.verdict in ("supported", "partial"):
         return False
-    observed, kind = _observed(item), (found.extra or {}).get("difference")
-    if observed is None:
-        return True
-    keys = (_members(found) or {}).get(item.decision.id, [])
-    return any(p.kind == "more" or p.open and p.kind == "page" and not p.view or p.open and (p.kind == "style" and kind == "hidden" or p.kind == "string" and kind == "string" or key(p)[:16] in keys)
-               for p in points_of(observed))
+    observed = _observed(item)
+    return observed is None or unseen(points_of(observed), (found.extra or {}).get("difference"), (_members(found) or {}).get(item.decision.id, []))
+
+
+def unseen(points: Iterable[Point], kind: str | None, keys: Collection[str]) -> bool:
+    """Whether these differences could still be there although nobody lists them."""
+    return any(p.kind == "more" or p.open and p.kind == "page" and not p.view or p.open and (p.kind == "style" and kind == "hidden" or p.kind == "string" and kind == "string" or key(p)[:16] in keys) for p in points)

@@ -85,6 +85,23 @@ class ContinuationTests(EarlierCase):
         found = self.finding()
         self.assertEqual((found.rev, found.status, found.actual, len(self.about("C-1"))), (1, "open", "14 days", 1))
 
+    def test_compared_pages_in_the_same_audit(self):
+        """Translations with differences are evaluated before, between and after the statements of the earlier audit."""
+        with self.config.open("a", encoding="utf-8") as stream:
+            stream.write('\n[[translations]]\nid = "more"\nsource = "help"\npages = [{ from = "more/{page}.md", to = "more/{page}.ar.md" }]\n')
+        for n in range(6):
+            self.write(f"help/more/page-{n}.md", f"# Export\n\nAn export has at most {n + 3} files.\n")
+            self.write(f"help/more/page-{n}.ar.md", f"# التصدير\n\nيحتوي التصدير على {n + 20} ملفًا كحد أقصى.\n")
+        self.start()
+        with self.store() as store:
+            pairs = [f for f in store.heads("finding") if f.type.startswith("translation")]
+        self.assertEqual({f.status for f in pairs}, {"open"})
+        self.product(30)
+        self.watch()
+        self.assertEqual(self.finding().status, "awaiting_verification")
+        self.cli("audit", self.config, code=None)
+        self.assertEqual(self.finding().status, "awaiting_verification")
+
     def test_both_places_have_to_be_right(self):
         """The Arabic statement stands in two lines. Only one of them is deleted at first."""
         self.write("help/guide.ar.md", "# الدليل\nمدة الاحتفاظ ٣٠ يومًا.\n\n\n\n\n\n\nمدة الاحتفاظ ٣٠ يومًا.\n")

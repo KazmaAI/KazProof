@@ -178,6 +178,24 @@ Applies to S08, S10 and S11.
 
 Applies to S08, S09 and S10.
 
+## D028 · Only an independent look at both states closes a cause · initial design
+
+23 December 2026. "The finding is gone" has many reasons: the page was corrected, the page was left out, the evidence was pointed elsewhere, or the check no longer works. A correction is verified only if all of these except the first are excluded.
+
+- **Two questions for every place.** Is it right now, and does the same check call the former captures wrong? The former state is put back in a preview of the store that is never written. A check that finds nothing there has a broken rule, other evidence or another scope, and nothing is closed.
+- **The state in which a correction began is the former one.** Wrong attempts in between do not become the new starting point.
+- **What a person or an earlier audit said cannot be repeated by a rule.** Their answer counts for the former words, and the receipt says how many places rest on it.
+- **If the evidence moved together with the correction**, for example because a setting has a new name, the present selector finds nothing in the former state. Then the former selector is used for the control. An editor who moved the evidence cannot prove a place with it.
+- **Another mistake at the same place is no correction.** A translation with another wrong number has a new difference with a new key. It concerns the same passage, so the place is still wrong.
+- **A page that has to follow belongs to the cause.** A site or a translation that disagrees since the correction repeats the former words. If somebody put it into a cause of its own, the correction waits for that one.
+- **Whoever records other words than the approved ones is an editor**, because somebody has to answer for them. Exact words keep their editor and their approval.
+- **`--inspected` fills a gap and never overrules an answer.** Otherwise it would be the easiest way to close everything.
+- **A finding whose sentence was removed from its page and from the record waits for its verification.** Removing it only from the record changes nothing for readers, so that finding stays open. A duty of the product does not end because nobody writes about it any more.
+
+An operator who invents a second name can approve and verify the own work. Accounts would need a service, and this product has none. The history shows every name, and the rules for using them belong to the team.
+
+Applies to S08, S10 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

@@ -24,7 +24,7 @@ Some rules hold for every writer, including imports and tests.
 
 - `supported` and `contradicted` need evidence. `conflict` needs two pieces. `partial` lists its parts. `out_of_scope` names a policy. An imported decision keeps its earlier verdict with `basis` set to `imported` and is never presented as verified here.
 - A page that was sampled or partly inaccessible cannot be `checked`. A partial snapshot names its gaps.
-- A remediation is `verified` only by somebody other than its editor, with checks, a new revision and nothing outstanding.
+- A remediation is `verified` only by somebody other than its editor, with checks, a new revision and nothing outstanding. Its two receipts name one stored document, `kazproof-verification` schema 1, with every place, its state now, what the check said about the former state, and everything else that was found around it.
 - A `clean` baseline has no open findings, unknowns or exceptions and names its approver.
 - A claim revision that changes the predicate, modality, polarity, quantifier, conditions, exceptions or scope is material and needs new decisions.
 
@@ -442,13 +442,27 @@ A statement or piece of evidence that disappears keeps its last known place. If 
 | `id`, `revision`, `status`, `cause`, `title` | `proposed`, `approved`, `rejected`, and the later states up to `verified` |
 | `editor`, `approved_by`, `verifier`, `summary`, `reason` | Who answers for what. The editor can be neither of the others |
 | `before`, `after` | Snapshots from which the correction started, and those that show it |
-| `places` | One row for each place as it was: `occurrence` with its revision, `place`, `decision` that said what is wrong, `way` (`text`, `publish`, `product` or `policy`), `before`, `after`, `value`, `note`, and `state` in the trial (`settled`, `wrong`, `review`, `unwritten`, `publish`, `product`, `policy`) |
+| `places` | One row for each place as it was: `occurrence` with its revision, `place`, `decision` that said what is wrong, `way` (`text`, `publish`, `product` or `policy`), `before`, `after`, `value`, `note`, and `state` in the trial (`settled`, `wrong`, `review`, `unwritten`, `publish`, `product`, `policy`), or `changed` and `open` once it was applied |
 | `opened` | What would be wrong elsewhere. `kind` is `finding`, `comparison`, or `unpublished` for pages that only wait for the site to be built |
 | `files` | Digest of every file before and after, and whether a person wrote the patch |
 | `patches` | A unified diff for each source, as Git writes and reads it |
 | `claims` | Hand-written claims that have to follow, with their file |
 
 Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request does not fit the recorded state. Patches describe UTF-8 files, and keep the line ends and a byte order mark. `--output` writes a folder with one file for each source and `manifest.json`. A folder that KazProof did not write is never replaced.
+
+`kazproof fix applied` and `kazproof fix verify` return `fix` with other fields. `fix verify` adds `verified`:
+
+| Field | Content |
+| --- | --- |
+| `status`, `editor`, `editors`, `approved_by`, `verifier`, `reason` | Who did what. `editors` has everybody who wrote a part since the last verification, in lower case |
+| `states` | Number of places by state: `right`, `gone`, `wrong`, `waits`, `record`, `unread`, `own`, `same`, `review`, `inspect` or `untested`. The [guide](REMEDIATION.md#record-what-was-changed) explains each of them |
+| `places` | Each with `place`, `occurrence`, `finding`, the earlier `decision`, `state`, `note`, the words `before` and `after`, and the `differences` of a compared page |
+| `places[].control`, `witness` | What the check says about the former state. `contradicted` means that it finds the mistake there. `witness` is `a person` or `an earlier audit` if no rule can repeat the answer |
+| `outstanding` | Places that somebody has to change or publish |
+| `followers` | Findings that were added to the cause, because these pages have to follow the new words |
+| `unpublished`, `others`, `disagreeing`, `brought` | What else keeps the cause open: published pages of another cause, findings of the same kind outside of the cause, documents that contradict the new words, and new mistakes on the corrected pages |
+| `eased` | Only with `fix verify`: findings whose severity an editor lowered |
+| `before`, `after`, `checks` | Captures of the former and of the new state, and the receipts |
 
 ## Reports
 

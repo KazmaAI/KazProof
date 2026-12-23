@@ -10,8 +10,10 @@
 | 2 | `kazproof fix propose` | Writes the new words for every place and tries them on a copy of the state |
 | 3 | `kazproof fix approve` | Somebody else agrees with the words |
 | 4 | Your editor, `git apply` or your content system | A person changes the sources |
+| 5 | `kazproof fix applied` | Captures the sources again and says what is true at every place now |
+| 6 | `kazproof fix verify` | Somebody who wrote no part of it has the new state and the former one judged. Only this closes the findings |
 
-`kazproof fix show` shows a proposal with its history at any time, `fix reject` gives it up, and `fix list` also names the causes that nobody works on.
+`kazproof fix show` shows a correction with its history at any time, `fix reject` gives it up, and `fix list` also names the causes that nobody works on.
 
 ## What a proposal says about each place
 
@@ -38,6 +40,48 @@ The proposal is applied to a copy of the state, and the sources are evaluated th
 If you keep your own [list of claims](FORMATS.md#hand-written-claims), it has to follow the pages. `--claims FILE` writes a patch for it too.
 
 Whoever writes a correction cannot approve it. An approval does not say that anything is right now. The findings stay open until the changed sources were verified.
+
+## Record what was changed
+
+`kazproof fix applied CONFIG FIX --actor NAME` looks at the sources again, after somebody changed them. If you keep a list of claims, change it too, and use `kazproof snapshot` and `kazproof claims` first.
+
+A cause that somebody corrected without a proposal can be recorded in the same way, with the ID of the confirmed cause. If the pages have exactly the approved words, the editor and the approval stay. With other words, the person named by `--actor` becomes an editor, and the approval of the former words no longer counts.
+
+| Answer | Meaning | What to do |
+| --- | --- | --- |
+| is right now | The words or the product changed, and the evidence agrees | |
+| no longer says it | The sentence was removed, and it stands nowhere else | |
+| was changed and is still wrong | The new words are a mistake as well. For two versions of a page this includes any other difference in the same passage | Correct it again |
+| still has the former state | Nobody changed the page, it has a new name, or its site was not published yet | Change or publish it |
+| has to follow in the file of claims | The page changed, and your list still has the former sentence | Record the list again |
+| is no longer read | The project file leaves the file out now, it was never captured here, or the source of the page or of its evidence cannot be read at the moment | Capture it, or let the verifier read it |
+| is not proven | No rule can judge the new words, or the evidence is incomplete | Somebody who did not write them uses `kazproof review decide` |
+| has to be read by the verifier | The words say nothing about the evidence any more, a promise was deleted, a page is no longer compared, or an earlier audit did not say what it had read | `--inspected` |
+| rests on somebody who made the correction | An editor decided that it is right, chose other evidence or left some of it out | Somebody else decides |
+| has no proof that the check finds the mistake | Only with `fix verify`: the check does not call the former state wrong | Look at the evidence and at its selector |
+| was not changed | The finding is gone although nothing was corrected | `kazproof review withdraw`, if it was wrong |
+
+Published pages and other languages that no longer agree with the new words become places of the same cause. A site that still shows the former sentence keeps the cause open.
+
+## Verify it
+
+`kazproof fix verify CONFIG FIX --reason TEXT --actor NAME` looks at everything again and does not rely on what the editor recorded.
+
+- **Nobody verifies the own work.** Whoever wrote a part of the correction is refused. Whoever approved the words can verify them. KazProof cannot know who sits at the keyboard, so the names are only as good as your rules for using them.
+- **The former state is the control.** The same rules judge the captures in which the mistake was found. If they do not find it there, they have not checked it here, and nothing is closed. This also stops a selector that was pointed at a value that happens to fit.
+- **All places or none.** One place that still waits keeps every finding of the cause open. So does a copy with the same mistake that nobody added, and another document that contradicts the new words.
+- **A new mistake on a corrected page** makes the correction fail, and so do words that are still wrong. KazProof compares with the last capture in which the page still had the former sentence, so a mistake that already stood beside it does not count.
+- **A lower severity is no correction.** If an editor lowered it, somebody else has to set it.
+
+| Exit code | Result |
+| --- | --- |
+| 0 | Verified. The findings are closed and the cause is resolved |
+| 1 | Failed. The findings are open again, and the next `fix applied` starts a new attempt |
+| 3 | Nothing is wrong, but something is not proven or not published. Nothing was closed |
+
+`--inspected PLACE` names a place that you read yourself because no rule can judge it. It never overrules a rule or a failed control, and the receipt counts these places.
+
+A verified correction has two receipts, one for the new state and one for the former one, with the revisions, the number of places and the answer for each of them. If the mistake comes back later, the next audit opens the finding, the cause and the correction again. The former receipts stay.
 
 ## Findings of an earlier audit
 

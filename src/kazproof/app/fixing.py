@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -21,7 +21,7 @@ from ..storage.folder import replace_all
 from ..storage.store import Change, Clock, Store, system_clock
 from .capture import current_view, latest_snapshot
 from .following import evaluated, followed
-from .grouping import active, agreed, fixes, given
+from .grouping import active, agreed, editors, fixes, given
 from .outcome import Outcome, count
 from .rehearsing import Rehearsal, rehearse, successor
 from .tracing import title
@@ -31,7 +31,7 @@ FORMAT, FILES = "kazproof-fix", "kazproof-patches"
 OPEN = ("proposed", "failed", "reopened")  # a new proposal continues these
 SHOWN = 20
 WAYS = {"publish": "publish the page again", "product": "change the product", "policy": "decide what the policy says", "unwritten": "write it", "wrong": "still wrong with the patch", "review": "read it again after the change",
-        "settled": "right with the patch"}
+        "settled": "right with the patch", "changed": "changed", "open": "still open"}
 LIMIT = 16 * 1024 * 1024
 
 
@@ -169,11 +169,12 @@ def bundle_of(store: Store, item: r.Remediation) -> dict[str, Any]:
 
 def described(store: Store, item: r.Remediation, bundle: Mapping[str, Any]) -> dict[str, Any]:
     cause = store.get(item.cause)
+    planned = item.status in ("proposed", "approved", "rejected")
     places = []
     for ref, edit in zip(item.affected, item.places, strict=True):
         old = store.get(ref)
         places.append({"occurrence": ref, "place": f"{old.source.partition(':')[2]}/{old.locator.label() if old.locator.path else old.path}", "decision": edit.decision, "way": edit.way, "before": edit.before, "after": edit.after, "value": edit.value,
-                       "note": edit.note, "state": bundle["states"].get(edit.occurrence, "")})
+                       "note": edit.note, "state": bundle["states"].get(edit.occurrence, "") if planned else "open" if edit.occurrence in item.outstanding else "changed"})
     return {"id": item.id, "revision": item.rev, "status": item.status, "cause": cause.id, "title": cause.title, "editor": item.editor, "summary": item.summary, "approved_by": item.approved_by, "verifier": item.verifier, "reason": item.reason,
             "before": list(item.before), "after": list(item.after), "outstanding": list(item.outstanding), "checks": list(item.checks), "places": places, "states": dict(sorted(Counter(p["state"] for p in places).items())),
             **{k: bundle[k] for k in ("files", "patches", "claims", "opened")}}
@@ -189,6 +190,8 @@ def _told(row: Mapping[str, Any]) -> list[str]:
         lines += [f"    {place['note'][:300]}"] if place["note"] else []
     if len(row["places"]) > SHOWN:
         lines.append(f"  and {len(row['places']) - SHOWN} more")
+    if row["status"] not in ("proposed", "approved", "rejected"):  # What the trial said is history now.
+        return lines
     if new := _new(row):
         lines += ["", "The correction would lead to", *(f"  {', '.join(x['places'][:3])}  {x['title'][:160]}" + (f"  {x['reason'][:200]}" if x["reason"] != x["title"] else "") for x in new[:SHOWN])]
     if late := [p for x in row["opened"] if x["kind"] == "unpublished" for p in x["places"]]:
@@ -248,19 +251,11 @@ def _named(store: Store, ident: str) -> r.Remediation:
     return record
 
 
-def editors(store: Store, item: r.Remediation) -> set[str]:
-    """Everybody who wrote a part of the correction since it was last verified."""
-    names: set[str] = set()
-    for old in store.history(item.id):
-        names = set() if old.status == "verified" else names | {old.editor.casefold()}
-    return names
-
-
-def moved(store: Store, change: Change, item: r.Remediation, status: r.FindingStatus, *, among: Iterable[r.FindingStatus]) -> None:
+def moved(store: Store, change: Change, item: r.Remediation, status: r.FindingStatus, *, among: Iterable[r.FindingStatus], only: Collection[str] | None = None) -> None:
     """Findings follow their correction. Exceptions and settled ones stay as they are."""
     allowed = set(among)
     for found in map(store.get, store.get(item.cause).members):
-        if found.status in allowed:
+        if found.status in allowed and (only is None or found.id in only):
             change.save(replace(found, status=status))
 
 

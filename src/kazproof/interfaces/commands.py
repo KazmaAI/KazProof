@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import auditing, authoring, baselines, capture, comparing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, surface, tracing, translations, workspace
+from ..app import auditing, authoring, baselines, capture, comparing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, surface, tracing, translations, verifying, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -292,6 +292,21 @@ def register(commands) -> None:
     cmd = _add(group, "reject", "give a correction up, so that its findings wait for another one", lambda a: fixing.reject(a.config, a.id, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("id", help="correction, or its cause")
     _decided(cmd)
+    cmd = _add(group, "applied", "look at the sources again after somebody changed them, and record the correction",
+               lambda a: verifying.applied(a.config, a.id, summary=a.summary, as_of=a.as_of, permissions=a.permissions, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", help="approved correction, or a confirmed cause that somebody corrected without a proposal")
+    cmd.add_argument("--summary", default="", metavar="TEXT", help="what was changed. Default is the summary of the proposal, or the remedy of the cause")
+    cmd.add_argument("--as-of", metavar="TIME", help="evaluation time in UTC, or now. Default is the time of the last evaluation")
+    cmd.add_argument("--actor", required=True, help="the person who answers for the words, if they are not the approved ones")
+    _permissions(cmd)
+    cmd = _add(group, "verify", "judge the new state and the former one again, and close the findings if every place is right",
+               lambda a: verifying.verify(a.config, a.id, reason=a.reason, inspected=a.inspected, as_of=a.as_of, permissions=a.permissions, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", help="correction, or its cause")
+    cmd.add_argument("--inspected", action="append", default=[], metavar="ID", help="a place that you read because no rule can judge it, repeatable")
+    cmd.add_argument("--as-of", metavar="TIME", help="evaluation time in UTC, or now. Default is the time of the last evaluation")
+    cmd.add_argument("--reason", required=True)
+    cmd.add_argument("--actor", required=True, help="the person who verifies. Whoever wrote a part of the correction cannot do that")
+    _permissions(cmd)
     cmd = _add(commands, "reference", "compare generated tables in the pages with the product, and write a patch for those that differ",
                lambda a: referencing.references(a.config, a.names, output=a.output, edited=a.edited, state_dir=a.state_dir))
     cmd.add_argument("names", nargs="*", metavar="reference", help="only these references of the project file")

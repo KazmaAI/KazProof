@@ -63,7 +63,7 @@ def overlay(store: Store, project: Project, files: Files, *, actor: str) -> None
             change.save(replace(before, id=r.make_id("snapshot", source, blob), rev=1, manifest=blob, retrieved_at=utc_text(store.clock()), artifacts=len(entries), parent=before.id), again=True)
 
 
-def _reworded(store: Store, project: Project, place: Place, old: View, new: View) -> Place:
+def reworded(store: Store, project: Project, place: Place, old: View, new: View) -> Place:
     """What a person wrote at a place, as far as a sentence of it is left."""
     item = place.occurrence
     path = item.locator.path
@@ -138,7 +138,7 @@ def rehearse(store: Store, project: Project, moment: str, places: Iterable[Place
         if files:
             overlay(store, project, files, actor=actor)
         views = {s: current_view(store, s) for s in former}
-        tried = [_reworded(store, project, p, former[p.file[0]], views[p.file[0]]) if p.file in hands and p.edit.way == "text" else p for p in places]
+        tried = [reworded(store, project, p, former[p.file[0]], views[p.file[0]]) if p.file in hands and p.edit.way == "text" else p for p in places]
         with store.change("claims", actor=actor, reason="Tried a correction") as change:
             for place in tried:
                 if place.edit.after and place.occurrence.method != METHOD:

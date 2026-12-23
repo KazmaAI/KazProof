@@ -19,8 +19,8 @@ from ..project import Project, load_project
 from ..storage.store import Change, Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, surface
 from .capture import completeness, current_view, dated, latest_snapshot, source_record, take, view_of
-from .findings import findings_for, lapse, regressed
-from .following import evaluated, looked
+from .findings import WAITS, findings_for, lapse, regressed
+from .following import Captures, evaluated, looked, silent
 from .outcome import Outcome, count, table
 from .policy import moment_of, policy_digest, rule_wire
 from .tracing import title
@@ -134,6 +134,10 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
         with store.change("lapse", actor=actor, reason=f"Exceptions that ended before {moment}") as change:
             for finding in ended:
                 keep(store, change, finding)
+    if gone := dropped(store):
+        with store.change(operation, actor=actor, reason="Statements that nobody makes any more") as change:
+            for finding in gone:
+                keep(store, change, finding)
     basis = inputs(store, project, moment)
     run = store.start_run(operation, digest([basis, operation, reuse, idents if only is not None else None]), owner=actor)
     saved = store.run(run.id).stats or {}
@@ -155,6 +159,18 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
     # The inputs are kept with the result, so a later run can tell which of them changed.
     run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents), **(noted or {})})
     return store.run(run.id)
+
+
+def dropped(store: Store) -> list[r.Finding]:
+    """Findings about statements that were taken from their page and from the record. Taking them only from the record corrects nothing."""
+    result, seen = [], Captures(store)
+    for found in [store.get(i) for status in WAITS for i in store.lookup("status", status, kind="finding")]:
+        said = [store.get(store.get(d).occurrence) for d in found.decisions]
+        if "product" in (found.extra or {}) or not all(o.method not in PAIRED and store.get(o.id).state == "removed" for o in said):
+            continue  # A duty of the product does not end because nobody writes about it any more.
+        if all(silent(seen, o) for o in said):
+            result.append(replace(found, status="awaiting_verification", reason="The statement was removed from its page and from the record.", extra={**(plain(found.extra) or {}), "key": "gone"}))
+    return result
 
 
 def ensure(store: Store, project: Project, moment: str, *, actor: str) -> None:

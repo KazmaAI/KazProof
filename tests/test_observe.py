@@ -471,6 +471,22 @@ class RedefinedTests(ProjectCase):
                     self.cli("watch", config, *(["--full"] if full else []), code=None)
                     self.assertEqual(self.shown(config), fresh[case])
 
+    def test_the_former_place_is_still_followed(self):
+        """Lines were added above the evidence. Only a selector that names another place is read as if it were new."""
+        for number, (first, then) in enumerate([("lines = [2, 2]", 'lines = [2, 2]\neffective_from = "2026-01-01T00:00:00Z"'), ("lines = [2, 2]", 'quote = "a = 10"')]):
+            for full in (False, True):
+                with self.subTest(then, full=full):
+                    (self.base / f"kept-{number}-{full}").mkdir()
+                    config = self.workspace(f"kept-{number}-{full}")
+                    self.recorded(config, "one.toml", first)
+                    self.cli("audit", config, code=None)
+                    self.recorded(config, "one.toml", then)
+                    if "quote" in then:
+                        self.cli("watch", config, code=None)  # The new place is known after this run.
+                    self.write(f"kept-{number}-{full}/product/one.toml", "[other]\na = 10\nc = 1\n[limits]\na = 10\nb = 20\n" if "quote" in then else "# Limits of the program\n[limits]\na = 10\nb = 20\n")
+                    self.cli("watch", config, *(["--full"] if full else []), code=None)
+                    self.assertEqual(self.shown(config), ("supported", "one.toml:5" if "quote" in then else "one.toml:3"))
+
 
 class ImportedTests(ProjectCase):
     """An archive says which revision it read. Its verdicts are carried only from there."""

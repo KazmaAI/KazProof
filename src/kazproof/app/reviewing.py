@@ -17,7 +17,7 @@ from . import comparing
 from .auditing import assessor, evaluated, inputs, keep, moment_of, waiting
 from .capture import current_view
 from .findings import beside, decided, findings_for
-from .grouping import fixes, settle
+from .grouping import editors, fixes, settle
 from .outcome import Outcome, count
 from .tracing import title
 from .workspace import open_store
@@ -275,7 +275,7 @@ def _settling(store: Store, idents: list[str]) -> list[r.Finding]:
 
 def _impartial(store: Store, found: r.Finding, actor: str, what: str) -> None:
     """Whoever corrects something cannot make its finding smaller or go away."""
-    if found.cause and any(f.editor.casefold() == actor.casefold() for f in fixes(store, found.cause)):
+    if found.cause and any(actor.casefold() in editors(store, f) for f in fixes(store, found.cause)):
         raise Conflict(f"{actor} edited a correction of {found.id}, somebody else has to {what}")
 
 

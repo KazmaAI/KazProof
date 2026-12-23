@@ -478,7 +478,7 @@ class Assessor:
                                   supersedes=imported.ref if imported else None,
                                   extra={"replaces_review": prior.ref} if prior and prior.basis == "reviewed" else None, **common)
         elif prior is not None and prior.basis in ("reviewed", "imported") and (imported is None or prior.supersedes == imported.ref):
-            result.state, result.reasons = "stale", self._differences(prior, records)
+            result.state, result.reasons = "stale", self._differences(prior, claim, records)
             return result
         elif imported is not None and r.split_ref(self.store.get(imported.occurrence).claim)[0] == claim.id:
             doubt, unread = self._confirm(imported, candidates)
@@ -493,7 +493,7 @@ class Assessor:
                                   method="unjudged", actor="kazproof", decided_at=self.now, evidence=proof, supersedes=imported.ref if imported else None, **common)
         decision = replace(decision, rev=prior.rev + 1 if prior else 1)
         result.decision, result.state = decision, "revised" if prior else "new"
-        result.reasons = self._differences(prior, records) if prior else ()
+        result.reasons = self._differences(prior, claim, records) if prior else ()
         result.records.append(decision)
         return result
 
@@ -526,13 +526,13 @@ class Assessor:
     def _policy(self, claim: r.Claim, question: str, target: r.SourceRecord) -> str | None:
         return ", ".join(x.id for x in self.authority.applicable(claim, question, target.name)) or None
 
-    def _differences(self, prior: r.Decision, records: list[r.Evidence]) -> tuple[str, ...]:
+    def _differences(self, prior: r.Decision, claim: r.Claim, records: list[r.Evidence]) -> tuple[str, ...]:
         """What changed since the decision, in terms a reviewer can inspect."""
         before = {}
         for ref in prior.evidence:
             old = self.store.get(ref)
             before[old.id] = old
-        reasons = []
+        reasons = ["the statement changed"] if self.store.get(self.store.get(prior.occurrence).claim).text != claim.text else []
         for new in records:
             old = before.pop(new.id, None)
             label = new.locator.label() if new.locator else (old.locator.label() if old and old.locator else new.selector)
