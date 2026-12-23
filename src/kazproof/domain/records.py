@@ -30,7 +30,8 @@ FindingStatus = Literal["open", "triaged", "proposed", "applied", "awaiting_veri
 STATUSES = ("open", "triaged", "proposed", "applied", "awaiting_verification", "closed", "accepted", "withdrawn", "deferred")
 CLOSED = ("closed", "withdrawn", "accepted")  # findings that need nothing more
 Owner = Literal["docs", "product", "publication", "translation", "policy", "unassigned"]
-OWNERS = ("docs", "product", "publication", "translation", "policy", "unassigned")
+SIDES = ("docs", "product", "publication", "translation", "policy")  # who can act
+OWNERS = (*SIDES, "unassigned")
 Completeness = Literal["complete", "partial", "unknown"]
 
 
@@ -507,6 +508,16 @@ class Comparison(Record):
             raise InvalidInput("an accepted or dismissed comparison needs its actor and reason")
 
 
+@dataclass(frozen=True)
+class Position(Structure):
+    """What somebody said about who has to act."""
+
+    actor: Text
+    owner: Owner
+    reason: Text
+    at: Time
+
+
 @_register("cause")
 @dataclass(frozen=True)
 class Cause(Record):
@@ -520,6 +531,7 @@ class Cause(Record):
     reason: str = ""
     lineage: tuple[Lineage, ...] = ()
     origin: Origin | None = None
+    positions: tuple[Position, ...] = ()  # of those who disagreed about the owner, oldest first
 
 
 @_register("remediation")

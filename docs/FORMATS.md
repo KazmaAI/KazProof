@@ -225,6 +225,7 @@ What the import guarantees and what it does not:
 - The import is staged in batches. An interrupted import continues from its cursor. A changed archive starts a linked new run. The same archive is recognized and changes nothing.
 - A record that was reviewed here since the last import stops the next one. `--keep-local` keeps the local history of those records and lists them.
 - Imported verdicts have `basis` set to `imported`. Nothing is verified until the evidence is resolved against a snapshot.
+- A group becomes a `cause`. A finding keeps the first group that names it, and `notes` lists the others. A group that a later pass does not repeat keeps the findings that no other group took. If none is left, it is `merged` and keeps its list.
 
 The flat ledger from the [preview](PREVIEW.md) is accepted too. It has no pass date, which stays unknown.
 
@@ -403,6 +404,14 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lost answers and new entries about documents, 3 for incomplete input, which outweighs 1. An interrupted run is continued with `kazproof resume CONFIG`, which uses the same snapshots and time.
 
 `kazproof review list` shows what waits for a person: `recheck` (evidence of a reviewed or imported answer changed), `undecided` (no rule can decide it), `comparison` and `unclassified`. `review decide` records an answer with its reason and the person who gave it.
+
+`review triage` and `review withdraw` return the changed `findings` or the IDs in `withdrawn`. Values that a person decided are kept in `extra.decided`, the end of an exception in `extra.until`. The effects are explained under [findings](AUDIT.md#findings).
+
+### Causes
+
+`kazproof group list CONFIG` returns `causes`, `proposals`, and the totals `open`, `in_causes` and `in_proposals`, where the first is the sum of the others. `--all` prints the causes that were merged, split, withdrawn or resolved too, which JSON always holds. A row has `id`, `status`, `severity` of the gravest finding, `owner`, `title`, `mechanism`, `remedy`, `findings`, `statuses` with counts, and `places`. A proposal has `joins`, the recorded cause that it continues. A cause has `reason`, `lineage` with the pinned causes it was made from, `positions` of a dispute, and `fixes`.
+
+The other `group` commands return the changed rows in `causes`. They need `--reason` and `--actor`. Exit codes: 0 when recorded, 2 if the request does not fit the recorded state.
 
 A statement or piece of evidence that disappears keeps its last known place. If its file is renamed later, `page` holds the new path, and the statement is found there when it returns.
 

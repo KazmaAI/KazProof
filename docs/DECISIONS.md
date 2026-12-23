@@ -150,6 +150,21 @@ Applies to S07, S11 and S12.
 
 Applies to S07, S10 and S11.
 
+## D026 · Rules propose causes, people decide them · initial design
+
+23 December 2026. A list of 300 findings that needs 12 corrections is unusable, and a list of 12 that hides three different problems is wrong. The rule therefore looks at what decides a finding: evidence, stated value, case and suggested correction. Equal words are not among them.
+
+- **Reading never records a cause.** The ID of a proposal comes from its content. If the findings changed since somebody looked at it, confirming it is refused instead of applied to something else.
+- **Merging and splitting make new causes.** The earlier ones are kept with their findings and are never edited to fit. Every ID in an old report can still be looked up, with the reason for the change.
+- **A finding has one cause.** Otherwise the counts of a report would not add up, and closing one cause would close half of another. An imported audit that lists a finding twice keeps the first group, and the import says so.
+- **Decisions of people are stored apart from what the rules derive.** A later evaluation applies them again. Before, a new value of the product would have reset the owner that somebody had chosen.
+- **An exception always ends.** `accepted` needs a time, and it does not survive a change of the evidence. Something that is accepted for ever is a change of the policy and belongs there.
+- **Two people withdraw a finding.** The same person could otherwise call a finding wrong and make it disappear in one step.
+
+Actors are names that the operator gives. KazProof compares them and cannot prove who sat at the keyboard. Where that matters, the workspace belongs behind an account that knows.
+
+Applies to S08, S10 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

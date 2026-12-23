@@ -40,7 +40,8 @@ def title(store: Store, node: str) -> str:
     if record.kind == "selector":
         return f"{record.source.partition(':')[2]}/{record.path} {record.key or record.quote or ''}".strip()[:160]
     if record.kind == "occurrence":
-        return f"{record.source.partition(':')[2]}/{record.locator.label() if record.locator.path else record.path}"
+        at = record.locator
+        return f"{record.source.partition(':')[2]}/{at.label() if at.path else f'{record.path}:{at.start_line}' if at.start_line else record.path}"
     if record.kind == "decision":
         return f"{record.question}: {record.verdict}"
     return getattr(record, "text", None) or getattr(record, "title", None) or getattr(record, "name", node)

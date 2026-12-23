@@ -7,16 +7,17 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
-from ..domain.wire import utc_text
+from ..domain.wire import is_time, plain, utc_text
 from ..evidence.assess import Assessment, decision_id
 from ..evidence.links import DERIVED, PAIRED, decisions, linked
 from ..evidence.resolve import resolve
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
 from . import comparing
-from .auditing import assessor, evaluated, inputs, moment_of, waiting
+from .auditing import assessor, evaluated, inputs, keep, moment_of, waiting
 from .capture import current_view
-from .findings import beside, findings_for
+from .findings import beside, decided, findings_for
+from .grouping import fixes, settle
 from .outcome import Outcome, count
 from .tracing import title
 from .workspace import open_store
@@ -144,7 +145,7 @@ def decide(config: Path, ident: str, *, verdict: str, reason: str, question: str
                         change.save(record)
                 change.put(decision)
                 for finding in findings_for(store, [replace(item, decision=decision, state="revised"), *beside(store, item)]):
-                    change.save(finding)
+                    keep(store, change, finding)
                 for packet in pending.get(item.occurrence.id, ()):
                     if any(i.startswith(decision.id) for i in packet.items):
                         change.save(replace(packet, status="answered", assignee=actor))
@@ -258,6 +259,82 @@ def unlink(config: Path, ident: str, *, question: str | None = None, selector: s
                 change.save(replace(binding, role="none", method=None, agreed=None))
         rows = [{"selector": b.selector, "question": b.question} for b in found]
     return Outcome("review unlink", {"claim": claim.id, "removed": rows}, [f"unlinked  {claim.text[:160]}", *(f"  {x['question']}: {x['selector']}" for x in rows)])
+
+
+def _settling(store: Store, idents: list[str]) -> list[r.Finding]:
+    """Findings, also all of those that belong to a named cause."""
+    found: dict[str, r.Finding] = {}
+    for ident in idents:
+        record = store.get(ident)
+        if record.kind not in ("finding", "cause"):
+            raise InvalidInput(f"name a finding or a cause, {ident} is a {record.kind}")
+        for item in [record] if record.kind == "finding" else map(store.get, record.members):
+            found[item.id] = item
+    return list(found.values())
+
+
+def _impartial(store: Store, found: r.Finding, actor: str, what: str) -> None:
+    """Whoever corrects something cannot make its finding smaller or go away."""
+    if found.cause and any(f.editor.casefold() == actor.casefold() for f in fixes(store, found.cause)):
+        raise Conflict(f"{actor} edited a correction of {found.id}, somebody else has to {what}")
+
+
+def triage(config: Path, idents: list[str], *, status: str | None = None, owner: r.Owner | None = None, severity: r.Severity | None = None, impact: str | None = None, until: str | None = None, reason: str, actor: str,
+           state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """Decide who acts on a finding, how grave it is, and whether it can wait. None of that closes it as corrected."""
+    project = load_project(config, state_dir=state_dir)
+    values = {k: v for k, v in (("owner", owner), ("severity", severity), ("impact", (impact or "").strip())) if v}
+    if not reason.strip():
+        raise InvalidInput("a decision needs a reason")
+    if not values and status is None:
+        raise InvalidInput("say what you decide with --status, --owner, --severity or --impact")
+    if until is not None and (status not in ("accepted", "deferred") or not is_time(until)):
+        raise InvalidInput("--until belongs to --status accepted or deferred and expects a UTC time such as 2027-07-01T00:00:00Z")
+    if status == "accepted" and until is None:
+        raise InvalidInput("an accepted finding needs --until, no exception lasts for ever")
+    with open_store(project, readonly=False, clock=clock) as store:
+        if until is not None and until <= utc_text(store.clock()):
+            raise InvalidInput(f"{until} is over")
+        found = _settling(store, idents)
+        for item in found:
+            if item.status in ("closed", "withdrawn"):
+                raise Conflict(f"{item.id} is {item.status}")
+            if status and item.status == "awaiting_verification":
+                raise Conflict(f"{item.id} is corrected and waits for its verification. Use kazproof fix verify, or kazproof review withdraw if it was never wrong")
+            if status in ("accepted", "deferred") or severity and r.SEVERITIES.index(severity) > r.SEVERITIES.index(item.severity):
+                _impartial(store, item, actor, "decide that")
+        with store.change("triage", actor=actor, reason=reason.strip()) as change:
+            for item in found:
+                now = decided(item, **values) if values else item
+                if status:
+                    extra = {k: v for k, v in (plain(now.extra) or {}).items() if k != "until"}
+                    now = replace(now, status=status, reason=reason.strip(), extra={**extra, **({"until": until} if until else {})} or None)
+                change.save(now)
+        rows = [store.get(f.id) for f in found]
+    return Outcome("review triage", {"findings": [r.to_wire(f) for f in rows]}, [f"{f.status}  {f.severity}  {f.owner}  {f.title[:160]}" for f in rows])
+
+
+def withdraw(config: Path, idents: list[str], *, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """The finding was wrong, not the page. That needs a person who looked at the evidence, and another one who agrees."""
+    project = load_project(config, state_dir=state_dir)
+    if not reason.strip():
+        raise InvalidInput("a withdrawal needs a reason")
+    with open_store(project, readonly=False, clock=clock) as store:
+        found = _settling(store, idents)
+        for item in found:
+            if item.status in ("closed", "withdrawn"):
+                raise Conflict(f"{item.id} is {item.status}")
+            for decision in map(store.get, item.decisions):
+                if decision.verdict != "supported" or decision.method != "review":
+                    raise Conflict(f"nobody has looked at the evidence and found that {store.get(decision.occurrence).ref} is right. Use kazproof review decide first")
+                if decision.actor.casefold() == actor.casefold():
+                    raise Conflict(f"{actor} decided that the statement is right, somebody else has to withdraw the finding")
+            _impartial(store, item, actor, "withdraw it")
+        with store.change("withdraw", actor=actor, reason=reason.strip()) as change:
+            for item in found:
+                change.save(replace(item, status="withdrawn", reason=reason.strip()))
+            settle(store, change, found)
+    return Outcome("review withdraw", {"withdrawn": [f.id for f in found]}, [f"withdrawn  {f.title[:160]}" for f in found])
 
 
 def remove(config: Path, idents: list[str], *, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import auditing, authoring, baselines, capture, comparing, extracting, importing, observing, reporting, reviewing, sites, surface, tracing, translations, workspace
+from ..app import auditing, authoring, baselines, capture, comparing, extracting, grouping, importing, observing, reporting, reviewing, sites, surface, tracing, translations, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -29,6 +29,20 @@ def _moment(cmd: argparse.ArgumentParser, *, actor: bool = True) -> None:
     cmd.add_argument("--as-of", metavar="TIME", help="evaluation time in UTC, or now. Default is as_of from the configuration")
     if actor:
         cmd.add_argument("--actor", default="operator")
+
+
+def _decided(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("--reason", required=True)
+    cmd.add_argument("--actor", required=True, help="the person who decides")
+
+
+def _described(cmd: argparse.ArgumentParser) -> None:
+    """The words of a cause."""
+    cmd.add_argument("--title")
+    cmd.add_argument("--mechanism", metavar="TEXT", help="how the findings came about")
+    cmd.add_argument("--remedy", metavar="TEXT", help="what settles all of them")
+    cmd.add_argument("--owner", choices=r.OWNERS)
+    _decided(cmd)
 
 
 def _lines(value: str) -> tuple[int, ...]:
@@ -210,6 +224,52 @@ def register(commands) -> None:
     cmd.add_argument("id", nargs="+", help="claim or occurrence")
     cmd.add_argument("--reason", required=True)
     cmd.add_argument("--actor", required=True, help="the person who confirms it")
+    cmd = _add(group, "triage", "decide who acts on a finding, how grave it is or whether it can wait",
+               lambda a: reviewing.triage(a.config, a.id, status=a.status, owner=a.owner, severity=a.severity, impact=a.impact, until=a.until, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", nargs="+", help="finding, or a cause for all of its findings")
+    cmd.add_argument("--status", choices=["open", "triaged", "deferred", "accepted"], help="deferred work stays open, an accepted finding is an exception")
+    cmd.add_argument("--owner", choices=r.OWNERS)
+    cmd.add_argument("--severity", choices=r.SEVERITIES)
+    cmd.add_argument("--impact", metavar="TEXT", help="what the mistake does to readers")
+    cmd.add_argument("--until", metavar="TIME", help="when an accepted or deferred finding opens again, needed for accepted ones")
+    _decided(cmd)
+    cmd = _add(group, "withdraw", "say that a finding was wrong, after another person looked at its evidence with review decide",
+               lambda a: reviewing.withdraw(a.config, a.id, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", nargs="+", help="finding, or a cause for all of its findings")
+    _decided(cmd)
+
+    group = commands.add_parser("group", help="decide which findings have one cause and who has to act",
+                                description="Work on causes. No finding is closed here.").add_subparsers(dest="action", required=True)
+    cmd = _add(group, "list", "show causes, and proposals for findings without one", lambda a: grouping.listing(a.config, old=a.all, state_dir=a.state_dir))
+    cmd.add_argument("--all", action="store_true", help="also show causes that were merged, split, withdrawn or resolved")
+    cmd = _add(group, "confirm", "record a proposed cause, or one that you see in findings of your choice",
+               lambda a: grouping.confirm(a.config, a.id, name=a.title, mechanism=a.mechanism, remedy=a.remedy, owner=a.owner, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", nargs="+", help="proposal, or findings that have one cause")
+    _described(cmd)
+    cmd = _add(group, "join", "add findings to a cause", lambda a: grouping.join(a.config, a.id, a.finding, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", help="cause")
+    cmd.add_argument("finding", nargs="+", help="finding, or a proposal for all of its findings")
+    _decided(cmd)
+    cmd = _add(group, "merge", "make one cause of several, which stay in the history",
+               lambda a: grouping.merge(a.config, a.id, name=a.title, mechanism=a.mechanism, remedy=a.remedy, owner=a.owner, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", nargs="+", help="cause")
+    _described(cmd)
+    cmd = _add(group, "split", "make two causes of one, which stays in the history",
+               lambda a: grouping.split(a.config, a.id, a.finding, name=a.title, mechanism=a.mechanism, remedy=a.remedy, owner=a.owner, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", help="cause")
+    cmd.add_argument("finding", nargs="+", help="findings that have a cause of their own, described by the options")
+    _described(cmd)
+    cmd = _add(group, "withdraw", "say that findings have no common cause. They stay open", lambda a: grouping.withdraw(a.config, a.id, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", help="cause")
+    _decided(cmd)
+    cmd = _add(group, "dispute", "say that somebody else has to act", lambda a: grouping.dispute(a.config, a.id, owner=a.owner, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", help="cause")
+    cmd.add_argument("--owner", required=True, choices=r.SIDES)
+    _decided(cmd)
+    cmd = _add(group, "assign", "decide who has to act, also to end a dispute", lambda a: grouping.assign(a.config, a.id, owner=a.owner, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("id", help="cause")
+    cmd.add_argument("--owner", required=True, choices=r.SIDES)
+    _decided(cmd)
     cmd = _add(commands, "explain", "show passages, evidence, alternatives and history of one statement",
                lambda a: auditing.explain(a.config, a.id, as_of=a.as_of, state_dir=a.state_dir))
     cmd.add_argument("id", help="claim, occurrence, decision or finding")

@@ -46,6 +46,41 @@ A finding opens with a contradiction or conflict. If later evidence agrees, it b
 
 The owner of a finding is the side that has to act first. `audit`, `watch` and `explain` name it.
 
+A person can decide more about a finding. New evidence does not change these decisions, and none of them says that something was corrected.
+
+| Command | Effect |
+| --- | --- |
+| `review triage --owner`, `--severity`, `--impact` | Replaces the proposal of the rules for this finding |
+| `review triage --status deferred` | The finding stays outstanding. `--until` opens it again at a time |
+| `review triage --status accepted --until` | A known exception. It ends at its time, or as soon as the evidence changes |
+| `review withdraw` | The finding was wrong, not the page. One person looked at the evidence and said so with `review decide`, and another one withdraws it |
+
+Whoever edits a correction can neither lower the severity of its findings nor accept, defer or withdraw them.
+
+## Causes
+
+A mistake in one place is often copied to many. `kazproof group list` proposes which findings one correction settles together. It never records anything on its own.
+
+| Findings | One cause if |
+| --- | --- |
+| About statements | They rest on the same evidence, state the same value, apply to the same case, and no person suggested different corrections. The words and the language can differ |
+| From an earlier audit | It named the same lines and the same correction |
+| About pages of a site | The site still shows earlier texts, so it was not published again |
+| About versions in other languages | The same passage of the same original changed later |
+
+Everything else stays apart, also if the sentences are the same. A plan, a version, a condition or another product makes another case. So does a policy that asks for what the page says, because then the product has to change and not the page. Findings from pages are otherwise joined already if one label, one rule of a style sheet or one passage explains them.
+
+| Command | Effect |
+| --- | --- |
+| `group confirm` | Records a proposal, or findings of your choice with `--title`, `--mechanism` and `--remedy` |
+| `group join` | Adds a finding, such as a copy that was found later |
+| `group merge`, `group split` | Makes new causes. The earlier ones keep their ID and their findings, and say what became of them |
+| `group withdraw` | The findings have nothing in common after all. They stay open |
+| `group dispute` | Records who should act instead, and why. Every position is kept |
+| `group assign` | Ends the dispute. Nobody who took part can do that |
+
+A finding belongs to one cause at most, and every outstanding finding is in one cause or in one proposal. `workspace check` verifies that causes and findings name each other.
+
 ## Duties of the product
 
 A policy demands something and does not describe the product. Its statements are checked against the product like those of a guide, but a contradiction belongs to the owner `product`.

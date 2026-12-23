@@ -18,7 +18,7 @@ from ..project import Project, load_project
 from ..storage.store import Change, Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, surface
 from .capture import completeness, current_view, dated, latest_snapshot, source_record, take, view_of
-from .findings import findings_for
+from .findings import findings_for, lapse, regressed
 from .following import evaluated, looked
 from .outcome import Outcome, count, table
 from .policy import moment_of, policy_digest, rule_wire
@@ -98,7 +98,12 @@ def write(store: Store, change: Change, items: Iterable[Assessment], run: str, o
         if item.state in ("stale", "gone") and (packet := packet_for(store, item, run, ordinal)) is not None:
             change.save(packet)
     for finding in findings_for(store, items):
-        change.save(finding)
+        keep(store, change, finding)
+
+
+def keep(store: Store, change: Change, finding: r.Finding) -> None:
+    for record in (change.save(finding), *regressed(store, finding)):
+        change.save(record)
 
 
 def inputs(store: Store, project: Project, moment: str) -> dict[str, Any]:
@@ -122,6 +127,10 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
     with store.change("sources", actor=actor, reason="Configured sources") as change:
         for source in project.sources:
             change.save(source_record(project, source))
+    if ended := lapse(store, moment):
+        with store.change("lapse", actor=actor, reason=f"Exceptions that ended before {moment}") as change:
+            for finding in ended:
+                keep(store, change, finding)
     basis = inputs(store, project, moment)
     run = store.start_run(operation, digest([basis, operation, reuse, idents if only is not None else None]), owner=actor)
     saved = store.run(run.id).stats or {}

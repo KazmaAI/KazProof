@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ..domain.errors import Conflict
 from ..project import Project, load_project
+from ..review import causes
 from ..storage import database
 from ..storage.recovery import backup, restore
 from ..storage.store import Clock, Store, system_clock
@@ -35,7 +36,7 @@ def init(config: Path, *, state_dir: Path | None = None, actor: str = "operator"
 def check(config: Path, *, state_dir: Path | None = None) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     with open_store(project) as store:
-        problems = store.problems()
+        problems = [*store.problems(), *causes.problems(store)]
         kinds = {k: store.count(k) for k in store.kinds()}
         events = store.last_event()[0]
     result = {"project": project.project, "format": database.VERSION, "problems": problems, "records": kinds,

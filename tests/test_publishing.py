@@ -11,7 +11,6 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
-from dataclasses import replace
 
 from kazproof.domain.errors import InvalidInput
 from kazproof.project import load_project
@@ -147,16 +146,11 @@ class SiteAuditTests(SiteCase):
     def test_life_of_a_shared_finding(self):
         """A person accepts it and sets its severity. A further page with the same defect opens it again."""
         except_for = "\n@media (max-width: 600px) {{ [lang={}] .warning {{ display: block }} }}"
-        project = load_project(self.config)
-
-        def change(**fields) -> None:
-            with Store.open(project.state) as store:
-                found, = store.heads("finding")
-                with store.change("review", actor="reader-1", reason="test") as batch:
-                    batch.save(replace(found, **fields))
         self.write("site/site.css", RULE + except_for.format("ar"))
         self.cli("audit", self.config, code=1)
-        change(status="accepted", reason="Known.", severity="Low")
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            found, = store.heads("finding")
+        self.cli("review", "triage", self.config, found.id, "--status", "accepted", "--until", "2099-01-01T00:00:00Z", "--severity", "Low", "--reason", "Known.", "--actor", "reader-1")
         self.replace("site/en/delete/index.html", "<p>Open the list.</p>", "<p>Open the list.</p>\n\n")
         self.cli("watch", self.config, code=None)
         self.assertEqual(list(self.findings().values()), [("accepted", "Low", 1)], "nothing new happened")

@@ -30,7 +30,7 @@ If a fresh clone only has the tracker, inspect `git log --oneline origin/codex/s
 | Summary, gate, text search and review packets | [app](../src/kazproof/app/__init__.py) | Source-aware coverage, rule selection and richer packets in S03–S06 |
 | Citation hunks, direct hits, copy propagation and facts | [observe/impact.py](../src/kazproof/observe/impact.py) | Derive changes from pinned sources, resolve uncertain links and compare incremental with full results in S03–S04 |
 | Line alignment and locale-aware numeric differences | [compare/pages.py](../src/kazproof/compare/pages.py) | Page transforms, scoped comparisons and semantic parity in S05–S06 |
-| In-memory review staging | [review.py](../src/kazproof/review.py) | Explicit persistence, attestations, owner decisions and independent verification |
+| In-memory review staging | [review.py](../src/kazproof/review/pages.py) | Explicit persistence, attestations, owner decisions and independent verification |
 | Platform launcher | [interfaces/cli.py](../src/kazproof/interfaces/cli.py) | Additional commands should call the library, including all future integrations |
 
 The earlier script depended on fixed roots, named repositories, pinned releases, manually curated rules, a specific publishing pipeline and automatic writes during startup. These were deliberately left outside the package. No original ledger, statement library, project-specific labels or operational snapshots are needed. The read-only preview does not supersede a production audit process.

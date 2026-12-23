@@ -1,4 +1,7 @@
-"""Open, reopen and move findings with the decisions that they describe. A correction never closes one here."""
+"""Open, reopen and move findings with the decisions that they describe. A correction never closes one here.
+
+What a person decided about the owner, the severity or the impact of a finding outlives new evidence.
+"""
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
@@ -17,6 +20,51 @@ from ..storage.store import Store
 WRONG = ("contradicted", "conflict")
 UNRATED = "Not stated. Severity is the default until a reviewer sets it."
 TYPE = {SITE_PAGE: "publication", TRANSLATED: "translation"}
+
+
+def decided(found: r.Finding, **values: Any) -> r.Finding:
+    """Set what a person decided, and remember that it was a person."""
+    extra = plain(found.extra) or {}
+    return replace(found, **values, extra={**extra, "decided": {**extra.get("decided", {}), **values}})
+
+
+def _said(found: r.Finding | None) -> dict[str, Any]:
+    return dict(((found.extra if found else None) or {}).get("decided", {}))
+
+
+def _kept(found: r.Finding | None) -> dict[str, Any]:
+    """The part of `extra` that belongs to people."""
+    return {k: v for k, v in (plain(found.extra) or {}).items() if k in ("decided", "until")} if found else {}
+
+
+def timed(found: r.Finding) -> r.Finding:
+    """Only an exception and a delay have an end."""
+    if found.status in ("accepted", "deferred") or "until" not in (found.extra or {}):
+        return found
+    return replace(found, extra={k: v for k, v in plain(found.extra).items() if k != "until"})
+
+
+def lapse(store: Store, moment: str) -> list[r.Finding]:
+    """An exception or a delay ends at its time. Whatever is still wrong is open again."""
+    result = []
+    for found in [store.get(i) for status in ("accepted", "deferred") for i in store.lookup("status", status, kind="finding")]:
+        until = (found.extra or {}).get("until")
+        if until and until <= moment:
+            wrong = any(store.get(d).verdict in WRONG for d in found.decisions)
+            result.append(replace(found, status="open" if wrong else "awaiting_verification", reason=f"It was {found.status} until {until[:10]}. {found.reason}"))
+    return [timed(f) for f in result]
+
+
+def regressed(store: Store, found: r.Finding) -> list[r.Record]:
+    """A finding that opens again takes its cause and the correction with it."""
+    if found.status != "open" or found.cause is None:
+        return []
+    cause = store.get(found.cause)
+    if cause.status != "resolved":
+        fixed = [f for f in store.referrers(cause.id, kind="remediation", role="cause") if f.status == "awaiting_verification"]
+        return [replace(f, status="reopened", reason=f"{found.id} is wrong again.") for f in fixed]
+    return [replace(cause, status="confirmed", reason=f"{found.id} is wrong again."),
+            *(replace(f, status="reopened", reason=f"{found.id} is wrong again.") for f in store.referrers(cause.id, kind="remediation", role="cause") if f.status == "verified")]
 
 
 def _rules(store: Store, item: Assessment) -> bool:
@@ -83,31 +131,34 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
     if item.state == "gone":
         if waits:
             # Without the key of the decision, the finding opens again if the same wrong statement returns.
-            return replace(found, status="awaiting_verification", reason=item.reasons[0], extra={"key": "gone"})
+            return replace(found, status="awaiting_verification", reason=item.reasons[0], extra={"key": "gone", **_kept(found)})
         return None
     if decision.method == WITHDRAWN and waits:
-        return replace(found, status="awaiting_verification", reason=decision.reason, extra={"key": decision.dependency_key})
+        return replace(found, status="awaiting_verification", reason=decision.reason, extra={"key": decision.dependency_key, **_kept(found)})
     if decision.verdict in WRONG:
         owner, remark = _owner(store, item, found)
+        duty = owner == "product"  # A policy says so. What a person says is no duty.
+        if owner != (chosen := _said(found).get("owner", owner)):
+            owner, remark, duty = chosen, "", False
         actual = decision.reason + remark
-        if found is not None and (found.extra or {}).get("key") == decision.dependency_key and found.status in ("accepted", "withdrawn"):
-            return None  # Nothing is new. A person can still find a corrected statement wrong again.
+        if found is not None and (found.extra or {}).get("key") == decision.dependency_key and found.status == "accepted":
+            return None  # Nothing is new.
         if found is None and decision.supersedes and decision.method == "carried":
             return None  # The imported finding already describes it.
         kind = "conflict" if decision.verdict == "conflict" else "contradiction"
         severity = extra.get("severity") if extra.get("severity") in SEVERITIES else "Medium"
         fields = dict(type=kind, severity=severity, title=item.claim.text[:300], owner=owner, actual=actual,
                       impact=extra.get("impact") or "Not stated. Severity is the default until a reviewer sets it.",
-                      extra={"key": decision.dependency_key, **({"product": _product(store, item)} if owner == "product" else {})})
+                      extra={"key": decision.dependency_key, **({"product": _product(store, item)} if duty else {}), **_kept(found)})
         if found is None:
             return r.Finding(id=ident, rev=1, project=store.project, decisions=(decision.id,), status="open", **fields)
         reopened = found.status in (*r.CLOSED, "awaiting_verification")
         keep = {k: getattr(found, k) for k in ("severity", "impact")} if not reopened or found.severity != "Medium" else {}
         return replace(found, status="open" if reopened else found.status, reason="The evidence contradicts the statement again." if reopened else "" if _noted(found) else found.reason,
-                       **{**fields, **keep})
+                       **{**fields, **keep, **_said(found)})
     if waits and decision.verdict in ("supported", "partial"):
         return replace(found, status="awaiting_verification", reason="The newest evidence no longer contradicts the statement.",
-                       extra={"key": decision.dependency_key})
+                       extra={"key": decision.dependency_key, **_kept(found)})
     return None
 
 
@@ -137,7 +188,7 @@ def findings_for(store: Store, items: Iterable[Assessment]) -> list[r.Finding]:
             now = result.get(found.id, found)
             if found.id not in groups and _members(now) is not None and item.decision.id in now.decisions and not _blind(item, now):
                 result[found.id] = _left(store, now, item)
-    return list(result.values())
+    return [timed(f) for f in result.values()]
 
 
 def _group(item: Assessment) -> str:
@@ -182,15 +233,14 @@ def _joined(store: Store, found: r.Finding | None, item: Assessment, name: str, 
         shows = item.decision.id
         common.update(title=first.told[:300], actual=first.told)
     method = item.occurrence.method
-    extra = {method: name, "difference": first.kind, "cause": first.cause, "severity": derived, "shows": shows, "members": dict(sorted(members.items()))}
+    extra = {method: name, "difference": first.kind, "cause": first.cause, "severity": derived, "shows": shows, "members": dict(sorted(members.items())), **_kept(found)}
     if found is None:
         return r.Finding(id=_ident(item, name, first), rev=1, project=store.project, type=f"{TYPE[method]}/{first.kind}", severity=derived, owner=item.decision.decision_owner or TYPE[method],
                          impact=IMPACT[method].get(first.kind, IMPACT[method][""]), status="open", extra=extra, **common)
     again = found.status in ("closed", "awaiting_verification")
     wider = found.status in ("accepted", "withdrawn") and fresh
     changed = {"status": "open", "reason": "The page has the same difference again." if again else f"The difference that was {found.status} now also concerns {item.occurrence.path}."} if again or wider else {}
-    severity = derived if found.severity == (found.extra or {}).get("severity") else found.severity  # A person may have changed it.
-    return replace(found, severity=severity, extra=extra, **common, **changed)
+    return replace(found, severity=_said(found).get("severity", derived), extra=extra, **common, **changed)
 
 
 def _words(store: Store, decision: str, keys: list[str]) -> str:

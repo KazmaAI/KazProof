@@ -23,7 +23,7 @@ from .outcome import Outcome, table
 from .workspace import open_store
 
 BATCH = 2000
-IMPORTER = "1"
+IMPORTER = "2"
 EXPORT_FORMAT = "kazproof.export"
 DOCUMENTS, EVIDENCE = "documents", "evidence"
 
@@ -44,6 +44,8 @@ class Converter:
         self.audit, self.project, self.blobs = audit, project, blobs
         self.heads: dict[str, r.Record] = {}
         self.sources: dict[str, r.SourceRecord] = {}
+        self.groups: dict[str, str] = {}  # finding to group, as far as the passes were read
+        self.notes: list[str] = []
         configured = {s.id: s for s in project.sources}
         for name in mapping.values():
             if name not in configured:
@@ -91,11 +93,40 @@ class Converter:
                 if saved is not None:
                     yield saved
 
+    def _groups(self, item: a.Pass) -> dict[str, str]:
+        """A finding has one group, the first that names it. A group that a pass does not repeat keeps whatever no other group took."""
+        now: dict[str, str] = {}
+        for row in item.groups:
+            for name in row.data["members"]:
+                if (first := now.setdefault(name, row.data["id"])) != row.data["id"]:
+                    self.notes.append(f"{item.id} lists {name} in the groups {first} and {row.data['id']}. It is kept in {first}.")
+        repeated = {row.data["id"] for row in item.groups}
+        self.groups = {**{name: group for name, group in self.groups.items() if group not in repeated}, **now}
+        return self.groups
+
+    def _members(self, group: str, names: Iterable[str]) -> dict[str, Any]:
+        held = [name for name in names if self.groups.get(name) == group]
+        if held:
+            return {"members": tuple(self.id("finding", name) for name in held)}
+        return {"members": tuple(self.id("finding", name) for name in names), "status": "merged", "reason": "Other groups of the earlier audit hold all of its findings."}
+
+    def _moved(self, item: a.Pass) -> Iterator[tuple[r.Record, bool]]:
+        """Findings and groups that this pass does not repeat, but whose membership it changed."""
+        repeated = {row.data["id"] for row in item.groups}
+        for prior in list(self.heads.values()):
+            if prior.kind == "finding" and prior.cause != (cause := self.id("cause", self.groups[prior.origin.id]) if prior.origin.id in self.groups else None):
+                yield replace(prior, cause=cause), True
+            elif prior.kind == "cause" and prior.origin.id not in repeated and prior.status != "merged":
+                names = {self.id("finding", name): name for name in self.groups}
+                left = tuple(m for m in prior.members if self.groups.get(names.get(m, "")) == prior.origin.id)
+                if left != prior.members:
+                    yield replace(prior, **({"members": left} if left else {"status": "merged"}), reason=f"Pass {item.id} lists findings of this group in another one."), True
+
     def _pass(self, item: a.Pass) -> Iterator[tuple[r.Record, bool]]:
         common = dict(rev=1, project=self.project.project)
         findings = {a.finding_claim(f): f for f in reversed(item.findings)}
         withdrawn = {w.data["id"]: w for w in item.withdrawals}
-        groups = {name: g.data["id"] for g in item.groups for name in g.data["members"]}
+        groups = self._groups(item)
         for row in item.claims:
             data = row.data
             name = data["id"]
@@ -145,9 +176,10 @@ class Converter:
             data = row.data
             yield r.Cause(id=self.id("cause", data["id"]), title=str(data.get("title") or data["id"]),
                           mechanism=str(data.get("mechanism") or "Grouped by the earlier audit without a stated mechanism."),
-                          members=tuple(self.id("finding", name) for name in data["members"]),
+                          **self._members(data["id"], data["members"]),
                           remedy=str(data.get("remedy") or "Not stated by the earlier audit."),
                           owner=a.owner(self.audit, data.get("owner")), origin=self.origin(row, data["id"], item), **common), True
+        yield from self._moved(item)
         for row in item.coverage:
             data = row.data
             sample = a.flag(data.get("sample"))
@@ -220,7 +252,7 @@ def describe(audit: a.Audit, converter: Converter) -> dict[str, Any]:
                     if audit.verdicts[c.data["verdict"].upper()] in ("contradicted", "partial", "conflict") and c.data["id"] not in findings)
     return {"archive": audit.name, "format": audit.form, "unique": {k: len(v) for k, v in unique.items()}, "passes": passes,
             "not_repeated": missing, "repeated_text": a.repeated_text(audit), "without_finding": silent,
-            "sources": {k: v.id for k, v in sorted(converter.sources.items())}, "notes": list(audit.notes)}
+            "sources": {k: v.id for k, v in sorted(converter.sources.items())}, "notes": [*audit.notes, *converter.notes]}
 
 
 def _pull(store: Store, run, items: Iterable[r.Record]) -> int:

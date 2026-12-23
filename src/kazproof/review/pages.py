@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from .domain.ledger import SEVERITIES, Ledger, Row, check_claim, citation, claim_id, positive, required
+from ..domain.ledger import SEVERITIES, Ledger, Row, check_claim, citation, claim_id, positive, required
 
 
 class PageReview:
