@@ -1,6 +1,8 @@
 """Exercise the portable CLI without running a shell or touching real datasets."""
 from __future__ import annotations
 
+from contextlib import redirect_stderr
+import io
 import json
 import os
 from pathlib import Path
@@ -14,6 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 DEMO = ROOT / "examples" / "retention"
 EN = "guide.md#2e5bb8321b5fc23e"
 AR = "guide.ar.md#f0630f55d9ef377b"
+sys.path.insert(0, str(ROOT / "src"))
+
+from kazproof.interfaces import cli
 
 
 class CliTests(unittest.TestCase):
@@ -111,6 +116,23 @@ class CliTests(unittest.TestCase):
         self.run_cli("impact", self.data, "--change", "settings.toml", code=2)
         ledger.write_bytes(b"\xff")
         self.run_cli("verify", self.data, code=2)
+
+    def test_names_can_stand_after_an_option(self):
+        """Python 3.11 returns them as unknown arguments, and newer versions do not."""
+        root = cli.parser()
+
+        def names(*argv):
+            return cli.parse(root, list(argv))
+        self.assertEqual(names("assist", "run", "p.toml", "--purpose", "judge", "a", "b").id, ["a", "b"])
+        self.assertEqual(names("compare", "a.md", "--json", "b.md").right, Path("b.md"))
+        self.assertEqual(names("baseline", "verify", "p.toml", "--json", "approved").id, "approved")
+        self.assertEqual(names("reference", "p.toml", "--edited").names, [])
+        for wrong in (("baseline", "verify", "p.toml", "--json", "one", "two"), ("verify", "folder", "--json", "other"), ("assist", "run", "p.toml", "--json", "a", "--unknown"), ("assist", "run", "p.toml", "a", "--json", "b"),
+                      ("trial", "lock", "c.toml", "--output", "x", "--labels", "y", "z")):
+            with self.subTest(wrong), redirect_stderr(io.StringIO()) as told, self.assertRaises(SystemExit) as caught:
+                names(*wrong)
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn("unrecognized arguments", told.getvalue())
 
     def test_page_comparison_is_advisory(self):
         result = self.run_cli("compare", DEMO / "guide.md", DEMO / "guide.ar.md", "--json")

@@ -184,15 +184,15 @@ def _words(parser: argparse.ArgumentParser, rng: random.Random) -> list[str]:
     return result
 
 
-def attempts(parser: argparse.ArgumentParser, program: Program, number: int, seed: int) -> tuple[Counter[str], list[str]]:
-    """Random command lines for the real parser and for the static check. Returns totals and commands that only one of them accepts."""
+def attempts(parser: argparse.ArgumentParser, program: Program, number: int, seed: int, parse: Callable[..., Any] = argparse.ArgumentParser.parse_args) -> tuple[Counter[str], list[str]]:
+    """Random command lines for the real parser and for the static check. Returns totals and commands that only one of them accepts. `parse` is how the program uses its parser."""
     rng, totals, unlike = random.Random(seed), Counter(), []
     for _ in range(number):
         words = _words(parser, rng)
         text = " ".join([program.root.name, *map(shlex.quote, words)])
         try:
             with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
-                parser.parse_args(words)
+                parse(parser, words)
             real = "accepted"
         except SystemExit as stop:
             real = "refused" if stop.code else "accepted"

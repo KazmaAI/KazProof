@@ -35,7 +35,7 @@ class RealParserTests(unittest.TestCase):
         face = programs.faces(programs.source(ROOT / "src"))
         self.assertGreater(sum(map(len, real.values())), 200)
         self.assertEqual(programs.static(face.programs[0]), real)
-        totals, unlike = programs.attempts(parser, face.programs[0], 1500, 11)
+        totals, unlike = programs.attempts(parser, face.programs[0], 1500, 11, own.parse)
         self.assertGreater(totals["accepted, accepted"], 300)
         self.assertGreater(totals["refused, refused"], 300)
         self.assertEqual([x for x in unlike if "refused by the parser" in x], [])

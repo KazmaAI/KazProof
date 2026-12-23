@@ -86,7 +86,8 @@ def _assistance(cmd: argparse.ArgumentParser, *, purpose: bool = True) -> None:
         cmd.add_argument("--purpose", choices=["judge", "classify"], default="judge", help="judge: look at the evidence of a statement. classify: say what a sentence is that no rule recognized")
         cmd.add_argument("--limit", type=_most, default=assisting.SHOWN, metavar="N", help="most requests of this run")
         cmd.add_argument("--again", action="store_true", help="also ask what this model already answered")
-        cmd.add_argument("id", nargs="*", help="claims, occurrences or decisions, instead of everything that waits")
+        rest = cmd.add_argument("id", nargs="*", help="claims, occurrences or decisions, instead of everything that waits")
+        cmd.set_defaults(rest=rest)
 
 
 def _most(value: str) -> int:
@@ -200,7 +201,8 @@ def register(commands) -> None:
                                ("dismiss", "set a difference between documents aside until one of its statements changes", False)):
         cmd = _add(group, verb, text, lambda a, accept=accept: comparing.answer(a.config, a.id, accept=accept, reason=a.reason, actor=a.actor, relations=a.relation, rule=a.rule,
                                                                                state_dir=a.state_dir))
-        cmd.add_argument("id", nargs="*", help="comparison")
+        rest = cmd.add_argument("id", nargs="*", help="comparison")
+        cmd.set_defaults(rest=rest)
         cmd.add_argument("--relation", action="append", default=[], choices=comparing.PAIRED if accept else (*comparing.WORK, "agrees", "same"), help="all open comparisons of this kind, repeatable")
         cmd.add_argument("--rule", help="with --relation, only comparisons under this rule")
         cmd.add_argument("--reason", required=True)
@@ -372,7 +374,8 @@ def register(commands) -> None:
     _permissions(cmd)
     cmd = _add(commands, "reference", "compare generated tables in the pages with the product, and write a patch for those that differ",
                lambda a: referencing.references(a.config, a.names, output=a.output, edited=a.edited, state_dir=a.state_dir))
-    cmd.add_argument("names", nargs="*", metavar="reference", help="only these references of the project file")
+    rest = cmd.add_argument("names", nargs="*", metavar="reference", help="only these references of the project file")
+    cmd.set_defaults(rest=rest)
     cmd.add_argument("--edited", action="store_true", help="also replace a table that somebody changed by hand")
     cmd.add_argument("--output", type=Path, metavar="FOLDER", help="write the patches there")
     cmd = _add(commands, "explain", "show passages, evidence, alternatives and history of one statement",
@@ -405,18 +408,21 @@ def register(commands) -> None:
     _moment(cmd)
     cmd = _add(group, "verify", "check every member and decide every statement again from the frozen content",
                lambda a: baselines.verify(a.config, a.id, state_dir=a.state_dir))
-    cmd.add_argument("id", nargs="?", help="baseline ID, or approved for the approval that counts now. Default is the newest state")
+    rest = cmd.add_argument("id", nargs="?", help="baseline ID, or approved for the approval that counts now. Default is the newest state")
+    cmd.set_defaults(rest=rest)
     _add(group, "list", "list baselines and approvals", lambda a: baselines.listing(a.config, state_dir=a.state_dir))
     cmd = _add(group, "promote", "approve a verified baseline as clean, with its exceptions, or for a limited time",
                lambda a: approving.promote(a.config, a.id, approver=a.approver, label=a.label, until=a.until, reason=a.reason, state_dir=a.state_dir))
-    cmd.add_argument("id", nargs="?", help="baseline ID, default is the newest state")
+    rest = cmd.add_argument("id", nargs="?", help="baseline ID, default is the newest state")
+    cmd.set_defaults(rest=rest)
     cmd.add_argument("--approver", required=True, help="a person who neither froze the baseline nor worked on its corrections or exceptions")
     cmd.add_argument("--label", choices=approving.LABELS, default=approving.LABELS[0], help="clean needs that nothing is open, exceptions that nothing except accepted findings is, provisional names what is. Default is clean")
     cmd.add_argument("--until", metavar="TIME", help="end of the approval, not for clean. Default for exceptions is the end of the first one")
     cmd.add_argument("--reason", default="", help="needed for provisional")
     cmd = _add(group, "rollback", "take the newest approval back, so that the one before counts again",
                lambda a: approving.rollback(a.config, a.id, reason=a.reason, actor=a.actor, state_dir=a.state_dir))
-    cmd.add_argument("id", nargs="?", help="the approval to return to, default is the one before")
+    rest = cmd.add_argument("id", nargs="?", help="the approval to return to, default is the one before")
+    cmd.set_defaults(rest=rest)
     _decided(cmd)
     cmd = _add(commands, "uses", "show what depends on a file, statement or piece of evidence",
                lambda a: tracing.uses(a.config, a.item, related=a.related, state_dir=a.state_dir))

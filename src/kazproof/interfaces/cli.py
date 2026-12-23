@@ -40,14 +40,16 @@ def parser() -> argparse.ArgumentParser:
             cmd.add_argument("--permissions", type=Path, metavar="FILE", help="also check this permission file and show what it allows")
         elif name == "compare":
             cmd.add_argument("left", type=Path, help="project configuration, or the first of two files")
-            cmd.add_argument("right", type=Path, nargs="?")
+            rest = cmd.add_argument("right", type=Path, nargs="?")
+            cmd.set_defaults(rest=rest)
             workspace_commands.compare_options(cmd)
         else:
             cmd.add_argument("folder", type=Path, help="local ledger directory" + (" or project configuration" if name == "impact" else ""))
         if name == "find":
             cmd.add_argument("query")
         if name == "focus":
-            cmd.add_argument("doc", nargs="?")
+            rest = cmd.add_argument("doc", nargs="?")
+            cmd.set_defaults(rest=rest)
         if name == "impact":
             cmd.add_argument("--change", action="append", default=[], metavar="PATH")
             cmd.add_argument("--lines", action="append", default=[], metavar="PATH:START,COUNT",
@@ -140,8 +142,20 @@ def workspace_main(args: argparse.Namespace) -> int:
     return outcome.exit_code
 
 
+def parse(root: argparse.ArgumentParser, argv: list[str] | None) -> argparse.Namespace:
+    """Names can also stand after an option. Python 3.11 does not count them if there may be none, so they are added here."""
+    args, left = root.parse_known_args(argv)
+    if left:
+        rest = getattr(args, "rest", None)
+        if rest is None or getattr(args, rest.dest) or rest.nargs == "?" and len(left) > 1 or any(x.startswith("-") and x != "-" for x in left):
+            root.error(f"unrecognized arguments: {' '.join(left)}")
+        found = [rest.type(x) if rest.type else x for x in left]
+        setattr(args, rest.dest, found if rest.nargs == "*" else found[0])
+    return args
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = parser().parse_args(argv)
+    args = parse(parser(), argv)
     if args.command == "impact" and args.folder.is_file():
         args.handler = workspace_commands.workspace_impact
     if args.command == "compare" and (args.right is None or workspace_commands.compare_uses_project(args)):
