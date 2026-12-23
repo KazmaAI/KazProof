@@ -50,25 +50,35 @@ def _pairs(values: list[str], option: str) -> dict[str, str]:
 def workspace_impact(args: argparse.Namespace) -> Outcome:
     if args.change or args.lines:
         raise InvalidInput("--change and --lines describe a ledger directory, a project configuration is compared with its sources")
-    return observing.observe(args.folder, as_of=args.as_of, capture=not args.no_snapshot, full=args.full, record=False, state_dir=args.state_dir)
+    return observing.observe(args.folder, as_of=args.as_of, capture=not args.no_snapshot, permissions=args.permissions, full=args.full, record=False, state_dir=args.state_dir)
+
+
+def captures(cmd: argparse.ArgumentParser, told: str) -> None:
+    """For each command that reads the sources first."""
+    cmd.add_argument("--no-snapshot", action="store_true", help=told)
+    _permissions(cmd)
+
+
+def _permissions(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("--permissions", type=Path, metavar="FILE", help="what this run may do beyond reading local files, such as asking a published site. The file lies outside of the project")
 
 
 def compare_options(cmd: argparse.ArgumentParser) -> None:
     cmd.add_argument("--rule", help="project: only this rule")
     cmd.add_argument("--relation", action="append", default=[], choices=(*comparing.WORK, "agrees", "same"), help="project: list this kind, repeatable. Default is everything that needs a person")
-    cmd.add_argument("--no-snapshot", action="store_true", help="project: compare the snapshots that already exist")
+    captures(cmd, "project: compare the snapshots that already exist")
     cmd.add_argument("--state-dir", type=Path, help="project: absolute local state override")
     _moment(cmd)
 
 
 def compare_uses_project(args: argparse.Namespace) -> bool:
-    return bool(args.rule or args.relation or args.no_snapshot or args.state_dir or args.as_of)
+    return bool(args.rule or args.relation or args.no_snapshot or args.permissions or args.state_dir or args.as_of)
 
 
 def workspace_compare(args: argparse.Namespace) -> Outcome:
     if args.right is not None:
         raise InvalidInput("name two files to compare their lines, or one project configuration to compare its documents")
-    return comparing.compare(args.left, as_of=args.as_of, capture=not args.no_snapshot, rule=args.rule, relations=args.relation, state_dir=args.state_dir, actor=args.actor)
+    return comparing.compare(args.left, as_of=args.as_of, capture=not args.no_snapshot, permissions=args.permissions, rule=args.rule, relations=args.relation, state_dir=args.state_dir, actor=args.actor)
 
 
 def register(commands) -> None:
@@ -89,8 +99,10 @@ def register(commands) -> None:
     cmd.add_argument("source", type=Path)
 
     cmd = _add(commands, "snapshot", "capture configured sources as immutable revisions",
-               lambda a: capture.snapshot(a.config, a.source, state_dir=a.state_dir, actor=a.actor))
+               lambda a: capture.snapshot(a.config, a.source, state_dir=a.state_dir, actor=a.actor, permissions=a.permissions, retry=a.retry))
     cmd.add_argument("--source", action="append", default=[], metavar="ID", help="limit to a source, repeatable")
+    cmd.add_argument("--retry", action="store_true", help="published sites: only ask for pages that the last capture did not get, and keep the others")
+    _permissions(cmd)
     cmd.add_argument("--actor", default="operator")
     cmd = _add(commands, "sources", "list sources with their newest capture and gaps",
                lambda a: capture.list_sources(a.config, a.source, entries=a.entries, state_dir=a.state_dir))
@@ -113,28 +125,28 @@ def register(commands) -> None:
     cmd.add_argument("--dry-run", action="store_true")
     cmd.add_argument("--actor", default="operator")
     cmd = _add(commands, "inventory", "list public commands, options and registry names that no document describes",
-               lambda a: surface.inventory(a.config, capture=not a.no_snapshot, status=a.status, state_dir=a.state_dir, actor=a.actor))
+               lambda a: surface.inventory(a.config, capture=not a.no_snapshot, permissions=a.permissions, status=a.status, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("--status", action="append", default=[], choices=surface.STATES, help="list the names with this status, repeatable")
-    cmd.add_argument("--no-snapshot", action="store_true", help="use the snapshots that already exist")
+    captures(cmd, "use the snapshots that already exist")
     cmd.add_argument("--actor", default="operator")
     cmd = _add(commands, "site", "compare the written pages with a captured site",
-               lambda a: sites.site(a.config, a.site, capture=not a.no_snapshot, state_dir=a.state_dir, actor=a.actor))
+               lambda a: sites.site(a.config, a.site, capture=not a.no_snapshot, permissions=a.permissions, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("--site", action="append", default=[], metavar="ID", help="compare only this site, repeatable")
-    cmd.add_argument("--no-snapshot", action="store_true", help="use the snapshots that already exist")
+    captures(cmd, "use the snapshots that already exist")
     cmd.add_argument("--actor", default="operator")
     cmd = _add(commands, "translations", "compare pages and program texts with their versions in other languages",
-               lambda a: translations.translations(a.config, a.translation, languages=a.language, capture=not a.no_snapshot, state_dir=a.state_dir, actor=a.actor))
+               lambda a: translations.translations(a.config, a.translation, languages=a.language, capture=not a.no_snapshot, permissions=a.permissions, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("--translation", action="append", default=[], metavar="ID", help="compare only this translation, repeatable")
     cmd.add_argument("--language", action="append", default=[], metavar="TAG", help="compare only versions in this language, repeatable")
-    cmd.add_argument("--no-snapshot", action="store_true", help="use the snapshots that already exist")
+    captures(cmd, "use the snapshots that already exist")
     cmd.add_argument("--actor", default="operator")
     cmd = _add(commands, "audit", "capture sources, evaluate every linked statement and record decisions",
-               lambda a: auditing.audit(a.config, as_of=a.as_of, capture=not a.no_snapshot, state_dir=a.state_dir, actor=a.actor))
-    cmd.add_argument("--no-snapshot", action="store_true", help="evaluate the snapshots that already exist")
+               lambda a: auditing.audit(a.config, as_of=a.as_of, capture=not a.no_snapshot, permissions=a.permissions, state_dir=a.state_dir, actor=a.actor))
+    captures(cmd, "evaluate the snapshots that already exist")
     _moment(cmd)
     cmd = _add(commands, "watch", "capture sources once, recheck what changed and record the result",
-               lambda a: observing.observe(a.config, as_of=a.as_of, capture=not a.no_snapshot, full=a.full, state_dir=a.state_dir, actor=a.actor))
-    cmd.add_argument("--no-snapshot", action="store_true", help="compare the snapshots that already exist")
+               lambda a: observing.observe(a.config, as_of=a.as_of, capture=not a.no_snapshot, permissions=a.permissions, full=a.full, state_dir=a.state_dir, actor=a.actor))
+    captures(cmd, "compare the snapshots that already exist")
     cmd.add_argument("--full", action="store_true", help="recheck everything and still report only differences")
     _moment(cmd)
     cmd = _add(commands, "resume", "continue an interrupted audit or watch",

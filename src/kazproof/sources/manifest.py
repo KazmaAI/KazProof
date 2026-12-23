@@ -9,12 +9,12 @@ from typing import Any, Literal
 
 from ..domain.errors import InvalidInput, UnsupportedSchema
 from ..domain.records import Blob, Gap, RelativePath
-from ..domain.wire import Count, Structure, Text, build, canonical, digest_bytes, loads
+from ..domain.wire import Count, Structure, Text, build, canonical, digest_bytes, loads, plain
 
 FORMAT = "kazproof.snapshot-manifest"
 SCHEMA = 1
 Status = Literal["captured", "binary", "link", "too_large", "unreadable", "changed_while_reading", "submodule",
-                 "pointer", "denied"]
+                 "pointer", "denied", "unavailable"]
 READ = ("captured", "binary")
 Sink = Callable[[bytes], str]
 _TYPES = {".md": "text/markdown", ".markdown": "text/markdown", ".mdx": "text/markdown", ".rst": "text/x-rst", ".txt": "text/plain",
@@ -45,6 +45,7 @@ class Entry(Structure):
     media_type: Text | None = None
     language: Text | None = None
     detail: str = ""
+    address: Text | None = None  # where a site shows it, if the path does not say so
 
     def check(self) -> None:
         if (self.status in READ) != (self.blob is not None):
@@ -67,6 +68,8 @@ class Manifest(Structure):
     entries: tuple[Entry, ...]
     ignored: tuple[Ignored, ...] = ()
     gaps: tuple[Gap, ...] = ()
+    absent: tuple[Text, ...] | None = None  # Asked for and not there. If it is set, no other missing path was looked for.
+    redirects: Mapping[str, Text] | None = None  # further addresses, and the page or the place outside that readers get there
 
     def check(self) -> None:
         paths = [e.path for e in self.entries]
@@ -78,8 +81,10 @@ class Manifest(Structure):
         return "partial" if self.gaps else "complete"
 
     def encode(self) -> bytes:
+        """Fields that only some adapters use are left out if they are empty."""
+        rows = [{k: v for k, v in plain(e).items() if v is not None or k != "address"} for e in self.entries]
         return canonical({"format": FORMAT, "schema": SCHEMA,
-                          **{f.name: getattr(self, f.name) for f in fields(self)}}).encode("utf-8")
+                          **{f.name: value for f in fields(self) if (value := getattr(self, f.name)) is not None}, "entries": rows}).encode("utf-8")
 
     @classmethod
     def decode(cls, data: bytes) -> Manifest:
@@ -90,17 +95,25 @@ class Manifest(Structure):
             raise UnsupportedSchema("unsupported snapshot manifest schema")
         return build(cls, {k: v for k, v in value.items() if k not in ("format", "schema")}, "manifest")
 
+    def leads(self, path: str) -> str:
+        """Where a further address ends."""
+        for _ in range(8):
+            if path not in (self.redirects or ()):
+                break
+            path = self.redirects[path]
+        return path
+
     def by_path(self) -> dict[str, Entry]:
         return {e.path: e for e in self.entries}
 
 
-def content_entry(path: str, data: bytes, language: str, sink: Sink) -> Entry:
-    """Store the bytes and classify them. Pointer files stand for content that is not here."""
+def content_entry(path: str, data: bytes, language: str, sink: Sink, media: str | None = None) -> Entry:
+    """Store the bytes and classify them. Pointer files stand for content that is not here. `media` is a known type that the name does not show."""
     if data.startswith(b"version https://git-lfs.github.com/spec/"):
         return Entry(path=path, status="pointer", size=len(data), detail="large file pointer without its content")
     wide = data.startswith((b"\xff\xfe", b"\xfe\xff"))
     status = "binary" if b"\0" in data[:8192] and not wide else "captured"
-    return Entry(path=path, status=status, blob=sink(data), size=len(data), media_type=media_type(path), language=language)
+    return Entry(path=path, status=status, blob=sink(data), size=len(data), media_type=media or media_type(path), language=language)
 
 
 def entry_gaps(entries: list[Entry]) -> list[Gap]:
@@ -156,5 +169,9 @@ def diff(old: Manifest, new: Manifest) -> Difference:
         hidden = removed if any(g.subject == "*" for g in new.gaps) else {p for p in removed if p.startswith(prefixes)}
         unknown |= hidden
         removed -= hidden
+    if new.absent is not None:  # Only what was asked for can be known to be gone.
+        sure = {p for p in removed if p in new.absent or p in (new.redirects or ())}
+        unknown |= removed - sure
+        removed = sure
     return Difference(added=tuple(sorted(added)), removed=tuple(sorted(removed)), modified=tuple(sorted(modified)),
                       renamed=tuple(sorted(renamed)), ambiguous=tuple(sorted(ambiguous)), unknown=tuple(sorted(unknown)))

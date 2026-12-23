@@ -37,6 +37,7 @@ def parser() -> argparse.ArgumentParser:
         if name == "doctor":
             cmd.add_argument("config", type=Path)
             cmd.add_argument("--state-dir", type=Path, help="absolute local state override")
+            cmd.add_argument("--permissions", type=Path, metavar="FILE", help="also check this permission file and show what it allows")
         elif name == "compare":
             cmd.add_argument("left", type=Path, help="project configuration, or the first of two files")
             cmd.add_argument("right", type=Path, nargs="?")
@@ -54,7 +55,7 @@ def parser() -> argparse.ArgumentParser:
             cmd.add_argument("--related-limit", type=int, default=5,
                              help="maximum related IDs in the text view only")
             cmd.add_argument("--as-of", metavar="TIME", help="project: evaluation time in UTC, or now")
-            cmd.add_argument("--no-snapshot", action="store_true", help="project: compare the snapshots that already exist")
+            workspace_commands.captures(cmd, "project: compare the snapshots that already exist")
             cmd.add_argument("--full", action="store_true", help="project: recheck everything")
             cmd.add_argument("--state-dir", type=Path, help="project: absolute local state override")
     workspace_commands.register(commands)
@@ -63,7 +64,7 @@ def parser() -> argparse.ArgumentParser:
 
 def run(args: argparse.Namespace) -> Row:
     if args.command == "doctor":
-        return doctor(args.config, state_dir=args.state_dir)
+        return doctor(args.config, state_dir=args.state_dir, permissions=args.permissions)
     if args.command == "compare":
         return compare(args.left.read_text(encoding="utf-8-sig"),
                        args.right.read_text(encoding="utf-8-sig"))

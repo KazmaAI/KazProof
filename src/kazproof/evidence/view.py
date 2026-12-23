@@ -53,7 +53,9 @@ class View:
         for gap in self.manifest.gaps:
             if gap.subject == "*" or gap.subject.endswith("/") and path.startswith(gap.subject):
                 return f"{gap.subject} was not listed ({gap.reason})"
-        return ""
+        if self.manifest.absent is None or path in self.manifest.absent or path in (self.manifest.redirects or ()):
+            return ""
+        return "nobody asked the site for it"
 
     def entry(self, path: str) -> Entry | None:
         return self.entries.get(path)

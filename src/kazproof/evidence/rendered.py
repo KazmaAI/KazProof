@@ -3,11 +3,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import replace
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import unquote, urlsplit
 
 from ..domain.errors import InvalidInput
 from ..extract import css
 from ..extract.html import Page
+from ..sources.address import based, split
 from .points import Examined
 from .view import View
 
@@ -20,6 +21,7 @@ class Rendered:
         parts = urlsplit(base)
         self.host, self.prefix = parts.netloc, parts.path if parts.path.endswith("/") else parts.path + "/"
         self._sheets: dict[tuple[str, str], tuple[css.Sheet, list[str]]] = {}
+        self._places: dict[str, str] = {}
 
     def absent(self, path: str) -> str:
         """Why a path that is not in the capture may exist nevertheless."""
@@ -28,17 +30,34 @@ class Rendered:
         rule = next((i.rule for i in self.view.manifest.ignored if i.path == path or i.path.endswith("/") and path.startswith(i.path)), "")
         return f"the project leaves {path} out ({rule})" if rule else ""
 
+    def _place(self, page: str) -> str:
+        """The address from which the links of a page lead on."""
+        if page not in self._places:
+            entry = self.view.entry(page)
+            place = f"http://site.invalid{self.prefix}{entry.address if entry and entry.address else page}"
+            if entry is not None and entry.media_type == "text/html":
+                try:
+                    place = based(next((n.attrs["href"] for n in self.view.page(page).elements if n.tag == "base" and n.attrs.get("href")), ""), place)
+                except InvalidInput:
+                    pass  # The comparison of the page tells that it cannot be read.
+            self._places[page] = place
+        return self._places[page]
+
     def resolve(self, page: str, href: str) -> tuple[str, str] | None:
         """File and fragment behind a link of the site, or nothing if it leads elsewhere."""
-        try:
-            parts = urlsplit(urljoin(f"http://site.invalid{self.prefix}{page}", href.strip()))
-        except ValueError:
+        parts = split(href, self._place(page))
+        if parts is None:
             return "", href
         if parts.scheme not in ("http", "https") or parts.netloc not in ("site.invalid", self.host) or not parts.path.startswith(self.prefix) and parts.path + "/" != self.prefix:
             return None
         path = unquote(parts.path)[len(self.prefix):]
         options = [path + "index.html"] if path == "" or path.endswith("/") else [path, f"{path}.html", f"{path}/index.html"]
-        return next((o for o in options if o in self.view.entries), options[-1] if "." not in path.rpartition("/")[2] or path.endswith("/") else options[0]), unquote(parts.fragment)
+        target = next((o for o in options if o in self.view.entries), None)
+        if target is None and (moved := next((o for o in options if o in (self.view.manifest.redirects or ())), None)) is not None:
+            target = self.view.manifest.leads(moved)
+            if "://" in target:
+                return None
+        return target or (options[-1] if "." not in path.rpartition("/")[2] or path.endswith("/") else options[0]), unquote(parts.fragment)
 
     def _sheet(self, path: str, medium: str) -> tuple[css.Sheet, list[str]]:
         """The rules of a style sheet and of all that it imports, and what could not be read."""

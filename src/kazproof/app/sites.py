@@ -16,9 +16,9 @@ from .workspace import open_store
 LISTED = 60
 
 
-def site(config: Path, names: Iterable[str] = (), *, capture: bool = True, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
+def site(config: Path, names: Iterable[str] = (), *, capture: bool = True, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:
     """Compare the pages now. Decisions and findings come from `audit` and `watch`."""
-    project = load_project(config, state_dir=state_dir)
+    project = load_project(config, state_dir=state_dir, permissions=permissions)
     names = list(names)
     known = {s.id: s for s in project.sites}
     if not known:
@@ -29,7 +29,7 @@ def site(config: Path, names: Iterable[str] = (), *, capture: bool = True, state
     found = Table()
     with open_store(project, readonly=False, clock=clock) as store:
         sources = [s for s in project.sources if any(s.id in (x.source, x.rendered) for x in chosen)]
-        reports = take(store, project, sources, actor=actor) if capture else []
+        reports = take(store, project, sources, actor=actor, capture=capture)
         for item in chosen:
             found.add(store, project, item, "as written")
     notes = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + found.notes

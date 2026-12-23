@@ -273,8 +273,8 @@ def _present_catalog(item: dict[str, Any], rows: list[dict[str, Any]]) -> Iterat
         yield f"  {row['name']} is {'internal' if row['status'] == 'internal' else 'hidden'}, but {count(len(row['statements']), 'statement')} for readers describe it"
 
 
-def inventory(config: Path, *, capture: bool = True, status: Iterable[str] = (), state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
-    project = load_project(config, state_dir=state_dir)
+def inventory(config: Path, *, capture: bool = True, status: Iterable[str] = (), state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:
+    project = load_project(config, state_dir=state_dir, permissions=permissions)
     wanted = set(status)
     readers = [r.named_id("source", s.id) for s in project.sources if s.role in ("publication", "translation")]
     if not readers:
@@ -282,7 +282,7 @@ def inventory(config: Path, *, capture: bool = True, status: Iterable[str] = (),
     if not project.registries and not any(s.role == linking.QUESTION for s in project.sources):
         raise InvalidInput("no source has the role behavior and no registry is configured, so there are no public names to look for")
     with open_store(project, readonly=False, clock=clock) as store:
-        reports = take(store, project, project.sources, actor=actor) if capture else []
+        reports = take(store, project, project.sources, actor=actor, capture=capture)
         read = extracting.refresh(store, project, sorted({*extracting.extracted(store), *readers}), actor=actor)
         links = linking.refresh(store, project, actor=actor)
         surface = refresh(store, project, actor=actor) or survey(store, project)

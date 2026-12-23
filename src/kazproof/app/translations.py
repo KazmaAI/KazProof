@@ -16,9 +16,9 @@ from .workspace import open_store
 LISTED = 60
 
 
-def translations(config: Path, names: Iterable[str] = (), *, languages: Iterable[str] = (), capture: bool = True, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
+def translations(config: Path, names: Iterable[str] = (), *, languages: Iterable[str] = (), capture: bool = True, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:
     """Compare the versions now. Decisions and findings come from `audit` and `watch`."""
-    project = load_project(config, state_dir=state_dir)
+    project = load_project(config, state_dir=state_dir, permissions=permissions)
     names, languages = list(names), list(languages)
     known = {x.id: x for x in project.translations}
     if not known:
@@ -31,7 +31,7 @@ def translations(config: Path, names: Iterable[str] = (), *, languages: Iterable
     found = Table()
     with open_store(project, readonly=False, clock=clock) as store:
         needed = {n for x in chosen for n in (x.source, x.versions, *(y.source for y in x.labels))}
-        reports = take(store, project, [s for s in project.sources if s.id in needed], actor=actor) if capture else []
+        reports = take(store, project, [s for s in project.sources if s.id in needed], actor=actor, capture=capture)
         for item in chosen:
             found.add(store, project, item, "translated", (lambda pair: pair.language in languages) if languages else None)
     notes = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + found.notes

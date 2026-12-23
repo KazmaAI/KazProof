@@ -256,14 +256,14 @@ def present(result: dict[str, Any], affected: Affected) -> tuple[list[str], int]
 
 
 def observe(config: Path, *, as_of: str | None = None, capture: bool = True, full: bool = False, record: bool = True, state_dir: Path | None = None,
-            actor: str = "operator", clock: Clock = system_clock) -> Outcome:
+            actor: str = "operator", clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:
     """`record` keeps the new statements and decisions. Without it they are computed the same way and only the new snapshots stay."""
-    project = load_project(config, state_dir=state_dir)
+    project = load_project(config, state_dir=state_dir, permissions=permissions)
     moment = moment_of(project, as_of, clock)
     command = "watch" if record else "impact"
     with open_store(project, readonly=False, clock=clock) as store, ExitStack() as preview:
         notes = anchor(store, project, actor=actor) if capture and record else []
-        reports = take(store, project, project.sources, actor=actor) if capture else []
+        reports = take(store, project, project.sources, actor=actor, capture=capture)
         if not record:
             preview.enter_context(store.preview())
         read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)

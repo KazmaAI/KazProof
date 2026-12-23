@@ -294,8 +294,8 @@ def work(store: Store) -> list[r.Comparison]:
 
 
 def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rule: str | None = None, relations: Iterable[str] = (), state_dir: Path | None = None,
-            actor: str = "operator", clock: Clock = system_clock) -> Outcome:
-    project = load_project(config, state_dir=state_dir)
+            actor: str = "operator", clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:
+    project = load_project(config, state_dir=state_dir, permissions=permissions)
     moment, wanted = moment_of(project, as_of, clock), tuple(relations) or WORK
     if rule is not None and rule not in {x.id for x in project.rules}:
         raise InvalidInput(f"rule {rule} is not configured")
@@ -303,7 +303,7 @@ def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rul
         ruled = governed(store, project)
         if not ruled and not published(project):
             raise InvalidInput("no source has the role publication or translation, and no rule names a document as authority, so there is nothing to compare")
-        reports = take(store, project, project.sources, actor=actor) if capture else []
+        reports = take(store, project, project.sources, actor=actor, capture=capture)
         used = {n for x in ruled for n in (*x.authority, *x.targets)} | set(published(project))
         pages = [r.named_id("source", s.id) for s in project.sources if s.id in used and s.role in extracting.ROLES]
         read = extracting.refresh(store, project, sorted({*extracting.extracted(store), *pages}), actor=actor)

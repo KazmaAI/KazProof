@@ -1,18 +1,20 @@
 """Capture configured sources into immutable snapshots."""
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Collection, Iterable
+from datetime import datetime, timedelta
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Any
 
 from ..domain import records as r
-from ..domain.errors import Incomplete, InvalidInput
+from ..domain.errors import Incomplete, InvalidInput, NotPermitted
 from ..domain.wire import plain, utc_text
 from ..evidence.view import View
+from ..permissions import origin_of
 from ..project import Project, Source, load_project
-from ..sources import files, git
-from ..sources.manifest import Manifest
+from ..sources import files, git, routes, translations
+from ..sources.manifest import Manifest, Sink
 from ..storage.store import Clock, Store, system_clock
 from .outcome import Outcome
 from .workspace import open_store
@@ -56,29 +58,101 @@ def current_view(store: Store, source_id: str) -> View | None:
     return view_of(store, snapshot) if snapshot else None
 
 
-def _report(source: Source, snapshot: r.Snapshot | None, changed: bool, gaps: tuple[r.Gap, ...]) -> dict[str, Any]:
+def _report(source: Source, snapshot: r.Snapshot | None, changed: bool, gaps: tuple[r.Gap, ...], kept: str = "") -> dict[str, Any]:
+    """`kept` tells why an earlier capture stands for the source."""
     return {"source": source.id, "snapshot": snapshot.id if snapshot else None, "changed": changed,
             "revision": snapshot.revision if snapshot else None, "artifacts": snapshot.artifacts if snapshot else 0,
-            "completeness": snapshot.completeness if snapshot else "unknown", "gaps": plain(gaps)}
+            "completeness": "partial" if snapshot and gaps else snapshot.completeness if snapshot else "unknown", "gaps": plain(gaps), **({"kept": kept} if kept else {})}
 
 
-def take(store: Store, project: Project, sources: Iterable[Source], *, actor: str) -> list[dict[str, Any]]:
+def _expected(store: Store, project: Project, source: Source) -> Callable[[Collection[str]], dict[str, bool]]:
+    """Pages that a published site should have, given those that it has. One that nobody links to is then noticed.
+
+    The value tells whether no other page can stand in its place, as one in the language that the project declares as a fallback.
+    """
+    def written(name: str) -> Iterable[tuple[str, str]]:
+        view = current_view(store, r.named_id("source", name))
+        return [(p, e.language or project.languages[0]) for p, e in view.entries.items() if view.is_document(p)] if view else []
+
+    def pages(found: Collection[str]) -> dict[str, bool]:
+        result: dict[str, bool] = {}
+        for site in project.sites:
+            if site.rendered == source.id:
+                for path, language in written(site.source):
+                    if (place := routes.address(site, path, language, project.languages)) is not None:
+                        result |= dict.fromkeys((place.path, *(place.view(p) for p in site.views.values())), True)
+        for spec in project.translations:
+            if spec.versions == source.id:
+                originals = found if spec.source == source.id else [p for p, _ in written(spec.source)]
+                for place in (x for ways in (spec.pages, spec.catalogs) for x in translations.places(spec, ways, originals)):
+                    result.setdefault(place.path, place.language not in spec.fallback)
+        return result
+    return pages
+
+
+def _ask(store: Store, project: Project, source: Source, sink: Sink, retry: bool) -> Manifest:
+    """Read a published site, if the operator allows it. `retry` completes the last capture instead of beginning again."""
+    if project.permissions is None:
+        raise NotPermitted("reading a published site needs a permission file, name it with --permissions")
+    origin = origin_of(source.address or "")
+    allowed = project.permissions.to_reach(source.id, origin, store.clock())
+    from ..sources import fetch, live  # Nothing that can open a connection is loaded without a permission.
+    snapshot = latest_snapshot(store, r.named_id("source", source.id))
+    last, since = manifest_of(store, snapshot) if snapshot else None, ""
+    if retry:
+        same = lambda policy: {k: v for k, v in plain(policy).items() if k not in ("since", "robots")}  # noqa: E731
+        if last is None or same(last.policy) != same(live.policy(source)) or _age(store, snapshot, last) > timedelta(days=source.max_age_days):
+            raise InvalidInput(f"{source.id} has no recent capture with the same settings that could be completed, capture it without --retry")
+        since = str(last.policy.get("since") or snapshot.retrieved_at)
+    with fetch.Client(origin, private=allowed.private) as client:
+        return live.capture(source, project.languages[0], sink, client, wanted=_expected(store, project, source), last=last, since=since, others=project.languages, ignore_robots=allowed.ignore_robots)
+
+
+def _age(store: Store, snapshot: r.Snapshot, manifest: Manifest) -> timedelta:
+    """Since the oldest page of a capture was read. One that was completed later has pages of several days."""
+    return store.clock() - datetime.fromisoformat(manifest.policy.get("since") or snapshot.retrieved_at)
+
+
+def _last(store: Store, project: Project, source: Source, why: str = "", asked: bool = False) -> dict[str, Any]:
+    """The last capture stands for a source that is not read now. Its gaps count, and so does the age of a site, which can change at any time.
+
+    `why` tells what kept the source from being read. A permission file that does not allow it is a gap. No permission file is none as long as the capture is recent, unless somebody `asked` to read the source.
+    """
+    snapshot = latest_snapshot(store, r.named_id("source", source.id))
+    if snapshot is None:
+        gap = r.Gap(subject=source.id, reason="not_permitted" if why else "no_snapshot", detail=why or "nothing was captured from it yet")
+        return _report(source, None, False, (gap,), why)
+    gaps = snapshot.gaps
+    if source.kind == "live" and (age := _age(store, snapshot, manifest_of(store, snapshot))) > timedelta(days=source.max_age_days):
+        gaps = (*gaps, r.Gap(subject=source.id, reason="too_old", detail=f"the last capture is {age.days} days old, and max_age_days is {source.max_age_days}"))
+    if why and (asked or project.permissions is not None):
+        gaps = (*gaps, r.Gap(subject=source.id, reason="not_permitted", detail=why))
+    return _report(source, snapshot, False, gaps, why)
+
+
+def take(store: Store, project: Project, sources: Iterable[Source], *, actor: str, capture: bool = True, retry: bool = False, asked: bool = False) -> list[dict[str, Any]]:
     """Capture each source on its own. One unavailable source never hides or deletes another.
 
-    Originals come before their translations. If both changed, the translation is then not the older one.
+    Originals come before their translations. If both changed, the translation is then not the older one. Published pages come after the pages that they were made from.
+    Without `capture` the reports tell the state of the last captures, so that a gap in one of them stays visible. With `asked`, reading the sources is the purpose and not a preparation.
     """
     reports, wanted = [], list(sources)
+    if not capture:
+        return [_last(store, project, s) for s in wanted]
     order = TopologicalSorter({s.id: () for s in wanted})
-    for item in project.translations:
-        if item.source != item.versions:
-            order.add(item.versions, item.source)
+    for before, after in [(x.source, x.versions) for x in project.translations] + [(x.source, x.rendered) for x in project.sites]:
+        if before != after:
+            order.add(after, before)
     try:
         ranks = {name: n for n, name in enumerate(order.static_order())}
     except CycleError:  # Each holds originals of the other, so no order is right for both.
         ranks = {}
     for source in sorted(wanted, key=lambda s: ranks.get(s.id, 0)):
         try:
-            manifest = ADAPTERS[source.kind](source, project.languages[0], store.blobs.put)
+            manifest = _ask(store, project, source, store.blobs.put, retry) if source.kind == "live" else ADAPTERS[source.kind](source, project.languages[0], store.blobs.put)
+        except NotPermitted as error:
+            reports.append(_last(store, project, source, str(error), asked))
+            continue
         except Incomplete as error:
             reason = "missing_revision" if isinstance(error, git.MissingRevision) else "source_unavailable"
             gap = r.Gap(subject=source.id, reason=reason, detail=str(error))
@@ -88,7 +162,8 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
         record = source_record(project, source)
         ident = r.make_id("snapshot", record.id, blob)
         previous = latest_snapshot(store, record.id)
-        with store.change("snapshot", actor=actor, reason=f"Captured {source.id}") as change:
+        reason = f"Captured {source.id}" + (f" with the permissions {project.permissions.digest[:16]}" if source.kind == "live" and project.permissions else "")
+        with store.change("snapshot", actor=actor, reason=reason) as change:
             change.save(record)
             if previous is not None and previous.id == ident:
                 snapshot = previous
@@ -110,14 +185,16 @@ def completeness(reports: list[dict[str, Any]]) -> str:
 
 
 def snapshot(config: Path, names: Iterable[str] = (), *, state_dir: Path | None = None, actor: str = "operator",
-             clock: Clock = system_clock) -> Outcome:
-    project = load_project(config, state_dir=state_dir)
+             clock: Clock = system_clock, permissions: Path | None = None, retry: bool = False) -> Outcome:
+    project = load_project(config, state_dir=state_dir, permissions=permissions)
     chosen = pick(project, names)
+    if retry and not (chosen := [s for s in chosen if s.kind == "live"]):
+        raise InvalidInput("--retry only applies to sources of the kind live")
     with open_store(project, readonly=False, clock=clock) as store:
-        reports = take(store, project, chosen, actor=actor)
+        reports = take(store, project, chosen, actor=actor, retry=retry, asked=True)
     lines = []
     for item in reports:
-        state = "changed" if item["changed"] else "unchanged" if item["snapshot"] else "not captured"
+        state = "changed" if item["changed"] else "not captured" if not item["snapshot"] else "not read, the last capture stands" if "kept" in item else "unchanged"
         lines.append(f"{item['source']}  {state}  {item['artifacts']} files  {item['completeness']}  {item['revision'] or ''}".rstrip())
         lines += [f"  not inspected: {g['subject']} ({g['reason']}) {g['detail']}".rstrip() for g in item["gaps"][:20]]
         if len(item["gaps"]) > 20:

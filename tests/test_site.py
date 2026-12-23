@@ -213,6 +213,14 @@ class PageTests(unittest.TestCase):
         self.assertEqual(found, ["Medium string: A link to en/keep.md still says “Store records”. The page is called “Keep records” now"])
         self.assertEqual(self.points(now, shown), [], "an unknown text in a menu is no finding")
 
+    def test_damaged_addresses(self):
+        """They are no reason to stop. Readers can neither follow such a link nor see such a picture."""
+        for address in ("http://[x/a.png", "//[", "http://a:b/", "http://[::1", "//]"):
+            with self.subTest(address):
+                written = {"en/index.md": "# Home\n", "en/export.md": f"# Export\n\n![Chart]({address})\n\nSee [the guide]({address}).\n"}
+                shown = {"en/index.html": page("<h1>Home</h1>"), "en/export/index.html": page(f'<h1>Export</h1><p><img src="{address}" alt="Chart"></p><p>See <a href="{address}">the guide</a>.</p>', title="Export")}
+                self.assertEqual(self.points(written, shown), [f"Medium image: The file of the picture {address} is missing", f"Medium link: The link “the guide” has the address {address}, which is not valid"])
+
     def test_strays_and_lists_of_pages(self):
         written = {"en/export.md": EN, "en/keep.md": "# Keep\n"}
         shown = {"en/export/index.html": page(""), "en/keep/index.html": page(""), "en/old/index.html": page("<h1>Old</h1>"), "tags/index.html": page("<h1>Tags</h1>"),

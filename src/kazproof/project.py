@@ -1,19 +1,22 @@
 """Validate local workspace declarations without acquiring sources."""
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 import re
 import stat
 import tomllib
+from urllib.parse import urlsplit
 
 from .compare.translated import KINDS as DIFFERENCES
 from .domain.errors import InvalidInput
 from .domain.scope import Scope
 from .extract.html import Page
 from .extract.structured import parse_key
+from .permissions import Permissions, load_permissions, origin_of
 from .sources import routes, select
+from .sources.address import decoded
 from .sources.routes import Omission, Route, Site
 from .sources.translations import Exemption, Labels, Term, Translation, Way, missing_fields
 
@@ -41,6 +44,10 @@ class Source:
     approval: str = "unstated"
     scope: Scope = field(default_factory=Scope)
     readers: tuple[str, ...] = ()
+    address: str | None = None  # of a published site, which has no directory
+    start: tuple[str, ...] = ()  # paths below the address that are read first
+    max_pages: int = 1000
+    max_age_days: int = 7  # after which the last capture is no longer enough
 
 
 @dataclass(frozen=True)
@@ -90,10 +97,12 @@ class Project:
     internal: tuple[Internal, ...] = ()
     sites: tuple[Site, ...] = ()
     translations: tuple[Translation, ...] = ()
+    permissions: Permissions | None = None  # what the operator allows this run, never from the project file
 
 
 QUESTIONS = {"behavior", "obligation", "publication", "measurement", "translation"}
-KINDS = ("files", "html", "git")
+KINDS = ("files", "html", "git", "live")
+LIVE_OPTIONS = ("address", "start", "max_pages", "max_age_days")
 APPROVALS = ("approved", "draft", "unstated")
 LISTS = ("keys", "symbols", "headings", "files")  # what a registry can list
 LIMIT = 256 * 1024
@@ -101,7 +110,7 @@ CONDITIONS = ("screens", "paper", "setting")  # under which a style sheet can hi
 SITE_OPTIONS = ("base", "content", "languages", "views", "strings", "generated", "own", "variables", "includes", "outside", "omissions")
 TRANSLATION_OPTIONS = ("versions", "original", "languages", "pages", "catalogs", "names", "fallback", "labels", "variables", "base", "content", "exceptions", "review")
 SOURCE_OPTIONS = ("include", "exclude", "revision", "max_file_bytes", "language", "locales", "owner", "approval",
-                  "scope", "effective_from", "effective_to", "readers")
+                  "scope", "effective_from", "effective_to", "readers", "root", *LIVE_OPTIONS)
 
 
 def _table(value, location, required, optional=()):
@@ -142,6 +151,31 @@ def _patterns(values, location):
         except InvalidInput as error:
             raise InvalidInput(f"{location} {error}") from None
     return tuple(values)
+
+
+def _live(row, loc):
+    """A published site. Whether it may be asked is decided by the permission file and never here."""
+    address = row["address"]
+    try:
+        origin = origin_of(address)
+        path = urlsplit(address).path
+        if not path.endswith("/") or "?" in address or "#" in address or any(p in ("", ".", "..") for p in path.split("/")[1:-1]) or re.search("(?i)%2f|%5c|%2e", path):
+            raise InvalidInput(f"{address} expected the address of a folder that ends in a slash, without a query")
+    except InvalidInput as error:
+        raise InvalidInput(f"{loc}.address {error}") from None
+    result = {"address": origin + path}
+    if "start" in row:
+        starts = _texts(row["start"], f"{loc}.start")
+        found = [decoded(x.lstrip("/")) for x in starts]
+        if None in found or any("?" in x or "#" in x for x in starts):
+            raise InvalidInput(f"{loc}.start expected paths below the address, such as en/ or guide/start.html")
+        result["start"] = tuple(dict.fromkeys(found))
+    for key, top in (("max_pages", 50000), ("max_age_days", 3650)):
+        if key in row:
+            if type(row[key]) is not int or not 1 <= row[key] <= top:
+                raise InvalidInput(f"{loc}.{key} expected a number from 1 to {top}")
+            result[key] = row[key]
+    return result
 
 
 def _options(row, loc, languages):
@@ -369,7 +403,7 @@ def _sites(data, sources, languages):
                 raise InvalidInput(f"{loc}.views.{name} is reserved, choose another name")
             # A target is a whole path, which the check of a pattern does not need to know.
             views[name] = _routed(pattern, f"{loc}.views.{name}", common)
-        base, content = _captured(row, loc)
+        base, content = _captured(row, loc, known[row["rendered"]].address)
         strings = [_routed(x, f"{loc}.strings", {"lang"}) for x in _texts(row["strings"], f"{loc}.strings")] if "strings" in row else ()
         texts = {k: _texts(row[k], f"{loc}.{k}") if k in row else () for k in ("generated", "includes", "outside")}
         if any("{path}" not in x for x in texts["includes"]):
@@ -379,9 +413,9 @@ def _sites(data, sources, languages):
                    tuple(_omissions(row.get("omissions", []), f"{loc}.omissions", views)))
 
 
-def _captured(row, loc):
+def _captured(row, loc, address):
     """Address of captured pages and the element that holds their text."""
-    base, content = row.get("base", "/"), row.get("content")
+    base, content = row.get("base", address or "/"), row.get("content")
     if not isinstance(base, str) or not re.fullmatch(r"(?:https?://[^\s/?#@]+)?/(?:[^\s?#]*)", base):
         raise InvalidInput(f"{loc}.base expected a path such as /docs/ or an address such as https://help.example/docs/")
     if content is not None:
@@ -469,7 +503,7 @@ def _translations(data, sources, languages, terms):
         review = row.get("review", False)
         if type(review) is not bool:
             raise InvalidInput(f"{loc}.review expected boolean")
-        base, content = _captured(row, loc)
+        base, content = _captured(row, loc, known[versions].address)
         yield Translation(row["id"], row["source"], versions, original, chosen, others, pages, catalogs, names, fallback, tuple(labels), _pairs(row.get("variables", {}), f"{loc}.variables"), base, content,
                           tuple(_exceptions(row.get("exceptions", []), f"{loc}.exceptions", chosen)), terms, review)
 
@@ -504,11 +538,16 @@ def _validate(data, base, state_dir):
     roots = [("state", state), ("reports", reports)]
     sources = []
     committed = []
-    for loc, row in _records(data, "sources", ("id", "kind", "root", "role"), SOURCE_OPTIONS):
+    for loc, row in _records(data, "sources", ("id", "kind", "role"), SOURCE_OPTIONS):
         if row["kind"] not in KINDS:
-            raise InvalidInput(f"{loc}.kind expected files, html or git")
+            raise InvalidInput(f"{loc}.kind expected files, html, git or live")
+        live = row["kind"] == "live"
+        _table({k: v for k, v in row.items() if k in ("root", *LIVE_OPTIONS)}, loc, ("address",) if live else ("root",), LIVE_OPTIONS if live else ())
         if _name(row["role"], loc + ".role") not in QUESTIONS:
             raise InvalidInput(f"{loc}.role unsupported role")
+        if live:
+            sources.append(Source(row["id"], "live", base, row["role"], **_options(row, loc, languages), **_live(row, loc)))
+            continue
         whole = row["kind"] == "git" and row["root"] == "."
         root = base if whole else _root(base, row["root"], loc + ".root")
         (committed if row["kind"] == "git" else roots).append((loc + ".root", root))
@@ -549,7 +588,7 @@ def _validate(data, base, state_dir):
                    tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)))
 
 
-def load_project(config: Path, *, state_dir: Path | None = None) -> Project:
+def load_project(config: Path, *, state_dir: Path | None = None, permissions: Path | None = None) -> Project:
     if config.drive.startswith("\\"):
         raise InvalidInput("expected local project file")
     try:
@@ -566,15 +605,19 @@ def load_project(config: Path, *, state_dir: Path | None = None) -> Project:
         data = tomllib.loads(raw.decode("utf-8-sig"))
     except (ValueError, RecursionError):
         raise InvalidInput("invalid UTF-8 TOML project") from None
-    return _validate(data, path.parent, state_dir)
+    project = _validate(data, path.parent, state_dir)
+    if permissions is None:
+        return project
+    return replace(project, permissions=load_permissions(permissions, project.project, path.parent, [s.root for s in project.sources if s.kind != "live"]))
 
 
-def doctor(config: Path, *, state_dir: Path | None = None) -> dict:
-    project = load_project(config, state_dir=state_dir)
+def doctor(config: Path, *, state_dir: Path | None = None, permissions: Path | None = None) -> dict:
+    project = load_project(config, state_dir=state_dir, permissions=permissions)
     return {
         "schema": project.schema, "project": project.project,
         "languages": project.languages, "as_of": project.as_of.isoformat(),
         "sources": [{"id": s.id, "kind": s.kind, "role": s.role} for s in project.sources],
         "rules": [asdict(rule) for rule in project.rules],
         "access": asdict(project.access), "acquired": False,
+        **({"permissions": [{**asdict(n), "until": n.until.isoformat()} for n in project.permissions.network]} if project.permissions else {}),
     }

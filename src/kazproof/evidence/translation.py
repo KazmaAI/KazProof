@@ -7,7 +7,7 @@ from functools import cached_property
 import posixpath
 import re
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 from ..compare import catalogs
 from ..compare.catalogs import compare_catalogs
@@ -20,6 +20,7 @@ from ..domain.errors import InvalidInput
 from ..domain.wire import build, digest
 from ..extract import css
 from ..extract.catalogs import Message, Messages, bare
+from ..sources.address import split
 from ..sources.translations import Place, Translation, alone, exempts, origin, places
 from .links import TRANSLATED
 from .past import Earlier, Past
@@ -265,9 +266,8 @@ class Translated:
     def _target(self, result: Examined, place: Place, href: str, version: bool) -> tuple[str, bool]:
         """What a link names, without the language, and whether it leaves the language although it need not."""
         view, path = (self.versions, place.path) if version else (self.source, place.original)
-        try:
-            parts = urlsplit(href.strip())
-        except ValueError:
+        parts = split(href)
+        if parts is None:
             return href, False
         if parts.scheme or parts.netloc or not parts.path:
             return self._neutral(href), False

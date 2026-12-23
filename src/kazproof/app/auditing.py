@@ -252,12 +252,12 @@ def open_findings(state: dict[str, Any]) -> int:
 
 
 def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state_dir: Path | None = None, actor: str = "operator",
-          clock: Clock = system_clock) -> Outcome:
-    project = load_project(config, state_dir=state_dir)
+          clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:
+    project = load_project(config, state_dir=state_dir, permissions=permissions)
     moment = moment_of(project, as_of, clock)
     with open_store(project, readonly=False, clock=clock) as store:
         notes = anchor(store, project, actor=actor) if capture else []
-        reports = take(store, project, project.sources, actor=actor) if capture else []
+        reports = take(store, project, project.sources, actor=actor, capture=capture)
         read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
         links = linking.refresh(store, project, actor=actor)
         public = surface.refresh(store, project, actor=actor)

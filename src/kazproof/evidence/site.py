@@ -9,7 +9,7 @@ import json
 import posixpath
 import re
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 from ..compare.published import VERSION as COMPARISON
 from ..compare.published import Compared, Point, Unit, compare, contrast, failed, gravity, noisy, placeholder, root_of, shown, tidy, written
@@ -20,6 +20,7 @@ from ..extract.languages import language
 from ..extract.quantities import facts
 from ..extract.text import squash
 from ..sources import routes, select
+from ..sources.address import split
 from ..sources.routes import Address, Omission, Route, Site
 from .links import SITE_PAGE
 from .past import Earlier, Past
@@ -28,7 +29,7 @@ from .rendered import Rendered
 from .stated import page_info
 from .view import View
 
-VERSION = f"1.{COMPARISON}"
+VERSION = f"2.{COMPARISON}"
 SHOWN, STANDS, LISTS = "page", "origin", "index"  # what a pair says: a written page is shown, a shown page was written, a list names every page
 EARLIER, FORMER = 50, 1000  # earlier contents of a page and of a text catalog in which the origin of an old text is looked for
 _FILLED = re.compile(r"\{\{.*?\}\}|\$\{.*?\}|%\(\w+\)[sd]|%\{\w+\}|\{[\w., ]*\}|%[sd]")
@@ -469,7 +470,7 @@ class Publication:
     # Pictures and links -------------------------------------------------------------------------------------
 
     def _images(self, result: Examined, path: str, target: str, page: Page, root: Element, tag: str) -> None:
-        stem = lambda src: posixpath.splitext(posixpath.basename(urlsplit(src).path))[0]  # noqa: E731
+        stem = lambda src: posixpath.splitext(posixpath.basename(parts.path if (parts := split(src)) else src))[0]  # noqa: E731
         shown_ = [n for n in root.walk() if n.tag == "img" and not hidden(n)]
         free = list(shown_)
         line = self.rendered.text(target).line_of
@@ -515,7 +516,8 @@ class Publication:
             if goal[0] not in self.rendered.entries:
                 if not self.shown.absent(goal[0]):
                     result.read(self.rendered, goal[0])
-                    result.points.append(Point("link", "Medium", text, f"The link “{text[:80]}” leads to {goal[0]}, which does not exist", shown=href, shown_line=line(node.start), cause=f"link {goal[0]}"))
+                    result.points.append(Point("link", "Medium", text, f"The link “{text[:80]}” leads to {goal[0]}, which does not exist" if goal[0] else f"The link “{text[:80]}” has the address {href[:160]}, which is not valid",
+                                               shown=href, shown_line=line(node.start), cause=f"link {goal[0] or href}"))
             elif goal[1] and inside and self.rendered.entries[goal[0]].media_type == "text/html":
                 result.read(self.rendered, goal[0])
                 try:
@@ -538,7 +540,9 @@ class Publication:
     def _wanted(self, path: str, href: str) -> str:
         """Where a link of a written page should lead, if that is known."""
         href = _fill_all(href, self.site.variables)
-        parts = urlsplit(href)
+        parts = split(href)
+        if parts is None:
+            return ""
         if parts.scheme in ("http", "https"):
             goal = self.shown.resolve("index.html", href)
             return goal[0] if goal else href.rstrip("/")
@@ -657,7 +661,7 @@ class Publication:
         except InvalidInput as error:
             result.points.append(Point("index", "Medium", path, f"{path} cannot be read: {error}", open=True))
             return result
-        named = {goal[0] for m in _LISTED[path.rpartition(".")[2]].finditer(text) if (goal := self.shown.resolve(path, m[1])) is not None}
+        named = {goal[0] or m[1] for m in _LISTED[path.rpartition(".")[2]].finditer(text) if (goal := self.shown.resolve(path, m[1])) is not None}
         expected = {a.path: p for p, a in self.pages.items() if a.path in self.rendered.entries}
         known = [p for p in expected if p in named]
         if not known:
