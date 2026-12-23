@@ -310,6 +310,33 @@ def _lines(text: str) -> Iterator[tuple[int, str]]:
         yield found.start(), found[0]
 
 
+def unescape(text: str) -> str:
+    """Resolve the escapes that property files and string tables share. Unknown ones stand for their character."""
+    plain = {"n": "\n", "t": "\t", "r": "\r", "f": "\f"}
+    text = re.sub(r"\\(?:[uU]([0-9A-Fa-f]{4})|([\s\S]))", lambda m: chr(int(m[1], 16)) if m[1] else plain.get(m[2], m[2]), text)
+    return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")  # Two escapes can name one character.
+
+
+def parse_properties(text: str) -> Node:
+    """Java property files with continued lines and escapes."""
+    root, lines, at = Node("map", 0, len(text)), list(_lines(text)), 0
+    while at < len(lines):
+        start, line = lines[at]
+        at += 1
+        body = line.lstrip()
+        if not body or body[0] in "#!":
+            continue
+        end = start + len(line.rstrip())
+        while re.search(r"(?<!\\)(?:\\\\)*\\$", body) and at < len(lines):
+            body, end = body[:-1] + lines[at][1].lstrip(), lines[at][0] + len(lines[at][1].rstrip())
+            at += 1
+        found = re.match(r"((?:\\.|[^\s=:\\])+)(?:\s*[=:]\s*|\s+|$)", body)
+        if not found:
+            raise Malformed("expected a key and a value", start)
+        _add(root, unescape(found[1]), Node("scalar", start, end, unescape(body[found.end():])), start)
+    return root
+
+
 def _unquote(value: str) -> str:
     return value[1:-1] if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'" else value
 
@@ -610,7 +637,7 @@ def parse_yaml(text: str) -> Node:
 
 PARSERS: dict[str, Callable[[str], Node]] = {
     "application/json": parse_json, "application/jsonl": parse_jsonl, "application/toml": parse_toml,
-    "application/yaml": parse_yaml, "text/x-ini": parse_ini, "text/x-env": parse_env, "text/x-java-properties": parse_env,
+    "application/yaml": parse_yaml, "text/x-ini": parse_ini, "text/x-env": parse_env, "text/x-java-properties": parse_properties,
     "text/csv": lambda t: parse_table(t, ","), "text/tab-separated-values": lambda t: parse_table(t, "\t"),
 }
 

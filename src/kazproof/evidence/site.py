@@ -9,7 +9,7 @@ import json
 import posixpath
 import re
 from typing import Any
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import unquote, urlsplit
 
 from ..compare.published import VERSION as COMPARISON
 from ..compare.published import Compared, Point, Unit, compare, contrast, failed, gravity, noisy, placeholder, root_of, shown, tidy, written
@@ -24,6 +24,7 @@ from ..sources.routes import Address, Omission, Route, Site
 from .links import SITE_PAGE
 from .past import Earlier, Past
 from .points import Examined, Pair, key
+from .rendered import Rendered
 from .stated import page_info
 from .view import View
 
@@ -98,14 +99,12 @@ class Publication:
         self.site, self.source, self.rendered, self._past = site, source, rendered, past
         self.languages = tuple(languages)
         self.titles: dict[str, tuple[str, ...]] = {}
-        self._sheets: dict[tuple[str, str], tuple[css.Sheet, list[str]]] = {}
         self._catalogs: dict[tuple[str, str], Catalog] = {}
         self._formers: dict[str, list[tuple[Catalog, str, str]]] = {}
         self._former_titles: dict[str, dict[str, str]] = {}
         self._former_texts: dict[str, dict[str, str]] = {}
         self._own = [re.compile(".*".join(map(re.escape, tidy(x).split("*")))) for x in site.generated]
-        base = urlsplit(site.base)
-        self.host, self.prefix = base.netloc, base.path if base.path.endswith("/") else base.path + "/"
+        self.shown = Rendered(rendered, site.base, site.outside)
 
     # Addresses ----------------------------------------------------------------------------------------------
 
@@ -134,25 +133,6 @@ class Publication:
     def indexes(self) -> list[str]:
         """Lists of pages for machines."""
         return [p for p in self.rendered.entries if p.rpartition("/")[2] in ("sitemap.xml", "llms.txt", "search.json", "search_index.json", "index.json", "search-index.json") and not select.first(self.site.own, p)]
-
-    def _absent(self, path: str) -> str:
-        """Why a path that is not in the capture may exist nevertheless."""
-        if why := self.rendered.hidden(path):
-            return why
-        rule = next((i.rule for i in self.rendered.manifest.ignored if i.path == path or i.path.endswith("/") and path.startswith(i.path)), "")
-        return f"the project leaves {path} out ({rule})" if rule else ""
-
-    def resolve(self, page: str, href: str) -> tuple[str, str] | None:
-        """File and fragment behind a link of the site, or nothing if it leads elsewhere."""
-        try:
-            parts = urlsplit(urljoin(f"http://site.invalid{self.prefix}{page}", href.strip()))
-        except ValueError:
-            return "", href
-        if parts.scheme not in ("http", "https") or parts.netloc not in ("site.invalid", self.host) or not parts.path.startswith(self.prefix) and parts.path + "/" != self.prefix:
-            return None
-        path = unquote(parts.path)[len(self.prefix):]
-        options = [path + "index.html"] if path == "" or path.endswith("/") else [path, f"{path}.html", f"{path}/index.html"]
-        return next((o for o in options if o in self.rendered.entries), options[-1] if "." not in path.rpartition("/")[2] or path.endswith("/") else options[0]), unquote(parts.fragment)
 
     # Statements ---------------------------------------------------------------------------------------------
 
@@ -184,50 +164,6 @@ class Publication:
         return ({"source": self.site.source, "subject": f"omission {o.id}", "reason": "covers_nothing", "detail": "everything it names is shown or no longer written"} for o in self.site.omissions if o.id not in used)
 
     # Files --------------------------------------------------------------------------------------------------
-
-    def _sheet(self, path: str, medium: str) -> tuple[css.Sheet, list[str]]:
-        """The rules of a style sheet and of all that it imports, and what could not be read."""
-        if (path, medium) not in self._sheets:
-            rules, missing, seen = css.Sheet(), [], set()
-
-            def load(name: str, media: str) -> None:
-                if name in seen or len(seen) > 64:
-                    return
-                seen.add(name)
-                try:
-                    part = css.read_sheet(self.rendered.text(name).text, name, media)
-                except InvalidInput as error:
-                    missing.append(f"{name}: {error}")
-                    return
-                for link in part.imports:
-                    if (target := self.resolve(name, link)) is not None:
-                        load(target[0], media)
-                    else:
-                        missing.append(f"{link} is outside of the capture")
-                rules.rules += part.rules
-            load(path, medium)
-            rules.rules = [replace(x, order=order) for order, x in enumerate(rules.rules)]  # Imported rules stand first.
-            self._sheets[path, medium] = rules, missing
-        return self._sheets[path, medium]
-
-    def _styles(self, result: Examined, target: str, page: Page) -> tuple[list[css.Sheet], list[str]]:
-        sheets, missing = [], []
-        for node in page.elements:
-            sheet = None
-            if node.tag == "style":
-                sheet = css.read_sheet(node.text(), target, node.attrs.get("media", ""), first=page.source.count("\n", 0, node.inner) + 1)
-            elif node.tag == "link" and "stylesheet" in node.attrs.get("rel", "").casefold().split() and "alternate" not in node.attrs.get("rel", "").casefold() and "disabled" not in node.attrs:
-                found = self.resolve(target, node.attrs.get("href", ""))
-                if found is None:
-                    if not node.attrs.get("href", "").startswith(self.site.outside):
-                        missing.append(f"{node.attrs.get('href')} is outside of the capture")
-                    continue
-                result.read(self.rendered, found[0])
-                sheet, unread = self._sheet(found[0], node.attrs.get("media", ""))
-                missing += unread
-            if sheet is not None:
-                sheets.append(sheet)
-        return sheets, missing
 
     def _strings(self, tag: str, paths: Iterable[str] | None = None) -> list[str]:
         """Catalogs of one language."""
@@ -328,7 +264,7 @@ class Publication:
             if entry is None:
                 if draft:
                     continue
-                if why := self._absent(target):
+                if why := self.shown.absent(target):
                     result.points.append(Point("page", "Medium", name, f"{target} was not captured: {why}", view=view, open=True))
                 elif not view or result.found:
                     told = f"The site has no page for {path}. It belongs at {target}" if not view else f"The view {view} has no page for {path}. It belongs at {target}"
@@ -384,7 +320,7 @@ class Publication:
         if root is None:
             add(Point("page", "Medium", name, f"{target} has no element {self.site.content}, so its text could not be compared", view=view, open=True, cause=f"content {self.site.content}"))
             return
-        sheets, missing = self._styles(result, target, page)
+        sheets, missing = self.shown.styles(result, target, page)
         content, frame = shown(page, root, css.hidden(page, sheets), text.line_of)
         found = compare(units, content, tag, view, frame)
         found.frame = frame
@@ -482,7 +418,7 @@ class Publication:
                 if other == tag:
                     catalogs.append(catalog)
         known = {*self.title(path)}
-        links = [(n.start, n.end, tidy(n.text()), t) for n in page.elements if n.tag == "a" and not n.attrs.get("href", "#").startswith("#") and (t := self.resolve(target, n.attrs["href"])) is not None]
+        links = [(n.start, n.end, tidy(n.text()), t) for n in page.elements if n.tag == "a" and not n.attrs.get("href", "#").startswith("#") and (t := self.shown.resolve(target, n.attrs["href"])) is not None]
         uncertain = next((u.template for u in units if u.template), "")
         try:
             comments = {tidy(b.text) for b in self.source.document(path).blocks if b.form == "comment" and b.text.strip()}
@@ -556,8 +492,8 @@ class Publication:
                 src = node.attrs.get("src", "")
                 result.points.append(Point("image", "Low", src, f"The picture {src[:160]} has no description for readers who cannot see it", shown_line=line(node.start), cause=f"image {src}"))
         for node in shown_:
-            goal = self.resolve(target, node.attrs.get("src", "")) if node.attrs.get("src", "").strip() and not node.attrs["src"].startswith("data:") else None
-            if goal and goal[0] not in self.rendered.entries and not self._absent(goal[0]):
+            goal = self.shown.resolve(target, node.attrs.get("src", "")) if node.attrs.get("src", "").strip() and not node.attrs["src"].startswith("data:") else None
+            if goal and goal[0] not in self.rendered.entries and not self.shown.absent(goal[0]):
                 result.read(self.rendered, goal[0])
                 result.points.append(Point("image", "Medium", node.attrs["src"], f"The file of the picture {node.attrs['src'][:160]} is missing", shown_line=line(node.start), cause=f"file {goal[0]}"))
 
@@ -570,14 +506,14 @@ class Publication:
             href = node.attrs.get("href", "").strip() if node.tag == "a" else ""
             if not href or href == "#" or hidden(node) or noisy(node):
                 continue
-            goal, inside = self.resolve(target, href), root.start <= node.start < root.end
+            goal, inside = self.shown.resolve(target, href), root.start <= node.start < root.end
             text = squash(node.text()) or href
             if inside:
                 inner.append((tidy(node.text()), goal[0] if goal else href))
             if goal is None:
                 continue
             if goal[0] not in self.rendered.entries:
-                if not self._absent(goal[0]):
+                if not self.shown.absent(goal[0]):
                     result.read(self.rendered, goal[0])
                     result.points.append(Point("link", "Medium", text, f"The link “{text[:80]}” leads to {goal[0]}, which does not exist", shown=href, shown_line=line(node.start), cause=f"link {goal[0]}"))
             elif goal[1] and inside and self.rendered.entries[goal[0]].media_type == "text/html":
@@ -604,7 +540,7 @@ class Publication:
         href = _fill_all(href, self.site.variables)
         parts = urlsplit(href)
         if parts.scheme in ("http", "https"):
-            goal = self.resolve("index.html", href)
+            goal = self.shown.resolve("index.html", href)
             return goal[0] if goal else href.rstrip("/")
         if parts.scheme or not parts.path or "{" in href:
             return ""
@@ -673,10 +609,10 @@ class Publication:
                     result.points.append(Point("metadata", "Medium", "robots", f"{target} asks search engines to leave it out, the written page does not", shown=node.attrs["content"], shown_line=line(node.start), cause="robots"))
             if node.tag != "link" or not node.attrs.get("href"):
                 continue
-            kinds, goal = node.attrs.get("rel", "").casefold().split(), self.resolve(target, node.attrs["href"])
+            kinds, goal = node.attrs.get("rel", "").casefold().split(), self.shown.resolve(target, node.attrs["href"])
             if "canonical" in kinds and (goal is None or goal[0] != target):
                 where = goal[0] if goal else node.attrs["href"]
-                if goal is not None or self.host:
+                if goal is not None or self.shown.host:
                     result.points.append(Point("metadata", "Medium", "canonical", f"{target} names {where} as its proper address", shown=node.attrs["href"], shown_line=line(node.start)))
             elif "alternate" in kinds and node.attrs.get("hreflang") and goal is not None:
                 others[node.attrs["hreflang"].casefold()] = goal[0]
@@ -721,7 +657,7 @@ class Publication:
         except InvalidInput as error:
             result.points.append(Point("index", "Medium", path, f"{path} cannot be read: {error}", open=True))
             return result
-        named = {goal[0] for m in _LISTED[path.rpartition(".")[2]].finditer(text) if (goal := self.resolve(path, m[1])) is not None}
+        named = {goal[0] for m in _LISTED[path.rpartition(".")[2]].finditer(text) if (goal := self.shown.resolve(path, m[1])) is not None}
         expected = {a.path: p for p, a in self.pages.items() if a.path in self.rendered.entries}
         known = [p for p in expected if p in named]
         if not known:
@@ -729,7 +665,7 @@ class Publication:
             return result
         base = posixpath.dirname(path)
         absent = [p for p in expected if p not in named and (not base or p.startswith(base + "/"))]
-        for goal in sorted(g for g in named if g not in self.rendered.entries and not self._absent(g))[:20]:
+        for goal in sorted(g for g in named if g not in self.rendered.entries and not self.shown.absent(g))[:20]:
             result.points.append(Point("index", "Medium", goal, f"{path} names {goal}, which does not exist", shown=goal))
         if absent:
             more = f" and {len(absent) - 3} more" if len(absent) > 3 else ""

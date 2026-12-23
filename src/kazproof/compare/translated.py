@@ -25,7 +25,10 @@ from .published import SEVERE, Compared, Point, Unit, duty, gravity, lost_points
 from .values import show
 
 VERSION = "1"
+KINDS = ("page", "draft", "missing", "section", "untranslated", "added", "value", "meaning", "scope", "term", "label", "code", "placeholder", "plural", "agreement", "order", "notice",
+         "direction", "language", "title", "description", "image", "link", "stale", "twice")  # differences that a project can declare as intended
 MERGED = ((1, 1), (1, 2), (2, 1), (2, 2))  # how many sentences can stand for how many
+WEAK = 0.25  # share of passages matched by nothing but their place, above which the comparison proves too little
 MERGE = {2: 0.0, 3: 0.05, 4: 0.3}  # what it costs, so that single pairs are preferred
 ALIKE = 0.36  # what two sentences need in common beyond their place
 BETWEEN = 0.2  # what they need if everything around them belongs together
@@ -33,7 +36,7 @@ MOVED = 0.6  # what they need if they stand elsewhere
 BAND = 12  # how far the place of a sentence in its section can shift, beyond the difference in length
 _MARKS = "\u200b\u200c\u200d\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff"
 _NUMBER = re.compile(r"\d+(?:[.,:/-]\d+)*")
-_CODE = re.compile(r"(?<![\w-])--?[a-z][\w-]*|(?<![\w/.])(?:[\w-]+/)*[\w-]+\.(?:json|toml|ya?ml|md|txt|csv|pdf|xlsx?|py|js|ts|sh|exe|zip|log|ini|cfg|conf|env|html?|xml|sql)\b"
+_CODE = re.compile(r"(?<![\w\ufffc-])--?[a-z][\w-]*|(?<![\w/.])(?:[\w-]+/)*[\w-]+\.(?:json|toml|ya?ml|md|txt|csv|pdf|xlsx?|py|js|ts|sh|exe|zip|log|ini|cfg|conf|env|html?|xml|sql)\b"
                    r"|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|\$\{?[A-Za-z_]\w*\}?|\{\{?\s*[\w.]+\s*\}?\}|%\(\w+\)[sd]|(?<!\w)%[sd]\b|https?://[^\s<>()\"'\u060c]+[\w/]|[\w.+-]+@[\w-]+\.[\w.-]*\w")
 _STRESSED = re.compile(r"\*\*(?P<a>[^*\n]{1,80}?)\*\*|__(?P<b>[^_\n]{1,80}?)__|<(?P<tag>strong|b|kbd|button)\b[^>]*>(?P<c>[^<]{1,80})</(?P=tag)>|\"(?P<d>[^\"\n]{1,60})\"|\u201c(?P<e>[^\u201d\n]{1,60})\u201d|\u00ab(?P<f>[^\u00bb\n]{1,60})\u00bb")
 _COMMENT = {"python": r"#.*", "py": r"#.*", "bash": r"(?<!\S)#.*", "sh": r"(?<!\S)#.*", "shell": r"(?<!\S)#.*", "console": r"(?<!\S)#.*", "yaml": r"(?<!\S)#.*", "yml": r"(?<!\S)#.*", "toml": r"(?<!\S)#.*", "ini": r"^\s*[;#].*",
@@ -438,16 +441,42 @@ def _single(fact: Fact, other: Sense) -> bool:
     return any(convert(fact.value, fact.unit, u) == 1 for u in units)
 
 
+def _said(other: Sense) -> set[int]:
+    """Numbers and ordinals that a text writes as words."""
+    pack = language(other.tag)
+    folds = [key(w) for w in WORD.findall(other.plain)]
+    said = {int(n) for w in folds for n in (pack.word(pack.numbers, w), pack.word(pack.ordinals, w), pack.behind.get(w)) if n is not None}
+    return said | ({2} if any(re.fullmatch(pack.dual, w) for w in folds) else set())
+
+
+def _alike(a: Fact, one: Sense, b: Fact, two: Sense) -> bool:
+    """`48.000` and `48,000` can be the same figure, because languages swap both marks. A name such as `4K` is the same if it looks the same."""
+    sides = [_western(s.plain)[f.start:f.end] for f, s in ((a, one), (b, two))]
+    if all(len(_western(s.plain)) == len(s.plain) for s in (one, two)):
+        digits = [re.sub(r"[.,\u066b\u066c\u060c'\u00a0]", "", x) for x in sides]
+        if digits[0] == digits[1] and any(re.search(r"\d[.,\u066b\u066c\u060c]\d{3}(?!\d)", x) for x in sides):
+            return True
+    return bool(names := _tokens(one, a) & _tokens(two, b)) and any(re.search(r"[^\W\d_]", n) for n in names)
+
+
+def _tokens(sense: Sense, fact: Fact) -> set[str]:
+    return {m[0] for m in re.finditer(r"\w+", sense.plain) if m.start() < fact.end and fact.start < m.end()}
+
+
 def _spelled(fact: Fact, words: str, other: Sense) -> bool:
     """Whether the other text can say a small number or an ordinal with a word."""
     if re.fullmatch(r"\d+(?:st|nd|rd|th)", words.strip(), re.I):
         return True
-    if fact.kind != "number" or fact.unit is not None or fact.value > 10:
+    if fact.kind != "number":
         return False
+    if fact.value == 0 and any(re.search(rf"(?<!\w)(?:{p})(?!\w)", folded(other.plain)[0]) for p, name in language(other.tag).denials if name in ("without", "lack", "none")):
+        return True
     pack = language(other.tag)
     folds = [key(w) for w in WORD.findall(other.plain)]
-    said = {int(n) for w in folds for n in (pack.word(pack.numbers, w), pack.behind.get(w)) if n is not None}
-    return all(n in said or n == 1 or n == 2 and any(re.fullmatch(pack.dual, w) for w in folds) for n in (fact.value, fact.high) if n is not None)
+    said = _said(other)
+    if fact.unit is not None and not fact.family.startswith("count:"):  # `The last six months`, where the number can stand behind its noun.
+        return fact.value == int(fact.value) and int(fact.value) in said and any(pack.word(pack.units, w) == fact.unit for w in folds)
+    return all(n in said or n == 1 for n in (fact.value, fact.high) if n is not None)
 
 
 def _figures(left: Sense, right: Sense) -> tuple[list[tuple[str, str]], list[tuple[str, str, str]]]:
@@ -467,7 +496,8 @@ def _figures(left: Sense, right: Sense) -> tuple[list[tuple[str, str]], list[tup
         if (b := next((x for x in theirs if kind(x) == kind(a)), None)) is not None:
             mine.remove(a)
             theirs.remove(b)
-            wrong.append((_tell(a), _tell(b)))
+            if not _alike(a, left, b, right):
+                wrong.append((_tell(a), _tell(b)))
     numbers = [left.numbers - right.numbers, right.numbers - left.numbers]
     alone = []
     for side, (rest, sense, other, loose) in enumerate(((mine, left, right, numbers[0]), (theirs, right, left, numbers[1]))):
@@ -475,6 +505,8 @@ def _figures(left: Sense, right: Sense) -> tuple[list[tuple[str, str]], list[tup
         for fact in rest:
             words = sense.plain[fact.start:fact.end]
             spelled = not re.search(r"\d", words)
+            if spelled and fact.value in _said(other):
+                continue
             if spelled and (fact.unit is None or fact.kind == "number" and fact.value <= 2) or fact.kind == "unlimited" and spelled:
                 continue  # `one of them` or `twice` can be said without a number.
             if re.match(r"-?[dD]\b", sense.plain[fact.end:]):
@@ -484,7 +516,7 @@ def _figures(left: Sense, right: Sense) -> tuple[list[tuple[str, str]], list[tup
                 continue
             alone.append((_tell(fact), str(fact.base), "left" if not side else "right"))
         for text, count in loose.items():
-            if not any(text.replace(",", "") == str(f.value) for f in other.facts):
+            if not any(text.replace(",", "") == str(f.value) for f in other.facts) and not (text.isdigit() and int(text) in _said(other)):
                 alone += [(text, text, "left" if not side else "right")] * count
     pairs = {"left": [x for x in alone if x[2] == "left"], "right": [x for x in alone if x[2] == "right"]}
     while pairs["left"] and pairs["right"]:
@@ -511,7 +543,7 @@ class Force:
         return self.denials > 0
 
 
-def _force(sense: Sense) -> Force:
+def _force(sense: Sense, other: Sense) -> Force:
     pack = language(sense.tag)
     plain = folded(sense.plain)[0]
     counts = duty(sense.plain, sense.tag)
@@ -520,12 +552,17 @@ def _force(sense: Sense) -> Force:
     bounds = len(re.findall(pack.bounding, plain))
     for _ in range(max(bounds, sum(_turned(f, sense) for f in sense.facts))):
         counts["not" if counts["not"] else "must_not"] -= 1  # `Not more than five` denies nothing.
+    ideas = frozenset().union(*(s for _, s in other.ideas), frozenset())
+    ideas |= {x for word, _ in other.ideas if word.startswith(("un", "in")) for x in language(other.tag).senses(word[2:]) | {language("en").stem(word[2:])}}
+    ideas |= {b for a, b in _contraries().items() if a in ideas}
+    lacking = sum(not (pack.senses(m["word"]) & ideas) for m in re.finditer(pack.undoes, plain))  # `Not suitable` can stand for one word that denies nothing.
+    counts["not"] -= lacking
     denials = max(0, counts["not"]) + max(0, counts["must_not"])
     rest = re.sub("|".join(p for p, name in pack.modality if name == "must_not") or r"(?!)", " ", plain)  # `Prohibited` is no second denial.
     whole = [analyse(squash(line), sense.tag) for line in sense.plain.splitlines() if line.strip()]
     phrases = tuple(dict.fromkeys((x, re.match(rf"\s*(?:{pack.strict})", folded(x)[0]) is not None) for item in whole for leaf in item.leaves for x in (*leaf.conditions, *leaf.exceptions)))
     limited = bool(bounds or counts["only"] or re.search(pack.restricts, plain) or re.search(pack.exclusive, plain) or denials and (counts["except"] or phrases))
-    carriers = Counter(name for pattern, name in pack.denials for _ in re.finditer(rf"(?<!\w)[وفبل]?(?:{pattern})(?!\w)" if pack.prefixes else rf"\b(?:{pattern})\b", rest))
+    carriers = Counter(name for pattern, name in pack.denials for _ in re.finditer(rf"(?<!\w)[وفبل]?(?:{pattern})(?!\w)" if pack.prefixes else rf"\b(?:{pattern})\b", rest)) + Counter({"un": lacking} if lacking > 0 else {})
     return Force(counts, denials, carriers, re.search(pack.obliges, plain) is not None and not counts["must_not"], bool(signals & {"may", "can"}), "should" in signals, limited, phrases)
 
 
@@ -585,7 +622,7 @@ def _meaning(left: Sense, right: Sense) -> tuple[list[tuple[str, bool]], list[tu
     """Reasons why the meaning differs, and why it holds for others or under other conditions. Each with whether it is certain."""
     if GENERIC in (language(left.tag), language(right.tag)):
         return [], []
-    a, b = _force(left), _force(right)
+    a, b = _force(left, right), _force(right, left)
     meaning, scope = [], []
     opposites = _opposites(left, right)
     meaning += [(f"“{x}” became “{y}”", True) for x, y in opposites]
@@ -632,10 +669,20 @@ def _meaning(left: Sense, right: Sense) -> tuple[list[tuple[str, bool]], list[tu
 
 # Code -----------------------------------------------------------------------------------------------------------
 
+def _local(address: str) -> str:
+    """An address without the part that names a language or country."""
+    path, _, query = address.partition("?")
+    rest = "&".join(x for x in query.split("&") if not re.match(r"(?:lang|language|locale|hl)=", x))
+    return "/".join(x for n, x in enumerate(path.rstrip("/").split("/")) if n < 3 or not re.fullmatch(r"[a-zA-Z]{2}(?:[-_][a-zA-Z]{2,4})?", x)) + ("?" + rest if rest else "")
+
+
 def _codes(left: Sense, right: Sense, everywhere: frozenset[str]) -> list[tuple[str, str, str]]:
     """Kind, original and version of every piece of code that differs. An empty version means that it is missing."""
     mine, theirs = [*left.codes, *left.loose], [*right.codes, *right.loose]
     text = right.text
+    places = {_local(c) for c in theirs} if any("://" in c for c in mine) else set()
+    mine = [c for c in mine if "://" not in c or _local(c) not in places]  # Each language can have its own page.
+    theirs = [c for c in theirs if "://" not in c or _local(c) not in {_local(x) for x in (*left.codes, *left.loose)}]
     new = [c for c in dict.fromkeys(theirs) if c not in mine and c not in left.text]
     lost = [c for c in dict.fromkeys(mine) if c not in theirs and (c not in text or any(_visible(x) == c for x in new))]
     found = []
@@ -891,6 +938,8 @@ class Comparison:
             self.add("notice", "High" if kinds[1] else "Medium", f"The {kinds[0]} {quote(one.text)} is {f'only a {kinds[1]}' if kinds[1] else 'ordinary text'} in the {name_of(self.right.tag)} version", one, two)
 
     def compare(self, left: Sense, right: Sense, one: Unit | None, two: Unit | None, what: str = "The passage") -> None:
+        if tidy(left.text) == tidy(right.text):
+            return
         told = f"{what} {quote(left.text)}"
         said = dict(left=one, right=two, text=left.text, shown=right.text)
         wrong, alone = _figures(left, right)
@@ -1093,7 +1142,7 @@ class Comparison:
                 self.compare(Sense(text, self.left.tag, self.right.tag), Sense(other[0], self.right.tag, self.left.tag), unit, Unit(kind, other[0], other[0], other[1], 0), f"The {key_}")
 
     def run(self) -> Compared:
-        self.lost: set[int] = set()
+        self.lost: set[int] = set()  # passages of the original without a counterpart
         left, right = self.left.units, self.right.units
         self._mark()
         groups, missing, extra = self._align()
@@ -1128,6 +1177,10 @@ class Comparison:
             other = self.right.tag if language(self.right.tag) is GENERIC else self.left.tag
             self.result.points = [replace(p, open=True) if p.kind in ("missing", "section", "added") else p for p in self.result.points]
             self.result.points.append(Point("unread", "Medium", other, f"There is no vocabulary for {other}, so only figures, code, links and the number of passages were compared", open=True, cause=f"unread {other}"))
+        weak = [g for g in groups if g.weak]
+        if not self.blind and len(weak) > max(2, WEAK * len(groups)):
+            first = left[weak[0].left[0].unit]
+            self.result.points.append(Point("unread", "Medium", "place", f"{len(weak)} of {len(groups)} passages share too few words to tell that they belong together. Only their place matches, as in {quote(first.text, 80)}", first.line, open=True))
         self.result.found = sum(1 for i in range(len(left)) if i in self.stands)
         return self.result
 

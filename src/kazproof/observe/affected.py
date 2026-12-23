@@ -145,7 +145,7 @@ def find(store: Store, base: Mapping[str, Any] | None, now: Mapping[str, Any], *
         if any(s.source in names and s.changes for s in result.sources):
             views = [current(n) for n in names]
             olds = [older(ident) if (ident := base["snapshots"].get(n)) else None for n in sources(spec)]
-            if None not in views and (None in olds or shared(spec, *views, olds)):
+            if None not in views and (None in olds or shared(spec, views, olds)):
                 starts.update({i: (Edge("inventory", ":".join(about), i, f"the pages of the {data['method']} or their titles changed"),) for i in _counterparts(store, graph, *about)})
         for name in historic(spec):
             if _between(store, r.named_id("source", name), base.get("captured", {}).get(name), now["captured"][name]):

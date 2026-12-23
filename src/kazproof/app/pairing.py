@@ -44,7 +44,7 @@ def open_comparison(store: Store, project: Project, spec: comparisons.Spec) -> C
 
 
 def specs(project: Project) -> list[comparisons.Spec]:
-    return [*project.sites]
+    return [*project.sites, *project.translations]
 
 
 def _records(store: Store, pair: Pair) -> tuple[r.Claim, r.Occurrence, r.Selector, r.Binding]:
@@ -125,7 +125,7 @@ def refresh(store: Store, project: Project, *, actor: str) -> Paired:
 
 
 def _uncaptured(spec: comparisons.Spec) -> dict[str, str]:
-    return {"source": comparisons.sources(spec)[-1], "subject": f"{comparisons.method(spec)} {spec.id}", "reason": "no_snapshot", "detail": "its pages were not captured, run kazproof snapshot"}
+    return {"source": comparisons.sources(spec)[1], "subject": f"{comparisons.method(spec)} {spec.id}", "reason": "no_snapshot", "detail": "its pages were not captured, run kazproof snapshot"}
 
 
 # Report -----------------------------------------------------------------------------------------------------

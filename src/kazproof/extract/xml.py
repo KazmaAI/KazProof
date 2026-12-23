@@ -17,6 +17,7 @@ class Xml:
     line: int
     children: list[Xml] = field(default_factory=list)
     parts: list[str] = field(default_factory=list)
+    content: list[str | Xml] = field(default_factory=list)  # text and elements in their order
 
     @property
     def text(self) -> str:
@@ -58,13 +59,20 @@ def parse_xml(data: bytes) -> Xml:
             raise Malformed("the XML is too large or nested too deeply")
         node = Xml(_local(tag), {_local(k): v for k, v in attrs.items()}, parser.CurrentLineNumber)
         (stack[-1].children if stack else result).append(node)
+        if stack:
+            stack[-1].content.append(node)
         stack.append(node)
+
+    def characters(text: str) -> None:
+        if stack:
+            stack[-1].parts.append(text)
+            stack[-1].content.append(text)
 
     parser.StartDoctypeDeclHandler = refuse
     parser.EntityDeclHandler = refuse
     parser.StartElementHandler = start
     parser.EndElementHandler = lambda _: stack.pop()
-    parser.CharacterDataHandler = lambda text: stack[-1].parts.append(text) if stack else None
+    parser.CharacterDataHandler = characters
     try:
         parser.Parse(data, True)
     except expat.ExpatError as error:

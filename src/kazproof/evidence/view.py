@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ..domain.errors import InvalidInput
+from ..extract.catalogs import Messages, read_messages
 from ..extract.documents import read, readable
 from ..extract.html import Page
 from ..extract.python import Module
@@ -104,6 +105,10 @@ class View:
                 return data
             return parse(self.text(path).text, self.media_type(path) or "unknown")
         return self._parsed("node", path, build)
+
+    def messages(self, path: str, tag: str) -> Messages:
+        """Texts of a program in one language, by key."""
+        return self._parsed(f"messages {tag}", path, lambda: read_messages(self.data(path), path, self.media_type(path), tag))
 
     def module(self, path: str) -> Module:
         if self.media_type(path) != "text/x-python":

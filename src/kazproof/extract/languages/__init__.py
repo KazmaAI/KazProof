@@ -99,6 +99,7 @@ class Language:
     per: str = r"(?!)"  # between a measure and what it refers to, as in `requests per minute`
     workdays: str = r"(?!)"  # days on which a business works
     numbers: Mapping[str, int] = field(default_factory=dict)
+    ordinals: Mapping[str, int] = field(default_factory=dict)
     scales: Mapping[str, int] = field(default_factory=dict)
     duals: Mapping[str, str] = field(default_factory=dict)  # one word for two of a unit
     prefixes: tuple[str, ...] = ()  # attached particles that may precede a listed word
@@ -153,6 +154,7 @@ class Language:
     dual: str = r"(?!)"  # a noun that means two of something
     inflections: tuple[tuple[str, str], ...] = ()  # pattern and replacement to find the entry of another form of a word
     denials: tuple[tuple[str, str], ...] = ()  # words that can carry a denial without being one, as `fail`, by what they say
+    undoes: str = r"(?!)"  # a word whose group `word` is denied, as in `not available`, where other languages have one word
     obliges: str = r"(?!)"  # a duty that leaves no choice
     bounding: str = r"(?!)"  # a denial that makes a bound, as `not more than`
     denying: str = r"(?!)"  # unfolded words that deny, although they look like an exception once their marks are gone
@@ -169,6 +171,10 @@ class Language:
     def has(self, words: frozenset[str], word: str) -> bool:
         """`word` is folded already."""
         return word in words or any(word.startswith(p) and word[len(p):] in words for p in self.prefixes)
+
+    def single(self, word: str) -> bool:
+        """Whether a plural can be formed from this word, so that it stands for one thing."""
+        return self.stem(word + "s") == self.stem(word)
 
     def stem(self, word: str) -> str:
         """Folded base form for retrieval. Unknown words only lose an attached particle that leaves a real word."""

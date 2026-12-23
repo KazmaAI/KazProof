@@ -135,7 +135,7 @@ def sentences(text: str, pack: Language, protected: Iterable[tuple[int, int]] = 
         if found[0][0] == ".":
             word = re.search(r"[\w.]+$", text[:found.start()])
             name = folded(word[0])[0] if word else ""
-            if name in pack.abbreviations and not (name == "no" and not after[:1].isdigit()) or len(name) == 1 and name.isalpha() and word[0].isupper() or after[:1].islower() and not code:
+            if name in pack.abbreviations and not (name == "no" and not after[:1].isdigit()) or len(name) == 1 and name.isalpha() and word[0].isupper() or name and not name.isascii() and re.fullmatch(r"(?:[^\W\d_]\.)+[^\W\d_]", name) or after[:1].islower() and not code:
                 if after:
                     continue
             if re.fullmatch(r"\s*\d{1,3}", text[start:found.start()]) and after:

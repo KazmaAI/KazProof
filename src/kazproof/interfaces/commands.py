@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import auditing, authoring, baselines, capture, comparing, extracting, importing, observing, reviewing, sites, surface, tracing, workspace
+from ..app import auditing, authoring, baselines, capture, comparing, extracting, importing, observing, reviewing, sites, surface, tracing, translations, workspace
 from ..app.outcome import Outcome
 from ..domain.errors import InvalidInput
 
@@ -120,6 +120,12 @@ def register(commands) -> None:
     cmd = _add(commands, "site", "compare the written pages with a captured site",
                lambda a: sites.site(a.config, a.site, capture=not a.no_snapshot, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("--site", action="append", default=[], metavar="ID", help="compare only this site, repeatable")
+    cmd.add_argument("--no-snapshot", action="store_true", help="use the snapshots that already exist")
+    cmd.add_argument("--actor", default="operator")
+    cmd = _add(commands, "translations", "compare pages and program texts with their versions in other languages",
+               lambda a: translations.translations(a.config, a.translation, languages=a.language, capture=not a.no_snapshot, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("--translation", action="append", default=[], metavar="ID", help="compare only this translation, repeatable")
+    cmd.add_argument("--language", action="append", default=[], metavar="TAG", help="compare only versions in this language, repeatable")
     cmd.add_argument("--no-snapshot", action="store_true", help="use the snapshots that already exist")
     cmd.add_argument("--actor", default="operator")
     cmd = _add(commands, "audit", "capture sources, evaluate every linked statement and record decisions",

@@ -1,0 +1,300 @@
+# Texts of programs and their versions in another language. `finds` lists every difference with severity and kind, no entry means that the version is right.
+# Without `from` and `to` the original is English and the version Arabic. Without `file` both are JSON. Labelled before the first run.
+
+# Right versions --------------------------------------------------------------------------------------------------
+
+[[case]]
+name = "buttons and messages"
+original = { "save" = "Save changes", "cancel" = "Cancel", "saved" = "Your changes were saved.", "delete" = { "title" = "Delete project?", "body" = "This cannot be undone." } }
+version = { "save" = "حفظ التغييرات", "cancel" = "إلغاء", "saved" = "تم حفظ تغييراتك.", "delete" = { "title" = "هل تريد حذف المشروع؟", "body" = "لا يمكن التراجع عن هذا الإجراء." } }
+
+[[case]]
+name = "expressions in another order"
+original = { "a" = "{user} shared {file} with you", "b" = "%1$s of %2$s", "c" = "Page {{page}} of {{total}}" }
+version = { "a" = "شارك {user} معك {file}", "b" = "%1$s من %2$s", "c" = "الصفحة {{page}} من {{total}}" }
+
+[[case]]
+name = "every form of a counted text"
+original = { "files_one" = "{{count}} file", "files_other" = "{{count}} files" }
+version = { "files_zero" = "لا توجد ملفات", "files_one" = "ملف واحد", "files_two" = "ملفان", "files_few" = "{{count}} ملفات", "files_many" = "{{count}} ملفًا", "files_other" = "{{count}} ملف" }
+
+[[case]]
+name = "forms inside one text"
+original = { "n" = "{count, plural, one {# day left} other {# days left}}" }
+version = { "n" = "{count, plural, zero {لم يتبق أي يوم} one {بقي يوم واحد} two {بقي يومان} few {بقيت # أيام} many {بقي # يومًا} other {بقي # يوم}}" }
+
+[[case]]
+name = "names stay as they are"
+original = { "app" = "KazProof", "url" = "https://help.example/start", "api" = "API", "mail" = "support@help.example", "count" = "{n}" }
+version = { "app" = "KazProof", "url" = "https://help.example/start", "api" = "API", "mail" = "support@help.example", "count" = "{n}" }
+
+[[case]]
+name = "keys of the menu"
+file = "{lang}.properties"
+original = '''
+# Menu
+menu.file = &File
+menu.open = &Open\u2026
+menu.recent = Recent files \
+  and folders
+'''
+version = '''
+menu.file = &ملف
+menu.open = &فتح\u2026
+menu.recent = \u0627\u0644\u0645\u0644\u0641\u0627\u062a والمجلدات الأخيرة
+'''
+
+[[case]]
+name = "gettext"
+file = "{lang}.po"
+original = '''
+msgid ""
+msgstr "Language: en\n"
+
+msgid "Open file"
+msgstr ""
+
+msgctxt "verb"
+msgid "Share"
+msgstr ""
+
+msgid "%d file"
+msgid_plural "%d files"
+msgstr[0] ""
+msgstr[1] ""
+'''
+version = '''
+msgid ""
+msgstr ""
+"Language: ar\n"
+"Plural-Forms: nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5);\n"
+
+#: src/open.py:12
+msgid "Open file"
+msgstr "فتح الملف"
+
+msgctxt "verb"
+msgid "Share"
+msgstr "شارك"
+
+msgid "%d file"
+msgid_plural "%d files"
+msgstr[0] "لا توجد ملفات"
+msgstr[1] "ملف واحد"
+msgstr[2] "ملفان"
+msgstr[3] "%d ملفات"
+msgstr[4] "%d ملفًا"
+msgstr[5] "%d ملف"
+
+#~ msgid "Old text"
+#~ msgstr "نص قديم"
+'''
+
+[[case]]
+name = "string table"
+file = "{lang}.strings"
+original = '''
+/* Title of the window */
+"window.title" = "Preferences";
+"greeting" = "Hello, %@!"; // shown once
+'''
+version = '''
+"window.title" = "التفضيلات";
+"greeting" = "مرحبًا %@!";
+'''
+
+[[case]]
+name = "resources of a phone"
+file = "{lang}.xml"
+original = '''<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+  <string name="app" translatable="false">Demo</string>
+  <string name="dont">Don\'t show again</string>
+  <string name="left">You have <xliff:g id="n">%1$d</xliff:g> credits</string>
+  <plurals name="days"><item quantity="one">%d day</item><item quantity="other">%d days</item></plurals>
+</resources>'''
+version = '''<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+  <string name="dont">عدم الإظهار مرة أخرى</string>
+  <string name="left">لديك <xliff:g id="n">%1$d</xliff:g> من الأرصدة</string>
+  <plurals name="days"><item quantity="zero">لا أيام</item><item quantity="one">يوم واحد</item><item quantity="two">يومان</item><item quantity="few">%d أيام</item><item quantity="many">%d يومًا</item><item quantity="other">%d يوم</item></plurals>
+</resources>'''
+
+[[case]]
+name = "an extension of a browser"
+original = { "enabled" = { message = "The extension is on for $SITE$", description = "State", placeholders = { site = { content = "$1" } } } }
+version = { "enabled" = { message = "الإضافة مفعّلة على $SITE$", placeholders = { site = { content = "$1" } } } }
+
+[[case]]
+name = "settings in YAML with the language as first key"
+file = "{lang}.yml"
+original = '''
+en:
+  errors:
+    blank: "must not be empty"
+    too_long: "is too long (maximum is %{count} characters)"
+'''
+version = '''
+ar:
+  errors:
+    blank: "يجب ألا يكون فارغًا"
+    too_long: "طويل جدًا (الحد الأقصى هو %{count} حرفًا)"
+'''
+
+# Missing and unfinished texts --------------------------------------------------------------------------------------
+
+[[case]]
+name = "missing keys are one difference"
+original = { "a" = "Save", "b" = "Open", "c" = "Close", "d" = "Print" }
+version = { "a" = "حفظ", "c" = "" }
+finds = ["Medium missing: 3 of 4 Arabic texts are missing: b, c, d"]
+
+[[case]]
+name = "a missing warning"
+original = { "a" = "Save", "b" = "You must keep a copy before you continue." }
+version = { "a" = "حفظ" }
+finds = ["High missing: b"]
+
+[[case]]
+name = "texts that stayed in the original language"
+original = { "a" = "Your export is ready to download", "b" = "Save" }
+version = { "a" = "Your export is ready to download", "b" = "حفظ" }
+finds = ["Medium untranslated: still in English: a"]
+
+[[case]]
+name = "a key that the program dropped"
+original = { "a" = "Save" }
+version = { "a" = "حفظ", "old" = "تصدير الملف" }
+finds = ["Low added: old"]
+
+[[case]]
+name = "unfinished entries of gettext"
+file = "{lang}.po"
+original = '''
+msgid "Open file"
+msgstr ""
+
+msgid "Close file"
+msgstr ""
+'''
+version = '''
+#, fuzzy
+msgid "Open file"
+msgstr "فتح المجلد"
+
+msgid "Close file"
+msgstr ""
+'''
+finds = ["Medium draft: Open file", "Medium missing: Close file"]
+
+[[case]]
+name = "translated from an earlier original"
+file = "{lang}.xlf"
+original = '''<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2"><file original="app" source-language="en" datatype="plaintext"><body>
+<trans-unit id="limit"><source>You can add ten members</source></trans-unit>
+<trans-unit id="ok"><source>Continue</source></trans-unit>
+</body></file></xliff>'''
+version = '''<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2"><file original="app" source-language="en" target-language="ar" datatype="plaintext"><body>
+<trans-unit id="limit"><source>You can add five members</source><target>يمكنك إضافة خمسة أعضاء</target></trans-unit>
+<trans-unit id="ok"><source>Continue</source><target state="needs-translation">Continue</target></trans-unit>
+</body></file></xliff>'''
+finds = ["Medium stale: five members", "High value: says", "Medium draft: ok"]
+
+[[case]]
+name = "a file for another language"
+file = "{lang}.arb"
+original = { "@@locale" = "en", "a" = "Save", "@a" = { description = "button" } }
+version = { "@@locale" = "fa", "a" = "حفظ" }
+finds = ["Medium language: fa"]
+
+# Expressions and forms ---------------------------------------------------------------------------------------------
+
+[[case]]
+name = "renamed and lost expressions"
+original = { "a" = "Hello {name}", "b" = "Page {page} of {total}", "c" = "Line %d" }
+version = { "a" = "مرحبًا {nombre}", "b" = "الصفحة {page}", "c" = "السطر %s" }
+finds = ["High placeholder: nombre", "Medium placeholder: total", "High placeholder: %1$d"]
+
+[[case]]
+name = "one form for every number"
+original = { "n_one" = "{{count}} message", "n_other" = "{{count}} messages" }
+version = { "n_other" = "{{count}} رسالة" }
+finds = ["Medium plural: one form for every number"]
+
+[[case]]
+name = "forms that the language needs"
+original = { "n_one" = "{{count}} message", "n_other" = "{{count}} messages" }
+version = { "n_one" = "رسالة واحدة", "n_two" = "رسالتان", "n_other" = "{{count}} رسالة" }
+finds = ["Medium plural: no form for zero, few, many"]
+
+[[case]]
+name = "wrong noun behind a number"
+original = { "n_one" = "{{count}} file", "n_other" = "{{count}} files" }
+version = { "n_zero" = "لا ملفات", "n_one" = "ملف واحد", "n_two" = "ملفان", "n_few" = "{{count}} ملفًا", "n_many" = "{{count}} ملفًا", "n_other" = "{{count}} ملف" }
+finds = ["Low agreement: ملفات"]
+
+[[case]]
+name = "a lost element"
+original = { "a" = "Read the <a>terms</a> before you <b>continue</b>" }
+version = { "a" = "اقرأ <a>الشروط</a> قبل المتابعة" }
+finds = ["Medium placeholder: <b>"]
+
+# Meaning ---------------------------------------------------------------------------------------------------------
+
+[[case]]
+name = "the opposite"
+original = { "a" = "This cannot be undone.", "b" = "Do not close this window." }
+version = { "a" = "يمكن التراجع عن هذا الإجراء.", "b" = "لا تغلق هذه النافذة." }
+finds = ["High meaning: a: "]
+
+[[case]]
+name = "another number"
+original = { "a" = "The link expires in 24 hours.", "b" = "Use at least 12 characters." }
+version = { "a" = "تنتهي صلاحية الرابط خلال 48 ساعة.", "b" = "استخدم 12 حرفًا على الأقل." }
+finds = ["High value: 24 hours"]
+
+[[case]]
+name = "for whom it applies"
+original = { "a" = "Only administrators can change this setting." }
+version = { "a" = "يمكن لجميع المستخدمين تغيير هذا الإعداد." }
+finds = ["High scope: administrators"]
+
+[[case]]
+name = "on and off"
+original = { "a" = "Enable notifications", "b" = "Notifications are disabled" }
+version = { "a" = "تعطيل الإشعارات", "b" = "الإشعارات معطلة" }
+finds = ["High meaning: a: "]
+
+[[case]]
+name = "a variant with another meaning"
+original = { "a" = "{n, plural, one {You must confirm # change} other {You must confirm # changes}}" }
+version = { "a" = "{n, plural, zero {لا تغييرات} one {يجب عليك تأكيد تغيير واحد} two {يجب عليك تأكيد تغييرين} few {لا يجب عليك تأكيد # تغييرات} many {لا يجب عليك تأكيد # تغييرًا} other {لا يجب عليك تأكيد # تغيير}}" }
+finds = ["High meaning: a: "]
+
+# Other languages --------------------------------------------------------------------------------------------------
+
+[[case]]
+name = "a language without a vocabulary"
+to = "fr"
+original = { "a" = "Delete {n} files", "b" = "Your changes were saved", "c" = "Keep it for 30 days" }
+version = { "a" = "Supprimer {m} fichiers", "b" = "Vos modifications ont été enregistrées", "c" = "À conserver pendant 60 jours" }
+finds = ["High placeholder: “m”", "High value: 30", "open Medium unread: no vocabulary for fr"]
+
+[[case]]
+name = "Arabic is the original"
+from = "ar"
+original = { "a" = "لا يمكن التراجع عن هذا الإجراء.", "b" = "حفظ", "c" = "تنتهي الجلسة بعد 15 دقيقة." }
+version = { "a" = "This action cannot be undone.", "b" = "حفظ", "c" = "The session ends after 50 minutes." }
+finds = ["Medium untranslated: still in Arabic: b", "High value: 15"]
+
+[[case]]
+name = "forms of Polish"
+to = "pl"
+original = { "n_one" = "{{count}} file", "n_other" = "{{count}} files" }
+version = { "n_one" = "{{count}} plik", "n_few" = "{{count}} pliki", "n_other" = "{{count}} pliku" }
+finds = ["Medium plural: no form for many", "open Medium unread: pl"]
+
+[[case]]
+name = "Japanese needs one form"
+to = "ja"
+original = { "n_one" = "{{count}} file", "n_other" = "{{count}} files" }
+version = { "n_other" = "{{count}} 件のファイル" }
+finds = ["open Medium unread: ja"]

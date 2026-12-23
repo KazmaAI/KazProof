@@ -9,7 +9,7 @@ from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import utc_text
 from ..evidence.assess import Assessment, decision_id
-from ..evidence.links import DERIVED, SITE_PAGE, decisions, linked
+from ..evidence.links import DERIVED, PAIRED, decisions, linked
 from ..evidence.resolve import resolve
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
@@ -182,8 +182,8 @@ def _claim(store: Store, ident: str) -> r.Claim:
 
 
 def _own(store: Store, claim: r.Claim) -> None:
-    if any(o.method == SITE_PAGE for o in store.referrers(claim.id, kind="occurrence", role="claim")):
-        raise Conflict(f"{claim.id} compares a page with its site and has no other evidence. Describe a deliberate difference with [[sites.omissions]] in the project file")
+    if any(o.method in PAIRED for o in store.referrers(claim.id, kind="occurrence", role="claim")):
+        raise Conflict(f"{claim.id} compares two whole pages and has no other evidence. Describe a deliberate difference with [[sites.omissions]] or [[translations.exceptions]] in the project file")
 
 
 def link(config: Path, ident: str, *, source: str, path: str | None = None, key: str | None = None, lines: tuple[int, ...] = (), quote: str | None = None, option: str | None = None,

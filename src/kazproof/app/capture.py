@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Any
 
@@ -62,9 +63,20 @@ def _report(source: Source, snapshot: r.Snapshot | None, changed: bool, gaps: tu
 
 
 def take(store: Store, project: Project, sources: Iterable[Source], *, actor: str) -> list[dict[str, Any]]:
-    """Capture each source on its own. One unavailable source never hides or deletes another."""
-    reports = []
-    for source in sources:
+    """Capture each source on its own. One unavailable source never hides or deletes another.
+
+    Originals come before their translations. If both changed, the translation is then not the older one.
+    """
+    reports, wanted = [], list(sources)
+    order = TopologicalSorter({s.id: () for s in wanted})
+    for item in project.translations:
+        if item.source != item.versions:
+            order.add(item.versions, item.source)
+    try:
+        ranks = {name: n for n, name in enumerate(order.static_order())}
+    except CycleError:  # Each holds originals of the other, so no order is right for both.
+        ranks = {}
+    for source in sorted(wanted, key=lambda s: ranks.get(s.id, 0)):
         try:
             manifest = ADAPTERS[source.kind](source, project.languages[0], store.blobs.put)
         except Incomplete as error:
@@ -89,7 +101,8 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
                     artifacts=len(manifest.entries), gaps=manifest.gaps, parent=previous.id if previous else None,
                     readers=source.readers), again=True)
         reports.append(_report(source, snapshot, previous is None or previous.id != ident, snapshot.gaps))
-    return reports
+    places = {s.id: n for n, s in enumerate(wanted)}
+    return sorted(reports, key=lambda x: places[x["source"]])
 
 
 def completeness(reports: list[dict[str, Any]]) -> str:

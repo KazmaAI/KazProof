@@ -12,7 +12,7 @@ from ..domain.errors import Cancelled, InvalidInput
 from ..domain.wire import digest, plain, utc_text
 from ..evidence.assess import ENGINE, Assessment, Assessor, decision_id
 from ..evidence.comparisons import method
-from ..evidence.links import PAIRED, decisions, proofs
+from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs
 from ..observe import affected
 from ..project import Project, load_project
 from ..storage.store import Change, Clock, Store, system_clock
@@ -25,7 +25,8 @@ from .tracing import title
 from .workspace import open_store
 
 BATCH = 1000
-SHOWN = {"supported": "shown as written", "contradicted": "shown differently", "conflict": "in conflict", "insufficient": "not compared completely", "partial": "compared partly"}
+WHOLE = {"pages": ("page", {"supported": "shown as written", "contradicted": "shown differently", "conflict": "in conflict", "insufficient": "not compared completely", "partial": "compared partly"}),
+         "versions": ("translation", {"supported": "as the original", "contradicted": "different", "conflict": "in conflict", "insufficient": "not compared completely", "partial": "compared partly"})}
 
 
 def cancelled() -> bool:
@@ -176,13 +177,13 @@ def standing(store: Store) -> dict[str, Any]:
     """Totals of the current state, computed from the records alone."""
     verdicts: Counter[str] = Counter()
     basis: Counter[str] = Counter()
-    pages: Counter[str] = Counter()
+    whole: dict[str, Counter[str]] = {name: Counter() for name in WHOLE}
     decided = set()
-    current, shown_ = [], {o.id for o in store.heads("occurrence") if o.method in PAIRED}
+    current, shown_ = [], {o.id: "pages" if o.method == SITE_PAGE else "versions" for o in store.heads("occurrence") if o.method in PAIRED}
     for decision in decisions(store):
         decided.add(place := r.split_ref(decision.occurrence)[0])
         if place in shown_:
-            pages[decision.verdict] += 1  # A whole page is no statement of a document.
+            whole[shown_[place]][decision.verdict] += 1  # A whole page is no statement of a document.
             continue
         current.append(decision)
         verdicts[decision.verdict] += 1
@@ -204,7 +205,7 @@ def standing(store: Store) -> dict[str, Any]:
     sort = lambda c: dict(sorted(c.items()))  # noqa: E731
     pairs = Counter(c.relation for c in comparing.work(store))
     shown = surface.recorded(store)
-    return {"verdicts": sort(verdicts), "pages": sort(pages), "comparisons": sort(pairs), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"], "set_aside": linked["set aside"],
+    return {"verdicts": sort(verdicts), **{k: sort(v) for k, v in whole.items()}, "comparisons": sort(pairs), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"], "set_aside": linked["set aside"],
             "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
             "undecided": undecided, "unclassified": unclassified, "duties": duties(store, decided),
             "undocumented": sum(len((c.extra or {}).get(surface.GAP, ())) for c in shown), "unread": sum(bool(c.inaccessible) for c in shown)}
@@ -240,7 +241,7 @@ def incomplete(state: dict[str, Any]) -> bool:
 
 def summary_line(state: dict[str, Any]) -> str:
     verdicts = {k: n - (state["undecided"] if k == "insufficient" else 0) for k, n in state["verdicts"].items()}
-    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + [f"{count(n, 'page')} {SHOWN[k]}" for k, n in state["pages"].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else [])
+    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + [f"{count(n, noun)} {told[k]}" for name, (noun, told) in WHOLE.items() for k, n in state[name].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else [])
     return ", ".join([*parts, f"{state['review'] + state['undecided']} waiting for a person", count(open_findings(state), "open finding"),
                       *([count(sum(state["comparisons"].values()), "point") + " to review in documents"] if state["comparisons"] else []),
                       *([count(state["undocumented"], "public name") + " in no document"] if state["undocumented"] else [])])
@@ -267,7 +268,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
     partial = incomplete(state) or completeness(reports) != "complete"
     opened = open_findings(state)
-    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *((f"pages {SHOWN[k]}", n) for k, n in state["pages"].items()), ("open findings", opened), ("not linked", state["unlinked"]),
+    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", opened), ("not linked", state["unlinked"]),
                                                ("waiting for a person", state["review"] + state["undecided"]),
                                                *((f"{relation} in documents", n) for relation, n in state["comparisons"].items()),
                                                *([("public names in no document", state["undocumented"])] if state["undocumented"] else []),

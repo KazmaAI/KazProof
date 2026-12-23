@@ -8,12 +8,14 @@ import re
 import stat
 import tomllib
 
+from .compare.translated import KINDS
 from .domain.errors import InvalidInput
 from .domain.scope import Scope
 from .extract.html import Page
 from .extract.structured import parse_key
 from .sources import routes, select
 from .sources.routes import Omission, Route, Site
+from .sources.translations import Exemption, Labels, Term, Translation, Way, missing_fields
 
 
 @dataclass(frozen=True)
@@ -52,16 +54,6 @@ class Rule:
 
 
 @dataclass(frozen=True)
-class Term:
-    """A name that has one meaning in all documents, and what it limits, such as a plan."""
-
-    id: str
-    names: Mapping[str, tuple[str, ...]]
-    scope: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    avoid: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
 class Registry:
     """A file that lists public names, such as settings or the options of a program that no reader understands."""
 
@@ -97,6 +89,7 @@ class Project:
     registries: tuple[Registry, ...] = ()
     internal: tuple[Internal, ...] = ()
     sites: tuple[Site, ...] = ()
+    translations: tuple[Translation, ...] = ()
 
 
 QUESTIONS = {"behavior", "obligation", "publication", "measurement", "translation"}
@@ -106,6 +99,7 @@ LISTS = ("keys", "symbols", "headings", "files")  # what a registry can list
 LIMIT = 256 * 1024
 CONDITIONS = ("screens", "paper", "setting")  # under which a style sheet can hide a part of a page
 SITE_OPTIONS = ("base", "content", "languages", "views", "strings", "generated", "own", "variables", "includes", "outside", "omissions")
+TRANSLATION_OPTIONS = ("versions", "original", "languages", "pages", "catalogs", "names", "fallback", "labels", "variables", "base", "content", "exceptions", "review")
 SOURCE_OPTIONS = ("include", "exclude", "revision", "max_file_bytes", "language", "locales", "owner", "approval",
                   "scope", "effective_from", "effective_to", "readers")
 
@@ -251,7 +245,7 @@ def _directories(base, roots, committed=()):
 
 def _terms(data, languages):
     result, taken = [], {}
-    for loc, row in _records(data, "terms", ("id", "names"), ("scope", "avoid")) if "terms" in data else ():
+    for loc, row in _records(data, "terms", ("id", "names"), ("scope", "avoid", "gender")) if "terms" in data else ():
         words = {}
         for name in ("names", "avoid"):
             table = _table(row.get(name, {}), f"{loc}.{name}", (), languages)
@@ -269,7 +263,10 @@ def _terms(data, languages):
             scope = Scope.written(row)
         except InvalidInput as error:
             raise InvalidInput(f"{loc} {error}") from None
-        result.append(Term(row["id"], words["names"], scope.dims, words["avoid"]))
+        gender = _pairs(row.get("gender", {}), f"{loc}.gender", words["names"])
+        if wrong := next((k for k, v in gender.items() if v not in ("feminine", "masculine")), None):
+            raise InvalidInput(f"{loc}.gender.{wrong} expected feminine or masculine")
+        result.append(Term(row["id"], words["names"], scope.dims, words["avoid"], gender))
     return tuple(result)
 
 
@@ -372,16 +369,7 @@ def _sites(data, sources, languages):
                 raise InvalidInput(f"{loc}.views.{name} is reserved, choose another name")
             # A target is a whole path, which the check of a pattern does not need to know.
             views[name] = _routed(pattern, f"{loc}.views.{name}", common)
-        base, content = row.get("base", "/"), row.get("content")
-        if not isinstance(base, str) or not re.fullmatch(r"(?:https?://[^\s/?#@]+)?/(?:[^\s?#]*)", base):
-            raise InvalidInput(f"{loc}.base expected a path such as /docs/ or an address such as https://help.example/docs/")
-        if content is not None:
-            try:
-                if not isinstance(content, str):
-                    raise InvalidInput("expected a selector")
-                Page("").select(content)
-            except InvalidInput as error:
-                raise InvalidInput(f"{loc}.content {error}") from None
+        base, content = _captured(row, loc)
         strings = [_routed(x, f"{loc}.strings", {"lang"}) for x in _texts(row["strings"], f"{loc}.strings")] if "strings" in row else ()
         texts = {k: _texts(row[k], f"{loc}.{k}") if k in row else () for k in ("generated", "includes", "outside")}
         if any("{path}" not in x for x in texts["includes"]):
@@ -391,9 +379,104 @@ def _sites(data, sources, languages):
                    tuple(_omissions(row.get("omissions", []), f"{loc}.omissions", views)))
 
 
+def _captured(row, loc):
+    """Address of captured pages and the element that holds their text."""
+    base, content = row.get("base", "/"), row.get("content")
+    if not isinstance(base, str) or not re.fullmatch(r"(?:https?://[^\s/?#@]+)?/(?:[^\s?#]*)", base):
+        raise InvalidInput(f"{loc}.base expected a path such as /docs/ or an address such as https://help.example/docs/")
+    if content is not None:
+        try:
+            if not isinstance(content, str):
+                raise InvalidInput("expected a selector")
+            Page("").select(content)
+        except InvalidInput as error:
+            raise InvalidInput(f"{loc}.content {error}") from None
+    return base, content
+
+
+def _ways(rows, loc, *, alone):
+    """`alone` allows a file that holds its original itself."""
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 1024:
+        raise InvalidInput(f"{loc} expected 1 to 1024 tables with from and to")
+    for index, row in enumerate(rows):
+        where = f"{loc}[{index}]"
+        _table(row, where, ("to",) if alone else ("from", "to"), ("from",) if alone else ())
+        way = Way(_routed(row["to"], f"{where}.to"), _routed(row["from"], f"{where}.from") if "from" in row else "")
+        if apart := missing_fields(way):
+            raise InvalidInput(f"{where} uses {{{min(apart)}}} on one side only, so a version could not be matched with its original")
+        if way.version == way.written and "lang" not in routes.fields(way.version):
+            raise InvalidInput(f"{where} names the same file twice, use {{lang}} where the paths differ")
+        yield way
+
+
+def _exceptions(rows, loc, languages):
+    if not isinstance(rows, list) or len(rows) > 256:
+        raise InvalidInput(f"{loc} expected at most 256 tables")
+    seen = set()
+    for index, row in enumerate(rows):
+        where = f"{loc}[{index}]"
+        _table(row, where, ("id", "reason"), ("pages", "headings", "texts", "languages", "kinds"))
+        if _name(row["id"], where + ".id").casefold() in seen:
+            raise InvalidInput(f"{where}.id duplicate identifier")
+        seen.add(row["id"].casefold())
+        if not isinstance(row["reason"], str) or not row["reason"].strip():
+            raise InvalidInput(f"{where}.reason expected the reason why the version differs")
+        if not row.keys() & {"headings", "texts", "kinds"}:
+            raise InvalidInput(f"{where} expected headings, texts or kinds, so that it does not cover everything")
+        kinds = _names(row["kinds"], f"{where}.kinds") if "kinds" in row else ()
+        if unknown := set(kinds) - set(KINDS):
+            raise InvalidInput(f"{where}.kinds has no kind {min(unknown)}, expected one of {', '.join(KINDS)}")
+        yield Exemption(row["id"], " ".join(row["reason"].split()), _patterns(row["pages"], f"{where}.pages") if "pages" in row else ("**",),
+                        *(_texts(row[k], f"{where}.{k}") if k in row else () for k in ("headings", "texts")), _names(row["languages"], f"{where}.languages", languages) if "languages" in row else (), kinds)
+
+
+def _translations(data, sources, languages, terms):
+    known = {s.id: s for s in sources}
+    for loc, row in _records(data, "translations", ("id", "source"), TRANSLATION_OPTIONS) if "translations" in data else ():
+        versions = row.get("versions", row["source"])
+        for name, value in (("source", row["source"]), ("versions", versions)):
+            if value not in known:
+                raise InvalidInput(f"{loc}.{name} unknown source")
+            if known[value].role not in ("publication", "translation", "behavior"):
+                raise InvalidInput(f"{loc}.{name} expected a source with the role publication, translation or behavior")
+        original = row.get("original", languages[0])
+        if original not in languages:
+            raise InvalidInput(f"{loc}.original expected one of {', '.join(languages)}")
+        others = tuple(x for x in languages if x != original)
+        chosen = _names(row["languages"], f"{loc}.languages", others) if "languages" in row else others
+        if not chosen:
+            raise InvalidInput(f"{loc}.languages expected a second language of the project")
+        if not row.keys() & {"pages", "catalogs"}:
+            raise InvalidInput(f"{loc} expected pages or catalogs")
+        pages, catalogs = (tuple(_ways(row[k], f"{loc}.{k}", alone=k == "catalogs")) if k in row else () for k in ("pages", "catalogs"))
+        if len(chosen) > 1 and (same := next((w.version for w in (*pages, *catalogs) if "lang" not in routes.fields(w.version)), None)):
+            raise InvalidInput(f"{loc} {same} would hold {' and '.join(chosen[:2])}, use {{lang}} in it")
+        names = _pairs(row.get("names", {}), f"{loc}.names", languages)
+        if len({names.get(x, x) for x in languages}) < len(languages):
+            raise InvalidInput(f"{loc}.names gives two languages the same name")
+        fallback = _pairs(row.get("fallback", {}), f"{loc}.fallback", chosen)
+        if wrong := next((k for k, v in fallback.items() if v not in languages or v == k), None):
+            raise InvalidInput(f"{loc}.fallback.{wrong} expected another language of the project")
+        labels = []
+        for index, item in enumerate(row.get("labels", [])):
+            _table(item, f"{loc}.labels[{index}]", ("source", "path"))
+            if item["source"] not in known:
+                raise InvalidInput(f"{loc}.labels[{index}].source unknown source")
+            common = set.intersection(*(set(routes.fields(w.written)) for w in pages)) if pages else set()
+            labels.append(Labels(item["source"], _routed(item["path"], f"{loc}.labels[{index}].path", {"lang", *common} - {"page"})))
+            if "lang" not in routes.fields(item["path"]):
+                raise InvalidInput(f"{loc}.labels[{index}].path expected {{lang}}")
+        review = row.get("review", False)
+        if type(review) is not bool:
+            raise InvalidInput(f"{loc}.review expected boolean")
+        base, content = _captured(row, loc)
+        yield Translation(row["id"], row["source"], versions, original, chosen, others, pages, catalogs, names, fallback, tuple(labels), _pairs(row.get("variables", {}), f"{loc}.variables"), base, content,
+                          tuple(_exceptions(row.get("exceptions", []), f"{loc}.exceptions", chosen)), terms, review)
+
+
 def _validate(data, base, state_dir):
     _table(data, "project", ("schema", "project", "languages", "as_of", "sources"),
-           ("rules", "terms", "figures", "registries", "internal", "sites", "access", "state", "reports"))
+           ("rules", "terms", "figures", "registries", "internal", "sites", "translations", "access", "state", "reports"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("unsupported schema, expected 1")
     name = _name(data["project"], "project")
@@ -461,8 +544,9 @@ def _validate(data, base, state_dir):
     age = _table(data.get("figures", {}), "figures", (), ("max_age_days",)).get("max_age_days")
     if age is not None and (type(age) is not int or not 1 <= age <= 36500):
         raise InvalidInput("figures.max_age_days expected a number of days from 1 to 36500")
-    return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports, _terms(data, languages), age,
-                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_sites(data, sources, languages)))
+    terms = _terms(data, languages)
+    return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports, terms, age,
+                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)))
 
 
 def load_project(config: Path, *, state_dir: Path | None = None) -> Project:

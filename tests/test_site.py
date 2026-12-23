@@ -221,8 +221,8 @@ class PageTests(unittest.TestCase):
     def test_addresses_under_a_path(self):
         site = publication({"en/export.md": EN}, {"en/export/index.html": page(""), "a.png": "x"}, base="https://help.example.test/docs/")
         cases = {"/docs/a.png": "a.png", "../../a.png": "a.png", "https://help.example.test/docs/en/export": "en/export/index.html", "//help.example.test/docs/a.png": "a.png", "#x": "en/export/index.html", "/docs": "index.html"}
-        self.assertEqual({h: (site.resolve("en/export/index.html", h) or ("",))[0] for h in cases}, cases)
-        self.assertEqual([site.resolve("en/export/index.html", h) for h in ("/other/a.png", "https://example.test/", "mailto:a@example.test", "javascript:void(0)")], [None] * 4)
+        self.assertEqual({h: (site.shown.resolve("en/export/index.html", h) or ("",))[0] for h in cases}, cases)
+        self.assertEqual([site.shown.resolve("en/export/index.html", h) for h in ("/other/a.png", "https://example.test/", "mailto:a@example.test", "javascript:void(0)")], [None] * 4)
 
     def test_descriptions_survive_storage(self):
         site = Site("help", "docs", "site", (Route("{page}.md", "{page}.html"),), views={"small": "m/{target}"}, omissions=(Omission("a", "b", headings=("c",)),), variables={"{{ v }}": "1"})
