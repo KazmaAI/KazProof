@@ -137,6 +137,19 @@ Exit code 0 means that the report was written. Whether the audit is complete sta
 
 Applies to S07, S11 and S12.
 
+## D025 · Reports for others name what they show · initial design
+
+23 December 2026. A report for an audience is made from a list of what it may show, not of what it must hide. A field that nobody thought of is then missing from the public report instead of public. The list lies in the permission file and not in the project, because everybody who proposes a change can edit the project.
+
+- **A text belongs to every source that it can quote.** The view records them for each row, over all revisions of its evidence. Looking for secret words in the finished file would find only the words that somebody thought of. One rule remains that looks at words: explanations sometimes repeat a remark or a name, so both are searched in them.
+- **Hidden rows are not counted.** The report says which kinds of details it leaves out, never how many. A number of hidden findings is information about them.
+- **All formats are written from the prepared view.** No writer knows about permissions, so none can forget one.
+- **PDF, XLSX and SARIF are written with the standard library.** The packages that could do it bring parsers, native code and frequent security updates for a part of the formats that a report never uses. The price is own code for fonts, line breaks, Arabic letter forms and the order of mixed text. It is compared with the ICU library, Chrome, Excel, LibreOffice and two PDF readers, and tests keep the results.
+- **Fonts are neither shipped nor downloaded.** A PDF takes them from the computer or from `--font`, and names every sign that it could not show. Shipping one would add a license and several megabytes to a package that most people use without PDF.
+- **The HTML report stays the accessible one.** The PDF has text that can be searched and copied, but no tags for screen readers. Adding them is possible later without a change to the document model.
+
+Applies to S07, S10 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

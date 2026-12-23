@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
@@ -106,14 +106,17 @@ class Projection:
             self.captured[item.snapshot] = _name(self.store.get(item.snapshot).source)
         return self.captured[item.snapshot]
 
+    def proof_rests(self, item: r.Evidence) -> set[str]:
+        """Where it was read, and every file that decided what it says."""
+        return {self.proof_source(item), *(_name(k.removeprefix("file:").partition(" ")[0]) for k in item.dependencies if k.startswith("file:"))}
+
     def answer_rests(self, item: r.Decision) -> tuple[str, ...]:
         """The page itself, all linked evidence, also that which was set aside, and every file behind it. This holds for all revisions, because the history shows their reasons."""
         if item.id not in self.rests:
             place = self.occurrences[r.split_ref(item.occurrence)[0]]
             found = {*self.place_rests(place), *self.links[r.split_ref(place.claim)[0]]}
             for ref in dict.fromkeys(ref for old in self.store.history(item.id) for ref in old.evidence):
-                evidence = self.proof(ref)
-                found |= {self.proof_source(evidence), *(_name(k.removeprefix("file:").partition(" ")[0]) for k in evidence.dependencies if k.startswith("file:"))}
+                found |= self.proof_rests(self.proof(ref))
             self.rests[item.id] = tuple(sorted(found))
         return self.rests[item.id]
 
@@ -149,11 +152,11 @@ class Projection:
 
     def proof_row(self, item: r.Evidence) -> v.Proof:
         selector, observed = self.selectors[item.selector], item.observed
-        return v.Proof(id=item.ref, spot=_spot(self.proof_source(item), selector.path, item.locator), status=item.status, excerpt=item.excerpt, snapshot=item.snapshot, limitations=item.limitations,
+        return v.Proof(id=item.ref, spot=_spot(self.proof_source(item), selector.path, item.locator), status=item.status, excerpt=item.excerpt, snapshot=item.snapshot, limitations=item.limitations, rests_on=tuple(sorted(self.proof_rests(item))),
                        observed=value_of(observed, None if isinstance(observed, (str, Mapping)) else key_unit(selector.key)) if observed is not None else None)
 
-    def _steps(self, item: r.Decision | r.Finding, status: str) -> tuple[v.Step, ...]:
-        """Earlier revisions that said something else."""
+    def _steps(self, item: r.Decision | r.Finding, status: str, written: Collection[str] = ()) -> tuple[v.Step, ...]:
+        """Earlier revisions that said something else. `written` holds reasons that a person gave for the answers behind it."""
         told, steps = None, []
         for old in self.store.history(item.id):
             now = (getattr(old, status), old.reason)
@@ -161,7 +164,7 @@ class Projection:
                 continue
             told = now
             actor, at = self.store.written(old.ref)
-            person = old.origin is not None or old.kind == "decision" and old.basis != "verified" or old.kind == "finding" and actor != "kazproof" and old.status in ("accepted", "withdrawn", "deferred", "closed", "triaged")
+            person = old.origin is not None or old.reason in written or old.kind == "decision" and old.basis != "verified" or old.kind == "finding" and actor != "kazproof" and old.status in ("accepted", "withdrawn", "deferred", "closed", "triaged")
             steps.append(v.Step(revision=old.rev, status=now[0], reason=old.reason, actor=old.actor if old.kind == "decision" else actor, at=old.decided_at if old.kind == "decision" else at, person=person))
         return tuple(steps) if len(steps) > 1 else ()
 
@@ -187,12 +190,12 @@ class Projection:
         for old in self.store.history(item.id):  # Its words can stem from a page that it no longer concerns.
             rests |= {s for i in old.decisions for s in self.answer_rests(self.decisions[i])}
             rests |= {self.proof_source(self.store.get(x)) for x in (old.extra or {}).get("product", ())}  # what the product did when the finding was opened
-        actor, _ = self.store.written(item.ref)
+        written = {old.reason for a in item.decisions for old in self.store.history(a) if old.basis != "verified"}  # A correction takes over the reason of the answer.
         return v.Finding(id=item.id, revision=item.rev, status=item.status, severity=item.severity, type=item.type, title=item.title, detail=item.actual, impact=item.impact if item.impact != findings.UNRATED else "", fix=item.suggested_fix,
                          reason=item.reason, owner=item.owner, cause=item.cause, answers=item.decisions, places=places, questions=tuple(sorted({a.question for a in answers})), rests_on=tuple(sorted(rests)),
                          differences=tuple(self._differences(item)), since=None if before is None else _since(before.get(item.id), item.status), supersedes=item.supersedes,
-                         origin=item.origin.id if item.origin else None, person=item.origin is not None or bool(item.reason) and item.status in ("accepted", "withdrawn", "deferred", "closed"),
-                         history=self._steps(item, "status"))
+                         origin=item.origin.id if item.origin else None, person=item.origin is not None or bool(item.reason) and (item.reason in written or item.status in ("accepted", "withdrawn", "deferred", "closed")),
+                         history=self._steps(item, "status", written))
 
     # What nobody knows yet ---------------------------------------------------------------------------------------
 
@@ -200,7 +203,7 @@ class Projection:
         claim = self.claims[r.split_ref(item.claim)[0]]
         rests = {*(self.answer_rests(answer) if answer else self.place_rests(item)), *more}
         return v.Open(kind=kind, id=ident, spot=_spot(_name(item.source), item.path, item.locator), text=claim.text, reason=reason, place=item.id, answer=answer.id if answer else None,
-                      question=answer.question if answer else question, rests_on=tuple(sorted(rests)))
+                      question=answer.question if answer else question, rests_on=tuple(sorted(rests)), person=answer is not None and answer.basis != "verified")
 
     def _reviews(self) -> Iterator[v.Open]:
         for packet in self.store.heads("packet"):
@@ -257,7 +260,7 @@ class Projection:
             sides = [self.occurrences[i] for i in (item.other, item.governing, item.also) if i]
             told = "; ".join(f"{d.aspect}: {d.governing or '-'} / {d.other or '-'}" for d in item.differences)
             yield v.Open(kind="comparison", id=item.id, spot=_spot(_name(sides[0].source), sides[0].path, sides[0].locator), text=self.claims[r.split_ref(sides[0].claim)[0]].text,
-                         reason=item.reason or told or item.relation, place=sides[0].id, question=item.question, rests_on=tuple(sorted({_name(s.source) for s in sides})), detail=item.relation)
+                         reason=item.reason or told or item.relation, place=sides[0].id, question=item.question, rests_on=tuple(sorted({_name(s.source) for s in sides})), detail=item.relation, person=bool(item.reason))
 
     def _surface(self) -> Iterator[v.Open]:
         for item in surface.recorded(self.store):

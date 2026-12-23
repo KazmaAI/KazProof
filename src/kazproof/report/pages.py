@@ -3,9 +3,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
 
-from . import html as html_writer, markdown as markdown_writer
+from . import html as html_writer, markdown as markdown_writer, pdf as pdf_writer
 from .compose import Composer
 from .document import Document
+from .fonts import Shelf
 from .texts import NAMES, Words
 from .view import Report
 
@@ -25,3 +26,13 @@ def html(report: Report, languages: Sequence[str]) -> dict[str, str]:
 
 def markdown(report: Report, languages: Sequence[str]) -> dict[str, str]:
     return dict(_files(report, languages, "md", lambda d, _, detailed, others: markdown_writer.write(d, detailed=detailed, others=others)))
+
+
+def pdf(report: Report, languages: Sequence[str], shelf: Shelf) -> dict[str, bytes]:
+    """Files in the same language only link to each other. Few programs open a second PDF at the right place, so the pages never depend on it."""
+    found = {}
+    for language in languages:
+        composer, words = Composer(report, language), Words(language)
+        for name, document in (("brief", composer.brief()), ("report", composer.detailed())):
+            found[f"{name}.{language}.pdf"] = pdf_writer.write(document, words=words, shelf=shelf, moment=report.moment, detailed=f"report.{language}.pdf" if document.brief else "")
+    return found

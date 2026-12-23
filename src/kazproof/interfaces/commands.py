@@ -61,8 +61,8 @@ def captures(cmd: argparse.ArgumentParser, told: str) -> None:
     _permissions(cmd)
 
 
-def _permissions(cmd: argparse.ArgumentParser) -> None:
-    cmd.add_argument("--permissions", type=Path, metavar="FILE", help="what this run may do beyond reading local files, such as asking a published site. The file lies outside of the project")
+def _permissions(cmd: argparse.ArgumentParser, told: str = "what this run may do beyond reading local files, such as asking a published site") -> None:
+    cmd.add_argument("--permissions", type=Path, metavar="FILE", help=f"{told}. The file lies outside of the project")
 
 
 def compare_options(cmd: argparse.ArgumentParser) -> None:
@@ -215,9 +215,13 @@ def register(commands) -> None:
     cmd.add_argument("id", help="claim, occurrence, decision or finding")
     _moment(cmd, actor=False)
     cmd = _add(commands, "report", "write the result of the last evaluation, or of a baseline, for people and programs",
-               lambda a: reporting.report(a.config, output=a.output, formats=a.format, languages=a.words, selection={k: getattr(a, k) for k in reporting.PROPERTIES}, ident=a.baseline, since=a.compared_with, state_dir=a.state_dir))
+               lambda a: reporting.report(a.config, output=a.output, formats=a.format, languages=a.words, selection={k: getattr(a, k) for k in reporting.PROPERTIES}, ident=a.baseline, since=a.compared_with, audience=a.audience, fonts=a.font, permissions=a.permissions,
+                                          state_dir=a.state_dir))
+    cmd.add_argument("--font", action="append", default=[], type=Path, metavar="FILE", help="a TrueType font for PDF, used before those of this computer. May be repeated")
+    cmd.add_argument("--for", dest="audience", metavar="AUDIENCE", help="write only what the permission file lets this audience see. Needs --output")
+    _permissions(cmd, "says what each audience may see, used with --for")
     cmd.add_argument("--format", action="append", default=[], choices=reporting.FORMATS, help="kind of file, repeatable. Default is html if a folder is named, otherwise only a summary is shown")
-    cmd.add_argument("--in", dest="words", action="append", default=[], choices=reporting.LANGUAGES, help="language of the HTML and Markdown files, repeatable. Default is en")
+    cmd.add_argument("--in", dest="words", action="append", default=[], choices=reporting.LANGUAGES, help="language of the files that people read, repeatable. Default is en")
     cmd.add_argument("--output", type=Path, metavar="DIR", help="folder for the files, default is the reports folder of the project")
     cmd.add_argument("--baseline", metavar="ID", help="show the state that this baseline keeps instead of the newest one")
     cmd.add_argument("--compared-with", metavar="ID", help="baseline to compare with, or none. Default is the newest one before the state that is shown")

@@ -14,6 +14,8 @@ from .domain.errors import InvalidInput, NotPermitted
 from .domain.wire import digest_bytes
 
 LIMIT = 256 * 1024
+# What a report for others can hold besides the statements of the listed sources and what is wrong with them.
+DETAILS = ("conclusions", "explanations", "evidence", "remarks", "people", "owners", "scopes", "revisions", "ids", "open", "settled")
 
 
 @dataclass(frozen=True)
@@ -28,10 +30,30 @@ class Network:
 
 
 @dataclass(frozen=True)
+class Sharing:
+    """One audience may see statements of these sources until then, and of the details only those in `show`."""
+
+    audience: str
+    title: str  # instead of the name of the project
+    sources: tuple[str, ...]
+    until: datetime
+    show: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Permissions:
     project: str
     digest: str
     network: tuple[Network, ...] = ()
+    sharing: tuple[Sharing, ...] = ()
+
+    def to_share(self, audience: str, now: datetime) -> Sharing:
+        rule = next((x for x in self.sharing if x.audience == audience), None)
+        if rule is None:
+            raise NotPermitted(f"the permission file allows no report for {audience}")
+        if now >= rule.until:
+            raise NotPermitted(f"the permission to share a report with {audience} ended on {rule.until:%Y-%m-%d}")
+        return rule
 
     def to_reach(self, source: str, origin: str, now: datetime) -> Network:
         """The rule that lets a source ask an origin, or why there is none."""
@@ -114,6 +136,31 @@ def _network(rows: object) -> Iterable[Network]:
         yield Network(row["source"], tuple(dict.fromkeys(found)), _until(row["until"], where), row.get("private", False), row.get("ignore_robots", False))
 
 
+def _names(value: object, where: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not 1 <= len(value) <= 256 or not all(isinstance(x, str) and x.strip() for x in value):
+        raise InvalidInput(f"permissions: {where} expected a nonempty list of names")
+    return tuple(dict.fromkeys(value))
+
+
+def _sharing(rows: object) -> Iterable[Sharing]:
+    if not isinstance(rows, list) or len(rows) > 256:
+        raise InvalidInput("permissions: sharing expected at most 256 tables")
+    seen: set[str] = set()
+    for index, row in enumerate(rows):
+        where = f"sharing[{index}]"
+        _table(row, where, ("audience", "title", "sources", "until"), ("show",))
+        for key in ("audience", "title"):
+            if not isinstance(row[key], str) or not row[key].strip() or len(row[key]) > 200:
+                raise InvalidInput(f"permissions: {where}.{key} expected a short text")
+        if row["audience"] in seen:
+            raise InvalidInput(f"permissions: {where} repeats the audience {ascii(row['audience'])[1:-1]}")
+        seen.add(row["audience"])
+        show = _names(row["show"], f"{where}.show") if row.get("show", []) != [] else ()
+        if unknown := next((x for x in show if x not in DETAILS), None):
+            raise InvalidInput(f"permissions: {where}.show has no detail {ascii(unknown)[1:-1]}, only {', '.join(DETAILS)}")
+        yield Sharing(row["audience"], row["title"], _names(row["sources"], f"{where}.sources"), _until(row["until"], where), show)
+
+
 def _steps(given: Path) -> Iterable[Path]:
     """Every place that decides which file is read: the name itself, and each link on the way."""
     for _ in range(40):
@@ -150,9 +197,9 @@ def load_permissions(path: Path, project: str, base: Path) -> Permissions:
         data = tomllib.loads(raw.decode("utf-8-sig"))
     except (ValueError, RecursionError):
         raise InvalidInput("the permission file is no valid UTF-8 TOML") from None
-    _table(data, "file", ("schema", "project"), ("network",))
+    _table(data, "file", ("schema", "project"), ("network", "sharing"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("permissions: unsupported schema, expected 1")
     if data["project"] != project:
         raise NotPermitted(f"the permission file belongs to another project, this one is {project}")
-    return Permissions(project, digest_bytes(raw), tuple(_network(data.get("network", []))))
+    return Permissions(project, digest_bytes(raw), tuple(_network(data.get("network", []))), tuple(_sharing(data.get("sharing", []))))

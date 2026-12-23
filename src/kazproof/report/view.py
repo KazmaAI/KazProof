@@ -105,6 +105,7 @@ class Proof(Structure):
     observed: Value | None
     excerpt: str
     snapshot: Text
+    rests_on: tuple[Text, ...]  # every source that the value or the excerpt can come from
     limitations: tuple[Text, ...] = ()
 
 
@@ -131,11 +132,11 @@ class Answer(Structure):
     verdict: Verdict
     basis: Literal["verified", "imported", "reviewed"]
     method: Text
-    actor: Text
+    actor: str
     decided_at: Time | None
     expires_at: Time | None
     policy: Text | None
-    reason: Text
+    reason: str
     evidence: tuple[Text, ...]
     rests_on: tuple[Text, ...]
     current: bool = True  # not for one that was replaced or whose statement is gone, which only explains a finding
@@ -150,7 +151,7 @@ class Difference(Structure):
     place: Text
     kind: Text
     severity: Severity
-    told: Text
+    told: str
     written: str = ""
     shown: str = ""
     line: Positive | None = None
@@ -203,6 +204,7 @@ class Open(Structure):
     question: Question | None = None
     rests_on: tuple[Text, ...] = ()
     detail: str = ""  # the kind of a comparison or the reason of a gap
+    person: bool = False  # whether the reason quotes somebody
 
 
 @dataclass(frozen=True)
@@ -225,6 +227,14 @@ class State(Structure):
     label: Text
     created_at: Time
     moment: Time
+
+
+@dataclass(frozen=True)
+class Shared(Structure):
+    """Whom a report was made for, and which kinds of details it leaves out. How much is missing is not told."""
+
+    audience: Text
+    hidden: tuple[Text, ...]
 
 
 @dataclass(frozen=True)
@@ -256,12 +266,16 @@ class Report(Structure):
     open: tuple[Open, ...]
     causes: tuple[Cause, ...]
     totals: tuple[Tally, ...] = ()
+    shared: Shared | None = None  # none if it holds everything
 
     def total(self, table: str, by: str) -> Tally:
         return next(t for t in self.totals if (t.table, t.by) == (table, by))
 
     def count(self, table: str) -> int:
         return next((t.total for t in self.totals if t.table == table), 0)
+
+    def hides(self, detail: str) -> bool:
+        return self.shared is not None and detail in self.shared.hidden
 
 
 TABLES = ("sources", "findings", "places", "answers", "proofs", "open", "causes")

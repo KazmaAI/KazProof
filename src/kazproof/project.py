@@ -619,5 +619,6 @@ def doctor(config: Path, *, state_dir: Path | None = None, permissions: Path | N
         "sources": [{"id": s.id, "kind": s.kind, "role": s.role} for s in project.sources],
         "rules": [asdict(rule) for rule in project.rules],
         "access": asdict(project.access), "acquired": False,
-        **({"permissions": [{**asdict(n), "until": n.until.isoformat()} for n in project.permissions.network]} if project.permissions else {}),
+        **({key: [{**asdict(rule), "until": rule.until.isoformat()} for rule in rules]
+            for key, rules in (("permissions", project.permissions.network), ("sharing", project.permissions.sharing))} if project.permissions else {}),
     }

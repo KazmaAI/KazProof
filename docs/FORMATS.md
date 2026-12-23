@@ -98,6 +98,14 @@ until = "2027-08-31"
 | `private` | Whether the host may belong to this computer or its network | `false` |
 | `ignore_robots` | Whether pages may be read that `robots.txt` closes to programs | `false` |
 
+| Key of `[[sharing]]` | Meaning | Default |
+| --- | --- | --- |
+| `audience` | The name that `report --for` takes | required |
+| `title` | What the report is called instead of the name of the project | required |
+| `sources` | The sources whose statements the audience may see | required |
+| `until` | The last day in UTC, or an exact time | required |
+| `show` | The [details](REPORTS.md#7-a-report-for-others) that it may see: `conclusions`, `explanations`, `evidence`, `remarks`, `people`, `owners`, `scopes`, `revisions`, `ids`, `open`, `settled` | none |
+
 An unknown key is an error. The history of the workspace names the digest of the file that allowed a capture, and not its content.
 
 Optional tables name lists of public names and exceptions from them.
@@ -433,7 +441,24 @@ A statement or piece of evidence that disappears keeps its last known place. If 
 
 `report.jsonl` holds the same data, one object per line. `row` names the kind: first `report` with everything outside of the tables, then `source`, `finding`, `place`, `answer`, `proof`, `open` and `cause`, and last `end` with the number of lines before it. A file without its last line was cut.
 
-The CSV files are flat extracts in UTF-8 with a byte order mark. `findings.csv` has one line for each place of a finding, so count different values of `finding` for the number of findings. A cell that a spreadsheet would run as a formula starts with an apostrophe. Control characters and marks that reorder text are written as `[U+202E]`.
+`shared` names the `audience` of a [prepared report](REPORTS.md#7-a-report-for-others) and lists under `hidden` the details that its permission does not show. In such a report a hidden text is empty, an owner is `unassigned`, and records are numbered, for example `finding:3`. It is null in every other report.
+
+The CSV files are flat extracts in UTF-8 with a byte order mark. `findings.csv` has one line for each place of a finding, so count different values of `finding` for the number of findings. A cell that a spreadsheet would run as a formula starts with an apostrophe. Control characters and marks that reorder text are written as `[U+202E]`. Columns are only added at the end of a file.
+
+`report.LANGUAGE.xlsx` has the sheets Summary, Findings, Statements, Evidence, Open questions and Sources. Rows and columns are those of the CSV files, heads and fixed values are translated. All cells are texts or whole numbers. A cell holds at most 32,767 characters, a longer text ends with a note.
+
+`report.sarif` follows SARIF 2.1.0 with one run.
+
+| Property | Content |
+| --- | --- |
+| `results` | One for each finding that is not closed or withdrawn, with every place under `locations` and the evidence under `relatedLocations`. An accepted finding has a `suppression` |
+| `level` | `error` for Critical and High, `warning` for Medium, `note` for Low |
+| `artifactLocation` | The path inside of the source, and as `uriBaseId` the name of the source. Where that source lies is not written, only described |
+| `partialFingerprints` | `kazproofFinding/v1` is the ID of the finding. It stays the same as long as the finding does |
+| `baselineState` | `new`, `unchanged` or `updated` compared with the baseline |
+| `properties` of the run | `notInThisFile`, `selection`, `leftOutBySelection`, `leftOutForAudience` |
+
+The PDF files are of version 1.7 with embedded fonts and an outline. They have no script, form, attachment or web link. They are not tagged for screen readers, use the HTML files for that.
 
 `manifest.json` names the project, moment, baseline and selection, and lists each file with size and SHA-256. It is replaced last. As long as `manifest.next.json` exists, writing was interrupted, and repeating the command finishes it.
 

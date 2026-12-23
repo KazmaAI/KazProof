@@ -4,11 +4,25 @@ Text from sources is never plain text here. It is a `Quote`, a `Name` or `Code`,
 """
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Collection, Iterator, Mapping
+from dataclasses import dataclass, field, replace
+import re
 from typing import Literal, Union
+from unicodedata import bidirectional
 
+_UNSEEN = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ufeff\ufffe\uffff]")
 RIGHT_TO_LEFT = ("ar", "fa", "he", "ur", "ps", "sd", "ug", "yi", "dv", "ckb")
+
+
+def leaning(text: str) -> Literal["ltr", "rtl"] | None:
+    """The direction of the first letter that has one."""
+    found = next((x for x in map(bidirectional, text) if x in ("L", "R", "AL")), None)
+    return None if found is None else "ltr" if found == "L" else "rtl"
+
+
+def visible(text: str) -> str:
+    """Control characters and marks that reorder text become readable. They could make a passage look like another one."""
+    return _UNSEEN.sub(lambda m: f"[U+{ord(m[0]):04X}]", text)
 
 
 def direction(language: str) -> Literal["ltr", "rtl"]:
@@ -154,12 +168,35 @@ class Document:
         return direction(self.language)
 
 
+def drop(table: Table, columns: Collection[int]) -> Table:
+    """The table without some of its columns. Their share of the page goes to the others."""
+    if not columns:
+        return table
+    left = [n for n in range(len(table.columns)) if n not in columns]
+    rows = tuple(replace(r, cells=tuple(r.cells[n] for n in left)) for r in table.rows)
+    return replace(table, columns=tuple(table.columns[n] for n in left), rows=rows, widths=tuple(table.widths[n] for n in left) if table.widths else (), numbers=tuple(left.index(n) for n in table.numbers if n in left))
+
+
 def inlines(text: Text) -> Iterator[Inline]:
     """Every piece, also inside of links and strong text."""
     for part in text:
         yield part
         if isinstance(part, (Strong, Link)):
             yield from inlines(part.parts)
+
+
+def spoken(text: Text, runs: Literal["ltr", "rtl"]) -> str:
+    """The words alone, for a place that knows no markup. In a text that runs to the left, foreign pieces are kept apart, or their signs would change places."""
+    def one(part: Inline) -> str:
+        if isinstance(part, (Strong, Link)):
+            return spoken(part.parts, runs)
+        if isinstance(part, (str, Mark)):
+            return part if isinstance(part, str) else part.text
+        words = visible(part.text)
+        opened, closed = ("“”" if runs == "ltr" else "«»") if isinstance(part, Quote) else ("", "")
+        foreign = runs == "rtl" or isinstance(part, Quote) and direction(part.language) != runs
+        return f"{opened}\u2068{words}\u2069{closed}" if foreign else f"{opened}{words}{closed}"
+    return "".join(map(one, text))
 
 
 def texts(block: Block) -> Iterator[Text]:

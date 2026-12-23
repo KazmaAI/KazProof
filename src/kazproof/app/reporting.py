@@ -6,12 +6,14 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from ..domain import records as r
-from ..domain.errors import Conflict, InvalidInput
+from ..domain.errors import Conflict, InvalidInput, NotPermitted
 from ..domain.wire import canonical, digest_bytes
 from ..observe import baseline
 from ..project import Project, load_project
-from ..report import machine, pages, view
+from ..report import machine, pages, sarif, view, xlsx
+from ..report.fonts import Shelf
 from ..report.select import PROPERTIES, select
+from ..report.share import share
 from ..report.texts import LANGUAGES
 from ..storage.folder import replace_all
 from ..storage.store import Clock, Store, system_clock
@@ -23,13 +25,16 @@ from .workspace import open_store
 
 __all__ = ["FORMATS", "LANGUAGES", "PROPERTIES", "report"]
 FILES = "kazproof.report-files"
-FORMATS = ("html", "markdown", "json", "jsonl", "csv")
-WRITERS: dict[str, Callable[[view.Report, Sequence[str]], Mapping[str, str]]] = {
-    "html": lambda x, languages: pages.html(x, languages),
-    "markdown": lambda x, languages: pages.markdown(x, languages),
-    "json": lambda x, _: {"report.json": view.dumps(x)},
-    "jsonl": lambda x, _: {"report.jsonl": "".join(machine.json_lines(x))},
-    "csv": lambda x, _: {f"{t.name}.csv": machine.csv_text(t) for t in machine.tables(x)},
+FORMATS = ("html", "markdown", "pdf", "xlsx", "json", "jsonl", "csv", "sarif")
+WRITERS: dict[str, Callable[[view.Report, Sequence[str], Sequence[Path]], Mapping[str, str | bytes]]] = {
+    "html": lambda x, languages, _: pages.html(x, languages),
+    "markdown": lambda x, languages, _: pages.markdown(x, languages),
+    "pdf": lambda x, languages, fonts: pages.pdf(x, languages, Shelf(fonts)),
+    "xlsx": lambda x, languages, _: {f"report.{language}.xlsx": xlsx.write(x, language) for language in languages},
+    "sarif": lambda x, *_: {"report.sarif": sarif.write(x)},
+    "json": lambda x, *_: {"report.json": view.dumps(x)},
+    "jsonl": lambda x, *_: {"report.jsonl": "".join(machine.json_lines(x))},
+    "csv": lambda x, *_: {f"{t.name}.csv": machine.csv_text(t) for t in machine.tables(x)},
 }
 
 
@@ -87,25 +92,39 @@ def _target(project: Project, output: Path | None) -> Path:
 def _lines(shown: view.Report) -> list[str]:
     by = lambda name, prop: ", ".join(f"{k} {n}" for k, n in shown.total(name, prop).counts.items())  # noqa: E731
     left = ", ".join(f"{n} {name}" for name, n in shown.left_out.items())
-    rows = [("outstanding findings", f"{shown.count('outstanding')}  ({by('outstanding', 'owner')})" if shown.count("outstanding") else 0), ("affected places", len({p.id for _, p in view.affected(shown)})),
-            ("open questions", f"{shown.count('open')}  ({by('open', 'kind')})" if shown.count("open") else 0), *([(f"since {shown.since.created_at[:10]}", by("changes", "since") or "no change")] if shown.since else []),
+    whose = f"  ({by('outstanding', 'owner')})" if shown.count("outstanding") and not shown.hides("owners") else ""
+    rows = [("outstanding findings", f"{shown.count('outstanding')}{whose}"), ("affected places", len({p.id for _, p in view.affected(shown)})),
+            *([] if shown.hides("open") else [("open questions", f"{shown.count('open')}  ({by('open', 'kind')})" if shown.count("open") else 0)]), *([(f"since {shown.since.created_at[:10]}", by("changes", "since") or "no change")] if shown.since else []),
             *([("left out", left)] if left else [])]
-    return [f"State of {shown.moment}" + (f", kept by {shown.baseline.id}" if shown.baseline else ""), *table(rows), *([] if shown.complete else ["The audit is incomplete."])]
+    head = [f"Prepared for {shown.shared.audience}, without {', '.join(shown.shared.hidden) or 'leaving out any kind of detail'}"] if shown.shared else []
+    return [*head, f"State of {shown.moment}" + (f", kept by {shown.baseline.id}" if shown.baseline else ""), *table(rows), *([] if shown.complete else ["The audit is incomplete."])]
 
 
 def report(config: Path, *, output: Path | None = None, formats: Iterable[str] = (), languages: Iterable[str] = (), selection: Mapping[str, Iterable[str]] | None = None, ident: str | None = None, since: str | None = None,
-           state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+           audience: str | None = None, fonts: Iterable[Path] = (), permissions: Path | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """Reads the state and changes nothing in it. Without a format and a folder only the summary and the view itself are returned."""
-    project = load_project(config, state_dir=state_dir)
+    project = load_project(config, state_dir=state_dir, permissions=permissions)
+    if permissions is not None and audience is None:
+        raise InvalidInput("a report needs no permission file, except with --for")
+    if audience is not None and project.permissions is None:
+        raise NotPermitted("a report for others needs a permission file, name it with --permissions")
+    if audience is not None and output is None:
+        raise InvalidInput("name the folder for a report for others with --output, so that it never mixes with your own")
     chosen = tuple(dict.fromkeys(formats))
-    folder = _target(project, output) if chosen or output else None
+    folder, given = _target(project, output) if chosen or output else None, tuple(fonts)
+    if given and "pdf" not in chosen:
+        raise InvalidInput("a font is only used with --format pdf")
     with open_store(project, clock=clock) as store:
-        shown = select(project_view(store, project, ident=ident, since=since), selection or {})
+        shown = project_view(store, project, ident=ident, since=since)
+        if audience is not None:
+            shown = share(shown, project.permissions.to_share(audience, clock()), [(s.id, s.readers) for s in project.sources])
+        shown = select(shown, selection or {})
     lines, wire = _lines(shown), view.to_wire(shown)
     if folder is None:
         return Outcome("report", {"report": wire}, lines)
-    files = {name: text.encode("utf-8") for form in chosen or FORMATS[:1] for name, text in WRITERS[form](shown, tuple(dict.fromkeys(languages)) or LANGUAGES[:1]).items()}
+    files = {name: content if isinstance(content, bytes) else content.encode("utf-8") for form in chosen or FORMATS[:1] for name, content in WRITERS[form](shown, tuple(dict.fromkeys(languages)) or LANGUAGES[:1], given).items()}
     about = {"project": shown.project, "moment": shown.moment, "complete": shown.complete, "baseline": shown.baseline.id if shown.baseline else None, "since": shown.since.id if shown.since else None,
+             "audience": shown.shared.audience if shown.shared else None,
              "selection": {k: list(x) for k, x in shown.selection.items()}, "release": shown.release, "view": digest_bytes(canonical(wire).encode("utf-8"))}
     manifest = replace_all(folder, FILES, files, about)
     lines += ["", f"Wrote {count(len(files), 'file')} to {folder.name}", *(f"  {name}" for name in manifest["files"])]

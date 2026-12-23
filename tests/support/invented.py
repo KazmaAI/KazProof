@@ -56,7 +56,7 @@ def report(findings: int = 72, places: int = 2, sources: int = 3, *, complete: b
     def proof(number: int) -> str:
         ident = f"evidence:{number}"
         if not any(p.id == ident for p in built["proofs"][-2:]):
-            built["proofs"].append(view.Proof(ident, spot(number, "proof"), "resolved", value(number + 3), "" if number % 4 == 3 else text(number, "excerpt") + "\nsecond line | `", "snapshot:0", (text(number, "limit"),) if number % 2 else ()))
+            built["proofs"].append(view.Proof(ident, spot(number, "proof"), "resolved", value(number + 3), "" if number % 4 == 3 else text(number, "excerpt") + "\nsecond line | `", "snapshot:0", (names[number % sources],), (text(number, "limit"),) if number % 2 else ()))
         return ident
     count = 0
     for n in range(findings):
@@ -70,7 +70,7 @@ def report(findings: int = 72, places: int = 2, sources: int = 3, *, complete: b
             count += 1
         difference = KINDS[n % len(KINDS)]
         lines = (view.Difference(mine[0], difference, SEVERITIES[n % 4], text(n, "told"), text(n, "written"), text(n, "shown"), n + 1, n + 2, "print" if n % 2 else ""),) if page != "statement" else ()
-        status = STATUSES[n % len(STATUSES)] if n % 3 == 0 else "open"
+        status = STATUSES[n // 3 % len(STATUSES)] if n % 3 == 0 else "open"
         steps = (view.Step(1, "open", "", "importer", MOMENT), view.Step(2, status, text(n, "step"), text(n, "person"), None, True)) if n % 5 == 0 else ()
         built["findings"].append(view.Finding(f"finding:{n}", 1, status, SEVERITIES[n // len(OWNERS) % 4], f"{kind}/{difference}" if lines else kind, text(n, "title"), text(n, "detail"), "" if n % 2 else text(n, "impact"), text(n, "fix") if n % 3 else "",
                                               text(n, "reason") if status != "open" else "", OWNERS[n % len(OWNERS)], "cause:1" if n in (1, 2) else None, tuple(held), tuple(mine), (question,), (names[0],), lines,

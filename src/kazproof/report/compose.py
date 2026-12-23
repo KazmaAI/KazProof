@@ -9,7 +9,7 @@ from typing import Any
 
 from ..domain.records import OWNERS, SEVERITIES
 from ..domain.scope import Scope
-from .document import Block, Card, Choice, Code, Document, Excerpt, Facts, Heading, Inline, Items, Link, Mark, Name, Paragraph, Quote, Row, Strong, Table, Text
+from .document import Block, Card, Choice, Code, Document, Excerpt, Facts, Heading, Inline, Items, Link, Mark, Name, Paragraph, Quote, Row, Strong, Table, Text, drop
 from .texts import VALUES, Words, shorten
 from .view import HARMLESS, OPEN_KINDS, SINCE, Answer, Difference, Finding, Place, Proof, Report
 
@@ -167,6 +167,10 @@ class Composer:
             found["source"][self.places[ident].spot.source] = found["language"][self.places[ident].language] = None
         return {k: tuple(v) for k, v in found.items()}
 
+    def hides(self, detail: str, *columns: int) -> tuple[int, ...]:
+        """The columns to leave out if a report for others does not hold this detail."""
+        return columns if self.report.hides(detail) else ()
+
     # Parts -----------------------------------------------------------------------------------------------------------
 
     def opening(self) -> list[Block]:
@@ -174,6 +178,9 @@ class Composer:
         blocks: list[Block] = [Paragraph(w("state", moment=self.moment()), "note")]
         if report.baseline:
             blocks.append(Paragraph(w("kept", baseline=Code(report.baseline.id), date=self.date(report.baseline.created_at)), "note"))
+        if report.shared:
+            names = joined(((self.named("hidden", x),) for x in report.shared.hidden), self.comma)
+            blocks.append(Paragraph(w("for", audience=Name(report.shared.audience)) + ((". ", *w("hidden", details=names)) if names else ()), "note"))
         if report.selection:
             chosen = joined(((w.name("property", k) or k, ": ", *joined(((self._choice(k, x),) for x in values), self.comma)) for k, values in report.selection.items()), self.semicolon)
             left = joined(((w.name("row", k) or k, " ", str(n)) for k, n in report.left_out.items()), self.comma) or w("nothing left")
@@ -198,9 +205,11 @@ class Composer:
             cells = [self.link((str(n),), f"g-{owner}-{s.casefold()}", brief) if (n := count[owner, s]) else ("–",) for s in shown]
             total = sum(n for (o, _), n in count.items() if o == owner)
             rows.append(Row(((self.named("owner", owner),), *cells, self.link((str(total),), f"g-{owner}", brief), (self.named("action", owner),))))
+        rows = [] if self.report.hides("owners") else rows
         rows.append(Row((w("total"), *(self.link((str(sum(n for (_, x), n in count.items() if x == s)),), f"g-{s.casefold()}", brief) for s in shown), self.link((str(sum(count.values())),), "findings", brief), ())))
         size = len(shown)
-        return [Table((w("who acts"), *((self.severity(s),) for s in shown), w("total"), w("to do")), tuple(rows), widths=(20, *(9,) * (size + 1), 80 - 9 * (size + 1)), totals=True, numbers=tuple(range(1, size + 2)))]
+        table = Table((w("who acts"), *((self.severity(s),) for s in shown), w("total"), w("to do")), tuple(rows), widths=(20, *(9,) * (size + 1), 80 - 9 * (size + 1)), totals=True, numbers=tuple(range(1, size + 2)))
+        return [drop(table, self.hides("owners", 0, size + 2))]
 
     def figures(self, brief: bool) -> Block:
         """What was looked at and with which result, what is open and what changed."""
@@ -209,7 +218,7 @@ class Composer:
         opened = report.total("open", "kind").counts
         rows = [(w("affected"), self.link((str(report.count("affected")),), "findings", brief)),
                 (w("answers"), joined(((self.named("verdict", v), " ", *self.link((str(verdicts[v]),), f"v-{v}", brief)) for v in VERDICTS if v in verdicts), " · ") or ("0",)),
-                (w("unknown"), joined(((self.named("open", k), " ", *self.link((str(opened[k]),), f"o-{k}", brief)) for k in OPEN_KINDS if k in opened), " · ") or w("open none"))]
+                *([] if report.hides("open") else [(w("unknown"), joined(((self.named("open", k), " ", *self.link((str(opened[k]),), f"o-{k}", brief)) for k in OPEN_KINDS if k in opened), " · ") or w("open none"))])]
         if report.since:
             told = report.total("changes", "since").counts
             rows.append((w("changed since", date=self.date(report.since.created_at)),
@@ -223,7 +232,7 @@ class Composer:
             return []
         rows = tuple(Row(((self.severity(t.first.severity),), self.link(self.title(t.findings, 100), anchor("c", t.first.id), True), self.link((str(len(t.places)),), anchor("c", t.first.id), True), (self.named("owner", t.first.owner),))) for t in ranked[:URGENT])
         w = self.words
-        blocks: list[Block] = [Heading(2, w("urgent")), Table((w("severity"), w("problem"), w("places"), w("who acts")), rows, widths=(12, 58, 10, 20), numbers=(2,))]
+        blocks: list[Block] = [Heading(2, w("urgent")), drop(Table((w("severity"), w("problem"), w("places"), w("who acts")), rows, widths=(12, 58, 10, 20), numbers=(2,)), self.hides("owners", 3))]
         if len(ranked) > URGENT:
             blocks.append(Paragraph(self.link(w("more", number=len(ranked) - URGENT), "details", True), "note"))
         return blocks
@@ -238,14 +247,15 @@ class Composer:
                 cells += [(str(s.files),), self.scope(s.scope) or ("–",), (self.named("approval", s.approval),)]
             rows.append(Row(tuple(cells), (anchor("s", s.name),) if not few else ()))
         columns = [w("source"), w("role"), w("revision"), w("captured"), w("coverage")] + ([] if few else [w("files"), w("scope"), w("approval")])
-        blocks: list[Block] = [Heading(2, w("sources"), "" if few else "sources"), Table(tuple(columns), tuple(rows), widths=(18, 24, 28, 15, 15) if few else (13, 16, 22, 11, 11, 7, 12, 8), numbers=() if few else (5,))]
+        table = Table(tuple(columns), tuple(rows), widths=(18, 24, 28, 15, 15) if few else (13, 16, 22, 11, 11, 7, 12, 8), numbers=() if few else (5,))
+        blocks: list[Block] = [Heading(2, w("sources"), "" if few else "sources"), drop(table, (*self.hides("revisions", 2, 3, *(() if few else (5,))), *(() if few else self.hides("scopes", 6))))]
         if few and len(self.report.sources) > few:
             blocks.append(Paragraph(self.link(w("more sources", number=len(self.report.sources) - few), "sources", True), "note"))
         return blocks
 
     def limits(self, brief: bool) -> list[Block]:
         w = self.words
-        rows = [w("limit sources"), w("limit support"), *([] if brief else [w("limit owner"), w("limit rules", engine=Code(self.report.engine), release=Name(self.report.release))])]
+        rows = [w("limit shared" if self.report.shared else "limit sources"), w("limit support"), *([] if brief or self.report.hides("owners") else [w("limit owner")]), *([] if brief else [w("limit rules", engine=Code(self.report.engine), release=Name(self.report.release))])]
         return [Heading(2, w("limits"), "" if brief else "limits"), Items(tuple(rows))]
 
     def changes(self) -> list[Block]:
@@ -257,7 +267,7 @@ class Composer:
         blocks.append(Paragraph((*w("changed since", date=self.date(report.since.created_at)), " ", Code(report.since.id)), "note"))
         rows = tuple(Row(((self.named("since", f.since),), self.link(self.title([f]), anchor("f", f.id), False), (self.named("owner", f.owner),), self.told(f.reason) if f.reason else ("–",)), tags=self.tags([f], places=f.places), ident=f.id)
                      for f in sorted(moved, key=lambda f: (SINCE.index(f.since), self._order(f))))
-        return [*blocks, Table((w("change"), w("problem"), w("who acts"), w("reason")), rows, widths=(16, 44, 14, 26))]
+        return [*blocks, drop(Table((w("change"), w("problem"), w("who acts"), w("reason")), rows, widths=(16, 44, 14, 26)), self.hides("owners", 2))]
 
     # Findings ----------------------------------------------------------------------------------------------------------
 
@@ -277,7 +287,7 @@ class Composer:
                         seen.update(marks)
                         rows.append(Row(((self.severity(item.severity),), (self.named("owner", item.owner),), self.link(self._row_title(item, place), anchor("c", topic.first.id), False), self.where(place), (self.named("status", item.status),)),
                                         tuple(marks), self.tags([item], places=[ident]), item.id))
-            blocks += [Paragraph(w("findings intro"), "note"), Table((w("severity"), w("who acts"), w("statement"), w("place"), w("status")), tuple(rows), widths=(11, 14, 38, 25, 12)),
+            blocks += [Paragraph(w("findings intro"), "note"), drop(Table((w("severity"), w("who acts"), w("statement"), w("place"), w("status")), tuple(rows), widths=(11, 14, 38, 25, 12)), self.hides("owners", 1)),
                        Heading(2, w("details"), "details"), *([] if self.language == "en" else [Paragraph(w("tool words"), "note")])]
             blocks += [self.card(t) for t in self.topics]
         if self.settled:
@@ -301,7 +311,8 @@ class Composer:
         for text in [x for x in told if not any(y != x and y.startswith(x) for y in told)][:FEW]:
             facts.append((w("explanation"), self.told(text)))
         for text in dict.fromkeys(f.impact for f in topic.findings):
-            facts.append((w("impact"), self.told(text) if text else w("unrated")))
+            if text or not self.report.shared:
+                facts.append((w("impact"), self.told(text) if text else w("unrated")))
         facts += [(w("fix"), self.told(text)) for text in dict.fromkeys(f.fix for f in topic.findings if f.fix)]
         facts += [(w("reason"), self.told(text)) for text in dict.fromkeys(f.reason for f in topic.findings if f.reason)]
         if first.cause and first.cause in self.causes:
@@ -310,11 +321,11 @@ class Composer:
         blocks.append(Facts(tuple(facts)))
         blocks += self._also(topic) + self._evidence(topic) + self._history(topic)
         settle = w("verify") if first.status == "awaiting_verification" else ((self.named("action", first.owner), " ") + w("check again", command=Code("kazproof watch")))
-        blocks.append(Facts((*(((w("next"), settle),) if first.outstanding else ()), (w("reference"), joined(((Code(f.id),) for f in topic.findings), " ")))))
+        blocks.append(Facts((*(((w("next"), settle),) if first.outstanding and not self.report.hides("owners") else ()), (w("reference"), joined(((Code(f.id),) for f in topic.findings), " ")))))
         return Card(self.title(topic.findings), tuple(blocks), anchor("c", first.id), TONES[first.severity], tuple(f.id for f in topic.findings), self.tags(topic.findings, places=topic.places))
 
     def _standing(self, item: Finding) -> Block:
-        parts: list[Text] = [(self.severity(item.severity),), (Strong((self.named("owner", item.owner),)),), (self.named("status", item.status),), joined(((self.named("question", q),) for q in item.questions), self.comma)]
+        parts: list[Text] = [(self.severity(item.severity),), *([] if self.report.hides("owners") else [(Strong((self.named("owner", item.owner),)),)]), (self.named("status", item.status),), joined(((self.named("question", q),) for q in item.questions), self.comma)]
         if item.type not in VALUES["type"] and "/" not in item.type:
             parts.append((Name(item.type),))
         if item.since:
@@ -327,7 +338,7 @@ class Composer:
             for ident in item.places:
                 place, mine = self.places[ident], [self.answers[a] for a in item.answers if self.answers[a].place == ident]
                 rows.append(Row((self.where(place), (self.named("language", place.language),), self.scope(place.scope) or ("–",), w.value(place.stated) if place.stated else self.about(place, 90), self.found(mine) or ("–",)), ident=item.id))
-        return [Table((w("place"), w("language"), w("scope"), w("stated"), w("observed")), tuple(rows), widths=(26, 11, 15, 20, 28))]
+        return [drop(Table((w("place"), w("language"), w("scope"), w("stated"), w("observed")), tuple(rows), widths=(26, 11, 15, 20, 28)), (*self.hides("scopes", 2), *self.hides("evidence", 4)))]
 
     def _differences(self, topic: Topic) -> list[Block]:
         w, rows = self.words, []
@@ -362,7 +373,7 @@ class Composer:
 
     def _history(self, topic: Topic) -> list[Block]:
         w = self.words
-        rows = [Row(((self.date(s.at),), (self.named("status", s.status),), (Name(s.actor),), self.told(s.reason) if s.reason else ("–",)), ident=f.id) for f in topic.findings for s in f.history]
+        rows = [Row(((self.date(s.at),), (self.named("status", s.status),), (Name(s.actor) if s.actor else "–",), self.told(s.reason) if s.reason else ("–",)), ident=f.id) for f in topic.findings for s in f.history]
         return [Heading(4, w("history")), Table((w("date"), w("status"), w("person"), w("reason")), tuple(rows), widths=(14, 24, 16, 46))] if rows else []
 
     # What is open, and everything that was looked at -------------------------------------------------------------------------
@@ -370,6 +381,8 @@ class Composer:
     def open_rows(self) -> list[Block]:
         w, report = self.words, self.report
         blocks: list[Block] = [Heading(2, w("open"), "open")]
+        if report.hides("open"):
+            return []
         if not report.open:
             return [*blocks, Paragraph(w("open none"))]
         for kind in OPEN_KINDS:
@@ -402,7 +415,7 @@ class Composer:
                 what = self.about(place)
                 if wrong := self.wrong.get(item.id):
                     what = self.link(what, anchor("f", wrong[0].id), False)
-                basis = w("by", basis=(self.named("basis", item.basis),), person=Name(item.actor)) if item.basis != "verified" else (self.named("basis", item.basis),)
+                basis = w("by", basis=(self.named("basis", item.basis),), person=Name(item.actor)) if item.basis != "verified" and item.actor else (self.named("basis", item.basis),)
                 before = (" (", *w("before", verdict=(self.named("verdict", item.before),)), ")") if item.before and item.before != item.verdict else ()
                 rows.append(Row((what, self.where(place), (self.named("question", item.question),), self._why(item), (*basis, *before)), tags=self.tags(answer=item, places=[place.id]), ident=item.id))
             blocks.append(Table((w("statement"), w("place"), w("question"), w("evidence"), w("basis")), tuple(rows), widths=(32, 20, 14, 22, 12)))
@@ -415,8 +428,8 @@ class Composer:
 
     def _why(self, item: Answer) -> Text:
         """The evidence, and what a person wrote about it."""
-        found = self.found([item])
-        return found if found and item.basis == "verified" else (*found, " – ", *self.told(item.reason)) if found else self.told(item.reason)
+        parts = [x for x in (self.found([item]), self.told(item.reason) if item.reason else ()) if x]
+        return joined(parts[:1] if item.basis == "verified" else parts, " – ") or ("–",)
 
     def evidence(self) -> list[Block]:
         w, captures = self.words, {s.snapshot: s for s in self.report.sources}

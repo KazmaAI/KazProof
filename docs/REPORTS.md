@@ -130,13 +130,14 @@ Every number in both files is a link to the rows that it counts. Copies of one m
 - **Languages.** `--in` chooses the language of the report, `en` or `ar`, and can be repeated. Quotations keep their own language and direction, commands and paths always run from left to right. Explanations are written by the rules in English. An Arabic report shows them as quotations, everything else is Arabic.
 - **HTML** is one file without scripts. It loads nothing, so it can be read offline and sent as it is. The filters need no script either, only a browser that knows `:has()` (Chrome 105, Safari 15.4, Firefox 121). An older one shows everything. There are styles for paper, dark screens and phones.
 - **Markdown** uses tables and named anchors, as GitHub and GitLab show them. Text from sources is escaped, so it creates no link, mention or heading.
+- **PDF** is made with `--format pdf`. The brief report is one page, and its numbers are links into `report.en.pdf` if both files lie in the same folder. The files carry the fonts that they use. KazProof brings none along and takes DejaVu, Noto Sans, Segoe UI, Arial or Liberation from this computer. `--font FILE` names another TrueType font, and can be repeated for bold, code or another script. A sign that no font has is shown as a code such as `[U+65E5]`, and the first page says so. If the letters of the report itself are missing, nothing is written.
 
 `--language` is something else: it narrows the report to statements that are written in one language.
 
 ## 4. Files for other programs
 
 ```console
-$ kazproof report project.toml --format json --format jsonl --format csv
+$ kazproof report project.toml --format json --format jsonl --format csv --format xlsx --format sarif
 State of 2027-07-02T00:00:00Z
 outstanding findings  13  (docs 6, product 7)
 affected places       13
@@ -144,11 +145,14 @@ open questions        2  (insufficient 2)
 since 2027-07-01      new 13
 The audit is incomplete.
 
-Wrote 7 files to reports
+Wrote 10 files to reports
+  evidence.csv
   findings.csv
   open.csv
+  report.en.xlsx
   report.json
   report.jsonl
+  report.sarif
   sources.csv
   statements.csv
   totals.csv
@@ -161,10 +165,15 @@ Wrote 7 files to reports
 | `findings.csv` | One line for each place of each finding |
 | `statements.csv` | Every statement and every compared page with its answers |
 | `open.csv` | What nobody knows yet |
+| `evidence.csv` | Every piece of evidence with its place, value and limits |
 | `sources.csv`, `totals.csv` | What was read, and all numbers |
+| `report.en.xlsx` | The same tables as sheets of one workbook, with a summary, filters and translated heads. It contains no formula and no link. `--in ar` writes `report.ar.xlsx`, from right to left |
+| `report.sarif` | Findings for editors and code hosts, in SARIF 2.1.0 |
 | `manifest.json` | What the files show, with a digest of each. It is written last |
 
-The folder is the `reports` folder of the project or the one named with `--output`, which writes HTML if no format is named. It cannot overlap with a source or with the state. A repeated report replaces its own files. A file that somebody edited or added is never replaced or removed. The same state always gives the same bytes, also from a [restored copy](FORMATS.md#workspace-state-format-6) of the workspace.
+SARIF has room for findings only. `properties` of the run counts what is not in the file: open questions, closed and withdrawn findings, and whatever a selection left out. An incomplete audit is a warning in it.
+
+The folder is the `reports` folder of the project or the one named with `--output`, which writes HTML if no format is named. It cannot overlap with a source or with the state. A repeated report replaces its own files. A file that somebody edited or added is never replaced or removed. The same state always gives the same bytes, also from a [restored copy](FORMATS.md#workspace-state-format-6) of the workspace. For PDF and XLSX this holds on one computer, because fonts and the compression library differ between computers. `view` in the manifest is the digest of the content and is the same everywhere.
 
 [Reports](FORMATS.md#reports) describes every field.
 
@@ -186,3 +195,58 @@ The audit is incomplete.
 ## 6. An earlier state
 
 `--baseline ID` shows the state that a baseline keeps, with the evidence of that time, whatever changed afterwards. `kazproof baseline list` prints the IDs.
+
+## 7. A report for others
+
+A complete report quotes everything: settings of the product, reasons of colleagues, names, revisions. `--for` prepares it for an audience, and a permission file decides what that audience may see. Save it outside of the project folder and its Git repository, like the one for [published sites](LIVE.md#2-allow-it).
+
+```toml
+# ../sharing.toml
+schema = 1
+project = "one-release"
+
+[[sharing]]
+audience = "customers"
+title = "Help of the record service"
+sources = ["guide", "site"]
+until = "2027-12-31"
+show = ["conclusions", "owners"]
+```
+
+```console
+$ kazproof report project.toml --for customers --permissions ../sharing.toml --format markdown --format csv --output ../shared
+Prepared for customers, without explanations, evidence, remarks, people, scopes, revisions, ids, open, settled
+State of 2027-07-02T00:00:00Z
+outstanding findings  12  (docs 6, product 6)
+affected places       12
+since 2027-07-01      new 12
+The audit is incomplete.
+
+Wrote 8 files to shared
+  brief.en.md
+  evidence.csv
+  findings.csv
+  open.csv
+  report.en.md
+  sources.csv
+  statements.csv
+  totals.csv
+```
+
+- **Nothing is shown that is not named.** Only statements in the listed sources appear. The other sources are not mentioned, neither by name nor as a number of rows that are missing.
+- **The report says what kind of thing it leaves out**, for example explanations or evidence, so nobody takes it for the whole audit.
+- **Totals are counted again** from the rows that are left, and `title` stands in place of the name of the project.
+- **The words of a text count, not only its place.** An explanation is shown if everything that it can quote is listed. If it repeats what a person wrote, it also needs `remarks`.
+
+| `show` | Allows |
+| --- | --- |
+| `conclusions` | Answers that rest on a source that is not listed. Readers then learn that a statement is wrong, and nothing about the reason |
+| `explanations`, `evidence` | Reasons that rules wrote, and passages with values. Both only from the listed sources |
+| `remarks`, `people` | What persons wrote, and who decided what and when |
+| `owners`, `scopes`, `revisions` | Who has to act, for which edition, plan or time a statement holds, and which revision was read when |
+| `ids` | The IDs of the records. Otherwise they are numbered, because an ID can contain a name |
+| `open`, `settled` | Open questions, and findings that are closed, withdrawn or accepted |
+
+A source with `readers` in the project file stays closed for everybody else, whatever the permission says. The permission ends at `until`. A selection such as `--severity` can narrow the report further, and then counts only rows that the audience may see.
+
+**Read the files before you hand them over.** The statements themselves are always quoted, with their path and line. If a page contains a secret, so does its report.

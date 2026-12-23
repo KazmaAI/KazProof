@@ -54,7 +54,7 @@ def select(report: Report, wanted: Mapping[str, Iterable[str]]) -> Report:
         if missing := [x for x in chosen.get(name, ()) if x not in values]:
             raise InvalidInput(f"the report has no {name} {missing[0]}, only {', '.join(sorted(values)) or 'none'}")
     if "since" in chosen and report.since is None:
-        raise InvalidInput("there is no earlier state to compare with, name one with --since")
+        raise InvalidInput("there is no earlier state to compare with, name one with --compared-with")
 
     def fits(rules: Mapping[str, Callable[[Any], tuple[str, ...]]], row: Any) -> bool:
         return all(set(of(row)) & set(chosen[name]) for name, of in rules.items() if name in chosen)

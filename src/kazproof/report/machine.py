@@ -10,21 +10,17 @@ import re
 from typing import Any
 
 from ..domain.wire import plain
+from .document import visible
 from .view import FORMAT, SCHEMA, TABLES, Answer, Place, Report, Value, affected, scope_text, to_wire
 
 ROWS = {"sources": "source", "findings": "finding", "places": "place", "answers": "answer", "proofs": "proof", "open": "open", "causes": "cause"}
 # Spreadsheet programs run a cell that starts like this. Some skip spaces first, and some accept the wide forms.
-_ACTIVE = re.compile(r"\s*'*[=+\-@\t\r\n＝＋－＠]")
-_UNSEEN = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ufeff]")
-
-
-def visible(text: str) -> str:
-    """Control characters and marks that reorder text become readable. They could make a passage look like another one."""
-    return _UNSEEN.sub(lambda m: f"[U+{ord(m[0]):04X}]", text)
+_ENDS = {x: f"\\u{x:04x}" for x in (0x85, 0x2028, 0x2029)}  # Some programs end a line at these as well.
+ACTIVE = re.compile(r"\s*'*[=+\-@\t\r\n＝＋－＠]")
 
 
 def _compact(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).translate(_ENDS)
 
 
 def json_lines(report: Report) -> Iterator[str]:
@@ -90,6 +86,8 @@ def tables(report: Report) -> Iterator[Table]:
                           answer.actor, answer.decided_at or "") if answer else ("",) * 7), observed, where, answer.id if answer else "", cited))
     yield Table("statements", ("place", "kind", "statement", *PLACE, "stated", "standing", "found", "question", "verdict", "before", "basis", "reason", "actor", "decided_at", "observed", "evidence",
                                "answer", "evidence_ids"), tuple(lines))
+    yield Table("evidence", ("evidence", "source", "path", "line", "status", "observed", "excerpt", "limits", "snapshot"),
+                tuple((p.id, p.spot.source, p.spot.path, p.spot.start_line, p.status, told(p.observed), p.excerpt, "\n".join(p.limitations), p.snapshot) for p in report.proofs))
     yield Table("open", ("kind", "source", "path", "line", "question", "text", "reason", "detail", "id", "place", "answer"),
                 tuple((o.kind, o.spot.source, o.spot.path, o.spot.start_line, o.question or "", o.text, o.reason, o.detail, o.id, o.place or "", o.answer or "") for o in report.open))
     yield Table("sources", ("source", "role", "kind", "owner", "approval", "languages", "scope", "revision", "captured_at", "completeness", "files", "snapshot"),
@@ -105,12 +103,12 @@ def guarded(value: str | int | None) -> str | int:
     if isinstance(value, int):
         return value
     text = visible(value)
-    return f"'{text}" if _ACTIVE.match(text) else text
+    return f"'{text}" if ACTIVE.match(text) else text
 
 
 def plain_cell(text: str) -> str:
     """Undo `guarded`."""
-    return text[1:] if text.startswith("'") and _ACTIVE.match(text[1:]) else text
+    return text[1:] if text.startswith("'") and ACTIVE.match(text[1:]) else text
 
 
 def csv_text(table: Table) -> str:

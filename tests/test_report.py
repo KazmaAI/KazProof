@@ -315,8 +315,10 @@ LINES = {"en": ("Records are kept for {} days.", "Records on the Regulated plan 
          "fr": ("Les données sont conservées pendant {} jours.", "Les données de la formule Réglementée sont conservées pendant {} jours.")}
 
 
-class OriginTests(ProjectCase):
-    """Each source states numbers that no other one does. Wherever such a number appears, its source has to be named."""
+class Origins(ProjectCase):
+    """Each source states numbers that no other one does."""
+
+    plus = 0  # is added to each number, for tests that look for it among other numbers
 
     def number(self, path: str, old: int, new: int) -> None:
         file = self.root / path
@@ -330,16 +332,17 @@ class OriginTests(ProjectCase):
         self.config = self.root / "project.toml"
         claims = [(self.root / "claims.toml").read_text(encoding="utf-8").partition("[[claims]]")[0]]
         for folder_, default, regulated in (("product", 41, 42), ("product-1", 43, 44)):
-            self.number(f"{folder_}/settings.toml", 30, default)
-            self.number(f"{folder_}/plans.json", 30, regulated)
-        self.number("policy/support.md", 30, 45)
-        claims[0] = claims[0].replace("kept for 30 days", "kept for 45 days")
+            self.number(f"{folder_}/settings.toml", 30, self.plus + default)
+            self.number(f"{folder_}/plans.json", 30, self.plus + regulated)
+        self.number("policy/support.md", 30, self.plus + 45)
+        claims[0] = claims[0].replace("kept for 30 days", f"kept for {self.plus + 45} days")
         places = [("guide", f"{lang}/keep.md", lang, 51 + 2 * n, 52 + 2 * n) for n, lang in enumerate(LINES)] + [("site", f"{lang}/keep/index.html", lang, 61 + 2 * n, 62 + 2 * n) for n, lang in enumerate(LINES)]
         for source, path, lang, *numbers in [*places, ("guide-1", "en/keep.md", "en", 71)]:
             file = self.root / source / path
             text = file.read_text(encoding="utf-8")
             for line, value, proofs in zip(LINES[lang], numbers, (["default-days" if source != "guide-1" else "version-1-days"], ["regulated-days", "regulated-duty"])):
                 self.assertEqual(text.count(line.format(30)), 1, (path, line))
+                value += self.plus
                 text = text.replace(line.format(30), line.format(value))
                 about = 'question = "behavior"' if len(proofs) == 1 else 'scope = { plan = "regulated" }\nquestions = ["behavior", "obligation"]'
                 claims.append(f'[[claims]]\nid = "c{value}"\ntext = "{line.format(value)}"\nlanguage = "{lang}"\nsubject = "retention.days"\noperator = "eq"\nvalue = {value}\nunit = "day"\n{about}\n'
@@ -369,7 +372,8 @@ class OriginTests(ProjectCase):
         for p in report.places:
             check(p.spot.source, p.rests_on, p.text, p.stated.value if p.stated else "")
         for p in report.proofs:
-            check(p.spot.source, (p.spot.source,), p.excerpt, p.observed.value if p.observed else "", *p.limitations)
+            self.assertIn(p.spot.source, p.rests_on)
+            check(p.spot.source, p.rests_on, p.excerpt, p.observed.value if p.observed else "", *p.limitations)
         for a in report.answers:
             check(spots[a.place], a.rests_on, a.reason, *(s.reason for s in a.history))
         for f in report.findings:
@@ -384,6 +388,10 @@ class OriginTests(ProjectCase):
         found = {a.rests_on for a in report.answers if (places[a.place], a.question) == (place, question)}
         self.assertTrue(found, (place, question))
         return set().union(*found)
+
+
+class OriginTests(Origins):
+    """Wherever such a number appears, its source has to be named."""
 
     def test_every_number_has_its_source(self):
         report = self.checked("product", "product-1", "policy", "guide", "site")
@@ -586,6 +594,11 @@ class MachineTests(Cases):
                 self.assertEqual(Counter(x["verdict"] for x in sheets["statements"] if x["answer"]), Counter(report.total("answers", "verdict").counts))
                 self.assertEqual(Counter(x["kind"] for x in sheets["open"]), Counter(report.total("open", "kind").counts))
                 self.assertEqual(sum(int(x["count"]) for x in sheets["totals"] if (x["table"], x["by"]) == ("findings", "status")), report.count("findings"))
+
+    def test_a_line_is_a_line_for_everybody(self):
+        report = replace(self.view(), project="a\u2028b\u2029c\u0085d\re")
+        lines = "".join(machine.json_lines(report)).splitlines()
+        self.assertEqual((json.loads(lines[0])["project"], len(lines)), (report.project, json.loads(lines[-1])["rows"] + 1))
 
     def test_cells_are_never_run(self):
         """Values that spreadsheet programs would treat as a formula or a command."""
