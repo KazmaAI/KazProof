@@ -41,6 +41,14 @@ class ValueTests(unittest.TestCase):
         self.check("disagrees", say(30, "day", "ge"), 14, name="days")
         self.check("unknown", say(30), {"days": 30})
 
+    def test_times_of_day(self):
+        self.check("agrees", say("09:00", "clock"), "09:00")
+        self.check("unknown", say("09:00", "clock"), "9:00")  # in the morning or in the evening
+        self.check("agrees", say("21:00", "clock"), "9 pm")
+        self.check("disagrees", say("21:00", "clock"), "9 am")
+        self.check("agrees", say("09:00", "clock"), "The office opens at 9 am.", "quote")
+        self.check("unknown", say("09:00", "clock"), "soon")
+
     def test_a_setting_that_states_a_limit(self):
         self.check("agrees", say(5000, None, "le"), 5000, name="export.max_rows")
         self.check("disagrees", say(5000, None, "le"), 4000, name="export.max_rows")

@@ -713,7 +713,7 @@ sender: مرسل
 sensitive: حساس حساسة
 sentence: جملة جمل
 separate: منفصل فصل يفصل
-serve: خدمة يخدم
+serve: خدمة يخدم يقدم
 server: خادم خوادم
 service: خدمة خدمات
 session: جلسة جلسات

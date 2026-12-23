@@ -149,6 +149,11 @@ def _idioms(text: str, pack: Language) -> list[tuple[int, int, str]]:
     return sorted(found)
 
 
+def _dial(fact: Fact) -> str:
+    """A time as a clock face shows it. `1:15` can leave out that it is in the afternoon."""
+    return f"{int(str(fact.value)[:2]) % 12}{str(fact.value)[2:]}" if fact.kind == "clock" else ""
+
+
 class Sense:
     """Everything in a text that another language has to say as well. `known` words have a counterpart in the other vocabulary."""
 
@@ -169,7 +174,7 @@ class Sense:
         latin = re.search(pack.letters, "a") is None and pack is not GENERIC
         self.ideas: list[tuple[str, frozenset[str]]] = []  # every word, also those that carry little meaning
         idioms = _idioms(self.plain, pack)
-        times = [(x.start, x.end) for x in (*self.rhythms, *named(self.plain, tag), *(f for f in facts(self.plain, tag) if f.kind == "clock"))]  # These are compared like figures.
+        times = [(x.start, x.end) for x in (*self.rhythms, *named(self.plain, tag))]  # These are compared like figures.
         for start, stop, names in idioms:
             for name in names.split():
                 stems = frozenset(language("en").stem(x) for x in name.split("/"))
@@ -208,7 +213,7 @@ class Sense:
     @cached_property
     def values(self) -> Counter[str]:
         """Figures without their unit, only to find the counterpart of a sentence."""
-        return Counter(str(f.base) for f in self.facts) + self.numbers
+        return Counter(_dial(f) or str(f.base) for f in self.facts) + self.numbers
 
     @cached_property
     def times(self) -> frozenset[object]:
@@ -279,7 +284,7 @@ class Scale:
             return 1.0
         shared, total = self._words(left, right)
         amounts = [(left.digits, right.digits, 1.5)] if figures else []
-        if figures and not self.blind and sum((left.values & right.values).values()) >= sum((left.digits & right.digits).values()):
+        if figures and sum((left.values & right.values).values()) >= sum((left.digits & right.digits).values()):
             amounts = [(left.values, right.values, 1.5)]  # A day is 24 hours. But `sixteen` can stand without its years.
         for mine, theirs, weight in (*amounts, (Counter(left.codes + left.loose), Counter(right.codes + right.loose), 2.0), (Counter(left.names), Counter(right.names), 1.5), (Counter(left.terms), Counter(right.terms), 1.5)):
             if mine or theirs:
@@ -488,6 +493,11 @@ def _said(other: Sense) -> set[int]:
     return said | ({2} if any(re.fullmatch(pack.dual, w) for w in folds) else set())
 
 
+def _hour(fact: Fact, other: Sense) -> bool:
+    """Whether another text says a full hour with a word: `at nine`, `in the ninth`. Such a word alone is no time yet."""
+    return fact.kind == "clock" and str(fact.value).endswith(":00") and any(n <= 24 and n % 12 == int(str(fact.value)[:2]) % 12 for n in _said(other))
+
+
 def _alike(a: Fact, one: Sense, b: Fact, two: Sense) -> bool:
     """`48.000` and `48,000` can be the same figure, because languages swap both marks. A name such as `4K` is the same if it looks the same."""
     sides = [_western(s.plain)[f.start:f.end] for f, s in ((a, one), (b, two))]
@@ -566,7 +576,7 @@ def _figures(left: Sense, right: Sense) -> tuple[list[tuple[str, str]], list[tup
         for fact in rest:
             words = sense.plain[fact.start:fact.end]
             spelled = not re.search(r"\d", words)
-            if spelled and fact.value in _said(other):
+            if spelled and fact.value in _said(other) or _hour(fact, other):
                 continue
             if spelled and (fact.unit is None or fact.kind == "number" and fact.value <= 2) or fact.kind == "unlimited" and spelled:
                 continue  # `one of them` or `twice` can be said without a number.
@@ -950,11 +960,11 @@ class Comparison:
 
     @staticmethod
     def _turned(rows: list[tuple[int, int]], left: int, right: int, like: Callable[[int, int], float]) -> list[tuple[int, int]]:
-        """Pairs of sections or tables, also of those that stand in another order. What fits better comes first, and between equals the place decides."""
+        """Pairs of sections or tables, also of those that stand in another order. What fits better comes first, then what stands in the same place."""
         found: dict[int, int] = {}
-        placed, taken = set(rows), set()
+        taken: set[int] = set()
         values = {(i, j): like(i, j) for i in range(left) for j in range(right)}
-        every = sorted(values, key=lambda x: (-round(values[x], 6), x not in placed, x))
+        every = sorted(values, key=lambda x: (-round(values[x], 6), x))
         for pairs, least in ((every, SAME), (rows, 0.0), (every, LIKELY)):
             for i, j in pairs:
                 if values[i, j] >= least and i not in found and j not in taken:

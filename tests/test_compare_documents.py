@@ -102,6 +102,8 @@ class RelationTests(unittest.TestCase):
     def test_a_rhythm_measures_the_same_in_every_wording(self):
         self.assertEqual(one("We send a report every seven days.").measures, one("We send a report weekly.").measures)
         self.assertEqual(one("We keep the report for seven days.").measures, ("time",))
+        self.assertEqual(one("The gate opens at 9 am.").measures, one("The gate opens at 17:00.").measures)
+        self.assertNotEqual(one("The gate opens at 9 am.").measures, ())
 
     def test_denial_and_its_double(self):
         self.assertEqual(self.kind("Guests can invite others.", "Guests cannot invite others.")[0], "conflict")

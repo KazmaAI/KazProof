@@ -11,7 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
-from kazproof.compare.translated import name_of
+from kazproof.compare.translated import Scale, Sense, name_of
 from kazproof.sources.translations import Exemption, Labels, Term, Translation, Way, alone, missing_fields, origin, places
 from support.site import page, told
 from support.translation import differences, examined, parts, together, translated
@@ -151,6 +151,23 @@ class CombinedTests(unittest.TestCase):
             with self.subTest(order=order, sections=[x.partition("\n")[0] for x, _ in sections]):
                 self.assertEqual(together(sections, order), [])
 
+    def test_sections_with_few_common_words_find_each_other(self):
+        lunch = "## Lunch\n\nLunch is served at 1:15 pm.", "## الغداء\n\nيُقدَّم الغداء في الساعة 1:15."
+        season = "## Season\n\nThe pool is open in July and August.", "## الموسم\n\nالمسبح مفتوح في تموز وآب."
+        for sections in ([lunch, season], [season, lunch]):
+            self.assertEqual(together(sections, [1, 0]), [])
+        access = "## Access\n\nOnly administrators can delete a workspace.", "## الوصول\n\nلا يمكن لأحد حذف مساحة العمل إلا المسؤولون."
+        found = together([access, (lunch[0], season[1])])  # An unrelated section stands in the same place.
+        self.assertEqual([x.partition(":")[0] for x in found], ["Medium section", "Low added", "Low added"])
+        self.assertIn("“Lunch”", " ".join(found))
+
+    def test_sections_without_a_vocabulary_stay_in_their_place(self):
+        """A wrong figure leaves two passages without anything in common."""
+        english = "# Office\n\n## Lunch\n\nLunch takes 45 minutes.\n\n## Parking\n\nThere are 20 places.\n"
+        french = "# Bureau\n\n## Déjeuner\n\nLe déjeuner dure 60 minutes.\n\n## Stationnement\n\nIl y a 20 places.\n"
+        found = told(translated({"en/a.md": english, "fr/a.md": french}, languages=("fr",)).page("fr/a.md"))
+        self.assertEqual([x for x in found if "vocabulary" not in x], ["High value: The passage “Lunch takes 45 minutes.” says 45 minutes, the French version says 60"])
+
     def test_sections_that_are_nearly_equal(self):
         """Tables and short sections with the same words and other figures, in the order of the languages' alphabets."""
         def page(names: Sequence[str], text: str, order: Sequence[int]) -> str:
@@ -189,6 +206,31 @@ class CombinedTests(unittest.TestCase):
             place = chance.randrange(4)
             with self.subTest(defect[0].partition("\n")[0], near=[x.partition("\n")[0] for x, _ in near]):
                 self.assertEqual(sorted(together([*near[:place], defect, *near[place:]])), sorted(together([defect])))
+
+
+class ScaleTests(unittest.TestCase):
+    """How alike two passages are, before anything is said about them."""
+
+    def alike(self, english: str, arabic: str) -> float:
+        return Scale([]).alike(Sense(english, "en", "ar"), Sense(arabic, "ar", "en"))
+
+    def test_the_same_word_that_nobody_knows(self):
+        self.assertEqual(self.alike("zorvex", "zorvex"), 1.0)
+        self.assertLess(self.alike("zorvex", "quillo"), 0.4)
+
+    def test_amounts_and_days_speak_for_a_pair(self):
+        day = self.alike("Kept for one day.", "يُحفظ لمدة 24 ساعة.")
+        self.assertGreater(day, self.alike("Kept for three days.", "يُحفظ لمدة 24 ساعة."))
+        self.assertGreater(day, 0.5)
+        self.assertEqual(day, self.alike("Kept for 24 hours.", "يُحفظ لمدة يوم واحد."))
+        self.assertGreater(self.alike("Lunch is at 1:15 pm.", "الغداء في الساعة 1:15."), self.alike("Lunch is at 1:20 pm.", "الغداء في الساعة 1:15.") + 0.05)
+        self.assertGreater(self.alike("We send it on Monday.", "نرسله يوم الاثنين."), self.alike("We send it on Monday.", "نرسله يوم الثلاثاء.") + 0.05)
+
+    def test_a_sentence_too_many_makes_a_merged_passage_unlikely(self):
+        one, two = (Sense(f"احفظ الملف {x}", "ar", "en") for x in ("زوي", "زوي" * 10))
+        file, scale = Sense("Save the file.", "en", "ar"), Scale([])
+        self.assertEqual(scale.gain(file, one, 2), scale.gain(file, two, 2))
+        self.assertGreater(scale.gain(file, one, 3), scale.gain(file, two, 3) + 0.1)
 
 
 class RuleTests(unittest.TestCase):
@@ -252,6 +294,29 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(self.one("| Role | What it can do |\n|---|---|\n| Administrator | Delete all records |\n| Member | Read the records |\n",
                                   "| الدور | ما يمكنه فعله |\n|---|---|\n| Administrator | Delete all records |\n| العضو | قراءة السجلات |\n"),
                          ["Medium untranslated: “Administrator | Delete all records” is still in English"])
+
+    def test_what_only_the_table_of_a_version_has(self):
+        head, rule = "| Plan | Days |\n|---|---|\n", "| الخطة | الأيام |\n|---|---|\n"
+        english, arabic = head + "| Basic | 30 |\n| Team | 60 |\n", rule + "| الأساسية | 30 |\n| الفريق | 60 |\n"
+        self.assertEqual(self.one(english, arabic), [])
+        self.assertEqual(self.one(english, arabic + "| الضيوف | 7 |\n"), ["Medium added: The row “الضيوف | 7” has no original"])
+        self.assertEqual(self.one("| Role | Page |\n|---|---|\n| Administrator | Settings |\n| Member | Files |\n", "| الدور | الصفحة |\n|---|---|\n| المسؤول | الإعدادات |\n| العضو | الملفات |\n| الضيف | الصور |\n"),
+                         ["Low added: The row “الضيف | الصور” has no original"])
+        wide = "| الخطة | الأيام | السعر |\n|---|---|---|\n| الأساسية | 30 | 5 |\n| الفريق | 60 | 9 |\n"
+        self.assertEqual(self.one(english, wide), ["Medium added: The column “السعر | 5 | 9” has no original"])
+        self.assertEqual(self.one(english, arabic + "\n" + "| الدور | الحد |\n|---|---|\n| المسؤول | 5 |\n"), ["Medium added: The table “الدور | الحد | المسؤول | 5” has no original"])
+
+    def test_a_full_hour_in_words(self):
+        for english, arabic, wrong in (
+                ("The office opens at nine.", "يفتح المكتب الساعة 9 صباحًا.", "يفتح المكتب الساعة 10 صباحًا."), ("The office opens at 9.", "يفتح المكتب الساعة 9 صباحًا.", "يفتح المكتب الساعة 8 صباحًا."),
+                ("The office opens at 9 am.", "يفتح المكتب في التاسعة.", "يفتح المكتب عند 8."), ("The office opens at 9:30 am.", "يفتح المكتب الساعة 9:30 صباحًا.", "يفتح المكتب في التاسعة.")):
+            with self.subTest(english):
+                self.assertEqual(self.one(english + "\n", arabic + "\n"), [])
+                self.assertEqual([x.partition(":")[0] for x in self.one(english + "\n", wrong + "\n")], ["High value"])
+
+    def test_forever_can_be_said_in_many_ways(self):
+        self.assertEqual(self.one("Records are kept forever.\n", "تُحفظ السجلات دائمًا.\n"), [])
+        self.assertEqual([x.partition(":")[0] for x in self.one("There is no limit for files.\n", "توجد ملفات.\n")], ["open Medium meaning"])
 
     def test_what_nobody_translated(self):
         self.assertEqual(self.one(EN, EN), ["Medium untranslated: The page is still in English"])
