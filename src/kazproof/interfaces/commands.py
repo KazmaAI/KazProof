@@ -4,9 +4,11 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import auditing, authoring, baselines, capture, comparing, extracting, importing, observing, reviewing, sites, surface, tracing, translations, workspace
+from ..app import auditing, authoring, baselines, capture, comparing, extracting, importing, observing, reporting, reviewing, sites, surface, tracing, translations, workspace
 from ..app.outcome import Outcome
+from ..domain import records as r
 from ..domain.errors import InvalidInput
+from ..report.view import SINCE
 
 
 def _common(cmd: argparse.ArgumentParser, *, config: bool = True) -> argparse.ArgumentParser:
@@ -212,6 +214,19 @@ def register(commands) -> None:
                lambda a: auditing.explain(a.config, a.id, as_of=a.as_of, state_dir=a.state_dir))
     cmd.add_argument("id", help="claim, occurrence, decision or finding")
     _moment(cmd, actor=False)
+    cmd = _add(commands, "report", "write the result of the last evaluation, or of a baseline, for people and programs",
+               lambda a: reporting.report(a.config, output=a.output, formats=a.format, selection={k: getattr(a, k) for k in reporting.PROPERTIES}, ident=a.baseline, since=a.compared_with, state_dir=a.state_dir))
+    cmd.add_argument("--format", action="append", default=[], choices=reporting.FORMATS, help="kind of file, repeatable. Without one only a summary is shown")
+    cmd.add_argument("--output", type=Path, metavar="DIR", help="folder for the files, default is the reports folder of the project")
+    cmd.add_argument("--baseline", metavar="ID", help="show the state that this baseline keeps instead of the newest one")
+    cmd.add_argument("--compared-with", metavar="ID", help="baseline to compare with, or none. Default is the newest one before the state that is shown")
+    cmd.add_argument("--severity", action="append", default=[], choices=r.SEVERITIES, help="only these findings, repeatable")
+    cmd.add_argument("--owner", action="append", default=[], choices=r.OWNERS, help="only findings for this side, repeatable")
+    cmd.add_argument("--status", action="append", default=[], choices=r.STATUSES, help="only findings with this status, repeatable")
+    cmd.add_argument("--since", action="append", default=[], choices=SINCE, help="only findings that changed like this after the earlier state, repeatable")
+    cmd.add_argument("--question", action="append", default=[], choices=r.QUESTIONS, help="only what concerns this question, repeatable")
+    cmd.add_argument("--source", action="append", default=[], metavar="ID", help="only what stands in this source, repeatable")
+    cmd.add_argument("--language", action="append", default=[], metavar="TAG", help="only what is written in this language, repeatable")
     group = commands.add_parser("baseline", help="freeze, verify, list or promote a complete audit state",
                                 description="Keep reproducible audit states.").add_subparsers(dest="action", required=True)
     cmd = _add(group, "freeze", "bind snapshots, policy, statements and decisions to one manifest",

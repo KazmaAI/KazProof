@@ -19,7 +19,7 @@ from kazproof.domain import records as r
 from kazproof.observe.graph import Graph
 from kazproof.project import load_project
 from kazproof.storage.store import Store
-from support import archive, reference
+from support import archive, reference, reported
 from support.project import GIT, ProjectCase, source_toml
 
 
@@ -151,6 +151,7 @@ class OracleTests(ProjectCase):
                 self.assertEqual((other["completeness"], [x for x in other["result"]["direct"] if x["unexplained"]]), ("complete", []))
                 state = reference.state(left)
                 self.assertEqual(state, reference.state(right))
+                reported.reconcile(self, left)
             before = now
         self.assertEqual(self.run_json("watch", left, "--full")["result"]["direct"], [], "a full recheck repeats nothing")
         self.assertEqual(reference.state(left), state)

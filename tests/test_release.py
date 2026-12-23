@@ -17,7 +17,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.project import load_project
 from kazproof.sources import fetch
 from kazproof.storage.store import Store
-from support import reference, web
+from support import reference, reported, web
 from support.project import ProjectCase
 
 BOOK = tomllib.loads((ROOT / "tests" / "fixtures" / "one-release-scenarios.toml").read_text(encoding="utf-8"))
@@ -114,6 +114,7 @@ class ReleaseTests(ReleaseCase):
                 now = table(scenario["now"])
                 self.assertLessEqual(now.keys(), usual.keys())
                 self.assertEqual(self.table(), {**usual, **now})
+                self.assertEqual(reported.reconcile(self, self.config).complete, scenario["exit"] != 3)
                 self.cli("audit", self.config, "--no-snapshot", code=scenario["exit"])
                 self.assertIn("No change", self.cli("watch", self.config, "--full", code=None))
 

@@ -18,7 +18,7 @@ from ..project import Project, load_project
 from ..storage.store import Change, Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, surface
 from .capture import completeness, current_view, dated, latest_snapshot, source_record, take, view_of
-from .findings import CLOSED, findings_for
+from .findings import findings_for
 from .following import evaluated, looked
 from .outcome import Outcome, count, table
 from .policy import moment_of, policy_digest, rule_wire
@@ -173,8 +173,8 @@ def anchor(store: Store, project: Project, *, actor: str) -> list[str]:
     return notes
 
 
-def standing(store: Store) -> dict[str, Any]:
-    """Totals of the current state, computed from the records alone."""
+def standing(store: Store, moment: str | None = None) -> dict[str, Any]:
+    """Totals of the current state, computed from the records alone. A frozen state has no runs, so its time is given."""
     verdicts: Counter[str] = Counter()
     basis: Counter[str] = Counter()
     whole: dict[str, Counter[str]] = {name: Counter() for name in WHOLE}
@@ -188,7 +188,7 @@ def standing(store: Store) -> dict[str, Any]:
         current.append(decision)
         verdicts[decision.verdict] += 1
         basis[decision.basis] += 1
-    needless = exemption(store, (evaluated(store) or {}).get("moment"))
+    needless = exemption(store, moment or (evaluated(store) or {}).get("moment"))
     places: Counter[str] = Counter()
     linked: Counter[str] = Counter()
     for occurrence in store.heads("occurrence"):
@@ -196,8 +196,8 @@ def standing(store: Store) -> dict[str, Any]:
             places[occurrence.status] += 1
             linked["decided" if occurrence.id in decided else needless(occurrence) or "unlinked"] += 1
     findings = Counter(f.status for f in store.heads("finding"))
-    severity = Counter(f.severity for f in store.heads("finding") if f.status not in CLOSED)
-    owners = Counter(f.owner for f in store.heads("finding") if f.status not in CLOSED)
+    severity = Counter(f.severity for f in store.heads("finding") if f.status not in r.CLOSED)
+    owners = Counter(f.owner for f in store.heads("finding") if f.status not in r.CLOSED)
     evidence = Counter(e.status for e in proofs(store))
     packets = [p for p in store.heads("packet") if p.status in ("open", "claimed")]
     unclassified = sum(o.state != "removed" and o.id not in decided for i in store.lookup("disposition", "unclassified", kind="claim") for o in store.referrers(i, kind="occurrence", role="claim"))
@@ -254,7 +254,7 @@ def _owners(state: dict[str, Any]) -> str:
 
 
 def open_findings(state: dict[str, Any]) -> int:
-    return sum(n for k, n in state["findings"].items() if k not in CLOSED)
+    return sum(n for k, n in state["findings"].items() if k not in r.CLOSED)
 
 
 def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state_dir: Path | None = None, actor: str = "operator",

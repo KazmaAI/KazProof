@@ -20,10 +20,12 @@ import unittest
 from unittest.mock import patch
 
 from kazproof.sources import fetch
-from support import reference
+from support import reference, reported
 from support.project import ProjectCase
 
-PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md", "LIVE.md", "RELEASE.md")]
+PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md", "LIVE.md", "RELEASE.md", "REPORTS.md")]
+# What another day or another run changes: dates of captures and baselines, and digests over them.
+DAILY = {r"(?m)(?<=the capture of )[\d-]{10}|(?<=^since )[\d-]{10}": "2027-07-01", r"(?<=baseline:)[0-9a-f]{24}": "5a1f386ccfcd045bea6e1dca", r"(?<=manifest    )[0-9a-f]{64}": "e0b9" * 16}
 BLOCK = re.compile(r"^```(\w+)\n(.*?)^```\n", re.M | re.S)
 
 
@@ -81,7 +83,11 @@ class WalkthroughTests(ProjectCase):
                     if line.startswith("$ kazproof "):
                         text.append(f"{line}\n{self.cli(*shlex.split(line[11:]), code=None).rstrip()}\n")
                         self.assertEqual(self.stderr, "", line)
-                yield block, re.sub(r"(?<=the capture of )[\d-]{10}", "2027-07-01", "\n".join(text).replace(here or place, place))
+                reported.reconcile(self, root / "project.toml")
+                shown = "\n".join(text).replace(here or place, place)
+                for pattern, steady in DAILY.items():
+                    shown = re.sub(pattern, steady, shown)
+                yield block, shown
 
     def shown(self, page: Path, least: int) -> None:
         self.addCleanup(os.chdir, os.getcwd())
@@ -110,6 +116,9 @@ class WalkthroughTests(ProjectCase):
 
     def test_release(self):
         self.shown(PAGES[5], 7)
+
+    def test_reports(self):
+        self.shown(PAGES[6], 5)
 
     def test_examples_are_untouched(self):
         self.assertEqual([str(p) for p in reference.ROOT.parent.rglob(".kazproof")], [])

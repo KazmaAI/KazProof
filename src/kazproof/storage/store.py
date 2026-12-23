@@ -446,10 +446,13 @@ class Store:
             " AND i.kind IN (SELECT value FROM json_each(?2)) AND e.operation NOT IN (SELECT value FROM json_each(?3)) ORDER BY v.id",
             (event, json.dumps(list(kinds)), json.dumps(list(ignoring))))]
 
-    def author(self, ref: str) -> str:
-        """Actor of the event that wrote a revision."""
+    def written(self, ref: str) -> tuple[str, str]:
+        """Actor and time of the event that wrote a revision."""
         ident, rev = r.split_ref(ref)
-        return self.db.execute("SELECT e.actor FROM revision v JOIN event e ON e.seq=v.event WHERE v.id=? AND v.rev=?", (ident, rev or 1)).fetchone()[0]
+        return self.db.execute("SELECT e.actor, e.time FROM revision v JOIN event e ON e.seq=v.event WHERE v.id=? AND v.rev=?", (ident, rev or 1)).fetchone()
+
+    def author(self, ref: str) -> str:
+        return self.written(ref)[0]
 
     def digests(self, kind: str) -> list[tuple[str, int, str]]:
         """ID, newest revision and digest of every record of a kind."""

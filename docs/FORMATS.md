@@ -398,6 +398,45 @@ Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lo
 
 A statement or piece of evidence that disappears keeps its last known place. If its file is renamed later, `page` holds the new path, and the statement is found there when it returns.
 
+## Reports
+
+`kazproof report CONFIG --format json` writes the report view. [Write a report](REPORTS.md) shows the command. The file has `format` `kazproof.report` and `schema` 1. A reader refuses another schema, unknown fields, references to missing rows and totals that do not match the rows.
+
+| Field | Meaning |
+| --- | --- |
+| `project`, `moment` | The project, and the time at which statements were judged |
+| `engine`, `release` | The rules that decided, and the release that wrote the report |
+| `complete` | Whether the audit examined everything that it had to. It speaks of the whole audit, also in a narrowed report |
+| `baseline`, `since` | The frozen state that is shown, and the one that it is compared with. Null for the newest evaluation and for no comparison |
+| `selection`, `left_out` | What the reader asked for, and how many rows of each table are missing because of it |
+| `sources` | Role, approval, scope, revision, capture time and completeness of each source |
+| `findings` | Status, severity, `owner`, texts, `answers`, `places`, `differences` between two pages, `since` and earlier states in `history` |
+| `places` | Each statement where a reader meets it, and each page that is compared with another one. `kind` is `statement`, `page` (written and shown) or `version` (original and translation). `standing` tells whether it is `decided`, or why not |
+| `answers` | Verdict, basis, reason and evidence for one question at one place. `current` is false for an answer that only explains an old finding. `before` is the verdict in the earlier state |
+| `proofs` | The evidence: place, status, observed value, excerpt and capture |
+| `open` | What nobody knows yet, see below |
+| `causes` | Causes that findings share |
+| `totals` | `table`, `by`, `total` and `counts`. The tables are `findings`, `outstanding`, `affected`, `places`, `answers`, its parts `statements`, `pages` and `versions`, `open` and `changes` |
+
+`owner` is the side that has to act. `since` of a finding is `new`, `reopened`, `corrected` (nobody has verified it), `closed`, `withdrawn`, `accepted`, or `passed` if it came and went between the two states. `person` marks a reason that somebody wrote. `rests_on` lists every source that a row can quote, over all its revisions. If the comparison behind an old finding is no longer configured, all sources are listed.
+
+| `kind` in `open` | Meaning |
+| --- | --- |
+| `recheck` | Evidence of a reviewed or imported answer changed |
+| `undecided`, `insufficient`, `partial` | No rule can decide it, evidence is missing, or only a part was compared |
+| `comparison` | A difference between documents waits for an answer |
+| `unlinked`, `unclassified` | Nobody named evidence for a statement, or said what it is |
+| `place`, `evidence` | A statement or a piece of evidence cannot be located |
+| `undocumented`, `unread` | A public name without a statement, or a part of a source that could not be examined |
+| `gap` | A source or file that was not captured, or a capture that is too old |
+| `duty` | An obligation that nobody compared with the product. An audit is complete with it |
+
+`report.jsonl` holds the same data, one object per line. `row` names the kind: first `report` with everything outside of the tables, then `source`, `finding`, `place`, `answer`, `proof`, `open` and `cause`, and last `end` with the number of lines before it. A file without its last line was cut.
+
+The CSV files are flat extracts in UTF-8 with a byte order mark. `findings.csv` has one line for each place of a finding, so count different values of `finding` for the number of findings. A cell that a spreadsheet would run as a formula starts with an apostrophe. Control characters and marks that reorder text are written as `[U+202E]`.
+
+`manifest.json` names the project, moment, baseline and selection, and lists each file with size and SHA-256. It is replaced last. As long as `manifest.next.json` exists, writing was interrupted, and repeating the command finishes it.
+
 ## Baselines
 
 `kazproof baseline freeze CONFIG` brings the evaluation up to date and binds the state to a manifest: evaluation inputs, rules, and the ID, revision and digest of every source, needed snapshot, statement, selector, evidence, decision, finding, cause, fix, coverage and review record. The baseline ID follows from the manifest. Freezing an unchanged state returns the same baseline.

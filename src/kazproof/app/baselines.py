@@ -20,7 +20,6 @@ from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, surface
 from .auditing import ensure, exemption, inputs, moment_of, rule_wire, standing
 from .capture import current_view, too_old, view_of
-from .findings import CLOSED
 from .outcome import Outcome, table
 from .pairing import examined
 from .workspace import open_store
@@ -120,7 +119,7 @@ def freeze(config: Path, *, as_of: str | None = None, reason: str = "", state_di
             record = r.Baseline(id=ident, rev=1, project=store.project, label="audit", manifest=manifest, engine=basis["engine"],
                                 snapshots=tuple(sorted(i for i in basis["snapshots"].values() if i)), policy=basis["policy"],
                                 created_at=utc_text(store.clock()), parent=parent.id if parent else None, reason=reason,
-                                open_findings=sum(n for k, n in state["findings"].items() if k not in CLOSED),
+                                open_findings=sum(n for k, n in state["findings"].items() if k not in r.CLOSED),
                                 unknowns=state["verdicts"].get("insufficient", 0) + state["verdicts"].get("partial", 0) + state["unlinked"])
             with store.change("baseline", actor=actor, reason=reason or "Froze the audit state") as change:
                 found = change.save(record)

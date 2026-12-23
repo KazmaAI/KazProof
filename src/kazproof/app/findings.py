@@ -14,7 +14,6 @@ from ..evidence.links import PAIRED, SITE_PAGE, TRANSLATED, WITHDRAWN
 from ..evidence.points import Point, key, points_of
 from ..storage.store import Store
 
-CLOSED = ("closed", "withdrawn", "accepted")
 WRONG = ("contradicted", "conflict")
 TYPE = {SITE_PAGE: "publication", TRANSLATED: "translation"}
 
@@ -77,7 +76,7 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
     ident = r.make_id("finding", decision.id)
     found = store.find(ident)
     extra = plain(item.claim.extra) if item.claim.extra else {}
-    waits = found is not None and found.status not in (*CLOSED, "awaiting_verification")
+    waits = found is not None and found.status not in (*r.CLOSED, "awaiting_verification")
     if waits and (item.state == "gone" or decision.verdict not in WRONG and decision.method != "review") and (kept := _same_product(store, item, found)):
         return kept
     if item.state == "gone":
@@ -101,7 +100,7 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
                       extra={"key": decision.dependency_key, **({"product": _product(store, item)} if owner == "product" else {})})
         if found is None:
             return r.Finding(id=ident, rev=1, project=store.project, decisions=(decision.id,), status="open", **fields)
-        reopened = found.status in (*CLOSED, "awaiting_verification")
+        reopened = found.status in (*r.CLOSED, "awaiting_verification")
         keep = {k: getattr(found, k) for k in ("severity", "impact")} if not reopened or found.severity != "Medium" else {}
         return replace(found, status="open" if reopened else found.status, reason="The evidence contradicts the statement again." if reopened else "" if _noted(found) else found.reason,
                        **{**fields, **keep})
@@ -213,7 +212,7 @@ def _left(store: Store, found: r.Finding, item: Assessment) -> r.Finding:
             if told := _words(store, extra["shows"], members[extra["shows"]]):
                 words = dict(title=told[:300], actual=told)
         return replace(found, decisions=tuple(sorted(members)), extra=extra, **words)
-    if found.status in (*CLOSED, "awaiting_verification"):
+    if found.status in (*r.CLOSED, "awaiting_verification"):
         return found
     reason = item.decision.reason if item.decision.method == WITHDRAWN else "A person decided that the page is right." if item.decision.method == "review" else "The page no longer has this difference."
     return replace(found, status="awaiting_verification", reason=reason)

@@ -23,7 +23,14 @@ _BODY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:#/+-]{0,199}")
 Question = Literal["behavior", "obligation", "publication", "measurement", "translation"]
 Verdict = Literal["supported", "contradicted", "partial", "conflict", "insufficient", "out_of_scope"]
 Severity = Literal["Critical", "High", "Medium", "Low"]
+# The same values for whoever lists them. A test compares them with the types.
+QUESTIONS = ("behavior", "obligation", "publication", "measurement", "translation")
+SEVERITIES = ("Critical", "High", "Medium", "Low")
+FindingStatus = Literal["open", "triaged", "proposed", "applied", "awaiting_verification", "closed", "accepted", "withdrawn", "deferred"]
+STATUSES = ("open", "triaged", "proposed", "applied", "awaiting_verification", "closed", "accepted", "withdrawn", "deferred")
+CLOSED = ("closed", "withdrawn", "accepted")  # findings that need nothing more
 Owner = Literal["docs", "product", "publication", "translation", "policy", "unassigned"]
+OWNERS = ("docs", "product", "publication", "translation", "policy", "unassigned")
 Completeness = Literal["complete", "partial", "unknown"]
 
 
@@ -447,8 +454,7 @@ class Finding(Record):
     title: Text
     impact: Text
     owner: Owner = "unassigned"
-    status: Literal["open", "triaged", "proposed", "applied", "awaiting_verification", "closed",
-                    "accepted", "withdrawn", "deferred"] = "open"
+    status: FindingStatus = "open"
     reason: str = ""
     actual: str = ""
     suggested_fix: str = ""

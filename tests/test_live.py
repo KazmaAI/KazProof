@@ -20,6 +20,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app.auditing import audit
 from kazproof.app.baselines import freeze
 from kazproof.app.capture import snapshot
+from kazproof.app.reporting import report
 from kazproof.app.workspace import open_store
 from kazproof.domain.errors import Incomplete, InvalidInput, NotPermitted
 from kazproof.evidence.links import PAIRED
@@ -810,6 +811,9 @@ class UnavailableTests(LiveProjectCase):
         found = snapshot(self.config, ["site"], permissions=self.allowed, retry=True, clock=self.later(5))
         self.assertEqual(found.completeness, "complete")
         self.assertEqual(self.gaps(audit(self.config, clock=self.later(9))), ["too_old"])
+        shown = report(self.config, clock=self.later(9)).result["report"]
+        self.assertEqual((shown["complete"], [(o["kind"], o["detail"], o["spot"]["source"]) for o in shown["open"] if o["kind"] == "gap"]), (False, [("gap", "too_old", "site")]))
+        self.assertTrue(report(self.config, clock=self.later(6)).result["report"]["complete"], "the report was asked for earlier")
         with self.assertRaisesRegex(InvalidInput, "without --retry"):
             snapshot(self.config, ["site"], permissions=self.allowed, retry=True, clock=self.later(9))
 

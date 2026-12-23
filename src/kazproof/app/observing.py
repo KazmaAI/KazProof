@@ -20,7 +20,6 @@ from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, surface
 from .auditing import anchor, audit, evaluate, evaluated, inputs, moment_of, packet_id, standing, summary_line
 from .capture import completeness, current_view, dated, take, view_of
-from .findings import CLOSED
 from .outcome import Outcome, count
 from .tracing import steps, title
 from .workspace import open_store
@@ -56,7 +55,7 @@ class Reporter:
         wrong = row["after"] in WRONG and row["state"] not in ("gone", "stale")
         ids = [row["decision"], *(r.split_ref(d.supersedes)[0] for d in self.store.history(row["decision"]) if d.supersedes)]
         found = [f for i in dict.fromkeys(ids) for f in self.store.referrers(i, kind="finding", role="decisions")]
-        now = [f for f in found if wrong and f.status not in (*CLOSED, "awaiting_verification")]
+        now = [f for f in found if wrong and f.status not in (*r.CLOSED, "awaiting_verification")]
         known = [f.severity for f in now or found] + [s for s in ((self.store.get(row["claim"]).extra or {}).get("severity"),) if not now and s in SEVERITIES]
         first = min(now, key=lambda f: (SEVERITIES.index(f.severity), f.id), default=None)
         return {**row, "severity": min(known, key=SEVERITIES.index, default="Medium"), "owner": first.owner if first else None}

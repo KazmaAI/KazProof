@@ -1,0 +1,370 @@
+"""One versioned view of an audit state. Every format of a report is made from it and from nothing else.
+
+A total is never stored on its own. It is counted from the rows, and `verify` counts it again when a view is read back.
+"""
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass, replace
+import json
+from typing import Any, Literal
+
+from ..domain.errors import IntegrityError, UnsupportedSchema
+from ..domain.records import CLOSED, FindingStatus, Owner, Question, Severity, Verdict
+from ..domain.scope import Scope
+from ..domain.wire import Count, Positive, Structure, Text, Time, build, loads, plain
+
+FORMAT, SCHEMA = "kazproof.report", 1
+NONE = "none"  # stands in totals for a value that is absent
+
+Kind = Literal["statement", "page", "version"]
+Standing = Literal["decided", "unlinked", "unclassified", "set aside", "governs", "asserts nothing", "removed"]
+OpenKind = Literal["recheck", "undecided", "insufficient", "partial", "comparison", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty"]
+Since = Literal["new", "reopened", "corrected", "closed", "withdrawn", "accepted", "passed"]
+SINCE = ("new", "reopened", "corrected", "closed", "withdrawn", "accepted", "passed")
+OPEN_KINDS = ("recheck", "undecided", "insufficient", "partial", "comparison", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty")
+HARMLESS = ("duty",)  # what is told, although an audit is complete with it
+WHOLE = {"statements": "statement", "pages": "page", "versions": "version"}  # tables of answers by what they are about
+
+
+@dataclass(frozen=True)
+class Source(Structure):
+    name: Text
+    role: Question
+    kind: Text
+    owner: Text | None
+    approval: Literal["approved", "draft", "unstated"]
+    languages: tuple[Text, ...]
+    scope: Scope
+    readers: tuple[Text, ...]
+    revision: Text | None
+    snapshot: Text | None
+    captured_at: Time | None
+    completeness: Literal["complete", "partial", "unknown", "missing"]
+    files: Count
+
+
+@dataclass(frozen=True)
+class Spot(Structure):
+    """Where something stands inside a source."""
+
+    source: Text
+    path: str
+    start_line: Positive | None = None
+    end_line: Positive | None = None
+    pointer: str | None = None
+    page: Positive | None = None
+    heading: tuple[str, ...] = ()
+
+    def label(self) -> str:
+        where = f"{self.source}/{self.path}" if self.path else self.source
+        if self.page:
+            where += f" page {self.page}"
+        if self.start_line:
+            return f"{where}:{self.start_line}" + (f"-{self.end_line}" if self.end_line and self.end_line != self.start_line else "")
+        return f"{where} {self.pointer}" if self.pointer else where
+
+
+@dataclass(frozen=True)
+class Value(Structure):
+    """A value that can be compared, such as 30 with the unit day."""
+
+    form: Literal["number", "text", "truth", "list", "nothing"]
+    value: str
+    unit: Text | None = None
+
+
+@dataclass(frozen=True)
+class Place(Structure):
+    """One statement where a reader meets it, or one whole page that is compared with another one."""
+
+    id: Text
+    claim: Text
+    kind: Kind
+    text: Text
+    spot: Spot
+    language: Text
+    edition: Text | None
+    state: Literal["current", "archived", "draft", "removed", "unknown"]
+    found: Literal["resolved", "ambiguous", "missing", "unresolved", "inaccessible"]
+    standing: Standing
+    scope: Scope
+    rests_on: tuple[Text, ...]  # every source that the text can quote
+    stated: Value | None = None  # what can be checked
+    copy_of: Text | None = None
+    translation_of: Text | None = None
+
+
+@dataclass(frozen=True)
+class Proof(Structure):
+    id: Text
+    spot: Spot
+    status: Literal["resolved", "moved", "ambiguous", "missing", "inaccessible"]
+    observed: Value | None
+    excerpt: str
+    snapshot: Text
+    limitations: tuple[Text, ...] = ()
+
+
+@dataclass(frozen=True)
+class Step(Structure):
+    """An earlier revision, oldest first. `person` tells that somebody wrote the reason."""
+
+    revision: Positive
+    status: Text
+    reason: str
+    actor: Text
+    at: Time | None
+    person: bool = False
+
+
+@dataclass(frozen=True)
+class Answer(Structure):
+    """What was decided about one question at one place. `rests_on` names every source that the reason can quote."""
+
+    id: Text
+    revision: Positive
+    place: Text
+    question: Question
+    verdict: Verdict
+    basis: Literal["verified", "imported", "reviewed"]
+    method: Text
+    actor: Text
+    decided_at: Time | None
+    expires_at: Time | None
+    policy: Text | None
+    reason: Text
+    evidence: tuple[Text, ...]
+    rests_on: tuple[Text, ...]
+    current: bool = True  # not for one that was replaced or whose statement is gone, which only explains a finding
+    before: Verdict | None = None  # in the earlier state that the report is compared with
+    history: tuple[Step, ...] = ()
+
+
+@dataclass(frozen=True)
+class Difference(Structure):
+    """One way in which a page differs from the one that it belongs to."""
+
+    place: Text
+    kind: Text
+    severity: Severity
+    told: Text
+    written: str = ""
+    shown: str = ""
+    line: Positive | None = None
+    shown_line: Positive | None = None
+    view: str = ""  # the screens, paper or setting that it concerns
+
+
+@dataclass(frozen=True)
+class Finding(Structure):
+    id: Text
+    revision: Positive
+    status: FindingStatus
+    severity: Severity
+    type: Text
+    title: Text
+    detail: str
+    impact: str
+    fix: str
+    reason: str
+    owner: Owner
+    cause: Text | None
+    answers: tuple[Text, ...]
+    places: tuple[Text, ...]
+    questions: tuple[Question, ...]
+    rests_on: tuple[Text, ...]
+    differences: tuple[Difference, ...] = ()
+    since: Since | None = None
+    supersedes: Text | None = None
+    origin: Text | None = None
+    person: bool = False  # whether somebody wrote the reason
+    history: tuple[Step, ...] = ()
+
+    @property
+    def outstanding(self) -> bool:
+        """Also true for a correction that nobody has verified."""
+        return self.status not in CLOSED
+
+
+@dataclass(frozen=True)
+class Open(Structure):
+    """One thing that nobody knows yet. `id` is the record behind it, and the row number if there is none."""
+
+    kind: OpenKind
+    id: Text
+    spot: Spot
+    text: str
+    reason: str
+    place: Text | None = None
+    answer: Text | None = None
+    question: Question | None = None
+    rests_on: tuple[Text, ...] = ()
+    detail: str = ""  # the kind of a comparison or the reason of a gap
+
+
+@dataclass(frozen=True)
+class Cause(Structure):
+    id: Text
+    title: Text
+    mechanism: Text
+    remedy: Text
+    owner: Owner
+    status: Text
+    findings: tuple[Text, ...]
+    rests_on: tuple[Text, ...]
+
+
+@dataclass(frozen=True)
+class State(Structure):
+    """A frozen state that a report shows or is compared with."""
+
+    id: Text
+    label: Text
+    created_at: Time
+    moment: Time
+
+
+@dataclass(frozen=True)
+class Tally(Structure):
+    """Rows of one table by one property. Each row counts once, so the counts always add up to the total."""
+
+    table: Literal["findings", "outstanding", "affected", "places", "answers", "statements", "pages", "versions", "open", "changes"]
+    by: Text
+    total: Count
+    counts: Mapping[str, Count]
+
+
+@dataclass(frozen=True)
+class Report(Structure):
+    project: Text
+    engine: Text
+    release: Text
+    moment: Time
+    complete: bool  # whether everything that is required was examined, whatever this report shows of it
+    baseline: State | None  # the frozen state that is shown, or none for the newest evaluation
+    since: State | None
+    selection: Mapping[str, tuple[Text, ...]]  # what the reader asked for, by property
+    left_out: Mapping[str, Count]  # rows that the selection leaves out, by table
+    sources: tuple[Source, ...]
+    findings: tuple[Finding, ...]
+    places: tuple[Place, ...]
+    answers: tuple[Answer, ...]
+    proofs: tuple[Proof, ...]
+    open: tuple[Open, ...]
+    causes: tuple[Cause, ...]
+    totals: tuple[Tally, ...] = ()
+
+    def total(self, table: str, by: str) -> Tally:
+        return next(t for t in self.totals if (t.table, t.by) == (table, by))
+
+    def count(self, table: str) -> int:
+        return next((t.total for t in self.totals if t.table == table), 0)
+
+
+TABLES = ("sources", "findings", "places", "answers", "proofs", "open", "causes")
+
+
+def scope_text(scope: Scope) -> str:
+    parts = [f"{k} {', '.join(v)}" for k, v in sorted(scope.dims.items())]
+    if scope.effective_from or scope.effective_to:
+        parts.append(f"from {scope.effective_from or 'the start'} until {scope.effective_to or 'further notice'}")
+    return "; ".join(parts)
+
+
+def affected(report: Report) -> Iterator[tuple[Finding, Place]]:
+    """Every place of every outstanding finding. A finding that several places share appears once for each."""
+    places = {p.id: p for p in report.places}
+    return ((f, places[i]) for f in report.findings if f.outstanding for i in f.places)
+
+
+def _by_place(of: Callable[[Any], Place]) -> dict[str, Callable[[Any], str]]:
+    return {"source": lambda x: of(x).spot.source, "language": lambda x: of(x).language, "state": lambda x: of(x).state, "edition": lambda x: of(x).edition or NONE,
+            "scope": lambda x: scope_text(of(x).scope) or NONE, "kind": lambda x: of(x).kind}
+
+
+def _groups(report: Report) -> Iterator[tuple[str, list[Any], Mapping[str, Callable[[Any], str]]]]:
+    """Each table with its rows and the properties that they are counted by."""
+    places = {p.id: p for p in report.places}
+    found = {"status": lambda f: f.status, "severity": lambda f: f.severity, "owner": lambda f: f.owner, "type": lambda f: f.type, "cause": lambda f: f.cause or NONE,
+             "question": lambda f: ", ".join(f.questions)}
+    yield "findings", list(report.findings), found
+    yield "outstanding", [f for f in report.findings if f.outstanding], found
+    yield "affected", list(affected(report)), {"severity": lambda x: x[0].severity, "owner": lambda x: x[0].owner, "cause": lambda x: x[0].cause or NONE, **_by_place(lambda x: x[1])}
+    yield "places", [p for p in report.places if p.standing != "removed"], {"standing": lambda p: p.standing, "found": lambda p: p.found, **_by_place(lambda p: p)}
+    current = [a for a in report.answers if a.current]
+    said = {"verdict": lambda a: a.verdict, "question": lambda a: a.question, "basis": lambda a: a.basis, "source": lambda a: places[a.place].spot.source,
+            "language": lambda a: places[a.place].language}
+    yield "answers", current, {"kind": lambda a: places[a.place].kind, **said}
+    for name, kind in WHOLE.items():
+        yield name, [a for a in current if places[a.place].kind == kind], said
+    yield "open", list(report.open), {"kind": lambda o: o.kind, "source": lambda o: o.spot.source, "question": lambda o: o.question or NONE}
+    if report.since is not None:
+        yield "changes", [f for f in report.findings if f.since], {"since": lambda f: f.since, "owner": lambda f: f.owner, "severity": lambda f: f.severity}
+
+
+def counted(report: Report) -> Report:
+    """The same rows with their totals."""
+    return replace(report, totals=tuple(Tally(table=name, by=by, total=len(rows), counts=dict(sorted(Counter(map(of, rows)).items())))
+                                        for name, rows, properties in _groups(report) for by, of in properties.items()))
+
+
+def problems(report: Report) -> list[str]:
+    """What does not add up. An empty list is the only good answer."""
+    found = []
+    known: dict[str, set[str]] = {}
+    for name in ("findings", "places", "answers", "proofs", "causes"):
+        ids = [x.id for x in getattr(report, name)]
+        known[name] = set(ids)
+        if len(ids) != len(known[name]):
+            found.append(f"{name} contains an ID twice")
+    names = {s.name for s in report.sources}
+
+    def linked(rows: Iterable[Any], table: str, name: str) -> None:
+        for row in rows:
+            value = getattr(row, name)
+            for ident in (value,) if isinstance(value, str) else value or ():
+                if ident not in known[table]:
+                    found.append(f"{row.id} names {ident}, which is not in {table}")
+    linked(report.findings, "answers", "answers")
+    linked(report.findings, "places", "places")
+    linked(report.findings, "causes", "cause")
+    linked(report.answers, "places", "place")
+    linked(report.answers, "proofs", "evidence")
+    linked(report.open, "places", "place")
+    linked(report.open, "answers", "answer")
+    linked(report.causes, "findings", "findings")
+    found += [f"{x.id} stands in {x.spot.source}, which is not in sources" for table in (report.places, report.proofs, report.open) for x in table if x.spot.source not in names]
+    held = {a.id: a.place for a in report.answers}
+    found += [f"{f.id} names other places than its answers" for f in report.findings if {held.get(a) for a in f.answers} != {*f.places}]
+    if not found and plain(counted(report).totals) != plain(report.totals):
+        found.append("the totals do not match the rows")
+    return found
+
+
+def verify(report: Report) -> Report:
+    if wrong := problems(report):
+        raise IntegrityError(f"the report does not add up: {wrong[0]}")
+    return report
+
+
+def to_wire(report: Report) -> dict[str, Any]:
+    return {"format": FORMAT, "schema": SCHEMA, **plain(report)}
+
+
+def from_wire(data: Any) -> Report:
+    if not isinstance(data, Mapping) or data.get("format") != FORMAT:
+        raise UnsupportedSchema("this is no report of KazProof")
+    if data.get("schema") != SCHEMA:
+        raise UnsupportedSchema(f"report schema {data.get('schema')} is not supported, this release reads {SCHEMA}")
+    return verify(build(Report, {k: v for k, v in data.items() if k not in ("format", "schema")}, "report"))
+
+
+def dumps(report: Report) -> str:
+    """The complete view as text. `read` accepts exactly this."""
+    return json.dumps(to_wire(report), ensure_ascii=False, indent=1) + "\n"
+
+
+def read(text: str) -> Report:
+    return from_wire(loads(text, "report"))

@@ -112,6 +112,19 @@ A policy that names no version is taken to concern every captured version of the
 
 Reading pages and recording claims by hand can happen in any order. Both now look for a recorded statement where it stands now, with the same function. Applies to S06, S07 and S08.
 
+## D023 · One view for every format · initial design
+
+23 December 2026. All formats of a report are made from one versioned view, and no format reads the workspace. The view holds rows and totals. The totals are counted from the rows and counted again whenever a view is read, so a file whose numbers do not match its rows is refused. The other way, to let each format count what it shows, is how two formats begin to disagree.
+
+- **A finding is not a place.** One finding can concern many pages. `outstanding` counts findings, `affected` counts each of their places. Both are shown, because the first is the work and the second its extent.
+- **Withdrawn, accepted and closed findings stay in the view** with their status and reason. They are never counted as outstanding. A correction that nobody has verified still is.
+- **Every text names the sources that it can quote** in `rests_on`, over all its revisions. A reason about a public page can quote an internal policy. An export for others needs this to decide what it may show, and it cannot be found out from the text afterwards.
+- **A report needs an evaluation that still holds.** It is not brought up to date silently, because a report that changes the state cannot be repeated.
+- **A selection is part of the report** and counted. A part of the findings must not look like all of them.
+- **CSV cells that a spreadsheet would run** get an apostrophe in front. The JSON files keep the exact text.
+
+Exit code 0 means that the report was written. Whether the audit is complete stands in the report. Applies to S07, S08 and S10.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

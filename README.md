@@ -28,7 +28,7 @@ The fictional ledger has two open findings and one withdrawn finding. The change
 
 | If you want to… | Open |
 | --- | --- |
-| Learn by example | [A product changes](docs/WALKTHROUGH.md), [a policy changes](docs/POLICY-CHANGE.md), [a site is built](docs/SITES.md), [a site is published](docs/LIVE.md), [a help is translated](docs/TRANSLATIONS.md), [one release on all its surfaces](docs/RELEASE.md) |
+| Learn by example | [A product changes](docs/WALKTHROUGH.md), [a policy changes](docs/POLICY-CHANGE.md), [a site is built](docs/SITES.md), [a site is published](docs/LIVE.md), [a help is translated](docs/TRANSLATIONS.md), [one release on all its surfaces](docs/RELEASE.md), [a report is written](docs/REPORTS.md) |
 | Know how a verdict is reached | [Audit reference](docs/AUDIT.md) |
 | Read or write the data | [Formats](docs/FORMATS.md) |
 | Understand the product, priorities and delivery stages | [Comprehensive plan](docs/PLAN.md) |

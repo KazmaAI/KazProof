@@ -31,7 +31,7 @@ from .view import Unreadable, View
 ENGINE = f"assess-3.{AUTHORITY}.{values.VERSION}.{COMPARISON}.{documents.VERSION}.{figures.VERSION}.{usage.VERSION}.{interface.VERSION}.{comparisons.VERSION}"
 OBSERVED_LIMIT = 20_000
 PROGRAM = ("interface", "invocation")  # evidence that several files of a source define together
-SEVERITIES = ("Critical", "High", "Medium", "Low")
+SEVERITIES = r.SEVERITIES
 
 
 @dataclass

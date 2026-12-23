@@ -9,7 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from support import reference
+from support import reference, reported
 from support.project import ProjectCase
 
 
@@ -49,6 +49,7 @@ class ScenarioTests(ReferenceCase):
                 other = self.run_json("watch", full, "--full", *when, code=code)["result"]
                 self.assertEqual(reference.effects(other), reference.expected(scenario))
                 self.assertEqual(reference.state(quick), reference.state(full))
+                reported.reconcile(self, quick)
                 again = self.run_json("watch", quick, *when, code=code if code == 3 else 0)["result"]
                 self.assertEqual((again["direct"], again["quiet"]), ([], True))
 
