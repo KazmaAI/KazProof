@@ -316,7 +316,7 @@ class Occurrence(Record):
 class Selector(Record):
     source: _reference("source", False)
     form: Literal["file", "lines", "bytes", "quote", "heading", "key", "symbol", "element", "cell", "page",
-                  "inventory", "absence", "receipt", "statement", "interface", "invocation"]
+                  "inventory", "absence", "receipt", "statement", "interface", "invocation", "counterpart"]
     path: Text
     key: Text | None = None
     lines: tuple[Positive, ...] = ()
@@ -330,7 +330,9 @@ class Selector(Record):
     def check(self) -> None:
         if (self.form == "statement") is (self.statement is None):
             raise InvalidInput("a statement selector names its statement, other selectors do not")
-        needs_key = ("key", "symbol", "element", "cell", "inventory", "absence", "receipt", "heading", "interface", "invocation")
+        if self.form == "counterpart" and len(self.context) != 1:
+            raise InvalidInput("a counterpart selector names the page it is compared with")
+        needs_key = ("key", "symbol", "element", "cell", "inventory", "absence", "receipt", "heading", "interface", "invocation", "counterpart")
         if self.form in needs_key and not self.key:
             raise InvalidInput(f"a {self.form} selector needs a key")
         if self.form in ("lines", "bytes", "page") and (len(self.lines) != 2 or self.lines[0] > self.lines[1]):

@@ -14,6 +14,7 @@ from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import digest, plain
 from ..evidence.authority import Authority, next_boundary
+from ..evidence.links import SITE_PAGE
 from ..evidence.stated import Glossary, passage_of
 from ..observe import affected
 from ..project import Project, Rule, load_project
@@ -59,7 +60,7 @@ def _passages(store: Store, project: Project, name: str, glossary: Glossary) -> 
     """`True` marks a statement of a page that has a later edition."""
     source = source_record(project, next(s for s in project.sources if s.id == name))
     for item in store.referrers(source.id, kind="occurrence", role="source"):
-        if item.state == "removed" or item.status != "resolved":
+        if item.state == "removed" or item.status != "resolved" or item.method == SITE_PAGE:
             continue
         claim = store.get(item.claim)
         passage = passage_of(item.id, claim, glossary, source=name, path=item.locator.path or item.path, place=item.locator.start_byte or 0, outer=source.scope, state=item.state)

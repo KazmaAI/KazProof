@@ -99,6 +99,8 @@ def next_boundary(scopes: Iterable[Scope], moment: str) -> str | None:
 def eligible(candidate: Candidate, scope: Scope, question: str, rules: Sequence[Rule], at: str) -> str:
     """Why evidence cannot answer, or an empty text."""
     source = candidate.source
+    if candidate.form == "counterpart":
+        return ""  # What a site shows is decided by the site alone.
     if rules:
         if not any(source.name in x.authority for x in rules):
             return f"{source.name} is no authority under rule {', '.join(x.id for x in rules)}"
@@ -158,9 +160,11 @@ def _decide(claim: Claim, question: str, target: SourceRecord, top: list[Candida
         return Ruling("conflict", f"Equal authorities disagree. {tell([*agrees, *disagrees])}.", [*agrees, *disagrees], owner=OWNERS.get(question, "unassigned"))
     if disagrees:
         rest = f" Still open: {'; '.join(doubt)}." if doubt else ""
-        return Ruling("contradicted", f"{tell(disagrees)}.{rest}", disagrees, owner="product" if target.role == "obligation" else "docs")
+        owner = OWNERS[question] if any(c.form == "counterpart" for c in disagrees) else "product" if target.role == "obligation" else "docs"
+        return Ruling("contradicted", f"{tell(disagrees)}.{rest}", disagrees, breakdown=tuple(p for c in disagrees for p in c.judgment.parts), owner=owner)
     if doubt or not agrees:
-        return Ruling("insufficient", ". ".join(doubt) + "." if doubt else "", [*agrees, *groups["unknown"], *groups["unresolved"]])
+        return Ruling("insufficient", ". ".join(doubt) + "." if doubt else "", [*agrees, *groups["unknown"], *groups["unresolved"]],
+                      breakdown=tuple(p for c in groups["unknown"] for p in c.judgment.parts))
     if any(c.judgment.complete for c in agrees):
         return Ruling("supported", f"{tell(agrees)}.", agrees)
     parts = [Part(subject=text, verdict="insufficient", reason=f"This {kind} was not tested by the linked evidence")

@@ -52,6 +52,17 @@ class PageTests(unittest.TestCase):
         self.assertEqual({b.detail for b in page.blocks if b.status == "excluded"}, {"comment", "page settings", "hidden from every reader"})
         self.assertEqual(dict(page.data.leaves())["plan"].value, "basic")
 
+    def test_emphasis_ends_with_its_link_or_picture(self):
+        for text, wanted in {"![a **b](x.png)** d": "** d", "x **y ![a **b](x.png) c** d": "x y c d", "[a **b](x) c** d": "a **b c** d", "[a **b**](x) **c** d": "a b c d"}.items():
+            with self.subTest(text=text):
+                self.assertEqual(shown(parse(text + "\n"), "paragraph"), [wanted])
+
+    def test_tabs(self):
+        page = parse('=== "Linux"\n\n    Run `kit`.\n\n    - fast\n\n===! "On Windows"\n\n    Run `kit.exe`.\n\nAfter that, wait.\n\nTitle\n===\n')
+        self.assertEqual([(b.form, squash(b.text), b.attrs.get("tab")) for b in page.blocks],
+                         [("label", "Linux", "Linux"), ("paragraph", "Run kit.", "Linux"), ("list_item", "fast", "Linux"), ("label", "On Windows", "On Windows"), ("paragraph", "Run kit.exe.", "On Windows"),
+                          ("paragraph", "After that, wait.", None), ("heading", "Title", None)])
+
     def test_steps_know_their_list(self):
         for page in (load("export.md"), parse("<ol><li>Open.<li>Select.<li>Choose:<ul><li>CSV<li>JSON</ul></ol>", ".html")):
             items = [b for b in page.blocks if b.form == "list_item" and "notice" not in b.attrs]

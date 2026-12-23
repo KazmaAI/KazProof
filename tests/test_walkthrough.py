@@ -19,7 +19,7 @@ from unittest.mock import patch
 from support import reference
 from support.project import ProjectCase
 
-PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md")]
+PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md")]
 BLOCK = re.compile(r"^```(\w+)\n(.*?)^```\n", re.M | re.S)
 
 
@@ -71,6 +71,9 @@ class WalkthroughTests(ProjectCase):
     def test_policy_change_needs_no_other_program(self):
         with patch.object(subprocess, "Popen", side_effect=AssertionError("a program was started")):
             self.shown(PAGES[1], 7)
+
+    def test_site(self):
+        self.shown(PAGES[2], 4)
 
     def test_examples_are_untouched(self):
         self.assertEqual([str(p) for p in reference.ROOT.parent.rglob(".kazproof")], [])

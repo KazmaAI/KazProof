@@ -65,6 +65,7 @@ MIGRATIONS = {
     """,
     4: "",  # Only LOOKUPS changed. Every migration fills that table again.
     5: "",
+    6: "",
 }
 VERSION = max(MIGRATIONS)
 
@@ -73,7 +74,7 @@ _AT = "json_extract(v.body, '$.{}')".format
 LOOKUPS = (
     ("path", ("selector", "occurrence"), f"{_AT('source')} || ' ' || {_AT('path')}"),
     ("place", ("evidence", "occurrence"), _AT("locator.path")),
-    ("tree", ("selector",), f"CASE WHEN {_AT('form')} IN ('inventory', 'absence', 'interface', 'invocation') THEN {_AT('source')} END"),
+    ("tree", ("selector",), f"CASE WHEN {_AT('form')} IN ('inventory', 'absence', 'interface', 'invocation', 'counterpart') THEN {_AT('source')} END"),
     ("unsettled", ("evidence",), f"CASE WHEN {_AT('status')} NOT IN ('resolved', 'moved') THEN {_AT('status')} END"),
     ("unsettled", ("occurrence",), f"CASE WHEN {_AT('status')} <> 'resolved' THEN {_AT('status')} END"),
     ("quote", ("occurrence",), _AT("quote_digest")),

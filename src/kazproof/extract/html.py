@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from functools import cached_property
 from html import unescape
 from html.parser import HTMLParser
 import re
@@ -49,12 +50,14 @@ class Element:
     parent: Element | None = None
     children: list[Element | Piece] = field(default_factory=list)
     places: dict[str, tuple[int, int]] = field(default_factory=dict)
+    unseen: str | None = field(default=None, repr=False, compare=False)  # what `hidden` found, once the page is read
 
     def walk(self) -> Iterator[Element]:
-        yield self
-        for child in self.children:
-            if isinstance(child, Element):
-                yield from child.walk()
+        waiting = [self]
+        while waiting:
+            node = waiting.pop()
+            yield node
+            waiting += [c for c in reversed(node.children) if isinstance(c, Element)]
 
     def ancestors(self) -> Iterator[Element]:
         node = self.parent
@@ -153,16 +156,27 @@ class _Tree(HTMLParser):
         self.comments.append(Block("comment", start, self.shift + (end or len(self.source)), squash(data), status="excluded", detail="comment"))
 
 
-def hidden(node: Element) -> str:
-    for item in (node, *node.ancestors()):
+def _unseen(item: Element) -> str:
+    if item.attrs:
         style = re.sub(r"\s", "", item.attrs.get("style", "")).casefold()
         if "hidden" in item.attrs or "display:none" in style or "visibility:hidden" in style:
             return "hidden from every reader"
         if item.attrs.get("aria-hidden") == "true":
             return "hidden from assistive technology"
-        if item.tag == "template":
-            return "template content"
-    return ""
+    return "template content" if item.tag == "template" else ""
+
+
+def hidden(node: Element) -> str:
+    """Why nobody sees an element. The nearest reason counts."""
+    path = []
+    item: Element | None = node
+    while item is not None and item.unseen is None:
+        path.append(item)
+        item = item.parent
+    why = item.unseen if item is not None else ""
+    for item in reversed(path):
+        item.unseen = why = _unseen(item) or why or ""
+    return why or ""
 
 
 def _item(node: Element) -> dict[str, Any]:
@@ -197,6 +211,11 @@ class Page:
         self.markup = [(a[1], b[0]) for a, b in zip(shown, shown[1:]) if a[1] < b[0]]
         self._emit(self.root, {})
         self.blocks.sort(key=lambda b: (b.start, b.end))
+
+    @cached_property
+    def elements(self) -> list[Element]:
+        """All elements in the order of the text."""
+        return list(self.root.walk())
 
     def _pieces(self, node: Element) -> Iterator[Piece]:
         for child in node.children:

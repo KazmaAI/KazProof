@@ -7,7 +7,9 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.errors import IntegrityError, NotFound
+from ..domain.wire import digest
 from ..evidence.authority import Authority
+from ..evidence.site import shared, site_from
 from ..evidence.view import View
 from ..project import Rule
 from ..storage.store import Store
@@ -50,6 +52,11 @@ def _policy(base: Mapping[str, Any], now: Mapping[str, Any]) -> list[dict[str, A
         if left.get(name) != right.get(name):
             found.append({"kind": "rule", "name": name, "change": "removed" if name not in right else "added" if name not in left else "modified",
                           "before": left.get(name), "after": right.get(name)})
+    before, after = ({x["id"]: x for x in side.get("sites", ())} for side in (base, now))
+    for name in sorted({*before, *after}):
+        if before.get(name) != after.get(name):
+            found.append({"kind": "site", "name": name, "change": "removed" if name not in after else "added" if name not in before else "modified",
+                          "fields": sorted(k for k in before[name] if before[name][k] != after[name].get(k)) if name in before and name in after else []})
     limits = [side.get("max_age_days") for side in (base, now)]
     if limits[0] != limits[1]:
         found.append({"kind": "limit", "name": "max_age_days", "change": "removed" if limits[1] is None else "added" if limits[0] is None else "modified",
@@ -78,6 +85,17 @@ def _tests(store: Store) -> list[str]:
     ruling = {s.id for s in store.heads("source") if s.role == "obligation"}
     runs = [s for s in store.heads("selector") if s.form == "receipt"] if ruling else []
     return [s.id for s in runs if any(o.source in ruling for b in store.referrers(s.id, kind="binding") if b.role != "none" for o in store.referrers(b.claim, kind="occurrence", role="claim"))]
+
+
+def _counterparts(graph: Graph, source: str, site: str) -> list[str]:
+    return [s.id for s in graph.trees(source) if s.form == "counterpart" and s.key.split(":")[1] == site]
+
+
+def _between(store: Store, source: str, before: str | None, after: str) -> bool:
+    """Whether the source was captured more often than once since the evaluation, so that a comparison of both ends misses a state."""
+    if before == after:
+        return False
+    return digest(store.recorded("snapshot", source=source)[:-1]) != before
 
 
 def find(store: Store, base: Mapping[str, Any] | None, now: Mapping[str, Any], *, older: Callable[[str], View],
@@ -120,8 +138,20 @@ def find(store: Store, base: Mapping[str, Any] | None, now: Mapping[str, Any], *
                 node = record if record.kind == "occurrence" else graph.record(record.selector)
                 if node.source in unsettled:
                     starts.setdefault(node.id, (Edge("place", node.source, node.id, f"its place was {status} before this source changed"),))
+    for data in now.get("sites", ()):  # Some facts concern every page of a site, such as which pages exist and what they are called.
+        names = [r.named_id("source", data[k]) for k in ("source", "rendered")]
+        if any(s.source in names and s.changes for s in result.sources):
+            views = [current(n) for n in names]
+            olds = [older(ident) if (ident := base["snapshots"].get(data[k])) else None for k in ("source", "rendered")]
+            if None not in views and (None in olds or shared(site_from(data), *views, olds)):
+                starts.update({i: (Edge("inventory", f"site:{data['id']}", i, "the pages of the site or their titles changed"),) for i in _counterparts(graph, names[1], data["id"])})
+        if _between(store, names[0], base.get("captured", {}).get(data["source"]), now["captured"][data["source"]]):
+            starts.update({i: (Edge("scope", f"source:{data['source']}", i, "captures between the two evaluations can explain an old text"),) for i in _counterparts(graph, names[1], data["id"])})
     for item in result.policy:
-        if item["kind"] == "source":
+        if item["kind"] == "site":
+            starts.update({i: (Edge("scope", f"site:{item['name']}", i, f"the project describes the site differently: {', '.join(item['fields']) or item['change']}"),)
+                           for s in store.heads("source") for i in _counterparts(graph, s.id, item["name"])})
+        elif item["kind"] == "source":
             node = r.named_id("source", item["name"])
             starts.setdefault(node, (Edge("scope", f"source:{item['name']}", node, f"the meaning of {item['name']} changed: {', '.join(item['fields']) or item['change']}"),))
         elif item["kind"] == "limit":

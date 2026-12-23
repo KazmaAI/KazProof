@@ -32,7 +32,7 @@ Some rules hold for every writer, including imports and tests.
 
 `dims` maps a dimension to its values. The dimensions are product, plan, version, edition, region, jurisdiction, language, audience, tenant and platform. `*` means any. A version can be `2`, `2.x` or a range such as `>=2 <3`. A missing dimension is unknown and never counts as a match. `effective_from` is included and `effective_to` is excluded.
 
-## Workspace state, format 5
+## Workspace state, format 6
 
 The state directory holds `kazproof.sqlite3`, `blobs/`, `backups/` and a `.gitignore` that excludes everything. Its format number is separate from the wire schema.
 
@@ -46,7 +46,7 @@ The state directory holds `kazproof.sqlite3`, `blobs/`, `backups/` and a `.gitig
 
 One writer works at a time. Readers keep the last committed view. An interrupted change, migration, backup or restore leaves the previous state. `kazproof workspace check` reports every inconsistency, `workspace backup` writes a verified copy, `workspace restore` accepts only a complete one and `workspace upgrade` saves the old database before it migrates.
 
-Format 5 added lookups for interface selectors and for the files behind a piece of evidence. `workspace upgrade` rebuilds them and changes no revision.
+Format 5 added lookups for interface selectors and for the files behind a piece of evidence, format 6 one for the pages of a site. `workspace upgrade` rebuilds them and changes no revision.
 
 The event chain detects edits and gaps. It cannot detect that the newest events were cut off together with their index, unless you compare with the last event digest in a backup. The chain is not a signature, so somebody with write access could rebuild all of it.
 
@@ -82,6 +82,27 @@ id = "support"
 names = ["records dump", "records * --trace"]
 reason = "Only for the support team"
 ```
+
+### Sites
+
+`[[sites]]` names the captured pages of a site and the written pages behind them. [Compare a site](SITES.md) shows how to use it.
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `id`, `source`, `rendered` | A name, the source with the written pages and the source with the built ones. Both have the role `publication`, or `translation` for the written ones | required |
+| `pages` | Tables with `from` and `to`. `{lang}` is a language, `{page}` a path with any number of folders, every other name one part of a path. The first line that fits decides | required |
+| `languages` | How the site writes a language in its addresses, such as `pt-BR = "br"` | the language itself |
+| `base` | Path or address under which the site is published. Links and lists of pages are resolved with it | `/` |
+| `content` | Element with the text of a page, such as `div.article` | `main`, `article` or `body` |
+| `views` | Further captures of every page, such as `small = "small/{target}"`. `{target}` is the path of the page itself | none |
+| `strings` | JSON, YAML or TOML files with the labels of the site | none |
+| `generated` | Other texts that the site adds. `*` stands for any text | none |
+| `own` | Path patterns of pages that nobody wrote as a page | none |
+| `variables` | Expressions and what the generator puts in their place, such as `"{{ version }}" = "2.4"` | none |
+| `includes` | Instructions that insert another file, such as `{% include "{path}" %}` | none |
+| `outside` | Beginnings of addresses whose style sheets hide no text | none |
+
+`[[sites.omissions]]` has an `id`, a `reason` and at least one of `pages`, `headings` and `texts`. `views` limits it to some of the captured views, or to `page`, `screens`, `paper` and `setting` for the page itself, its narrow and wide screens, its print and the settings of the reader. It only covers text that is missing or hidden. A wrong value stays wrong. One that covers nothing is reported.
 
 A `git` source may use the root `.`, because it reads committed objects and never the working copy.
 
@@ -256,6 +277,7 @@ Optional `severity` (Critical, High, Medium, Low) and `impact` on a claim descri
 | `interface` | A command or an option of a program. Its content is what the code defines, so moved lines or comments change nothing | `records export --days` |
 | `invocation` | A whole command, checked against the program without running it | `records export out.csv --days 7` |
 | `statement` | A statement of a governing document. Created by `review accept`, not in a claims file | |
+| `counterpart` | A page of a site and the written page behind it. Created from `[[sites]]`, not in a claims file | |
 
 YAML is read as a documented subset: block and flow collections, quoted and plain scalars, literal and folded blocks and comments. Anchors, aliases, tags and merge keys are refused with their position, never guessed. Python values are read only from literals.
 

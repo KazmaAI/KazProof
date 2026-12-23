@@ -10,20 +10,21 @@ from typing import Any
 from ..domain import records as r
 from ..domain.errors import Cancelled, InvalidInput
 from ..domain.wire import digest, is_time, plain, utc_text
-from ..evidence.assess import ENGINE, SEVERITIES, Assessment, Assessor, decision_id
-from ..evidence.links import WITHDRAWN, decisions, proofs
+from ..evidence.assess import ENGINE, Assessment, Assessor, decision_id
+from ..evidence.links import SITE_PAGE, decisions, proofs
 from ..observe import affected
 from ..project import Project, Rule, load_project
 from ..storage.store import Change, Clock, Store, system_clock
-from . import comparing, extracting, linking, surface
+from . import comparing, extracting, linking, sites, surface
 from .capture import completeness, current_view, latest_snapshot, source_record, take, view_of
+from .findings import CLOSED, findings_for
 from .outcome import Outcome, count, table
 from .policy import moment_of, policy_digest, rule_wire
 from .tracing import title
 from .workspace import open_store
 
 BATCH = 1000
-CLOSED = ("closed", "withdrawn", "accepted")
+SHOWN = {"supported": "shown as written", "contradicted": "shown differently", "conflict": "in conflict", "insufficient": "not compared completely", "partial": "compared partly"}
 
 
 def cancelled() -> bool:
@@ -34,68 +35,8 @@ def cancelled() -> bool:
 def assessor(store: Store, project: Project, moment: str, *, reuse: bool = False) -> Assessor:
     return Assessor(store, [source_record(project, s) for s in project.sources], project.rules, moment,
                     current=lambda source: current_view(store, source), older=lambda ident: view_of(store, store.get(ident)), reuse=reuse,
-                    looked={r.named_id("source", k): v for k, v in (evaluated(store) or {}).get("snapshots", {}).items() if v}, max_age=project.max_age_days)
-
-
-def _rules(store: Store, item: Assessment) -> bool:
-    return store.get(item.occurrence.source).role == "obligation"
-
-
-def _product(item: Assessment) -> dict[str, str]:
-    """The state of the product that the decision rests on."""
-    return {e.id: e.content_digest or e.status for e in item.records if e.kind == "evidence"}
-
-
-def _same_product(store: Store, item: Assessment, found: r.Finding) -> r.Finding | None:
-    """A defect of the product stays open if only the policy was edited. A person has to confirm that the duty was lifted."""
-    before = (found.extra or {}).get("product")
-    if not before or not _rules(store, item):
-        return None
-    now = _product(item)
-    held = {i: now.get(i) or ((e := store.find(i)) and (e.content_digest or e.status)) for i in before}
-    if held != dict(before):
-        return None
-    done = "was removed from the policy" if item.state == "gone" else "was changed in the policy"
-    return replace(found, reason=f"The duty {done}, the product is the same. A person has to confirm that the duty was lifted.", extra={**plain(found.extra), "key": "policy"})
-
-
-def finding_for(store: Store, item: Assessment) -> r.Finding | None:
-    """Open, reopen or move a finding with its decision. A correction never closes it here."""
-    decision = item.decision
-    ident = r.make_id("finding", decision.id)
-    found = store.find(ident)
-    extra = plain(item.claim.extra) if item.claim.extra else {}
-    waits = found is not None and found.status not in (*CLOSED, "awaiting_verification")
-    if waits and decision.method != "review" and (item.state == "gone" or decision.verdict not in ("contradicted", "conflict")) and (kept := _same_product(store, item, found)):
-        return kept
-    if item.state == "gone":
-        if waits:
-            # Without the key of the decision, the finding opens again if the same wrong statement returns.
-            return replace(found, status="awaiting_verification", reason=item.reasons[0], extra={"key": "gone"})
-        return None
-    if decision.method == WITHDRAWN and waits:
-        return replace(found, status="awaiting_verification", reason=decision.reason, extra={"key": decision.dependency_key})
-    if decision.verdict in ("contradicted", "conflict"):
-        if found is not None and (found.extra or {}).get("key") == decision.dependency_key:
-            return None
-        if found is None and decision.supersedes and decision.method == "carried":
-            return None  # The imported finding already describes it.
-        kind = "conflict" if decision.verdict == "conflict" else "contradiction"
-        severity = extra.get("severity") if extra.get("severity") in SEVERITIES else "Medium"
-        owner = decision.decision_owner or "unassigned"
-        fields = dict(type=kind, severity=severity, title=item.claim.text[:300], owner=owner, actual=decision.reason,
-                      impact=extra.get("impact") or "Not stated. Severity is the default until a reviewer sets it.",
-                      extra={"key": decision.dependency_key, **({"product": _product(item)} if _rules(store, item) else {})})
-        if found is None:
-            return r.Finding(id=ident, rev=1, project=store.project, decisions=(decision.id,), status="open", **fields)
-        reopened = found.status in (*CLOSED, "awaiting_verification")
-        keep = {k: getattr(found, k) for k in ("severity", "impact", "owner")} if not reopened or found.severity != "Medium" else {}
-        return replace(found, status="open" if reopened else found.status, reason="The evidence contradicts the statement again." if reopened else found.reason,
-                       **{**fields, **keep})
-    if waits and decision.verdict in ("supported", "partial"):
-        return replace(found, status="awaiting_verification", reason="The newest evidence no longer contradicts the statement.",
-                       extra={"key": decision.dependency_key})
-    return None
+                    looked={r.named_id("source", k): v for k, v in (evaluated(store) or {}).get("snapshots", {}).items() if v}, max_age=project.max_age_days,
+                    sites=project.sites, past=lambda source: sites.past(store, source))
 
 
 def packet_id(item: Assessment) -> str | None:
@@ -141,10 +82,10 @@ def write(store: Store, change: Change, items: Iterable[Assessment], run: str, o
             change.save(record)
         if item.decision is None:
             continue
-        if (finding := finding_for(store, item)) is not None:
-            change.save(finding)
         if item.state in ("stale", "gone") and (packet := packet_for(store, item, run, ordinal)) is not None:
             change.save(packet)
+    for finding in findings_for(store, items):
+        change.save(finding)
 
 
 def inputs(store: Store, project: Project, moment: str) -> dict[str, Any]:
@@ -153,7 +94,7 @@ def inputs(store: Store, project: Project, moment: str) -> dict[str, Any]:
     return {"engine": ENGINE, "policy": policy_digest(project), "moment": moment, "snapshots": snapshots,
             "statements": store.last_change(affected.AUTHORED, ignoring=affected.EVALUATION),
             "sources": {s.id: {k: v for k, v in plain(source_record(project, s)).items() if k not in ("id", "rev", "project")} for s in project.sources},
-            "rules": [rule_wire(x) for x in project.rules], **({"max_age_days": project.max_age_days} if project.max_age_days else {})}
+            "rules": [rule_wire(x) for x in project.rules], **({"sites": [plain(s) for s in project.sites], "captured": sites.captured(store, project)} if project.sites else {}), **({"max_age_days": project.max_age_days} if project.max_age_days else {})}
 
 
 def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: bool = False, only: Mapping[str, Any] | None = None,
@@ -198,7 +139,7 @@ def ensure(store: Store, project: Project, moment: str, *, actor: str) -> None:
         evaluate(store, project, moment, actor=actor, noted=None if told is None else {surface.GAP: told})
 
 
-INPUTS = ("engine", "policy", "moment", "snapshots", "statements", "sources", "rules", "max_age_days")
+INPUTS = ("engine", "policy", "moment", "snapshots", "statements", "sources", "rules", "max_age_days", "sites", "captured")
 
 
 def evaluated(store: Store) -> dict[str, Any] | None:
@@ -234,17 +175,22 @@ def standing(store: Store) -> dict[str, Any]:
     """Totals of the current state, computed from the records alone."""
     verdicts: Counter[str] = Counter()
     basis: Counter[str] = Counter()
+    pages: Counter[str] = Counter()
     decided = set()
-    current = decisions(store)
-    for decision in current:
-        decided.add(r.split_ref(decision.occurrence)[0])
+    current, shown_ = [], {o.id for o in store.heads("occurrence") if o.method == SITE_PAGE}
+    for decision in decisions(store):
+        decided.add(place := r.split_ref(decision.occurrence)[0])
+        if place in shown_:
+            pages[decision.verdict] += 1  # A whole page of a site is no statement of a document.
+            continue
+        current.append(decision)
         verdicts[decision.verdict] += 1
         basis[decision.basis] += 1
     needless = exemption(store, (evaluated(store) or {}).get("moment"))
     places: Counter[str] = Counter()
     linked: Counter[str] = Counter()
     for occurrence in store.heads("occurrence"):
-        if occurrence.state != "removed":
+        if occurrence.state != "removed" and occurrence.id not in shown_:
             places[occurrence.status] += 1
             linked["decided" if occurrence.id in decided else needless(occurrence) or "unlinked"] += 1
     findings = Counter(f.status for f in store.heads("finding"))
@@ -257,7 +203,7 @@ def standing(store: Store) -> dict[str, Any]:
     sort = lambda c: dict(sorted(c.items()))  # noqa: E731
     pairs = Counter(c.relation for c in comparing.work(store))
     shown = surface.recorded(store)
-    return {"verdicts": sort(verdicts), "comparisons": sort(pairs), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"], "set_aside": linked["set aside"],
+    return {"verdicts": sort(verdicts), "pages": sort(pages), "comparisons": sort(pairs), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"], "set_aside": linked["set aside"],
             "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
             "undecided": undecided, "unclassified": unclassified, "duties": duties(store, decided),
             "undocumented": sum(len((c.extra or {}).get(surface.GAP, ())) for c in shown), "unread": sum(bool(c.inaccessible) for c in shown)}
@@ -286,14 +232,14 @@ def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]
 
 def incomplete(state: dict[str, Any]) -> bool:
     """True while something required is unknown, unresolved or waiting for a reviewer."""
-    return bool(state["verdicts"].get("insufficient") or state["verdicts"].get("partial") or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"]
+    return bool(any(state[k].get(v) for k in ("verdicts", "pages") for v in ("insufficient", "partial")) or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"]
                 or any(n for k, n in state["occurrences"].items() if k != "resolved")
                 or any(n for k, n in state["evidence"].items() if k not in ("resolved", "moved")))
 
 
 def summary_line(state: dict[str, Any]) -> str:
     verdicts = {k: n - (state["undecided"] if k == "insufficient" else 0) for k, n in state["verdicts"].items()}
-    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else [])
+    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + [f"{count(n, 'page')} {SHOWN[k]}" for k, n in state["pages"].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else [])
     return ", ".join([*parts, f"{state['review'] + state['undecided']} waiting for a person", count(open_findings(state), "open finding"),
                       *([count(sum(state["comparisons"].values()), "point") + " to review in documents"] if state["comparisons"] else []),
                       *([count(state["undocumented"], "public name") + " in no document"] if state["undocumented"] else [])])
@@ -313,13 +259,14 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
         links = linking.refresh(store, project, actor=actor)
         public = surface.refresh(store, project, actor=actor)
+        shown = sites.refresh(store, project, actor=actor)
         pairs = comparing.follow(store, project, moment, actor=actor)
         run = evaluate(store, project, moment, actor=actor, noted={surface.GAP: surface.gaps(store)}).id
         state = standing(store)
-    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + pairs.notes + (public.notes if public else [])
+    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
     partial = incomplete(state) or completeness(reports) != "complete"
     opened = open_findings(state)
-    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), ("open findings", opened), ("not linked", state["unlinked"]),
+    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *((f"pages {SHOWN[k]}", n) for k, n in state["pages"].items()), ("open findings", opened), ("not linked", state["unlinked"]),
                                                ("waiting for a person", state["review"] + state["undecided"]),
                                                *((f"{relation} in documents", n) for relation, n in state["comparisons"].items()),
                                                *([("public names in no document", state["undocumented"])] if state["undocumented"] else []),
@@ -341,8 +288,9 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
     project = load_project(config, state_dir=state_dir)
     moment = moment_of(project, as_of, clock)
     with open_store(project, clock=clock) as store:
-        record = store.get(ident)
+        record, about = store.get(ident), []
         if record.kind == "finding":
+            about = _finding(store, record)
             record = store.get(record.decisions[0])
         if record.kind == "decision":
             record = store.get(r.split_ref(record.occurrence)[0])
@@ -353,8 +301,8 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
         else:
             raise InvalidInput("explain expects a claim, occurrence, decision or finding ID")
         worker = assessor(store, project, moment)
-        places, lines = [], [claim.text, *table([("claim", claim.ref), ("scope", _scope(claim.scope)),
-                                                 ("states", _predicate(claim))])]
+        pair = any(o.method == SITE_PAGE for o in occurrences)
+        places, lines = [], [*about, claim.text, *table([("claim", claim.ref), *([] if pair else [("scope", _scope(claim.scope)), ("states", _predicate(claim))])])]
         for occurrence in occurrences:
             items = worker.assess(occurrence.id)
             place = {"occurrence": r.to_wire(occurrence), "questions": []}
@@ -373,6 +321,15 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
             places.append(place)
         result = {"claim": r.to_wire(claim), "moment": moment, "occurrences": places}
     return Outcome("explain", result, lines)
+
+
+def _finding(store: Store, found: r.Finding) -> list[str]:
+    """What a finding says, and the other places that share it."""
+    lines = [f"{found.severity}  {found.status}  {found.actual}", *([f"  {found.impact}"] if found.impact else []), *([f"  {found.reason}"] if found.reason else [])]
+    if len(found.decisions) > 1:
+        places = [title(store, r.split_ref(store.get(d).occurrence)[0]) for d in found.decisions]
+        lines += [f"  in {count(len(places), 'place')}", *(f"    {x}" for x in places[:20]), *([f"    and {len(places) - 20} more"] if len(places) > 20 else [])]
+    return [*lines, ""]
 
 
 def _question(store: Store, item: Assessment) -> dict[str, Any]:

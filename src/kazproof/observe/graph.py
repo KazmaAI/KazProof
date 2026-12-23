@@ -40,6 +40,8 @@ def _split(node: str) -> tuple[str, str]:
 
 
 def describe(selector: r.Selector) -> str:
+    if selector.form == "counterpart":
+        return f"decides what readers get for {selector.context[0]}"
     if selector.form in ("interface", "invocation"):
         return f"helps to define {'the command' if selector.form == 'invocation' else ''} {selector.key}".replace("  ", " ")
     detail = {"quote": "a quoted passage", "lines": "lines", "file": "the file", "bytes": "a byte range", "page": "a page"}.get(selector.form)
@@ -98,7 +100,7 @@ class Graph:
             selector = self.record(self.record(ident).selector)
             yield Edge("selector", node, selector.id, describe(selector))
         for selector in self.trees(source):
-            if selector.form in ("interface", "invocation"):
+            if selector.form in ("interface", "invocation", "counterpart"):
                 continue  # The files behind it are known one by one.
             wanted = selector.key.removeprefix("file:") if selector.form == "absence" and selector.key.startswith("file:") else selector.path
             if select.matches(wanted, path):

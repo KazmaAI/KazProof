@@ -115,6 +115,8 @@ EN = register(Language(
     narrative=r"^(?:welcome\b|hello\b|thank you\b|thanks\b|happy\b|enjoy\b|congratulations\b|(?:for|to) (?:more|further|details|learn)\b|for (?:help|questions)\b|see\b|learn (?:more|how)\b"
               r"|read (?:more|on)\b|more (?:details|information)\b|(?:this|the following) (?:guide|page|article|section|chapter|document|tutorial|topic|table|list|manual)s?\s+(?:\w+ly\s+)?"
               r"(?:explain|describe|show|cover|help|list|introduce|walk|contain|give|outline|summarize|teache?)s?\b|in this (?:guide|page|article|section|chapter|tutorial|topic)\b|we hope\b|let's\b)",
+    notices=r"(?:notes?|warnings?|tips?|hints?|info(?:rmation)?|important|cautions?|danger|attention|see also|example)",
+    errors=r"^(?:error )?(?:40[0-9]|41[0-9]|42[0-9]|50[0-9])(?!\w)(?: ?[-:|] ?| |$)(?:.{0,40}$)?|\bpage (?:was )?not found\b|\binternal server error\b|\bapplication error\b|\bservice unavailable\b|\bbad gateway\b|\baccess denied\b",
     limits=r"^(?:after|before|until|once)\b",
     attached=r"(?<!\bis )(?<!\bare )(?<!\bbe )(?<!\bwas )(?<!\bwere )(?<!\bbeen )(?<!\bnot )(?<!\bonly )(?<!\balso )(?<!\bstill )(?<!\bhave )(?<!\bhas )"
              r"\b(?:created|opened|signed|registered|purchased|made|issued|placed|dated|released|published|received|submitted|bought|sent|paid|joined|uploaded|installed)$",

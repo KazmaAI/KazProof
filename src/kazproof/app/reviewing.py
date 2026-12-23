@@ -9,13 +9,14 @@ from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import utc_text
 from ..evidence.assess import Assessment, decision_id
-from ..evidence.links import DERIVED, decisions, linked
+from ..evidence.links import DERIVED, SITE_PAGE, decisions, linked
 from ..evidence.resolve import resolve
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
 from . import comparing
-from .auditing import assessor, evaluated, finding_for, inputs, moment_of, waiting
+from .auditing import assessor, evaluated, inputs, moment_of, waiting
 from .capture import current_view
+from .findings import findings_for
 from .outcome import Outcome, count
 from .tracing import title
 from .workspace import open_store
@@ -133,8 +134,7 @@ def decide(config: Path, ident: str, *, verdict: str, reason: str, question: str
                     if record.kind != "decision":
                         change.save(record)
                 change.put(decision)
-                finding = finding_for(store, replace(item, decision=decision, state="revised"))
-                if finding is not None:
+                for finding in findings_for(store, [replace(item, decision=decision, state="revised")]):
                     change.save(finding)
                 for packet in pending.get(item.occurrence.id, ()):
                     if any(i.startswith(decision.id) for i in packet.items):
@@ -157,6 +157,7 @@ def classify(config: Path, idents: list[str], *, disposition: str, reason: str, 
             record = store.get(r.split_ref(record.claim)[0]) if record.kind == "occurrence" else record
             if record.kind != "claim":
                 raise InvalidInput(f"name a claim or occurrence, {ident} is a {record.kind}")
+            _own(store, record)
             claims[record.id] = record
         decided = [c.id for c in claims.values() if disposition in ("narrative", "example") and linked(store, c.id)]
         if decided:
@@ -176,7 +177,13 @@ def _claim(store: Store, ident: str) -> r.Claim:
         record = store.get(r.split_ref(record.claim)[0])
     if record.kind != "claim":
         raise InvalidInput(f"name a claim or occurrence, {ident} is a {record.kind}")
+    _own(store, record)
     return record
+
+
+def _own(store: Store, claim: r.Claim) -> None:
+    if any(o.method == SITE_PAGE for o in store.referrers(claim.id, kind="occurrence", role="claim")):
+        raise Conflict(f"{claim.id} compares a page with its site and has no other evidence. Describe a deliberate difference with [[sites.omissions]] in the project file")
 
 
 def link(config: Path, ident: str, *, source: str, path: str | None = None, key: str | None = None, lines: tuple[int, ...] = (), quote: str | None = None, option: str | None = None,

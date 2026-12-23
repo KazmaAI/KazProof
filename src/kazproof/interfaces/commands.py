@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import auditing, authoring, baselines, capture, comparing, extracting, importing, observing, reviewing, surface, tracing, workspace
+from ..app import auditing, authoring, baselines, capture, comparing, extracting, importing, observing, reviewing, sites, surface, tracing, workspace
 from ..app.outcome import Outcome
 from ..domain.errors import InvalidInput
 
@@ -115,6 +115,11 @@ def register(commands) -> None:
     cmd = _add(commands, "inventory", "list public commands, options and registry names that no document describes",
                lambda a: surface.inventory(a.config, capture=not a.no_snapshot, status=a.status, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("--status", action="append", default=[], choices=surface.STATES, help="list the names with this status, repeatable")
+    cmd.add_argument("--no-snapshot", action="store_true", help="use the snapshots that already exist")
+    cmd.add_argument("--actor", default="operator")
+    cmd = _add(commands, "site", "compare the written pages with a captured site",
+               lambda a: sites.site(a.config, a.site, capture=not a.no_snapshot, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("--site", action="append", default=[], metavar="ID", help="compare only this site, repeatable")
     cmd.add_argument("--no-snapshot", action="store_true", help="use the snapshots that already exist")
     cmd.add_argument("--actor", default="operator")
     cmd = _add(commands, "audit", "capture sources, evaluate every linked statement and record decisions",

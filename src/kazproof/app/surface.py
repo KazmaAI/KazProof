@@ -13,6 +13,7 @@ from ..domain.errors import InvalidInput
 from ..domain.wire import digest, plain
 from ..evidence.inventory import VERSION, Catalog, Mentions, excused, programs, registry
 from ..evidence.interface import VERSION as INTERFACE
+from ..evidence.links import SITE_PAGE
 from ..evidence.view import Unreadable, View
 from ..observe import affected
 from ..project import Project, load_project
@@ -55,7 +56,7 @@ def _statements(store: Store, pages: Iterable[str]) -> dict[str, list[r.Occurren
     found: dict[str, list[r.Occurrence]] = defaultdict(list)
     for name in pages:
         for item in store.referrers(name, kind="occurrence", role="source"):
-            if item.state == "current" and item.status == "resolved":
+            if item.state == "current" and item.status == "resolved" and item.method != SITE_PAGE:
                 found[r.split_ref(item.claim)[0]].append(item)
     return found
 

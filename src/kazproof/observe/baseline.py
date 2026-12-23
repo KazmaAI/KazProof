@@ -39,6 +39,8 @@ def freeze(store: Store, basis: dict[str, Any], rules: list[dict[str, Any]]) -> 
     """Store the manifest of the current state. The same state always gives the same digest."""
     members = {}
     needed = store.ever_referenced("snapshot") | {ident for ident in basis["snapshots"].values() if ident}
+    for site in basis.get("sites", ()):  # Earlier captures explain which texts of a site are old.
+        needed |= set(store.recorded("snapshot", source=r.named_id("source", site["source"])))
     for kind in KINDS:
         lines = [f"{i} {v} {d}\n" for i, v, d in store.digests(kind) if kind != "snapshot" or i in needed]
         members[kind] = {"count": len(lines), "blob": store.blobs.put("".join(lines).encode("ascii"))}

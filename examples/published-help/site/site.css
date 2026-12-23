@@ -1,0 +1,5 @@
+.warning { border-left: 4px solid; padding: 0 1rem; }
+
+@media (max-width: 600px) {
+  .sidebar, .warning { display: none; }
+}

@@ -1,0 +1,403 @@
+# A second set, labelled before the rules saw it.
+# First run: 31 of 37 pages. Two labels were wrong (an icon counted as text, one column named by one cell). A lost notice was reported twice, a closed dialog
+# counted as text, and typographic dashes in commands were missed. Later rules saw it.
+[[case]]
+name = "a heading that links to itself and a reading time"
+written = '''
+# Backups
+
+## Before you start
+
+You need an account and 2 GB of free space.
+'''
+shown = '''<h1>Backups</h1><h2 id="before"><a href="#before">Before you start</a></h2><p>You need an account and 2&nbsp;GB of free space.</p>'''
+[[case]]
+name = "an inline icon with a name for screen readers"
+written = '''
+# Backups
+
+Open **Settings** > **Backups**.
+'''
+shown = '''<h1>Backups</h1><p>Open <strong>Settings</strong> <span class="icon" aria-hidden="true">›</span> &gt; <strong>Backups</strong>.</p>'''
+[[case]]
+name = "definition list from a table of terms"
+written = '''
+# Terms
+
+| Term | Meaning |
+|---|---|
+| Archive | A read-only copy |
+| Snapshot | A copy of one moment |
+'''
+shown = '''<h1>Terms</h1><table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody><tr><td>Archive</td><td>A copy</td></tr><tr><td>Snapshot</td><td>A copy of one moment</td></tr></tbody></table>'''
+finds = ["Medium wording: read-only"]
+[[case]]
+name = "nested lists"
+written = '''
+# Roles
+
+- Reader
+  - sees records
+  - exports records
+- Editor
+  - changes records
+'''
+shown = '''<h1>Roles</h1><ul><li>Reader<ul><li>sees records</li><li>exports records</li></ul></li><li>Editor<ul><li>changes records</li></ul></li></ul>'''
+[[case]]
+name = "a lost item of a nested list"
+written = '''
+# Roles
+
+- Reader
+  - sees records
+  - exports records
+- Editor
+  - changes records
+'''
+shown = '''<h1>Roles</h1><ul><li>Reader<ul><li>sees records</li></ul></li><li>Editor<ul><li>changes records</li></ul></li></ul>'''
+finds = ["Medium missing: exports records"]
+[[case]]
+name = "a must that became a may"
+written = '''
+# Passwords
+
+Passwords must have at least 12 characters.
+'''
+shown = '''<h1>Passwords</h1><p>Passwords may have at least 12 characters.</p>'''
+finds = ["High meaning: “must” became “may”"]
+[[case]]
+name = "at least became at most"
+written = '''
+# Passwords
+
+Passwords have at least 12 characters.
+'''
+shown = '''<h1>Passwords</h1><p>Passwords have at most 12 characters.</p>'''
+finds = ["High value: “least” became “most”"]
+[[case]]
+name = "another unit"
+written = '''
+# Retention
+
+Logs are kept for 6 months.
+'''
+shown = '''<h1>Retention</h1><p>Logs are kept for 6 weeks.</p>'''
+finds = ["High value: weeks"]
+[[case]]
+name = "a price with separators"
+written = '''
+# Limits
+
+The limit is 10,000 records per day.
+'''
+shown = '''<h1>Limits</h1><p>The limit is 10000 records per day.</p>'''
+finds = ["Low spelling: 10000"]
+[[case]]
+name = "a note that only prints"
+written = '''
+# Export
+
+Exports contain personal data and must not be shared.
+'''
+shown = '''<h1>Export</h1><p class="print-only">Exports contain personal data and must not be shared.</p>'''
+styles = ".print-only { display: none } @media print { .print-only { display: block } }"
+finds = ["High hidden: hides it"]
+[[case]]
+name = "a menu that is hidden on small screens"
+written = '''
+# Export
+
+Choose a format.
+'''
+shown = '''<h1>Export</h1><p>Choose a format.</p></main><nav class="menu"><a href="/en/">Home</a></nav><main>'''
+styles = "@media (max-width: 40em) { .menu { display: none } }"
+[[case]]
+name = "a table column hidden on small screens"
+written = '''
+# Plans
+
+| Plan | Price | Note |
+|---|---|---|
+| Free | 0 | No support |
+| Team | 12 | Mail support |
+'''
+shown = '''<h1>Plans</h1><table><thead><tr><th>Plan</th><th>Price</th><th class="extra">Note</th></tr></thead><tbody>
+<tr><td>Free</td><td>0</td><td class="extra">No support</td></tr><tr><td>Team</td><td>12</td><td class="extra">Mail support</td></tr></tbody></table>'''
+styles = "@media screen and (max-width: 480px) { td.extra, th.extra { display: none } }"
+finds = ["High hidden: No support", "Medium hidden: Note", "Medium hidden: Mail support"]
+[[case]]
+name = "a component that was left out"
+written = '''
+# Restart
+
+Restarting ends all sessions.
+
+:::danger Data loss
+Unsaved work is lost.
+:::
+
+Press Restart.
+'''
+shown = '''<h1>Restart</h1><p>Restarting ends all sessions.</p><p>Press Restart.</p>'''
+finds = ["High missing: Unsaved work is lost"]
+[[case]]
+name = "the title of a notice"
+written = '''
+# Restart
+
+:::danger Data loss
+Unsaved work is lost.
+:::
+'''
+shown = '''<h1>Restart</h1><div class="alert alert-danger" role="alert"><p class="alert-title">Data loss</p><p>Unsaved work is lost.</p></div>'''
+[[case]]
+name = "code in one line"
+written = '''
+# Restart
+
+Run `records restart --force` as an administrator.
+'''
+shown = '''<h1>Restart</h1><p>Run <code>records restart -–force</code> as an administrator.</p>'''
+finds = ["Medium layout: other characters"]
+[[case]]
+name = "a command with a typographic dash"
+written = '''
+# Restart
+
+```sh
+records restart --force
+```
+'''
+shown = '''<h1>Restart</h1><pre><code>records restart –force
+</code></pre>'''
+finds = ["Medium spelling: records restart"]
+[[case]]
+name = "an example without its last line"
+written = '''
+# Configure
+
+```toml
+[server]
+port = 8080
+timeout = 30
+```
+'''
+shown = '''<h1>Configure</h1><pre><code class="language-toml">[server]
+port = 8080
+</code></pre>'''
+finds = ["High value: timeout"]
+[[case]]
+name = "two sections in another order"
+written = '''
+# Guide
+
+## Install
+
+Copy the files.
+
+## Configure
+
+Open the settings.
+'''
+shown = '''<h1>Guide</h1><h2>Configure</h2><p>Open the settings.</p><h2>Install</h2><p>Copy the files.</p>'''
+[[case]]
+name = "a page joined to one line"
+written = '''
+# Guide
+
+Copy the files. Then open
+the settings and choose *Archive*.
+'''
+shown = '''<h1>Guide</h1><p>Copy the files. Then open the settings and choose <em>Archive</em>.</p>'''
+[[case]]
+name = "a paragraph that a site splits"
+written = '''
+# Guide
+
+Copy the files to the server and open the settings afterwards.
+'''
+shown = '''<h1>Guide</h1><p>Copy the files to the server</p><p>and open the settings afterwards.</p>'''
+[[case]]
+name = "related pages below the text"
+written = '''
+# Guide
+
+Copy the files.
+'''
+shown = '''<h1>Guide</h1><p>Copy the files.</p><nav class="pagination"><a href="/en/">Previous<br>Home</a></nav>'''
+[[case]]
+name = "a date of the last change"
+written = '''
+# Guide
+
+Copy the files.
+'''
+shown = '''<h1>Guide</h1><p>Copy the files.</p><p class="meta">Last updated on 3 May 2027</p>'''
+options = {generated = ["Last updated on *"]}
+[[case]]
+name = "a deliberate omission"
+written = '''
+# Guide
+
+Copy the files.
+
+## For the support team
+
+Ask for the customer number.
+'''
+shown = '''<h1>Guide</h1><p>Copy the files.</p>'''
+options = {}
+finds = ["Medium section: For the support team"]
+[[case]]
+name = "a description without its negation"
+written = '''
+---
+title: Exports
+description: Exports do not contain passwords.
+---
+
+Exports are files.
+'''
+title = "Exports"
+head = '''<meta name="description" content="Exports contain passwords.">'''
+shown = '''<h1>Exports</h1><p>Exports are files.</p>'''
+finds = ["High description: do not"]
+[[case]]
+name = "a shortened description"
+written = '''
+---
+title: Exports
+description: Exports are files with all records of a project, in a format of your choice.
+---
+
+Exports are files.
+'''
+title = "Exports"
+head = '''<meta name="description" content="Exports are files with all records of a project…">'''
+shown = '''<h1>Exports</h1><p>Exports are files.</p>'''
+[[case]]
+name = "another language in the head"
+written = '''
+# Guide
+
+Copy the files.
+'''
+shown = '''<!doctype html><html lang="de"><head><title>Guide</title></head><body><main><h1>Guide</h1><p>Copy the files.</p></main></body></html>'''
+finds = ["Medium language: de"]
+[[case]]
+name = "an untranslated heading"
+lang = "ar"
+written = '''
+# الدليل
+
+## التثبيت
+
+انسخ الملفات.
+'''
+shown = '''<h1>الدليل</h1><h2>Installation</h2><p>انسخ الملفات.</p>'''
+finds = ["Medium wording: Installation"]
+[[case]]
+name = "Arabic letters in other forms"
+lang = "ar"
+written = '''
+# الدليل
+
+انسخ الملفات إلى الخادم، ثم افتح الإعدادات.
+'''
+shown = '''<h1>الدليل</h1><p>انسخ الملفّات إلى الخادم، ثم افتح الإعدادات.</p>'''
+finds = ["Low spelling: الملف"]
+[[case]]
+name = "an Arabic warning that disappeared"
+lang = "ar"
+written = '''
+# حذف مشروع
+
+:::warning
+لا يمكن التراجع عن حذف المشروع.
+:::
+
+اضغط حذف.
+'''
+shown = '''<h1>حذف مشروع</h1><p>اضغط حذف.</p>'''
+finds = ["High missing: لا يمكن التراجع"]
+[[case]]
+name = "an Arabic table"
+lang = "ar"
+written = '''
+# الخطط
+
+| الخطة | السجلات |
+|---|---|
+| المجانية | 100 |
+| الفريق | 5000 |
+'''
+shown = '''<h1>الخطط</h1><table><tr><th>الخطة</th><th>السجلات</th></tr><tr><td>المجانية</td><td>١٠٠</td></tr><tr><td>الفريق</td><td>٥٠٠</td></tr></table>'''
+finds = ["High value: 500"]
+[[case]]
+name = "Arabic steps in another order"
+lang = "ar"
+written = '''
+# التحديث
+
+1. أنشئ نسخة احتياطية.
+2. أوقف الخدمة.
+3. ثبّت التحديث.
+'''
+shown = '''<h1>التحديث</h1><ol><li>أوقف الخدمة.</li><li>ثبّت التحديث.</li><li>أنشئ نسخة احتياطية.</li></ol>'''
+finds = ["High order: نسخة احتياطية"]
+[[case]]
+name = "a must in Arabic became optional"
+lang = "ar"
+written = '''
+# كلمات المرور
+
+يجب أن تتكون كلمة المرور من 12 حرفًا.
+'''
+shown = '''<h1>كلمات المرور</h1><p>يمكن أن تتكون كلمة المرور من 12 حرفًا.</p>'''
+finds = ["High meaning: يجب"]
+[[case]]
+name = "an old Arabic label in the footer"
+lang = "ar"
+written = '''
+# الدليل
+
+انسخ الملفات.
+'''
+shown = '''<h1>الدليل</h1><p>انسخ الملفات.</p></main><aside>footer.contact</aside><main>'''
+strings = {ar = {"footer.contact" = "اتصل بنا"}}
+finds = ["Medium string: footer.contact"]
+[[case]]
+name = "a dialog that opens on demand"
+written = '''
+# Guide
+
+Copy the files.
+'''
+shown = '''<h1>Guide</h1><p>Copy the files.</p><dialog><p>Send us your opinion.</p></dialog>'''
+[[case]]
+name = "text that only a script shows"
+written = '''
+# Guide
+
+Exports end after 30 minutes.
+'''
+shown = '''<h1>Guide</h1><noscript><p>Exports end after 30 minutes.</p></noscript>'''
+finds = ["Medium missing: 30 minutes"]
+[[case]]
+name = "white text for nobody"
+written = '''
+# Guide
+
+Exports end after 30 minutes.
+'''
+shown = '''<h1>Guide</h1><p hidden>Exports end after 30 minutes.</p>'''
+finds = ["Medium hidden: 30 minutes"]
+[[case]]
+name = "an emoji and a keyboard key"
+written = '''
+# Guide :rocket:
+
+Press <kbd>Ctrl</kbd>+<kbd>S</kbd>.
+'''
+title = "Guide"
+shown = '''<h1>Guide 🚀</h1><p>Press <kbd>Ctrl</kbd>+<kbd>S</kbd>.</p>'''

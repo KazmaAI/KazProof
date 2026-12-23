@@ -1,0 +1,195 @@
+"""Open, reopen and move findings with the decisions that they describe. A correction never closes one here."""
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
+from typing import Any
+
+from ..domain import records as r
+from ..domain.wire import plain
+from ..evidence import site
+from ..evidence.assess import SEVERITIES, Assessment
+from ..evidence.links import SITE_PAGE, WITHDRAWN
+from ..storage.store import Store
+
+CLOSED = ("closed", "withdrawn", "accepted")
+WRONG = ("contradicted", "conflict")
+
+
+def _rules(store: Store, item: Assessment) -> bool:
+    return store.get(item.occurrence.source).role == "obligation"
+
+
+def _product(item: Assessment) -> dict[str, str]:
+    """The state of the product that the decision rests on."""
+    return {e.id: e.content_digest or e.status for e in item.records if e.kind == "evidence"}
+
+
+def _same_product(store: Store, item: Assessment, found: r.Finding) -> r.Finding | None:
+    """A defect of the product stays open if only the policy was edited. A person has to confirm that the duty was lifted."""
+    before = (found.extra or {}).get("product")
+    if not before or not _rules(store, item):
+        return None
+    now = _product(item)
+    held = {i: now.get(i) or ((e := store.find(i)) and (e.content_digest or e.status)) for i in before}
+    if held != dict(before):
+        return None
+    done = "was removed from the policy" if item.state == "gone" else "was changed in the policy"
+    return replace(found, reason=f"The duty {done}, the product is the same. A person has to confirm that the duty was lifted.", extra={**plain(found.extra), "key": "policy"})
+
+
+def finding_for(store: Store, item: Assessment) -> r.Finding | None:
+    """Open, reopen or move a finding with its decision. A correction never closes it here."""
+    decision = item.decision
+    ident = r.make_id("finding", decision.id)
+    found = store.find(ident)
+    extra = plain(item.claim.extra) if item.claim.extra else {}
+    waits = found is not None and found.status not in (*CLOSED, "awaiting_verification")
+    if waits and decision.method != "review" and (item.state == "gone" or decision.verdict not in ("contradicted", "conflict")) and (kept := _same_product(store, item, found)):
+        return kept
+    if item.state == "gone":
+        if waits:
+            # Without the key of the decision, the finding opens again if the same wrong statement returns.
+            return replace(found, status="awaiting_verification", reason=item.reasons[0], extra={"key": "gone"})
+        return None
+    if decision.method == WITHDRAWN and waits:
+        return replace(found, status="awaiting_verification", reason=decision.reason, extra={"key": decision.dependency_key})
+    if decision.verdict in ("contradicted", "conflict"):
+        if found is not None and (found.extra or {}).get("key") == decision.dependency_key:
+            return None
+        if found is None and decision.supersedes and decision.method == "carried":
+            return None  # The imported finding already describes it.
+        kind = "conflict" if decision.verdict == "conflict" else "contradiction"
+        severity = extra.get("severity") if extra.get("severity") in SEVERITIES else "Medium"
+        owner = decision.decision_owner or "unassigned"
+        fields = dict(type=kind, severity=severity, title=item.claim.text[:300], owner=owner, actual=decision.reason,
+                      impact=extra.get("impact") or "Not stated. Severity is the default until a reviewer sets it.",
+                      extra={"key": decision.dependency_key, **({"product": _product(item)} if _rules(store, item) else {})})
+        if found is None:
+            return r.Finding(id=ident, rev=1, project=store.project, decisions=(decision.id,), status="open", **fields)
+        reopened = found.status in (*CLOSED, "awaiting_verification")
+        keep = {k: getattr(found, k) for k in ("severity", "impact", "owner")} if not reopened or found.severity != "Medium" else {}
+        return replace(found, status="open" if reopened else found.status, reason="The evidence contradicts the statement again." if reopened else found.reason,
+                       **{**fields, **keep})
+    if waits and decision.verdict in ("supported", "partial"):
+        return replace(found, status="awaiting_verification", reason="The newest evidence no longer contradicts the statement.",
+                       extra={"key": decision.dependency_key})
+    return None
+
+
+# Differences between a written page and a site -------------------------------------------------------------------
+
+def findings_for(store: Store, items: Iterable[Assessment]) -> list[r.Finding]:
+    """New and changed findings of one batch. A site can have several on one page and one on many pages."""
+    result: dict[str, r.Finding] = {}
+    for item in items:
+        if item.decision is None:
+            continue
+        if item.occurrence.method != SITE_PAGE:
+            if (found := finding_for(store, item)) is not None:
+                result[found.id] = found
+            continue
+        points = _points(item)
+        if item.decision.method == "review" and item.decision.verdict in WRONG and not points:
+            if (found := finding_for(store, item)) is not None:  # A person saw what no rule did.
+                result[found.id] = found
+        name = _site(item)
+        groups: dict[str, list[site.Point]] = {}
+        for point in points:
+            groups.setdefault(_ident(item.decision.id, name, point), []).append(point)
+        for ident, members in groups.items():
+            result[ident] = _joined(store, result.get(ident) or store.find(ident), item, name, members)
+        for found in store.referrers(item.decision.id, kind="finding", role="decisions"):
+            now = result.get(found.id, found)
+            if found.id not in groups and _members(now) is not None and item.decision.id in now.decisions and not _blind(item, now):
+                result[found.id] = _left(store, now, item)
+    return list(result.values())
+
+
+def _site(item: Assessment) -> str:
+    return (item.claim.extra or {}).get("site", "")
+
+
+def _observed(item: Assessment) -> Mapping[str, Any] | None:
+    return next((e.observed for e in item.records if e.kind == "evidence" and isinstance(e.observed, Mapping) and "points" in e.observed), None)
+
+
+def _points(item: Assessment) -> list[site.Point]:
+    """What the decision holds against the site. A person can decide that all of it is right."""
+    observed = _observed(item)
+    if observed is None or item.decision.verdict not in WRONG:
+        return []
+    return [p for p in site.points_of(observed) if not p.open]
+
+
+def _ident(decision: str, name: str, point: site.Point) -> str:
+    """One defect that many pages share, such as an old label or a rule of a style sheet, is one finding."""
+    return r.make_id("finding", "site", name, point.kind, point.cause) if point.cause else r.make_id("finding", decision, site.key(point))
+
+
+def _members(found: r.Finding) -> dict[str, list[str]] | None:
+    members = (found.extra or {}).get("members")
+    return {k: list(v) for k, v in members.items()} if members is not None else None
+
+
+def _joined(store: Store, found: r.Finding | None, item: Assessment, name: str, points: list[site.Point]) -> r.Finding:
+    first = min(points, key=lambda p: SEVERITIES.index(p.severity))
+    keys = sorted({site.key(p)[:16] for p in points})
+    members = (_members(found) or {}) if found else {}
+    if found is not None and found.status == "awaiting_verification":
+        members = {}  # What the pages had before was gone, so only what is there now counts.
+    fresh = not set(keys) <= set(members.get(item.decision.id, ()))
+    members[item.decision.id] = keys
+    derived = min([first.severity, *([(found.extra or {}).get("severity", first.severity)] if found else [])], key=SEVERITIES.index)
+    shows = (found.extra or {}).get("shows") if found else None  # the page whose words describe the defect
+    common = dict(decisions=tuple(sorted(members)))
+    if shows == item.decision.id or shows not in members:
+        shows = item.decision.id
+        common.update(title=first.told[:300], actual=first.told)
+    extra = {"site": name, "difference": first.kind, "cause": first.cause, "severity": derived, "shows": shows, "members": dict(sorted(members.items()))}
+    if found is None:
+        return r.Finding(id=_ident(item.decision.id, name, first), rev=1, project=store.project, type=f"publication/{first.kind}", severity=derived, owner=item.decision.decision_owner or "publication",
+                         impact=site.IMPACT.get(first.kind, site.IMPACT[""]), status="open", extra=extra, **common)
+    again = found.status in ("closed", "awaiting_verification")
+    wider = found.status in ("accepted", "withdrawn") and fresh
+    changed = {"status": "open", "reason": "The site shows the same difference again." if again else f"The difference that was {found.status} now also concerns {item.occurrence.path}."} if again or wider else {}
+    severity = derived if found.severity == (found.extra or {}).get("severity") else found.severity  # A person may have changed it.
+    return replace(found, severity=severity, extra=extra, **common, **changed)
+
+
+def _words(store: Store, decision: str, keys: list[str]) -> str:
+    """How another page describes the defect."""
+    for ref in store.get(decision).evidence:
+        observed = store.get(r.split_ref(ref)[0]).observed
+        if isinstance(observed, Mapping) and "points" in observed:
+            return next((p.told for p in site.points_of(observed) if site.key(p)[:16] in keys), "")
+    return ""
+
+
+def _left(store: Store, found: r.Finding, item: Assessment) -> r.Finding:
+    """The page no longer has the defect. The last page that loses it moves the finding on."""
+    members = _members(found) or {}
+    members.pop(item.decision.id, None)
+    if members:
+        extra, words = {**plain(found.extra), "members": members}, {}
+        if extra["shows"] == item.decision.id:
+            extra["shows"] = min(members)
+            if told := _words(store, extra["shows"], members[extra["shows"]]):
+                words = dict(title=told[:300], actual=told)
+        return replace(found, decisions=tuple(sorted(members)), extra=extra, **words)
+    if found.status in (*CLOSED, "awaiting_verification"):
+        return found
+    reason = item.decision.reason if item.decision.method == WITHDRAWN else "A person decided that the page is right." if item.decision.method == "review" else "The site no longer shows this difference."
+    return replace(found, status="awaiting_verification", reason=reason)
+
+
+def _blind(item: Assessment, found: r.Finding) -> bool:
+    """Whether the page could not be examined well enough to say that a difference is gone."""
+    if item.decision.method == WITHDRAWN or item.decision.method == "review" and item.decision.verdict in ("supported", "partial"):
+        return False
+    observed, kind = _observed(item), (found.extra or {}).get("difference")
+    if observed is None:
+        return True
+    keys = (_members(found) or {}).get(item.decision.id, [])
+    return any(p.open and p.kind in ("page", "more") or p.kind == "more" or p.open and (p.kind == "style" and kind == "hidden" or p.kind == "string" and kind == "string" or site.key(p)[:16] in keys)
+               for p in site.points_of(observed))

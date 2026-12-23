@@ -24,7 +24,7 @@ class Unreadable(InvalidInput):
 
 class View:
     def __init__(self, source: str, snapshot: str, manifest: Manifest, content: Callable[[str], bytes]):
-        self.source, self.snapshot, self.manifest, self._content = source, snapshot, manifest, content
+        self.source, self.snapshot, self.manifest, self.content = source, snapshot, manifest, content
         self.entries = manifest.by_path()
         self.alignments: dict[tuple[str, str, str], list] = {}  # filled while selectors are followed
         self.differences: dict[str, Any] = {}
@@ -61,7 +61,7 @@ class View:
         entry = self.entries.get(path)
         if entry is None or entry.blob is None:
             raise Unreadable(f"{path} was not read ({entry.status if entry else 'absent'})")
-        return self._content(entry.blob)
+        return self.content(entry.blob)
 
     def text(self, path: str) -> Text:
         def build() -> Text:

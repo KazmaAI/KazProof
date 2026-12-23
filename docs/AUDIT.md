@@ -90,6 +90,16 @@ A `receipt` selector reads JUnit XML or a JSON file with `"format": "kazproof.re
 
 `review link --run NAME` says that a recorded test covers a statement. For a duty the run has to have tested the captured revision of the product, if its source is a `git` repository. A new revision makes the answer `insufficient` until the test runs again. A failed run of an earlier revision keeps the answer `contradicted`.
 
+## Pages of a site
+
+With `[[sites]]` every written page is one more statement: readers of the site get it as it was written. The question is `publication` and the owner is `publication`, whatever the page itself is about. The answer is `supported` if nothing differs, `contradicted` with every difference listed, and `insufficient` if the page, its style sheet or an expression in it could not be read. A page that was not captured never counts as missing.
+
+Each difference opens its own finding, with a type such as `publication/value`. Differences with the same cause, for example one rule of a style sheet or one old label, share a finding that lists its pages. It moves to `awaiting_verification` when the last page has lost it. A finding that a person accepted opens again if a further page shows the difference. While a page cannot be examined, its findings stay as they are.
+
+`review decide` can accept a page as it is, until its text or the site changes. A lasting exception belongs into `[[sites.omissions]]`, where it has a reason and a limit. [Compare a site](SITES.md) lists what is compared and what cannot be seen.
+
+An old text is only called old if a capture had it, so the history of the written source matters. Captures between two audits count too.
+
 ## Public names without a statement
 
 Every sentence of a guide can be right while a new option is missing from it. After each audit the public names of the product are compared with the statements that readers see: programs, commands, options and arguments from the code, and the entries of registries that the project file names. `kazproof inventory` lists the result.

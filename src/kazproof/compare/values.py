@@ -7,7 +7,7 @@ from decimal import Decimal
 import re
 from typing import Any, Literal
 
-from ..domain.records import Predicate
+from ..domain.records import Part, Predicate
 from ..extract.languages import key as folded
 from ..extract.languages import language as pack_for
 from ..extract.quantities import Fact, convert, facts, unit_name
@@ -25,6 +25,7 @@ class Judgment:
     state: Literal["agrees", "disagrees", "unknown"]
     reason: str
     complete: bool = False  # conditions and exceptions were compared too
+    parts: tuple[Part, ...] = ()  # differences that count one by one
 
 
 _SAME = {"percent", "ratio", "number"}

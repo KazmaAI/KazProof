@@ -1,0 +1,509 @@
+# Written pages and what a site shows for them. `finds` lists every difference with severity and kind, no entry means that the page is right.
+# This set was labelled while the rules were written.
+[[case]]
+name = "decorations of a generator"
+written = '''
+# Export records
+
+Records are kept for "30 days" -- not longer...
+
+## Limits {#limits}
+
+See the [limits](#limits) or <https://help.example.test/start>.
+
+- [x] Save the file
+- [ ] Close the window :warning:
+
+First line
+second line.
+'''
+shown = '''
+<nav aria-label="breadcrumb"><a href="/en/">Home</a> / Export records</nav>
+<h1 id="export-records">Export records<a class="headerlink" href="#export-records" title="Permanent link">¶</a></h1>
+<div class="toc"><a href="#limits">Limits</a></div>
+<p>Records are kept for “30 days” – not longer…</p>
+<h2 id="limits">Limits<a class="hash-link" href="#limits" aria-label="Direct link to Limits">&#8203;</a></h2>
+<p>See the <a href="#limits">limits</a> or <a href="https://help.example.test/start">https://help.example.test/start</a>.</p>
+<ul><li><input type="checkbox" checked disabled> Save the file</li><li><input type="checkbox" disabled> Close the window ⚠️</li></ul>
+<p>First line<br>second line.</p>
+'''
+[[case]]
+name = "a highlighted example with line numbers and a copy button"
+written = '''
+# Export
+
+```console
+$ records export --days 7
+exported 12 records
+```
+'''
+shown = '''
+<h1>Export</h1>
+<div class="highlight"><div class="title">Terminal</div><button aria-label="Copy">Copy</button><table class="highlighttable"><tr><td class="linenos"><pre>1
+2</pre></td><td class="code"><pre><code><span class="gp">$ </span>records<span class="w"> </span><span class="nb">export</span> --days <span class="m">7</span>
+<span class="go">exported 12 records</span>
+</code></pre></td></tr></table></div>
+'''
+finds = ["Low added: Terminal"]
+[[case]]
+name = "a notice with its own title"
+written = '''
+# Delete
+
+:::warning
+Deleting cannot be undone.
+:::
+
+> **Note:** Ask an administrator first.
+'''
+shown = '''
+<h1>Delete</h1>
+<div class="admonition admonition-warning alert"><div class="admonitionHeading"><svg></svg>Warning</div><div><p>Deleting cannot be undone.</p></div></div>
+<blockquote><p><strong>Note:</strong> Ask an administrator first.</p></blockquote>
+'''
+[[case]]
+name = "a deleted section"
+written = '''
+# Export
+
+Choose a format.
+
+## Limits
+
+An export holds at most 5000 rows.
+
+Larger exports are refused.
+
+## Next steps
+
+Open the file.
+'''
+shown = '''<h1>Export</h1><p>Choose a format.</p><h2>Next steps</h2><p>Open the file.</p>'''
+finds = ["Medium section: Limits"]
+[[case]]
+name = "a deleted warning"
+written = '''
+# Delete
+
+Open the list.
+
+**Warning:** Deleting cannot be undone.
+
+Press Delete.
+'''
+shown = '''<h1>Delete</h1><p>Open the list.</p><p>Press Delete.</p>'''
+finds = ["High missing: cannot be undone"]
+[[case]]
+name = "an ordinary passage is missing"
+written = '''
+# Delete
+
+Open the list. It shows the newest records first.
+
+The list can be sorted by name.
+
+Press Delete.
+'''
+shown = '''<h1>Delete</h1><p>Open the list. It shows the newest records first.</p><p>Press Delete.</p>'''
+finds = ["Medium missing: sorted by name"]
+[[case]]
+name = "another value"
+written = '''
+# Keep
+
+Records are kept for 30 days.
+'''
+shown = '''<h1>Keep</h1><p>Records are kept for 14 days.</p>'''
+finds = ["High value: 14"]
+[[case]]
+name = "a lost restriction"
+written = '''
+# Delete
+
+Only administrators can delete records.
+'''
+shown = '''<h1>Delete</h1><p>Administrators can delete records.</p>'''
+finds = ["High meaning: Only administrators"]
+[[case]]
+name = "a lost negation"
+written = '''
+# Delete
+
+Deleted records cannot be restored.
+'''
+shown = '''<h1>Delete</h1><p>Deleted records can be restored.</p>'''
+finds = ["High meaning: cannot"]
+[[case]]
+name = "another word"
+written = '''
+# Export
+
+Press **Save** to store the file on your computer.
+'''
+shown = '''<h1>Export</h1><p>Press <b>Store</b> to store the file on your computer.</p>'''
+finds = ["Medium wording: Store"]
+[[case]]
+name = "steps in another order"
+written = '''
+# Update
+
+1. Create a backup.
+2. Stop the service.
+3. Install the update.
+4. Start the service.
+'''
+shown = '''<h1>Update</h1><ol><li>Stop the service.</li><li>Install the update.</li><li>Create a backup.</li><li>Start the service.</li></ol>'''
+finds = ["High order: Create a backup"]
+[[case]]
+name = "a table with another cell and a lost row"
+written = '''
+# Plans
+
+| Plan | Rows | Support |
+|---|---:|---|
+| Free | 100 | Forum |
+| Team | 5000 | Mail |
+| Large | 50000 | Phone |
+'''
+shown = '''<h1>Plans</h1><div class="table-wrapper"><table><thead><tr><th>Plan</th><th style="text-align:right">Rows</th><th>Support</th></tr></thead><tbody>
+<tr><td>Free</td><td>100</td><td>Forum</td></tr><tr><td>Team</td><td>500</td><td>Mail</td></tr></tbody></table></div>'''
+finds = ["High value: 500", "Medium missing: Large"]
+[[case]]
+name = "hidden on small screens"
+written = '''
+# Delete
+
+:::danger
+Only administrators can delete records.
+:::
+
+Open the list.
+'''
+shown = '''<h1>Delete</h1><div class="callout danger"><p>Only administrators can delete records.</p></div><p>Open the list.</p>'''
+styles = "@media (max-width: 600px) { .callout { display: none } }"
+finds = ["High hidden: on screens up to 600 px"]
+[[case]]
+name = "two copies for two widths"
+written = '''
+# Delete
+
+Only administrators can delete records.
+'''
+shown = '''<h1>Delete</h1><p class="wide">Only administrators can delete records.</p><p class="small">Only administrators can delete records.</p>'''
+styles = ".small{display:none} @media (max-width: 600px) { .wide{display:none} .small{display:block} }"
+[[case]]
+name = "tabs and a closed part"
+written = '''
+# Install
+
+Use the package.
+
+<details><summary>Older systems</summary>
+
+Copy the file.
+
+</details>
+'''
+shown = '''<h1>Install</h1><div role="tablist"><button role="tab" aria-controls="p1">Package</button><button role="tab" aria-controls="p2">File</button></div>
+<div role="tabpanel" id="p1"><p>Use the package.</p></div><details><summary>Older systems</summary><p>Copy the file.</p></details>'''
+[[case]]
+name = "hidden for everybody"
+written = '''
+# Limits
+
+The limit is 100 rows.
+
+Ask for more.
+'''
+shown = '''<h1>Limits</h1><p style="display:none">The limit is 100 rows.</p><p>Ask for more.</p>'''
+finds = ["Medium hidden: The limit is 100 rows"]
+[[case]]
+name = "an old label"
+written = '''
+# Export
+
+Choose a format.
+'''
+shown = '''<h1>Export</h1><p>Choose a format.</p><button>Copy</button></main><aside><a href="#">Edit page</a><span>nav.next</span></aside><main>'''
+strings = {en = {edit = "Edit this page", "nav.next" = "Next", copy = "Copy"}}
+finds = ["Medium string: Edit page", "Medium string: nav.next"]
+[[case]]
+name = "a label in another language"
+lang = "ar"
+written = '''
+# تصدير السجلات
+
+اختر صيغة الملف.
+'''
+shown = '''<h1>تصدير السجلات</h1><p>اختر صيغة الملف.</p></main><aside>Edit this page</aside><main>'''
+strings = {en = {edit = "Edit this page"}, ar = {edit = "تعديل هذه الصفحة"}}
+finds = ["Medium string: in en"]
+[[case]]
+name = "digits, marks and quotes in Arabic"
+lang = "ar"
+written = '''
+# الاحتفاظ بالسجلات
+
+تُحفظ السجلات لمدة 30 يومًا، ولا يمكن "استعادتها" بعد ذلك.
+
+1. افتح القائمة.
+2. اختر `records export --days 7`.
+'''
+shown = '''<h1>الاحتفاظ بالسجلات</h1><p>تُحفظ السجلات لمدة ٣٠ يومًا، ولا يمكن «استعادتها» بعد ذلك.</p>
+<ol><li>افتح القائمة.</li><li>اختر <code dir="ltr">records export --days 7</code>.</li></ol>'''
+[[case]]
+name = "another value in Arabic"
+lang = "ar"
+written = '''
+# الاحتفاظ بالسجلات
+
+تحفظ السجلات لمدة 30 يومًا.
+'''
+shown = '''<h1>الاحتفاظ بالسجلات</h1><p>تحفظ السجلات لمدة ١٤ يومًا.</p>'''
+finds = ["High value: 14"]
+[[case]]
+name = "a lost restriction in Arabic"
+lang = "ar"
+written = '''
+# حذف السجلات
+
+يمكن للمسؤولين فقط حذف السجلات.
+
+لا يمكن استعادة السجلات المحذوفة.
+'''
+shown = '''<h1>حذف السجلات</h1><p>يمكن للمسؤولين حذف السجلات.</p><p>يمكن استعادة السجلات المحذوفة.</p>'''
+finds = ["High meaning: فقط", "High meaning: لا"]
+[[case]]
+name = "a deleted section in Arabic"
+lang = "ar"
+written = '''
+# تصدير السجلات
+
+اختر صيغة الملف.
+
+## الحدود
+
+يحتوي الملف على 5000 صف كحد أقصى.
+
+## الخطوة التالية
+
+افتح الملف.
+'''
+shown = '''<h1>تصدير السجلات</h1><p>اختر صيغة الملف.</p><h2>الخطوة التالية</h2><p>افتح الملف.</p>'''
+finds = ["Medium section: الحدود"]
+[[case]]
+name = "a page that is not set from right to left"
+lang = "ar"
+written = '''
+# تصدير السجلات
+
+اختر صيغة الملف.
+'''
+shown = '''<!doctype html><html lang="ar"><head><title>تصدير السجلات</title></head><body><main><h1>تصدير السجلات</h1><p>اختر صيغة الملف.</p></main></body></html>'''
+finds = ["Medium language: right to left"]
+[[case]]
+name = "wrong metadata"
+written = '''
+---
+title: Export records
+description: Export up to 5000 rows.
+---
+
+# Export records
+
+Choose a format.
+'''
+title = "Import records | Help"
+head = '''<meta name="description" content="Export up to 500 rows."><meta property="og:title" content="Export records"><meta name="robots" content="noindex, follow"><link rel="canonical" href="/en/export/">'''
+shown = '''<h1>Export records</h1><p>Choose a format.</p>'''
+finds = ["Medium title: Import records", "High description: 500", "Medium metadata: search engines", "Medium metadata: proper address"]
+[[case]]
+name = "right metadata"
+written = '''
+---
+title: Export records
+description: Export up to 5000 rows.
+---
+
+Choose a format.
+'''
+title = "Export records | Help"
+head = '''<meta name="description" content="Export up to 5000 rows."><meta property="og:title" content="Export records"><meta name="robots" content="index, follow"><link rel="canonical" href="/en/page/">
+<link rel="alternate" hreflang="en" href="/en/page/">'''
+shown = '''<h1>Export records</h1><p>Choose a format.</p>'''
+[[case]]
+name = "an error page"
+written = '''
+# Export records
+
+Choose a format.
+'''
+title = "404 - Page not found"
+shown = '''<h1>Page not found</h1><p>The page you are looking for does not exist.</p>'''
+finds = ["High error: Page not found"]
+[[case]]
+name = "only a redirect"
+written = '''
+# Export records
+
+Choose a format.
+'''
+head = '''<meta http-equiv="refresh" content="0; url=/en/">'''
+shown = '''<p>Redirecting</p>'''
+finds = ["High page: only sends readers to /en/"]
+[[case]]
+name = "a page that needs its scripts"
+written = '''
+# Export records
+
+Choose a format.
+'''
+shown = '''<div id="app"></div><script src="/app.js"></script>'''
+finds = ["open Medium page: without its scripts"]
+[[case]]
+name = "a passage that nobody wrote"
+written = '''
+# Export records
+
+Choose a format.
+'''
+shown = '''<h1>Export records</h1><p>Choose a format.</p><p>Exports are deleted after 7 days.</p>'''
+finds = ["Medium added: deleted after 7 days"]
+[[case]]
+name = "a passage of an earlier version"
+before = '''
+# Export records
+
+Exports need an administrator.
+
+Choose a format.
+'''
+written = '''
+# Export records
+
+Choose a format.
+'''
+shown = '''<h1>Export records</h1><p>Exports need an administrator.</p><p>Choose a format.</p>'''
+finds = ["High stale: no longer says"]
+[[case]]
+name = "an old value of an earlier version"
+before = '''
+# Export records
+
+Exports are kept for 7 days.
+'''
+written = '''
+# Export records
+
+Exports are kept for 14 days.
+'''
+shown = '''<h1>Export records</h1><p>Exports are kept for 7 days.</p>'''
+finds = ["High value: text of revision r1"]
+[[case]]
+name = "pictures"
+written = '''
+# Export records
+
+![The export dialog with three formats](img/dialog.png)
+
+![](img/line.png)
+
+![The finished file](img/file.png)
+'''
+shown = '''<h1>Export records</h1><p><img src="/img/dialog.8f3a.png" alt="dialog"></p><p><img src="/img/line.png" alt=""></p>'''
+site = {"img/dialog.8f3a.png" = "x", "img/line.png" = "x"}
+finds = ["Medium image: The description of the picture img/dialog.png differs", "Medium image: img/file.png is not shown"]
+[[case]]
+name = "links"
+written = '''
+# Export records
+
+Read the [first steps](index.md) and the [limits](index.md#limits).
+'''
+shown = '''<h1>Export records</h1><p>Read the <a href="/en/start/">first steps</a> and the <a href="/en/">limits</a>.</p>'''
+finds = ["Medium link: en/start/index.html, which does not exist", "Medium link: and not to en/index.html"]
+[[case]]
+name = "an unfinished expression"
+written = '''
+# Export records
+
+This guide is about version 4.
+'''
+shown = '''<h1>Export records</h1><p>This guide is about version 4.</p><p>Hello {{ user.name }}</p>'''
+finds = ["Medium placeholder: {{ user.name }}"]
+[[case]]
+name = "a remark for editors"
+written = '''
+# Export records
+
+<!-- Ask Noor whether this is still true -->
+
+Choose a format.
+'''
+shown = '''<h1>Export records</h1><p>Ask Noor whether this is still true</p><p>Choose a format.</p>'''
+finds = ["High comment: Ask Noor"]
+[[case]]
+name = "variables of the project"
+written = '''
+# Install
+
+Download version {{ version }} of the tool.
+'''
+shown = '''<h1>Install</h1><p>Download version 4.2 of the tool.</p>'''
+options = {variables = {"{{ version }}" = "4.2"}}
+[[case]]
+name = "a wrong variable"
+written = '''
+# Install
+
+Download version {{ version }} of the tool.
+'''
+shown = '''<h1>Install</h1><p>Download version 4.1 of the tool.</p>'''
+options = {variables = {"{{ version }}" = "4.2"}}
+finds = ["High value: 4.1"]
+[[case]]
+name = "an unknown variable"
+written = '''
+# Install
+
+Download version {{ version }} of the tool.
+'''
+shown = '''<h1>Install</h1><p>Download version 4.1 of the tool.</p>'''
+finds = ["open Medium unread: 4.1"]
+[[case]]
+name = "a broken example"
+written = '''
+# Install
+
+```yaml
+server:
+  port: 8080
+```
+'''
+shown = '''<h1>Install</h1><p>server: port: 8080</p>'''
+finds = ["High layout: port"]
+[[case]]
+name = "footnotes and definitions"
+written = '''
+# Keep
+
+Records are kept for 30 days[^1].
+
+[^1]: Counted from the last change.
+'''
+shown = '''<h1>Keep</h1><p>Records are kept for 30 days<sup id="fnref1"><a href="#fn1" class="footnote-ref">1</a></sup>.</p>
+<section class="footnotes" role="doc-endnotes"><ol><li id="fn1"><p>Counted from the last change. <a href="#fnref1" class="footnote-backref" role="doc-backlink">↩</a></p></li></ol></section>'''
+[[case]]
+name = "the page in the wrong language"
+lang = "ar"
+written = '''
+# تصدير السجلات
+
+اختر صيغة الملف.
+
+اضغط حفظ وانتظر الرسالة.
+'''
+files = {"en/page.md" = "# Export records\n\nPick a format for the new file.\n\nPress Save and wait for the mail.\n"}
+title = "Export records"
+shown = '''<h1>Export records</h1><p>Pick a format for the new file.</p><p>Press Save and wait for the mail.</p>'''
+finds = ["High fallback: which is in en and not in ar"]

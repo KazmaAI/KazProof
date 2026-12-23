@@ -121,6 +121,8 @@ class Language:
     prohibition: str = r"(?!)"  # an instruction not to do something
     narrative: str = r"(?!)"  # greetings, references and descriptions of the page itself
     neutral: str = r"(?!)"  # phrases with a negative word that state something positive
+    notices: str = r"(?!)"  # titles that a site puts above a notice
+    errors: str = r"(?!)"  # titles of error pages
     attached: str = r"(?!)"  # ends right before a date phrase that describes a thing, as in `accounts created` before a day
     measures: Measures = field(default_factory=Measures)
     usage: Usage = field(default_factory=Usage)

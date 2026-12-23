@@ -1,0 +1,52 @@
+"""The oldest supported Python has to read every file. Newer versions accept more inside f-strings, so running the tests there proves nothing."""
+from __future__ import annotations
+
+import ast
+import io
+from pathlib import Path
+import sys
+import token
+import tokenize
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+OLDEST = (3, 11)
+
+
+def newer_strings(source: str) -> list[int]:
+    """Lines with an f-string that reuses its quotes, or that has a backslash or a comment in an expression."""
+    found, outer = [], []
+    for item in tokenize.generate_tokens(io.StringIO(source).readline):
+        name = token.tok_name[item.type]
+        if name == "FSTRING_START":
+            quote = item.string.lstrip("rRfFbBuU")
+            if any(quote[0] == q[0] and len(q) == 1 or quote == q for q in outer):
+                found.append(item.start[0])
+            outer.append(quote)
+        elif name == "FSTRING_END":
+            outer.pop()
+        elif outer and name in ("STRING", "COMMENT"):
+            quote = item.string.lstrip("rRfFbBuU")[:1]
+            if name == "COMMENT" or "\\" in item.string or any(quote == q[0] and len(q) == 1 or item.string.lstrip("rRbBuU").startswith(q) for q in outer):
+                found.append(item.start[0])
+        elif outer and name in ("NL", "NEWLINE") and len(outer[-1]) == 1:
+            found.append(item.start[0])
+    return found
+
+
+class SyntaxTests(unittest.TestCase):
+    def test_every_file_reads_with_the_oldest_python(self):
+        wrong = []
+        for path in sorted(p for folder in ("src", "tools", "tests") for p in (ROOT / folder).rglob("*.py")):
+            source = path.read_text(encoding="utf-8")
+            ast.parse(source, str(path), feature_version=OLDEST)
+            if hasattr(token, "FSTRING_START"):
+                wrong += [f"{path.relative_to(ROOT).as_posix()}:{line}" for line in newer_strings(source)]
+        self.assertEqual(wrong, [])
+
+    @unittest.skipUnless(sys.version_info >= (3, 12), "older versions refuse these strings themselves")
+    def test_newer_strings_are_found(self):
+        for text in ("f'{a[\"x\"]}'", "f\"{a['x']}\"", "f'''{a['x']}'''", "f\"{f'{a}'}\"", "f'\\n{a}'"):
+            self.assertEqual(newer_strings(text + "\n"), [], text)
+        for text in ("f'{a['x']}'", "f\"{'\\n'.join(a)}\"", "f\"{f\"{a}\"}\"", "f'{a\n}'"):
+            self.assertEqual(newer_strings(text + "\n"), [1], text)

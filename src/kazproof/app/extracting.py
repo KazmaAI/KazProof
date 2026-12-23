@@ -11,7 +11,7 @@ from ..compare.documents import Page, endings
 from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.wire import digest, plain
-from ..evidence.links import DERIVED, linked
+from ..evidence.links import DERIVED, SITE_PAGE, linked
 from ..evidence.stated import METHOD, NEEDS_EVIDENCE, VERSION, Glossary, Stated, align, coverage, merged, read_page
 from ..evidence.view import Unreadable, View
 from ..extract.text import text_digest
@@ -87,7 +87,7 @@ class PageWriter:
             for name, value in (("path", f"{self.view.source} {path}"), ("place", path)):
                 for ident in self.store.lookup(name, value, kind="occurrence"):
                     item = self.store.get(ident)
-                    if item.source == self.view.source and item.state != "removed" and (item.locator.path or item.path) in (self.path, former):
+                    if item.source == self.view.source and item.method != SITE_PAGE and item.state != "removed" and (item.locator.path or item.path) in (self.path, former):
                         found[ident] = item
         return [o for o in found.values() if o.method == METHOD], [o for o in found.values() if o.method != METHOD]
 
@@ -258,7 +258,7 @@ def totals(store: Store, sources: Iterable[str]) -> dict[str, Any]:
     for source in sources:
         counts: Counter[str] = Counter()
         for item in store.referrers(source, kind="occurrence", role="source"):
-            if item.state != "removed":
+            if item.state != "removed" and item.method != SITE_PAGE:
                 ident = r.split_ref(item.claim)[0]
                 counts[next(k for k, members in exempt.items() if ident in members)] += 1
         result[source.partition(":")[2]] = dict(sorted(counts.items()))
@@ -299,7 +299,7 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
         for item in pick(project, [source] if source else []):
             for occurrence in store.referrers(r.named_id("source", item.id), kind="occurrence", role="source"):
                 place = occurrence.locator.path or occurrence.path
-                if occurrence.state == "removed" or path not in (None, place):
+                if occurrence.state == "removed" or occurrence.method == SITE_PAGE or path not in (None, place):
                     continue
                 claim = store.get(occurrence.claim)
                 if disposition not in (None, claim.disposition):

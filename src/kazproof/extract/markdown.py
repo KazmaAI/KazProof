@@ -21,7 +21,7 @@ _HTML = re.compile(r" {0,3}</?([a-z][a-z0-9-]*)(?=[\s/>]|$)")
 _COMPONENT = re.compile(r" {0,3}</?([A-Z][\w.]*)(?=[\s/>]|$)")
 _DEFINITION = re.compile(r" {0,3}\[(?!\^)([^\]]+)\]:[ \t]*(\S+)(?:[ \t]+([\"'(].+[\"')])[ \t]*$)?")
 _FOOTNOTE = re.compile(r" {0,3}\[\^([^\]]+)\]:[ \t]*")
-_DIRECTIVE = re.compile(r"[ \t]*(?::{3,}\s*(\{?[\w-]+)?.*|!!!\s*([\w-]+).*|\?\?\?\+?\s*([\w-]+).*)$")
+_DIRECTIVE = re.compile(r"[ \t]*(?::{3,}\s*(\{?[\w-]+)?.*|!!!\s*([\w-]+).*|\?\?\?\+?\s*([\w-]+).*|===[!+]?\s+(?=(\")[^\"]+\").*)$")
 _TEMPLATE = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
 _HIDDEN = re.compile(r"<([a-z][a-z0-9-]*)\b[^>]*?(?:\shidden\b|display:\s*none|visibility:\s*hidden|aria-hidden=[\"']?true)")
 _ALERT = re.compile(r"\s*\[!(\w+)\]\s*$")
@@ -274,13 +274,19 @@ class _Reader:
         return last
 
     def directive(self, lines: list[Line], at: int, found: re.Match[str], attrs: dict[str, Any]) -> int:
-        """Admonition containers. Their content is read, the marker line itself is not text."""
+        """Admonition containers and tabs. Their content is read, the marker line itself is not text."""
         name = (found[1] or found[2] or found[3] or "").strip("{}").casefold()
         last = at + 1
+        begin, end = lines[at]
+        if found[4]:
+            title = self.source[begin + found.start(4) + 1:end].partition('"')[0]
+            attrs = {**attrs, "tab": title}
+            self.prose("label", [(begin + found.start(4) + 1, begin + found.start(4) + 1 + len(title))], attrs)
+            self.markup += [(begin, begin + found.start(4) + 1), (begin + found.start(4) + 1 + len(title), end)]
+            return self.indented(lines, last, attrs)
         if found[1] is None and not name:
             return last  # A lone closing marker.
         group = next(g for g in (1, 2, 3) if found[g])
-        begin, end = lines[at]
         self.markup.append((begin, begin + found.end(group)))
         rest = re.compile(r"[ \t}+]*(?:\{[^}]*\})?[ \t]*").match(self.source, begin + found.end(group), end)
         title = (rest.end(), end)
@@ -303,9 +309,14 @@ class _Reader:
                 return last
             self.parse(lines[last:close], {**attrs, "notice": name})
             return close + 1
+        return self.indented(lines, last, {**attrs, "notice": name})
+
+    def indented(self, lines: list[Line], first: int, attrs: dict[str, Any]) -> int:
+        """Lines that belong to the marker above them."""
+        last = first
         while last < len(lines) and (not self.raw(lines[last]).strip() or self.raw(lines[last]).startswith("    ")):
             last += 1
-        self.parse([(min(s + 4, e), e) for s, e in lines[at + 1:last]], {**attrs, "notice": name})
+        self.parse([(min(s + 4, e), e) for s, e in lines[first:last]], attrs)
         return last
 
     def html(self, lines: list[Line], at: int, tag: str, attrs: dict[str, Any]) -> int:
@@ -414,7 +425,10 @@ class _Reader:
                 links.append(len(tokens))
                 tokens.append([body, first, len(body), kind])
             elif kind == "close":
-                at = self.link(tokens, links, first, at, end, attrs)
+                opened = links[-1] if links else 0
+                if (after := self.link(tokens, links, first, at, end, attrs)) != at:
+                    openers[:] = [p for p in openers if p < opened]  # Emphasis that starts in a link or picture ends in it.
+                at = after
             elif kind == "mark":
                 self.mark(tokens, openers, body, first, start, end)
         for text, first, width, kind in tokens:

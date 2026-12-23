@@ -74,6 +74,14 @@ Links between sentences and options are made automatically, because an audit whe
 
 A finding about a duty rests on two sides, the policy and the product. It moves on only if the product changes or a person confirms that the duty was lifted. An edit of the policy alone keeps it open, even if both texts agree afterwards. Without this rule the easiest way to close a defect would be to rewrite the demand. Applies to S06 and S08.
 
+## D018 · Written and published pages · initial design
+
+23 December 2026. A page of a site is checked against the written page behind it, passage by passage, and not only by looking for known claims. A sentence that nobody recorded can disappear too. The captured pages, the style sheets and the label files are read as files. Nothing is rendered, so no browser is needed and the result is the same everywhere. The price is that text written by scripts and some selectors cannot be judged. Both are reported as open and never as correct.
+
+The mapping between pages is declared and never guessed, since a wrong pair would produce convincing but false findings. Text that a site leaves out on purpose needs a declared omission with a reason. It covers absent and hidden text only, so it can never excuse a wrong number.
+
+The comparison knows every earlier content of a written page and label file, not only the last ones. This is what separates an old text from an unknown one, and it makes an incremental run and a full run agree. Differences with one cause are one finding with many pages. Otherwise a single rule of a style sheet would fill the list and nobody would read the rest. Applies to S06, S07 and S08.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

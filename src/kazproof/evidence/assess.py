@@ -18,15 +18,16 @@ from ..domain.wire import digest, plain, utc_text
 from ..extract import documents
 from ..extract.text import text_digest
 from ..storage.store import Store
-from . import interface
+from . import interface, site
 from .authority import VERSION as AUTHORITY
 from .authority import Authority, Candidate, Ruling, scope_key, statement_time, weigh
-from .links import WITHDRAWN
+from .links import SITE_PAGE, WITHDRAWN
+from .past import Past, past_of
 from .resolve import Prior, Resolution, quotes, resolve, wording
 from .stated import Glossary, passage_of
 from .view import Unreadable, View
 
-ENGINE = f"assess-3.{AUTHORITY}.{values.VERSION}.{COMPARISON}.{documents.VERSION}.{figures.VERSION}.{usage.VERSION}.{interface.VERSION}"
+ENGINE = f"assess-3.{AUTHORITY}.{values.VERSION}.{COMPARISON}.{documents.VERSION}.{figures.VERSION}.{usage.VERSION}.{interface.VERSION}.{site.VERSION}"
 OBSERVED_LIMIT = 20_000
 PROGRAM = ("interface", "invocation")  # evidence that several files of a source define together
 SEVERITIES = ("Critical", "High", "Medium", "Low")
@@ -58,7 +59,8 @@ def decision_id(occurrence: str, question: str) -> str:
 
 class Assessor:
     def __init__(self, store: Store, sources: Iterable[r.SourceRecord], rules: Iterable[Any], moment: str, *,
-                 current: Callable[[str], View | None], older: Callable[[str], View], reuse: bool = False, looked: Mapping[str, str] | None = None, max_age: int | None = None):
+                 current: Callable[[str], View | None], older: Callable[[str], View], reuse: bool = False, looked: Mapping[str, str] | None = None, max_age: int | None = None,
+                 sites: Iterable[site.Site] = (), past: Callable[[str], Past] | None = None):
         """`max_age` ends recorded runs after that many days. `looked` names the snapshot of each source that the last evaluation of the whole workspace used."""
         self.store, self.moment, self.reuse, self.max_age = store, moment, reuse, max_age
         self.authority = Authority(tuple(rules))
@@ -68,6 +70,9 @@ class Assessor:
         self._old: OrderedDict[str, View] = OrderedDict()
         self._evidence: dict[str, tuple[r.Selector, r.Evidence | None, str]] = {}
         self._stated: dict[str, tuple[r.Occurrence, r.Claim]] = {}
+        self.sites = {x.id: x for x in sites}
+        self._publications: dict[str, site.Publication] = {}
+        self._past = past or (lambda source: past_of(store, source))
         self._looked, self._order = dict(looked or {}), {}
         self.lost: set[str] = set()  # earlier snapshots that cannot be read any more
         self.now = utc_text(store.clock())
@@ -158,6 +163,8 @@ class Assessor:
             result = selector, None, "the source has no snapshot"
         elif selector.form == "statement":
             result = selector, self._next(self._statement(ident, selector, view), ignore=("snapshot",))[0], ""
+        elif selector.form == "counterpart":
+            result = selector, *self._counterpart(ident, selector, view)
         else:
             name = r.make_id("evidence", ident)
             prior_record = self.store.find(name)
@@ -175,6 +182,35 @@ class Assessor:
                 result = selector, record, ""
         self._evidence[ident] = result
         return result
+
+    def publication(self, name: str) -> site.Publication | None:
+        """A configured site with the newest captures of both sides."""
+        if name not in self._publications:
+            spec = self.sites.get(name)
+            views = [self.view(r.named_id("source", x)) for x in (spec.source, spec.rendered)] if spec else [None]
+            if None in views:
+                return None
+            source = views[0].source
+            self._publications[name] = site.Publication(spec, *views, self.sources[source].languages, lambda: self._past(source))
+        return self._publications[name]
+
+    def _counterpart(self, ident: str, selector: r.Selector, view: View) -> tuple[r.Evidence | None, str]:
+        """What readers of a site get instead of a written page. Every file that decides it is a dependency."""
+        _, name, kind = selector.key.split(":")
+        publication = self.publication(name)
+        if publication is None:
+            return None, f"the pages of the site {name} have no snapshot" if name in self.sites else f"the project no longer describes the site {name}"
+        try:
+            found = {site.SHOWN: publication.examine, site.STANDS: publication.stray, site.LISTS: publication.index}[kind](selector.context[0])
+        except InvalidInput as error:
+            found = site.Examined([site.Point("page", "Medium", selector.context[0], f"{selector.context[0]} cannot be read: {error}", open=True)])
+        absent = digest(None)
+        record = r.Evidence(id=r.make_id("evidence", ident), rev=1, project=self.store.project, selector=selector.id, snapshot=view.snapshot, status="resolved",
+                            locator=r.Locator(path=selector.path), content_digest=found.content(), dependencies={k: v or absent for k, v in sorted(found.reads.items())}, observed=found.wire(),
+                            excerpt=f"{found.found} of {found.written} passages are shown" if kind == site.SHOWN else "", limitations=tuple(found.notes))
+        prior = self.store.find(record.id)
+        same = prior is not None and prior.dependencies.keys() == record.dependencies.keys()
+        return self._next(record, ignore=("snapshot", "dependencies") if same else ("snapshot",))[0], ""
 
     def _governing(self, selector: r.Selector) -> tuple[r.Occurrence, r.Claim]:
         """The statement that a selector names, at its newest place."""
@@ -241,6 +277,8 @@ class Assessor:
     def locate(self, occurrence: r.Occurrence, claim: r.Claim) -> tuple[r.Occurrence, str]:
         """Follow a statement to its newest place. A lost statement keeps its last known one."""
         view = self.view(occurrence.source)
+        if occurrence.method == SITE_PAGE:
+            return occurrence, ""  # It is about the whole page. Whether that page exists is known before.
         if view is None or occurrence.state == "removed":
             return occurrence, "the source has no snapshot" if view is None else ""
         located = occurrence.locator.start_byte is not None and occurrence.snapshot is not None
@@ -344,6 +382,8 @@ class Assessor:
             judgment = None
             if evidence is not None and evidence.status == "resolved" and selector.form == "statement":
                 judgment = self._compared(claim, selector, binding)
+            elif evidence is not None and selector.form == "counterpart":
+                judgment = site.judge(evidence.observed)
             elif evidence is not None and evidence.status == "resolved" and selector.form in PROGRAM:
                 judgment = usage.judge(passage_of(claim.id, claim, Glossary(()), source="", path=""), evidence.observed) if evidence.observed is not None else \
                     values.Judgment("unknown", f"{selector.key} is too large to compare")
@@ -352,7 +392,7 @@ class Assessor:
             elif evidence is not None and evidence.status in ("resolved", "moved") and claim.predicate is not None:
                 language = view.entries[evidence.locator.path].language if (view := self.view(selector.source)) and evidence.locator.path else None
                 judgment = values.judge(claim.predicate, evidence.observed, form=selector.form, name=selector.key, language=language or claim.language)
-            name = selector.origin.id if selector.origin else f"{source.name}: {selector.key}" if selector.form in PROGRAM else \
+            name = selector.origin.id if selector.origin else f"{source.name}: {selector.key}" if selector.form in PROGRAM else f"{source.name}/{selector.path}" if selector.form == "counterpart" else \
                 f"{source.name}/{selector.path}" + (f" {selector.key or selector.quote or ''}".rstrip()[:80] if selector.form != "lines" else f":{selector.lines[0]}")
             if selector.form == "statement":
                 place = self._governing(selector)[0]
@@ -367,7 +407,8 @@ class Assessor:
         claim = self.store.get(stored.claim)
         occurrence, note = self.locate(stored, claim)
         if occurrence.state == "removed":
-            return []
+            known = [d for d in self.store.referrers(ident, kind="decision", role="occurrence")] if occurrence.method == SITE_PAGE else []
+            return [self._withdrawn(occurrence, claim, d.question, "Kazproof no longer compares this page. It was removed, or the project describes the site differently.") for d in known]
         moved = [occurrence] if occurrence is not stored else []
         by_question: dict[str, list[r.Binding]] = {}
         for binding in self.store.referrers(claim.id, kind="binding"):
@@ -410,7 +451,7 @@ class Assessor:
                       expires_at=ruling.expires_at)
         proof = tuple(e.ref for e in records)
         compared = any(c.form in ("statement", *PROGRAM) or c.form == "receipt" and claim.predicate is None for c in candidates)
-        settled = any(c.judgment.state != "unknown" for c in ruling.used if c.judgment is not None)
+        settled = any(c.judgment.state != "unknown" for c in ruling.used if c.judgment is not None) or occurrence.method == SITE_PAGE
         if settled or claim.predicate is not None and not compared:
             decision = r.Decision(verdict=ruling.verdict, reason=ruling.reason, method="structured", actor="kazproof", decided_at=self.now,
                                   evidence=tuple(c.ref for c in ruling.used if c.ref) or proof, policy=self._policy(claim, question, target),
@@ -437,13 +478,13 @@ class Assessor:
         result.records.append(decision)
         return result
 
-    def _withdrawn(self, occurrence: r.Occurrence, claim: r.Claim, question: str) -> Assessment:
+    def _withdrawn(self, occurrence: r.Occurrence, claim: r.Claim, question: str, why: str = "The statement no longer says anything about the evidence it was linked to.") -> Assessment:
         """The statement was reworded and says nothing about this question any more."""
         prior = self.store.find(decision_id(occurrence.id, question))
         result = Assessment(occurrence, claim, question, prior, "fresh")
         if prior is not None and prior.method != WITHDRAWN:
             result.decision = r.Decision(id=prior.id, rev=prior.rev + 1, project=self.store.project, occurrence=occurrence.ref, question=question, verdict="insufficient",
-                                         reason="The statement no longer says anything about the evidence it was linked to.", method=WITHDRAWN, actor="kazproof",
+                                         reason=why, method=WITHDRAWN, actor="kazproof",
                                          decided_at=self.now, dependency_key=digest([ENGINE, WITHDRAWN, claim.id]))
             result.state, result.reasons = "revised", ("the statement changed",)
             result.records = [result.decision]
@@ -480,6 +521,8 @@ class Assessor:
                 reasons.append(f"{label}: evidence was added")
             elif new.status not in ("resolved", "moved") and old.status in ("resolved", "moved"):
                 reasons.append(f"{label}: its place is {new.status} now")
+            elif isinstance(new.observed, Mapping) and "points" in new.observed and isinstance(old.observed, Mapping) and "points" in old.observed:
+                reasons += site.news(old.observed, new.observed)
             elif old.content_digest != new.content_digest:
                 known = [values.show(v) if not isinstance(v, (dict, list)) and v is not None else None for v in (old.observed, new.observed)]
                 reasons.append(f"{label}: {known[0]} became {known[1]}" if all(known) and len("".join(known)) < 160 else f"{label}: the content changed")

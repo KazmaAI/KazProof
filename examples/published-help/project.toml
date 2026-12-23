@@ -1,0 +1,38 @@
+schema = 1
+project = "published-help"
+languages = ["en", "ar"]
+as_of = "2027-07-02T00:00:00Z"
+
+# What the authors write
+[[sources]]
+id = "pages"
+kind = "files"
+root = "pages"
+role = "publication"
+
+[sources.locales]
+en = ["en/**", "i18n/en.json"]
+ar = ["ar/**", "i18n/ar.json"]
+
+# What the generator made of it
+[[sources]]
+id = "site"
+kind = "html"
+root = "site"
+role = "publication"
+
+[sources.locales]
+en = ["**"]
+ar = ["ar/**"]
+
+[[sites]]
+id = "help"
+source = "pages"
+rendered = "site"
+base = "https://help.example/"
+strings = ["i18n/{lang}.json"]
+pages = [
+  { from = "{lang}/index.md", to = "{lang}/index.html" },
+  { from = "{lang}/{page}.md", to = "{lang}/{page}/index.html" },
+]
+own = ["404.html"]
