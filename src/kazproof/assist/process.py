@@ -11,6 +11,8 @@ import sys
 import threading
 from typing import IO
 
+from ..sources.programs import of_windows
+
 # What programs need to start at all. Everything else in the environment could be a secret of something else.
 BASIC = ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "LANG", "LC_ALL")
 
@@ -32,7 +34,7 @@ def _end(process: subprocess.Popen[bytes]) -> None:
     """The program and everything that it started."""
     try:
         if sys.platform == "win32":
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
+            subprocess.run([of_windows("taskkill"), "/T", "/F", "/PID", str(process.pid)], stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
         else:
             os.killpg(process.pid, signal.SIGKILL)
     except (OSError, subprocess.TimeoutExpired):

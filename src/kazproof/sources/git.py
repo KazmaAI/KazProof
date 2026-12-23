@@ -5,13 +5,12 @@ from collections.abc import Iterator
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 
 from ..domain.errors import Incomplete, InvalidInput
 from ..domain.records import Gap
 from ..project import Source
-from . import select
+from . import programs, select
 from .files import language_of, policy_of
 from .manifest import Entry, Ignored, Manifest, Sink, content_entry, entry_gaps
 
@@ -33,7 +32,7 @@ def _environment() -> dict[str, str]:
 
 
 def _command(root: Path, *args: str) -> list[str]:
-    program = shutil.which("git")
+    program = programs.find("git")
     if program is None:
         raise Incomplete("the git program is not installed, use a files source instead")
     return [program, *_SAFE, "-C", str(root), *args]

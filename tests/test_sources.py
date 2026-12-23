@@ -1,6 +1,7 @@
 """File and Git capture. Everything that was not read must stay visible."""
 from __future__ import annotations
 
+import ast
 import os
 from pathlib import Path
 import sys
@@ -10,9 +11,9 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.domain.errors import InvalidInput
+from kazproof.domain.errors import Incomplete, InvalidInput
 from kazproof.project import load_project
-from kazproof.sources import files, manifest, select
+from kazproof.sources import files, git, manifest, programs, select
 from support.project import GIT, ProjectCase, source_toml
 
 
@@ -138,6 +139,55 @@ class FileCaptureTests(ProjectCase):
                 self.configure(source_toml("help", extra=extra))
                 self.cli("snapshot", self.config, code=2)
                 self.assertIn(field, self.stderr)
+
+
+class ProgramTests(ProjectCase):
+    """The working folder can be the project under review, and Windows looks there first."""
+
+    def plant(self, folder: str, name: str = "git") -> str:
+        path = self.write(f"{folder}/{name}{'.exe' if sys.platform == 'win32' else ''}", b"")
+        path.chmod(0o755)
+        return str(path)
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.chdir, os.getcwd())
+
+    def search(self, *folders: str):
+        return patch.dict(os.environ, {"PATH": os.pathsep.join(folders)})
+
+    def test_a_program_in_the_working_folder_is_never_started(self):
+        planted, real = self.plant("project"), self.plant("tools")
+        os.chdir(Path(planted).parent)
+        with patch.dict(os.environ):
+            os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+            with self.search("", ".", os.path.join("..", "project"), str(Path(real).parent)):
+                self.assertEqual(programs.find("git"), real)
+            with self.search("", "."):
+                self.assertIsNone(programs.find("git"))
+                with self.assertRaisesRegex(Incomplete, "git program is not installed"):
+                    git.run(self.base, "status")
+
+    def test_the_first_folder_wins(self):
+        one, other = self.plant("one"), self.plant("other")
+        (self.base / "empty" / Path(one).name).mkdir(parents=True)  # A folder with this name is no program.
+        with self.search(str(self.base / "empty"), str(Path(one).parent), str(Path(other).parent)):
+            self.assertEqual(programs.find("git"), one)
+
+    def test_what_belongs_to_windows_has_its_whole_path(self):
+        with patch.dict(os.environ, {"SYSTEMROOT": r"D:\Win"}):
+            self.assertTrue(programs.of_windows("taskkill").startswith(r"D:\Win"))
+
+    def test_no_program_is_started_by_its_name(self):
+        """Every call has to name a path that `find`, `of_windows` or the operator gave."""
+        found = []
+        for path in (ROOT / "src").rglob("*.py"):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("run", "Popen", "call", "check_output", "check_call", "which", "system", "startfile"):
+                    first = node.args[0] if node.args else None
+                    if isinstance(first, ast.List) and first.elts and isinstance(first.elts[0], ast.Constant) or node.func.attr in ("which", "startfile"):
+                        found.append(f"{path.name}:{node.lineno}")
+        self.assertEqual(found, [])
 
 
 class ManifestDiffTests(unittest.TestCase):
