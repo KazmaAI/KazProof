@@ -88,7 +88,8 @@ What KazProof cannot do, does only in part or was never tried with. The [evidenc
 - With tens of thousands of open differences the first look at the overview takes many seconds. After that the window keeps what it read.
 - After a program was ended by force, folders named `.tmp-*`, `.kazproof-backup-*` and `kazproof-window-*` can stay behind. They harm nothing, and `workspace tidy` names what can go.
 - **A prompt for an agent asks and cannot force.** KazProof refuses the name `agent` wherever a person answers for something, and an agent can lie about its name. The checksum in the prompt comes from the same folder as the package, so it finds damage and no forgery. No agent of another maker was given a prompt.
-- One test of the review page failed once in about ten runs of the whole suite and passed whenever it was repeated. The cause was not found.
+- Once, a class of three tests ended with an empty answer where JSON was expected. It never came again, and its cause was not found.
+- Without a font that has Arabic letters, a PDF report fails with a sentence about `--font`, which a person at the window cannot follow. The page "What KazProof needs" names the font.
 
 ## Change checks
 

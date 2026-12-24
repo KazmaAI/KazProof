@@ -10,12 +10,13 @@ KazProof finds out which statements in documents are still true, shows why, and 
 
 | | |
 | --- | ---: |
-| Lines of the program | 56,659 |
-| Lines of tests and their helpers | 39,539 |
-| Tests | 2,755 |
-| Commands | 99 |
-| Pages for users | 22 |
-| Rules broken on purpose to test the tests | about 2,700 |
+| Lines of the program in Python | 66,097 |
+| Lines of the page of the window, without its texts | 4,185 |
+| Lines of tests and their helpers | 56,117 |
+| Tests | 3,550 |
+| Commands | 107 |
+| Pages for users | 25 |
+| Rules broken on purpose to test the tests | about 3,000 |
 
 ## What it can do
 
