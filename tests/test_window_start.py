@@ -377,6 +377,10 @@ class ActionTests(PageCase):
         self.assertEqual((found["problem"], [(x["source"], x["problem"]) for x in found["folders"]]), ("folders", [("documents", "missing"), ("governing", "")]))
         self.job("folders.permit", project=told["id"], folders=[{"source": "documents", "path": str(self.base / "moved")}])
         self.assertEqual(self.ask("projects.state", project=told["id"])["problem"], "")
+        allowed = self.home.permissions(Path(told["path"])).read_bytes()
+        for path in ("..", "docs", ".", "/", "C:") if WINDOWS else ("..", "docs", "."):  # From the folder in which KazProof was started, which nobody sees.
+            self.assertIn("no whole path", self.job("folders.permit", state="failed", project=told["id"], folders=[{"source": "documents", "path": path}])["error"])
+        self.assertEqual(self.home.permissions(Path(told["path"])).read_bytes(), allowed)
         self.home.permissions(Path(told["path"])).write_text("schema = 1\nproject = 'other'\n", encoding="utf-8")
         self.assertEqual(self.ask("projects.state", project=told["id"])["problem"], "permissions")
         self.job("folders.permit", project=told["id"], folders=[{"source": "documents", "path": str(self.base / "moved")}, {"source": "governing", "path": str(self.rules)}])

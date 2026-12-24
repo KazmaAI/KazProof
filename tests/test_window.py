@@ -248,6 +248,18 @@ class DoorTests(WindowCase):
         for path in ("/", "/api/ask", "/api/other/x", "/api/ask/projects.list/x", "/api/jobs/x/y", "/api/ask/projects.list?x=1"):
             self.assertFalse(json.loads(self.send("POST", path, b"{}")[2])["ok"], path)
 
+    def test_words_that_the_console_does_not_know(self):
+        """The reason is an answer. It is no defect, and the words of a request are printed nowhere."""
+        self.configure(source_toml("docs"))
+        self.write("docs/a.md", "# A\n")
+        project = self.known()
+        with redirect_stderr(io.StringIO()) as said:
+            for name_, given in (("review.list", {"kind": ["no<kind>"]}), ("review.list", {"state": [""]}), ("results.documents", {"states": ["conflicts"], "limit": 1, "skip": 10**30}), ("care.history", {"limit": -1})):
+                told = self.call(f"/api/ask/{name_}", project=project, **given)
+                self.assertNotEqual((told["ok"], told["code"]), (False, 4), told)
+        self.assertEqual(said.getvalue(), "")
+        self.assertIn("no<kind>", self.ask("review.list", ok=False, project=project, kind=["no<kind>"])["error"])
+
     def test_a_defect_is_told_and_never_a_pass(self):
         def broken(*_):
             raise KeyError("x")
