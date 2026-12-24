@@ -7,6 +7,9 @@ const own = new Map(); // the digest of a file that this page changed, and the o
 
 export const day = (time) => time.slice(0, 10);
 const minute = (time) => `${time.slice(0, 10)} ${time.slice(11, 16)} UTC`;
+// A sentence of the program. It is always in English, so words of the window stand above it.
+export const elsewhere = (problem) => ["gone", "earlier", "stopped"].includes(problem.kind); // The window says these itself.
+export const program = (app, message) => app.parts.el("p", { class: "muted", dir: "ltr", lang: "en" }, message);
 export const listed = (app, values) => new Intl.ListFormat(app.language, { type: "conjunction" }).format(values);
 export const tongue = (app, tag) => { try { return new Intl.DisplayNames([app.language], { type: "language" }).of(tag); } catch { return tag; } };
 const lines = (text) => [...new Set((text ?? "").split("\n").map((x) => x.trim()).filter(Boolean))];
@@ -188,6 +191,7 @@ async function save(app, part, file, given, refused) {
     saved.set(app.project, { part, ...outcome.result });
     app.go(place(app, part));
   } catch (problem) {
+    if (elsewhere(problem)) throw problem;
     const now = await app.ask("settings.look", { project: app.project });
     if (now.digest !== file.digest) return app.go(place(app, part));
     refused(problem.message);
@@ -215,7 +219,7 @@ function form(root, app, part, file) {
   while (own.has(last)) last = own.get(last);
   if (last === file.digest) join(); // Only another part of these settings was saved.
   if (draft.digest !== file.digest) root.append(conflict(app, draft, file, join));
-  const refused = (message) => { box.replaceChildren(el("p", {}, app.parts.state("error", app.t("reports.set.refused"))), el("p", { dir: "auto" }, message)); box.focus(); };
+  const refused = (message) => { box.replaceChildren(el("p", {}, app.parts.state("error", app.t("reports.set.refused"))), program(app, message)); box.focus(); };
   const inside = el("div", { class: "form" }), note = el("p", { class: "muted", role: "status" });
   const keep = primary(app.t("reports.set.save"), app.attempt(async () => {
     box.replaceChildren();
@@ -241,7 +245,7 @@ function editor(root, app, file) {
   const refused = (message) => {
     const at = message.includes("(at end of document)") ? area.value.split("\n").length : Number(message.match(/\(at line (\d+)/)?.[1] ?? 0);
     const jump = () => { const rows = area.value.split("\n"), start = rows.slice(0, at - 1).join("\n").length + (at > 1 ? 1 : 0); area.focus(); area.setSelectionRange(start, start + (rows[at - 1] ?? "").length); area.scrollTop = area.scrollHeight * (at - 5) / rows.length; };
-    box.replaceChildren(el("p", {}, state("error", app.t("reports.set.refused"))), el("p", { dir: "auto" }, message), at ? link(app.t("reports.set.toline", { n: app.number(at) }), jump) : "");
+    box.replaceChildren(el("p", {}, state("error", app.t("reports.set.refused"))), program(app, message), at ? link(app.t("reports.set.toline", { n: app.number(at) }), jump) : "");
     box.focus();
   };
   const given = () => ({ project: app.project, was: file.digest, text: area.value });
@@ -271,15 +275,25 @@ function permissions(root, app, file) {
   const { el, button, code, head, input, muted, state } = app.parts;
   const may = (name, values) => app.t(`reports.may.${name}`, values), allowed = file.allowed ?? {};
   root.append(el("p", {}, may("why")), el("p", {}, may(file.permission ? "file" : "nofile"), " ", code(file.permission || file.place)));
-  if (file.refused) root.append(el("section", { class: "card" }, el("p", {}, state("error", may("refused"))), el("p", { dir: "auto" }, file.refused)));
+  if (file.refused) root.append(el("section", { class: "card" }, el("p", {}, state("error", may("refused"))), program(app, file.refused)));
   const covers = (kind, rule, asked) => !rule.ended && (kind === "examples" ? rule.examples.includes(asked) : rule.sources.includes(asked));
   const one = (kind) => {
     const asked = (file.asks?.[kind] ?? []).map((x) => x.source ?? x), rules = allowed[kind] ?? [], lacking = asked.filter((x) => !rules.some((r) => covers(kind, r, x)));
     const tone = lacking.length ? ["warn", may("lacking", { names: listed(app, lacking) })] : rules.some((r) => !r.ended) ? ["ok", may(asked.length || ["models", "sharing"].includes(kind) ? "allowed" : "unused")] : ["off", may(["models", "sharing"].includes(kind) ? "off" : "not")];
     const about = (r) => el("li", {}, el("bdi", {}, r.name), r.places.filter(Boolean).map((x) => [" ", code(x)]), " ", r.ended ? state("warn", may("ended", { date: day(r.until) })) : el("span", { class: "muted" }, r.until ? may("until", { date: day(r.until) }) : may("always")), r.private ? el("div", {}, state("warn", may("private"))) : null, r.ignore_robots ? el("div", {}, state("warn", may("robots"))) : null);
-    const name = (x) => { const box = input("", { dir: "ltr" }); const go = button(may("folder.allow"), app.attempt(async () => { await app.start("folders.permit", { project: app.project, folders: [{ source: x, path: box.value.trim() }] }, { title: may("folder.saving") }); app.say(may("folder.done")); app.go(place(app, "permissions")); }));
-      return el("div", { class: "row name-folder" }, app.parts.field(may("folder", { name: x }), box, may("folder.hint")), go); };
-    return el("section", { class: "card" }, head(may(kind)), el("p", {}, state(...tone)), muted(may(`${kind}.about`)), rules.length ? el("ul", {}, rules.map(about)) : null, kind === "folders" ? lacking.map(name) : null);
+    const name = (x) => {
+      const box = input("", { dir: "ltr" }), why = el("div", { role: "alert", tabindex: "-1" });
+      const go = button(may("folder.allow"), app.attempt(async () => {
+        why.replaceChildren();
+        try { await app.start("folders.permit", { project: app.project, folders: [{ source: x, path: box.value.trim() }] }, { title: may("folder.saving") }); }
+        catch (problem) { if (elsewhere(problem)) throw problem; why.replaceChildren(el("p", {}, state("error", may("folder.failed"))), program(app, problem.message)); why.focus(); return; }
+        app.say(may("folder.done"));
+        app.go(place(app, "permissions"));
+      }));
+      const choose = app.pick ? button(may("folder.pick"), app.attempt(async () => { const found = await app.pick({ show: "folders", title: may("folder", { name: x }), path: box.value.trim() }); if (found) box.value = found; box.focus(); })) : null;
+      return [el("div", { class: "row name-folder" }, app.parts.field(may("folder", { name: x }), box, may("folder.hint")), choose, go), why];
+    };
+    return el("section", { class: "card" }, head(may(kind)), el("p", {}, state(...tone)), muted(may(`${kind}.about`)), rules.length ? el("ul", {}, rules.map(about)) : null, kind === "folders" ? lacking.map(name).flat() : null);
   };
   root.append(el("section", { class: "card" }, head(may("own")), el("p", {}, state("ok", may("own.always"))), muted(may("own.about"))), KINDS.map(one).reduce((all, x) => { all.append(x); return all; }, document.createDocumentFragment()), muted(may("byhand")));
 }
@@ -298,10 +312,10 @@ async function show(root, app, rest = "") {
   root.classList.add("reports");
   root.append(title(app.t("reports.set.title")), tabs(app, part), ...[told(app, part)].filter(Boolean));
   if (file.problem && part !== "text") {
-    root.append(el("section", { class: "card" }, el("p", {}, state("error", app.t("reports.set.damaged"))), el("p", { dir: "auto" }, file.problem), muted(app.t("reports.set.damaged.next")), el("div", { class: "row" }, app.parts.primary(app.t("reports.set.damaged.go"), () => app.go(place(app, "text"))))));
+    root.append(el("section", { class: "card" }, el("p", {}, state("error", app.t("reports.set.damaged"))), program(app, file.problem), muted(app.t("reports.set.damaged.next")), el("div", { class: "row" }, app.parts.primary(app.t("reports.set.damaged.go"), () => app.go(place(app, "text"))))));
     return;
   }
-  if (file.problem) root.append(el("section", { class: "card" }, el("p", {}, state("error", app.t("reports.set.damaged"))), el("p", { dir: "auto" }, file.problem)));
+  if (file.problem) root.append(el("section", { class: "card" }, el("p", {}, state("error", app.t("reports.set.damaged"))), program(app, file.problem)));
   if (part === "") overview(root, app, file); else if (part === "text") editor(root, app, file); else if (part === "permissions") permissions(root, app, file); else form(root, app, part, file);
 }
 

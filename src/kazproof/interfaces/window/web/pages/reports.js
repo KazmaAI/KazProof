@@ -1,5 +1,5 @@
 // Reports for people and programs. Whatever is made comes from the same command as in the terminal.
-import { day, listed, pages as settings, tongue } from "./settings.js";
+import { day, elsewhere, listed, pages as settings, program, tongue } from "./settings.js";
 
 const PEOPLE = ["html", "dashboard", "pdf", "markdown"], TABLES = ["xlsx", "csv"], PROGRAMS = ["json", "jsonl", "sarif"];
 const ENDINGS = { dashboard: ".html", markdown: ".md" };
@@ -9,14 +9,6 @@ const FILTERS = { severity: ["Critical", "High", "Medium", "Low"], owner: ["docs
   since: ["new", "reopened", "corrected", "closed", "withdrawn", "accepted", "passed"], question: ["behavior", "obligation", "publication", "measurement", "translation"] };
 const LINES = 200, SIGNS = 60000; // of a preview as text
 const wishes = new Map(); // what a person chose, by project, so that another language of the window loses nothing
-
-const size = (app, bytes) => bytes < 1000 ? app.t("reports.bytes", { n: app.number(bytes) }) : app.t("reports.kilobytes", { n: app.number(Math.round(bytes / 100) / 10) });
-
-function save(blob, name, app) {
-  const url = URL.createObjectURL(blob), link = app.parts.el("a", { href: url, download: name });
-  document.body.append(link); link.click(); link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-}
 
 // A frame without any right: no script, no form, no link out of it, no way to this page. It asks nobody for anything either, not even for a picture, and only the styles of the report itself get through.
 async function framed(app, blob, label) {
@@ -77,12 +69,12 @@ async function result(root, app, about, made, wish) {
   const { el, head, link, muted, row, state, table } = app.parts;
   const place = el("div", { class: "shown" });
   const show = (file) => app.attempt(async () => { for (const old of place.querySelectorAll("iframe")) URL.revokeObjectURL(old.src); const label = named(app, file); place.replaceChildren(el("h3", { tabindex: "-1" }, app.t("reports.previewof", { name: label })), ...(await preview(app, file, label)).filter(Boolean)); });
-  const get = (file) => app.attempt(async () => save(await app.file(file.token), file.name, app));
+  const get = (file) => app.attempt(() => app.save(file.token, file.name));
   const open = (file) => app.attempt(async () => { const url = URL.createObjectURL(await app.file(file.token)); if (!window.open(url, "_blank")) app.say(app.t("reports.blocked"), "warn"); setTimeout(() => URL.revokeObjectURL(url), 600000); });
   const ending = (file) => file.name.split(".").pop();
   const about_ = (what, file) => ({ "aria-label": `${what}: ${named(app, file)}` });
   const order = ["findings", "statements", "evidence"], rank = (f) => (order.indexOf(f.name.split(".")[0]) + 4) % 4;
-  const rows = [...made.files].sort((a, b) => rank(a) - rank(b)).map((f) => [named(app, f), el("code", { dir: "ltr" }, f.name), size(app, f.bytes), row(
+  const rows = [...made.files].sort((a, b) => rank(a) - rank(b)).map((f) => [named(app, f), el("code", { dir: "ltr" }, f.name), app.size(f.bytes), row(
     ending(f) === "html" || AS_TEXT.includes(ending(f)) ? link(app.t("reports.preview"), show(f), about_(app.t("reports.preview"), f)) : ending(f) === "pdf" ? link(app.t("reports.open"), open(f), about_(app.t("reports.open"), f)) : null,
     link(app.t("reports.download"), get(f), about_(app.t("reports.download"), f)))]);
   const title = el("h2", { tabindex: "-1", class: "ready" }, state("ok", app.t("reports.ready", { name: app.t(`reports.kind.${made.kind}`) })));
@@ -105,7 +97,16 @@ async function make(root, app, about, wish) {
     for (const [name, values] of Object.entries(wish.only)) if (values.length) given[name] = values;
     for (const name of ["baseline", "compared", "audience"]) if (wish[name]) given[name] = wish[name];
   }
-  const done = await app.start("reports.make", given, { title: app.t("reports.making") });
+  root.querySelector(".refused")?.remove();
+  let done;
+  try { done = await app.start("reports.make", given, { title: app.t("reports.making") }); }
+  catch (problem) {
+    if (elsewhere(problem)) throw problem;
+    const why = app.parts.el("div", { class: "refused", tabindex: "-1", role: "alert" }, app.parts.el("p", {}, app.parts.state("error", app.t(wish.keep ? "reports.failed.keep" : "reports.failed"))), program(app, problem.message));
+    if (wish.keep) root.prepend(why); else root.replaceChildren(why); // A former result would look like the answer.
+    why.focus();
+    return;
+  }
   await result(root, app, about, done.result, wish);
 }
 
@@ -139,7 +140,7 @@ async function show(root, app) {
   const about = await app.ask("reports.about", { project: app.project });
   root.append(title(app.t("reports.title")), muted(app.t("reports.intro")));
   if (!about.ready) {
-    root.append(el("section", { class: "card" }, el("p", {}, state("warn", app.t("reports.none"))), el("p", {}, app.t("reports.none.next")), el("details", { class: "more" }, el("summary", {}, app.t("reports.said")), el("p", { dir: "ltr" }, about.reason))),
+    root.append(el("section", { class: "card" }, el("p", {}, state("warn", app.t("reports.none"))), el("p", {}, app.t("reports.none.next")), el("details", { class: "more" }, el("summary", {}, app.t("reports.said")), program(app, about.reason))),
       el("div", { class: "foot" }, primary(app.t("reports.tocheck"), () => app.go(`/project/${app.project}`))));
     return;
   }

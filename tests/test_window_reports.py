@@ -712,6 +712,22 @@ class SettingsPageTests(SettingsCase, WindowCase):
             self.assertIn(str(far), page.text("main"))
             self.assertEqual(self.text(), before, "the project file never allows something")
 
+    def test_a_folder_that_cannot_be_allowed_and_one_from_the_dialog(self):
+        self.save(FILE + '\n\n[[sources]]\nid = "far"\nkind = "files"\nelsewhere = true\nrole = "publication"\n')
+        self.home.set(language="ar")
+        with Browser() as page:
+            page.open(self.address(f"/project/{self.ident}/settings/permissions"))
+            page.wait("document.body.dataset.ready")
+            page.js("import('/app.js').then(({ app }) => { app.pick = async (given) => { window.picked = given; return 'C:/nowhere/at all'; }; app.go(location.hash.slice(1)); })")
+            page.click(".name-folder button", "اختيار مجلد…")
+            page.wait("document.querySelector('.name-folder input').value === 'C:/nowhere/at all'")
+            self.assertEqual(page.js("[picked.show, picked.title]"), ["folders", "مجلد المصدر far"])
+            page.click(".name-folder button", "السماح بهذا المجلد")
+            page.wait("!!document.querySelector('.card [role=alert] p')")
+            self.assertIn("تعذّر السماح بهذا المجلد", page.text(".card [role=alert]"))
+            self.assertEqual(page.js("(() => { const e = document.querySelector('.card [role=alert] [lang=en]'); return [e.dir, e.innerText.length > 10]; })()"), ["ltr", True])
+            self.assertFalse(self.home.permissions_place(self.config).exists())
+
     def test_every_part_in_both_languages_and_on_a_small_screen(self):
         with Browser(width=400) as page:
             for number, language in enumerate(("en", "ar")):
@@ -840,6 +856,28 @@ class ReportPageTests(WindowCase):
             project = {"project": self.ident}
             chosen = {"readers": ["lawyers"], "severity": ["High"], "owner": ["docs"], "source": ["help"], "language": ["ar"]}
             self.assertEqual(self.given, [{**project, "kind": "html", "languages": ["en"]}, {**project, "kind": "pdf", "languages": ["en", "ar"], **chosen}, {**project, "kind": "csv", **chosen}, {**project, "kind": "dashboard", "languages": ["en", "ar"], "readers": ["lawyers"]}])
+
+    def test_a_report_that_fails_leaves_no_former_one_behind(self):
+        with Browser() as page:
+            self.open(page)
+            self.made(page)
+            good = self.window.actions["reports.make"]
+
+            def fails(context, given):
+                raise InvalidInput("the permission ended")
+            self.window.actions["reports.make"] = Action("reports.make", "stand-in", good.properties, fails, ("project", "kind"), long=True)
+            page.click(".result button", "Save in the project")
+            page.wait("!!document.querySelector('.result .refused')")
+            told = page.text(".result")
+            self.assertIn("could not be saved in the project", told)
+            self.assertIn("Ready: Web page", told)
+            page.click(".foot .primary")
+            page.wait("!document.querySelector('.ready')")
+            told = page.text(".result")
+            self.assertIn("The report could not be made. Nothing was changed.", told)
+            self.assertIn("the permission ended", told)
+            self.window.actions["reports.make"] = good
+            self.assertNotIn("could not", self.made(page))
 
     def test_without_a_result_the_page_says_what_to_do(self):
         self.about = {"ready": False, "reason": "nothing was evaluated yet"}
