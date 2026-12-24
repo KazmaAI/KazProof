@@ -10,6 +10,7 @@ from typing import Any, get_args
 from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.scope import Scope
+from ..extract.quantities import unit_name
 from ..project import Project, _name, _table
 
 LIMIT = 16 * 1024 * 1024
@@ -116,13 +117,15 @@ def parse(raw: bytes, project: Project, name: str) -> Authored:
         _table(row, where, ("id", "text"), ("language", *CLAIM))
         if ("subject" in row) != ("operator" in row):
             raise InvalidInput(f"{where} needs subject and operator together")
-        predicate = None
-        if "subject" in row:
-            predicate = _located(where, lambda: r.Predicate(subject=row["subject"], operator=row["operator"],
-                                                             value=row.get("value"), unit=row.get("unit")))
         language = row.get("language", project.languages[0])
         if language not in project.languages:
             raise InvalidInput(f"{where}.language {language} is not a project language")
+        predicate = None
+        if "subject" in row:
+            unit = row.get("unit")
+            unit = (unit_name(unit, language) if isinstance(unit, str) else None) or unit  # `days` and `day` are one unit
+            predicate = _located(where, lambda: r.Predicate(subject=row["subject"], operator=row["operator"],
+                                                             value=row.get("value"), unit=unit))
         keep = {k: row[k] for k in ("modality", "polarity", "quantifier", "disposition") if k in row}
         extra = {k: row[k] for k in ("severity", "impact") if k in row}
         if extra.get("severity", "Low") not in get_args(r.Severity) or not isinstance(extra.get("impact", ""), str):

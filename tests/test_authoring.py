@@ -106,6 +106,16 @@ class AuthoringTests(ProjectCase):
         self.assertEqual(self.result("claims", self.config, self.claims)["written"], 0)
         self.assertFalse(store.problems())
 
+    def test_a_unit_can_be_written_in_the_words_of_the_language(self):
+        self.cli("snapshot", self.config)
+        for unit, meant, rev in (("day", "day", 1), ("days", "day", 1), ("Day", "day", 1), ("widgets", "widgets", 2)):
+            with self.subTest(unit):
+                self.write("claims.toml", CLAIMS.replace('unit = "day"', f'unit = "{unit}"'))
+                self.cli("claims", self.config, self.claims)
+                with Store.open(load_project(self.config).state, readonly=True) as store:
+                    claim = store.get("claim:retention")
+                self.assertEqual((claim.predicate.unit, claim.rev), (meant, rev))
+
     def test_same_shape_as_an_import(self):
         """Both paths produce claims, located occurrences, selectors and bindings that later stages treat alike."""
         self.cli("snapshot", self.config)

@@ -2,14 +2,20 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 import re
 
 from .api import TYPES as APIS
 from .api import parse_api
+from .hocr import TYPE as HOCR
+from .hocr import VERSION as HOCR_VERSION
+from .hocr import read_hocr
 from .html import parse_html
 from .markdown import parse_markdown
 from .python import Module
 from .regions import Block, Document, Outline
+from .scans import SCANS, Recognize, read_scan
+from .scans import VERSION as SCAN_VERSION
 from .structured import PARSERS, Malformed, parse
 from .text import Text
 from .transcript import TooMuch, Transcript
@@ -83,17 +89,34 @@ PAGES = ("text/markdown", "text/html", "text/plain", "text/x-rst")  # written fo
 DOCUMENTS = (*PAGES, *APIS.values())  # with sentences for readers
 
 
-# Files without lines of their own. Their text is read once, when they are captured, and stored with its places: name and version of the reader, and the reader.
-TRANSCRIBERS: dict[str, tuple[str, str, Callable[[bytes], Transcript]]] = {}
+@dataclass(frozen=True)
+class Transcriber:
+    """Reads files without lines of their own. That happens once, when they are captured, and their text is stored with its places."""
+
+    name: str
+    version: str
+    read: Callable[..., Transcript]  # of the bytes, and with `pictures` also of a way to recognize characters or nothing
+    pictures: bool = False
 
 
-def transcribe(data: bytes, media_type: str) -> Transcript:
-    """A file that cannot be read has a transcript as well. It tells why."""
-    name, version, reader = TRANSCRIBERS[media_type]
+TRANSCRIBERS: dict[str, Transcriber] = {HOCR: Transcriber("hocr", HOCR_VERSION, read_hocr)}
+SCAN = Transcriber("scan", SCAN_VERSION, read_scan, pictures=True)
+
+
+def transcriber(media_type: str | None, scan: bool = False) -> Transcriber | None:
+    """`scan` means that the project calls this file a picture of a page."""
+    return SCAN if scan and media_type in SCANS else TRANSCRIBERS.get(media_type or "")
+
+
+def transcribe(data: bytes, by: Transcriber, recognize: Recognize | None = None, name: str = "") -> Transcript:
+    """A file that cannot be read has a transcript as well. It tells why. `name` stands for the program behind `recognize`."""
     try:
-        return reader(data)
+        if not by.pictures:
+            return by.read(data)
+        found = by.read(data, recognize)
+        return replace(found, recognizer=name) if recognize is not None else found
     except (Malformed, TooMuch) as error:
-        return Transcript.failure(name, version, str(error))
+        return Transcript.failure(by.name, by.version, str(error))
 
 
 def readable(media_type: str | None) -> bool:

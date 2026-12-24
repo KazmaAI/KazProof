@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, executing, extracting, fixing, grouping, importing, observing, referencing, releasing, reporting, reviewing, sites, skills, surface, tracing, translations, trialing, upcoming, verifying, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, executing, extracting, fixing, grouping, importing, observing, reading, referencing, releasing, reporting, reviewing, sites, skills, surface, tracing, translations, trialing, upcoming, verifying, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -150,6 +150,11 @@ def register(commands) -> None:
                lambda a: extracting.extract(a.config, a.source, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("--source", action="append", default=[], metavar="ID", help="read this source, repeatable. Default is every publication, translation and obligation")
     cmd.add_argument("--actor", default="operator")
+    cmd = _add(commands, "read", "show what was read out of a captured file, with the place of every part and what is missing",
+               lambda a: reading.read(a.config, a.source, a.path, limit=a.limit, state_dir=a.state_dir))
+    cmd.add_argument("source", help="configured source")
+    cmd.add_argument("path", help="path of the file inside of the source")
+    cmd.add_argument("--limit", type=int, default=reading.SHOWN, metavar="N", help="number of parts to show, 200 without this")
     cmd = _add(commands, "statements", "list the recorded statements of a page or source with their meaning",
                lambda a: extracting.statements(a.config, source=a.source, path=a.path, disposition=a.disposition, state_dir=a.state_dir))
     cmd.add_argument("--source", metavar="ID")

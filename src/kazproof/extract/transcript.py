@@ -102,6 +102,8 @@ class Transcript:
     unit: str = ""  # what `page` counts: page, slide or nothing
     pages: int = 0
     failed: str = ""  # why nothing at all could be read
+    pictures: int = 0  # pictures of text that nobody recognized so far
+    recognizer: str = ""  # which program recognized the others, as the operator calls it
 
     # Places ---------------------------------------------------------------------------------
 
@@ -166,7 +168,8 @@ class Transcript:
         def place(item: Place) -> list[Any]:
             return [item.where, item.page, list(item.box) if item.box else None, item.confidence]
         return canonical({
-            "format": FORMAT, "schema": SCHEMA, "reader": self.reader, "version": self.version, "unit": self.unit, "pages": self.pages, "failed": self.failed, "text": self.text,
+            "format": FORMAT, "schema": SCHEMA, "reader": self.reader, "version": self.version, "unit": self.unit, "pages": self.pages, "failed": self.failed,
+            "pictures": self.pictures, "recognizer": self.recognizer, "text": self.text,
             "parts": [[p.form, p.start, p.end, dict(p.attrs), [list(c) for c in p.codes]] for p in self.parts],
             "places": [[start, end, *place(item)] for start, end, item in self.places],
             "problems": [[p.reason, p.detail, p.at, *place(p.place)] for p in self.problems], "left_out": dict(self.left_out)}).encode("utf-8")
@@ -185,7 +188,8 @@ class Transcript:
                          tuple(Part(_text(f), _within(s, 0, len(text)), _within(e, s, len(text)), _table(a), tuple((_within(x, 0, e - s), _within(y, x, e - s)) for x, y in c)) for f, s, e, a, c in value["parts"]),
                          tuple((_within(s, 0, len(text)), _within(e, s, len(text)), _place(p)) for s, e, *p in value["places"]),
                          tuple(Problem(_text(reason), _text(detail), _place(p), _within(at, 0, len(text))) for reason, detail, at, *p in value["problems"]),
-                         {_text(k): _within(n, 0, 10**12) for k, n in _table(value["left_out"]).items()}, _text(value["unit"]), _within(value["pages"], 0, 10**9), _text(value["failed"]))
+                         {_text(k): _within(n, 0, 10**12) for k, n in _table(value["left_out"]).items()}, _text(value["unit"]), _within(value["pages"], 0, 10**9), _text(value["failed"]),
+                         _within(value["pictures"], 0, 10**9), _text(value["recognizer"]))
         except (KeyError, TypeError, ValueError):
             raise InvalidInput("the transcript is damaged") from None
         starts = [p.start for p in result.parts], [s for s, _, _ in result.places]
@@ -233,6 +237,7 @@ class Scribe:
     def __init__(self, reader: str, version: str, *, unit: str = ""):
         self.reader, self.version, self.unit = reader, version, unit
         self.length, self.tables, self.lists = 0, 0, 0
+        self.pictures = 0  # that show text which was not recognized
         self.lines: list[str] = []
         self.parts: list[Part] = []
         self.places: list[tuple[int, int, Place]] = []
@@ -341,4 +346,4 @@ class Scribe:
             self.left_out[kind] += count
 
     def done(self, pages: int = 0) -> Transcript:
-        return Transcript(self.reader, self.version, "\n".join(self.lines), tuple(self.parts), tuple(self.places), tuple(self.problems), dict(sorted(self.left_out.items())), self.unit, pages)
+        return Transcript(self.reader, self.version, "\n".join(self.lines), tuple(self.parts), tuple(self.places), tuple(self.problems), dict(sorted(self.left_out.items())), self.unit, pages, pictures=self.pictures)

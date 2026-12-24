@@ -443,16 +443,14 @@ class _Yaml:
         self.begins = [start for start, _ in self.raw]
         for start, line in self.raw:
             body = line.strip(" ")
-            if body.startswith("\t"):
-                raise Malformed("tabs cannot indent YAML", start)
             if not body.strip() or body.startswith("#"):
                 continue
             indent = len(line) - len(line.lstrip(" "))
             self.rows.append((indent, start + indent, line[indent:].rstrip()))
         if self.rows and self.rows[0][2] == "---":
             self.rows.pop(0)
-        for _, start, body in self.rows:
-            if body in ("---", "...") or body.startswith("%"):
+        for indent, start, body in self.rows:
+            if indent == 0 and (body in ("---", "...") or body.startswith(("%", "--- "))):  # Further inside it is text.
                 raise Malformed("several documents or directives are not supported", start)
         self.at = 0
 
@@ -468,6 +466,8 @@ class _Yaml:
         if depth > DEPTH:
             raise Malformed("the data is nested too deeply", self.rows[self.at][1])
         _, start, body = self.rows[self.at]
+        if body.startswith("\t"):
+            raise Malformed("tabs cannot indent YAML", start)
         if body == "-" or body.startswith("- "):
             node = Node("list", start, start)
             while self.at < len(self.rows) and self.rows[self.at][0] == indent and (self.rows[self.at][2] + " ").startswith("- "):
