@@ -30,7 +30,7 @@ from kazproof.extract.rewrite import edited
 from kazproof.interfaces.window import server
 from kazproof.interfaces.window.actions import Action, reports
 from kazproof.permissions import DETAILS
-from kazproof.project import LIMIT, load_project
+from kazproof.project import LIMIT
 from support.browser import CHROME, Browser
 from support.project import ProjectCase, rule_toml, source_toml
 from support.window import WindowCase
