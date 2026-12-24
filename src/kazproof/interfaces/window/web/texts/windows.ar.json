@@ -62,6 +62,7 @@
  "windows.onlywindows": "قائمة ابدأ موجودة في Windows فقط. على هذا الجهاز يبدأ KazProof بهذا الأمر:",
  "windows.damaged": "ملف التثبيت هذا تالف. لم يتغير شيء. نزّله من جديد.",
  "windows.store": "إصدار Python على هذا الجهاز من Microsoft Store. لا يجد Windows ما يثبّته. ثبّت Python من python.org ثم حاول مرة أخرى.",
+ "windows.percent": "لا يمكن إضافة KazProof هنا. يقرأ Windows الجزء {word} من اسم هذا المجلد قراءة أخرى، فلا يجد KazProof. استخدم له حسابًا آخر في Windows.",
  "windows.occupied": "تعذّر تثبيت KazProof. في هذا المجلد ملفات لا تخص KazProof. انقلها إلى مجلد آخر ثم حاول مرة أخرى.",
  "windows.foreign": "يستخدم برنامج آخر الاسم KazProof هنا. لم يتغير شيء. غيّر اسمه ثم حاول مرة أخرى.",
  "windows.source": "لم يُثبَّت KazProof هنا، بل يعمل من مجلد. ثبّته أولًا ثم حاول مرة أخرى.",

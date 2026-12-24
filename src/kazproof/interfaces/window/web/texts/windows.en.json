@@ -62,6 +62,7 @@
  "windows.onlywindows": "The Start menu exists only on Windows. On this computer, KazProof starts with this command:",
  "windows.damaged": "This setup file is damaged. Nothing was changed. Download it again.",
  "windows.store": "The Python on this computer comes from the Microsoft Store. Windows does not find what it installs. Install Python from python.org, then try again.",
+ "windows.percent": "KazProof cannot be added here. Windows reads {word} in the name of this folder as something else, and would not find KazProof. Use another account of Windows for it.",
  "windows.occupied": "KazProof could not be installed. This folder holds files that do not belong to KazProof. Move them to another folder, then try again.",
  "windows.foreign": "Another program already uses the name KazProof here. Nothing was changed. Rename it, then try again.",
  "windows.source": "KazProof is not installed here, it runs from a folder. Install it first, then try again.",

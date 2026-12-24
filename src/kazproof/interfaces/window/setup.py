@@ -46,6 +46,7 @@ KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\KazProof"
 EVERYBODY = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 OLDEST = (3, 11)
 PARTS = ("env", "keep", "icon", "menu", "desktop", "command", "entry")
+CHANGING = {"CD", "DATE", "TIME", "RANDOM", "ERRORLEVEL", "CMDCMDLINE", "CMDEXTVERSION"}  # variables of a black window that no list of variables holds
 OPTIONAL = ("menu", "desktop", "command")  # A person can add and remove these one by one, also after an installation with pip.
 SETUP, PIP, SOURCE = "setup", "pip", "source"
 TEXTS = Path(__file__).with_name("web") / "texts"
@@ -336,6 +337,14 @@ def running(computer: Computer) -> tuple[str, Running]:
     return way, Running(Path(sys.executable).with_name("pythonw.exe"), command, icon)
 
 
+def same(computer: Computer, *paths: Path) -> None:
+    """Windows puts the value into a link, the Path and the list of installed apps if a folder is called like `%OS%`. All of them would lead elsewhere, and some without a word."""
+    held = {name.upper() for name in computer.environ} | CHANGING
+    for path in paths:
+        if found := next((n for n in re.findall(r"%(?=([^%]+)%)", str(path)) if n.upper() in held), None):
+            raise Refused("windows.percent", path, word=f"%{found}%")
+
+
 def attach(computer: Computer, part: str) -> None:
     """Add one optional part for the KazProof that runs now, also if it came with pip."""
     if not computer.windows:
@@ -345,6 +354,7 @@ def attach(computer: Computer, part: str) -> None:
         raise Refused("windows.source")
     if stored(computer):
         raise Refused("windows.store")
+    same(computer, computer.programs, runs.windowed)
     if part in ("menu", "desktop") and (not runs.windowed.is_file() or computer.run([runs.windowed.with_name("python.exe"), *STARTED[:2], "-X", "utf8", "-c", f"import {MODULE}"])[0]):
         raise Refused("windows.nostart", runs.windowed)
     found = listing(computer) or Listing(way, "", (), True)
@@ -442,6 +452,7 @@ def check(computer: Computer) -> None:
         raise Refused("windows.onlywindows")
     if stored(computer):
         raise Refused("windows.store")
+    same(computer, computer.programs)
     if listing(computer) is None and computer.programs.exists() and any(computer.programs.iterdir()):
         raise Refused("windows.occupied", computer.programs)
 

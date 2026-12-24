@@ -855,6 +855,23 @@ class InstallTests(SetupCase):
         self.assertRaisesRegex(setup.Refused, "Microsoft Store", setup.install, self.stand.computer, PACK)
         self.assertFalse(self.stand.computer.programs.exists())
 
+    def test_a_folder_whose_name_windows_would_change(self):
+        """`A %OS% B` is a possible name of a person. Windows puts the value of the variable into the link and the entry, so they would lead to a folder that does not exist."""
+        for name, change in (("A %OS% B", "%OS%"), ("%os%", "%os%"), ("100% a %OS%", "%OS%"), ("%cd%", "%cd%"), ("100% Kim", ""), ("%Kim%", ""), ("A $OS B", "")):
+            with self.subTest(name):
+                stand = Stand(self.base / name)
+                stand.computer.environ = {"OS": "Windows_NT"}
+                before = stand.everything()
+                if not change:
+                    setup.install(stand.computer, PACK)
+                    self.assertTrue(setup.listing(stand.computer).done)
+                    continue
+                with self.assertRaises(setup.Refused) as caught:
+                    setup.install(stand.computer, PACK)
+                self.assertEqual((caught.exception.name, caught.exception.values, caught.exception.detail), ("windows.percent", {"word": change}, str(stand.computer.programs)))
+                self.assertIn(change, caught.exception.told("ar"))
+                self.assertEqual((stand.everything(), stand.ran), (before, []))
+
 
 class PathTests(SetupCase):
     """The Path of a person holds the places of all their programs. Nothing of it may be lost."""
@@ -1084,6 +1101,17 @@ class PartTests(SetupCase):
         before = self.stand.everything()
         self.assertIn("refused by the shell", self.run_console("add", "start-menu")[2])
         self.assertEqual(self.stand.everything(), before)
+
+    def test_a_link_that_would_lead_elsewhere(self):
+        self.runs = setup.Running(self.base / "%OS%/pythonw.exe", None, self.runs.icon)
+        desktop.put(self.runs.windowed, b"")
+        self.stand.computer.environ = {"OS": "Windows_NT"}
+        before = self.stand.everything()
+        for what in ("start-menu", "desktop"):
+            code, _, said = self.run_console("add", what)
+            self.assertEqual(code, 2)
+            self.assertIn("%OS%", said)
+            self.assertEqual(self.stand.everything(), before)
 
     def test_how_it_came_here(self):
         with patch.object(setup, "running", REAL_RUNNING):
