@@ -873,6 +873,20 @@ class InTheBrowser(ApproveCase):
                         if place in ("approve", "care/runs"):  # The history quotes reasons, which can name a day of their own.
                             self.assertNotRegex(page.text(".content"), "(?<![\u2066\\d-])\\d{4}-\\d\\d-\\d\\d")
 
+    def test_work_that_stored_nothing_is_not_told_as_a_list(self):
+        self.audit(code=0)
+        with closing(Store.open(load_project(self.config).state)) as store:
+            store.start_run("compare", "a" * 64, owner="kim").finish("completed")
+        runs = [(x["id"], bool(self.look("care.run", id=x["id"])["changes"])) for x in self.look("care.runs")["runs"]]
+        self.assertEqual({some for _, some in runs}, {True, False})
+        for language in ("en", "ar"):
+            self.home.set(language=language)
+            about, none = (json.loads((WEB / f"texts/approve.{language}.json").read_text(encoding="utf-8"))[f"approve.run.changes.{x}"] for x in ("about", "none"))
+            with Browser(width=400) as page:
+                for run, some in (runs[0], next(x for x in runs if x[1])):
+                    self.go(page, f"care/runs/{run}")
+                    self.assertEqual((about in page.text(), none in page.text()), (some, not some))
+
     def test_the_way_on_from_other_pages(self):
         """A page that cannot be shown names the place that helps."""
         self.config.unlink()
