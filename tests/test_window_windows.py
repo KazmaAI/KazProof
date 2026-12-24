@@ -1293,6 +1293,73 @@ class SetupWindowTests(SetupCase):
     def test_in_arabic(self):
         desktop.unseen(lambda: self.walk("ar"))
 
+    def shown(self, removing=False):
+        import tkinter as tk
+        from kazproof.interfaces.window import setup_window
+        return setup_window.Window(tk.Tk(), self.stand.computer, setup.Package(VERSION, PACKAGE, b"the package", (server.WEB / "kazproof.ico").read_bytes(), b"the whole file"), removing=removing, threaded=False)
+
+    def test_the_keyboard_stays_at_the_box(self):
+        """Somebody who ticks a box with the space bar and presses it again must not begin the installation."""
+        def look():
+            window = self.shown()
+            for name, variable in (("windows.wish.desktop", window.desktop), ("windows.wish.command", window.command)):
+                before = variable.get()
+                window.boxes[name].invoke()
+                window.root.update()
+                self.assertEqual((variable.get(), str(window.root.tk.call("focus", "-lastfor", window.root))), (not before, str(window.boxes[name])))
+            self.press(window, "windows.cancel")
+            self.assertEqual(self.stand.ran, [])
+        desktop.unseen(look)
+
+    def test_a_low_screen(self):
+        """What does not fit can be reached, and the buttons stay in sight."""
+        def look():
+            from kazproof.interfaces.window import setup_window
+            with patch.object(setup_window.Window, "most", lambda self: 420):
+                for language in ("en", "ar"):
+                    window = self.shown()
+                    window.speak(language)
+                    root = window.root
+                    root.update()
+                    last = [w for text, w in self.words(root) if w.winfo_class() == "Label"][-1]
+                    button, = [w for text, w in self.words(root) if text == window.t("windows.go.install")]
+                    self.assertEqual(root.winfo_height(), 420)
+                    self.assertLessEqual(button.winfo_rooty() + button.winfo_height(), root.winfo_rooty() + 420)
+                    self.assertGreater(last.winfo_rooty(), button.winfo_rooty())
+                    root.focus_force()
+                    root.update()
+                    for _ in range(3):
+                        button.event_generate("<Next>")
+                    root.update()
+                    self.assertLess(last.winfo_rooty() + last.winfo_height(), button.winfo_rooty())
+                    self.told(window, "windows.plan.offline")
+                    window.boxes["windows.wish.desktop"].invoke()
+                    window.go(window.installed)  # A short page needs no bar.
+                    self.assertFalse([w for w in window.body.master.winfo_children() if w.winfo_class() == "TScrollbar"])
+                    self.press(window, "windows.close")
+        desktop.unseen(look)
+
+    def test_a_virus_scanner_took_the_command(self):
+        """KazProof works without it, so the setup says how to go on."""
+        real = self.stand.run
+
+        def run(words, **given):
+            done = real(words, **given)
+            (self.at.env / "Scripts/kazproof.exe").unlink(missing_ok=True)
+            return done
+        self.stand.computer.run = run
+
+        def look():
+            window = self.shown()
+            self.press(window, "windows.go.install")
+            self.told(window, "windows.nocommand")
+            self.press(window, "windows.go.again")
+            window.boxes["windows.wish.command"].invoke()
+            self.press(window, "windows.go.install")
+            self.told(window, "windows.done.title")
+            self.press(window, "windows.close")
+        desktop.unseen(look)
+
     def test_a_removal_that_did_not_end_offers_the_next_try(self):
         def look():
             import tkinter as tk

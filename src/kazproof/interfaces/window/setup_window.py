@@ -93,8 +93,8 @@ class Window:
         style.map("Primary.TButton", background=[("disabled", c["OFF"]), ("active", c["ACCENT_DARK"])], foreground=[("disabled", "#FFFFFF")], bordercolor=[("focus", c["BRAND"]), ("disabled", c["OFF"])])
         style.configure("Link.TButton", padding=(4, 2), background=c["SHELL"], foreground=c["BRAND"], borderwidth=0, relief="flat", font=self.fonts["head"], lightcolor=c["SHELL"], darkcolor=c["SHELL"], bordercolor=c["SHELL"])
         style.map("Link.TButton", background=[("active", c["SHELL"])], foreground=[("active", c["INK"])])
-        style.configure("TCheckbutton", padding=(0, 3), indicatorbackground=c["FIELD"], indicatorforeground=c["BRAND"], upperbordercolor=c["EDGE"], lowerbordercolor=c["EDGE"])
-        style.map("TCheckbutton", background=[("active", c["PAGE"])], indicatorbackground=[("selected", c["FIELD"])])
+        style.configure("TScrollbar", background=c["SOFT"], arrowcolor=c["MUTED"], bordercolor=c["SHELL"], lightcolor=c["SOFT"], darkcolor=c["SOFT"])
+        style.map("TScrollbar", background=[("active", c["EDGE"])])
         if os.name == "nt":  # The bar with the title follows.
             try:
                 import ctypes
@@ -139,8 +139,9 @@ class Window:
         made.pack(**{"fill": "x", **pack})
         return made
 
-    def draw(self) -> None:
-        """The whole window again, after a change of language or for another page."""
+    def draw(self, low: bool = False) -> None:
+        """The whole window again, after a change of language or for another page. On a `low` screen the page can be moved, so that nothing of it is cut off."""
+        self.boxes: dict[str, tk.Checkbutton] = {}
         for child in self.root.winfo_children():
             child.destroy()
         self.style()
@@ -164,12 +165,36 @@ class Window:
         self.rule(side="bottom", padx=28, pady=(14, 8))
         self.body = tk.Frame(self.root, background=self.colors["PAGE"])
         self.body.pack(fill="both", expand=True, padx=28, pady=(20, 0))
+        beside = self.moved() if low else 0
         self.page()
         self.root.update_idletasks()
-        width = int(WIDTH * self.scale)
-        height = min(max(self.root.winfo_reqheight(), int(430 * self.scale)), self.root.winfo_screenheight() - 80)
+        most = self.most()
+        if not low and self.root.winfo_reqheight() > most:
+            return self.draw(low=True)
+        width = int(WIDTH * self.scale) + beside
+        height = most if low else max(self.root.winfo_reqheight(), int(430 * self.scale))
         self.root.geometry(f"{width}x{height}")
         self.root.resizable(False, False)
+
+    def most(self) -> int:
+        """The height that a window can have beside the bars of Windows."""
+        return self.root.winfo_screenheight() - int(80 * self.scale)
+
+    def moved(self) -> int:
+        """Put the page into a part that can be moved with the wheel, the keys and a bar, and return the width of the bar."""
+        canvas = tk.Canvas(self.body, background=self.colors["PAGE"], highlightthickness=0, width=1, height=1)
+        bar = ttk.Scrollbar(self.body, command=canvas.yview)
+        bar.pack(side=self.end, fill="y")
+        canvas.pack(side=self.start, fill="both", expand=True)
+        self.body = tk.Frame(canvas, background=self.colors["PAGE"])
+        page = canvas.create_window(0, 0, window=self.body, anchor="nw")
+        canvas.configure(yscrollcommand=bar.set)
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(page, width=e.width))
+        self.body.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        for key, much, what in (("<Up>", -1, "units"), ("<Down>", 1, "units"), ("<Prior>", -1, "pages"), ("<Next>", 1, "pages")):
+            self.root.bind(key, lambda e, much=much, what=what: canvas.winfo_exists() and canvas.yview_scroll(much, what))
+        self.root.bind("<MouseWheel>", lambda e: canvas.winfo_exists() and canvas.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+        return bar.winfo_reqwidth()
 
     def rule(self, **pack: Any) -> None:
         tk.Frame(self.root, height=1, background=self.colors["LINE"]).pack(fill="x", **pack)
@@ -214,9 +239,17 @@ class Window:
     def check(self, name: str, variable: tk.BooleanVar) -> None:
         line = tk.Frame(self.body, background=self.colors["PAGE"])
         line.pack(fill="x", pady=(2, 0))
-        box = ttk.Checkbutton(line, variable=variable, command=self.draw)
+        c = self.colors
+        # The one of ttk shows a cross, and a cross can also mean no.
+        box = self.boxes[name] = tk.Checkbutton(line, variable=variable, command=lambda: self.ticked(name), background=c["PAGE"], activebackground=c["PAGE"], foreground=c["BRAND"], activeforeground=c["BRAND"], selectcolor=c["FIELD"],
+                                                highlightthickness=1, highlightbackground=c["PAGE"], highlightcolor=c["BRAND"], borderwidth=0, padx=0, pady=0)
         box.pack(side=self.start)
         self.label(line, self.t(name), side=self.start, fill="none", room=40).bind("<Button-1>", lambda e: box.invoke())
+
+    def ticked(self, name: str) -> None:
+        """The plan follows. The keyboard stays at the box, or the next press of the space bar would begin the installation."""
+        self.draw()
+        self.boxes[name].focus_set()
 
     # The pages of the setup ------------------------------------------------------------------
 
@@ -238,7 +271,7 @@ class Window:
         self.check("windows.wish.desktop", self.desktop)
         self.check("windows.wish.command", self.command)
         plan = setup.plan(self.computer, self.wish)
-        self.items("windows.makes", plan["makes"], "+", "OK")
+        self.items("windows.renews" if known["there"] else "windows.makes", plan["makes"], "+", "OK")
         self.items("windows.drops", plan["drops"], "−", "ERROR")
         self.items("windows.stays", plan["stays"], "•", "MUTED")
         self.button(go, self.install, primary=True)
