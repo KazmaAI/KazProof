@@ -104,6 +104,20 @@ class SearchTests(DeskCase):
         with mock.patch.object(searching.Reader, "_known", {}):
             self.assertEqual(look(), after)
 
+    def test_the_memory_of_the_window_ends_with_the_history_that_it_comes_from(self):
+        """After a restore the same revision of a record can say something else."""
+        def answered() -> list[str]:
+            return [x["reason"] for x in searching.search(self.config, states=["answered"], kinds=["comparison"]).result["items"]]
+        ident = self.of("conflict")
+        self.cli("workspace", "backup", self.config, self.base / "copy")
+        self.say("dismiss", ident, reason="Said before the restore")
+        self.assertEqual(answered(), ["Said before the restore"])
+        self.cli("workspace", "restore", self.config, self.base / "copy", "--aside")
+        self.say("dismiss", ident, reason="Said after the restore")
+        self.assertEqual(answered(), ["Said after the restore"])
+        self.cli("workspace", "swap", self.config, ".kazproof-before-restore-1")
+        self.assertEqual(answered(), ["Said before the restore"])
+
     def test_thousands(self):
         with Store.open(load_project(self.config).state) as store, store.change("test", actor="test") as change:
             place = next(o for o in store.heads("occurrence") if store.get(o.claim).text == KEPT)

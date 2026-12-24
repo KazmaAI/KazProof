@@ -15,10 +15,10 @@ async function show(root, app) {
   const otherwise = (now) => (now.windows ? card(text(t("windows.source"))) : card(head(t("windows.here.start")), text(t("windows.onlywindows")), command("kazproof app --window")));
 
   function part(now, word, name, drawing) {
-    const there = now.parts[word], other = word === "command" && !there && now.command;
+    const there = now.parts[word], another = word === "command" && now.another, other = word === "command" && !there && now.command;
     const act = there ? button(t(`windows.here.${name}.remove`), app.attempt(() => change("remove", word, name))) : (word === "start-menu" ? primary : button)(t(`windows.here.${name}.add`), app.attempt(() => change("add", word, name, now.places[word])));
     return el("section", { class: "card", data: { part: word } }, el("h3", {}, icon(drawing), " ", t(`windows.here.${name}`)),
-      el("p", {}, state(there || other ? "ok" : "off", t(`windows.here.${name}.${there ? "yes" : other ? "other" : "no"}`))), other ? el("p", {}, code(now.command)) : null, muted(t(`windows.here.${name}.about`)), row(act));
+      el("p", {}, state(another ? "warn" : there || other ? "ok" : "off", t(`windows.here.${name}.${another ? "another" : there ? "yes" : other ? "other" : "no"}`))), another || other ? el("p", {}, code(now.command)) : null, muted(t(`windows.here.${name}.about`)), row(act));
   }
 
   async function change(what, word, name, place) {
