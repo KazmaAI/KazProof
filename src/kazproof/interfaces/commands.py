@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, executing, extracting, fixing, grouping, importing, inbox, keeping, observing, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, executing, extracting, fixing, grouping, importing, inbox, keeping, listing, observing, overview, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -128,6 +128,23 @@ def _most(value: str) -> int:
     return int(value)
 
 
+def _rows(value: str) -> int:
+    if not value.isdecimal() or not 0 < int(value) <= 500:
+        raise argparse.ArgumentTypeError(f"expected a number from 1 to {listing.MOST}")
+    return int(value)
+
+
+def _paged(cmd: argparse.ArgumentParser, told: str, shown: int | None) -> None:
+    cmd.add_argument("--find", default="", metavar="TEXT", help=f"{told}. Case, vowel marks and the forms of a letter do not matter")
+    cmd.add_argument("--limit", type=_rows, default=shown, metavar="N", help=f"show at most this many rows, 1 to {listing.MOST}. Default is {shown or 'all of them'}")
+    cmd.add_argument("--skip", type=int, default=0, metavar="N", help="number of rows to leave out before them")
+
+
+def _now(cmd: argparse.ArgumentParser) -> None:
+    _permissions(cmd, "with --now: names the folders outside of the project that may be looked at")
+    cmd.add_argument("--now", action="store_true", help="also look at the files as they are now, and tell which of them differ from the last capture. Nothing is stored")
+
+
 def _number(value: str) -> int:
     if not (value.isdecimal() and value.isascii()) or len(value) > 9:
         raise argparse.ArgumentTypeError("expected a number")
@@ -229,15 +246,24 @@ def register(commands) -> None:
     cmd.add_argument("--source", action="append", default=[], metavar="ID", help="read this source, repeatable. Default is every publication, translation and obligation")
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="who runs this, for the history")
     cmd = _add(commands, "read", "show what was read out of a captured file, with the place of every part and what is missing",
-               lambda a: reading.read(a.config, a.source, a.path, limit=a.limit, state_dir=a.state_dir), shared=True)
+               lambda a: reading.read(a.config, a.source, a.path, limit=a.limit, skip=a.skip, state_dir=a.state_dir), shared=True)
     cmd.add_argument("source", help="configured source")
     cmd.add_argument("path", help="path of the file inside of the source")
     cmd.add_argument("--limit", type=int, default=reading.SHOWN, metavar="N", help="number of parts to show, 200 without this")
-    cmd = _add(commands, "statements", "list the recorded statements of a page or source with their meaning",
-               lambda a: extracting.statements(a.config, source=a.source, path=a.path, disposition=a.disposition, state_dir=a.state_dir), shared=True)
+    cmd.add_argument("--skip", type=int, default=0, metavar="N", help="number of parts to leave out before them")
+    cmd = _add(commands, "documents", "list the files of the project with what became of each: read, read in part, refused with the reason, or changed since",
+               lambda a: listing.documents(a.config, source=a.source, path=a.path, states=a.state, find=a.find, limit=a.limit, skip=a.skip, compare=a.now, permissions=a.permissions, state_dir=a.state_dir))
+    cmd.add_argument("--state", action="append", default=[], choices=(*listing.STATES, listing.CHANGED, listing.OPEN), help="only files with this state, repeatable. open: something waits for a person there. Default is every document")
+    cmd.add_argument("--source", metavar="ID", help="only this source")
+    cmd.add_argument("--path", metavar="PAGE", help="only this file")
+    _paged(cmd, "only files with these words in their path", listing.PAGE)
+    _now(cmd)
+    cmd = _add(commands, "statements", "list the recorded statements of a page or source with their meaning, and what waits for a person there",
+               lambda a: listing.statements(a.config, source=a.source, path=a.path, disposition=a.disposition, find=a.find, limit=a.limit, skip=a.skip, state_dir=a.state_dir), shared=True)
     cmd.add_argument("--source", metavar="ID", help="only statements in this source")
     cmd.add_argument("--path", metavar="PAGE", help="only statements on this page")
     cmd.add_argument("--disposition", choices=["checkable", "procedure", "narrative", "example", "unclassified"], help="only statements of this kind")
+    _paged(cmd, "only statements with these words", None)
     cmd = _add(commands, "claims", "record hand-written claims, evidence selectors and their locations",
                lambda a: authoring.record_claims(a.config, a.claims, name=a.name, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("claims", type=Path, help="TOML file with claims and selectors")
@@ -260,6 +286,9 @@ def register(commands) -> None:
     cmd.add_argument("--language", action="append", default=[], metavar="TAG", help="compare only versions in this language, repeatable")
     captures(cmd, "use the snapshots that already exist")
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="who runs this, for the history")
+    cmd = _add(commands, "status", "tell when the last check ran, what waits, what changed since the check before, what was not read, and what to do next",
+               lambda a: overview.status(a.config, compare=a.now, permissions=a.permissions, state_dir=a.state_dir))
+    _now(cmd)
     cmd = _add(commands, "audit", "capture sources, evaluate every linked statement and record decisions",
                lambda a: auditing.audit(a.config, as_of=a.as_of, capture=not a.no_snapshot, permissions=a.permissions, state_dir=a.state_dir, actor=a.actor))
     captures(cmd, "evaluate the snapshots that already exist")

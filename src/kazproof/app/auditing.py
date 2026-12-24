@@ -160,8 +160,8 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
             write(store, change, items, run.id, start + 1, pending)
             rows += [reporter.settle(row) for row in changed] if reporter else []
             run.advance(start + len(batch), {**basis, "assessed": total, "rows": rows})
-    # The inputs are kept with the result, so a later run can tell which of them changed.
-    run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents), **(noted or {})})
+    # The inputs are kept with the result, so a later run can tell which of them changed. So is the place in the history, to tell what is new since.
+    run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents), "event": store.last_event()[0], **(noted or {})})
     return store.run(run.id)
 
 

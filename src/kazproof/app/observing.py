@@ -377,14 +377,18 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
                          revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=missing, suppressed=hidden + max(0, len(missing) - GAPS)), reports)
 
 
+def interrupted(store: Store) -> r.Run | None:
+    """The newest piece of a check that did not come to its end."""
+    return next((x for x in reversed(store.runs()) if x.status in ("running", "staged") and x.operation not in ("assist", "trial", "example")), None)
+
+
 def resume(config: Path, *, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
     """Continue the newest interrupted evaluation with the snapshots and time it started with."""
     project = load_project(config, state_dir=state_dir)
     with open_store(project, clock=clock) as store:
-        active, decided = [x for x in store.runs() if x.status in ("running", "staged") and x.operation not in ("assist", "trial", "example")], evaluated(store) is not None
-    if not active:
+        run, decided = interrupted(store), evaluated(store) is not None
+    if run is None:
         return Outcome("resume", {"resumed": None}, ["Nothing was interrupted."])
-    run = active[-1]
     if run.operation == "import":
         raise InvalidInput("an import was interrupted, repeat the import command with the same archive to continue it")
     moment = (run.stats or {}).get("moment")

@@ -1,0 +1,375 @@
+"""The files of a project with what became of each, and the statements that were read from them, one page of a long list at a time. Looking changes nothing."""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from collections.abc import Callable, Collection, Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+from pathlib import Path
+from typing import Any, TypeVar
+
+from ..domain import records as r
+from ..domain.errors import Incomplete, InvalidInput, NotPermitted
+from ..domain.wire import digest_bytes, plain, utc_text
+from ..evidence.links import PAIRED, WITHDRAWN, linked, replaced
+from ..evidence.stated import NEEDS_EVIDENCE
+from ..evidence.view import View
+from ..extract.languages import sought
+from ..project import Project, load_project
+from ..sources import files, git
+from ..sources.manifest import READ, UNKNOWN, Entry, Manifest, diff
+from ..storage import database
+from ..storage.store import Clock, Store, system_clock
+from . import comparing, extracting, upcoming
+from .auditing import assessor
+from .capture import current_view, latest_snapshot, pick, read_at, unread
+from .outcome import Outcome, count
+from .workspace import located, open_store
+
+SHOWN = 10  # of one list inside of an answer
+PAGE, MOST = 50, 500  # rows of one answer
+STATES = ("refused", "partly", "unknown", "waiting", "read", "other", "left-out")  # what became of a file, first what somebody has to know about
+CHANGED, OPEN = "changed", "open"  # further reasons to list a file, whatever became of it
+TOLD = {"refused": "could not be read", "partly": "read in part", "unknown": "of an unknown kind, so nobody looked at it", "waiting": "not read yet", "read": "read",
+        "other": "no document, only looked at if a statement names it", "left-out": "left out by a rule of the project"}
+CHANGES = ("new", "changed", "moved", "gone", "unsure")
+CHECKS = ("audit", "watch")
+NOT_ASKED = "not asked"
+_SEEN: dict[tuple[str, int, int], Entry] = {}  # Files that this process already looked at, by place, size and time.
+_KEPT = 200_000
+_HELD: dict[str, tuple[tuple[Any, ...], Any]] = {}  # the last answers of `once`
+T = TypeVar("T")
+
+
+# What is on the disk now ------------------------------------------------------------------------------------------
+
+@dataclass
+class Now:
+    """The files of each source as they are, held against the last capture. `silent` are sources that nobody could look at, with the reason."""
+
+    changes: dict[str, dict[str, tuple[str, str]]] = field(default_factory=dict)  # by source and path: what happened, and the earlier path
+    found: dict[str, Manifest] = field(default_factory=dict)
+    silent: dict[str, str] = field(default_factory=dict)
+
+
+def _bare(manifest: Manifest) -> Manifest:
+    """Without the text that was read out of a file, which a look does not do."""
+    return replace(manifest, entries=tuple(replace(e, transcript=None) for e in manifest.entries))
+
+
+def apart(old: Manifest | None, new: Manifest) -> dict[str, tuple[str, str]]:
+    """What happened to each file that is not the same, and its earlier path if it moved."""
+    if old is None:
+        return {e.path: ("new", "") for e in new.entries}
+    found = diff(old, new)
+    single = {"new": found.added, "changed": found.modified, "gone": found.removed, "unsure": found.unknown}
+    return {**{p: (what, "") for what, paths in single.items() for p in paths}, **{after: ("moved", before) for before, after in found.renamed}}
+
+
+def look(project: Project, last: Mapping[str, Manifest], at: datetime) -> Now:
+    """Read the files as they are now and store nothing. Published sites and other systems are not asked, and a folder outside of the project only if the operator allowed it."""
+    result = Now()
+    if len(_SEEN) > _KEPT:
+        _SEEN.clear()
+    for source in project.sources:
+        old = last.get(source.id)
+        if source.kind not in ("files", "html", "git"):
+            result.silent[source.id] = NOT_ASKED
+            continue
+        try:
+            source = located(project, source, at)
+            if source.kind != "git":
+                now = files.look(source, project.languages[0], _SEEN)
+            elif old is not None and old.revision == git.resolve(source.root, source.revision or "HEAD"):
+                now = old
+            else:
+                now = git.capture(source, project.languages[0], digest_bytes)
+        except NotPermitted:
+            result.silent[source.id] = NOT_ASKED
+            continue
+        except (Incomplete, InvalidInput) as error:
+            result.silent[source.id] = str(error)
+            continue
+        result.found[source.id] = now
+        result.changes[source.id] = apart(None if old is None else _bare(old), _bare(now))
+    return result
+
+
+# What waits for a person ------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Point:
+    """One thing that waits for somebody, with the statements and the documents that it is about."""
+
+    id: str
+    kind: str  # `finding`, or one of the questions of `kazproof next`
+    grade: str  # how grave a finding is, or what a comparison found
+    status: str
+    occurrences: tuple[str, ...]
+    places: tuple[tuple[str, str], ...]  # source and path
+
+    @property
+    def wire(self) -> dict[str, str | None]:
+        return {"id": self.id, "kind": self.kind, "grade": self.grade or None, "status": self.status}
+
+
+def _placed(store: Store, idents: Iterable[str], page: str | None = None) -> tuple[tuple[str, str], ...]:
+    found = [(o.source, o.locator.path or o.path) for o in map(store.get, idents)]
+    if page:
+        source, _, path = page.partition(" ")
+        found.append((source, path))
+    return tuple(dict.fromkeys(found))
+
+
+def point(store: Store, item: r.Finding | r.Comparison | r.Packet) -> Point:
+    if item.kind == "finding":
+        said = tuple(dict.fromkeys(r.split_ref(store.get(d).occurrence)[0] for d in item.decisions))
+        return Point(item.id, "finding", item.severity, item.status, said, _placed(store, said))
+    if item.kind == "comparison":
+        said = tuple(x for x in (item.other, item.governing) if x)
+        return Point(item.id, "comparison", item.relation, item.status, said, _placed(store, said, item.page))
+    said = tuple(dict.fromkeys(r.split_ref(i)[0] for i in item.items if i.startswith("occ:")))
+    return Point(item.id, "recheck", "", item.status, said, _placed(store, said))
+
+
+def waits(item: r.Finding | r.Comparison | r.Packet) -> bool:
+    if item.kind == "finding":
+        return upcoming.waits(item)
+    if item.kind == "comparison":
+        return item.status == "open" and item.relation in comparing.WORK
+    return item.purpose == "recheck" and item.status in ("open", "claimed")
+
+
+@dataclass
+class Open:
+    """Everything that waits. `kinds` counts it as `kazproof next` and `kazproof inbox` do: findings with one cause are one piece of work."""
+
+    points: list[Point] = field(default_factory=list)
+    kinds: dict[str, int] = field(default_factory=dict)
+
+    def grades(self, kind: str, order: Iterable[str]) -> dict[str, int]:
+        found = Counter(p.grade for p in self.points if p.kind == kind)
+        return {k: found[k] for k in order if found[k]}
+
+
+def waiting(store: Store, project: Project) -> Open:
+    return once("waiting", store, lambda: _waiting(store, project))
+
+
+def _waiting(store: Store, project: Project) -> Open:
+    kinds = Counter(kind for _, kind, _ in upcoming.cause_rows(store))
+    points = [point(store, f) for status in r.STATUSES if status not in (*r.CLOSED, "deferred") for f in map(store.get, store.lookup("status", status, kind="finding"))]
+    for ident, row in upcoming.queue_rows(store, assessor(store, project, moment_of(store) or utc_text(project.as_of))):
+        kinds[row["kind"]] += 1
+        points.append(point(store, store.get(ident)) if row["kind"] == "comparison" else Point(ident, row["kind"], "", "open", (row["occurrence"],), _placed(store, (row["occurrence"],))))
+    return Open(points, {k: kinds[k] for k in upcoming.KINDS if kinds[k]})
+
+
+def moment_of(store: Store) -> str | None:
+    """The time that the last whole check judged for."""
+    return next((x.stats["moment"] for x in reversed(store.runs()) if x.status == "completed" and x.operation in CHECKS), None)
+
+
+def once(name: str, store: Store, count_: Callable[[], T]) -> T:
+    """The same history gives the same answer. So a window that asks for one page after the other does not count tens of thousands of records each time."""
+    key = (str(store.root), store.last_event(), str(store.mark), moment_of(store))
+    if (held := _HELD.get(name)) is None or held[0] != key:
+        held = _HELD[name] = key, count_()
+    return held[1]
+
+
+# Files and what became of them ------------------------------------------------------------------------------------
+
+@dataclass
+class File:
+    source: str
+    path: str
+    state: str
+    entry: Entry | None = None
+    coverage: str = ""  # ID of the record that tells what was read
+    rule: str = ""  # that left it out
+    change: str = ""
+    before: str = ""
+    statements: int = 0
+    open: int = 0  # what waits for a person here
+
+
+def _state(view: View, path: str, entry: Entry, cover: str, reading: bool) -> str:
+    if entry.status not in READ:
+        return "refused"
+    if cover:
+        return {"checked": "read", "partial": "partly", "inaccessible": "refused"}[cover]
+    if view.is_document(path) or view.is_foreign(path):
+        return "waiting" if reading else "other"
+    return "unknown" if entry.media_type == UNKNOWN else "other"
+
+
+def views_of(store: Store | None, project: Project) -> dict[str, View]:
+    return {s.id: view for s in project.sources if (view := current_view(store, r.named_id("source", s.id))) is not None} if store else {}
+
+
+def every(store: Store | None, project: Project, views: Mapping[str, View], now: Now | None, points: Iterable[Point] = ()) -> list[File]:
+    """Every file of every source in the order of the project file, also what was left out and what is only on the disk."""
+    covers: dict[tuple[str, str], tuple[str, str]] = {}
+    numbers: Counter[tuple[str, str]] = Counter()
+    if store:
+        for ident, source, path, status in store.values("coverage", "source", "path", "status", method=extracting.METHOD_COVERAGE):
+            if status != "not_inspected":
+                covers[source, path] = ident, status
+        for _, source, path, place, state, method in store.values("occurrence", "source", "path", "locator.path", "state", "method"):
+            if state != "removed" and method not in PAIRED:
+                numbers[source, place or path] += 1
+    reading = {source for source, _ in covers}
+    open_ = Counter(place for p in points for place in p.places)
+    result = []
+    for source in project.sources:
+        ident, view, disk = r.named_id("source", source.id), views.get(source.id), now.found.get(source.id) if now else None
+        changes = dict(now.changes.get(source.id, {})) if now else {}
+        reads, rows = source.role in extracting.ROLES or ident in reading, []
+        for path, entry in view.entries.items() if view else ():
+            cover, (change, before) = covers.get((ident, path), ("", "")), changes.pop(path, ("", ""))
+            rows.append(File(source.id, path, _state(view, path, entry, cover[1], reads), entry, cover[0], "", change, before, numbers[ident, path], open_[ident, path]))
+        fresh = disk.by_path() if disk and changes else {}
+        for path, (change, before) in changes.items():  # On the disk and in no capture yet.
+            entry = fresh[path]
+            rows.append(File(source.id, path, "waiting" if entry.status in READ else "refused", entry, change=change, before=before))
+        listed = view.manifest if view else disk
+        rows += [File(source.id, x.path, "left-out", rule=x.rule) for x in (listed.ignored if listed else ())]
+        result += sorted(rows, key=lambda x: x.path)
+    return result
+
+
+def _why(store: Store | None, item: File) -> list[dict[str, str]]:
+    """Why a file was not read, or not all of it."""
+    if item.state == "left-out":
+        return [{"at": "", "reason": "left_out", "detail": item.rule}]
+    if item.entry is not None and item.entry.status not in READ:
+        return [{"at": "", "reason": item.entry.status, "detail": item.entry.detail}]
+    if store and item.coverage and item.state in ("partly", "refused"):
+        return [{"at": g.subject, "reason": g.reason, "detail": g.detail} for g in store.get(item.coverage).inaccessible]
+    return []
+
+
+def wire(store: Store | None, item: File) -> dict[str, Any]:
+    why, entry = _why(store, item), item.entry
+    return {"source": item.source, "path": item.path, "state": item.state, "why": why[:SHOWN], "more": max(0, len(why) - SHOWN), "language": entry.language if entry else None, "size": entry.size if entry else None,
+            "media_type": entry.media_type if entry else None, "change": item.change or None, "before": item.before or None, "statements": item.statements, "open": item.open}
+
+
+def sources(store: Store | None, project: Project, views: Mapping[str, View], rows: Iterable[File], now: Now | None) -> list[dict[str, Any]]:
+    """Each source with what became of its files, and what could not be read of it as a whole."""
+    counts: dict[str, Counter[str]] = defaultdict(Counter)
+    for item in rows:
+        counts[item.source][item.state] += 1
+    result = []
+    for source in project.sources:
+        ident, view, silent = r.named_id("source", source.id), views.get(source.id), now.silent.get(source.id, "") if now else ""
+        snapshot = latest_snapshot(store, ident) if store else None
+        gaps = [{"subject": g.subject, "reason": g.reason, "detail": g.detail} for g in (view.manifest.gaps if view else ()) if g.subject == "*" or g.subject.endswith("/")]
+        if silent not in ("", NOT_ASKED):
+            gaps.append({"subject": source.id, "reason": "source_unavailable", "detail": silent})
+        elif store and (mark := unread(store, ident)):
+            gaps.append({"subject": source.id, "reason": mark.reason, "detail": mark.detail})
+        result.append({"source": source.id, "role": source.role, "kind": source.kind, "owner": source.owner, "approval": source.approval, "captured": read_at(store, snapshot) if snapshot else None,
+                       "files": {k: counts[source.id][k] for k in STATES if counts[source.id][k]}, "gaps": gaps, "asked": silent != NOT_ASKED})
+    return result
+
+
+def counts_line(found: Mapping[str, int]) -> str:
+    return ", ".join(f"{n} {k}" for k, n in found.items())
+
+
+def _page(limit: int, skip: int) -> None:
+    if not 1 <= limit <= MOST or skip < 0:
+        raise InvalidInput(f"--limit expects a number from 1 to {MOST}, and --skip one from 0")
+
+
+def documents(config: Path, *, source: str | None = None, path: str | None = None, states: Iterable[str] = (), find: str = "", limit: int = PAGE, skip: int = 0, compare: bool = False, state_dir: Path | None = None,
+              permissions: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """One page of the files. Without `states` everything but what is no document or was left out. `compare` also holds them against the disk, and for one `path` everything that waits there is named."""
+    _page(limit, skip)
+    chosen, words = frozenset(states), sought(find)
+    project = load_project(config, state_dir=state_dir, permissions=permissions)
+    names = {s.id for s in pick(project, [source] if source else [])}
+
+    def fits(item: File, wanted: frozenset[str]) -> bool:
+        return item.state in wanted or CHANGED in wanted and bool(item.change) or OPEN in wanted and item.open > 0
+
+    def answer(store: Store | None) -> dict[str, Any]:
+        views = views_of(store, project)
+        now, points = look(project, {k: v.manifest for k, v in views.items()}, clock()) if compare else None, waiting(store, project).points if store else []
+        known = [x for x in every(store, project, views, now, points) if x.source in names and path in (None, x.path)]
+        found = [x for x in known if words in sought(x.path)]
+        rows = [x for x in found if (fits(x, chosen) if chosen else path is not None or x.state not in ("other", "left-out"))]
+        page = rows[skip:skip + limit]
+        shown = [{**wire(store, x), **({"points": [p.wire for p in points if (r.named_id("source", x.source), x.path) in p.places][:MOST]} if path is not None else {})} for x in page]
+        return {"documents": shown, "total": len(rows), "left": max(0, len(rows) - skip - len(page)), "counts": {k: n for k in (*STATES, CHANGED, OPEN) if (n := sum(fits(x, frozenset((k,))) for x in found))},
+                "sources": [x for x in sources(store, project, views, known, now) if x["source"] in names], "workspace": store is not None}
+    if (project.state / database.FILE).is_file():
+        with open_store(project, clock=clock) as store:
+            result = answer(store)
+    else:
+        result = answer(None)
+    lines = [count(result["total"], "document") + (f"  ({counts_line(result['counts'])})" if result["counts"] else "")]
+    for row in result["documents"]:
+        lines.append(f"  {row['source']}/{row['path']}  {TOLD[row['state']]}" + (f", {row['change']} since the last capture" if row["change"] else "") + (f"  {count(row['statements'], 'statement')}" if row["statements"] else "") + (f", {row['open']} waiting for a person" if row["open"] else ""))
+        lines += [f"    {' '.join(x for x in (w['at'], w['detail'] or w['reason']) if x)}" for w in row["why"][:3]]
+    if result["left"]:
+        lines.append(f"{result['left']} more, go on with --skip {skip + len(result['documents'])}")
+    lines += [f"  {x['source']} ({g['reason']}) {g['detail']}".rstrip() for x in result["sources"] for g in x["gaps"]]
+    trouble = any(result["counts"].get(k) for k in ("refused", "partly", "unknown", "waiting")) or any(x["gaps"] for x in result["sources"])
+    return Outcome("documents", result, lines, completeness="unknown" if not result["workspace"] else "partial" if trouble else "complete", suppressed=result["left"])
+
+
+# Statements -------------------------------------------------------------------------------------------------------
+
+def _answers(store: Store, places: Collection[str]) -> dict[str, list[dict[str, str]]]:
+    """What was decided about these statements."""
+    found: dict[str, list[dict[str, str]]] = defaultdict(list)
+    past = replaced(store)
+    for ident, occurrence, question, verdict, method in store.values("decision", "occurrence", "question", "verdict", "method"):
+        if ident not in past and method != WITHDRAWN and (place := r.split_ref(occurrence)[0]) in places:
+            found[place].append({"decision": ident, "question": question, "verdict": verdict, "method": method})
+    return found
+
+
+def statements(config: Path, *, source: str | None = None, path: str | None = None, disposition: str | None = None, find: str = "", limit: int | None = None, skip: int = 0, state_dir: Path | None = None) -> Outcome:
+    """What was recorded on the pages, in reading order. Everything, or one page of a long list."""
+    _page(limit or 1, skip)
+    project, words = load_project(config, state_dir=state_dir), sought(find)
+    names = {r.named_id("source", s.id): s.id for s in pick(project, [source] if source else [])}
+    with open_store(project) as store:
+        claims = {i: (kind, text) for i, kind, text in store.values("claim", "disposition", "text")} if disposition or words else {}
+
+        def fits(claim: str) -> bool:
+            return not claims or disposition in (None, claims[claim][0]) and words in sought(claims[claim][1])
+        keys = sorted((names[at], place or page, -1 if byte is None else byte, ident)
+                      for ident, claim, at, page, place, byte, state, method in store.values("occurrence", "claim", "source", "path", "locator.path", "locator.start_byte", "state", "method")
+                      if at in names and state != "removed" and method not in PAIRED and path in (None, place or page) and fits(r.split_ref(claim)[0]))
+        shown = [x[-1] for x in (keys[skip:] if limit is None else keys[skip:skip + limit])]
+        answers, open_ = _answers(store, frozenset(shown)), defaultdict(list)
+        for item in waiting(store, project).points:
+            for place in item.occurrences:
+                open_[place].append(item.wire)
+        rows = [_statement(store, names, store.get(ident), answers.get(ident, []), open_.get(ident, [])) for ident in shown]
+    lines, page = [count(len(keys), "statement")], None
+    for row in rows:
+        if page != (row["source"], row["path"]):
+            page = (row["source"], row["path"])
+            lines += ["", f"{row['source']}/{row['path']}"]
+        lines.append(f"  {row['line'] or row['at'] or '-'}  {row['disposition']}  {row['text'][:160]}")
+        lines.append(f"      {row['claim']}  {count(row['evidence'], 'piece') + ' of evidence' if row['evidence'] else 'no evidence' if row['disposition'] in NEEDS_EVIDENCE else row['why']}")
+    left = max(0, len(keys) - skip - len(rows))
+    if left:
+        lines += ["", f"{left} more, go on with --skip {skip + len(rows)}"]
+    return Outcome("statements", {"statements": rows, "total": len(keys), "left": left}, lines, suppressed=left)
+
+
+def _statement(store: Store, names: Mapping[str, str], occurrence: r.Occurrence, answers: list[dict[str, str]], open_: list[dict[str, str | None]]) -> dict[str, Any]:
+    claim = store.get(occurrence.claim)
+    return {"source": names[occurrence.source], "path": occurrence.locator.path or occurrence.path, "line": occurrence.locator.line, "at": occurrence.locator.inside, "byte": occurrence.locator.start_byte, "occurrence": occurrence.id,
+            "claim": claim.id, "text": claim.text, "language": occurrence.language, "disposition": claim.disposition, "why": (claim.extra or {}).get("why", ""),
+            "context": list(claim.context), "scope": plain(claim.scope), "predicate": plain(claim.predicate), "modality": claim.modality,
+            "polarity": claim.polarity, "quantifier": claim.quantifier, "conditions": list(claim.conditions), "exceptions": list(claim.exceptions),
+            "parent": claim.parent, "order": claim.order, "status": occurrence.status, "state": occurrence.state, "method": occurrence.method,
+            "evidence": len(linked(store, claim.id)), "answers": answers, "open": open_}

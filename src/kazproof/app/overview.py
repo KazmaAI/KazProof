@@ -1,0 +1,168 @@
+"""What somebody wants to know first about a project: the last check, what waits, what is new, and what was not read. Looking changes nothing."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from ..domain import records as r
+from ..domain.wire import utc_text
+from ..project import Project, load_project
+from ..sources.manifest import Manifest
+from ..storage import database
+from ..storage.store import Clock, Store, system_clock
+from . import comparing, extracting, linking, listing, observing, upcoming
+from .auditing import incomplete, never_read, standing
+from .capture import completeness, manifest_of, take
+from .following import last_evaluation
+from .listing import CHANGES, CHECKS, NOT_ASKED, SHOWN, STATES, TOLD, File, Open, counts_line
+from .outcome import Outcome, table
+from .workspace import open_store
+
+RUNS = 5
+TROUBLE = ("refused", "partly", "unknown")  # states of a file that somebody has to know about
+STEPS = {
+    "add": "put documents into the folders of the project, there is none yet", "check": "check now, with kazproof audit", "continue": "go on where the check was stopped, with kazproof resume", "wait": "a check is under way, wait until it has ended",
+    "review": "look at what waits for a person, with kazproof next", "documents": "look at the documents that were not read, with kazproof documents", "report": "write a report with kazproof report, or check again after the next change",
+}
+
+
+# What is new since the check before -------------------------------------------------------------------------------
+
+def _manifests(store: Store, run: r.Run) -> dict[str, Manifest]:
+    return {name: manifest_of(store, found) for name, ident in run.stats["snapshots"].items() if ident and (found := store.find(ident)) is not None}
+
+
+def _urgent(item: Any) -> tuple[int, int, str]:
+    """Findings first and the gravest of them, then what documents say differently."""
+    if item.kind == "finding":
+        return 0, r.SEVERITIES.index(item.severity), item.id
+    return (1, comparing.WORK.index(item.relation), item.id) if item.kind == "comparison" and item.relation in comparing.WORK else (2, 0, item.id)
+
+
+def _described(store: Store, item: Any, change: str) -> dict[str, Any]:
+    found = listing.point(store, item)
+    first = comparing.place(store, found.occurrences[0]) if found.occurrences else None
+    return {**found.wire, "change": change, "told": item.actual if item.kind == "finding" else "", **{k: first[k] if first else None for k in ("text", "language", "source", "path", "line")}}
+
+
+def _since(store: Store, before: r.Run, last: r.Run) -> dict[str, Any]:
+    """Files that differ between two checks, and what waits now and did not then, or the other way round."""
+    old, new, same = _manifests(store, before), _manifests(store, last), {k for k, v in before.stats["snapshots"].items() if v == last.stats["snapshots"].get(k)}
+    changed = [{"source": name, "path": path, "change": change, "before": earlier or None} for name in new if name not in same for path, (change, earlier) in sorted(listing.apart(old.get(name), new[name]).items())]
+    event = before.stats.get("event") or store.event_at(before.finished_at or before.started_at)
+    found = []
+    for ident in store.changed_since(event, ("finding", "comparison", "packet")):
+        then, now = store.until(ident, event), store.find(ident)
+        if now is not None and (waits := listing.waits(now)) != (then is not None and listing.waits(then)):
+            found.append(("new" if waits else "over", now))
+    found.sort(key=lambda x: (x[0] == "over", _urgent(x[1])))
+    shown = [*[x for x in found if x[0] != "over"][:SHOWN], *[x for x in found if x[0] == "over"][:SHOWN]]
+    return {"files": {k: n for k in CHANGES if (n := sum(x["change"] == k for x in changed))}, "listed_files": changed[:SHOWN],
+            "points": {k: n for k in ("new", "over") if (n := sum(x[0] == k for x in found))}, "listed_points": [_described(store, item, change) for change, item in shown]}
+
+
+# The overview -----------------------------------------------------------------------------------------------------
+
+def _run(run: r.Run) -> dict[str, Any]:
+    return {"run": run.id, "operation": run.operation, "status": run.status, "began": run.started_at, "finished": run.finished_at, "moment": (run.stats or {}).get("moment")}
+
+
+def _fitting(project: Project) -> list[str]:
+    """Commands that check something in this project. The others would refuse or find nothing to look at."""
+    return [name for name, fits in (
+        ("compare", bool(comparing.published(project)) or any(s.role in extracting.ROLES and s.id in x.authority for x in project.rules for s in project.sources)),
+        ("translations", bool(project.translations)), ("site", bool(project.sites)), ("inventory", bool(project.registries) or any(s.role == linking.QUESTION for s in project.sources))) if fits]
+
+
+def _next(result: Mapping[str, Any]) -> str:
+    """The one step that makes sense now."""
+    now, files = result["now"], result["files"]
+    if (halted := result["interrupted"]) is not None:
+        return "wait" if halted["under_way"] else "continue"
+    if result["check"] is None:
+        empty = now is not None and not any(n for k, n in files.items() if k != "left-out") and all(x["asked"] and not x["gaps"] for x in result["sources"])
+        return "add" if empty else "check"
+    if set(result["outdated"]) - {"statements"} or now and now["files"]:
+        return "check"
+    if result["waiting"]["total"]:
+        return "review"
+    if result["outdated"]:  # Somebody decided something, and only the next check tells what follows from it.
+        return "check"
+    return "documents" if result["unread"] or files.get("waiting") or result["never_read"] or any(x["gaps"] for x in result["sources"]) else "report"
+
+
+def _checked(store: Store, project: Project) -> tuple[dict[str, Any], Open]:
+    """What the stored checks say."""
+    runs, halted = store.runs(), observing.interrupted(store)
+    done = [x for x in runs if x.status == "completed" and x.operation in CHECKS]
+    if halted is not None and done and runs.index(halted) < runs.index(done[-1]):
+        halted = None  # A later check came to its end.
+    state, waits, reports = listing.once("standing", store, lambda: standing(store)), listing.waiting(store, project), take(store, project, project.sources, actor="", capture=False)
+    severity, relations = waits.grades("finding", r.SEVERITIES), waits.grades("comparison", comparing.WORK)
+    return {"begun": store.count("snapshot") > 0, "compared": store.ran("compare"), "check": _run(done[-1]) if done else None, "before": _run(done[-2]) if len(done) > 1 else None, "runs": [_run(x) for x in reversed(done[-RUNS:])],
+            "interrupted": {**_run(halted), "under_way": store.under_way(halted.operation)} if halted else None, "outdated": upcoming.stale(store, project, last_evaluation(store)) if done else [],
+            "since": _since(store, done[-2], done[-1]) if len(done) > 1 else None, "standing": state, "never_read": never_read(store, [s.id for s in project.sources]),
+            "complete": bool(done) and not incomplete(state) and completeness(reports) == "complete",
+            "waiting": {"total": sum(waits.kinds.values()), "kinds": waits.kinds, "findings": sum(severity.values()), "severity": severity, "relations": relations}}, waits
+
+
+NOTHING: Mapping[str, Any] = {"begun": False, "compared": False, "check": None, "before": None, "runs": [], "interrupted": None, "outdated": [], "since": None, "standing": None, "never_read": [], "complete": False,
+                              "waiting": {"total": 0, "kinds": {}, "findings": 0, "severity": {}, "relations": {}}}
+
+
+def _seen(store: Store | None, project: Project, at: datetime | None) -> dict[str, Any]:
+    views = listing.views_of(store, project)
+    now = listing.look(project, {k: v.manifest for k, v in views.items()}, at) if at else None
+    told, waits = _checked(store, project) if store else (dict(NOTHING), Open())
+    rows = listing.every(store, project, views, now, waits.points)
+    unread, changed = sorted((x for x in rows if x.state in TROUBLE), key=lambda x: STATES.index(x.state)), [x for x in rows if x.change]
+    told |= {"workspace": store is not None, "files": {k: n for k in STATES if (n := sum(x.state == k for x in rows))}, "statements": sum(x.statements for x in rows), "sources": listing.sources(store, project, views, rows, now),
+             "unread": len(unread), "listed": [listing.wire(store, x) for x in unread[:SHOWN]], "now": None if now is None else _disk(now, changed)}
+    return told
+
+
+def _disk(now: listing.Now, changed: list[File]) -> dict[str, Any]:
+    return {"files": {k: n for k in CHANGES if (n := sum(x.change == k for x in changed))}, "listed": [{"source": x.source, "path": x.path, "change": x.change, "before": x.before or None} for x in changed[:SHOWN]],
+            "not_asked": sorted(k for k, v in now.silent.items() if v == NOT_ASKED)}
+
+
+def status(config: Path, *, compare: bool = False, state_dir: Path | None = None, permissions: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """`compare` also holds the files as they are now against the last capture."""
+    project = load_project(config, state_dir=state_dir, permissions=permissions)
+    result: dict[str, Any] = {"project": project.project, "seen_at": utc_text(clock()), "as_of": utc_text(project.as_of), "checks": _fitting(project)}
+    if (project.state / database.FILE).is_file():
+        with open_store(project, clock=clock) as store:
+            result |= _seen(store, project, clock() if compare else None)
+    else:
+        result |= _seen(None, project, clock() if compare else None)
+    result["next"] = _next(result)
+    current = result["complete"] and not result["outdated"] and not result["interrupted"] and not (result["now"] and result["now"]["files"])
+    return Outcome("status", result, _lines(result), "findings" if result["waiting"]["total"] else "ok", completeness="unknown" if result["check"] is None else "complete" if current else "partial",
+                   run=result["check"]["run"] if result["check"] else None)
+
+
+def _lines(result: Mapping[str, Any]) -> list[str]:
+    check, halted, waiting, now = result["check"], result["interrupted"], result["waiting"], result["now"]
+    lines = [f"{result['project']}  " + (f"last checked {check['finished']}, judged for {check['moment']}" if check else "a check was begun and has no result yet" if result["begun"] else "not checked yet")]
+    if halted:
+        lines.append(f"{halted['operation']} is under way since {halted['began']}" if halted["under_way"] else f"{halted['operation']} was begun {halted['began']} and stopped before its end. What it stored until then is kept")
+    if result["begun"]:
+        lines += table([("waiting for a person", counts_line(waiting["kinds"]) or 0), *([("open findings", counts_line(waiting["severity"]))] if waiting["severity"] else []),
+                        *([("points in documents", counts_line(waiting["relations"]))] if waiting["relations"] else []), ("statements", result["statements"])])
+    if result["outdated"]:
+        lines.append(f"Changed since the check: {', '.join(result['outdated'])}")
+    if now and now["files"]:
+        lines.append(f"Files that differ from the last capture: {counts_line(now['files'])}")
+    if since := result["since"]:
+        lines.append(f"Since the check of {result['before']['finished']}: files {counts_line(since['files']) or 'as before'}, points {counts_line(since['points']) or 'as before'}")
+    for row in result["sources"]:
+        lines.append(f"{row['source']}  {row['role']}  {counts_line(row['files']) or ('no file' if row['captured'] or now else 'not captured yet')}")
+        lines += [f"  {g['subject']} ({g['reason']}) {g['detail']}".rstrip() for g in row["gaps"]]
+    lines += [f"  {x['source']}/{x['path']}  {TOLD[x['state']]}" + (f", {x['why'][0]['detail'] or x['why'][0]['reason']}" if x["why"] else "") for x in result["listed"]]
+    if result["unread"] > len(result["listed"]):
+        lines.append(f"  {result['unread'] - len(result['listed'])} more, see kazproof documents {' '.join(f'--state {x}' for x in TROUBLE)}")
+    if check and not result["complete"]:
+        lines.append("Incomplete. Something was not read, could not be compared, or waits for a person")
+    return [*lines, f"Next: {STEPS[result['next']]}"]
