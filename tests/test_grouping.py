@@ -5,6 +5,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
@@ -409,8 +410,25 @@ class TriageTests(CauseCase):
         self.triage(self.first, "--status", "accepted", "--until", "2099-01-01T00:00:00Z")
         self.cli("watch", self.config, code=None)
         self.assertEqual(self.states()[0][0], "accepted")
-        self.cli("watch", self.config, "--as-of", "2099-01-01T00:00:00Z", code=None)
+        self.assertNotIn("Over:", self.cli("watch", self.config, "--as-of", "2098-12-31T00:00:00Z"))
+        self.assertIn("Over: 1 exception or delay\n  open again  Medium  for docs  ", said := self.cli("watch", self.config, "--as-of", "2099-01-01T00:00:00Z", code=1))
+        self.assertIn("    It was accepted until 2099-01-01. Decided in the review", said)
         self.assertEqual(self.states()[0][0], "open")
+        self.assertIn("No change", self.cli("watch", self.config, "--as-of", "2099-01-02T00:00:00Z"), "it is told once")
+
+    def test_a_run_that_was_ended_still_tells_what_is_over(self):
+        self.triage(self.first, "--status", "deferred", "--until", "2099-01-01T00:00:00Z")
+        with patch("kazproof.app.auditing.dropped", side_effect=KeyboardInterrupt):
+            self.cli("watch", self.config, "--as-of", "2099-01-01T00:00:00Z", code=130)
+        self.assertEqual(self.states()[0][0], "open")
+        ended = self.run_json("watch", self.config, "--as-of", "2099-01-01T00:00:00Z", code=1)["result"]["ended"]
+        self.assertEqual([(x["id"], x["status"], x["owner"], x["reason"]) for x in ended], [(self.first, "open", "docs", "It was deferred until 2099-01-01. Decided in the review")])
+
+    def test_an_end_before_the_last_evaluation_is_refused(self):
+        self.cli("watch", self.config, "--as-of", "2098-01-01T00:00:00Z")
+        self.triage(self.first, "--status", "accepted", "--until", "2098-01-01T00:00:00Z", code=2)
+        self.assertIn("is over for the last evaluation, which was made for 2098-01-01", self.stderr)
+        self.triage(self.first, "--status", "accepted", "--until", "2098-01-01T00:00:01Z")
 
     def test_an_exception_for_something_that_was_corrected(self):
         self.triage(self.first, "--status", "accepted", "--until", "2099-01-01T00:00:00Z")
@@ -419,6 +437,22 @@ class TriageTests(CauseCase):
         self.assertEqual(self.states()[0][0], "accepted")
         self.cli("watch", self.config, "--as-of", "2099-01-01T00:00:00Z", code=None)
         self.assertEqual((self.states()[0][0], "until" in self.finding(self.first).extra), ("awaiting_verification", False), "nobody has checked it yet")
+
+    def test_an_end_that_leaves_nothing_wrong_is_told_and_is_no_alarm(self):
+        self.triage(self.first, "--status", "accepted", "--until", "2099-01-01T00:00:00Z")
+        self.correct(*self.names)
+        self.evaluate(code=None)
+        self.assertIn("Over: 1 exception or delay\n  to verify  Medium", self.cli("watch", self.config, "--as-of", "2099-01-01T00:00:00Z"))
+
+    def test_a_cause_that_nobody_confirmed_has_findings_too(self):
+        (offered,) = [p for p in self.listed()["proposals"] if self.grave in p["findings"]]
+        self.assertEqual(offered["findings"], [self.grave])
+        self.cli("fix", "propose", self.config, offered["id"], "--actor", "sam", code=2)
+        self.assertIn(f"nobody has confirmed {offered['id']} yet. Use kazproof group confirm first", self.stderr)
+        self.triage(offered["id"], "--status", "accepted", "--until", "2099-01-01T00:00:00Z")
+        self.assertEqual((self.finding(self.grave).status, self.finding(self.grave).cause), ("accepted", None))
+        self.triage("cause:0123456789abcdef01234567", "--status", "deferred", code=2)
+        self.assertIn("does not exist", self.stderr)
 
     def test_an_exception_does_not_cover_new_evidence(self):
         self.triage(self.first, "--status", "accepted", "--until", "2099-01-01T00:00:00Z")

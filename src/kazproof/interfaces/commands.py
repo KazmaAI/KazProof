@@ -130,9 +130,10 @@ def register(commands) -> None:
                lambda a: workspace.init(a.config, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("--actor", default="operator", help="name recorded in the event history")
 
-    group = commands.add_parser("workspace", help="check, back up, restore or upgrade the local state",
+    group = commands.add_parser("workspace", help="check, repair, back up, restore or upgrade the local state",
                                 description="Maintain the local state.").add_subparsers(dest="action", required=True)
     _add(group, "check", "verify history, references and content", lambda a: workspace.check(a.config, state_dir=a.state_dir))
+    _add(group, "rebuild", "write the indexes again from the history", lambda a: workspace.rebuild(a.config, state_dir=a.state_dir))
     _add(group, "upgrade", "migrate the state format after a backup",
          lambda a: workspace.upgrade(a.config, state_dir=a.state_dir))
     cmd = _add(group, "backup", "write a verified copy to a new directory",

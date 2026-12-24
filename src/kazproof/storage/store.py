@@ -1,7 +1,7 @@
 """Transactional record store. One writer at a time, readers keep the last committed view."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -36,6 +36,14 @@ def _having(fields: Mapping[str, str | tuple[str, ...]]) -> tuple[str, list[str]
     if bad := [name for name, _ in values if not name.isidentifier()]:
         raise ValueError(f"{bad[0]} is no field")
     return "".join(f" AND json_extract(v.body, '$.{name}') IN ({', '.join('?' * len(found))})" for name, found in values), [x for _, found in values for x in found]
+
+
+def _members(kind: str, manifest: bytes) -> set[str]:
+    """Content that the list of a capture or of a frozen state names."""
+    listed = loads(manifest.decode("utf-8"), f"{kind} manifest")
+    if kind == "baseline":
+        return {m["blob"] for m in listed["members"].values()}
+    return {e[k] for e in listed.get("entries", ()) for k in ("blob", "transcript") if e.get(k)}
 
 
 def _event_digest(sequence: int, time: str, actor: str, operation: str, reason: str, subjects: int,
@@ -555,13 +563,14 @@ class Store:
                                " WHERE v.id=? AND v.rev<=h.rev ORDER BY v.rev", (ident,)).fetchall()
         return [self._decode(body, checksum, f"{ident}@{rev}") for body, checksum, rev in rows]
 
-    def heads(self, kind: str, **fields: str | tuple[str, ...]) -> Iterator[Any]:
-        """Newest revision of every record of a kind, ordered by ID. With `fields` only those with this value, or one of these values. The others are not decoded, which counts in a large workspace."""
+    def heads(self, kind: str, *, without: Container[str] = (), **fields: str | tuple[str, ...]) -> Iterator[Any]:
+        """Newest revision of every record of a kind, ordered by ID, `without` these IDs. With `fields` only those with this value, or one of these values. The others are not decoded, which counts in a large workspace."""
         clause, values = _having(fields)
         rows = self.db.execute("SELECT v.body, v.digest, v.id, v.rev FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev"
                                f" WHERE h.kind=?{clause} ORDER BY h.id", (kind, *values))
         for body, checksum, ident, rev in rows:
-            yield self._decode(body, checksum, f"{ident}@{rev}")
+            if ident not in without:
+                yield self._decode(body, checksum, f"{ident}@{rev}")
 
     def ids(self, kind: str, **fields: str | tuple[str, ...]) -> list[str]:
         clause, values = _having(fields)
@@ -653,6 +662,20 @@ class Store:
             " JOIN revision v ON v.id=f.id AND v.rev=f.rev WHERE f.target=?1 AND (?2 IS NULL OR h.kind=?2)"
             " AND (?3 IS NULL OR f.role=?3) ORDER BY v.id", (ident, kind, role)).fetchall()
         return [self._decode(body, checksum, f"{i}@{rev}") for body, checksum, i, rev in rows]
+
+    def pointing(self, kind: str, role: str) -> list[tuple[str, str]]:
+        """Which newest record of a kind points to which identity in this field, sorted and without decoding any record."""
+        return self.db.execute("SELECT DISTINCT f.id, f.target FROM head h JOIN reference f ON f.id=h.id AND f.rev=h.rev WHERE h.kind=? AND f.role=? ORDER BY f.id, f.target", (kind, role)).fetchall()
+
+    def by_place(self, only: Iterable[str] | None = None) -> list[str]:
+        """Statements, those of one page beside each other. The place where each one was first seen counts, so that a run which moves statements finds the same order when it is continued."""
+        chosen = None if only is None else sorted(set(only))
+        found = [row[0] for row in self.db.execute("SELECT h.id FROM head h LEFT JOIN revision v ON v.id=h.id AND v.rev=1 WHERE h.kind='occurrence'"
+                                                   + (" AND h.id IN (SELECT value FROM json_each(?))" if chosen is not None else "")
+                                                   + " ORDER BY json_extract(v.body, '$.source'), json_extract(v.body, '$.path'), h.id", () if chosen is None else (json.dumps(chosen),))]
+        if chosen is not None and len(found) != len(chosen):
+            raise NotFound(f"{sorted(set(chosen) - set(found))[0]} does not exist in this workspace")
+        return found
 
     def placed(self, source: str, *without: str) -> list[r.Occurrence]:
         """Current statements of a source that were not recorded by these methods."""
@@ -772,22 +795,28 @@ class Store:
             links.update((ident, rev, role, target, pin) for role, target, pin, _ in r.references(record))
         return heads, links, damaged
 
+    def _stale_indexes(self, heads: dict[str, tuple[str, int]], links: set[tuple[Any, ...]]) -> Iterator[str]:
+        if heads != {i: (k, v) for i, k, v in self.db.execute("SELECT id, kind, rev FROM main.head")}:
+            yield "head"
+        if links != set(self.db.execute("SELECT id, rev, role, target, target_rev FROM main.reference")):
+            yield "reference"
+        columns = "SELECT id, rev, field, value FROM"
+        derived = f"{columns} ({database.lookup_rows(event=False)})"
+        if (self.db.execute(f"SELECT 1 FROM ({derived} EXCEPT {columns} lookup) LIMIT 1").fetchone()
+                or self.db.execute(f"SELECT 1 FROM ({columns} lookup EXCEPT {derived}) LIMIT 1").fetchone()
+                or self.db.execute("SELECT count(*) FROM lookup").fetchone() != self.db.execute(f"SELECT count(*) FROM ({derived})").fetchone()):
+            yield "lookup"
+
     def problems(self, *, content: bool = True) -> list[str]:
         """Every detected inconsistency. An empty list means the workspace is sound."""
         found = [f"database {row[0]}" for row in self.db.execute("PRAGMA integrity_check") if row[0] != "ok"]
         found += [f"broken reference in {row[0]}" for row in self.db.execute("PRAGMA foreign_key_check")]
         heads, links, damaged = self._derived()
         found += damaged
-        if heads != {i: (k, v) for i, k, v in self.db.execute("SELECT id, kind, rev FROM main.head")}:
-            found.append("the head index differs from history, run rebuild")
-        if links != set(self.db.execute("SELECT id, rev, role, target, target_rev FROM main.reference")):
-            found.append("the reference index differs from history, run rebuild")
-        columns = "SELECT id, rev, field, value FROM"
-        derived = f"{columns} ({database.lookup_rows(event=False)})"
-        if (self.db.execute(f"SELECT 1 FROM ({derived} EXCEPT {columns} lookup) LIMIT 1").fetchone()
-                or self.db.execute(f"SELECT 1 FROM ({columns} lookup EXCEPT {derived}) LIMIT 1").fetchone()
-                or self.db.execute("SELECT count(*) FROM lookup").fetchone() != self.db.execute(f"SELECT count(*) FROM ({derived})").fetchone()):
-            found.append("the lookup index differs from history, run rebuild")
+        if damaged:  # They follow from the history, so there is nothing to hold them against.
+            found.append("the indexes were not checked, because records are damaged")
+        else:
+            found += [f"the {name} index differs from history, run kazproof workspace rebuild" for name in self._stale_indexes(heads, links)]
         runs = {row[0] for row in self.db.execute("SELECT id FROM run")}
         for ident, rev, role, target, pin in sorted(links, key=str):
             if target in runs:
@@ -804,8 +833,11 @@ class Store:
                 found.append(f"event {number} does not match its content or predecessor")
             previous = checksum
         if content:
-            found += [f"missing content {d}" for d in sorted(self.referenced_blobs()) if not self.blobs.has(d)]
+            unread: list[str] = []
+            found += [f"missing content {d}" for d in sorted(self.referenced_blobs(unread)) if not self.blobs.has(d)]
             found += self.blobs.problems()
+            if unread:
+                found.append("more content can be missing, because what names it is damaged")
         if self.withheld:
             unseen = "a record that may not be shown any more is damaged"
             found = list(dict.fromkeys(unseen if any(self._unseen(x.partition("@")[0].rstrip(":")) for x in told.split()) else told for told in found))
@@ -824,18 +856,18 @@ class Store:
             self.db.executemany("INSERT INTO main.head VALUES(?,?,?)", [(i, k, v) for i, (k, v) in sorted(heads.items())])
             self.db.executemany("INSERT INTO main.reference VALUES(?,?,?,?,?)", sorted(links, key=str))
 
-    def referenced_blobs(self) -> set[str]:
-        """Content that history needs, including the members listed in snapshot and baseline manifests."""
-        needed: set[str] = set()
-        for (body,) in self.db.execute("SELECT body FROM main.revision"):
-            needed.update(r.blobs(r.load(body)))
-        for (body,) in self.db.execute("SELECT v.body FROM main.revision v JOIN identity i ON i.id=v.id WHERE i.kind='snapshot'"):
-            manifest = r.load(body).manifest
-            if self.blobs.has(manifest):
-                members = loads(self.blobs.get(manifest).decode("utf-8"), "snapshot manifest")
-                needed.update(e[k] for e in members.get("entries", ()) for k in ("blob", "transcript") if e.get(k))
-        for (body,) in self.db.execute("SELECT v.body FROM main.revision v JOIN identity i ON i.id=v.id WHERE i.kind='baseline'"):
-            manifest = r.load(body).manifest
-            if self.blobs.has(manifest):
-                needed.update(m["blob"] for m in loads(self.blobs.get(manifest).decode("utf-8"), "baseline manifest")["members"].values())
+    def referenced_blobs(self, unread: list[str] | None = None) -> set[str]:
+        """Content that history needs, including the members listed in snapshot and baseline manifests. Damage is an error, unless `unread` collects it."""
+        whole = "main.revision" if unread is None else "(SELECT id, body FROM main.revision WHERE json_valid(body))"
+        needed = {row[0] for row in self.db.execute(f"SELECT DISTINCT json_extract(body, '$.origin.raw') AS x FROM {whole} WHERE x IS NOT NULL")}
+        for (body,) in self.db.execute("SELECT v.body FROM main.revision v JOIN identity i ON i.id=v.id WHERE i.kind IN (SELECT value FROM json_each(?))", (json.dumps(r.WITH_CONTENT),)):
+            try:
+                record = r.load(body)
+                needed.update(r.blobs(record))
+                if record.kind in ("snapshot", "baseline") and self.blobs.has(record.manifest):
+                    needed.update(_members(record.kind, self.blobs.get(record.manifest)))
+            except (IntegrityError, InvalidInput) as error:
+                if unread is None:
+                    raise
+                unread.append(str(error))
         return needed

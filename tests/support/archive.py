@@ -1,11 +1,14 @@
 """Build a fictional two-pass audit archive with known totals. Nothing here comes from a real audit."""
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterator
 import csv
 import hashlib
 import io
 import json
 from pathlib import Path
+from typing import Any
 import zipfile
 
 RETENTION_EN = "Retention is 30 days."
@@ -107,3 +110,74 @@ def write_zip(target: Path, content: dict[str, bytes]) -> Path:
         for name, body in content.items():
             archive.writestr(name, body)
     return target
+
+
+PER_PAGE = 25
+LARGE = """schema = 1
+project = "large-audit"
+languages = ["en"]
+as_of = "2027-07-01T00:00:00Z"
+
+[[sources]]
+id = "product"
+kind = "files"
+root = "product"
+role = "behavior"
+readers = ["builders"]
+
+[[sources]]
+id = "help"
+kind = "files"
+root = "help"
+role = "publication"
+"""
+
+
+class Large:
+    """An archive with any number of claims. Every tenth one was looked at again in a second pass, which corrected some errors and withdrew others."""
+
+    def __init__(self, claims: int):
+        self.claims = claims
+        self.first = {n: "FALSE" if n % 12 == 0 else "UNVERIFIED" if n % 20 == 1 else "TRUE" for n in range(claims)}
+        self.second = {n: "TRUE" if self.first[n] == "FALSE" and n % 40 == 0 else self.first[n] for n in range(0, claims, 10)}
+        self.withdrawn = [n for n, verdict in self.second.items() if verdict == "FALSE" and n % 240 == 60]
+
+    def text(self, n: int) -> str:
+        return f"Parcels of route {n} are kept for {n % 80 + 3} days."
+
+    @staticmethod
+    def page(n: int) -> str:
+        return f"{n // PER_PAGE // 200:03}/page-{n // PER_PAGE:06}.md"
+
+    def rows(self, verdicts: dict[int, str]) -> Iterator[dict]:
+        for n, verdict in verdicts.items():
+            extra = {"severity": ("High", "Medium", "Low")[n // 12 % 3]} if verdict == "FALSE" else {}
+            yield claim(f"C-{n:06}", self.page(n), n % PER_PAGE * 2 + 3, self.text(n), verdict, [] if verdict == "UNVERIFIED" else [f"product:routes.txt:{n % 1000 + 1}"], **extra)
+
+    def findings(self, verdicts: dict[int, str]) -> list[dict]:
+        return [dict(id=f"F-{n:06}", claim_id=f"C-{n:06}", severity=("High", "Medium", "Low")[n // 12 % 3], fix_in="docs", topic="Retention", actual=f"{n % 80 + 4} days", suggested_fix="Correct the number")
+                for n, verdict in verdicts.items() if verdict == "FALSE"]
+
+    @property
+    def truth(self) -> dict[str, Any]:
+        """What a workspace has to say after the import. A withdrawn error is no error any more, and an error that is gone in the second pass is closed."""
+        last = {**self.first, **self.second}
+        false = [n for n, verdict in last.items() if verdict == "FALSE"]
+        return {"claims": self.claims, "verdicts": dict(sorted(Counter({"TRUE": "supported", "FALSE": "contradicted", "UNVERIFIED": "insufficient"}[v] for v in last.values()).items())),
+                "findings": {"closed": len(self.findings(self.first)) - len(false), "open": len(false) - len(self.withdrawn), "withdrawn": len(self.withdrawn)}}
+
+    def write(self, root: Path) -> Path:
+        """The project with its pages and, beside it, the archive. Returns the folder of the archive."""
+        passes, files = [], {}
+        for number, verdicts in enumerate((self.first, self.second), 1):
+            name, pages = f"pass-{number}", sorted({self.page(n) for n in verdicts})
+            files[f"{name}/claims.jsonl"] = jsonl(list(self.rows(verdicts)))
+            files[f"{name}/findings.jsonl"] = jsonl(self.findings(verdicts))
+            files[f"{name}/coverage.csv"] = table([dict(doc=p, lang="en", status="CHECKED" if number == 1 else "PARTIAL", review_range=f"1-{PER_PAGE * 2 + 1}") for p in pages])
+            passes.append({"id": name, "performed_at": f"2027-0{4 + number}-01T00:00:00Z", "scope": ("full", "sample")[number - 1], "revisions": {"product": "2"},
+                           "members": {k: f"{name}/{k}.{'csv' if k == 'coverage' else 'jsonl'}" for k in ("claims", "findings", "coverage")}, "declared": {"claims": len(verdicts), "findings": len(self.findings(verdicts))}})
+        files["pass-2/withdrawn.jsonl"] = jsonl([dict(id=f"F-{n:06}", reason="The route had been closed.") for n in self.withdrawn])
+        passes[1].update(predecessor="pass-1", members={**passes[1]["members"], "withdrawals": "pass-2/withdrawn.jsonl"})
+        write_folder(root, {"project.toml": LARGE.encode(), "product/routes.txt": "".join(f"route {n}\n" for n in range(1000)).encode(),
+                            **{f"help/{self.page(n)}": ("# Parcels\n\n" + "\n".join(f"{self.text(k)}\n" for k in range(n, min(n + PER_PAGE, self.claims)))).encode() for n in range(0, self.claims, PER_PAGE)}})
+        return write_folder(root / "audit", build(files, archive="large-audit", languages=["en"], owners={}, passes=passes))

@@ -198,6 +198,27 @@ class StoreTests(Workspace):
         with self.assertRaisesRegex(ValueError, "no field"):
             self.store.distinct("claim", "text') --")
 
+    def test_references_are_known_without_reading_records(self):
+        with self.store.change("seed", actor="tester") as change:
+            for item in (source("help"), claim("one"), claim("two")):
+                change.save(item)
+            for name, path, about in (("a", "z.md", "one"), ("b", "k.md", "two"), ("c", "k.md", "one")):
+                change.save(occurrence(name, claim=f"claim:{about}@1", path=path))
+        with self.store.change("edit", actor="tester") as change:
+            change.save(occurrence("a", claim="claim:two@1", path="z.md"))
+        self.assertEqual(self.store.pointing("occurrence", "claim"), [("occ:a", "claim:two"), ("occ:b", "claim:two"), ("occ:c", "claim:one")])  # The former reference of a is history.
+        self.assertEqual(self.store.pointing("occurrence", "nothing"), [])
+        self.assertEqual(self.store.pointing("claim", "claim"), [])
+        self.assertEqual(self.store.by_place(), ["occ:b", "occ:c", "occ:a"])
+        self.assertEqual(self.store.by_place(["occ:a", "occ:c", "occ:a"]), ["occ:c", "occ:a"])
+        self.assertEqual(self.store.by_place([]), [])
+        with self.assertRaisesRegex(NotFound, "occ:lost"):
+            self.store.by_place(["occ:a", "occ:lost"])
+        with self.store.change("move", actor="tester") as change:
+            change.save(occurrence("a", claim="claim:two@1", path="a.md"))
+        self.assertEqual(self.store.by_place(), ["occ:b", "occ:c", "occ:a"])  # Where it was first seen
+        self.assertEqual([x.id for x in self.store.heads("occurrence", without={"occ:b"})], ["occ:a", "occ:c"])
+
     def test_repeating_a_change_writes_nothing(self):
         self.seed()
         before = list(self.store.events())

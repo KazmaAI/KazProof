@@ -11,11 +11,12 @@ from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import is_time, plain, utc_text
 from ..evidence.assess import Assessment, Assessor, decision_id
-from ..evidence.links import DERIVED, PAIRED, decisions, linked
+from ..evidence.links import DERIVED, PAIRED, decisions, linked, unclassified
 from ..evidence.resolve import Resolution, resolve
 from ..evidence.stated import Glossary, read_page
 from ..extract.text import squash
 from ..project import Project, load_project
+from ..review import causes
 from ..storage.store import Change, Clock, Store, system_clock
 from . import comparing, suggesting
 from .auditing import assessor, evaluated, inputs, keep, moment_of, waiting
@@ -58,18 +59,19 @@ def waiting_rows(store: Store, worker: Callable[[], Assessor]) -> list[dict[str,
     seen = {(x["occurrence"], x["question"]) for x in rows}
     current = decisions(store)
     for decision in current:  # Never decided, because no rule applies to prose.
+        if decision.method != "unjudged" and (decision.verdict != "insufficient" or decision.method == "review"):
+            continue
         occurrence = store.get(r.split_ref(decision.occurrence)[0])
-        unsure = occurrence.method in PAIRED and decision.verdict == "insufficient" and decision.method != "review"  # A version or page that no rule could compare completely.
+        unsure = occurrence.method in PAIRED and decision.verdict == "insufficient"  # A version or page that no rule could compare completely.
         if (unsure or decision.method == "unjudged") and (occurrence.id, decision.question) not in seen:
             rows.append({"kind": "uncertain" if unsure else "undecided", "packet": None, "occurrence": occurrence.id, "claim": r.split_ref(occurrence.claim)[0], "place": title(store, occurrence.id),
                          "text": store.get(occurrence.claim).text, "question": decision.question, "earlier": None, "decided_by": None,
                          "reason": decision.reason})
     decided = {r.split_ref(d.occurrence)[0] for d in current}
-    for claim in map(store.get, store.lookup("disposition", "unclassified", kind="claim")):
-        for occurrence in store.referrers(claim.id, kind="occurrence", role="claim"):
-            if occurrence.state != "removed" and occurrence.id not in decided:
-                rows.append({"kind": "unclassified", "packet": None, "occurrence": occurrence.id, "claim": claim.id, "place": title(store, occurrence.id), "text": claim.text,
-                             "question": None, "earlier": None, "decided_by": None, "reason": (claim.extra or {}).get("why") or "Nobody classified the statement."})
+    for ident, place in unclassified(store, decided):
+        claim = store.get(ident)
+        rows.append({"kind": "unclassified", "packet": None, "occurrence": place, "claim": ident, "place": title(store, place), "text": claim.text,
+                     "question": None, "earlier": None, "decided_by": None, "reason": (claim.extra or {}).get("why") or "Nobody classified the statement."})
     pairs = [comparing.row(store, c) for c in comparing.work(store)]
     for pair in pairs:
         side = pair["other"] or pair["governing"]
@@ -352,10 +354,14 @@ def unlink(config: Path, ident: str, *, question: str | None = None, selector: s
 
 
 def _settling(store: Store, idents: list[str]) -> list[r.Finding]:
-    """Findings, also all of those that belong to a named cause."""
+    """Findings, also all of those that belong to a named cause, whether somebody has confirmed it or not."""
     found: dict[str, r.Finding] = {}
     for ident in idents:
-        record = store.get(ident)
+        record = store.find(ident)
+        if record is None and (offered := next((p for p in causes.proposals(store) if p.id == ident), None)):
+            found.update((f.id, f) for f in offered.members)
+            continue
+        record = record or store.get(ident)
         if record.kind not in ("finding", "cause"):
             raise InvalidInput(f"name a finding or a cause, {ident} is a {record.kind}")
         for item in [record] if record.kind == "finding" else map(store.get, record.members):
@@ -385,6 +391,8 @@ def triage(config: Path, idents: list[str], *, status: str | None = None, owner:
     with open_store(project, readonly=False, clock=clock) as store:
         if until is not None and until <= utc_text(store.clock()):
             raise InvalidInput(f"{until} is over")
+        if until is not None and until <= (moment := (evaluated(store) or {}).get("moment", "")):
+            raise InvalidInput(f"{until} is over for the last evaluation, which was made for {moment}")
         found = _settling(store, idents)
         for item in found:
             if item.status in ("closed", "withdrawn"):

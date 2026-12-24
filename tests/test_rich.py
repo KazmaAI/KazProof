@@ -81,6 +81,15 @@ class RichCase(ProjectCase):
 
 
 class CaptureTests(RichCase):
+    def test_a_backup_holds_the_file_and_its_text(self):
+        self.cli("snapshot", self.config)
+        entry = self.entry()
+        self.assertLessEqual({entry.blob, entry.transcript}, self.store.referenced_blobs())
+        self.cli("workspace", "backup", self.config, self.base / "saved")
+        self.assertTrue((self.base / "saved" / "blobs" / entry.transcript[:2] / entry.transcript[2:]).is_file())
+        (self.base / ".kazproof" / "blobs" / entry.transcript[:2] / entry.transcript[2:]).unlink()
+        self.assertIn(f"missing content {entry.transcript}", self.cli("workspace", "check", self.config, code=1))
+
     def test_the_text_is_read_once_and_kept(self):
         self.cli("snapshot", self.config)
         first = self.entry()

@@ -10,6 +10,7 @@ from ..domain import records as r
 from ..domain.errors import IntegrityError, NotFound
 from ..domain.wire import digest, plain
 from ..evidence.assess import Assessment, Assessor
+from ..evidence import links
 from ..evidence.links import PAIRED, decisions, linked
 from ..evidence.resolve import EXCERPT
 from ..storage.store import Store
@@ -102,11 +103,8 @@ def undecided(store: Store) -> dict[str, set[str]]:
 
 
 def unclassified(store: Store) -> Iterator[tuple[r.Occurrence, r.Claim]]:
-    decided = {r.split_ref(d.occurrence)[0] for d in decisions(store)}
-    for claim in map(store.get, store.lookup("disposition", "unclassified", kind="claim")):
-        for occurrence in store.referrers(claim.id, kind="occurrence", role="claim"):
-            if occurrence.state != "removed" and occurrence.id not in decided:
-                yield occurrence, claim
+    for claim, place in links.unclassified(store, {r.split_ref(d.occurrence)[0] for d in decisions(store)}):
+        yield store.get(place), store.get(claim)
 
 
 def to_judge(store: Store, worker: Assessor, only: Iterable[str] | None = None) -> tuple[list[Item], int]:

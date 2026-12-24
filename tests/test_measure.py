@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +26,17 @@ class MeasureTests(unittest.TestCase):
         tasks = measure.reports([1, 2])
         self.assertEqual({(t["findings"], t["format"]) for t in tasks}, {(n, form) for n in (1, 2) for form in FORMATS})
         self.assertEqual(sum(t["format"] == "pdf" for t in tasks), 4)
+
+    def test_what_a_process_reads_and_writes(self):
+        before = measure.moved()
+        if before is None:
+            self.skipTest("this system does not tell it")
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "data").write_bytes(bytes(5_000_000))
+            (Path(folder) / "data").read_bytes()
+        after = measure.moved()
+        for one, other in zip(before, after):
+            self.assertTrue(5_000_000 <= other - one < 6_000_000, (before, after))
 
     def test_a_failure_is_not_a_measurement(self):
         with self.assertRaisesRegex(RuntimeError, "KeyError"):

@@ -90,6 +90,9 @@ class WireTests(unittest.TestCase):
                 self.assertEqual(r.dump(again), text)
                 self.assertEqual(loads(text)["schema"], 1)
         self.assertIn("مدة الاحتفاظ ٣٠ يومًا", r.dump(arabic))
+        naming = {s.kind for s in samples if set(r.blobs(replace(s, origin=None) if hasattr(s, "origin") else s))}
+        self.assertLessEqual({"snapshot", "usage", "baseline"}, naming)
+        self.assertLessEqual(naming, set(r.WITH_CONTENT))
 
     def test_unknown_fields_versions_and_kinds_fail(self):
         data = loads(r.dump(claim()))
@@ -105,6 +108,13 @@ class WireTests(unittest.TestCase):
             r.load(canonical({k: v for k, v in data.items() if k != "text"}))
         with self.assertRaisesRegex(InvalidInput, "schema"):
             r.load(canonical({k: v for k, v in data.items() if k != "schema"}))
+
+    def test_an_error_names_the_field_inside_of_a_field(self):
+        data = r.to_wire(claim())
+        for change, name in (({"scope": {"dims": {"plan": ["basic", 5]}}}, r"scope\.dims\.plan\[1\] expected text"), ({"scope": {"dims": {"plan": "basic"}}}, r"scope\.dims\.plan expected a list"), ({"predicate": {"subject": "x", "operator": "eq", "value": {"decimal": "1"}}}, r"predicate\.value"),
+                             ({"lineage": [{"relation": "moved", "source": " "}]}, r"lineage\.source expected non-empty text"), ({"scope": {"plans": []}}, r"unknown field claim\.scope\.plans"), ({"text": "a\ud800"}, r"unpaired surrogate")):
+            with self.subTest(name), self.assertRaisesRegex(InvalidInput, name):
+                r.from_wire({**data, **change})
 
     def test_records_are_immutable(self):
         item = claim()

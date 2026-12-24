@@ -57,7 +57,7 @@ class Reporter:
         ids = [row["decision"], *(r.split_ref(d.supersedes)[0] for d in self.store.history(row["decision"]) if d.supersedes)]
         found = [f for i in dict.fromkeys(ids) for f in self.store.referrers(i, kind="finding", role="decisions")]
         now = [f for f in found if wrong and f.status not in (*r.CLOSED, "awaiting_verification")]
-        known = [f.severity for f in now or found] + [s for s in ((self.store.get(row["claim"]).extra or {}).get("severity"),) if not now and s in SEVERITIES]
+        known = [f.severity for f in now or found] + [s for s in (row["severity"], (self.store.get(row["claim"]).extra or {}).get("severity")) if not now and s in SEVERITIES]
         first = min(now, key=lambda f: (SEVERITIES.index(f.severity), f.id), default=None)
         return {**row, "severity": min(known, key=SEVERITIES.index, default="Medium"), "owner": first.owner if first else None}
 
@@ -75,7 +75,8 @@ class Reporter:
         if not missed and not self._new(item, before, after, same):
             return None
         place = item.occurrence
-        return {"occurrence": place.id, "claim": item.claim.id, "decision": item.decision.id, "question": item.question, "text": item.claim.text,
+        told = [f.severity for f in self.store.referrers(item.decision.id, kind="finding", role="decisions")]  # A finding about several pages forgets this one when its difference is gone.
+        return {"occurrence": place.id, "severity": min(told, key=SEVERITIES.index, default=None), "claim": item.claim.id, "decision": item.decision.id, "question": item.question, "text": item.claim.text,
                 "source": place.source.partition(":")[2], "place": place.locator.label() if place.locator.path else place.path, "language": place.language,
                 "before": before, "after": after, "state": item.state, "rank": rank(before, after, item.state),
                 "reason": item.decision.reason if item.state in ("new", "revised") else "; ".join(item.reasons),
@@ -232,7 +233,7 @@ def _direct_lines(rows: list[dict[str, Any]]) -> list[str]:
 def present(result: dict[str, Any], affected: Affected) -> tuple[list[str], int]:
     """The console view, and how many entries it leaves out. What a limit cut off before is counted in every total."""
     direct, gaps, groups, cut = result["direct"], result["gaps"], result["related"], Counter(result.get("more"))
-    if result["quiet"] and not direct and not result["comparisons"] and not result["undocumented"]:
+    if result["quiet"] and not direct and not result["ended"] and not result["comparisons"] and not result["undocumented"]:
         return [f"No change since the evaluation at {result['base']}."], 0
     now = f", now at {result['moment']}" if result["moment"] != result["base"] else ""
     lines = [f"Compared with the evaluation at {result['base']}{now}" if result["base"] else f"First evaluation at {result['moment']}"]
@@ -241,6 +242,10 @@ def present(result: dict[str, Any], affected: Affected) -> tuple[list[str], int]
     lines += ["", "Changed", *(f"  {x}" for x in _change_lines(affected))] if affected.sources or affected.policy else []
     lines += ["", f"Direct effects: {len(direct) + cut['direct']} of {count(result['assessed'], 'rechecked answer')}", *_direct_lines(direct)]
     hidden = 0
+    if result["ended"]:
+        lines += ["", f"Over: {count(len(result['ended']) + cut['ended'], 'exception or delay', 'exceptions or delays')}"]
+        for x in result["ended"]:
+            lines += [f"  {'open again' if x['status'] == 'open' else 'to verify'}  {x['severity']}  for {x['owner']}  {x['title'][:160]}", f"    {x['reason'][:300]}"]
     if result["comparisons"]:
         listed, hidden = comparing.grouped(result["comparisons"])
         lines += ["", f"In documents: {count(len(result['comparisons']) + cut['comparisons'], 'new point')}", *(f"  {x}" for x in listed)]
@@ -275,6 +280,7 @@ class Followed:
     run: str | None
     opened: list[dict[str, Any]]  # points in documents
     unnamed: list[dict[str, Any]]  # public names that no document describes any more
+    ended: list[str]  # findings whose exception or delay is over
     notes: list[dict[str, Any]]
 
 
@@ -292,11 +298,11 @@ def follow(store: Store, project: Project, moment: str, *, actor: str, full: boo
     affected = find(store, base, now, older=lambda i: view_of(store, store.get(i)), current=lambda s: current_view(store, s))
     only = None if full or affected.full else affected.occurrences
     noted = surface.gaps(store)
-    result = Followed(base, affected, [], 0, None, opened, unnamed, [*read.gaps, *links.notes, *shown.notes, *pairs.notes, *(public.notes if public else [])])
+    result = Followed(base, affected, [], 0, None, opened, unnamed, [], [*read.gaps, *links.notes, *shown.notes, *pairs.notes, *(public.notes if public else [])])
     if not affected.quiet or base != now or full or noted != told:
         reporter = Reporter(store, affected, first=base is None, check=full and not affected.full)
         done = evaluate(store, project, moment, actor=actor, reuse=only is not None, only=only, operation="watch", reporter=reporter, noted={surface.GAP: noted})
-        result.rows, result.assessed, result.run = order(plain(done.stats["rows"])), done.stats["assessed"], done.id
+        result.rows, result.assessed, result.run, result.ended = order(plain(done.stats["rows"])), done.stats["assessed"], done.id, list(done.stats["ended"])
     return result
 
 
@@ -324,14 +330,15 @@ def effects(store: Store, project: Project, moment: str, reports: list[dict[str,
     if missed:
         missing.append({"source": "", "subject": "dependency index", "reason": "missed_invalidation",
                         "detail": f"{missed} answers changed that the incremental comparison would not have rechecked. This run corrected them"})
+    ended = sorted(({k: getattr(f, k) for k in ("id", "status", "severity", "owner", "title", "reason")} for f in map(store.get, done.ended)), key=lambda x: (x["status"] != "open", SEVERITIES.index(x["severity"]), x["title"], x["id"]))
     result = {"base": base["moment"] if base else None, "moment": moment, "full": affected.full or ("requested" if full else ""), "assessed": done.assessed,
               "quiet": affected.quiet, "changes": [{**plain(c), **({"line": None, "end_line": None} if c.at else {})} for s in affected.sources for c in s.changes], "policy": affected.policy,
-              "direct": rows, "comparisons": done.opened, "undocumented": done.unnamed, "gaps": gaps, "related": groups, "standing": standing(store)}
-    worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows) or bool(done.opened) or bool(done.unnamed)
+              "direct": rows, "ended": ended, "comparisons": done.opened, "undocumented": done.unnamed, "gaps": gaps, "related": groups, "standing": standing(store)}
+    worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows) or bool(done.opened) or bool(done.unnamed) or any(x["status"] == "open" for x in ended)
     return Seen(result, affected, missing, worse, not missed and completeness(reports) == "complete", done.run)
 
 
-LISTS = ("changes", "direct", "comparisons", "undocumented", "gaps", "related")
+LISTS = ("changes", "direct", "ended", "comparisons", "undocumented", "gaps", "related")
 
 
 def _cut(result: dict[str, Any], limit: int) -> dict[str, Any]:

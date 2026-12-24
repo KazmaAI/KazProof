@@ -39,6 +39,28 @@ def peak() -> int:
     return counters.peak
 
 
+def moved() -> tuple[int, int] | None:
+    """Bytes that this process has read and written with calls of the system, also those that the system holds in memory. `None` where it does not tell."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class Counters(ctypes.Structure):
+            _fields_ = [(name, ctypes.c_ulonglong) for name in ("reads", "writes", "others", "read", "written", "other")]
+        counters = Counters()
+        api = ctypes.WinDLL("kernel32", use_last_error=True)
+        api.GetCurrentProcess.restype = wintypes.HANDLE
+        api.GetProcessIoCounters.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters)]
+        if not api.GetProcessIoCounters(api.GetCurrentProcess(), ctypes.byref(counters)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return counters.read, counters.written
+    try:
+        told = dict(line.split(": ") for line in Path("/proc/self/io").read_text(encoding="ascii").splitlines())
+    except OSError:
+        return None
+    return int(told["rchar"]), int(told["wchar"])
+
+
 def one_report(task: dict) -> dict:
     """Write one format in one language. What it needs before that is measured on its own."""
     from kazproof.app.reporting import WRITERS

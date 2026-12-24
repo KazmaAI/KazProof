@@ -833,6 +833,9 @@ def blobs(record: Record) -> Iterator[str]:
         yield origin.raw
 
 
+WITH_CONTENT = tuple(sorted(kind for kind, cls in KINDS.items() if any(target.kind == "blob" for _, target, _ in _reference_fields(cls))))  # kinds that name content in a field of their own
+
+
 def check_references(items: Iterable[Record]) -> None:
     """Validate a closed set of records. Reports the first broken reference by name."""
     known: dict[str, set[int]] = {}

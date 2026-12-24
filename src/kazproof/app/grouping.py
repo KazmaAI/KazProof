@@ -46,7 +46,10 @@ def given(text: str, what: str) -> str:
 
 
 def active(store: Store, ident: str) -> r.Cause:
-    record = store.get(ident)
+    record = store.find(ident)
+    if record is None and any(p.id == ident for p in causes.proposals(store)):
+        raise Conflict(f"nobody has confirmed {ident} yet. Use kazproof group confirm first")
+    record = record or store.get(ident)
     if record.kind != "cause":
         raise InvalidInput(f"name a cause, {ident} is a {record.kind}")
     if record.status not in causes.ACTIVE:

@@ -190,6 +190,7 @@ kind = "files"
 root = "internal"
 role = "obligation"
 approval = "approved"
+readers = ["staff"]
 
 [[sources]]
 id = "help"

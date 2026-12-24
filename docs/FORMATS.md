@@ -41,7 +41,7 @@ The state directory holds `kazproof.sqlite3`, `blobs/`, `backups/` and a `.gitig
 | Events | One event per committed change with actor, reason, time and a digest over the written revisions. Each event includes the digest of the previous one |
 | Revisions | Append only. Triggers refuse updates and deletions. The digest is checked on every read |
 | Content | Files named by their SHA-256, written beside their final place and renamed. Checked on every read |
-| Derived tables | The newest revision, the reference index and a lookup of searched fields such as paths, subjects and expiry dates. `Store.rebuild` recreates them from history |
+| Derived tables | The newest revision, the reference index and a lookup of searched fields such as paths, subjects and expiry dates. `kazproof workspace rebuild` writes them again from the history |
 | Runs | Operation, input digest, cursor, attempt and a ten-minute lease. The cursor commits together with its output. A worker that lost its lease cannot advance |
 
 One writer works at a time. Readers keep the last committed view. An interrupted change, migration, backup or restore leaves the previous state. `kazproof workspace check` reports every inconsistency, `workspace backup` writes a verified copy, `workspace restore` accepts only a complete one and `workspace upgrade` saves the old database before it migrates.
@@ -623,6 +623,7 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 | `changes` | Per source: `kind` (`added`, `removed`, `renamed`, `modified`, `moved`, `layout`, `metadata`, `unknown`), `entity` (`file`, `key`, `symbol`, `text`, `heading`), `path`, `name`, `before`, `after`, `line` |
 | `policy` | Changed rules, changed meaning of sources and another age limit |
 | `direct` | Every statement whose answer changed, in order of urgency. `before`, `after`, `state` (`new`, `revised`, `stale`, `gone`), `reason`, `severity`, `owner` of a wrong answer, `place`, `question`, and `path` with each step from the change to the statement |
+| `ended` | Findings whose exception or delay is over at this time. `status` is `open` if the page is still wrong, otherwise `awaiting_verification`, and `reason` names the end and the words of the person who set it. Each one is told once |
 | `comparisons` | New differences, figures and dates in documents, as described under [comparisons](#comparisons-between-documents) |
 | `gaps` | New or changed content that no recorded statement or evidence covers, and content that could not be read |
 | `related` | Groups of statements that share a text, translation, cause, parent or subject with a direct effect. They were not rechecked |
@@ -633,7 +634,7 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 
 `severity` and `owner` are those of the gravest open finding about the statement. The order of `direct` is: now wrong, lost its place, needs a new review, not proven, still wrong for another reason, now supported. The console view groups equal effects and prints every place. It shows ten gaps and five related groups, with totals. JSON holds everything.
 
-Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lost answers and new entries about documents, 3 for incomplete input, which outweighs 1. An interrupted run is continued with `kazproof resume CONFIG`, which uses the same snapshots and time.
+Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lost answers, exceptions that are over while the page is still wrong and new entries about documents, 3 for incomplete input, which outweighs 1. An interrupted run is continued with `kazproof resume CONFIG`, which uses the same snapshots and time.
 
 `kazproof review list` shows what waits for a person: `recheck` (evidence of a reviewed or imported answer changed), `undecided` (no rule can decide it), `comparison`, `uncertain` (rules could not compare a version or page completely) and `unclassified`. `review decide` records an answer with its reason and the person who gave it.
 

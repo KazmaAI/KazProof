@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from ..domain.errors import Conflict, InvalidInput, NotPermitted
+from ..domain.errors import Conflict, IntegrityError, InvalidInput, NotPermitted
 from ..project import Project, Source, load_project
 from ..review import causes
 from ..storage import database
@@ -80,13 +80,27 @@ def init(config: Path, *, state_dir: Path | None = None, actor: str = "operator"
 def check(config: Path, *, state_dir: Path | None = None) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     with open_store(project) as store:
-        problems = [*store.problems(), *causes.problems(store)]
+        problems = store.problems()
+        try:
+            problems += causes.problems(store)
+        except IntegrityError:
+            if not problems:  # A damaged record is in the list already.
+                raise
         kinds = {k: store.count(k) for k in store.kinds()}
         events = store.last_event()[0]
     result = {"project": project.project, "format": database.VERSION, "problems": problems, "records": kinds,
               "events": events}
     lines = table([("Problems", len(problems)), ("Events", events), *kinds.items()]) + problems
     return Outcome("workspace check", result, lines, "findings" if problems else "ok")
+
+
+def rebuild(config: Path, *, state_dir: Path | None = None) -> Outcome:
+    """The indexes follow from the history. Nothing else is touched."""
+    project = load_project(config, state_dir=state_dir)
+    with open_store(project, readonly=False) as store:
+        store.rebuild()
+        records = sum(store.count(k) for k in store.kinds())
+    return Outcome("workspace rebuild", {"project": project.project, "records": records}, [f"Wrote the indexes of {count(records, 'record')} again."])
 
 
 def upgrade(config: Path, *, state_dir: Path | None = None) -> Outcome:

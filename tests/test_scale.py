@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import redirect_stdout
 from dataclasses import replace
+import io
 import json
 from pathlib import Path
 import re
@@ -10,11 +12,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests"), str(ROOT / "tools")]
 
 import scale
+from support.archive import Large
 from support.library import FAN_OUT, KINDS, PLACES, RULES, SAYS, REWORDED, THINGS, Library
 
 
@@ -84,6 +88,38 @@ class ScaleTests(unittest.TestCase):
             self.assertGreater(scale.differences(found, less)["comparisons"], 0)
             self.assertGreater(scale.differences(less, found)["decisions"], 0)
 
+
+class ImportTests(unittest.TestCase):
+    def test_an_earlier_audit_is_taken_over(self):
+        """An import that was ended in the middle, a restored backup and an imported export hold the same records, and their figures are the known ones."""
+        with tempfile.TemporaryDirectory() as folder:
+            place = Path(folder) / "new"
+            done = subprocess.run([sys.executable, "-B", str(ROOT / "tools" / "scale.py"), "--claims", "240", "--folder", str(place), "--repeat", "1", "--kills", "1"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(re.findall(r"^(.+): 0 differences in ([\d,]+) records$", done.stdout, re.M), [(x, "1,678") for x in ("resumed import", "restored backup", "imported export")])  # 240 claims, places and imported and own answers, 228 links, selectors and pieces of evidence, 20 findings, 10 pages, 2 sources and captures
+            one, other = (scale.contents(place / f"{x}.toml") for x in ("project", "plain"))
+            self.assertEqual(scale.differences(one, scale.contents(place / "restored.toml")), dict.fromkeys(one, 0))
+            apart = scale.differences(other, one)  # The second one was never evaluated.
+            self.assertEqual((apart["decision"], apart["evidence"], apart["claim"]), (240, 228, 0))
+            self.assertEqual([scale.sound(*x) for x in (([], {"claim": 0}, {"claim": 0}), (["damaged"], {"claim": 0}), ([], {"claim": 0}, {"claim": 1}))], [True, False, False])
+            def run(trial, *_, **__):
+                trial.rows.append({"median": 1})
+                return '{"result": {"standing": {"verdicts": {}, "findings": {}}}}'
+            with patch.object(scale.Trial, "run", run), patch.object(scale, "interrupted", return_value=True), \
+                    patch.object(scale, "contents", return_value={"claim": [], "problems": []}), patch.object(scale, "size", return_value=0), redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(scale.take_over(Path(folder) / "none", 24, 1, 1, scale.random.Random(1)), 1)  # Figures that are not the known ones
+            self.assertIn('Found    {"claims": 0', out.getvalue())
+
+    def test_truth_about_an_archive_is_what_it_says(self):
+        large = Large(1200)
+        rows = {row["id"]: row["verdict"] for verdicts in (large.first, large.second) for row in large.rows(verdicts)}
+        self.assertEqual(len(rows), 1200)
+        self.assertEqual(large.truth["verdicts"], {"contradicted": sum(v == "FALSE" for v in rows.values()), "insufficient": sum(v == "UNVERIFIED" for v in rows.values()), "supported": sum(v == "TRUE" for v in rows.values())})
+        self.assertTrue(all(large.truth["findings"].values()), large.truth)
+        self.assertLessEqual({large.first[n] for n in large.withdrawn}, {"FALSE"})
+
+
+class ArgumentTests(unittest.TestCase):
     def test_a_folder_that_exists_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
             done = subprocess.run([sys.executable, "-B", str(ROOT / "tools" / "scale.py"), "--folder", folder], capture_output=True, text=True, encoding="utf-8")

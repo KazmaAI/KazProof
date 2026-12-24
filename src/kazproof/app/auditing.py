@@ -12,7 +12,7 @@ from ..domain.errors import Cancelled, InvalidInput
 from ..domain.wire import digest, plain, utc_text
 from ..evidence.assess import ENGINE, Assessment, Assessor, decision_id
 from ..evidence.comparisons import method
-from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs
+from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs, unclassified
 from ..evidence.view import View
 from ..observe import affected
 from ..project import Project, load_project
@@ -127,22 +127,25 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
     `reporter` turns assessments into rows, which are saved with their batch.
     `noted` is kept with the finished run, so that the next one can tell what is new.
     """
-    idents = sorted(only) if only is not None else store.ids("occurrence")
+    idents = store.by_place(only)  # Page by page, so that a page with many statements is read once. A finding about many pages has the words of the first one, so every evaluation needs this order.
     with store.change("sources", actor=actor, reason="Configured sources") as change:
         for source in project.sources:
             change.save(source_record(project, source))
-    if ended := lapse(store, moment):
+    basis = inputs(store, project, moment)
+    run = store.start_run(operation, digest([basis, operation, reuse, idents if only is not None else "by place"]), owner=actor)
+    saved = store.run(run.id).stats or {}
+    rows, total, ended = list(plain(saved.get("rows", ()))), saved.get("assessed", 0), list(saved.get("ended", ()))
+    if over := lapse(store, moment):
         with store.change("lapse", actor=actor, reason=f"Exceptions that ended before {moment}") as change:
-            for finding in ended:
+            for finding in over:
                 keep(store, change, finding)
+            ended += [f.id for f in over]
+            run.advance(run.cursor, {**basis, "assessed": total, "rows": rows, "ended": ended})  # Together with the findings, or a run that is ended here would never tell of them.
+    basis["ended"] = ended
     if gone := dropped(store):
         with store.change(operation, actor=actor, reason="Statements that nobody makes any more") as change:
             for finding in gone:
                 keep(store, change, finding)
-    basis = inputs(store, project, moment)
-    run = store.start_run(operation, digest([basis, operation, reuse, idents if only is not None else None]), owner=actor)
-    saved = store.run(run.id).stats or {}
-    rows, total = list(plain(saved.get("rows", ()))), saved.get("assessed", 0)
     run.advance(run.cursor, {**basis, "assessed": total, "rows": rows})
     worker, pending = assessor(store, project, moment, reuse=reuse), waiting(store)
     worker.confirmed = frozenset(confirmed)
@@ -184,12 +187,15 @@ def ensure(store: Store, project: Project, moment: str, *, actor: str) -> None:
 def anchor(store: Store, project: Project, *, actor: str) -> list[str]:
     """Read imported evidence at the revision that the earlier audit used, before anything newer is compared with it."""
     waiting_for: dict[tuple[tuple[str, str], ...], list[str]] = {}
-    for decision in store.heads("decision"):
+    configured = {r.named_id("source", s.id): s for s in project.sources if s.kind == "git"}
+    if not configured:
+        return []
+    known = set(store.ids("decision"))
+    for decision in store.heads("decision", basis="imported", method="import"):
         ident = r.split_ref(decision.occurrence)[0]
-        if decision.basis == "imported" and decision.method == "import" and store.find(decision_id(ident, decision.question)) is None:
+        if decision_id(ident, decision.question) not in known:
             wanted = (decision.extra or {}).get("revisions") or {}
             waiting_for.setdefault(tuple(sorted(wanted.items())), []).append(ident)
-    configured = {r.named_id("source", s.id): s for s in project.sources if s.kind == "git"}
     notes = []
     for revisions, idents in sorted(waiting_for.items()):
         chosen = [replace(configured[name], revision=revision) for name, revision in revisions if name in configured]
@@ -220,31 +226,28 @@ def standing(store: Store, moment: str | None = None) -> dict[str, Any]:
     needless = exemption(store, moment or (evaluated(store) or {}).get("moment"))
     places: Counter[str] = Counter()
     linked: Counter[str] = Counter()
+    ruling = {s.id for s in store.heads("source") if s.role == "obligation"}
+    demands = set(store.ids("claim", disposition="checkable", modality=("must", "must_not"))) if ruling else set()
+    duties = 0  # What a policy demands and nobody compared with the product. Many duties bind people, so this alone is no gap.
     for occurrence in store.heads("occurrence"):
         if occurrence.state != "removed" and occurrence.id not in shown_:
             places[occurrence.status] += 1
             linked["decided" if occurrence.id in decided else needless(occurrence) or "unlinked"] += 1
-    findings = Counter(f.status for f in store.heads("finding"))
-    severity = Counter(f.severity for f in store.heads("finding") if f.status not in r.CLOSED)
-    owners = Counter(f.owner for f in store.heads("finding") if f.status not in r.CLOSED)
+        duties += occurrence.state == "current" and occurrence.source in ruling and occurrence.id not in decided and r.split_ref(occurrence.claim)[0] in demands
+    found = list(store.heads("finding"))
+    findings = Counter(f.status for f in found)
+    severity = Counter(f.severity for f in found if f.status not in r.CLOSED)
+    owners = Counter(f.owner for f in found if f.status not in r.CLOSED)
     evidence = Counter(e.status for e in proofs(store))
     packets = [p for p in store.heads("packet") if p.status in ("open", "claimed")]
-    unclassified = sum(o.state != "removed" and o.id not in decided for i in store.lookup("disposition", "unclassified", kind="claim") for o in store.referrers(i, kind="occurrence", role="claim"))
     undecided = sum(d.method == "unjudged" for d in current)
     sort = lambda c: dict(sorted(c.items()))  # noqa: E731
     pairs = Counter(c.relation for c in comparing.work(store))
     shown = surface.recorded(store)
     return {"verdicts": sort(verdicts), **{k: sort(v) for k, v in whole.items()}, "comparisons": sort(pairs), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"], "set_aside": linked["set aside"],
             "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
-            "undecided": undecided, "unclassified": unclassified, "duties": duties(store, decided),
+            "undecided": undecided, "unclassified": len(unclassified(store, decided)), "duties": duties,
             "undocumented": sum(len((c.extra or {}).get(surface.GAP, ())) for c in shown), "unread": sum(bool(c.inaccessible) for c in shown)}
-
-
-def duties(store: Store, decided: set[str]) -> int:
-    """What a policy demands and nobody compared with the product. Many duties bind people, so this alone is no gap."""
-    ruling = {s.id for s in store.heads("source") if s.role == "obligation"}
-    claims = store.ids("claim", disposition="checkable", modality=("must", "must_not")) if ruling else ()
-    return sum(o.source in ruling and o.state == "current" and o.id not in decided for c in claims for o in store.referrers(c, kind="occurrence", role="claim"))
 
 
 def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]:

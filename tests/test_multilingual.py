@@ -159,6 +159,8 @@ class AuditTests(TranslationCase):
         self.cli("audit", self.config, code=3)
         waiting = [x for x in self.run_json("review", "list", self.config, code=None)["result"]["items"] if x["kind"] == "uncertain"]
         self.assertEqual([(x["place"].rpartition("ar/")[2], x["question"]) for x in waiting], [("delete.md", "translation")])
+        self.cli("review", "decide", self.config, waiting[0]["occurrence"], "--verdict", "insufficient", "--reason", "The file is damaged", "--actor", "reader-1")
+        self.assertEqual([x for x in self.run_json("review", "list", self.config, code=None)["result"]["items"] if x["kind"] == "uncertain"], [], "a person has answered, although the answer is that nobody can know")
         self.cli("review", "decide", self.config, waiting[0]["occurrence"], "--verdict", "supported", "--reason", "Read by a native speaker", "--actor", "reader-1")
         self.assertEqual([x for x in self.run_json("review", "list", self.config, code=None)["result"]["items"] if x["kind"] == "uncertain"], [])
 

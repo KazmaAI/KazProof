@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -22,6 +22,7 @@ import unittest
 from unittest.mock import patch
 
 from kazproof.sources import fetch
+from kazproof.storage import store as storage
 from support import reference, reported
 from support.project import GIT, ProjectCase
 
@@ -32,6 +33,7 @@ FROZEN = ("5a1f386ccfcd045bea6e1dca", "91c07d35be2246f8a03d61b2", "d84b20f6715a9
 UNTIL = re.compile(r"(?<=--until )\S+")
 ELSEWHERE = "/home/kim/wiki/"  # The reader of a page moves this folder out of the project.
 BLOCK = re.compile(r"^```(\w+)\n(.*?)^```\n", re.M | re.S)
+DAY = re.compile(r"^<!-- (\d{4}-\d\d-\d\d) -->$", re.M)  # A page with such marks is played on these days.
 
 
 def edit(root: Path, block: str) -> None:
@@ -73,7 +75,14 @@ class WalkthroughTests(ProjectCase):
         root, count, place, here = self.base, 0, "127.0.0.1:8000", ""
         known, until = {}, []
         later = f"{date.today() + timedelta(days=30)}T00:00:00Z"
+        days = [(m.start(), datetime.fromisoformat(f"{m[1]}T09:00:00+00:00")) for m in DAY.finditer(page)]
+        if days:
+            calendar = patch.object(storage, "datetime", wraps=datetime)
+            clock = calendar.start()
+            self.addCleanup(calendar.stop)
         for block in BLOCK.finditer(page):
+            if days:
+                clock.now.side_effect = lambda zone, now=max(x for x in days if x[0] < block.start())[1]: now
             kind, body = block.groups()
             if here:
                 body = body.replace(place, here)
@@ -94,15 +103,19 @@ class WalkthroughTests(ProjectCase):
                 edit(root, body.replace(ELSEWHERE, "../wiki/"))
             elif kind == "console":
                 os.chdir(root)
-                text, until = [], UNTIL.findall(body) or until
+                text, until = [], ([] if days else UNTIL.findall(body) or until)
                 for line in body.splitlines():
                     if line.startswith("$ kazproof "):
                         # A refusal is a part of the story. An unexpected one differs from the page.
                         asked = re.sub(r"\$\(git ([^)]*)\)", lambda m: self.git(root, *m[1].split()), line[11:])
-                        out = self.cli(*shlex.split(UNTIL.sub(later, asked)), code=(0, 1, 2, 3))
+                        out = self.cli(*shlex.split(asked if days else UNTIL.sub(later, asked)), code=(0, 1, 2, 3))
                         text.append(f"{line}\n{(out + self.stderr).rstrip()}\n")
                     elif line.startswith("$ git "):  # with a fixed author and time, so that commits have the same names every day
                         text.append(f"{line}\n{self.git(root, *shlex.split(line[6:]))}".rstrip() + "\n")
+                    elif line.startswith("$ mv "):
+                        old, new = shlex.split(line[5:])
+                        (root / old).rename(root / new)
+                        text.append(f"{line}\n")
                     elif line.startswith("$ python "):
                         with patch.object(sys, "argv", shlex.split(line[9:])):
                             runpy.run_path(str(root / sys.argv[0]), run_name="__main__")
@@ -110,7 +123,7 @@ class WalkthroughTests(ProjectCase):
                 reported.reconcile(self, root / "project.toml")
                 shown = "\n".join(text).replace(here or place, place)
                 shown = shown.replace(later, until[0]) if until else shown
-                for pattern, steady in DAILY.items():
+                for pattern, steady in () if days else DAILY.items():
                     shown = re.sub(pattern, steady, shown)
                 shown = re.sub(r"(?<=baseline:)[0-9a-f]{24}", lambda m: known.setdefault(m[0], FROZEN[min(len(known), len(FROZEN) - 1)]), shown)
                 yield block, shown

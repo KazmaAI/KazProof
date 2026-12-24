@@ -489,9 +489,11 @@ class DutyTests(SurfaceCase):
 
     def test_duties_that_nobody_compared_are_counted(self):
         self.edit("policy/retention.md", "Staff must", "Reports are read by one person.\n\nStaff must")  # A fact is no duty.
+        self.write("policy/next.md", "---\nstatus: draft\n---\n# Next policy\n\nStaff must report a fire within 1 hour.\n")  # A draft binds nobody.
+        self.write("help/rules.md", "# Rules\n\nReaders must close the door behind them.\n")  # Only a policy demands something.
         text = self.cli("audit", self.config, code=None)
         self.assertRegex(text, r"duties not compared with the product +1\b")
-        self.assertEqual(self.watch(code=None)["standing"]["unlinked"], 0)
+        self.assertEqual(self.watch(code=None)["standing"]["unlinked"], 1)  # What the help demands is a statement without evidence.
 
 
 RUN = {"name": "keeps_60_days", "method": "test", "outcome": "passed", "performed_at": "2027-06-30T10:00:00Z", "revision": "a1b2c3d4"}

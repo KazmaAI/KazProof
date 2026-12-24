@@ -92,7 +92,7 @@ class SiteAuditTests(SiteCase):
         self.assertEqual(self.run_json("watch", self.config)["result"]["direct"], [])
         self.assertEqual([(k.partition(",")[2], v) for k, v in self.findings().items()], [(" site.css:3 hides it", ("open", "High", 2))])
         self.write("site/site.css", RULE + "\n@media (max-width: 600px) { [lang=en] .warning { display: block } }")
-        self.assertEqual([x["after"] for x in self.run_json("watch", self.config)["result"]["direct"]], ["supported"])
+        self.assertEqual([(x["after"], x["severity"]) for x in self.run_json("watch", self.config)["result"]["direct"]], [("supported", "High")], "it was in a grave finding, which now is only about the other page")
         (told, state), = self.findings().items()
         self.assertEqual((state, "يمكن" in told), (("open", "High", 1), True), "the page that still has it describes the defect")
         self.write("site/site.css", "")
@@ -101,6 +101,17 @@ class SiteAuditTests(SiteCase):
         self.write("site/site.css", RULE)
         self.cli("watch", self.config, code=1)
         self.assertEqual(list(self.findings().values()), [("open", "High", 2)])
+        self.write("site/site.css", "")
+        self.assertEqual([(x["after"], x["severity"]) for x in self.run_json("watch", self.config)["result"]["direct"]], [("supported", "High")] * 2, "the same for the first page and for the last one")
+
+    def test_a_repaired_page_is_as_grave_as_its_gravest_difference_was(self):
+        self.write("site/site.css", RULE)
+        self.replace("site/en/delete/index.html", "Edit this page", "Edit page")
+        self.cli("audit", self.config, code=1)
+        self.write("site/site.css", RULE + "\n@media (max-width: 600px) { [lang=en] .warning { display: block } }")
+        self.replace("site/en/delete/index.html", "Edit page", "Edit this page")
+        self.assertEqual([(x["place"], x["after"], x["severity"]) for x in self.run_json("watch", self.config, code=None)["result"]["direct"]], [("en/delete.md", "supported", "High")])
+        self.assertEqual(sorted(self.findings().values()), [("awaiting_verification", "Medium", 1), ("open", "High", 1)])
 
     def test_every_difference_of_a_page_has_its_own_finding(self):
         self.replace("site/en/delete/index.html", WARNING, "Administrators can delete records. This cannot be undone.")
