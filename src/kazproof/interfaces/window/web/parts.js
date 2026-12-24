@@ -26,7 +26,7 @@ export const title = (value) => el("h1", {}, value);
 export const head = (value) => el("h2", {}, value);
 export const muted = (value) => el("p", { class: "muted" }, value);
 // Only for screen readers.
-export const unseen = (value, given = {}) => el("span", { ...given, class: "k-unseen" }, value);
+export const unseen = (value, given = {}) => el("span", { ...given, class: "unseen" }, value);
 // Words of a document. They keep their own direction and stand apart from what KazProof says.
 export const quote = (value, given = {}) => el("blockquote", { dir: "auto", ...given }, value);
 export const code = (value) => el("code", { dir: "ltr" }, value);
@@ -35,7 +35,7 @@ export function icon(name, { turns = false } = {}) {
   const space = "http:" + "//www.w3.org/2000/svg", node = document.createElementNS(space, "svg"), path = document.createElementNS(space, "path");
   node.setAttribute("viewBox", "0 0 24 24");
   node.setAttribute("aria-hidden", "true");
-  node.setAttribute("class", turns ? "k-icon k-turns" : "k-icon");
+  node.setAttribute("class", turns ? "icon turns" : "icon");
   path.setAttribute("d", ICONS[name] ?? ICONS.place);
   node.append(path);
   return node;
@@ -56,7 +56,7 @@ export const tag = (label, kind) => el("span", { class: "tag", data: { kind } },
 const SIGNS = { ok: "✓", warn: "!", error: "✕", off: "○", busy: "…" };
 export const state = (tone, label) => el("span", { class: "state", data: { tone } }, el("span", { "aria-hidden": "true" }, SIGNS[tone]), " ", label);
 // The end of a page: one primary button, and what is less important beside it. The primary one is given first.
-export const foot = (main, ...others) => el("div", { class: "foot k-sticks" }, ...others.reverse(), main);
+export const foot = (main, ...others) => el("div", { class: "foot sticks" }, ...others.reverse(), main);
 
 // Fields ----------------------------------------------------------------------------------------
 export function field(label, input, hint) {
@@ -73,12 +73,12 @@ export function select(choices, value, given = {}) {
   return node;
 }
 // One box to tick, with its words beside it. `.querySelector("input").checked` is its value.
-export const check = (label, on, change, hint) => el("label", { class: "k-tick" }, el("input", { type: "checkbox", checked: Boolean(on), on: { change: (e) => change?.(e.target.checked) } }), el("span", {}, label, hint ? el("span", { class: "muted" }, " ", hint) : null));
+export const check = (label, on, change, hint) => el("label", { class: "tick" }, el("input", { type: "checkbox", checked: Boolean(on), on: { change: (e) => change?.(e.target.checked) } }), el("span", {}, label, hint ? el("span", { class: "muted" }, " ", hint) : null));
 // One of several, all of them visible. A choice is [value, label, explanation].
 export function choose(label, choices, value, change) {
   const name = fresh("choice");
-  return el("fieldset", { class: "k-choose" }, el("legend", {}, label), choices.map(([key, words_, hint]) =>
-    el("label", { class: "k-tick" }, el("input", { type: "radio", name, value: key, checked: key === value, on: { change: () => change(key) } }), el("span", {}, words_, hint ? el("span", { class: "muted k-below" }, hint) : null))));
+  return el("fieldset", { class: "choose" }, el("legend", {}, label), choices.map(([key, words_, hint]) =>
+    el("label", { class: "tick" }, el("input", { type: "radio", name, value: key, checked: key === value, on: { change: () => change(key) } }), el("span", {}, words_, hint ? el("span", { class: "muted below" }, hint) : null))));
 }
 
 // What is shown -----------------------------------------------------------------------------------
@@ -86,18 +86,18 @@ export function table(heads, rows) {
   return el("div", { class: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, heads.map((h) => el("th", { scope: "col" }, h)))), el("tbody", {}, rows.map((r) => el("tr", {}, r.map((c) => el("td", {}, c)))))));
 }
 // Names and values: facts([["Read", "12 pages"], …]).
-export const facts = (pairs) => el("dl", { class: "k-facts" }, pairs.filter(Boolean).map(([name, value]) => el("div", {}, el("dt", {}, name), el("dd", {}, value))));
+export const facts = (pairs) => el("dl", { class: "facts" }, pairs.filter(Boolean).map(([name, value]) => el("div", {}, el("dt", {}, name), el("dd", {}, value))));
 // More for those who want it. A function is only asked when somebody opens it.
 export function details(summary, ...children) {
-  const node = el("details", { class: "k-more" }, el("summary", {}, summary));
+  const node = el("details", { class: "more" }, el("summary", {}, summary));
   const fill = () => node.append(...children.flat(Infinity).map((x) => (typeof x === "function" ? x() : x)).flat(Infinity).filter(Boolean));
   if (children.some((x) => typeof x === "function")) node.addEventListener("toggle", fill, { once: true });
   else fill();
   return node;
 }
 // Why there is nothing here, and what makes sense next: empty("Nothing waits", "The last check …", primary(app.t("…"), act)).
-export const empty = (titleText, why, ...next) => el("div", { class: "k-empty" }, icon("empty"), el("h2", {}, titleText), el("p", { class: "muted" }, why), next.length ? el("div", { class: "row" }, ...next) : null);
-export const busy = (label) => el("p", { class: "muted k-busy", role: "status" }, el("span", { class: "bar", "aria-hidden": "true" }), label);
+export const empty = (titleText, why, ...next) => el("div", { class: "empty" }, icon("empty"), el("h2", {}, titleText), el("p", { class: "muted" }, why), next.length ? el("div", { class: "row" }, ...next) : null);
+export const busy = (label) => el("p", { class: "muted busy", role: "status" }, el("span", { class: "bar", "aria-hidden": "true" }), label);
 // Puts a text into the clipboard and says so.
 export function copy(value, label = t("app.copy")) {
   const said = el("span", {}, label), sign = el("span", { class: "k-sign" }, icon("copy"));
@@ -110,11 +110,11 @@ export function copy(value, label = t("app.copy")) {
     words.tell(said.textContent);
     clearTimeout(back);
     back = setTimeout(() => { said.textContent = label; sign.replaceChildren(icon("copy")); }, 2500);
-  }, { class: "k-small" });
+  }, { class: "small" });
   return node;
 }
 // A line for the terminal, exactly as it has to be typed.
-export const command = (value) => el("div", { class: "k-command" }, code(value), copy(value));
+export const command = (value) => el("div", { class: "command" }, code(value), copy(value));
 
 // Two texts ---------------------------------------------------------------------------------------
 const pieces = (value) => value.match(/\s+|[\p{L}\p{M}\p{N}_]+|[^\s\p{L}\p{M}\p{N}_]/gu) ?? [];
@@ -160,12 +160,12 @@ export const marked = (found, which = "both") => found.filter(([kind]) => kind =
   const seen = value.trim(), from = value.length - value.trimStart().length, mark = (x) => el(kind === "gone" ? "del" : "ins", {}, x);
   return seen ? [value.slice(0, from), mark(seen), value.slice(from + seen.length)] : mark(value); // The gaps around a change stay without a mark.
 });
-export const signs = (before = t("app.onlyfirst"), after = t("app.onlysecond")) => el("p", { class: "muted k-signs" }, el("del", {}, before), " ", el("ins", {}, after));
+export const signs = (before = t("app.onlyfirst"), after = t("app.onlysecond")) => el("p", { class: "muted signs" }, el("del", {}, before), " ", el("ins", {}, after));
 // Two passages side by side, one below the other if there is no room. Each is { title, text, place, note }. `marks` shows what is only in one of them.
 export function passages(first, second, { marks = true } = {}) {
   const found = marks && first.text && second.text ? differ(first.text, second.text) : null;
   const one = (x, which) => el("figure", {}, el("figcaption", {}, el("strong", {}, x.title), x.place ? el("span", { class: "muted", dir: "auto" }, x.place) : null), x.text ? quote(found ? marked(found, which) : x.text, x.lang ? { lang: x.lang } : {}) : el("p", { class: "muted" }, t("app.nopassage")), x.note ? el("p", { class: "muted" }, x.note) : null);
-  return el("div", { class: "k-passages" }, one(first, "before"), one(second, "after"), found?.some(([kind]) => kind !== "same") ? signs() : null);
+  return el("div", { class: "passages" }, one(first, "before"), one(second, "after"), found?.some(([kind]) => kind !== "same") ? signs() : null);
 }
 
 // Lists --------------------------------------------------------------------------------------------
@@ -173,11 +173,11 @@ export function passages(first, second, { marks = true } = {}) {
 // `again()` of the element loads the same part once more, `again(0)` begins at the front.
 export function paged({ rows, load, draw, heads, size = 25, label, none }) {
   const ask = load ?? (async (from, many) => ({ rows: rows.slice(from, from + many), total: rows.length }));
-  const list = el("div"), told = el("p", { class: "muted" }), line = el("nav", { class: "k-pages", "aria-label": label ? `${label}: ${t("app.parts")}` : t("app.parts") });
-  const node = el("div", { class: "k-paged" }, list, line);
+  const list = el("div"), told = el("p", { class: "muted" }), line = el("nav", { class: "pages", "aria-label": label ? `${label}: ${t("app.parts")}` : t("app.parts") });
+  const node = el("div", { class: "paged" }, list, line);
   let at = 0, turn = 0;
-  const earlier = button([icon("back", { turns: true }), t("app.earlier.part")], () => show(Math.max(0, at - size), true), { class: "k-small" });
-  const later = button([t("app.next.part"), icon("next", { turns: true })], () => show(at + size, true), { class: "k-small" });
+  const earlier = button([icon("back", { turns: true }), t("app.earlier.part")], () => show(Math.max(0, at - size), true), { class: "small" });
+  const later = button([t("app.next.part"), icon("next", { turns: true })], () => show(at + size, true), { class: "small" });
   line.append(earlier, told, later);
   async function show(from, moved = false) {
     const mine = ++turn;
@@ -188,7 +188,7 @@ export function paged({ rows, load, draw, heads, size = 25, label, none }) {
       if (mine !== turn) return;
       at = from;
       const { total } = found;
-      list.replaceChildren(!found.rows.length ? (typeof none === "function" ? none() : none ?? muted(t("app.nothing"))) : heads ? table(heads, found.rows.map((x, n) => draw(x, from + n))) : el("ul", { class: "k-rows", "aria-label": label }, found.rows.map((x, n) => el("li", {}, draw(x, from + n)))));
+      list.replaceChildren(!found.rows.length ? (typeof none === "function" ? none() : none ?? muted(t("app.nothing"))) : heads ? table(heads, found.rows.map((x, n) => draw(x, from + n))) : el("ul", { class: "rows", "aria-label": label }, found.rows.map((x, n) => el("li", {}, draw(x, from + n)))));
       line.hidden = total <= size;
       told.textContent = t("app.part", { from: words.number(from + 1), to: words.number(from + found.rows.length), total: words.number(total) });
       earlier.disabled = !from;
@@ -213,7 +213,7 @@ export function filters(all, change, values = {}) {
     return select([["", x.all ?? t("app.every")], ...x.choices], now[x.name], { on: { change: (e) => { now[x.name] = e.target.value; told(); } } });
   });
   clear.hidden = !Object.values(now).some(Boolean);
-  return el("div", { class: "k-filters", role: "search" }, all.map((x, n) => el("label", { class: x.tick ? "k-tick" : undefined }, x.tick ? [inputs[n], el("span", {}, x.label)] : [el("span", {}, x.label), inputs[n]])), clear);
+  return el("div", { class: "filters", role: "search" }, all.map((x, n) => el("label", { class: x.tick ? "tick" : undefined }, x.tick ? [inputs[n], el("span", {}, x.label)] : [el("span", {}, x.label), inputs[n]])), clear);
 }
 
 // Questions ------------------------------------------------------------------------------------------
@@ -234,7 +234,7 @@ function box(titleText, build, otherwise) {
 // A question that has to be answered before something happens. Resolves with true or false. `more` stands behind a fold, and `danger` marks what cannot be undone: then the focus is on No.
 export const confirm = (titleText, bodies, yes, no, { danger = false, more } = {}) => box(titleText, (end) => [
   ...[bodies].flat().map((x) => (typeof x === "string" ? text(x) : x)), more ? details(t("app.details"), more) : null,
-  el("div", { class: "foot" }, button(no, () => end(false), { data: danger ? { first: "" } : {} }), primary(yes, () => end(true), { class: danger ? "primary k-danger" : "primary", data: danger ? {} : { first: "" } })),
+  el("div", { class: "foot" }, button(no, () => end(false), { data: danger ? { first: "" } : {} }), primary(yes, () => end(true), { class: danger ? "primary danger" : "primary", data: danger ? {} : { first: "" } })),
 ], false);
 // A question with fields. A field is { name, label, hint, needed, value, area: true, choices }. Resolves with an object of texts, or null.
 export const prompt = (titleText, bodies, fields, yes, no) => box(titleText, (end) => {
@@ -262,8 +262,8 @@ export function drop(label, build, given = {}) {
     open.setAttribute("aria-expanded", String(yes));
     if (focus) inside.querySelector("a, button, input, select")?.focus();
   };
-  const inside = el("div", { class: "k-panel", id: name, hidden: true }, build(() => { show(false); open.focus(); }));
-  const node = el("div", { class: "k-drop", data: end ? { end: "" } : {} }, open, inside);
+  const inside = el("div", { class: "panel", id: name, hidden: true }, build(() => { show(false); open.focus(); }));
+  const node = el("div", { class: "drop", data: end ? { end: "" } : {} }, open, inside);
   node.show = show;
   node.addEventListener("keydown", (event) => {
     if (inside.hidden) return;
@@ -283,7 +283,7 @@ export function steps(root, all, { data = {}, done, cancel, label = t("app.steps
   let at = 0, reached = 0;
   const list = el("ol", { "aria-label": label }), body = el("div", { class: "k-step" }), missing = el("div", { role: "alert" });
   const back = button(t("app.back"), () => (at ? go(at - 1) : cancel?.())), next = primary("", forward);
-  root.append(el("div", { class: "k-steps" }, el("aside", {}, el("h2", {}, label), list), el("div", { class: "k-side" }, body, missing, el("div", { class: "foot k-sticks" }, back, next))));
+  root.append(el("div", { class: "k-steps" }, el("aside", {}, el("h2", {}, label), list), el("div", { class: "k-side" }, body, missing, el("div", { class: "foot sticks" }, back, next))));
   async function forward() {
     missing.replaceChildren();
     next.disabled = back.disabled = true;
@@ -301,7 +301,7 @@ export function steps(root, all, { data = {}, done, cancel, label = t("app.steps
     missing.replaceChildren();
     list.replaceChildren(...all.map((x, n) => {
       const where = n === at ? t("app.step.now") : n < reached ? t("app.step.done") : t("app.step.open");
-      return el("li", {}, el("button", { type: "button", disabled: n > reached, "aria-current": n === at ? "step" : undefined, on: { click: () => n !== at && go(n) } }, el("span", { class: "k-mark", "aria-hidden": "true" }, n === at ? "●" : n < reached ? "✓" : "○"), el("span", {}, `${words.number(n + 1)}. ${x.title}`), unseen(` (${where})`)));
+      return el("li", {}, el("button", { type: "button", disabled: n > reached, "aria-current": n === at ? "step" : undefined, on: { click: () => n !== at && go(n) } }, el("span", { class: "mark", "aria-hidden": "true" }, n === at ? "●" : n < reached ? "✓" : "○"), el("span", {}, `${words.number(n + 1)}. ${x.title}`), unseen(` (${where})`)));
     }));
     const heading = el("h1", { tabindex: "-1" }, all[at].title);
     const inside = el("div");

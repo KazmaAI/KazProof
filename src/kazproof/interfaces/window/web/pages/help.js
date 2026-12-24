@@ -7,7 +7,7 @@ export const pages = [
       title(t("help.title")), text(t("help.intro")),
       head(t("help.order")), el("ol", {}, [1, 2, 3, 4, 5].map((n) => el("li", {}, t(`help.order.${n}`)))),
       head(t("help.ideas")),
-      el("div", { class: "k-cards" }, ["statement", "governing", "finding", "incomplete", "approved"].map((x) => card(el("h3", {}, t(`help.${x}`)), text(t(`help.${x}.about`))))),
+      el("div", { class: "cards" }, ["statement", "governing", "finding", "incomplete", "approved"].map((x) => card(el("h3", {}, t(`help.${x}`)), text(t(`help.${x}.about`))))),
       head(t("help.private")), text(t("help.private.about")), text(t("help.private.may")),
       head(t("help.keys")),
       table([t("help.key"), t("help.does")], [["Tab", "tab"], ["Enter", "enter"], ["Space", "space"], ["↑ ↓", "arrows"], ["Esc", "escape"]].map(([key, name]) => [el("kbd", { dir: "ltr" }, key), t(`help.key.${name}`)])),
