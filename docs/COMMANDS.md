@@ -12,8 +12,8 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 
 ## Contents
 
-- Single commands: [doctor](#kazproof-doctor), [verify](#kazproof-verify), [gate](#kazproof-gate), [find](#kazproof-find), [focus](#kazproof-focus), [impact](#kazproof-impact), [compare](#kazproof-compare), [new](#kazproof-new), [init](#kazproof-init), [snapshot](#kazproof-snapshot), [sources](#kazproof-sources), [extract](#kazproof-extract), [read](#kazproof-read), [statements](#kazproof-statements), [claims](#kazproof-claims), [inventory](#kazproof-inventory), [site](#kazproof-site), [translations](#kazproof-translations), [audit](#kazproof-audit), [watch](#kazproof-watch), [resume](#kazproof-resume), [reference](#kazproof-reference), [next](#kazproof-next), [inbox](#kazproof-inbox), [dashboard](#kazproof-dashboard), [explain](#kazproof-explain), [report](#kazproof-report), [uses](#kazproof-uses), [import](#kazproof-import), [export](#kazproof-export), [access](#kazproof-access), [runs](#kazproof-runs), [app](#kazproof-app)
-- `workspace`: [check](#kazproof-workspace-check), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore)
+- Single commands: [doctor](#kazproof-doctor), [verify](#kazproof-verify), [gate](#kazproof-gate), [find](#kazproof-find), [focus](#kazproof-focus), [impact](#kazproof-impact), [compare](#kazproof-compare), [new](#kazproof-new), [init](#kazproof-init), [snapshot](#kazproof-snapshot), [sources](#kazproof-sources), [extract](#kazproof-extract), [read](#kazproof-read), [statements](#kazproof-statements), [claims](#kazproof-claims), [inventory](#kazproof-inventory), [site](#kazproof-site), [translations](#kazproof-translations), [audit](#kazproof-audit), [watch](#kazproof-watch), [resume](#kazproof-resume), [reference](#kazproof-reference), [next](#kazproof-next), [inbox](#kazproof-inbox), [dashboard](#kazproof-dashboard), [explain](#kazproof-explain), [report](#kazproof-report), [uses](#kazproof-uses), [import](#kazproof-import), [export](#kazproof-export), [access](#kazproof-access), [runs](#kazproof-runs), [history](#kazproof-history), [app](#kazproof-app)
+- `workspace`: [check](#kazproof-workspace-check), [status](#kazproof-workspace-status), [clean](#kazproof-workspace-clean), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore), [saved](#kazproof-workspace-saved), [repair](#kazproof-workspace-repair), [swap](#kazproof-workspace-swap)
 - `connector`: [status](#kazproof-connector-status), [check](#kazproof-connector-check)
 - `review`: [list](#kazproof-review-list), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
 - `assist`: [check](#kazproof-assist-check), [show](#kazproof-assist-show), [run](#kazproof-assist-run), [list](#kazproof-assist-list), [accept](#kazproof-assist-accept), [dismiss](#kazproof-assist-dismiss), [usage](#kazproof-assist-usage)
@@ -149,12 +149,13 @@ kazproof new FOLDER [--json] [--governing] [--language TAG…] [--name NAME] [--
 Create or confirm the local workspace without reading sources
 
 ```sh
-kazproof init CONFIG [--state-dir PATH] [--json] [--actor NAME]
+kazproof init CONFIG [--state-dir PATH] [--json] [--aside] [--actor NAME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--aside` | Begin anew although there is a state, for one that nothing can be done with any more. It is kept beside the new one | off |
 | `--actor` | Name recorded in the event history | `operator` |
 
 ## kazproof workspace check
@@ -169,6 +170,31 @@ kazproof workspace check CONFIG [--state-dir PATH] [--json] [--saved COPY]
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `--saved` | An earlier backup. The history has to go on from where it ends | none |
+
+## kazproof workspace status
+
+Tell quickly in which form the state is, how large, and what can be removed
+
+```sh
+kazproof workspace status CONFIG [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+
+## kazproof workspace clean
+
+Remove former states, old databases, copies for others or half finished folders, by the names that status tells
+
+```sh
+kazproof workspace clean CONFIG [NAME…] [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `NAME` | What to remove, at least one | none |
 
 ## kazproof workspace rebuild
 
@@ -212,13 +238,53 @@ kazproof workspace backup CONFIG TARGET [--state-dir PATH] [--json]
 Rebuild missing state from a backup
 
 ```sh
-kazproof workspace restore CONFIG SOURCE [--state-dir PATH] [--json]
+kazproof workspace restore CONFIG SOURCE [--state-dir PATH] [--json] [--aside]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `SOURCE` | Directory of a backup | required |
+| `--aside` | Put the backup in the place of the present state, which is kept beside it. Without this option a restore replaces nothing | off |
+
+## kazproof workspace saved
+
+Tell what a backup holds, whether it is complete, and what came later here
+
+```sh
+kazproof workspace saved CONFIG SOURCE [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `SOURCE` | Directory of a backup | required |
+
+## kazproof workspace repair
+
+Bring missing or altered content back from a backup. The history is not touched
+
+```sh
+kazproof workspace repair CONFIG SOURCE [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `SOURCE` | Directory of a backup | required |
+
+## kazproof workspace swap
+
+Put a former state back that made room for another one, and keep the present one in the same way
+
+```sh
+kazproof workspace swap CONFIG NAME [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `NAME` | Name of the former state, as status tells it | required |
 
 ## kazproof snapshot
 
@@ -1390,12 +1456,30 @@ kazproof access CONFIG [NAME…] [--state-dir PATH] [--json] [--clear]
 List imports and other resumable work
 
 ```sh
-kazproof runs CONFIG [--state-dir PATH] [--json]
+kazproof runs CONFIG [ID] [--state-dir PATH] [--json] [--limit N] [--before ID]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `ID` | Show this run and the changes that were stored while it was under way | none |
+| `--limit` | Only the newest N, 1 to 200 | none |
+| `--before` | Only what began before this run | none |
+
+## kazproof history
+
+List every stored change with its person, time and reason, the newest first
+
+```sh
+kazproof history CONFIG [NUMBER] [--state-dir PATH] [--json] [--limit N] [--before NUMBER]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `NUMBER` | Show this change and what it wrote | none |
+| `--limit` | At most N changes, 1 to 200. Default is 20 | `20` |
+| `--before` | Only changes before this one | none |
 
 ## kazproof app
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, executing, extracting, fixing, grouping, importing, inbox, observing, reading, referencing, releasing, reporting, reviewing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, executing, extracting, fixing, grouping, importing, inbox, keeping, observing, reading, recalling, referencing, releasing, reporting, reviewing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -140,13 +140,18 @@ def register(commands) -> None:
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="name recorded in the event history")
 
     cmd = _add(commands, "init", "create or confirm the local workspace without reading sources",
-               lambda a: workspace.init(a.config, state_dir=a.state_dir, actor=a.actor))
+               lambda a: workspace.init(a.config, aside=a.aside, state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("--aside", action="store_true", help="begin anew although there is a state, for one that nothing can be done with any more. It is kept beside the new one")
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="name recorded in the event history")
 
     group = commands.add_parser("workspace", help="check, repair, back up, restore or upgrade the local state",
                                 description="Maintain the local state.").add_subparsers(dest="action", required=True)
     cmd = _add(group, "check", "verify history, references and content", lambda a: workspace.check(a.config, saved=a.saved, state_dir=a.state_dir))
     cmd.add_argument("--saved", type=Path, metavar="COPY", help="an earlier backup. The history has to go on from where it ends")
+    _add(group, "status", "tell quickly in which form the state is, how large, and what can be removed", lambda a: keeping.status(a.config, state_dir=a.state_dir))
+    cmd = _add(group, "clean", "remove former states, old databases, copies for others or half finished folders, by the names that status tells", lambda a: keeping.clean(a.config, a.names, state_dir=a.state_dir))
+    rest = cmd.add_argument("names", nargs="*", metavar="NAME", help="what to remove, at least one")
+    cmd.set_defaults(rest=rest)
     _add(group, "rebuild", "write the indexes again from the history", lambda a: workspace.rebuild(a.config, state_dir=a.state_dir))
     _add(group, "upgrade", "migrate the state format after a backup",
          lambda a: workspace.upgrade(a.config, state_dir=a.state_dir))
@@ -154,8 +159,15 @@ def register(commands) -> None:
                lambda a: workspace.back_up(a.config, a.target, state_dir=a.state_dir))
     cmd.add_argument("target", type=Path, help="new directory for the copy")
     cmd = _add(group, "restore", "rebuild missing state from a backup",
-               lambda a: workspace.recover(a.config, a.source, state_dir=a.state_dir))
+               lambda a: workspace.recover(a.config, a.source, aside=a.aside, state_dir=a.state_dir))
     cmd.add_argument("source", type=Path, help="directory of a backup")
+    cmd.add_argument("--aside", action="store_true", help="put the backup in the place of the present state, which is kept beside it. Without this option a restore replaces nothing")
+    cmd = _add(group, "saved", "tell what a backup holds, whether it is complete, and what came later here", lambda a: workspace.saved(a.config, a.source, state_dir=a.state_dir))
+    cmd.add_argument("source", type=Path, help="directory of a backup")
+    cmd = _add(group, "repair", "bring missing or altered content back from a backup. The history is not touched", lambda a: workspace.repair(a.config, a.source, state_dir=a.state_dir))
+    cmd.add_argument("source", type=Path, help="directory of a backup")
+    cmd = _add(group, "swap", "put a former state back that made room for another one, and keep the present one in the same way", lambda a: workspace.swap(a.config, a.name, state_dir=a.state_dir))
+    cmd.add_argument("name", help="name of the former state, as status tells it")
 
     cmd = _add(commands, "snapshot", "capture configured sources as immutable revisions",
                lambda a: capture.snapshot(a.config, a.source, state_dir=a.state_dir, actor=a.actor, permissions=a.permissions, retry=a.retry, full=a.full))
@@ -559,7 +571,16 @@ def register(commands) -> None:
     rest = cmd.add_argument("who", nargs="*", metavar="NAME", help="show what these people or groups may read together")
     cmd.set_defaults(rest=rest)
     cmd.add_argument("--clear", action="store_true", help="remove all copies. They are made again when somebody uses --as")
-    _add(commands, "runs", "list imports and other resumable work", lambda a: importing.runs(a.config, state_dir=a.state_dir))
+    cmd = _add(commands, "runs", "list imports and other resumable work", lambda a: recalling.runs(a.config, a.id, before=a.before, limit=a.limit, state_dir=a.state_dir))
+    rest = cmd.add_argument("id", nargs="?", help="show this run and the changes that were stored while it was under way")
+    cmd.set_defaults(rest=rest)
+    cmd.add_argument("--limit", type=int, metavar="N", help=f"only the newest N, 1 to {recalling.MOST}")
+    cmd.add_argument("--before", metavar="ID", help="only what began before this run")
+    cmd = _add(commands, "history", "list every stored change with its person, time and reason, the newest first", lambda a: recalling.history(a.config, a.number, before=a.before, limit=a.limit, state_dir=a.state_dir))
+    rest = cmd.add_argument("number", nargs="?", type=int, help="show this change and what it wrote")
+    cmd.set_defaults(rest=rest)
+    cmd.add_argument("--limit", type=int, default=recalling.SHOWN, metavar="N", help=f"at most N changes, 1 to {recalling.MOST}. Default is {recalling.SHOWN}")
+    cmd.add_argument("--before", type=int, metavar="NUMBER", help="only changes before this one")
 
 
 def execute(args: argparse.Namespace) -> Outcome:

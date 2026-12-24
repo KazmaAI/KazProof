@@ -126,12 +126,23 @@ If only one part is damaged, `workspace check` names it, and there is often a sm
 
 | What the check says | What helps |
 | --- | --- |
-| `content 0d6e… was altered on disk` or `missing content 0d6e…` | The name of a file is the digest of what it holds. Copy `blobs/0d/6e…` from a saved copy into the same place below `.kazproof`, and check again. Decisions made since then stay |
+| `content 0d6e… was altered on disk` or `missing content 0d6e…` | `kazproof workspace repair project.toml ../saved` brings the files back from a saved copy. The name of a file is the digest of what it holds, so nothing wrong can come in that way. Decisions made since then stay |
 | `the lookup index differs from history` | `kazproof workspace rebuild project.toml` |
-| `claim:…@1` is damaged, an event does not match, or `the workspace database is damaged` | The history itself is damaged. Move the state away and restore the last copy. The check still looks at everything that can be read, so it can name more than one place |
+| `claim:…@1` is damaged, an event does not match, or `the workspace database is damaged` | The history itself is damaged. `kazproof workspace restore project.toml ../saved --aside` puts the last copy in its place and keeps the damaged state beside it. The check still looks at everything that can be read, so it can name more than one place |
 | With `--saved`: the copy ends later, or an event is another one | Somebody put an older state back, or wrote the history anew. The copy is the better one |
 
 After a new version of KazProof, a command can ask for `kazproof workspace upgrade project.toml`. It keeps the old database in `.kazproof/backups`, so the older version can still be used with it.
+
+These commands help before and after such a day:
+
+| Command | What it tells or does |
+| --- | --- |
+| `kazproof workspace status project.toml` | Whether the state can be used, its format and size, the last change, and what can be removed. It answers for a damaged or older state too |
+| `kazproof workspace saved project.toml ../saved` | What a saved copy holds, whether it is complete, and how much came later here |
+| `kazproof workspace swap project.toml .kazproof-before-restore-1` | Puts a state back that made room for another one. The present one is kept in the same way |
+| `kazproof workspace clean project.toml NAME` | Removes what `status` names: former states, old databases from before an upgrade, copies for others, and folders that a stopped computer left half finished. Nothing else has a name there. This cannot be undone |
+| `kazproof init project.toml --aside` | Begins with an empty state if there is no saved copy. The damaged one is kept |
+| `kazproof history project.toml` | Every stored change with its person, time and reason, the newest first. With a number it shows what one change wrote. `kazproof runs project.toml ID` does this for a run |
 
 ## 3. What ends by itself
 

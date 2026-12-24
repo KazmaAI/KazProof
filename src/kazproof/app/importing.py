@@ -428,11 +428,3 @@ def _import_export(store: Store, archive: Archive, *, dry_run: bool, actor: str)
     run = store.start_run("import", key, owner=actor)
     _pull(store, run, records())
     return _finished(_activate(store, run, report, (), actor=actor, keep_local=False), run.id)
-
-
-def runs(config: Path, *, state_dir: Path | None = None) -> Outcome:
-    project = load_project(config, state_dir=state_dir)
-    with open_store(project) as store:
-        found = store.runs()
-    lines = [f"{x.id}  {x.operation}  {x.status}  attempt {x.attempt}  cursor {x.cursor}  {x.started_at}" for x in found]
-    return Outcome("runs", {"runs": [r.to_wire(x) for x in found]}, lines or ["No runs yet."])
