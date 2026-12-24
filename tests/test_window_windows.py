@@ -1801,6 +1801,10 @@ class StarterTests(Folder):
                     path.write_bytes(b"")  # A part of the program is missing.
                     self.assertEqual(start(root, "said.txt"), 1)
                     path.write_bytes(held)
+                    windowed = root / "env/Scripts/pythonw.exe"  # A virus scanner can take away this one alone.
+                    windowed.rename(windowed.with_suffix(".away"))
+                    self.assertEqual(start(root, "said.txt"), 1)
+                    windowed.with_suffix(".away").rename(windowed)
                 finally:
                     until(lambda: self.moved(root / "env", real))
 

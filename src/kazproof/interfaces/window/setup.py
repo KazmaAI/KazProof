@@ -58,7 +58,7 @@ START = f"""@echo off
 rem The Start menu opens KazProof with this file. If the Python that KazProof uses was removed, it opens the setup, which repairs that.
 setlocal DisableDelayedExpansion
 title KazProof
-"%~dp0env\\Scripts\\python.exe" {' '.join(STARTED[:2])} -c "import {MODULE}" >nul 2>nul && goto open
+if exist "%~dp0env\\Scripts\\pythonw.exe" "%~dp0env\\Scripts\\python.exe" {' '.join(STARTED[:2])} -c "import {MODULE}" >nul 2>nul && goto open
 start "KazProof" "%SystemRoot%\\System32\\cmd.exe" /d /c @"%~dp0setup.cmd" --repair
 exit /b 1
 
