@@ -101,6 +101,15 @@ class PageTests(unittest.TestCase):
                 with self.subTest(nargs=nargs, says=says):
                     self.assertEqual(reference._default(action), told)
 
+    def test_commands_that_are_easily_confused_name_each_other(self):
+        told = {name: (text, {a.dest: a.help for a in command._actions}) for name, text, command in reference.commands(parser())}
+        for one, other in (("status", "workspace status"), ("documents", "sources"), ("history", "runs")):
+            for name, far in ((one, other), (other, one)):
+                self.assertTrue(told[f"kazproof {name}"][0].endswith(f"use kazproof {far}"), name)
+        self.assertIn("kazproof documents", told["kazproof sources"][1]["entries"])
+        self.assertIn("between its beginning and its end", told["kazproof runs"][1]["id"])
+        self.assertIn("records that it wrote", told["kazproof history"][1]["number"])
+
     def test_every_option_is_described(self):
         for name, text, command in reference.commands(parser()):
             with self.subTest(name):

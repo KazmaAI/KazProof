@@ -450,6 +450,16 @@ Results that rest on an earlier capture of a site have `not_read` with its sourc
 
 `kazproof documents CONFIG --json` has one row for each file with its `state`: `refused`, `partly`, `unknown` (no reader for this ending), `waiting` (not read by a check yet), `read`, `other` (no document) or `left-out` (by a rule of the project). `why` names every part that is missing. The field `change` is `new`, `changed`, `moved` or `gone` if the file differs from the last capture, and `unsure` if it cannot be read now. It is `null` if nobody looked at the files of today. `open` counts what waits for a person there.
 
+`kazproof runs CONFIG --json` lists work that took a while in `runs`. `kazproof runs CONFIG ID --json` returns one `run`, and in `changes` what was stored between its beginning and its end, also by others. `more` counts the changes that are not listed.
+
+| Field of a run | Meaning |
+| --- | --- |
+| `operation`, `status`, `attempt`, `cursor` | What was done, how it ended, how often it was begun, and how far it came |
+| `started_at`, `finished_at` | Its time in whole seconds. `changes` goes by the numbers in the history. Only a run of an earlier version is told by its time |
+| `stats` | The results of the work, with other keys for each `operation`. Keys can be added, so ignore those that you do not know |
+| `stats.event` | Only in a completed `audit`: the number of the newest change when it ended. A later check tells with it what is new since. It fits `kazproof history CONFIG NUMBER` |
+| `diagnostics` | What stayed incomplete |
+
 ## Files without lines
 
 PDF files, Office files, answers of recognition programs (`.hocr`) and scans have no lines. They are read once, when they are captured, and their text is stored with the place of every part. [The guide](FILES.md) lists the formats and shows examples. `kazproof read CONFIG SOURCE PATH` prints what was read. It shows files with lines in the same way. It prints 200 parts. `--limit` changes that number, and `--skip` leaves out the parts before them. `--json` always holds all parts.
@@ -941,6 +951,8 @@ A statement or piece of evidence that disappears keeps its last known place. If 
 | `claims` | Hand-written claims that have to follow, with their file |
 
 `fix approve` and `fix reject` take `--revision N`, the one that you have read. If the correction has another one by now, they refuse. Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request does not fit the recorded state. Patches describe UTF-8 files, and keep the line ends and a byte order mark. `--output` writes a folder with one file for each source and `manifest.json`. A folder that KazProof did not write is never replaced.
+
+The workspace keeps the content of a correction as one file, `kazproof-fix` schema 1, with `patches`, `states` of the places in the trial, `opened`, `claims`, `files` and `words`. The last one has the words of a person by the ID of the occurrence, and is empty if all words come from the evidence. It is missing in corrections of earlier versions, and then nobody can tell who wrote them.
 
 `kazproof fix applied` and `kazproof fix verify` return `fix` with other fields. `fix verify` adds `verified`:
 
