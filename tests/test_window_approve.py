@@ -573,10 +573,13 @@ class History(ApproveCase):
         self.assertGreaterEqual(len(whole), 5)
         told = self.look("care.run", id=whole[0])
         self.assertEqual((told["run"]["status"], told["run"]["moment"]), ("completed", "2027-08-05T00:00:00Z"))
-        changes, wrote = self.result("history", self.config, "--limit", 200)["changes"][::-1], set()
-        for ident in whole:
+        wrote, last = set(), 0
+        for ident in whole[::-1]:
             told = self.look("care.run", id=ident)
-            self.assertEqual(told["changes"], [x for x in changes if told["run"]["started_at"] <= x["time"] <= told["run"]["finished_at"]])
+            for x in told["changes"]:  # All of this may have happened in one second, and still no change belongs to two runs that followed each other.
+                self.assertTrue(told["run"]["started_at"] <= x["time"] <= told["run"]["finished_at"])
+                self.assertGreater(x["number"], last)
+                last = x["number"]
             self.assertEqual(told["changes"], self.result("runs", self.config, ident)["changes"])
             wrote |= {x["operation"] for x in told["changes"]}
         self.assertIn("audit", wrote)

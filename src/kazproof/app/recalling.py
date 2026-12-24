@@ -6,7 +6,6 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.errors import InvalidInput, KazProofError, NotFound
-from ..domain.wire import utc_text
 from ..project import load_project
 from ..storage.store import Store
 from .outcome import Outcome, count
@@ -62,7 +61,7 @@ def runs(config: Path, ident: str | None = None, *, before: str | None = None, l
     with open_store(project) as store:
         if ident is not None:
             found = [store.run(ident)]
-            between = store.events_between(found[0].started_at, found[0].finished_at or utc_text(store.clock()))
+            between = store.events_of(ident)
             changes = [_row(store.newest_events(before=n + 1)[0]) for n in between[:WRITTEN]]
         else:
             if before is not None:
