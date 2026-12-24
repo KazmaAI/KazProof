@@ -13,6 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.domain.errors import InvalidInput
 from kazproof.extract.documents import read
 from kazproof.extract.languages import Language, language, register, supported
 from kazproof.extract.python import Module
@@ -344,6 +345,29 @@ class DocumentTests(unittest.TestCase):
                 shown = body[a:b]
                 self.assertTrue(shown == block.text[start] or shown == "&amp;" or not block.runs, (block, start, shown))
         self.assertEqual([b.form for b in document.blocks if b.form != "link"], ["heading", "paragraph", "list_item", "list_item", *["cell"] * 4])
+
+    def test_a_long_page_takes_no_longer_than_its_length(self):
+        """A search that starts again at every sign blocks the whole program for minutes, because nothing else runs beside it."""
+        runs = "".join("`" * n + "a" for n in range(700))
+        for name, text in {"back quotes": runs, "back quotes in a table": f"|a{runs}|\n|-|", "marks that nothing closes": "{{" * 60_000 + "{%" * 60_000 + "<!--" * 60_000,
+                           "containers": "\n:::a" * 12_000, "closed containers": "\n:::a\n:::b\n:::\n:::" * 4_000, "short words with a stop": "A b. " * 12_000, "stops": "." * 60_000 + "a"}.items():
+            with self.subTest(name):
+                began = time.perf_counter()
+                extract(read(f"Text {text}\n\nA lamp is lent for 3 days.\n".encode(), "text/markdown"), "en")
+                self.assertLess(time.perf_counter() - began, 10)
+
+    def test_marks_that_end_only_once(self):
+        body = "A {{ b {{ c }} d {{ e <!-- f <!-- g --> h <!-- i `` j ` k `` l ` m\n"
+        document = read(body.encode(), "text/markdown")
+        self.assertEqual([b.text for b in document.blocks], ["A {{ b {{ c }} d {{ e  h <!-- i j ` k l ` m"])
+        self.assertEqual([body[p.start:p.end] for p in document.problems], ["{{ b {{ c }}"])
+
+    def test_a_page_that_is_nested_too_deeply(self):
+        for text in ("".join("  " * n + "- a\n" for n in range(1000)), ">" * 5000 + " a", "\n".join(":::a" for _ in range(300)) + "\n:::" * 300):
+            with self.subTest(text[:20]), self.assertRaisesRegex(InvalidInput, "nested too deeply"):
+                read(text.encode(), "text/markdown")
+        deep = read("".join("  " * n + "- a\n" for n in range(50)).encode(), "text/markdown")
+        self.assertEqual(max(b.attrs["depth"] for b in deep.blocks), 50)
 
 
 if __name__ == "__main__":

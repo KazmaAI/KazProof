@@ -1,16 +1,19 @@
 """Read Markdown into blocks. Directives and components that this reader cannot expand stay visible as unsupported."""
 from __future__ import annotations
 
+from bisect import bisect_left
 from html import unescape
 import re
 from typing import Any
 
+from ..domain.errors import InvalidInput
 from .html import Page
 from .regions import Block, Document, Outline, Visible
 from .structured import Malformed, Node, parse_toml, parse_yaml
 from .text import Text, squash
 
 Line = tuple[int, int]
+DEEPEST = 100  # lists, quotes and containers in each other
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})[ \t]*([^`]*)$")
 _ATX = re.compile(r" {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
 _RULE = re.compile(r" {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
@@ -29,11 +32,12 @@ _BLOCK_TAGS = {"address", "article", "aside", "blockquote", "body", "center", "d
                "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr", "html", "iframe", "li",
                "link", "main", "menu", "meta", "nav", "ol", "p", "section", "summary", "table", "tbody", "td", "tfoot", "th", "thead",
                "title", "tr", "ul", "pre", "script", "style", "textarea", "img", "picture", "video", "source", "svg"}
-_INLINE = re.compile(r"""(?P<escape>\\[!-/:-@\[-`{-~\n])|(?P<ticks>`+)|(?P<template>\{\{.*?\}\}|\{%.*?%\})|(?P<comment><!--.*?-->)
+_CLOSED_BY = {"{{": "}}", "{%": "%}", "<!--": "-->"}
+_INLINE = re.compile(r"""(?P<escape>\\[!-/:-@\[-`{-~\n])|(?P<ticks>`+)|(?P<until>\{\{|\{%|<!--)
     |(?P<auto><(?:[A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*|[^\s<>@]+@[\w.-]+)>)|(?P<tag></?[A-Za-z][^<>]*>)|(?P<entity>&(?:\#\d+|\#[xX][0-9a-fA-F]+|\w+);)
     |(?P<note>\[\^[^\]\s]+\])|(?P<image>!\[)|(?P<open>\[)|(?P<close>\])|(?P<mark>\*{1,3}|_{1,3}|~~)""", re.X | re.S)
-_BARS = re.compile(r"\\.|(?<!`)(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)|`+|(?P<bar>\|)")
-_BARE = re.compile(r"\\.|(?P<bar>\|)")
+_BARS = re.compile(r"\\.|(?P<ticks>`+)|(?P<bar>\|)")
+_TICKS = re.compile(r"(?<!`)`+")
 _TARGET = re.compile(r"""\(\s*(<[^>]*>|[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+("[^"]*"|'[^']*'|\([^)]*\)))?\s*\)""")
 
 
@@ -46,7 +50,8 @@ class _Reader:
         self.problems: list[Block] = []
         self.references: dict[str, str] = {}
         self.markup: list[Line] = []
-        self.tables = 0
+        self.tables = self.depth = 0
+        self.closers: dict[int, dict[int, int]] = {}
         self.data: Node | None = None
         lines = [(s, e) for s, e in zip(text.starts, text.ends)]
         lines = self.front(lines) if front else lines
@@ -98,6 +103,14 @@ class _Reader:
                     or (found := _HTML.match(line)) and found[1] in _BLOCK_TAGS or _COMPONENT.match(line))
 
     def parse(self, lines: list[Line], attrs: dict[str, Any], form: str = "paragraph") -> None:
+        if self.depth > DEEPEST:
+            raise InvalidInput("the page is nested too deeply")
+        self.depth += 1
+        self.read(lines, attrs, form)
+        self.closers.pop(id(lines), None)
+        self.depth -= 1
+
+    def read(self, lines: list[Line], attrs: dict[str, Any], form: str) -> None:
         at, group = 0, None  # ordered or not, start of the list that the last item belongs to
         while at < len(lines):
             line = self.raw(lines[at])
@@ -298,20 +311,25 @@ class _Reader:
         if self.raw(title).strip():
             self.prose("label", [title], {**attrs, "notice": name})
         if self.raw(lines[at]).lstrip().startswith(":"):
-            depth, close = 1, None
-            for index in range(last, len(lines)):
-                if other := _DIRECTIVE.match(self.raw(lines[index])):
-                    if self.raw(lines[index]).lstrip().startswith(":"):
-                        depth += 1 if other[1] else -1
-                        if not depth:
-                            close = index
-                            break
-            if close is None:
+            if id(lines) not in self.closers:
+                self.closers[id(lines)] = self.closing(lines)
+            if (close := self.closers[id(lines)].get(at)) is None:
                 self.problem("directive", *lines[at], "this block marker is never closed", "malformed")
                 return last
             self.parse(lines[last:close], {**attrs, "notice": name})
             return close + 1
         return self.indented(lines, last, {**attrs, "notice": name})
+
+    def closing(self, lines: list[Line]) -> dict[int, int]:
+        """The line that closes each container."""
+        found, opened = {}, []
+        for index, line in enumerate(map(self.raw, lines)):
+            if line.lstrip().startswith(":") and (mark := _DIRECTIVE.match(line)):
+                if mark[1]:
+                    opened.append(index)
+                elif opened:
+                    found[opened.pop()] = index
+        return found
 
     def indented(self, lines: list[Line], first: int, attrs: dict[str, Any]) -> int:
         """Lines that belong to the marker above them."""
@@ -351,15 +369,31 @@ class _Reader:
         start += self.source.startswith("|", start)
         if end > start and self.source[end - 1] == "|" and self.source[end - 2] != "\\":
             end -= 1
-        def parts(pattern: re.Pattern[str]) -> list[Line]:
-            cells, first = [], start
-            for found in pattern.finditer(self.source, start, end):
+        def parts(ticks: dict[int, list[int]]) -> list[Line]:
+            cells, first, at = [], start, start
+            while found := _BARS.search(self.source, at, end):
+                at = found.end()
                 if found["bar"]:
                     cells.append((first, found.start()))
-                    first = found.end()
+                    first = at
+                elif found["ticks"] and self.source[found.start() - 1:found.start()] != "`" and (close := self.closed(ticks, found["ticks"], at)) is not None:
+                    at = close + len(found["ticks"])
             return [*cells, (first, end)]
-        cells = parts(_BARS)
-        return bare if wanted and len(cells) != wanted and len(bare := parts(_BARE)) == wanted else cells
+        cells = parts(self.ticks(start, end))
+        return bare if wanted and len(cells) != wanted and len(bare := parts({})) == wanted else cells
+
+    def ticks(self, start: int, end: int) -> dict[int, list[int]]:
+        """Where the runs of back quotes start, by their length. Code ends at the next run as long as the first."""
+        found: dict[int, list[int]] = {}
+        for run in _TICKS.finditer(self.source, start, end):
+            found.setdefault(len(run[0]), []).append(run.start())
+        return found
+
+    @staticmethod
+    def closed(ticks: dict[int, list[int]], mark: str, at: int) -> int | None:
+        places = ticks.get(len(mark), [])
+        index = bisect_left(places, at)
+        return places[index] if index < len(places) else None
 
     def table(self, lines: list[Line], at: int, attrs: dict[str, Any]) -> int:
         self.tables += 1
@@ -391,9 +425,17 @@ class _Reader:
         tokens: list[list[Any]] = []  # visible text, source start, source width, kind
         openers: list[int] = []
         links: list[int] = []
-        at = start
+        ticks: dict[int, list[int]] | None = None
+        never: set[str] = set()  # marks that nothing closes from here on
+        at = look = start
         while at < end:
-            found = _INLINE.search(self.source, at, end)
+            found = _INLINE.search(self.source, max(at, look), end)
+            if found and (mark := found["until"]):
+                close = -1 if mark in never else self.source.find(_CLOSED_BY[mark], found.end(), end)
+                if close < 0:
+                    never.add(mark)
+                    look = found.start() + 1
+                    continue
             if not found:
                 tokens.append([self.source[at:end], at, end - at, "text"])
                 break
@@ -401,15 +443,18 @@ class _Reader:
                 tokens.append([self.source[at:found.start()], at, found.start() - at, "text"])
             kind, body, first = found.lastgroup, found[0], found.start()
             at = found.end()
+            if kind == "until":
+                kind, at = "comment" if body == "<!--" else "template", close + len(_CLOSED_BY[body])
+                body = self.source[first:at]
             if kind == "escape":
                 tokens.append([body[1], first, 2, "text"])
             elif kind == "ticks":
-                close = re.compile(rf"(?<!`){body}(?!`)").search(self.source, at, end)
-                if close:
-                    code = self.source[at:close.start()]
+                ticks = self.ticks(start, end) if ticks is None else ticks
+                if (close := self.closed(ticks, body, at)) is not None:
+                    code = self.source[at:close]
                     trim = code.startswith(" ") and code.endswith(" ") and code.strip() != ""
                     tokens.append([code[1:-1] if trim else code, at + trim, len(code) - 2 * trim, "code"])
-                    at = close.end()
+                    at = close + len(body)
                 else:
                     tokens.append([body, first, len(body), "text"])
             elif kind == "template":

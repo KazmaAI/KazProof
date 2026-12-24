@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 if __name__ == "__main__":
     ROOT = Path(__file__).resolve().parents[2]
@@ -56,6 +57,7 @@ def main() -> None:
     if wanted := told.get("key"):
         if os.environ.get(wanted) != "invented":
             sys.exit("the key is wrong")
+    time.sleep(told.get("sleep", 0))
     if number in told.get("fails", ()):
         sys.exit("the network is away")
     if number in told.get("busy", {}).values():
