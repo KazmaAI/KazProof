@@ -1,0 +1,17 @@
+# Three statements about a small product. One is settled by a rule, and two need a reader. See docs/ASSISTANCE.md.
+schema = 1
+project = "assisted-help"
+languages = ["en"]
+as_of = "2027-07-02T00:00:00Z"
+
+[[sources]]
+id = "guide"
+kind = "files"
+root = "guide"
+role = "publication"
+
+[[sources]]
+id = "product"
+kind = "files"
+root = "product"
+role = "behavior"

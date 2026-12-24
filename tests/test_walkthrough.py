@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from datetime import date, timedelta
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
 import os
 from pathlib import Path
 import re
@@ -24,9 +25,9 @@ from kazproof.sources import fetch
 from support import reference, reported
 from support.project import ProjectCase
 
-PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md", "LIVE.md", "RELEASE.md", "REPORTS.md", "BACKLOG.md")]
+PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md", "LIVE.md", "RELEASE.md", "REPORTS.md", "BACKLOG.md", "ASSISTANCE.md")]
 # What another day or another run changes: dates of captures, baselines and approvals, and digests over them.
-DAILY = {r"(?m)(?<=the capture of )[\d-]{10}|(?<=^since )[\d-]{10}|(?<= by )(\w+ on )[\d-]{10}": r"\g<1>2027-07-01", r"(?m)^[\d-]{10}T[\d:]{8}Z(?=  )": "2027-07-01T09:00:00Z", r"(?m)^(manifest +)[0-9a-f]{64}": r"\g<1>" + "e0b9" * 16}
+DAILY = {r"(?m)(?<=the capture of )[\d-]{10}|(?<=^since )[\d-]{10}|(?<= by )(\w+ on )[\d-]{10}": r"\g<1>2027-07-01", r"(?<= USD until )[\d-]{10}": "2027-08-31", r"(?m)^[\d-]{10}T[\d:]{8}Z(?=  )": "2027-07-01T09:00:00Z", r"(?m)^(manifest +)[0-9a-f]{64}": r"\g<1>" + "e0b9" * 16}
 FROZEN = ("5a1f386ccfcd045bea6e1dca", "91c07d35be2246f8a03d61b2", "d84b20f6715a9cce3f0e7a18", "2e6f9b1047cd83a5f1b2906c")  # stand for the baselines of a page, in their order
 UNTIL = re.compile(r"(?<=--until )\S+")
 BLOCK = re.compile(r"^```(\w+)\n(.*?)^```\n", re.M | re.S)
@@ -79,6 +80,8 @@ class WalkthroughTests(ProjectCase):
                 here = self.serve(root / body.split()[-1])
             elif kind == "toml" and body.startswith("# ../"):
                 text = re.sub(r'(?m)^until = .*$', f'until = "{date.today() + timedelta(days=30)}"', body)  # The page names a day that will pass.
+                for shown_path, real in {"/usr/bin/python3": sys.executable, "/home/kim/reader.py": str(ROOT / "examples" / "assisted" / "reader.py")}.items():
+                    text = text.replace(json.dumps(shown_path), json.dumps(real))
                 (root / body.split()[1]).write_text(text, encoding="utf-8")
             elif kind == "sh" and "examples/" in body:
                 count += 1
@@ -138,6 +141,9 @@ class WalkthroughTests(ProjectCase):
 
     def test_backlog(self):
         self.shown(PAGES[7], 9)
+
+    def test_assistance(self):
+        self.shown(PAGES[8], 6)
 
     def test_examples_are_untouched(self):
         self.assertEqual([str(p) for p in reference.ROOT.parent.rglob(".kazproof")], [])
