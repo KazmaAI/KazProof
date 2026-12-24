@@ -365,6 +365,8 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
     """Passages, evidence, alternatives and history behind the current answer."""
     project = load_project(config, state_dir=state_dir)
     moment = moment_of(project, as_of, clock)
+    if ident.startswith(("comparison:", "cause:")):  # Both stand in the lists beside the others.
+        raise InvalidInput("explain expects a claim, occurrence, decision or finding ID. For a comparison or a cause, kazproof next shows both sides and the evidence")
     with open_store(project, clock=clock) as store:
         record, about = store.get(ident), []
         if record.kind == "finding":
@@ -390,6 +392,8 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
                 if item.decision is None:
                     continue
                 lines.append(f"  {item.question}: {item.decision.verdict}{'' if item.state == 'fresh' else f' ({item.state})'}  {item.decision.reason}")
+                if item.decision.basis == "imported":
+                    lines.append(f"    from the earlier audit{f', {item.decision.decided_at[:10]}' if item.decision.decided_at else ''}, not judged again here")
                 lines += [f"    changed: {x}" for x in item.reasons]
                 if "suggested" in (item.decision.extra or {}):
                     lines.append(f"    {item.decision.actor} took over what a model suggested, {item.decision.extra['model']}{' (simulated)' if item.decision.extra['simulated'] else ''}")

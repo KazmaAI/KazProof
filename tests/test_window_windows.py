@@ -407,6 +407,18 @@ class StartTests(Folder):
         self.assertIn("gives no answer", told.getvalue())
         self.assertEqual((self.stand.started, self.usual), ([], []))
 
+    def test_the_key_is_not_printed_with_a_window(self):
+        """An agent that opens the window keeps what is printed, and could then decide in the name of the person."""
+        for words, there in ((["--window"], False), (["--no-browser"], True)):
+            self.out = io.StringIO()
+            thread, _ = self.run_first(*words)
+            self.assertIn("Ctrl+C", self.out.getvalue())
+            self.assertEqual("#key=" in self.out.getvalue(), there, words)
+            with redirect_stdout(asked := io.StringIO()):
+                cli.main(["app", "--no-browser"])
+            self.leave(re.search(r"http://\S+", asked.getvalue())[0])
+            thread.join(20)
+
     def test_no_browser_at_all(self):
         self.stand.registry.everyone = {}
         with patch.object(cli, "show_address", lambda address: False), redirect_stdout(self.out), redirect_stderr(told := io.StringIO()):

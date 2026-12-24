@@ -35,6 +35,7 @@ KazProof compares what documents say with what decides it: rules, programs, sett
 | If you want to… | Read |
 | --- | --- |
 | check a proposed change before it is accepted, and set limits that can stop it | [Checks of changes](CHECKS.md) |
+| have an agent install KazProof, or check documents with it | [Begin with an agent](AGENT-START.md) |
 | let an agent ask what its change does | [Agent access](AGENT-ACCESS.md) |
 | let a model suggest answers, or execute the examples of a page | [Assistance](ASSISTANCE.md) |
 | look up a command or an option | [Every command](COMMANDS.md) |

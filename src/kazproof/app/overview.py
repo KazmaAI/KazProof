@@ -159,6 +159,8 @@ def _lines(result: Mapping[str, Any]) -> list[str]:
         lines.append(f"Changed since the check: {', '.join(result['outdated'])}")
     if now and now["files"]:
         lines.append(f"Files that differ from the last capture: {counts_line(now['files'])}")
+    if now and now["not_asked"]:
+        lines.append(f"Not looked at now, so nobody knows whether something changed there: {', '.join(now['not_asked'])}")
     if since := result["since"]:
         lines.append(f"Since the check of {result['before']['finished']}: files {counts_line(since['files']) or 'as before'}, points {counts_line(since['points']) or 'as before'}")
     for row in result["sources"]:

@@ -539,6 +539,21 @@ Applies to S02-03, S04-02, S08-04, S11-01, S11-03, S11-05, S12-01 and S12-03.
 
 Applies to S13.
 
+## D055 · Two prompts for an agent, made of fixed sentences · owner-directed
+
+24 December 2026. The owner wants to paste a prepared text into any agent, which then installs KazProof or works with it. The window has a page for it, and `kazproof agent prompt` prints the same text.
+
+- **The installation and the work are two prompts.** They need different rights. An agent that installs has no reason to read documents, and one that checks has none to install. The person looks at the first result before the second one begins.
+- **Only fixed sentences and paths.** A path that the person chose is checked and stands between quotation marks. It is refused if it could end the quotation, start something in a terminal or deceive the reader. The name of a project, a document or anything in an archive never gets into a prompt, because a file could then give orders to the agent. The key of the window and the content of a permission file do not get into it either.
+- **The package comes from a folder.** Nothing is published. The prompt names the SHA-256 that was calculated when it was made, only if both lists of the release agree, and it says that this number does not show who made the file. Pip gets the same number and refuses another file. The guide for a person without KazProof has marked places instead, and there the checksum comes from the same folder as the file. That finds a damaged file and not a forged one.
+- **An agent reads, runs checks and explains.** It never decides, approves, verifies, closes, publishes or corrects, and it runs its checks under the name `agent`, so that no person stands for them in the history. Every command that records what a person answers for refuses this name. An agent can still lie about its name. An earlier audit is brought in only after a trial run and a yes of the person.
+- **The person permits, and the agent only carries it out.** For folders without a project, the exact command that makes the project and its permission file stands in the prompt. The file allows reading these folders and nothing else. D009 holds, because the person named them.
+- **Nothing runs from the folder in which the agent works.** The commands name the whole path of the program, and `-P` keeps Python from loading modules out of a folder with documents or downloads.
+- **The key of the window is not printed.** `kazproof app --window` prints no address, because an agent that opens the window would get the key and could decide in the name of the person. `--no-browser` still prints it for a person who asks for it.
+- **A prompt is a request and no lock.** Nothing forces an agent to follow it. Only the rights on the computer and the agent's own questions can stop it, as D035 says. So the window starts no agent and sends the text nowhere.
+
+Applies to S13. Adds to D035 and D054.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

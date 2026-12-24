@@ -265,7 +265,10 @@ def window(args: argparse.Namespace) -> int:
         return False
 
     def show(address: str) -> None:
-        emit(f"KazProof is open at {address}\nThis address works only on this computer and until the window ends. Press Ctrl+C here to end it.")
+        if args.window:  # Its address holds the key. Whoever started this can be an agent, or a program that keeps what is printed.
+            emit("KazProof opens its window. Press Ctrl+C here to end it.\nIf no window comes, kazproof app --no-browser prints the address. It works like a key, so do not pass it on.")
+        else:
+            emit(f"KazProof is open at {address}\nThis address works only on this computer and until the window ends. Press Ctrl+C here to end it.")
         facts = {"port": served.port, "secret": served.secret}
         program.note(place, **facts, opened=time.time() if args.window else 0)
         if not args.no_browser and bring(served.address(page), facts):
