@@ -291,10 +291,14 @@ function statement(app, x, where) {
 async function statements(root, app, asked) {
   const skip = Math.max(0, parseInt(asked.skip ?? "0", 10) || 0), go = (given) => app.go(place.said(app, tidy({ ...asked, skip: 0, ...given })));
   root.append(el("h1", {}, app.t("results.statements")), text(app.t("results.statements.about")), modes(app, "said"));
-  let found, seen;
-  try { seen = (await app.ask("results.documents", { project: app.project, limit: 1 })).result; found = seen.workspace ? (await app.ask("results.statements", { project: app.project, limit: ROWS, skip, ...(asked.find ? { find: asked.find } : {}) })).result : null; }
-  catch (problem) { root.append(broken(app, problem)); return; }
-  if (!found) { root.append(nothing(app)); return; }
+  let found;
+  try { found = (await app.ask("results.statements", { project: app.project, limit: ROWS, skip, ...(asked.find ? { find: asked.find } : {}) })).result; }
+  catch (problem) {
+    // Without a check there is nothing to ask for. Everything else that goes wrong is told.
+    const begun = await app.ask("results.documents", { project: app.project, limit: 1 }).then(({ result }) => result.workspace, () => true);
+    root.append(begun ? broken(app, problem) : nothing(app));
+    return;
+  }
   root.append(search(app, "results.search.statements", asked, null, go), el("p", { role: "status" }, counted(app, "results.statements.count", found.total)));
   if (!found.statements.length) root.append(asked.find || skip ? empty(app.t("results.nofit"), app.t("results.statements.nofit"), button(app.t("app.allagain"), () => app.go(place.said(app)))) : empty(app.t("results.statements.none"), app.t("results.statements.none.about"), primary(app.t("results.overview"), () => app.go(place.overview(app)))));
   else root.append(el("ul", { class: "results-plain results-points" }, found.statements.map((x) => statement(app, x, true))), pager(app, found.statements.length, skip, found.total, (to) => go({ skip: to })) ?? "");
