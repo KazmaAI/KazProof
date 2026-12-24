@@ -24,6 +24,7 @@ from kazproof.project import load_project
 from kazproof.report.texts import VALUES
 from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
+from support.desk import DeskCase
 from support.project import CONFIG, source_toml
 from support.window import WindowCase
 from test_release import SCENARIOS, ReleaseCase
@@ -836,9 +837,37 @@ class PageTests(CorrectCase):
         shutil.rmtree(state, ignore_errors=True)
         console("init", self.config)
         self.open()
-        self.says("No correction is needed yet")
-        self.says("what was checked and what was not")
+        self.says("Nothing was checked yet")
+        self.assertNotIn("No correction is needed", self.page.text("#page"))
         self.calm()
+
+
+@unittest.skipUnless(CHROME, "needs Chrome or Edge")
+class BeforeTests(WindowCase, DeskCase):
+    """Differences between documents become corrections only after somebody accepted them and the next check ran. Without this the page says that nothing has to be done."""
+
+    def test_what_has_to_happen_first(self):
+        self.home.set(person="Rana")
+        self.project, page = self.known(), self.enterContext(Browser())
+        def open_() -> str:
+            page.open("about:blank")
+            page.open(self.address(f"/project/{self.project}/correct"))
+            page.wait("document.body.dataset.ready")
+            return page.text("#page")
+        self.assertEqual(self.ask("correct.list", project=self.project)["first"], {"checked": True, "decided": False, "differences": 4})
+        self.assertIn("Differences that wait in Review: 4.", open_())
+        self.say("accept", self.of("conflict"))
+        told = open_()
+        self.assertIn("Differences that wait in Review: 3.", told)
+        self.assertIn("Somebody decided something since the last check.", told)
+        self.cli("audit", self.config, code=None)
+        self.assertNotIn("since the last check", open_())
+        for item in self.search("--limit", "50")["items"]:
+            if item["kind"] == "comparison":
+                self.say("dismiss", item["id"])
+        self.cli("audit", self.config, code=None)
+        self.assertNotIn("wait in Review", open_())
+        self.assertEqual(page.errors, [])
 
 
 if __name__ == "__main__":

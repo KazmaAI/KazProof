@@ -123,13 +123,18 @@ function way(app, now) {
 }
 
 async function overview(root, app) {
-  const { causes, proposals } = await app.ask("correct.list", { project: app.project });
+  const { causes, proposals, first } = await app.ask("correct.list", { project: app.project });
   const all = [...proposals, ...causes].filter((x) => !["merged", "split"].includes(x.status));
   const part = (x) => (waits(x) && standing(x)[0] !== "done" ? "later" : standing(x)[0]);
   all.sort((a, b) => RANK.indexOf(a.severity) - RANK.indexOf(b.severity) || b.findings.length - a.findings.length);
   root.append(title(app.t("correct.title")), muted(app.t("correct.about")), never(app));
+  const review = `/project/${app.project}/review/list/kind=comparison`, overview_ = `/project/${app.project}`;
+  if (!first.checked) { root.append(empty(app.t("correct.first.never"), app.t("correct.first.never.about"), primary(app.t("correct.overview"), () => app.go(overview_)))); return; }
+  // An accepted difference becomes a finding with the next check, and only then it can be corrected.
+  if (first.decided) root.append(card(state("warn", app.t("correct.first.decided")), muted(app.t("correct.first.decided.about")), row(button(app.t("correct.overview"), () => app.go(overview_)))));
+  if (first.differences) root.append(card(state("off", app.t("correct.first.differences", { count: app.number(first.differences) })), muted(app.t("correct.first.differences.about")), row(button(app.t("correct.first.review"), () => app.go(review)))));
   if (!all.length) {
-    root.append(empty(app.t("correct.empty"), app.t("correct.empty.why"), primary(app.t("correct.overview"), () => app.go(`/project/${app.project}`))));
+    if (!first.decided && !first.differences) root.append(empty(app.t("correct.empty"), app.t("correct.empty.why"), primary(app.t("correct.overview"), () => app.go(overview_))));
     return;
   }
   const list = el("div", {}), top = el("div", { class: "stages", role: "group", "aria-label": app.t("correct.way") });

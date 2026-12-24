@@ -241,7 +241,7 @@
  "review.effect.except": "It stays wrong until a day that you choose. Then the finding opens again.",
  "review.effect.assign": "Choose who has to act and how grave it is. The finding stays open.",
  "review.effect.withdraw": "The finding was wrong. It is closed, and the history keeps it.",
- "review.effect.accept": "Both speak about the same thing. From the next check on, the document that decides is the evidence.",
+ "review.effect.accept": "Both speak about the same thing. The next check holds this statement against the document that decides. Whatever does not fit then waits for a correction.",
  "review.effect.dismiss": "This is no real difference. It stays away until one of the statements changes.",
  "review.effect.alone.dismiss": "This difference does no harm. It stays away until the statement changes.",
  "review.effect.remove": "The statement was taken out on purpose. KazProof stops looking for it.",
