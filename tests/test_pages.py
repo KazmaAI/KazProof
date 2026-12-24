@@ -231,6 +231,15 @@ class ToldTests(unittest.TestCase):
         order = [r.SEVERITIES.index(x.tags["severity"][0]) for t in tables(Composer(report, "en").detailed().blocks) for x in t.rows if any(a.startswith("f-") for a in x.anchors) and x.tags["status"][0] not in r.CLOSED]
         self.assertEqual(order, sorted(order))
 
+    def test_what_was_corrected_is_not_told_as_a_mistake(self):
+        """The documents are right already. Only the verification is missing, and it is not the gravest thing to do."""
+        report = self.alike({"severity": "Critical", "status": "awaiting_verification", "title": "Done", "origin": "origin:1"}, {"severity": "Low", "title": "Left", "origin": "origin:2"})
+        for language, corrected in (("en", "Corrected, not verified"), ("ar", "مصحَّحة ولم يُتحقق منها")):
+            brief = Composer(report, language).brief()
+            rows = [said(x.cells[1]) for x in list(tables(brief.blocks))[1].rows]
+            self.assertEqual((rows[0], rows[1].startswith("Done"), rows[1].endswith(corrected)), ("Left", True, True))
+            self.assertIn(Composer(report, language).words.text("corrected of these", number="1"), [said(b.text) for b in brief.blocks if isinstance(b, d.Paragraph)])
+
     def lines(self, report: view.Report, brief: bool = True) -> str:
         composer = Composer(report, "en")
         return "\n".join(said(b.text) for b in (composer.brief() if brief else composer.detailed()).blocks if isinstance(b, (d.Paragraph, d.Heading)))

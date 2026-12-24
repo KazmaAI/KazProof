@@ -233,7 +233,8 @@ class Composer:
         rows.append(Row((w("total"), *(self.link((str(sum(n for (_, x), n in count.items() if x == s)),), f"g-{s.casefold()}", brief) for s in shown), self.link((str(sum(count.values())),), "findings", brief), ())))
         size = len(shown)
         table = Table((w("who acts"), *((self.severity(s),) for s in shown), w("total"), w("to do")), tuple(rows), widths=(20, *(9,) * (size + 1), 80 - 9 * (size + 1)), totals=True, numbers=tuple(range(1, size + 2)))
-        return [drop(table, self.hides("owners", 0, size + 2))]
+        fixed = sum(f.status == "awaiting_verification" for f in self.report.findings)
+        return [drop(table, self.hides("owners", 0, size + 2)), *([Paragraph(w("corrected of these", number=str(fixed)), "note")] if fixed else [])]
 
     def figures(self, brief: bool) -> Block:
         """What was looked at and with which result, what is open and what changed."""
@@ -257,11 +258,12 @@ class Composer:
         return Facts(tuple(rows))
 
     def urgent(self) -> list[Block]:
-        """The gravest problems, each with the way to its explanation."""
-        ranked = sorted(self.topics, key=lambda t: (SEVERITIES.index(t.first.severity), -len(t.places), self._order(t.first)))
+        """The gravest problems, each with the way to its explanation. What the documents say right by now comes last, because it only waits for its verification."""
+        corrected = lambda t: all(f.status == "awaiting_verification" for f in t.findings)  # noqa: E731
+        ranked = sorted(self.topics, key=lambda t: (corrected(t), SEVERITIES.index(t.first.severity), -len(t.places), self._order(t.first)))
         if not ranked:
             return []
-        rows = tuple(Row(((self.severity(t.first.severity),), self.link(self.title(t.findings, 100), anchor("c", t.first.id), True), self.link((str(len(t.places)),), anchor("c", t.first.id), True), (self.named("owner", t.first.owner),))) for t in ranked[:URGENT])
+        rows = tuple(Row(((self.severity(t.first.severity),), (*self.link(self.title(t.findings, 100), anchor("c", t.first.id), True), *((" · ", self.named("status", t.first.status)) if corrected(t) else ())), self.link((str(len(t.places)),), anchor("c", t.first.id), True), (self.named("owner", t.first.owner),))) for t in ranked[:URGENT])
         w = self.words
         blocks: list[Block] = [Heading(2, w("urgent")), drop(Table((w("severity"), w("problem"), w("places"), w("who acts")), rows, widths=(12, 58, 10, 20), numbers=(2,)), self.hides("owners", 3))]
         if len(ranked) > URGENT:
