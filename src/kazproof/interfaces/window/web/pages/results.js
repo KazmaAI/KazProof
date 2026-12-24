@@ -41,6 +41,7 @@ const place = {
   file: (app, x, given = {}) => `/project/${app.project}/documents/file/${encodeURIComponent(x.source)}/${encodeURIComponent(x.path)}/${new URLSearchParams(given)}`,
   point: (app, x) => `/project/${app.project}/review/${x.kind}/${x.id}`,
   review: (app) => `/project/${app.project}/review`,
+  correct: (app) => `/project/${app.project}/correct`,
   runs: (app) => `/project/${app.project}/care`,
   report: (app) => `/project/${app.project}/reports`,
 };
@@ -96,7 +97,7 @@ function answer(app, seen, act) {
     : changed || seen.outdated.length ? ["warn", "changed"] : seen.complete ? ["ok", "complete"] : ["warn", "incomplete"];
   const go = {
     add: () => primary(app.t("results.look"), act.again), wait: () => primary(app.t("results.look"), act.again), check: () => primary(app.t("results.check"), act.check), continue: () => primary(app.t("results.continue"), act.resume),
-    review: () => primary(app.t("results.review"), () => app.go(place.review(app))), documents: () => primary(app.t("results.unread"), () => app.go(place.list(app, { state: TROUBLE.join(" ") }))), report: () => primary(app.t("results.report"), () => app.go(place.report(app))),
+    review: () => primary(app.t("results.review"), () => app.go(place.review(app))), correct: () => primary(app.t("results.correct"), () => app.go(place.correct(app))), documents: () => primary(app.t("results.unread"), () => app.go(place.list(app, { state: TROUBLE.join(" ") }))), report: () => primary(app.t("results.report"), () => app.go(place.report(app))),
   };
   const step = busy ? "wait" : next;
   return card(
@@ -114,8 +115,8 @@ const dated = (app, seen) => check(app.t("results.today"), today, (on) => { toda
 
 // Why a check is not complete. Each line is a number, and none of them says that something is wrong.
 function open(app, seen) {
-  const { standing: found, files } = seen, waits = seen.waiting.total;
-  const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits, "open"], ...REASONS.map((x) => [found[x], x])].filter(([n]) => n);
+  const { standing: found, files, waiting: waits } = seen;
+  const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], ...REASONS.map((x) => [found[x], x])].filter(([n]) => n);
   return lines.length ? el("div", {}, text(app.t("results.incomplete")), list(lines.map(([n, key]) => counted(app, `results.incomplete.${key}`, n)))) : null;
 }
 
@@ -127,10 +128,10 @@ function waiting(app, seen) {
   const part = (key, count, rows, more) => el("div", { class: "results-part" }, el("h3", {}, counted(app, key, count)), rows, more);
   const numbers = (group, entries) => el("dl", { class: "results-numbers" }, entries.map(([k, n]) => el("div", {}, el("dt", {}, app.t(`results.${group}.${k}`)), el("dd", {}, app.number(n)))));
   return card(head(app.t("results.waits")),
-    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null) : null,
+    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), [found.correct ? text(counted(app, "results.incomplete.correct", found.correct)) : null, causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null]) : null,
     found.kinds.comparison ? part("results.differences", found.kinds.comparison, numbers("relation", Object.entries(found.relations))) : null,
     asked.length ? part("results.questions", asked.reduce((a, [, n]) => a + n, 0), numbers("kind", asked)) : null,
-    row(to(app.t("results.review"), place.review(app))));
+    row(found.decide ? to(app.t("results.review"), place.review(app)) : null, found.correct ? to(app.t("results.correct"), place.correct(app)) : null));
 }
 
 function changes(app, rows, total) {

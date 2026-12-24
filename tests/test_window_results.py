@@ -258,6 +258,22 @@ class ElsewhereTests(WindowCase):
         told = self.ask("results.status", project=self.id)["result"]
         self.assertEqual((told["outdated"], told["next"], told["waiting"]["findings"]), ([], "review", 1))
 
+    def test_what_waits_for_a_decision_is_the_number_of_the_list(self):
+        """A finding that somebody confirmed waits in the corrections. Whoever is sent to the list for it finds nothing there."""
+        self.allow()
+        self.job("results.check", project=self.id)
+        listed = lambda: self.ask("core.waiting", project=self.id)["waiting"]
+        status = lambda: self.ask("results.status", project=self.id)["result"]
+        split = lambda told: (told["waiting"]["decide"], told["waiting"]["correct"])
+        self.assertGreater(listed(), 0)
+        self.assertEqual(split(status()), (listed(), 0))
+        self.cli("review", "accept", self.config, "--relation", "conflict", "--reason", "The same records", "--actor", "rana", code=None)
+        self.job("results.check", project=self.id)
+        self.assertEqual((split(status()), listed(), status()["next"]), ((1, 0), 1, "review"))
+        finding = next(x for x in self.ask("review.list", project=self.id, limit=200)["result"]["items"] if x["kind"] == "finding")
+        self.cli("review", "triage", self.config, finding["id"], "--status", "triaged", "--reason", "Seen", "--actor", "rana")
+        self.assertEqual((split(status()), listed(), status()["next"]), ((0, 1), 0, "correct"))
+
 
 class StopTests(ResultCase):
     def test_a_stopped_check_is_continued(self):
@@ -603,7 +619,7 @@ class PageTests(ResultCase):
         self.assertEqual(self.primaries(), ["Show what waits"])
         told = self.status()
         self.assertIn(f"Findings: {told['waiting']['findings']}", page.text("main"))
-        self.assertIn(f"Pieces of work that wait for a person: {told['waiting']['total']}", page.text("main"))
+        self.assertIn(f"Waiting for a decision: {told['waiting']['decide']}", page.text("main"))
         page.click("button.primary")
         page.wait(f"location.hash === '#/project/{self.id}/review'")
 

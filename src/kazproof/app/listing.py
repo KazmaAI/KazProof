@@ -147,6 +147,11 @@ class Open:
     points: list[Point] = field(default_factory=list)
     kinds: dict[str, int] = field(default_factory=dict)
 
+    @property
+    def decide(self) -> int:
+        """What nobody has decided yet, as `kazproof review search` counts it. The rest are findings that a person confirmed and that wait for their correction."""
+        return sum(p.status == "open" for p in self.points)
+
     def grades(self, kind: str, order: Iterable[str]) -> dict[str, int]:
         found = Counter(p.grade for p in self.points if p.kind == kind)
         return {k: found[k] for k in order if found[k]}
