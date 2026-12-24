@@ -632,6 +632,8 @@ class PageTests(NeedsCase):
                         self.assertIn(word, page.text("main"))
                     self.assertNotRegex(page.text("main"), r"needs\.\w|undefined|\{\w+\}")
                 self.assertIn("sudo apt install docker.io", page.text("main"))
+                copying = "document.querySelector('.need .command button')"  # Its sign stands in line with its word, and not on it.
+                self.assertTrue(page.js(f"(() => {{ const [x, y] = [...{copying}.children].map(n => n.getBoundingClientRect()); return Math.min(Math.abs(x.right - y.left), Math.abs(y.right - x.left)) >= 4; }})()"))
                 self.assertFalse(page.js("[...document.querySelectorAll('.need button')].some(b => b.innerText.includes('…'))"))
             self.assertEqual(page.errors, [])
 
