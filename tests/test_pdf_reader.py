@@ -969,6 +969,15 @@ class PictureTests(unittest.TestCase):
         for matrix, turn in (("300 0 0 200 0 0", 0), ("0 200 -300 0 300 0", 270), ("-300 0 0 -200 300 200", 180), ("0 -200 300 0 0 200", 90)):
             self.assertEqual([x.turn for x in scans(self.scanned(matrix))], [turn], matrix)
 
+    def test_a_turned_picture_that_was_hardly_recognized(self):
+        """Then the reason is most likely that the program does not look for the direction of a text."""
+        def answers(*sure):
+            return lambda data: [Sheet(40, 20, [Word("Keep", (4 + 10 * n, 2, 12 + 10 * n, 4), 1.5, confidence=x) for n, x in enumerate(sure)])]
+        turned = "0 200 -300 0 300 0"
+        for matrix, sure, wanted in ((turned, (10, 20, 95), True), (turned, (10, 60, 95), False), ("300 0 0 200 0 0", (10, 20, 95), False), (turned, (None, None), False), (turned, (), False)):
+            found = [detail for _, detail in told(read_pdf(self.scanned(matrix), answers(*sure))) if "is stored turned by" in detail]
+            self.assertEqual([x[:46] for x in found], ["this picture is stored turned by 270 degrees a"] * wanted, (matrix, sure))
+
     def test_the_colours_of_a_picture(self):
         """Dark and light can be exchanged, and a colour can have a name that only the page knows."""
         def first(data: bytes) -> int:

@@ -9,10 +9,11 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 import re
+from statistics import median
 from typing import Any
 
 from .direction import RIGHT
-from .layout import UNTOLD, Block, Note, Sheet, Word, arrange, leftward, rows, write
+from .layout import POOR, UNTOLD, Block, Note, Sheet, Word, arrange, leftward, rows, write
 from .pdf_content import ARTIFACT, Area, Drawn, Matrix, Painter, Picture, Run, around, spoken
 from .pdf_fonts import UNKNOWN
 from .pdf_objects import File, Ref, Stream
@@ -261,6 +262,9 @@ def _recognized(file: File, leaf: Leaf, drawn: Drawn, recognize: Recognize | Non
             continue
         drawn.pictures.remove(picture)
         drawn.left["pictures in which no text was found"] += not sheet.words
+        sure = [w.confidence for w in sheet.words if w.confidence is not None]
+        if given.turn and sure and median(sure) < POOR:
+            leaf.notes.append(Note(f"this picture is stored turned by {given.turn} degrees and its words were hardly recognized. The program has to find the direction of a text by itself", Place(page=leaf.number, box=given.box)))
         matrix, large = placed(picture.matrix, sheet.width or given.width, sheet.height or given.height)
         found += [replace(w, box=moved(w.box, matrix), size=w.size * large, base=None, place=None, confidence=0 if w.confidence is None else w.confidence) for w in sheet.words]
         drawn.rules += [moved(r, matrix) for r in sheet.rules]

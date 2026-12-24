@@ -24,6 +24,7 @@ from kazproof.project import load_project
 from kazproof.sources.manifest import Manifest, content_entry
 from kazproof.sources.transcripts import attach
 from kazproof.storage.store import Store
+from support import paper as pdf
 from support.project import ProjectCase, source_toml
 
 HOCR = """<?xml version="1.0" encoding="UTF-8"?>
@@ -287,7 +288,9 @@ sys.stdout.buffer.write(picture)
 '''
 
 
-class ProgramTests(ProjectCase):
+class ProgramCase(ProjectCase):
+    """A project whose pictures an invented program may read. It answers with what is in the picture."""
+
     def setUp(self):
         super().setUp()
         folder = tempfile.TemporaryDirectory(prefix="kazproof-tests-", ignore_cleanup_errors=True)
@@ -317,6 +320,8 @@ class ProgramTests(ProjectCase):
         with Store.open(load_project(self.config).state, readonly=True) as store:
             return current_view(store, "source:help").transcript(path)
 
+
+class ProgramTests(ProgramCase):
     def test_from_the_picture_to_the_statement(self):
         found = self.snapshot("--permissions", self.permit())
         self.assertEqual((found["completeness"], found["gaps"], self.calls()), ("complete", [], 1))
@@ -358,6 +363,68 @@ class ProgramTests(ProjectCase):
         self.assertEqual([g["subject"] for g in self.snapshot("--permissions", path)["gaps"]], ["scans/b.png"])
         self.assertIn("The next capture goes on", self.transcript("scans/b.png").problems[1].detail)
         self.assertEqual((self.snapshot("--permissions", path)["gaps"], self.calls()), ([], 2))
+
+
+def scanned(*pictures: str | bytes, packed: str = "/DCTDecode") -> bytes:
+    """A PDF whose first page has a text, and whose other pages hold only a picture. Data of this kind reach the program unchanged."""
+    file = pdf.Paper()
+    file.page(pdf.line("Backups are written every night.", 20, 150))
+    for data in pictures:
+        number = file.stream(data.encode() if isinstance(data, str) else data, f"/Type/XObject/Subtype/Image/Width 800/Height 600/BitsPerComponent 8/ColorSpace/DeviceGray/Filter{packed}")
+        file.page("q 300 0 0 200 0 0 cm /Im Do Q", resources=f"/XObject<</Im {number} 0 R>>")
+    return file.file()
+
+
+class ScannedPdfTests(ProgramCase):
+    """Pages of a PDF that hold only a picture wait for the program like pictures on their own."""
+
+    def setUp(self):
+        super().setUp()
+        (self.base / "help/scans/a.png").unlink()
+
+    def said(self, path: str = "guide.pdf") -> list[str]:
+        return self.transcript(path).text.split("\n")
+
+    def test_from_the_scanned_page_to_the_statement(self):
+        self.write("help/guide.pdf", scanned(answer(*KEEP.split()), answer("Second", "page.")))
+        found = self.snapshot()
+        self.assertEqual((found["completeness"], [(g["subject"], g["reason"], g["detail"]) for g in found["gaps"]][0]), ("partial", ("guide.pdf", "unrecognized", "2 pictures of text in it were not recognized")))
+        self.assertEqual(self.said(), ["Backups are written every night."])
+        found = self.snapshot("--permissions", self.permit())
+        self.assertEqual((found["completeness"], found["gaps"], self.calls()), ("complete", [], 2))
+        self.cli("extract", self.config)
+        self.assertIn((KEEP, "page 2 box 8 7 139 13"), [(x["text"], x["at"]) for x in self.result("statements", self.config)["statements"]])
+        self.assertEqual((self.snapshot("--permissions", self.permit())["changed"], self.snapshot()["changed"], self.calls()), (False, False, 2))
+
+    def test_a_file_with_more_pictures_than_a_run_may_read(self):
+        self.write("help/guide.pdf", scanned(answer("One"), answer("Two")))
+        found = self.snapshot("--permissions", self.permit(pictures=1))
+        self.assertEqual((found["completeness"], [g["reason"] for g in found["gaps"]][:1], self.calls(), self.said()), ("partial", ["unrecognized"], 0, ["Backups are written every night."]))
+        self.assertIn("the text of its 2 pictures was not recognized, because invented may read only 1 in one run", self.transcript("guide.pdf").problems[-1].detail)
+
+    def test_files_share_the_pictures_of_a_run(self):
+        for name in "abc":
+            self.write(f"help/{name}.pdf", scanned(answer("Number", name), answer("Last")))
+        path = self.permit(pictures=4)
+        self.assertEqual(([g["subject"] for g in self.snapshot("--permissions", path)["gaps"]], self.calls()), (["c.pdf"], 4))
+        self.assertEqual((self.snapshot("--permissions", path)["gaps"], self.calls(), self.said("c.pdf")[1:]), ([], 6, ["Number c", "Last"]))
+
+    def test_a_page_that_failed_is_tried_again(self):
+        self.write("help/guide.pdf", scanned(answer("One"), b"crash", answer("Three")))
+        for calls in (3, 6):  # The program reads all pictures of the file again.
+            found = self.snapshot("--permissions", self.permit())
+            self.assertEqual((found["gaps"][0]["detail"], self.calls(), self.said()[1:]), ("1 picture of text in it was not recognized", calls, ["One", "Three"]))
+        problem, = self.transcript("guide.pdf").problems
+        self.assertEqual((problem.place.page, problem.detail), (3, "the text of this picture was not recognized, because the program ended with code 3"))
+
+    def test_what_nobody_can_open_waits_for_nothing(self):
+        """It is told in the text, and no capture tries it again."""
+        self.write("help/guide.pdf", scanned("invented", packed="/JBIG2Decode"))
+        for _ in range(2):
+            found = self.snapshot("--permissions", self.permit())
+            self.assertEqual((found["gaps"], self.calls()), ([], 0))
+        self.assertIn("the text of this picture was not recognized, because", self.cli("read", self.config, "help", "guide.pdf", code=3))
+        self.assertEqual(self.run_json("extract", self.config, code=3)["completeness"], "partial")
 
 
 class PermissionTests(unittest.TestCase):
