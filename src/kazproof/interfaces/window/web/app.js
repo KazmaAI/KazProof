@@ -354,7 +354,7 @@ async function show(stay = false, given) {
     else root.append(parts.empty(app.t(unknown ? "app.noproject" : "app.nopage"), app.t(unknown ? "app.noproject.about" : "app.nopage.about"), parts.primary(app.t("app.home"), () => app.go("/"))));
   } catch (problem) {
     console.warn(problem);
-    if (turn === shown) root.replaceChildren(parts.title(app.t("app.failed")), parts.state("error", problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show()), app.project && path.startsWith("/project/") && path !== CARE.replace(":project", app.project) && PAGES.some((x) => x.path === CARE) ? parts.button(app.t("app.care"), () => app.go(CARE.replace(":project", app.project))) : null));
+    if (turn === shown) root.replaceChildren(parts.title(app.t("app.failed")), parts.state("error", problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show()), app.project && path.startsWith("/project/") && path !== CARE.replace(":project", app.project) ? parts.button(app.t("app.care"), () => app.go(CARE.replace(":project", app.project))) : null));
   }
   clearTimeout(late);
   if (turn !== shown) return;

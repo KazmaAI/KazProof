@@ -45,7 +45,7 @@ main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction:
 .over { align-items: center; justify-content: center; padding: 40px 20px; text-align: center; } .over h1 { margin-block-start: 16px; }
 
 /* Buttons and fields */
-button:where(:has(> .icon)) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+button:where(:has(> .icon, > .k-sign)) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 button { min-height: 34px; font: inherit; color: var(--ink); background: var(--shell); border: 1px solid var(--edge); border-radius: 6px; padding: 6px 14px; cursor: pointer; } button:hover { background: var(--soft); } button:disabled { color: var(--muted); background: none; border-style: dashed; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; padding: 7px 20px; } button.primary:hover { background: var(--accent-dark); } button.primary.danger { background: var(--danger); border-color: var(--danger); } button.primary.danger:hover { background: var(--danger-dark); } button.primary:disabled { background: var(--off); border-color: var(--off); color: var(--off-ink); }
 .link { display: inline-flex; min-height: 26px; background: none; border: 0; padding: 2px 0; color: var(--brand); font-weight: 700; text-align: start; text-decoration: none; } .link:hover { background: none; color: var(--ink); text-decoration: underline; } button.link:disabled { background: none; }
