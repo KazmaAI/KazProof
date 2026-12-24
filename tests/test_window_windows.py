@@ -11,6 +11,7 @@ import io
 import json
 import os
 from pathlib import Path, PureWindowsPath
+import random
 import re
 import shutil
 import subprocess
@@ -21,6 +22,7 @@ import time
 import unittest
 from unittest.mock import patch
 import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests"), str(ROOT / "tools")]
@@ -1858,7 +1860,16 @@ class FileTests(Folder):
         self.assertNotEqual(self.data, setup_file.build(PACKAGE, self.package, 1_700_000_000, "1" * 40))
 
     def test_the_icon_is_the_mark(self):
-        self.assertTrue((server.WEB / "kazproof.ico").read_bytes() == icon.icon(), "run python tools/icon.py")
+        with patch.object(zlib, "compress", side_effect=AssertionError("every version of zlib packs in its own way")), patch.object(zlib, "compressobj", side_effect=AssertionError("the same")):
+            made = icon.icon()
+        self.assertTrue((server.WEB / "kazproof.ico").read_bytes() == made, "run python tools/icon.py")
+        self.assertEqual({size: len(pixels) for size, pixels in icon.held(made).items()}, {size: size * size * 4 for size in icon.SIZES})
+
+    def test_the_stream_of_a_picture(self):
+        """Everybody else can read what the tool packed: repeated pieces of every length, near and as far back as one may lie, and bytes that never repeat."""
+        some = random.Random(1).randbytes(33_000)
+        for data in (b"", b"a", some, bytes(range(256)) * 200, *(some[:n] + b"-" + some[:n] + b"+" for n in range(1, 300)), *(some[:n] + some[:300] for n in (32_766, 32_767, 32_768, 32_769)), *(b"ab" * n for n in (1, 2, 3, 129, 130, 5000))):
+            self.assertTrue(zlib.decompress(icon.packed(data)) == data, len(data))
 
     def test_what_it_holds(self):
         with zipfile.ZipFile(io.BytesIO(self.data)) as held:
