@@ -132,7 +132,7 @@
  "review.name.about": "Your name stays beside each decision in the history. It is asked once.",
  "review.name.label": "Your name",
  "review.name.save": "Save the name",
- "review.keys": "Keys",
+ "review.keys": "Shortcut keys",
  "review.keys.about": "The first key works while you write a reason.",
  "review.keys.single": "Use single keys too",
  "review.keys.answer": "Choose the first decision, and so on",

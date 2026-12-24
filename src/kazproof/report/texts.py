@@ -258,7 +258,7 @@ VALUES = {
     "state": {"current": ("current", "حالي"), "archived": ("archived", "مؤرشف"), "draft": ("draft", "مسودة"), "removed": ("removed", "محذوف"), "unknown": ("unknown", "غير معروف")},
     "truth": {"true": ("yes", "نعم"), "false": ("no", "لا")},
     "open": {"recheck": ("Answers to confirm again", "إجابات تحتاج إلى تأكيد جديد"), "undecided": ("No rule can decide", "لا قاعدة تحسمها"), "insufficient": ("Not proven", "غير مثبتة"), "partial": ("Compared only in part", "قورنت جزئيًا فقط"),
-             "comparison": ("Documents that disagree", "وثائق متعارضة"), "unlinked": ("Statements without evidence", "عبارات بلا أدلة"), "unclassified": ("Statements nobody classified", "عبارات لم يصنّفها أحد"),
+             "comparison": ("Documents that disagree", "مستندات متعارضة"), "unlinked": ("Statements without evidence", "عبارات بلا أدلة"), "unclassified": ("Statements nobody classified", "عبارات لم يصنّفها أحد"),
              "place": ("Statements that were not found again", "عبارات لم يُعثر عليها مجددًا"), "evidence": ("Evidence that was not found", "أدلة لم يُعثر عليها"), "undocumented": ("Public names that no page explains", "أسماء عامة لا تشرحها أي صفحة"),
              "unread": ("Parts that could not be examined", "أجزاء تعذّر فحصها"), "gap": ("Sources and files that were not captured", "مصادر وملفات لم تُلتقط"), "duty": ("Obligations nobody compared with the product", "التزامات لم يقارنها أحد بالمنتج")},
     "settles": {"recheck": ("The evidence behind an earlier answer changed. Somebody has to decide again.", "تغيّر الدليل الذي استندت إليه إجابة سابقة. يجب أن يبتّ شخص فيها من جديد."),

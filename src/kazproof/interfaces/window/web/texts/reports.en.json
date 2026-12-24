@@ -347,5 +347,5 @@
  "reports.may.folder.saving": "The permission is being written",
  "reports.may.folder.pick": "Choose a folder…",
  "reports.may.folder.failed": "This folder could not be allowed. Nothing was changed. Choose another folder and try again.",
- "reports.may.folder.done": "KazProof may read this folder now. Check again to see the difference."
+ "reports.may.folder.done": "KazProof may read this folder now. Check again to see what changes."
 }
