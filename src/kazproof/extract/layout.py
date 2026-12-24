@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from operator import attrgetter
 import re
 from statistics import median, median_low
-from typing import Any
+from typing import Any, NamedTuple
 
 from .direction import RIGHT, Reader, Sign, kind, nature
 from .transcript import Box, Cell, Piece, Place, Scribe
@@ -42,6 +42,8 @@ _DASHES = frozenset("-–—*o")
 _MARK = re.compile(r"\(?(\d{1,3})[.)]|\(?([a-z])[.)]|\(?([A-Z])[.)]|\(?([ivx]{2,6})[.)]|([\u0621-\u064a])[.)\-]")
 _TURNED = re.compile(r"[.)\-](\d{1,3})\(?")
 _END = re.compile("[.!?:;؟؛۔。][\"'”’»)\\]]*$")
+_QUOTES = "\"'()[]{}«»“”‘’‹›"
+_PAUSES = (",", ";", ":", "،", "؛")
 _RAISED = str.maketrans("0123456789+-−=()", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾")
 _LOWERED = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
 _HYPHENS = ("-", "\u2010", "\u00ad")
@@ -69,6 +71,13 @@ class Word:
     drawn: tuple[str, ...] = ()  # its signs from left to right, as they stand on the page, divided where the program began anew
     tied: int = 0  # how the blank on its left was drawn: 1 with the word before, 2 with this one, 3 with both, 4 on its own, 0 not known
     place: Area | None = None  # the box to report, if the words were turned to be read
+    loose: bool = False  # whether the way in which it was drawn says nothing about its order
+
+
+class Note(NamedTuple):
+    detail: str
+    place: Place
+    reason: str = "unsupported"
 
 
 @dataclass(slots=True)
@@ -81,15 +90,19 @@ class Sheet:
     rules: Sequence[Area] = ()
     pictures: Sequence[Area] = ()
     turned: bool = False  # whether brackets in a text to the left have to be turned, because the page only tells their shape
+    number: int | None = None  # of the page, if it is not one more than the one before
+    notes: Sequence[Note] = ()  # what could not be read on it
+    aside: bool = False  # whether its text runs in another direction than the rest of the page, so that no sentence goes on there
 
 
 class Line:
     """Words beside each other, from left to right. A table takes the place of a line as well, as `solid`."""
 
-    __slots__ = ("words", "left", "right", "top", "bottom", "base", "size", "bold", "code", "rough", "solid", "gaps")
+    __slots__ = ("words", "left", "right", "top", "bottom", "base", "size", "bold", "code", "rough", "solid", "gaps", "page")
 
     def __init__(self, words: Sequence[Word], solid: Grid | None = None):
         self.words, self.solid = words, solid
+        self.page: int | None = None  # if it can be another one than that of its block
         self.gaps: list[tuple[float, float]] | None = None
         if solid:
             self.left, self.top, self.right, self.bottom = solid.box
@@ -370,6 +383,137 @@ def _fill(found: list[Grid], words: Sequence[Word]) -> tuple[list[Grid], list[Wo
     return good, rest
 
 
+# Tables whose rows are divided by lines, but not their columns ---------------------------------------------------------
+
+
+def _chains(flat: Sequence[tuple[float, float, float]], near: float) -> list[list[tuple[float, float, float]]]:
+    """Flat lines below each other that begin and end at the same places."""
+    found: list[list[tuple[float, float, float]]] = []
+    ends: dict[tuple[int, int], list[tuple[float, float, float]]] = {}
+    for line in sorted(flat):
+        a, b = round(line[1] / near), round(line[2] / near)
+        chain = next((ends[x, y] for x in (a, a - 1, a + 1) for y in (b, b - 1, b + 1) if (x, y) in ends), None)
+        if chain is None:
+            found.append(chain := [])
+            ends[a, b] = chain
+        chain.append(line)
+    return [x for x in found if len(x) > 2]
+
+
+def _gutters(rows_: Sequence[Sequence[Word]], size: float) -> list[tuple[float, float]]:
+    """Gaps that go through all lines. A narrow one counts if it is wider than a blank and the words beside it begin or end below each other."""
+    spans = sorted((w.box[0], w.box[2]) for row in rows_ for w in row)
+    found, end = [], spans[0][1]
+    for a, b in spans[1:]:
+        if a - end >= 0.3 * size:
+            found.append((end, a))
+        end = max(end, b)
+    good = []
+    for low, high in found:
+        starts, stops, blanks = [], [], []
+        for row in rows_:
+            before = next((w for w in reversed(row) if w.box[2] <= low + 0.01), None)
+            after = next((w for w in row if w.box[0] >= high - 0.01), None)
+            if before:
+                stops.append(before.box[2])
+            if after:
+                starts.append(after.box[0])
+            if before and after:
+                usual = 0.6 if before.code and after.code else 0.28
+                blanks.append((after.box[0] - before.box[2]) / (usual * max(before.size, after.size)) if after.tied != 3 else 0.0)
+        flush = any(n == len(x) or n > 2 and n >= 0.7 * len(x) for x, end in ((starts, high), (stops, low)) if (n := sum(abs(y - end) < 0.15 * size for y in x)))
+        if len(starts) > 1 and len(stops) > 1 and min(blanks, default=9.0) >= 1.4 and (high - low >= 1.5 * size or (flush or high - low >= WIDE * size and len(rows_) > 3)):
+            good.append((low, high))
+    return good
+
+
+def ladders(flat: Sequence[tuple[float, float, float]], words: list[Word], unit: float) -> tuple[list[Grid], list[Word]]:
+    """Tables with a line below every row, and the words that belong to none."""
+    near = 0.3 * unit
+    found: list[Grid] = []
+    for chain in _chains(flat, near):
+        left, right = min(x[1] for x in chain) - near, max(x[2] for x in chain) + near
+        inside = sorted((w for w in words if left <= (w.box[0] + w.box[2]) / 2 <= right), key=lambda w: w.box[1] + w.box[3])
+        middles = [(w.box[1] + w.box[3]) / 2 for w in inside]
+        parts = [inside[bisect_left(middles, a[0]):bisect_left(middles, b[0])] for a, b in zip(chain, chain[1:])]
+        shares = [(min(w.box[1] for w in p) - a[0], b[0] - max(w.box[3] for w in p)) if p else (0.0, 0.0) for p, a, b in zip(parts, chain, chain[1:])]
+
+        def alike(a: int, b: int) -> bool:
+            """Whether the words of two rows keep the same distance to their lines."""
+            return all(abs(x - y) < 0.25 * unit for x, y in zip(shares[a], shares[b]))
+        n = 0
+        while n < len(parts):
+            stop = n + 1
+            while parts[n] and stop < len(parts) and parts[stop] and (alike(stop - 1, stop) or stop == n + 1 and (stop + 1 == len(parts) or not parts[stop + 1] or alike(stop, stop + 1))):
+                stop += 1
+            tried = [_ladder(chain[begin:stop + 1], parts[begin:stop], inside, middles, left, right) for begin in (n, n + 1) if stop - begin > 1]
+            grid, taken = max(tried, key=lambda x: len(x[0].columns) if x[0] else 0, default=(None, []))  # The first row can have more room, or it is something else.
+            if grid:
+                found.append(grid)
+                gone = {id(w) for w in taken}
+                words = [w for w in words if id(w) not in gone]
+            n = stop
+    return found, words
+
+
+def _ladder(chain: Sequence[tuple[float, float, float]], parts: Sequence[list[Word]], inside: Sequence[Word], middles: Sequence[float], left: float, right: float) -> tuple[Grid | None, list[Word]]:
+    parts = [rows(x) for x in parts]
+    lines = [line for part in parts for line in part]
+    size = median_low(w.size for line in lines for w in line)
+    if any(min(w.box[1] for w in b) - max(w.box[3] for w in a) > 1.2 * size for part in parts for a, b in zip(part, part[1:])):
+        return None, []  # So much room is between the parts of a page, and not in a row.
+    gutters = _gutters(lines, size)
+    if not gutters or len(lines) < 3:
+        return None, []
+    ends = [(a + b) / 2 for a, b in gutters]
+
+    def cells(line: Sequence[Word]) -> set[int]:
+        return {bisect_right(ends, (w.box[0] + w.box[2]) / 2) for w in line}
+
+    def fits(line: Sequence[Word]) -> bool:
+        return len(cells(line)) > 1 and not any(w.box[0] < b - 0.01 and w.box[2] > a + 0.01 for w in line for a, b in gutters)
+
+    def top(line: Sequence[Word]) -> float:
+        return min(w.box[1] for w in line)
+
+    def bottom(line: Sequence[Word]) -> float:
+        return max(w.box[3] for w in line)
+    # The first row can stand above the first line, and the last one below the last line. Their distance to it is the same as in the other rows.
+    over = median(b[0] - bottom(p[-1]) for p, b in zip(parts, chain[1:]))
+    under = median(top(p[0]) - a[0] for p, a in zip(parts, chain))
+    first, last = chain[0][0], chain[-1][0]
+    above = rows(inside[bisect_left(middles, first - 3 * size):bisect_left(middles, first)])
+    if above and abs(first - bottom(above[-1]) - over) < 0.2 * size and fits(above[-1]) and (len(above) < 2 or top(above[-1]) - bottom(above[-2]) > 0.5 * size):
+        parts.insert(0, [above[-1]])
+        first = top(above[-1]) - under
+    below = rows(inside[bisect_left(middles, last):bisect_left(middles, last + 3 * size)])
+    if below and abs(top(below[0]) - last - under) < 0.2 * size and fits(below[0]) and (len(below) < 2 or top(below[1]) - bottom(below[0]) > 0.5 * size):
+        parts.append([below[0]])
+        last = bottom(below[0]) + over
+    found: list[list[list[Word]]] = []
+    count = len(ends) + 1
+    for part in parts:
+        whole = all(len(cells(x)) == count for x in part)
+        steps = [top(b) - top(a) for a, b in zip(part, part[1:])]
+        if len(part) > 1 and whole and (len(parts) < 3 or len(part) > 3 or min(steps) > 1.45 * size):
+            found += [[x] for x in part]
+            continue
+        bold = next((n for n, x in enumerate(part) if not all(w.bold for w in x)), len(part))
+        found += [part[:bold], part[bold:]] if not found and 0 < bold < len(part) and len(cells([w for x in part[:bold] for w in x])) > 1 else [part]
+    columns_ = [left, *ends, right]
+    if len(found) < 2 or any(sum(c in cells([w for x in row for w in x]) for row in found) < 2 for c in range(count)):
+        return None, []
+    if len(parts) < 3 and _Page._prose([Line(x) for x in lines], [[[w for w in x if bisect_right(ends, (w.box[0] + w.box[2]) / 2) == c] for c in range(count)] for x in lines],
+                                       [[Line(y) for x in lines if (y := [w for w in x if bisect_right(ends, (w.box[0] + w.box[2]) / 2) == c])] for c in range(count)]):
+        return None, []
+    levels = [first, *(top(row[0]) for row in found[1:]), last]
+    grid = Grid((left, first, right, last), columns_, levels, size)
+    for r, row in enumerate(found):
+        for c in range(count):
+            grid.cells[r, c] = (1, 1, [w for x in row for w in x if bisect_right(ends, (w.box[0] + w.box[2]) / 2) == c])
+    return grid, [w for row in found for x in row for w in x]
+
+
 # Columns --------------------------------------------------------------------------------------------------------------
 
 
@@ -441,8 +585,10 @@ class Block:
     columns: tuple[float, ...] = ()
     title: list[Line] = field(default_factory=list)  # of a table
     title_page: int = 0
-    notes: list[tuple[str, Place]] = field(default_factory=list)  # what is not certain about it
+    notes: list[Note] = field(default_factory=list)  # what is not certain about it
     pieces: list[Piece] | None = None  # if its text is known already
+    aside: bool = False
+    nest: tuple[int, int] | None = None  # the list of an entry and its depth, if the file tells them
     attrs: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -469,22 +615,19 @@ class _Page:
 
     def __init__(self, sheet: Sheet, number: int):
         self.sheet, self.number = sheet, number
-        self.notes: list[tuple[str, Place]] = []
+        self.notes: list[Note] = list(sheet.notes)
         words = [w if w.size > 0 else replace(w, size=max(1.0, w.box[3] - w.box[1])) for w in sheet.words if w.text and not w.text.isspace()]
         if len(words) > WORDS:
-            self.notes.append((f"the page has {len(words):,} words, and only the first {WORDS:,} were read", Place(page=number)))
+            self.notes.append(Note(f"the page has {len(words):,} words, and only the first {WORDS:,} were read", Place(page=number)))
             del words[WORDS:]
         self.unit = median_low(w.size for w in words) if words else 1.0
-        letters = "".join(w.text for w in words)
-        self.right = False
-        if RIGHT.search(letters):
-            leftward = len(RIGHT.findall(letters))
-            self.right = 2 * leftward > len(_LETTER.findall(letters))
-        self.mixed = bool(RIGHT.search(letters))
+        self.right = self.mixed = False
         found, self.flat, many = grids(sheet.rules, self.unit)
         if many:
-            self.notes.append(("the page has too many lines to find its tables, so all words were read as text", Place(page=number)))
+            self.notes.append(Note("the page has too many lines to find its tables, so all words were read as text", Place(page=number)))
         self.grids, rest = _fill(found, words)
+        others, rest = ladders(self.flat, rest, self.unit)
+        self.grids += others
         self.lines = [Line(row) for row in rows(rest)]
         self.pitch = _pitch(self.lines) or 1.4
 
@@ -493,11 +636,18 @@ class _Page:
         return Place(page=self.number, box=_around(boxes) if boxes else None)
 
     def blocks(self) -> list[Block]:
+        letters = "".join(w.text for w in [*(w for x in self.lines for w in x.words), *(w for g in self.grids for _, _, cell in g.cells.values() for w in cell)])
+        leftward = len(RIGHT.findall(letters))
+        self.mixed, self.right = leftward > 0, 2 * leftward > len(_LETTER.findall(letters))
         lines = self.lines + [Line((), g) for g in self.grids]
         lines.sort(key=lambda x: x.base if not x.solid else x.top + 0.8 * x.size)
         found = self._flow(lines, 0)
+        if not found and self.notes:
+            found = [Block("", self.number, [])]
         if found:
             found[0].notes[:0] = self.notes
+        for block in found:
+            block.aside = self.sheet.aside
         return found
 
     # Columns and tables ---------------------------------------------------------------------
@@ -522,7 +672,8 @@ class _Page:
             taken = lines[n:stop]
             above = self._above(single, taken, gutters)
             stop = n + self._until(taken, gutters)
-            stop = n + self._cut(lines[n:stop], gutters)
+            cut = n + self._cut(lines[n:stop], gutters)
+            stop = cut if cut == stop else n + self._until(lines[n:cut], gutters)
             taken = lines[n:stop]
             blocks = self._divided(above + taken, gutters, depth)
             if blocks is None:
@@ -617,7 +768,7 @@ class _Page:
             block.headers = self._heads(block.table)
             return [block]
         found = [Block("paragraph", self.number, [line], self._leans([line]), self.sheet.turned) for line in lines]
-        found[0].notes.append(("words stand below each other as in a table without lines, but not every row fits, so they were read line by line", self.place(lines)))
+        found[0].notes.append(Note("words stand below each other as in a table without lines, but not every row fits, so they were read line by line", self.place(lines)))
         return found
 
     @staticmethod
@@ -626,6 +777,8 @@ class _Page:
         def bold(cell: tuple[int, int, list[Line]] | None) -> bool:
             return bool(cell and cell[2]) and all(x.bold for x in cell[2])
         first = [cell for cell in table[0] if cell]
+        if any(sum(len(x.words) for x in cell[2]) > 8 and not bold(cell) for cell in first):  # Names of columns are short.
+            return 0
         if len(table) > 1 and bold(table[0][0]) and all(bold(row[0]) for row in table if row[0]) and not any(bold(cell) for row in table for cell in row[1:]):
             return 0
         if any(cell[1] > 1 for cell in first) and len(table) > 2:
@@ -682,6 +835,10 @@ class _Page:
         if all(whole):
             return [[n] for n in range(size)]
         steps = [b.base - a.base for a, b in zip(lines, lines[1:])]
+        inner, outer = [s for s, x in zip(steps, whole[1:]) if not x], [s for s, x in zip(steps, whole[1:]) if x]
+        if whole[0] and outer and min(outer) > 1.12 * max(inner):  # Every row begins with a line that fills all cells, and keeps a distance.
+            starts = [n for n, x in enumerate(whole) if x]
+            return [list(range(a, b)) for a, b in zip(starts, [*starts[1:], size])]
         small, large = min(steps), max(steps)
         if large > 1.22 * small:
             limit = (small + large) / 2 if large < 1.8 * small else 1.35 * small
@@ -739,9 +896,9 @@ class _Page:
             del table[0]
         block.headers = self._heads(table)
         if grid.uncertain:
-            block.notes.append(("the lines of a table do not make clear which cells belong together", Place(page=self.number, box=_around([grid.box]))))
+            block.notes.append(Note("the lines of a table do not make clear which cells belong together", Place(page=self.number, box=_around([grid.box]))))
         if grid.crossed:
-            block.notes.append((f"{grid.crossed} word{'s' if grid.crossed > 1 else ''} of a table reach{'' if grid.crossed > 1 else 'es'} over the line between two cells", Place(page=self.number, box=_around([grid.box]))))
+            block.notes.append(Note(f"{grid.crossed} word{'s' if grid.crossed > 1 else ''} of a table reach{'' if grid.crossed > 1 else 'es'} over the line between two cells", Place(page=self.number, box=_around([grid.box]))))
         return block
 
     def _begin(self, line: Line) -> Word:
@@ -807,7 +964,9 @@ class _Page:
     def _paragraphs(self, lines: list[Line], marks: dict[int, tuple[str, int | None]], left: float, right: float) -> list[Block]:
         if not lines:
             return []
-        usual = _pitch(lines) or self.pitch
+        wraps = [round((b.base - a.base) / a.size, 1) for a, b in zip(lines, lines[1:]) if not a.rough and abs(a.size - b.size) < 0.12 * a.size and a.base < b.base < a.base + 2.5 * a.size
+                 and (a.left - left if self.right else right - a.right) < 3 * a.size and not _END.search(a.words[0 if self.right else -1].text)]
+        usual = median_low(wraps) if wraps else _pitch(lines) or self.pitch  # A line that is full and ends within a sentence goes on for sure.
         near = 0.8 * self.unit
         groups: list[list[Line]] = []
         for line in lines:
@@ -886,10 +1045,10 @@ class _Page:
         found = [[group[0]]]
         for last, line in zip(group, group[1:]):
             room = (last.left - edge if self.right else edge - last.right) if flush else wide - (last.right - last.left)
-            if len(group) == 2 or full < 2:  # Two lines say little about the width of their column, so the column itself counts, unless the sentence clearly goes on.
-                free = last.left - left if self.right else right - last.right
+            free = last.left - left if self.right else right - last.right
+            ended = bool(_END.search((last.words[0] if self.right else last.words[-1]).text))
+            if len(group) == 2 or full < 2 or ended and free > 0.4 * (right - left):  # Few lines say little about the width of their column, so the column itself counts, unless the sentence clearly goes on.
                 following = "".join(w.text for w in (reversed(line.words) if self.right else line.words))[:1]
-                ended = bool(_END.search((last.words[0] if self.right else last.words[-1]).text))
                 if ended or following.isupper() and not self.right:
                     room = max(room, free - 3 * last.size)
             if room > _need(line, self.right) and not last.words[0 if self.right else -1].text.endswith(_HYPHENS):
@@ -919,17 +1078,21 @@ def leans(lines: Sequence[Line], right: bool) -> bool:
     words = [w for x in lines for w in x.words]
     text = "".join(w.text for w in words)
     leftward, letters = len(RIGHT.findall(text)), len(_LETTER.findall(text))
-    if 2 * leftward > letters:
-        return True
-    if not right or not words:
+    if not words or not right and 2 * leftward <= letters:
         return False
-    # Foreign words on a page that is read to the left. The full stop shows where the sentence ends.
+    # The full stop shows where the sentence ends. Foreign words can stand on a page that is read to the left, and a sentence can only quote such words.
     last = lines[-1].words
-    begin, end = "".join(last[0].drawn)[:1], ("".join(last[-1].drawn) or last[-1].text)[-1:]
+    begin, end = "".join(last[0].drawn).lstrip(_QUOTES)[:1], ("".join(last[-1].drawn) or last[-1].text).rstrip(_QUOTES)[-1:]
+    if 2 * leftward > letters:
+        return not (end and end in _TERMINAL and last[-1].drawn and begin not in _TERMINAL and not _starts_mark(last[-1].text))
     if begin and begin in _TERMINAL and not (end and end in _TERMINAL):
         return True
     if all(w.code for w in words) or end and end in _TERMINAL and last[-1].drawn or len(words) > 1 and all(w.tied == 3 for x in lines for w in x.words[1:]):
         return False
+    drawn = ["".join(w.drawn) or w.text for w in words]
+    commas = sum(x[-1:] in _PAUSES for x in drawn) - sum(x[:1] in _PAUSES for x in drawn)
+    if commas:  # They stand at the end of a word, and that is on its right only if the line runs to the right.
+        return commas < 0
     return bool(leftward) or sum(bool(_LETTER.search(w.text)) for w in words) < FEW
 
 
@@ -945,8 +1108,9 @@ def _roman(text: str) -> int:
 
 
 def _pitch(lines: Sequence[Line]) -> float:
-    """The usual distance from line to line, in heights of the letters. Few lines say nothing about it."""
-    steps = [x for a, b in zip(lines, lines[1:]) if abs(a.size - b.size) < 0.12 * a.size and 0.9 <= (x := round((b.base - a.base) / a.size, 1)) <= 2.5]
+    """The usual distance from line to line, in heights of the letters. Few lines say nothing about it. Lines of another column can stand between two lines."""
+    pairs = [(a, b) for n, a in enumerate(lines) if (b := next((x for x in lines[n + 1:n + 4] if x.left < a.right and x.right > a.left), None))]
+    steps = [x for a, b in pairs if abs(a.size - b.size) < 0.12 * a.size and 0.9 <= (x := round((b.base - a.base) / a.size, 1)) <= 2.5]
     if len(steps) < 3:
         return 0.0
     common = Counter(steps)
@@ -972,13 +1136,14 @@ def _signs(words: Sequence[Word]) -> list[Sign]:
                     own = part
                 elif word.tied:
                     own = part if word.tied & 1 else part + 1
+                own = 0 if word.loose else own
                 found.append(Sign(" ", "WS", n, own))
             if word.tied != 3:
                 part += 1
         if word.drawn:
             for k, piece in enumerate(word.drawn):
                 part += k > 0
-                found += [Sign(sign, kind(sign), n, part) for sign in piece]
+                found += [Sign(sign, kind(sign), n, 0 if word.loose else part) for sign in piece]
         else:
             found.append(Sign(word.text, nature(word.text), n, 0, True))
     return found
@@ -1029,6 +1194,7 @@ class Speaker:
         found = before if before is not None else []
         context = "R" if right else "L"
         for line in lines:
+            page = line.page or page
             words, fresh = line.words, len(found)
             if right or any(RIGHT.search(w.text) for w in words):
                 pieces, context, unsure = ordered(words, right, turned, context)
@@ -1087,11 +1253,16 @@ class Speaker:
         found: list[Piece] = []
         for n, line in enumerate(lines):
             end = left
-            for k, word in enumerate(line.words):
-                gap = " " * max(0 if word.glued or not k else 1, round((word.box[0] - end) / advance))
+            spoken: list[tuple[str, Word]] = [("", w) for w in line.words]
+            if any(RIGHT.search(w.text) for w in line.words):  # The order of reading counts more than the blanks.
+                spoken, _, unsure = ordered(line.words, leans([line], block.right), block.turned, "R" if block.right else "L")
+                if unsure:
+                    self._unsure([line.words[k] for k in sorted(set(unsure))], line.page or block.page, block.right)
+            for k, (said, word) in enumerate(spoken):
+                gap = " " * max(0 if word.glued or not k else 1, round((word.box[0] - end) / advance)) if not said or not k and not block.right else ""
                 breaks = "\n" * (2 if usual and line.base - lines[n - 1].base > 1.6 * usual else 1) if n and not k else ""
                 box = word.place or word.box
-                found.append(Piece(breaks + gap + word.text, Place("", block.page, (round(box[0]), round(box[1]), round(box[2]), round(box[3])), word.confidence), True))
+                found.append(Piece(breaks + gap + (said or word.text), Place("", line.page or block.page, (round(box[0]), round(box[1]), round(box[2]), round(box[3])), word.confidence), True))
                 end = word.box[2]
         return found
 
@@ -1126,26 +1297,30 @@ def _numbers(text: str) -> tuple[str, tuple[int, ...]]:
     return _COUNTS.sub("#", text), tuple(int(x) for x in _COUNTS.findall(text) if len(x) < 10)
 
 
-def _edges(page: _Page, top: bool) -> list[Line]:
-    """The first or last lines of a page that keep a distance from the text."""
+def _edges(page: _Page, top: bool) -> list[tuple[Line, bool]]:
+    """The first or last lines of a page, and whether they keep a distance from the text."""
     lines, height = page.lines, page.sheet.height
     if not top:
         lines = lines[::-1]
     gaps = [b.top - a.bottom if top else a.top - b.bottom for a, b in zip(lines, lines[1:])]
-    usual = max(0.0, median(gaps[1:12])) if len(gaps) > 1 else 0.0
+    usual = max(0.0, min(median(gaps[1:12]), lines[0].size)) if len(gaps) > 1 else 0.0
     found = 0
     for n in range(min(3, len(gaps))):
         if gaps[n] > max(0.8 * lines[n].size, 1.3 * usual):
             found = n + 1
-    return [x for x in (lines[:found] if gaps else lines) if (x.bottom < 0.15 * height if top else x.top > 0.85 * height)]
+    return [(x, n < found or not gaps) for n, x in enumerate(lines[:3]) if (x.bottom < 0.15 * height if top else x.top > 0.85 * height)]
 
 
 def _repeated(pages: Sequence[_Page], body: float, alone: dict[int, float]) -> set[int]:
     """Lines that stand at the same place of several pages with the same text, apart from the number of the page."""
     seen: dict[tuple[bool, str], list[tuple[float, _Page, Line, tuple[int, ...]]]] = defaultdict(list)
+    distant: set[int] = set()
+    many = len({page.number for page in pages})
     for page in pages:
         for top in (True, False):
-            for line in _edges(page, top):
+            for line, apart in _edges(page, top):
+                if apart:
+                    distant.add(id(line))
                 if line.size <= (1.3 if line.rough else 1.15) * (alone.get(page.number) or body):
                     text, numbers = _numbers(line.raw)
                     seen[top, text].append((line.base if top else page.sheet.height - line.base, page, line, numbers))
@@ -1164,7 +1339,7 @@ def _repeated(pages: Sequence[_Page], body: float, alone: dict[int, float]) -> s
                 groups[shape[0]].append(shape[1])
             for group in groups.values():
                 count = len({page.number for page, _ in group})
-                if count >= 3 or count == 2 and len(pages) == 2:
+                if (count >= 3 or count == 2 == many) and 2 * sum(id(line) in distant for _, line in group) >= count:
                     found |= {id(line) for _, line in group}
     return found
 
@@ -1346,7 +1521,7 @@ def _join_table(last: Block, block: Block, left: Counter[str]) -> bool:
         if bold(block.table[0]) and (heads or not bold(last.table[0])):
             return False
         if heads and not all(map(bold, heads)):
-            last.notes.append(("the table seems to go on on the next page, but its head is not repeated there and does not stand out", Place(page=block.page, box=_around([w.place or w.box for x in block.lines for w in x.words]))))
+            last.notes.append(Note("the table seems to go on on the next page, but its head is not repeated there and does not stand out", Place(page=block.page, box=_around([w.place or w.box for x in block.lines for w in x.words]))))
     last.later.append((rows_, block.page))
     last.notes += block.notes
     return True
@@ -1356,8 +1531,8 @@ def _connected(blocks: Sequence[Block], left: Counter[str]) -> list[Block]:
     """Put together what a page or a column divided."""
     found: list[Block] = []
     for block in blocks:
-        if block.first and found:
-            last = next((b for b in reversed(found) if b.form != "footnote"), None)
+        if block.first and found and not block.aside:
+            last = next((b for b in reversed(found) if b.form != "footnote" and not b.aside), None)
             if last and last.pieces is None and block.pieces is None:
                 page = last.later[-1][1] if last.later else last.more[-1][1] if last.more else last.page
                 if block.form == last.form == "table" and page + 1 == block.page and _join_table(last, block, left):
@@ -1391,7 +1566,9 @@ def _named(blocks: Sequence[Block]) -> list[Block]:
 
 def arrange(scribe: Scribe, sheets: Sequence[Sheet], first: int = 1) -> list[Block]:
     """The blocks of all pages in the order of reading. What repeats on every page is counted and left out."""
-    pages = [_Page(sheet, n) for n, sheet in enumerate(sheets, first)]
+    pages: list[_Page] = []
+    for sheet in sheets:
+        pages.append(_Page(sheet, sheet.number or (pages[-1].number + 1 if pages else first)))
     body, alone = _body(pages)
     again = _repeated(pages, body, alone)
     if again:
@@ -1402,7 +1579,7 @@ def arrange(scribe: Scribe, sheets: Sequence[Sheet], first: int = 1) -> list[Blo
     blocks = [b for page in pages for b in page.blocks()]
     if not body:
         return blocks
-    _notes(blocks, {p.number: p for p in pages}, body, alone)
+    _notes(blocks, {p.number: p for p in reversed(pages)}, body, alone)
     _headings(blocks, body, alone)
     left: Counter[str] = Counter()
     blocks = _named(_connected(blocks, left))
@@ -1414,9 +1591,13 @@ def arrange(scribe: Scribe, sheets: Sequence[Sheet], first: int = 1) -> list[Blo
 def write(scribe: Scribe, blocks: Sequence[Block]) -> None:
     speaker = Speaker(scribe, blocks)
     lists: list[tuple[float, str, int | None, int, int]] = []  # of each open list: where it starts, its kind of mark, its last number, its group and its last entry
+    named: dict[int, int] = {}  # lists that the file tells
+    around: list[int] = []  # the entries around the next one
     for n, block in enumerate(blocks):
-        for detail, place in block.notes:
-            scribe.problem("unsupported", detail, place)
+        for detail, place, reason in block.notes:
+            scribe.problem(reason, detail, place)
+        if not block.form:
+            continue
         if block.form == "table":
             _write_table(scribe, speaker, block)
             lists = []
@@ -1432,6 +1613,10 @@ def write(scribe: Scribe, blocks: Sequence[Block]) -> None:
         if block.form == "heading":
             scribe.heading(block.level, pieces)
             lists = []
+        elif block.form == "list_item" and block.nest:
+            del around[block.nest[1] - 1:]
+            group = named.get(block.nest[0]) or named.setdefault(block.nest[0], scribe.group())
+            around.append(scribe.item(pieces, group=group, depth=len(around) + 1, number=block.number, within=around[-1] if around else None))
         elif block.form == "list_item" and block.mark:
             near = 0.8 * block.size
             while lists and lists[-1][0] > block.start + near:
@@ -1456,6 +1641,30 @@ def _write_table(scribe: Scribe, speaker: Speaker, block: Block) -> None:
     title = speaker.say(block.title, block.title_page, leans(block.title, block.right), block.turned) if block.title else ()
     if any(cell and cell.pieces for row in rows_ for cell in row):
         scribe.table(rows_, headers=block.headers, caption=title)
+
+
+def columns(words: Iterable[Word], right: bool) -> list[Line]:
+    """The lines of one part of a text in the order of reading, although it can go on in the next column."""
+    found = [Line(row) for row in rows(words)]
+    if len(found) < 2:
+        return found
+    free = _free(found[0])
+    for line in found[1:]:
+        free = _shared(free, _free(line), 0.9 * WIDE * line.size)
+    ends = [(a + b) / 2 for a, b in free if a > -_FAR and b < _FAR]
+    if not ends or len(found) == 2 and any(_gaps(x) for x in found):
+        return found
+    parts: list[list[Line]] = [[] for _ in range(len(ends) + 1)]
+    for line in found:
+        sides: dict[int, list[Word]] = defaultdict(list)
+        for word in line.words:
+            sides[bisect_right(ends, (word.box[0] + word.box[2]) / 2)].append(word)
+        for n, inner in sides.items():
+            parts[n].append(Line(inner))
+    return [x for part in (reversed(parts) if right else parts) for x in part]
+
+
+CHECKS, mark, headers = _CHECKS, _Page._mark, _Page._heads
 
 
 def compose(scribe: Scribe, sheets: Sequence[Sheet], first: int = 1) -> None:

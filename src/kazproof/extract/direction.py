@@ -6,6 +6,7 @@ How the program drew the line can tell them apart. Without that, a known unit fo
 """
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -61,6 +62,8 @@ class Reader:
         self.signs, self.turned = signs, turned
         self.unsure: list[int] = []
         self.mixed = {s.part for s in signs if s.kind in _LEFTWARD}  # A whole line in one go says nothing about its order.
+        parts = Counter(s.part for s in signs)
+        self.single = {part for part, count in parts.items() if count == 1}  # Nor do signs that were all drawn one by one.
 
     # Lines to the left -----------------------------------------------------------------------
 
@@ -128,8 +131,9 @@ class Reader:
                 joined = not split if apart is None else not apart
             elif foreign[-1]:
                 apart = self._apart(before - 1, start)
-                joined = not (apart if apart is not None else split or self._unit(before))
-                if apart is None and joined and not self._name(before):
+                near = not any(s.text == " " for s in signs[before:start])  # One name, such as `plan-7`.
+                joined = not (apart if apart is not None else split or self._unit(before) and not near)
+                if apart is None and joined and not near and not self._name(before):
                     self.unsure += [signs[before - 1].word, signs[start].word]
             else:
                 joined = None
@@ -156,11 +160,12 @@ class Reader:
         return part != 0 and part == self.signs[b].part and part not in self.mixed
 
     def _apart(self, a: int, b: int) -> bool | None:
-        """Whether what stands between two signs was drawn on its own. That happens where the direction changes."""
+        """Whether what stands between two signs was drawn on its own. That happens where the direction changes, and a blank shows it best."""
+        between = self.signs[a + 1:b]
         parts = [s.part for s in self.signs[a:b + 1]]
-        if 0 in parts or self.mixed.intersection(parts):
+        if 0 in parts or self.mixed.intersection(parts) or parts[0] in self.single and parts[-1] in self.single:
             return None
-        return any(p not in (parts[0], parts[-1]) for p in parts)
+        return any(s.part not in (parts[0], parts[-1]) for s in [x for x in between if x.text == " "] or between)
 
     def _word(self, stop: int) -> str:
         signs, start = self.signs, stop - 1
@@ -202,6 +207,7 @@ class Reader:
         while start > low and first in _NUMBERS:
             text = signs[start - 1].text
             alone = start - 1 == low and not more or start - 1 > low and signs[start - 2].text == " "
+            alone = alone and not (stop - start > 1 and self._together(start, stop - 1) and signs[start - 1].part not in (0, signs[start].part))  # Drawn apart, it is the end of `123-`.
             if text in _SIGNS and alone or kind(text[:1]) == "ET" and text not in _AFTER and context != "AL" and first == "EN":
                 start -= 1
             else:
@@ -229,7 +235,7 @@ class Reader:
         signs, found, at, context = self.signs, [], low, "L"
         while at < high:
             sign = signs[at]
-            start = self._tail(at, high) if sign.kind == "EN" else at
+            start = self._tail(at, high) if sign.kind == "EN" else self._bracket(low, at, high) if sign.text in _BRACKETS else at
             if signs[start].kind not in _BACKWARD:
                 found.append(sign)
                 context = "L" if sign.kind == "L" else context
@@ -249,9 +255,17 @@ class Reader:
             at = end + 1
         return found, context
 
+    def _begin(self, at: int) -> int:
+        """Where the word begins that holds a sign."""
+        while at and self.signs[at - 1].text != " ":
+            at -= 1
+        return at
+
     def _tail(self, at: int, high: int) -> int:
         """A number to the left of such words can be what they end with. Then the blank between them runs to the left as well."""
         signs, stop = self.signs, at
+        if any(s.kind == "L" for s in signs[self._begin(at):at]):  # It belongs to a name, such as `plan-7`.
+            return at
         while stop < high and signs[stop].kind not in ("L", *_BACKWARD):
             stop += 1
         if stop == high or signs[stop].kind == "L" or not any(s.text == " " for s in signs[at:stop]):
@@ -261,6 +275,21 @@ class Reader:
             return stop
         if not blank.part or blank.part in self.mixed:
             self.unsure += [signs[at].word, signs[stop].word]
+        return at
+
+    def _bracket(self, low: int, at: int, high: int) -> int:
+        """The first letter of words to the left that end with a bracket, or the same place. Seen from the left, such a pair is closed before it is opened."""
+        signs, sign = self.signs, self.signs[at]
+        if self.turned or sign.whole or sign.text not in _CLOSING:
+            return at
+        opening = _OPENING[_CLOSING.index(sign.text)]
+        if sum((s.text == opening) - (s.text == sign.text) for s in signs[max(low, at - 200):at]) > 0:
+            return at
+        for n in range(at + 1, min(high, at + 200)):
+            if signs[n].text == opening:
+                return next((k for k in range(at + 1, n) if signs[k].kind in _BACKWARD), at)
+            if signs[n].text == sign.text or signs[n].kind == "L":
+                break
         return at
 
     def _inside(self, low: int, at: int, high: int) -> bool:
