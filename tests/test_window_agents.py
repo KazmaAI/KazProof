@@ -207,7 +207,7 @@ class PageTests(AgentsCase):
         self.page.js("document.querySelectorAll('.agents ul.rows input[type=checkbox]')[1].click()")
         self.page.js("[...document.querySelectorAll('.agents .path input')].at(-1).id = 'place'")
         self.page.fill("#place", str(self.base))
-        place = self.base / texts["agents.place.default"]
+        place = self.base / "KazProof-check"
         words = ["work", "--documents", self.base / "old/guide", "--decided-by", self.base / "old/product", "--language", "en", "--place", place, "--permissions", self.home.permissions_place(place / starting.FILE)]
         self.page.wait(f"{BOXES}.at(-1)?.value.includes({json.dumps(place.as_posix())})")
         self.assertEqual(self.boxes(1)[0], self.console(*words, language="en"))

@@ -228,7 +228,7 @@ Your documents, projects and reports stay. If you do not need the folder of a ch
 
 | Option | What it does |
 | --- | --- |
-| `--window` | Opens a window of its own, with an installed Chrome or Edge |
+| `--window` | Opens a window of its own, with an installed Chrome or Edge. It prints no address |
 | `--no-browser` | Only prints the address. It works until KazProof ends, so do not pass it on |
 | `--port N` | Uses this port. Without it, KazProof takes a free one |
 | `--idle MINUTES` | Ends KazProof when the page was closed for so long and no work is left. Without it, the window stays until you quit it or press Ctrl+C |

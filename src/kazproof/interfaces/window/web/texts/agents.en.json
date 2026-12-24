@@ -36,7 +36,6 @@
  "agents.place": "Where the new folder is made",
  "agents.place.name": "Name of the new folder",
  "agents.place.about": "KazProof keeps its notes there. Your documents stay where they are.",
- "agents.place.default": "KazProof check",
  "agents.task": "Task",
  "agents.task.first": "Check the documents",
  "agents.task.first.about": "The agent compares the documents and explains the result.",

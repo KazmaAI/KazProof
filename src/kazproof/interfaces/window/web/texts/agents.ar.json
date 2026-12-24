@@ -36,7 +36,6 @@
  "agents.place": "مكان إنشاء المجلد الجديد",
  "agents.place.name": "اسم المجلد الجديد",
  "agents.place.about": "يحفظ KazProof فيه ما يدوّنه. تبقى مستنداتك في مكانها.",
- "agents.place.default": "KazProof check",
  "agents.task": "المهمة",
  "agents.task.first": "فحص المستندات",
  "agents.task.first.about": "يقارن الوكيل المستندات ويشرح النتيجة.",

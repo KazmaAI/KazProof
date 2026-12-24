@@ -3,6 +3,7 @@ import { busy, button, card, check, choose, copy, details, el, field, head, inpu
 import { plain, tidy, where } from "../picker.js";
 
 const TASKS = ["first", "explain", "earlier"], FOLDERS = "folders"; // What stands in the list of projects for documents without one.
+const NEW = "KazProof-check"; // The new folder, the same in every language: in Arabic letters, its path would be shown in another order than it has.
 const draft = { release: "", project: null, task: "first", folders: [], languages: ["en"], place: "", name: "", earlier: "" }; // stays while the person looks at other pages
 
 const list = (app, titled, names) => card(el("h3", {}, app.t(titled)), el("ul", {}, names.map((x) => el("li", {}, app.t(x)))));
@@ -58,7 +59,7 @@ async function work(app, wanted, usual) {
   const usable = app.projects.filter((x) => !x.problem), ids = [...usable.map((x) => x.id), FOLDERS];
   draft.project = [wanted, draft.project, app.project, ids[0]].find((x) => ids.includes(x));
   draft.place ||= usual;
-  draft.name ||= app.t("agents.place.default");
+  draft.name ||= NEW;
   const about = el("div"), told = shown(app, "agents.work", "work", asked), begun = {};
   // Whether there is a check that could be explained.
   async function learn(id) { if (id !== FOLDERS && !(id in begun)) try { begun[id] = (await app.ask("projects.state", { project: id })).begun; } catch { begun[id] = false; } }
