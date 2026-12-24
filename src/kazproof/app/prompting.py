@@ -26,7 +26,7 @@ FOLDER, PACKAGE = "RELEASE-FOLDER", "PACKAGE"  # The marked places of the guide,
 ENV = "$HOME/kazproof-env"  # PowerShell and every shell of Linux and macOS know $HOME.
 ACTOR = "agent"  # In the history, no person has run what an agent ran.
 LONGEST = starting.LONGEST
-SHOWN = 20  # pieces of work and findings in one list
+SHOWN, NEXT = 20, 10  # findings in one list, and pieces of work, of which `next` shows no more
 WHEEL = re.compile(r"kazproof-(\d{1,4}(?:\.\d{1,4}){1,3}(?:(?:a|b|rc)\d{1,4})?(?:\.dev\d{1,4})?)-py3-none-any\.whl")
 SMALL = 1024 * 1024  # bytes of a file that describes a release
 _ACTIVE = '"“”„‟$`\\'  # These end a quotation, or make a shell run what stands in it.
@@ -154,7 +154,7 @@ def work(project: Path | None = None, *, task: str = "first", documents: Sequenc
     lines += [say("work.archive", path=named(archive))] if archive else []
     lines += [say("work.permissions", path=named(permissions))] if permissions else []
     lines += ["", say("borders"), "", *map(say, ("work.read", "work.commands", "work.untouched", "work.data", "work.permit.none" if permissions is None else "work.permit.new" if making else "work.permit.old", "work.nothing", "work.gaps", "work.codes", "work.other"))]
-    lines += ["", say("steps"), "", *_numbered(say, _work(task, named(config), making, named(archive) if archive else "", f" --permissions {named(permissions)}" if permissions else "", len(documents) == 1, bool(deciding)))]
+    lines += ["", say("steps"), "", *_numbered(say, _work(task, named(config), making, named(archive) if archive else "", f" --permissions {named(permissions)}" if permissions else "", len(documents) == 1, len(deciding) == 1))]
     lines += ["", say("work.program", program=f"{named(program)} -m kazproof") if program else say("work.unknown"), say("work.more"), "", _line("kazproof --help"), _line("kazproof agent skill --output SKILL-FOLDER"), "", say("work.skill")]
     lines += ["", say("hand"), "", *([say("hand.old")] if archive else []), *map(say, ("hand.findings", "hand.gaps", "hand.decisions")), "", say("hand.window"), "", _line(f"kazproof app --window {named(config)}"), "", say("hand.address")]
     return _told("work", language, lines, {"task": task, "permissions": permissions is not None})
@@ -188,7 +188,7 @@ def _work(task: str, project: str, making: Sequence[str], archive: str, allowed:
     actor = f" --actor {ACTOR}"
     begin = ("do.new", list(making), "") if making else ("do.init", [f"kazproof init {project}{actor}"], "")
     check = [f"kazproof compare {project}{allowed}{actor}", f"kazproof audit {project}{allowed}{actor}"]
-    look = ("do.look", [f"kazproof status {project}", f"kazproof next {project} --limit {SHOWN}", f"kazproof review search {project} --limit {SHOWN}"], "")
+    look = ("do.look", [f"kazproof status {project}", f"kazproof next {project} --limit {NEXT}", f"kazproof review search {project} --limit {SHOWN}"], "")
     why = ("do.why", [f"kazproof explain {project} ID"], "")
     unread = ("do.unread", [f"kazproof documents {project}"], "")
     if task == "explain":
