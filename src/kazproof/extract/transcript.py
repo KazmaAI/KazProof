@@ -112,7 +112,8 @@ class Transcript:
     def within(self, start: int, end: int) -> list[Place]:
         first = max(0, bisect_right(self._starts, start) - 1)
         found = []
-        for low, high, place in self.places[first:]:
+        for at in range(first, len(self.places)):  # A slice would copy the rest of the file for every part.
+            low, high, place = self.places[at]
             if low >= max(end, start + 1):
                 break
             if high > start:

@@ -120,6 +120,73 @@ def docx(body: str = "", *, links: Sequence[Sequence[str]] = (), extra: Mapping[
     return pack({"[Content_Types].xml": types({**overrides, **kinds}), **files, **extra})
 
 
+# Excel --------------------------------------------------------------------------------------
+
+def value(where: str, content: object = None, style: int = 0, formula: str | None = None, **more: str) -> str:
+    """A cell. Texts stand inside of it, `more` are its other attributes. Content that begins with < is its inside as it is."""
+    kind, inside = "", ""
+    if isinstance(content, bool):
+        kind, inside = "b", f"<v>{int(content)}</v>"
+    elif isinstance(content, str) and content.startswith("<"):
+        inside = content
+    elif isinstance(content, str) and formula is None:
+        kind, inside = "inlineStr", f'<is><t xml:space="preserve">{escape(content, False)}</t></is>'
+    elif content is not None:
+        kind, inside = "str" if isinstance(content, str) else "", f"<v>{escape(str(content), False)}</v>"
+    about = {"r": where, **({"s": str(style)} if style else {}), **({"t": kind} if kind else {}), **more}
+    return f'<c {" ".join(f"{k}={chr(34)}{v}{chr(34)}" for k, v in about.items())}>{"" if formula is None else f"<f>{escape(formula, False)}</f>"}{inside}</c>'
+
+
+def letter(number: int) -> str:
+    """0 is A."""
+    return letter(number // 26 - 1) + chr(65 + number % 26) if number > 25 else chr(65 + number)
+
+
+def line(number: int, *content: object, left: int = 0, style: int | Sequence[int] = 0, **more: str) -> str:
+    """A row. Content is a value or the finished XML of a cell, None leaves a cell out."""
+    looks = [style] * len(content) if isinstance(style, int) else style
+    cells = "".join(x if isinstance(x, str) and x.startswith("<c ") else value(f"{letter(left + n)}{number}", x, looks[n]) for n, x in enumerate(content) if x is not None)
+    return f'<row r="{number}"{"".join(f" {k}={chr(34)}{v}{chr(34)}" for k, v in more.items())}>{cells}</row>'
+
+
+def lines(*rows: Sequence[object], top: int = 1, left: int = 0) -> str:
+    return "".join(line(n, *row, left=left) for n, row in enumerate(rows, top) if row)
+
+
+def sheet(rows: str = "", before: str = "", after: str = "", root: str = "worksheet") -> str:
+    """`before` and `after` stand on both sides of the cells."""
+    return f"{HEAD}<{root} {XMLNS.replace('xmlns:s=', 'xmlns=')}>{before}<sheetData>{rows}</sheetData>{after}</{root}>"
+
+
+def looks(*codes: str, fonts: Sequence[str] = (), cells: Sequence[tuple[int, int]] = ()) -> str:
+    """Styles. Number n has the n-th format, 0 is the usual one. `cells` are more styles as pairs of a format and a font."""
+    formats = "".join(f'<numFmt numFmtId="{163 + n}" formatCode="{escape(x)}"/>' for n, x in enumerate(codes, 1))
+    listed = [(n, 0) for n in range(len(codes) + 1)] + list(cells)
+    return (f'{HEAD}<styleSheet {XMLNS.replace("xmlns:s=", "xmlns=")}><numFmts>{formats}</numFmts><fonts><font><name val="Calibri"/></font>{"".join(f"<font>{x}</font>" for x in fonts)}</fonts><fills><fill><patternFill/></fill></fills><borders><border/></borders><cellStyleXfs><xf/></cellStyleXfs><cellXfs>'
+            + "".join(f'<xf numFmtId="{163 + n if n else 0}" fontId="{font}"/>' for n, font in listed) + "</cellXfs></styleSheet>")
+
+
+def xlsx(*sheets: str, names: Sequence[str] = (), states: Mapping[int, str] = {}, styles: str = "", strings: str = "", book: str = "", links: Mapping[int, Sequence[Sequence[str]]] = {}, kinds: Mapping[int, str] = {}, extra: Mapping[str, str | bytes] = {}) -> bytes:
+    """A workbook. `links` are the relations of a sheet by its number, which starts at 0, `kinds` say if one is something else than a worksheet."""
+    files: dict[str, str | bytes] = {}
+    overrides, rows, listed = {"xl/workbook.xml": f"{TYPE}spreadsheetml.sheet.main+xml"}, [], ""
+    for n, content in enumerate(sheets):
+        name = f"xl/worksheets/sheet{n + 1}.xml"
+        files[name] = content if content.startswith("<?xml") else sheet(content)
+        overrides[name] = f"{TYPE}spreadsheetml.{kinds.get(n, 'worksheet')}+xml"
+        rows.append((f"rId{n + 1}", kinds.get(n, "worksheet"), f"worksheets/sheet{n + 1}.xml"))
+        listed += f'<sheet name="{escape(names[n] if n < len(names) else f"Sheet{n + 1}")}" sheetId="{n + 1}" r:id="rId{n + 1}"{f" state={chr(34)}{states[n]}{chr(34)}" if n in states else ""}/>'
+        if n in links:
+            files[f"xl/worksheets/_rels/sheet{n + 1}.xml.rels"] = relations(*links[n])
+    for name, content in (("styles", styles), ("sharedStrings", strings)):
+        if content:
+            files[f"xl/{name}.xml"] = content if content.startswith("<?xml") else f'{HEAD}<sst xmlns="{SPACES["s"]}">{content}</sst>'
+            overrides[f"xl/{name}.xml"] = f"{TYPE}spreadsheetml.{name}+xml"
+            rows.append((f"rId{len(rows) + 1}", name, f"{name}.xml"))
+    files["xl/workbook.xml"] = f'{HEAD}<workbook {XMLNS.replace("xmlns:s=", "xmlns=")}>{book}<sheets>{listed}</sheets></workbook>'
+    return pack({"[Content_Types].xml": types(overrides), "_rels/.rels": relations(("rId1", "officeDocument", "xl/workbook.xml")), "xl/_rels/workbook.xml.rels": relations(*rows), **files, **extra})
+
+
 # Places -------------------------------------------------------------------------------------
 
 def found(data: bytes, where: str) -> ET.Element:
@@ -162,6 +229,23 @@ def problems(transcript) -> list[tuple[str, str]]:
 def plain(text: str) -> str:
     """Letters and digits only, so that two ways to write the same text can be compared."""
     return "".join(x for x in unicodedata.normalize("NFKC", text) if x.isalnum())
+
+
+def stored(data: bytes, where: str) -> str | None:
+    """What a workbook keeps in the cell at a place such as 'Price list'!B4. None if there is no such cell. It uses nothing of the product."""
+    raw = unpack(data)
+    local = lambda node: node.tag.rpartition("}")[2]  # noqa: E731
+    name, _, area = where.rpartition("!")
+    name = name[1:-1].replace("''", "'") if name.startswith("'") else name
+    listed = next(x for x in ET.fromstring(raw["xl/workbook.xml"]).iter() if local(x) == "sheet" and x.get("name") == name)
+    ident = next(v for k, v in listed.items() if k.endswith("}id"))
+    target = next(x.get("Target") for x in ET.fromstring(raw["xl/_rels/workbook.xml.rels"]) if x.get("Id") == ident)
+    cell = next((x for x in ET.fromstring(raw[f"xl/{target}"]).iter() if local(x) == "c" and x.get("r") == area.partition(":")[0]), None)
+    if cell is None:
+        return None
+    if cell.get("t") == "s":
+        cell = [x for x in ET.fromstring(raw["xl/sharedStrings.xml"]) if local(x) == "si"][int(next(x.text for x in cell if local(x) == "v"))]
+    return "".join(x.text or "" for x in cell.iter() if local(x) in ("v", "t"))
 
 
 def misplaced(data: bytes, transcript) -> list[str]:
