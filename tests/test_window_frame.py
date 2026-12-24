@@ -423,6 +423,10 @@ class PartTests(BrowserCase):
         self.press("Check now")
         self.assertEqual(self.seen(), ["check"])
 
+    def test_a_button_of_an_area_keeps_its_own_shape(self):
+        self.page.js("document.querySelector('.content').prepend(app.parts.el('div', { id: 'own-list' }, app.parts.button('Short'))); Object.assign(document.querySelector('#own-list button').style, { display: 'flex', width: '100%', textAlign: 'start' })")
+        self.assertLess(self.page.js("(() => { const b = document.querySelector('#own-list button'), r = document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().left - b.getBoundingClientRect().left; })()"), 30)
+
     def test_small_things(self):
         self.page.js("navigator.clipboard.writeText = async (x) => { seen.push(x); }; document.querySelector('.k-command button').click()")
         self.page.wait("document.querySelector('.k-command button').innerText.trim() === 'Copied'")

@@ -45,7 +45,8 @@ main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction:
 .k-over { align-items: center; justify-content: center; padding: 40px 20px; text-align: center; } .k-over h1 { margin-block-start: 16px; }
 
 /* Buttons and fields */
-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 34px; font: inherit; color: var(--ink); background: var(--shell); border: 1px solid var(--edge); border-radius: 6px; padding: 6px 14px; cursor: pointer; } button:hover { background: var(--soft); } button:disabled { color: var(--muted); background: none; border-style: dashed; cursor: default; }
+button:where(:has(> .k-icon)) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+button { min-height: 34px; font: inherit; color: var(--ink); background: var(--shell); border: 1px solid var(--edge); border-radius: 6px; padding: 6px 14px; cursor: pointer; } button:hover { background: var(--soft); } button:disabled { color: var(--muted); background: none; border-style: dashed; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; padding: 7px 20px; } button.primary:hover { background: var(--accent-dark); } button.primary.k-danger { background: var(--danger); border-color: var(--danger); } button.primary.k-danger:hover { background: var(--danger-dark); } button.primary:disabled { background: var(--off); border-color: var(--off); color: var(--off-ink); }
 .link { display: inline-flex; min-height: 26px; background: none; border: 0; padding: 2px 0; color: var(--brand); font-weight: 700; text-align: start; text-decoration: none; } .link:hover { background: none; color: var(--ink); text-decoration: underline; } button.link:disabled { background: none; }
 button.k-small { min-height: 28px; padding: 3px 10px; gap: 6px; } .k-sign { display: inline-flex; }
@@ -81,7 +82,7 @@ del, ins { border-radius: 3px; padding: 0 3px; } del { background: var(--critica
 
 /* Steps, and the foot with one primary button */
 .k-steps { display: flex; gap: 28px; } .k-steps aside { width: 225px; flex: none; } .k-steps aside h2 { margin-block-start: 0; color: var(--muted); } .k-steps ol { list-style: none; margin: 0; padding: 0; } .k-steps .k-side { flex: 1; min-width: 0; } .k-step { min-height: 40vh; }
-.k-steps ol button { width: 100%; justify-content: flex-start; text-align: start; background: none; border: 0; border-inline-start: 3px solid transparent; border-radius: 0; padding: 7px 12px; } .k-steps ol button:hover:enabled { background: var(--soft); } .k-steps ol button[aria-current] { background: var(--soft); border-inline-start-color: var(--accent); color: var(--brand); font-weight: 700; } .k-mark { width: 1.2em; }
+.k-steps ol button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: start; background: none; border: 0; border-inline-start: 3px solid transparent; border-radius: 0; padding: 7px 12px; } .k-steps ol button:hover:enabled { background: var(--soft); } .k-steps ol button[aria-current] { background: var(--soft); border-inline-start-color: var(--accent); color: var(--brand); font-weight: 700; } .k-mark { width: 1.2em; }
 .foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; border-block-start: 1px solid var(--line); margin-block-start: 22px; padding-block: 14px 0; } .foot.k-sticks { position: sticky; bottom: 0; background: var(--page); padding-block-end: 14px; z-index: 2; }
 
 /* Above the page: questions, small lists, work and notes */
