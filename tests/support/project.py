@@ -65,6 +65,8 @@ class ProjectCase(unittest.TestCase):
                 result = stop.code
         self.stderr = err.getvalue()
         self.assertIn(result, (0, 1, 3) if code is None else code if isinstance(code, tuple) else (code,), f"{args}\n{out.getvalue()}\n{self.stderr}")
+        if code is None and "--json" in args and not out.getvalue():  # Work that stopped early ends with 3 as well, and it has no result.
+            self.fail(f"no result, exit code {result}: {args}\n{self.stderr}")
         return out.getvalue()
 
     def run_json(self, *args, code: int = 0) -> dict:
