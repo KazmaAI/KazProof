@@ -897,12 +897,16 @@ class PageTests(ResultCase):
         """Every question can have an answer while a finding still waits for somebody."""
         for name in ("policy", "product", "help"):
             shutil.rmtree(self.base / name)
-        shutil.copytree(ROOT / "examples/journey", self.base, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".kazproof"))
-        self.id = self.known()
-        self.cli("init", self.config)
-        self.cli("audit", self.config, code=None)  # It holds the translations against each other, and no sentence was read that could stay without an answer.
+        self.write("policy/loans.md", "# Loans\n\nReturn a book within 21 days.\n")
+        self.write("help/en/loans.md", "# Loans\n\nReturn a book within 30 days.\n")
+        shutil.copytree(EXAMPLE / "product", self.base / "product")
+        self.check()
+        for item in self.ask("review.list", project=self.id, limit=200)["result"]["items"]:
+            if item["kind"] == "comparison":
+                self.cli("review", "accept", self.config, item["id"], "--reason", "The rule counts", "--actor", "rana")
+        self.check()
         told = self.status()
-        self.assertEqual((told["complete"], told["waiting"]["findings"]), (True, 1))
+        self.assertEqual((told["complete"], told["waiting"]["findings"], told["files"].get("waiting", 0)), (True, 2, 0))
         words = lambda: self.page.text(PAGE)
         for language, wrong, right, plain in (("en", "no question is open", "The findings below wait for a person.", "The last check is complete"), ("ar", "ولا يوجد سؤال مفتوح", "تنتظر الملاحظات أدناه المتابعة.", "آخر فحص مكتمل")):
             self.home.set(language=language)
@@ -914,6 +918,25 @@ class PageTests(ResultCase):
             self.cli("review", "triage", self.config, item["id"], "--status", "deferred", "--until", "2099-01-01T00:00:00Z", "--reason", "Both are right", "--actor", "rana")
         self.visit(anew=True)
         self.assertNotIn("تنتظر الملاحظات أدناه المتابعة.", words())
+
+    def test_documents_that_wait_for_the_next_check_were_not_read(self):
+        """`kazproof audit` alone reads no statement out of them. The program calls that complete, and the page said that every document was read."""
+        for name in ("policy", "product", "help"):
+            shutil.rmtree(self.base / name)
+        shutil.copytree(ROOT / "examples/journey", self.base, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".kazproof"))
+        self.id = self.known()
+        self.cli("init", self.config)
+        self.cli("audit", self.config, code=None)
+        told = self.status()
+        self.assertEqual((told["complete"], told["files"]["waiting"]), (True, 5))
+        for language in ("en", "ar"):
+            self.home.set(language=language)
+            self.visit(anew=True)
+            said, own = self.page.text(PAGE), json.loads((WEB / f"texts/results.{language}.json").read_text(encoding="utf-8"))
+            for key in ("now.complete", "now.complete.about", "now.complete.findings"):
+                self.assertNotIn(own[f"results.{key}"], said)
+            self.assertIn(own["results.now.incomplete"], said)
+            self.assertIn(own["results.incomplete.waiting"].format(count=5), said)
 
     def hurt(self) -> None:
         self.write("help/en/evil.md", f"# {HOSTILE}\n\nReturn a <b>book</b> within 45 days.\n\nThe {LONG} is \u202egnol\u202c for 3 days.\n")
