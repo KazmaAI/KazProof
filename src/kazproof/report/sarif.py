@@ -47,6 +47,7 @@ class Writer:
         """`roots` are the folders of the sources in one repository. Paths then start at its top, as the services that show them beside the code expect."""
         self.report, self.words, self.roots = report, Words("en"), roots or {}
         self.places, self.answers, self.proofs = {p.id: p for p in report.places}, {a.id: a for a in report.answers}, {p.id: p for p in report.proofs}
+        self.fixes = {c.id: c.correction for c in report.causes if c.correction}
         self.shown = [f for f in report.findings if f.status in SHOWN]
         self.types = list(dict.fromkeys(f.type for f in self.shown))
 
@@ -75,6 +76,9 @@ class Writer:
         shared, hidden = self.report.shared, self.report.hides
         about: dict[str, Any] = {"finding": item.id, "status": item.status, "severity": item.severity, "questions": list(item.questions), **({} if hidden("owners") else {"owner": item.owner}),
                                  **{k: x for k, x in (("impact", item.impact), ("suggestedFix", item.fix), ("reason", item.reason), ("cause", item.cause), ("supersedes", item.supersedes), ("origin", item.origin)) if x}}
+        fix = self.fixes.get(item.cause or "")
+        if fix and (words := fix.among(item.places).words):
+            about["correction"] = {"status": fix.status, "words": [{"statement": x.place, "before": x.before, "after": x.after} for x in words]}
         related = list(self.related(item))
         return {"ruleId": visible(item.type), "ruleIndex": self.types.index(item.type), "level": LEVELS[item.severity], "message": message(text), "locations": [self.place(self.places[p]) for p in item.places],
                 **({"relatedLocations": related} if related else {}), **({"partialFingerprints": {"kazproofFinding/v1": item.id}} if not (shared and hidden("ids")) else {}),

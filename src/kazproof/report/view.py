@@ -5,7 +5,7 @@ A total is never stored on its own. It is counted from the rows, and `verify` co
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 import json
 from typing import Any, Literal
@@ -214,6 +214,15 @@ class Open(Structure):
 
 
 @dataclass(frozen=True)
+class Rewording(Structure):
+    """What a correction writes at one place. Its `status` tells whether somebody has agreed to it, applied it or verified it."""
+
+    place: Text
+    before: str
+    after: Text
+
+
+@dataclass(frozen=True)
 class Correction(Structure):
     """What people do about a cause. Whoever wrote a part of it can neither approve nor verify it."""
 
@@ -225,6 +234,15 @@ class Correction(Structure):
     approved_by: str = ""
     verifier: str = ""
     reason: str = ""
+    words: tuple[Rewording, ...] = ()  # only for places whose new words are known
+
+    @property
+    def rewritten(self) -> tuple[str, ...]:
+        return tuple(x.place for x in self.words)
+
+    def among(self, places: Collection[str]) -> Correction:
+        """The same without what concerns other places."""
+        return replace(self, outstanding=tuple(p for p in self.outstanding if p in places), words=tuple(x for x in self.words if x.place in places))
 
 
 @dataclass(frozen=True)
@@ -438,6 +456,7 @@ def problems(report: Report) -> list[str]:
     linked(report.findings, "places", "places")
     linked(report.findings, "causes", "cause")
     linked([c.correction for c in report.causes if c.correction], "places", "outstanding")
+    linked([c.correction for c in report.causes if c.correction], "places", "rewritten")
     linked(report.answers, "places", "place")
     linked(report.answers, "proofs", "evidence")
     linked(report.open, "places", "place")

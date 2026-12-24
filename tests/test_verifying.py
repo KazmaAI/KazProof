@@ -1,6 +1,8 @@
 """Verification: only somebody else closes a cause, only all places together, and only if the check finds the former mistake."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 from pathlib import Path
 import sys
@@ -140,6 +142,33 @@ class ClosingTests(VerifyCase):
             self.assertEqual({store.get(ref).id for ref in item.affected}, {p["occurrence"] for p in proof["places"]}, "every affected place is recorded")
         self.assertIn("is verified", self.refuses("verify", fix["id"]))
         self.assertIn("is verified", self.refuses("applied", fix["id"]))
+
+    def test_the_report_shows_the_old_and_the_new_words(self):
+        """Once it is corrected the page only states the new words. Whoever reads the report wants to see what was changed."""
+        cause = self.approved()
+        out = self.base / "out"
+
+        def told() -> tuple[list, str, str, dict, list]:
+            self.cli("report", self.config, *(x for kind in ("json", "markdown", "csv", "sarif") for x in ("--format", kind)), "--in", "en", "--in", "ar", "--output", out)
+            view = json.loads((out / "report.json").read_text(encoding="utf-8"))
+            fix = next(c["correction"] for c in view["causes"] if c["id"] == cause)
+            rows = [x for x in csv.DictReader(io.StringIO((out / "findings.csv").read_text(encoding="utf-8-sig"))) if x["cause"] == cause]
+            sarif = [x["properties"].get("correction") for x in json.loads((out / "report.sarif").read_text(encoding="utf-8"))["runs"][0]["results"]]
+            return fix, (out / "report.en.md").read_text(encoding="utf-8"), (out / "report.ar.md").read_text(encoding="utf-8"), rows, [x for x in sarif if x]
+        fix, english, arabic, rows, sarif = told()
+        self.assertEqual([(x["before"], x["after"]) for x in fix["words"]], [(DAYS, NEW)] * 3)
+        self.assertIn("Old and new words of the correction: Approved\n", english)
+        self.assertEqual({(x["words_before"], x["words_after"]) for x in rows}, {(DAYS, NEW)})
+        self.assertEqual([(w["before"], w["after"]) for x in sarif for w in x["words"]], [(DAYS, NEW)] * 3)
+        self.corrected()
+        self.fix("applied", cause)
+        self.fix("verify", cause)
+        fix, english, arabic, rows, _ = told()
+        self.assertEqual((fix["status"], [(x["before"], x["after"]) for x in fix["words"]]), ("verified", [(DAYS, NEW)] * 3))
+        for page, head in ((english, "Old and new words of the correction: Verified"), (arabic, "الصياغة السابقة والجديدة في التصحيح: تم التحقق منه")):
+            table = page.partition(head)[2].partition("\n\n- ")[0]
+            self.assertEqual((table.count(DAYS), table.count(NEW)), (3, 3))
+        self.assertEqual({(x["words_before"], x["words_after"]) for x in rows}, {(DAYS, NEW)})
 
     def test_nothing_changed(self):
         cause = self.approved()

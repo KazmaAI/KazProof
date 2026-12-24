@@ -61,6 +61,7 @@ def tables(report: Report) -> Iterator[Table]:
         found = [proofs[e] for a in items for e in a.evidence]
         return "\n".join(dict.fromkeys(p.spot.label() for p in found)), "\n".join(dict.fromkeys(told(p.observed) for p in found if p.observed)), "\n".join(dict.fromkeys(p.id for p in found))
     lines: list[tuple[str | int | None, ...]] = []
+    words = {(c.id, x.place): (x.before, x.after) for c in report.causes if c.correction for x in c.correction.words}
     for item in report.findings:
         for ident in item.places:
             place, mine = places[ident], [answers[a] for a in item.answers if answers[a].place == ident]
@@ -69,9 +70,9 @@ def tables(report: Report) -> Iterator[Table]:
             stated = "\n".join(d.written for d in other if d.written) or told(place.stated)
             shown = "\n".join(d.shown for d in other if d.shown) if other else observed
             lines.append((item.id, item.status, item.severity, item.owner, item.type, ", ".join(sorted({a.question for a in mine})), item.title, place.text, *_place(place), stated, shown, item.detail,
-                          item.impact, item.fix, item.reason, item.cause or "", item.since or "", where, len(item.places), place.id, "\n".join(a.id for a in mine), cited))
+                          item.impact, item.fix, item.reason, item.cause or "", item.since or "", where, len(item.places), place.id, "\n".join(a.id for a in mine), cited, *words.get((item.cause, ident), ("", ""))))
     yield Table("findings", ("finding", "status", "severity", "owner", "type", "question", "title", "statement", *PLACE, "stated", "observed", "detail", "impact", "fix", "reason", "cause", "since",
-                             "evidence", "places", "place", "answers", "evidence_ids"), tuple(lines))
+                             "evidence", "places", "place", "answers", "evidence_ids", "words_before", "words_after"), tuple(lines))
     by_place: dict[str, list[Answer]] = {}
     for answer in report.answers:
         if answer.current:

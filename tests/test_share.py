@@ -185,6 +185,18 @@ class DetailTests(unittest.TestCase):
         advised = lambda *show: "kazproof watch" in WRITERS["markdown"](share(self.report, rule(self.names, ("conclusions", *show))), ("en",), ())["report.en.md"]  # noqa: E731
         self.assertEqual([advised(), advised("owners"), advised("explanations"), advised("owners", "explanations")], [False, False, False, True])
 
+    def test_the_words_of_a_correction(self):
+        """Somebody wrote them, and they tell what is still being worked on."""
+        seen = lambda *show: {"before", "after"} & self.seen(everything(share(self.report, rule(self.names, ("conclusions", *show)))))  # noqa: E731
+        self.assertEqual([seen("remarks"), seen("open"), seen(*(x for x in DETAILS if x != "remarks")), seen("remarks", "open")], [set(), set(), set(), {"before", "after"}])
+        full = [c for c in self.report.causes if c.correction and c.correction.words]
+        self.assertGreater(len(full), 2)
+        some = share(self.report, rule(self.names[1:], DETAILS))  # Whoever may not know one of the sources gets no word about it.
+        self.assertLess(sum(bool(c.correction and c.correction.words) for c in some.causes), len(full))
+
+    def test_the_name_of_the_folder_stays_inside(self):
+        self.assertNotIn("folder-inside", everything(share(replace(self.report, name="folder-inside"), rule(self.names, DETAILS))))
+
     def test_the_last_moment(self):
         given = Permissions("p", "d", (), (rule(["guide"]),))
         self.assertEqual(given.to_share("public", LATER - timedelta(seconds=1)).title, "Help center")

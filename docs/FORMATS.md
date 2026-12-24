@@ -974,7 +974,7 @@ A statement or piece of evidence that disappears keeps its last known place. If 
 | `answers` | Verdict, basis, reason and evidence for one question at one place. `current` is false for an answer that only explains an old finding. `before` is the verdict in the earlier state |
 | `proofs` | The evidence: place, status, observed value, excerpt and capture |
 | `open` | What nobody knows yet, see below |
-| `causes` | Causes that findings share, with their status, `owner`, `remedy` and `findings`. `since` is `new`, `reopened` or `resolved` compared with the earlier state. `correction` has the status, `editor`, `approved_by`, `verifier` and `reason` of the newest correction, and in `outstanding` the places that still have to follow |
+| `causes` | Causes that findings share, with their status, `owner`, `remedy` and `findings`. `since` is `new`, `reopened` or `resolved` compared with the earlier state. `correction` has the status, `editor`, `approved_by`, `verifier` and `reason` of the newest correction, and in `outstanding` the places that still have to follow. `words` lists `place`, `before` and `after` for each place of the report with new words. A page that only has to be made again has none |
 | `totals` | `table`, `by`, `total` and `counts`. The tables are `findings`, `outstanding`, `affected`, `places`, `answers`, its parts `statements`, `pages` and `versions`, `open`, `changes`, `causes` and `decisions`. The last one counts what a person has to decide next, by `dispute`, `approve`, `verify` and `triage`. A cause that was split, merged or withdrawn is not counted |
 
 `owner` is the side that has to act. `impact` is empty if nobody rated the effect, the severity is then only the default. `stated` and `observed` hold a value with `form`, `unit` and `relation`, which is `le` for "at most 30 days". `since` of a finding is `new`, `reopened`, `corrected` (nobody has verified it), `closed`, `withdrawn`, `accepted`, or `passed` if it came and went between the two states. `person` marks a reason that somebody wrote. `rests_on` lists every source that a row can quote, over all its revisions. If the comparison behind an old finding is no longer configured, all sources are listed.
@@ -994,7 +994,7 @@ A statement or piece of evidence that disappears keeps its last known place. If 
 
 `shared` names the `audience` of a [prepared report](REPORTS.md#7-a-report-for-others) and lists under `hidden` the details that its permission does not show. In such a report a hidden text is empty, an owner is `unassigned`, and records are numbered, for example `finding:3`. It is null in every other report.
 
-The CSV files are flat extracts in UTF-8 with a byte order mark. `findings.csv` has one line for each place of a finding, so count different values of `finding` for the number of findings. A cell that a spreadsheet would run as a formula starts with an apostrophe. Control characters and marks that reorder text are written as `[U+202E]`. Columns are only added at the end of a file.
+The CSV files are flat extracts in UTF-8 with a byte order mark. `findings.csv` has one line for each place of a finding, so count different values of `finding` for the number of findings. `words_before` and `words_after` hold the old and the new words of the newest correction of its cause, also before anybody approved it. `causes.csv` tells how far it got. A cell that a spreadsheet would run as a formula starts with an apostrophe. Control characters and marks that reorder text are written as `[U+202E]`. Columns are only added at the end of a file.
 
 `report.LANGUAGE.xlsx` has the sheets Summary, Findings, Statements, Evidence, Common causes, Open questions and Sources. Rows and columns are those of the CSV files, heads and fixed values are translated. All cells are texts or whole numbers. A cell holds at most 32,767 characters, a longer text ends with a note.
 
@@ -1007,6 +1007,7 @@ The CSV files are flat extracts in UTF-8 with a byte order mark. `findings.csv` 
 | `artifactLocation` | The path inside of the source, and as `uriBaseId` the name of the source. Where that source lies is not written, only described |
 | `partialFingerprints` | `kazproofFinding/v1` is the ID of the finding. It stays the same as long as the finding does |
 | `baselineState` | `new`, `unchanged` or `updated` compared with the baseline |
+| `properties` of a result | Among others `correction`, if new words were proposed: its `status`, and in `words` the `statement`, `before` and `after` of each place |
 | `properties` of the run | `notInThisFile`, `selection`, `leftOutBySelection`, `leftOutForAudience` |
 
 The PDF files are of version 1.7 with embedded fonts and an outline. They have no script, form, attachment or web link. They are not tagged for screen readers, use the HTML files for that.

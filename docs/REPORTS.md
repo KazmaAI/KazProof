@@ -123,7 +123,7 @@ Each language has two files that belong together.
 | File | Content |
 | --- | --- |
 | `brief.en.html` | One screen or one printed page: is the audit complete, how many findings has each side and how severe are they, what is most urgent, what changed, what nobody knows, which sources were read in which revision, and how many decisions wait for a person |
-| `report.en.html` | The decisions that wait for a person, with the command for each of them, and the causes that findings share, with their corrections. All findings with the exact passages, what was found instead, the lines on both sides, the evidence, other answers about the same place, and what closes them. Then open questions, changes, every statement by answer, all evidence, sources and limits |
+| `report.en.html` | The decisions that wait for a person, with the command for each of them and the page of the window that does the same, and the causes that findings share, with their corrections. All findings with the exact passages, what was found instead, the old and the new words of a correction, the lines on both sides, the evidence, other answers about the same place, and what closes them. Then open questions, changes, every statement by answer, all evidence, sources and limits |
 
 Every number in both files is a link to the rows that it counts. Copies of one mistake share one explanation if the same side has to act and the same evidence decides.
 
@@ -248,7 +248,7 @@ Wrote 9 files to shared
 | --- | --- |
 | `conclusions` | Answers that rest on a source that is not listed. Readers then learn that a statement is wrong, and nothing about the reason |
 | `explanations`, `evidence` | Reasons that rules wrote, how an answer was found and what closes a finding. Passages with values. Both only from the listed sources |
-| `remarks`, `people` | What persons wrote, and who decided what and when |
+| `remarks`, `people` | What persons wrote, and who decided what and when. The words of a correction need `remarks` and `open` |
 | `owners`, `scopes`, `revisions` | Who has to act, for which edition, plan or time a statement holds, and which revision was read when |
 | `ids` | The IDs of the records. Otherwise they are numbered, because an ID can contain a name |
 | `open`, `settled` | Open questions, and findings that are closed, withdrawn or accepted |

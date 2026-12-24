@@ -378,7 +378,7 @@ class Composer:
     def card(self, topic: Topic) -> Card:
         w, first = self.words, topic.first
         blocks: list[Block] = [self._standing(first)]
-        blocks += self._where(topic) + self._differences(topic)
+        blocks += self._where(topic) + self._differences(topic) + self._words(topic)
         facts: list[tuple[Text, Text]] = []
         told = list(dict.fromkeys(f.detail for f in topic.findings if f.detail))
         for text in [x for x in told if not any(y != x and y.startswith(x) for y in told)][:FEW]:
@@ -432,6 +432,15 @@ class Composer:
         page = self.places[topic.places[0]].kind == "page"
         columns = (w("kind"), w("written" if page else "original"), w("shown" if page else "version"), *((w("place"),) if several else ()))
         return [Heading(4, w("differences")), Table(columns, tuple(rows), widths=(18, 30, 30, 22) if several else (20, 40, 40))]
+
+    def _words(self, topic: Topic) -> list[Block]:
+        """The old and the new words of the correction, and how far it got."""
+        w, cause = self.words, self.causes.get(topic.first.cause or "")
+        found = {x.place: x for x in cause.correction.words} if cause and cause.correction else {}
+        rows = [Row((self.where(place), (Quote(x.before, place.language),) if x.before else ("–",), (Quote(x.after, place.language), *((" ", *w("still left")) if place.id in cause.correction.outstanding else ())))) for ident in topic.places if (x := found.get(ident)) for place in [self.places[ident]]]
+        if not rows:
+            return []
+        return [Heading(4, (*w("reworded"), ": ", self.named("correction", cause.correction.status))), Table((w("place"), w("words before"), w("words after")), tuple(rows), widths=(24, 38, 38))]
 
     def _also(self, topic: Topic) -> list[Block]:
         """Other answers about the same places. The side that has to act can follow from them."""
