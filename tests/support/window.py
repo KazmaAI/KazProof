@@ -4,6 +4,7 @@ from __future__ import annotations
 import http.client
 import json
 from pathlib import Path
+import socket
 import threading
 import time
 from typing import Any
@@ -28,7 +29,7 @@ class WindowCase(ProjectCase):
         self.window = server.Window(self.home, execute)
         self.server = server.listen(self.window)
         self.port = self.server.server_port
-        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread = threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True)
         thread.start()
 
         def end():
@@ -58,6 +59,22 @@ class WindowCase(ProjectCase):
         finally:
             line.close()
 
+    def raw(self, *parts: bytes, more: bool = False, seconds: float = 10) -> bytes:
+        """Everything that comes back for these bytes until the server ends the connection. `more` leaves our side open, as a caller does who is still sending."""
+        with socket.create_connection(("127.0.0.1", self.port), timeout=seconds) as line:
+            for part in parts:
+                line.sendall(part)
+            if not more:
+                line.shutdown(socket.SHUT_WR)
+            found = b""
+            while some := line.recv(1 << 16):
+                found += some
+            return found
+
+    def head(self, method: str = "POST", path: str = "/api/ask/projects.list", *lines: str) -> bytes:
+        """The head of a request that is allowed, with these lines more."""
+        return "\r\n".join([f"{method} {path} HTTP/1.1", f"Host: 127.0.0.1:{self.port}", f"X-KazProof-Key: {self.window.key}", *lines, "", ""]).encode("latin-1")
+
     def call(self, address: str, /, **given: Any) -> dict[str, Any]:
         return json.loads(self.send("POST", address, json.dumps(given).encode("utf-8"))[2])
 
@@ -75,6 +92,14 @@ class WindowCase(ProjectCase):
             time.sleep(0.02)
         self.assertEqual(now["state"], state, now)
         return now
+
+    def sample(self, page: Any, path: str = "/sample") -> None:
+        """Open the page with every building block. The window itself does not know it."""
+        self.window.web["/sample.js"] = Path(__file__).with_name("sample.js")
+        page.open(self.address())
+        page.wait("document.body.dataset.ready")
+        page.js(f"(async () => {{ const {{ app }} = await import('/app.js'), sample = await import('/sample.js'); globalThis.app = app; globalThis.seen = sample.seen; if (!app.pages.includes(sample.pages[0])) app.pages.push(...sample.pages); app.go({json.dumps(path)}); }})()")
+        page.wait(f"location.hash === {json.dumps('#' + path)} && document.body.dataset.ready !== '1' && !document.querySelector('#page[aria-busy=true]')")
 
     def known(self, path: Path | None = None) -> str:
         """The ID of a project that the window knows."""
