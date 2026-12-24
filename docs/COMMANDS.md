@@ -24,7 +24,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 - `baseline`: [freeze](#kazproof-baseline-freeze), [verify](#kazproof-baseline-verify), [compare](#kazproof-baseline-compare), [list](#kazproof-baseline-list), [promote](#kazproof-baseline-promote), [rollback](#kazproof-baseline-rollback)
 - `change`: [check](#kazproof-change-check), [comment](#kazproof-change-comment)
 - `settings`: [show](#kazproof-settings-show), [change](#kazproof-settings-change)
-- `agent`: [serve](#kazproof-agent-serve), [skill](#kazproof-agent-skill)
+- `agent`: [serve](#kazproof-agent-serve), [skill](#kazproof-agent-skill), [prompt install](#kazproof-agent-prompt-install), [prompt work](#kazproof-agent-prompt-work)
 - `setup`: [show](#kazproof-setup-show), [add](#kazproof-setup-add), [remove](#kazproof-setup-remove)
 
 ## kazproof doctor
@@ -1588,6 +1588,39 @@ kazproof agent skill --output FOLDER [--json]
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `--output` | Where the folder kazproof is put. An existing one is only replaced if nobody changed it | required |
+
+## kazproof agent prompt install
+
+Print the prompt with which an agent installs KazProof from the files of a release
+
+```sh
+kazproof agent prompt install [FOLDER] [--json] [--in VALUE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `FOLDER` | Folder with the files of a release on this computer. Without it the prompt has marked places to fill in | none |
+| `--in` | Language of the prompt. The agent answers in the language of the person. Allowed: `en`, `ar` | `en` |
+
+## kazproof agent prompt work
+
+Print the prompt with which an agent checks documents and explains the result
+
+```sh
+kazproof agent prompt work [PROJECT] [--json] [--task VALUE] [--documents PATH…] [--decided-by PATH…] [--language TAG…] [--place FOLDER] [--earlier PATH] [--permissions FILE] [--in VALUE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `PROJECT` | Project file. Leave it out and name folders with `--documents` for a new check | none |
+| `--task` | First: a first check. explain: what the last check found and what waits for a person. earlier: take over an earlier audit, first as a trial run. Allowed: `first`, `explain`, `earlier` | `first` |
+| `--documents` | A folder with documents to check, repeatable | none |
+| `--decided-by` | A folder with documents that decide what is right, repeatable | none |
+| `--language` | Language of the documents such as en or ar, the main one first, repeatable | none |
+| `--place` | The new folder that the agent makes for the check of `--documents` | none |
+| `--earlier` | Folder or ZIP file of the earlier audit, for `--task` earlier | none |
+| `--permissions` | The permission file that the commands of the prompt name. Default is the one that the window uses for this project. The file lies outside of the project |  |
+| `--in` | Language of the prompt. The agent answers in the language of the person. Allowed: `en`, `ar` | `en` |
 
 ## kazproof access
 

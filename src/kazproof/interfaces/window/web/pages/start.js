@@ -59,7 +59,7 @@ function projects(root, app) {
   put(root, title(app.t("start.projects")), muted(app.t("start.lead")));
   if (app.lost) put(root, state("warn", app.t("start.lost")));
   if (!app.person) put(root, person(app));
-  const ways = row(primary(app.t("start.new.go"), () => { draft = fresh(); app.go("/new"); }), button(app.t("start.open"), () => app.go("/open")), button(app.t("start.import"), () => app.go("/import")), button(app.t("start.example.try"), () => app.go("/example")));
+  const ways = row(primary(app.t("start.new.go"), () => { draft = fresh(); app.go("/new"); }), button(app.t("start.open"), () => app.go("/open")), button(app.t("start.import"), () => app.go("/import")), button(app.t("start.example.try"), () => app.go("/example")), button(app.t("agents.title"), () => app.go("/agents")));
   if (!app.projects.length) { put(root, card(head(app.t("start.none")), text(app.t("start.none.why")), ways)); return; }
   const rest = app.projects.slice(FEW), list = el("div", {}, app.projects.slice(0, FEW).map((x) => project(app, x)));
   put(root, ways, head(app.t("start.recent")), list);
