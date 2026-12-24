@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import ast
 from contextlib import redirect_stderr, redirect_stdout
+import ctypes
 import hashlib
 import http.server
 import importlib
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import subprocess
@@ -41,6 +42,7 @@ from support.window import WindowCase
 WINDOWS = sys.platform == "win32"
 VERSION = kazproof.__version__
 REAL_RUNNING = setup.running
+REAL_SHOW = cli.show_address
 SETTINGS = b'{"version": 1, "projects": ["C:/work/project.toml"], "person": "Kim Example", "language": "ar", "look": "dark"}'
 
 
@@ -425,6 +427,26 @@ class StartTests(Folder):
             self.assertEqual(cli.main(["app", "--window"]), 2)
         self.assertIn("no browser", told.getvalue())
 
+    def test_the_box_knows_what_the_program_says(self):
+        """The real sentences of `cli.py`. If one of them changes there, the box would only say that something did not work."""
+        self.stand.registry.everyone = {}
+        real, only = program.running, program.Only(self.place)
+        self.addCleanup(only.give_back)
+
+        def closed(_):
+            raise PermissionError(13, "refused by the computer")
+        changes = (patch("webbrowser.open", lambda address: False), patch.object(program, "running", lambda *given: real(*given, seconds=0.2)), patch.object(program.Only, "take", closed))
+        for (begins, english, arabic), change in zip(program.KNOWN, changes, strict=True):
+            if "gives no answer" in begins:
+                only.take()
+            with self.subTest(begins), change, patch.object(cli, "show_address", REAL_SHOW):
+                for language, words in (("en", english), ("ar", arabic)):
+                    desktop.put(self.place / "window.json", json.dumps({"language": language}).encode())
+                    said = []
+                    self.assertEqual(program.main([], tell=lambda title, text: said.append(text)), 2)
+                    self.assertTrue(said[0].startswith(words), said)
+            only.give_back()
+
 
 class SilentTests(Folder):
     """What the Start menu starts has no console. A failure gets into the log and onto the screen."""
@@ -466,7 +488,7 @@ class SilentTests(Folder):
                     got, said, log = self.main(answer, language)
                     self.assertEqual((got, len(said), said[0][0]), (code, 1, title))
                     self.assertIn(words, said[0][1])
-                    self.assertIn(str(self.base / program.LOG), said[0][1])
+                    self.assertIn(str(self.base / program.LOG), said[0][1].replace("\u202c\n\u202a", ""))  # A long one stands on several lines in Arabic.
                     self.assertIn(words, log)
                     self.assertIn(f"ended with {code}", log)
                     self.assertNotIn("SECRET", log + said[0][1])
@@ -498,11 +520,23 @@ class SilentTests(Folder):
                         for line in rest.split("\n"):  # Each English line, and the path, keeps its own direction.
                             self.assertEqual(bool(re.search("[A-Za-z]", re.sub("KazProof", "", line))), line.startswith("\u202a") and line.endswith("\u202c"), line)
 
-    def test_the_sentences_that_the_box_knows(self):
-        """They stand in `cli.py`. If one of them changes there, the box would no longer know it."""
-        held = (ROOT / "src/kazproof/interfaces/cli.py").read_text(encoding="utf-8")
-        for begins, *_ in program.KNOWN:
-            self.assertIn(begins, held)
+    def test_the_box_says_nothing_twice(self):
+        """In English, the words of the program can be the same sentence again. What Windows said is not in the first one, so it stays."""
+        for reason, twice in (("KazProof runs already and gives no answer. Wait two minutes", True), ("the window could not be opened (No space left on device)", False), ("something new", False)):
+            for language, head in (("en", "The words of the program:"), ("ar", "رسالة KazProof، بالإنجليزية:")):
+                text = program.told(language, reason, Path("x.log"))[1]
+                self.assertEqual(head not in text, twice and language == "en", text)
+                self.assertIn("x.log", text)
+
+    def test_a_long_path_between_arabic_lines(self):
+        """A line that begins with the sign between two folders shows it at the wrong end."""
+        path = PureWindowsPath("C:/Users/Somebody with a very long name/AppData/Local/KazProof/window.log")
+        lines = [x.strip("\u202a\u202c") for x in program.told("ar", "x", path)[1].partition("هذا الملف:\n")[2].split("\n")]
+        self.assertEqual("".join(lines), str(path))
+        self.assertGreater(len(lines), 1)
+        self.assertTrue(all(len(x) < 50 and not x.startswith("\\") for x in lines), lines)
+        short = PureWindowsPath("C:/Users/Kim/AppData/Local/KazProof/window.log")
+        self.assertIn(f"\u202a{short}\u202c", program.told("ar", "x", short)[1])
 
     def test_the_log_stays_small_and_ends_nothing(self):
         path = self.base / "x.log"
@@ -920,7 +954,9 @@ class InstallTests(SetupCase):
         """The test itself was started by whoever is signed in, or by a service, where nobody is."""
         runs, signed = computer.accounts()
         self.assertEqual(runs.casefold(), os.environ["USERNAME"].casefold())
-        self.assertIn(signed.casefold(), (runs.casefold(), ""))
+        session = ctypes.c_ulong()
+        self.assertTrue(ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session)))
+        self.assertIn(signed.casefold(), (runs.casefold(),) if session.value else (runs.casefold(), ""))  # Only services are in number 0. An empty name anywhere else would let every account through.
 
     def test_a_folder_whose_name_windows_would_change(self):
         """`A %OS% B` is a possible name of a person. Windows puts the value of the variable into the link and the entry, so they would lead to a folder that does not exist."""
@@ -1623,6 +1659,7 @@ class WholeTests(Folder):
             until(lambda: [w for w in script.windows() if w[0] in program.noted(own).get("browsers", []) and "KazProof" in w[1]], 60)
             numbers = program.noted(own)["browsers"]
             self.assertEqual([w for w in script.windows() if w[0] not in numbers], [])
+            self.assertFalse([w for w in script.windows() if ctypes.windll.user32.IsIconic(ctypes.c_void_p(w[2]))])  # The black window was small, and this one is not.
             facts = program.noted(own)
             StartTests.leave(self, server.knock(facts["port"], facts["secret"]))
             until(lambda: not (own / program.NOTE).exists())
@@ -1641,6 +1678,7 @@ class WholeTests(Folder):
         try:
             number, title, window = until(lambda: [w for w in script.windows() if w[1].strip("\u202b\u202c") in (setup.say("en", "windows.setup"), setup.say("ar", "windows.setup")) and w[0] != script.made.number], 60)[0]
             until(lambda: [w[0] for w in script.windows()] == [number])
+            self.assertFalse(ctypes.windll.user32.IsIconic(ctypes.c_void_p(window)))
             script.close(window)
             until(lambda: not script.windows())
             number = None

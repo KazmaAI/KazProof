@@ -20,6 +20,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import time
 import traceback
@@ -196,12 +197,17 @@ def box(title: str, text: str) -> None:
 
 def told(language: str, reason: str, file: Path, problem: BaseException | None = None) -> tuple[str, str]:
     """Title and text of the box. The words of the program and the path run from left to right, also between Arabic lines."""
-    said = PART if isinstance(problem, ImportError) else DEFECT if isinstance(problem, Exception) else next((x[1:] for x in KNOWN if reason.startswith(x[0])), OTHER)
+    known = None if problem else next((x[1:] for x in KNOWN if reason.startswith(x[0])), None)
+    said = PART if isinstance(problem, ImportError) else DEFECT if isinstance(problem, Exception) else known or OTHER
 
     def own(text: str) -> str:
         return "\n".join(f"\u202a{x}\u202c" for x in text.splitlines() if x.strip()) if language == "ar" else text
+    # Where Windows breaks a long path, the next line begins with its sign between two folders, and in Arabic that sign jumps to the other end. So the break comes after the sign.
+    path = re.sub(r"(.{1,45}\\)(?=.)", r"\1\n", str(file)) if language == "ar" and len(str(file)) > 50 else str(file)
     title, text = BOX[language]
-    return title, text.format(first=said[language == "ar"], reason=own(reason[-600:]), file=own(str(file)))
+    if known and language == "en" and "(" not in reason:  # The same sentence twice. In brackets stand the words of Windows, which say more.
+        text = text.replace("The words of the program:\n{reason}\n\n", "")
+    return title, text.format(first=said[language == "ar"], reason=own(reason[-600:]), file=own(path))
 
 
 class Log(io.TextIOBase):
