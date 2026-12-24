@@ -37,6 +37,7 @@ import time
 from typing import Any
 import zipfile
 
+from ...sources.programs import find
 from .computer import EXPANDED, NUMBER, TEXT, Computer
 from .program import FILES, MODULE, STARTED, Only
 
@@ -384,7 +385,7 @@ def state(computer: Computer) -> dict[str, Any]:
     """How KazProof is put on this computer. Nothing is changed."""
     way, runs = running(computer)
     found = listing(computer) if computer.windows else None
-    usual = answers(computer) if computer.windows else shutil.which("kazproof")
+    usual = answers(computer) if computer.windows else find("kazproof")
     own = (runs.command, Layout(computer).command if found is None or found.way == way else None)
     return {"way": way, "windows": computer.windows, "python": sys.version.split()[0], "folder": str(computer.programs if way == SETUP else Path(__file__).parents[2]), "settings": str(computer.settings),
             "parts": {p: computer.windows and present(computer, p) for p in OPTIONAL}, "found": str(usual or ""), "another": computer.windows and usual is not None and usual not in own, "listed": list(found.parts) if found else []}

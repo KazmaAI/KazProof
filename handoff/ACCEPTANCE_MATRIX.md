@@ -16,10 +16,10 @@ Code lies below `src/kazproof/` unless the path begins with `tools`, `examples` 
 
 | Status | Register | Plan | Design | Quality | All |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `IMPLEMENTED_AND_TESTED` | 58 | 35 | 35 | 28 | 156 |
+| `IMPLEMENTED_AND_TESTED` | 64 | 35 | 35 | 28 | 162 |
 | `IMPLEMENTED_AWAITING_INDEPENDENT_REVIEW` | 0 | 1 | 0 | 4 | 5 |
-| `PARTIAL` | 0 | 2 | 1 | 1 | 4 |
-| `BLOCKED` | 14 | 0 | 0 | 5 | 19 |
+| `PARTIAL` | 1 | 2 | 1 | 1 | 5 |
+| `BLOCKED` | 15 | 0 | 0 | 5 | 20 |
 | `NOT_IMPLEMENTED` | 0 | 0 | 1 | 0 | 1 |
 
 ## Register
@@ -98,6 +98,14 @@ Code lies below `src/kazproof/` unless the path begins with `tools`, `examples` 
 | S12-02 | `IMPLEMENTED_AND_TESTED` | `tools/release.py`, `tools/commands.py`, `docs/COMMANDS.md` | `test_packing`, `test_own_guides` | [S12](../evidence/S12.md), [readiness](RELEASE_READINESS.md) | The files are not signed. macOS was never tried |
 | S12-03 | `BLOCKED` | - | - | - | Needs all independent acceptances and the decision of the owner |
 | S12-04 | `BLOCKED` | - | - | - | Decisions P01, P04 and P06 of the owner |
+| S13-01 | `IMPLEMENTED_AND_TESTED` | `interfaces/window/server.py`, `interfaces/window/jobs.py`, `interfaces/window/home.py`, `app/waiting.py` | `test_window`, `test_window_frame` | [S13](../evidence/S13.md) | Tried with Chrome and Edge on Windows. No other browser and no screen reader |
+| S13-02 | `IMPLEMENTED_AND_TESTED` | `interfaces/window/actions/start.py`, `interfaces/window/needs.py`, `app/starting.py` | `test_window_start`, `test_window_needs` | [S13](../evidence/S13.md) | No program was really installed. The tests use a stand-in for `winget` |
+| S13-03 | `IMPLEMENTED_AND_TESTED` | `interfaces/window/actions/results.py`, `interfaces/window/actions/review.py`, `app/overview.py`, `app/listing.py` | `test_window_results`, `test_window_review` | [S13](../evidence/S13.md) | Sentences that the program writes stay English in the Arabic window |
+| S13-04 | `IMPLEMENTED_AND_TESTED` | `interfaces/window/actions/correct.py`, `interfaces/window/actions/approve.py`, `app/keeping.py` | `test_window_correct`, `test_window_approve` | [S13](../evidence/S13.md) | - |
+| S13-05 | `IMPLEMENTED_AND_TESTED` | `interfaces/window/actions/reports.py`, `interfaces/window/web/pages/settings.js` | `test_window_reports` | [S13](../evidence/S13.md) | - |
+| S13-06 | `IMPLEMENTED_AND_TESTED` | `interfaces/window/setup.py`, `interfaces/window/computer.py`, `interfaces/window/program.py`, `tools/setup_file.py` | `test_window_windows` | [S13](../evidence/S13.md) | Windows only. The file is not signed, so Windows warns about it |
+| S13-07 | `PARTIAL` | `tools/release.py` | `test_window` | [S13](../evidence/S13.md) | The trials and attacks are running |
+| S13-08 | `BLOCKED` | - | - | - | Independent acceptance of S13 |
 
 ## Plan
 

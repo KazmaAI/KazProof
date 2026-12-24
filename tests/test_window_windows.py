@@ -1107,7 +1107,7 @@ class PageTests(WindowCase):
             desktop.put(scripts / name, name.encode())
         self.runs = setup.Running(scripts / "pythonw.exe", scripts / "kazproof.exe", self.base / "pip/kazproof.ico")
         self.way = setup.PIP
-        for one in (patch.object(setup, "running", lambda here: (self.way, self.runs)), patch.object(computer, "here", lambda: self.stand.computer), patch.object(setup.sys, "base_prefix", "C:/Python"), patch.object(setup.shutil, "which", lambda name: None)):
+        for one in (patch.object(setup, "running", lambda here: (self.way, self.runs)), patch.object(computer, "here", lambda: self.stand.computer), patch.object(setup.sys, "base_prefix", "C:/Python"), patch.object(setup, "find", lambda name: None)):
             one.start()
             self.addCleanup(one.stop)
 
