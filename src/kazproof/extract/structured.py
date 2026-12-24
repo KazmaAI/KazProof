@@ -645,4 +645,9 @@ PARSERS: dict[str, Callable[[str], Node]] = {
 def parse(text: str, media_type: str) -> Node:
     if media_type not in PARSERS:
         raise Malformed(f"{media_type} holds no structured keys")
-    return PARSERS[media_type](text)
+    try:
+        return PARSERS[media_type](text)
+    except (ValueError, ArithmeticError) as error:  # Python reads numbers of many thousand digits only on demand.
+        if isinstance(error, InvalidInput):
+            raise
+        raise Malformed(f"it holds a value that cannot be read: {str(error).partition(';')[0][:100] or type(error).__name__}") from None

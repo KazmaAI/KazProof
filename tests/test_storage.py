@@ -74,6 +74,92 @@ class BlobTests(unittest.TestCase):
         self.assertFalse([p for p in self.blobs.root.rglob("*") if p.is_file()])
 
 
+class TogetherTests(Workspace):
+    """A step with several parts, and trials within it."""
+
+    def setUp(self):
+        super().setUp()
+        self.seed()
+        self.text = "In the step".encode()
+
+    def state(self) -> tuple[object, ...]:
+        return self.store.last_event(), self.store.get("claim:retention"), self.store.runs(), sorted(self.store.blobs)
+
+    def step(self) -> None:
+        self.store.blobs.put(self.text)
+        with self.store.change("one", actor="tester") as change:
+            change.save(claim(text="First part."))
+        self.store.start_run("audit", "a" * 64, owner="tester").finish("completed", {})
+        with self.store.change("two", actor="tester") as change:
+            change.save(claim(text="Second part."))
+
+    def test_all_parts_are_stored_at_the_end(self):
+        with self.store.together():
+            self.step()
+            self.assertEqual(self.store.get("claim:retention").text, "Second part.")
+            with Store.open(self.root, readonly=True) as other:
+                self.assertEqual(other.get("claim:retention").rev, 1, "nobody else sees a part")
+            self.assertEqual(list(BlobStore(self.root / "blobs")), [])
+        self.assertEqual([c.text for c in self.store.history("claim:retention")][1:], ["First part.", "Second part."])
+        self.assertEqual([x.status for x in self.store.runs()], ["completed"])
+        self.assertEqual([self.store.blobs.get(d) for d in self.store.blobs], [self.text])
+        self.assertFalse(self.store.problems())
+
+    def test_a_refusal_or_an_interruption_leaves_nothing(self):
+        before = self.state()
+        for error in (InvalidInput("refused"), KeyboardInterrupt(), OSError("disk full")):
+            with self.assertRaises(type(error)), self.store.together():
+                self.step()
+                raise error
+            self.assertEqual(self.state(), before)
+        self.step()
+        self.assertEqual(self.store.get("claim:retention").text, "Second part.")
+
+    def test_content_that_cannot_be_written_stops_the_whole_step(self):
+        before = self.state()
+        with patch("kazproof.storage.blobs.os.replace", side_effect=OSError("disk full")), self.assertRaises(OSError), self.store.together():
+            self.step()
+        self.assertEqual(self.state(), before)
+
+    def test_a_trial_within_a_step_is_forgotten_and_the_step_goes_on(self):
+        with self.store.together():
+            self.step()
+            with self.store.preview():
+                other = self.store.blobs.put(b"In the trial")
+                with self.store.change("trial", actor="tester") as change:
+                    change.save(claim(text="Only a trial."))
+                self.assertEqual(self.store.blobs.get(self.store.blobs.put(self.text)), self.text)
+                self.assertEqual(self.store.get("claim:retention").text, "Only a trial.")
+                with self.assertRaises(InvalidInput), self.store.preview():
+                    pass
+            self.assertEqual(self.store.get("claim:retention").text, "Second part.")
+            self.assertFalse(self.store.blobs.has(other))
+            with self.store.change("three", actor="tester") as change:
+                change.save(claim(text="Third part."))
+        self.assertEqual([c.rev for c in self.store.history("claim:retention")], [1, 2, 3, 4])
+        self.assertEqual([self.store.blobs.get(d) for d in self.store.blobs], [self.text])
+        with self.store.preview():
+            self.step()
+        self.assertEqual(self.store.get("claim:retention").text, "Third part.")
+
+    def test_steps_do_not_mix_with_changes_or_each_other(self):
+        for outer in (self.store.together, self.store.preview, lambda: self.store.change("x", actor="tester")):
+            with outer(), self.assertRaises(InvalidInput), self.store.together():
+                pass
+        with self.store.change("x", actor="tester"), self.assertRaises(InvalidInput), self.store.preview():
+            pass
+
+    def test_damaged_content_is_replaced_in_a_step_too(self):
+        digest = self.store.blobs.put(self.text)
+        path = self.store.blobs.path(digest)
+        os.chmod(path, 0o600)
+        path.write_bytes(bytes(reversed(self.text)))
+        with self.store.together():
+            self.assertEqual(self.store.blobs.put(self.text), digest)
+            self.assertEqual(self.store.blobs.get(digest), self.text)
+        self.assertEqual(path.read_bytes(), self.text)
+
+
 class StoreTests(Workspace):
     def test_revisions_history_and_references(self):
         self.seed()

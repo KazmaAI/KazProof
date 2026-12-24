@@ -31,12 +31,12 @@ class Steps:
         return self.outcome["result"]["fix"]
 
     def state(self) -> tuple[object, ...]:
-        """New evidence can give a cause other words. That is no step of a correction."""
+        """Every record with its revisions, every run and all content."""
         with Store.open(load_project(self.config).state, readonly=True) as store:
-            return *(sum(x.rev for x in store.heads(k)) for k in ("remediation", "receipt")), [(c.id, c.status, c.members) for c in store.heads("cause")]
+            return store.last_event(), [x.ref for k in r.KINDS for x in store.heads(k)], [(x.id, x.status) for x in store.runs()], sorted(store.blobs)
 
     def refuses(self, action: str, ident: str, *args: object, actor: str = "", reason: str = "Read every page") -> str:
-        """The step is refused, and neither the correction nor its cause has changed."""
+        """The step is refused, and nothing at all has changed."""
         before = self.state()
         self.cli("fix", action, self.config, ident, "--actor", actor or ("lee" if action == "applied" else "ann"), *(("--reason", reason) if action == "verify" else ()), *args, code=2)
         self.assertEqual(self.state(), before)

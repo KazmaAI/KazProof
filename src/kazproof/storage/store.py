@@ -197,7 +197,8 @@ class Store:
         self.clock = clock
         self.blobs = BlobStore(root / "blobs")
         self._depth = 0
-        self._preview = False
+        self._outer = False  # Changes are parts of a longer transaction.
+        self._within = False  # A trial is under way.
         row = db.execute("SELECT value FROM meta WHERE key='project'").fetchone()
         if row is None:
             raise IntegrityError("the workspace has no project name, restore a backup")
@@ -311,22 +312,39 @@ class Store:
         if self._depth:
             yield
             return
-        if self._preview:
+        if self._outer:
             self.db.execute("SAVEPOINT change")
         else:
             self._begin()
         self._depth = 1
         try:
             yield
-            self.db.execute("RELEASE change" if self._preview else "COMMIT")
+            self.db.execute("RELEASE change" if self._outer else "COMMIT")
         except BaseException:
             if self.db.in_transaction:
-                self.db.execute("ROLLBACK TO change" if self._preview else "ROLLBACK")
-                if self._preview:
+                self.db.execute("ROLLBACK TO change" if self._outer else "ROLLBACK")
+                if self._outer:
                     self.db.execute("RELEASE change")
             raise
         finally:
             self._depth = 0
+
+    @contextmanager
+    def together(self) -> Iterator[None]:
+        """All changes of a step with several parts are stored at its end, or none if it is refused, fails or is interrupted. Other writers wait until then."""
+        if self._depth or self._outer:
+            raise InvalidInput("finish the current change before starting a step")
+        self._begin()
+        self._outer, blobs = True, self.blobs
+        self.blobs = staged = blobs.staged()
+        try:
+            yield
+            staged.keep()
+            self.db.execute("COMMIT")
+        finally:
+            self._outer, self.blobs = False, blobs
+            if self.db.in_transaction:
+                self.db.execute("ROLLBACK")
 
     def _begin(self) -> None:
         if self.readonly:
@@ -341,17 +359,23 @@ class Store:
     @contextmanager
     def preview(self) -> Iterator[None]:
         """Changes and content inside the block are visible to it and never stored. Other writers wait until it ends."""
-        if self._depth or self._preview:
+        if self._depth or self._within:
             raise InvalidInput("finish the current change before starting a preview")
-        self._begin()
-        self._preview, blobs = True, self.blobs
+        if self._outer:  # A trial within a step, which goes on afterwards.
+            self.db.execute("SAVEPOINT trial")
+        else:
+            self._begin()
+        outer, blobs = self._outer, self.blobs
+        self._outer = self._within = True
         self.blobs = blobs.staged()
         try:
             yield
         finally:
-            self._preview, self.blobs = False, blobs
+            self._outer, self._within, self.blobs = outer, False, blobs
             if self.db.in_transaction:
-                self.db.execute("ROLLBACK")
+                self.db.execute("ROLLBACK TO trial" if outer else "ROLLBACK")
+                if outer:
+                    self.db.execute("RELEASE trial")
 
     @contextmanager
     def change(self, operation: str, *, actor: str, reason: str = "", run: RunHandle | None = None) -> Iterator[Change]:

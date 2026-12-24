@@ -272,6 +272,16 @@ Applies to S09.
 
 A program inside can write into its own results, so an example that wants to look right can do so. The isolation protects the computer. The review of the example protects the result. Applies to S09.
 
+## D036 · A step with several parts is stored whole or not at all · initial design
+
+24 December 2026. `fix applied` and `fix verify` capture the sources, evaluate them and then decide whether the correction can be recorded. When they refused, the captures, the new wording of statements and sometimes new members of the cause stayed. A review of the pull request noticed it.
+
+- **A refusal leaves no trace.** Both steps run in one transaction, and content is written only at its end. The earlier behaviour was not wrong in what it recorded, but nobody can explain a history in which a refused step changed something.
+- **Evaluations go on in batches.** `audit` and `watch` still store each batch, because they can take long and continue after an interruption. They refuse nothing after they began.
+- **The price is a longer lock.** Other writers wait until the step ends or are refused. Reading goes on.
+
+Applies to S08, S10 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

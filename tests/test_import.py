@@ -168,7 +168,7 @@ class RejectionTests(ImportCase):
         for member in (n for n in original if n.endswith(".jsonl")):
             rows = [json.loads(x) for x in original[member].splitlines()]
             for name in sorted({k for row in rows for k in row} | {"english_claim_id", "repo_claim_id", "inherited_from"}):
-                for value in ([], ["x"], {}, {"a": 1}, 7, True, None, "", "\u0000"):
+                for value in ([], ["x"], {}, {"a": 1}, 7, True, None, "", "\u0000", "1" * 5000):
                     changed = archive.jsonl([{**rows[0], name: value}, *rows[1:]])
                     path = archive.write_zip(self.base / "typed.zip", archive.build({**original, member: changed}))
                     with self.subTest(member=member, name=name, value=value), Archive(path) as source:

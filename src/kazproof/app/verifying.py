@@ -146,9 +146,9 @@ def _exact(store: Store, item: r.Remediation, spot: Spot) -> bool:
 
 
 def applied(config: Path, ident: str, *, summary: str = "", as_of: str | None = None, state_dir: Path | None = None, actor: str, clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:
-    """Look at the sources again after somebody changed them. Whoever wrote other words than the approved ones counts as an editor."""
+    """Look at the sources again after somebody changed them. Whoever wrote other words than the approved ones counts as an editor. A refusal leaves no trace."""
     project = load_project(config, state_dir=state_dir, permissions=permissions)
-    with open_store(project, readonly=False, clock=clock) as store:
+    with open_store(project, readonly=False, clock=clock) as store, store.together():
         cause, item = _named(store, ident)
         moment = _moment(store, project, as_of, clock)
         if item is not None and item.status == "proposed":
@@ -208,10 +208,10 @@ def _unrecorded(store: Store, item: r.Remediation, found: Iterable[Spot]) -> lis
 
 
 def verify(config: Path, ident: str, *, reason: str, inspected: Collection[str] = (), as_of: str | None = None, state_dir: Path | None = None, actor: str, clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:
-    """Judge the new state and the former one again. `inspected` names places that the verifier read because no rule can judge them."""
+    """Judge the new state and the former one again. `inspected` names places that the verifier read because no rule can judge them. A refusal leaves no trace."""
     why = given(reason, "a verification")
     project = load_project(config, state_dir=state_dir, permissions=permissions)
-    with open_store(project, readonly=False, clock=clock) as store:
+    with open_store(project, readonly=False, clock=clock) as store, store.together():
         cause, item = _named(store, ident)
         moment = _moment(store, project, as_of, clock)
         if item is None or item.status not in ("applied", "awaiting_verification"):

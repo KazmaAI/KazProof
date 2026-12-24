@@ -98,6 +98,10 @@ class StructuredTests(unittest.TestCase):
                            ("application/toml", "a = "), ("text/csv", "a,b\n1\n"), ("text/csv", "a,a\n1,2\n"), ("text/x-ini", "novalue\n")]:
             with self.subTest(text=text), self.assertRaises(Malformed):
                 parse(text, kind)
+        many = "1" * 5000  # Python converts so many digits only on demand.
+        for kind, text in [("application/json", f'{{"a": {many}}}'), ("application/json", f'{{"a": 1e{many}}}'), ("application/jsonl", f'{{"a": {many}}}\n'), ("application/toml", f"a = {many}\n"), ("application/yaml", f"a: {many}\n"), ("application/yaml", f"a: 1e{many}\n")]:
+            with self.subTest(kind=kind, text=text[:12]), self.assertRaisesRegex(Malformed, "cannot be read"):
+                parse(text, kind)
         for body in (b'<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>', b"<a><b></a>", b""):
             with self.assertRaises(Malformed):
                 parse_xml(body)

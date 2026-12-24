@@ -85,7 +85,7 @@ class BlobStore:
                     if _DIGEST.fullmatch(folder.name + path.name):
                         yield folder.name + path.name
 
-    def staged(self) -> BlobStore:
+    def staged(self) -> _Staged:
         """The same content, and room for more that is forgotten."""
         return _Staged(self)
 
@@ -109,9 +109,17 @@ class _Staged(BlobStore):
 
     def put(self, data: bytes) -> str:
         digest = digest_bytes(data)
-        if not self._below.has(digest):
+        try:
+            self._below.get(digest)
+        except (NotFound, IntegrityError):  # Damaged content is replaced like in the store itself.
             self._new[digest] = bytes(data)
         return digest
+
+    def keep(self) -> None:
+        """Store what was only kept in memory."""
+        for data in self._new.values():
+            self._below.put(data)
+        self._new.clear()
 
     def get(self, digest: str) -> bytes:
         return self._new[digest] if digest in self._new else self._below.get(digest)

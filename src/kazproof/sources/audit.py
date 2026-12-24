@@ -317,7 +317,7 @@ def _claim(item: Row, audit: Audit, problems: Problems) -> None:
         problems.add(item.where, f"uses the verdict {data['verdict']}, map it under verdicts in archive.json")
     others = data.get("also_at", [])
     numbers = [data.get("line"), *(others if isinstance(others, list) else [None])]
-    if any(type(n) is not int and not (isinstance(n, str) and n.isdecimal()) or int(n) < 1 for n in numbers):
+    if any(type(n) is not int and not (isinstance(n, str) and n.isdecimal() and len(n) < 10) or int(n) < 1 for n in numbers):
         problems.add(item.where, "needs positive line numbers")
     cited = data.get("evidence", [])
     if not isinstance(cited, list) or any(citation(t) is None for t in cited):

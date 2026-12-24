@@ -9,7 +9,7 @@ from ..domain.errors import InvalidInput
 from ..domain.records import Receipt
 from ..domain.scope import Scope
 from ..domain.wire import is_time
-from ..extract.structured import Malformed, parse_json
+from ..extract.structured import Malformed, parse
 from ..extract.text import Text
 from ..extract.xml import Xml, parse_xml
 
@@ -53,7 +53,7 @@ def _junit(root: Xml) -> list[Result]:
 
 
 def _native(text: Text) -> list[Result]:
-    root = parse_json(text.text)
+    root = parse(text.text, "application/json")
     data = root.plain()
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise Malformed("this JSON file holds no kazproof.receipts")
