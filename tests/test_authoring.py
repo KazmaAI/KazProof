@@ -9,6 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.evidence.links import decisions
 from kazproof.extract.text import Text, Undecodable
 from kazproof.project import load_project
 from kazproof.storage.store import Store
@@ -172,6 +173,19 @@ class AuthoringTests(ProjectCase):
         self.assertEqual(store.get("claim:retention").predicate.value, Decimal("30.5"))
         self.assertEqual(store.get("occ:help-en").claim, "claim:retention@2")
         self.assertEqual([o.state for o in store.history("occ:retention.2")], ["current", "removed"])
+
+    def test_the_answer_for_a_removed_statement_counts_no_longer(self):
+        self.cli("snapshot", self.config)
+        self.cli("claims", self.config, self.claims)
+        self.cli("audit", self.config, code=None)
+        with self.store() as store:
+            before = {d.occurrence.partition("@")[0] for d in decisions(store)}
+            self.assertIn("occ:retention.2", before)
+        self.claims.write_text("[[claims.occurrences]]".join(CLAIMS.split("[[claims.occurrences]]")[:2]), encoding="utf-8")
+        self.cli("claims", self.config, self.claims)
+        with self.store() as store:
+            self.assertEqual({d.occurrence.partition("@")[0] for d in decisions(store)}, before - {"occ:retention.2"})
+            self.assertIn("occ:retention.2", {d.occurrence.partition("@")[0] for d in store.heads("decision")})  # It stays in the history.
 
     def test_evidence_that_the_file_no_longer_names_decides_nothing(self):
         """Its history stays. What a person linked with a command is not in the file and stays linked."""

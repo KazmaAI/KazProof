@@ -11,6 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.compare import matching
 from kazproof.compare.documents import Page, duplicates, endings, match, peers, relate
 from kazproof.compare.matching import SURE, Index, Passage, Series
 from kazproof.domain import records as r
@@ -305,11 +306,20 @@ class CountTests(unittest.TestCase):
                                ("The northern depot accepts up to 30 boats.", "conflict"), ("Every month at most 30 boats are accepted by the northern depot.", "conflict")):
             with self.subTest(text):
                 self.assertEqual([x.kind for x in match([one(rule)], [one(text, source="help")], NOW).relations if x.other], [expected])
+        rule_, said = one(rule), one("Each member of the northern depot can borrow up to 30 boats.", source="help")
+        self.assertEqual([relate(rule_, said, score).kind for score in (0.55, 0.7, 0.8)], ["unclear", "unclear", "conflict"])
         self.assertEqual([x.kind for x in match([one("Boats of the northern depot are kept for 40 days.")], [one("Our depot in the north stores boats for 30 days.", source="help")], NOW).relations if x.other], ["conflict"])
 
 
 class SearchTests(unittest.TestCase):
     """The search among many statements finds what counting all of them finds."""
+
+    def test_a_heading_counts_less_than_the_sentence(self):
+        said = one("Boats of the northern depot are kept for 30 days.", source="help")
+        full, headed, bare = one("Boats of the northern depot are kept for 40 days.", path="a.md"), one("# Northern depot\n\nBoats are kept for 40 days.", path="b.md"), one("Boats are kept for 40 days.", path="c.md")
+        scores = {p.path: s for s, p in Index([full, headed, bare], [said]).nearest(said, least=0)}
+        self.assertGreater(scores["a.md"], scores["b.md"])
+        self.assertGreater(scores["b.md"], scores["c.md"])
 
     def collection(self, chance: random.Random, size: int, *, vocabulary: int, longest: int) -> list[Passage]:
         words = [f"w{n}" for n in range(vocabulary)]
@@ -335,6 +345,8 @@ class SearchTests(unittest.TestCase):
                     least = max((w for w in expected if w < 0.16 * whole[index.passages.index(passage)]), default=0)  # Below this share nothing has to be found.
                     self.assertEqual([w for w in found if w > least], [w for w in expected if w > least])
                     self.assertEqual(len(set(index._strongest(passage, words, 40))), len(found))
+                    with patch.object(matching, "_MANY", 0):  # Lists that are not sorted out hold what was found before.
+                        self.assertEqual([round(whole[n], 9) for n in index._strongest(passage, words, 40)], found)
 
     def test_long_lists_take_the_bounded_way(self):
         """The same answer, but without a look at every place of every word."""
@@ -347,6 +359,7 @@ class SearchTests(unittest.TestCase):
         index = Index(passages)
         with patch.object(Index, "_strongest", autospec=True, side_effect=Index._strongest) as used:
             self.assertEqual({index._choose(p, 1)[0] for p in passages[:50]}, set(range(50)))
+            self.assertEqual(index._choose(passages[0], 5), [0, 1, 2, 3, 4])  # Of equally good ones the first come first.
         self.assertFalse(used.called)  # Every name has 70 places only.
         wide = replace(passages[0], id="q")
         wide.__dict__["words"] = {"kept": 1.0, "store": 1.0}

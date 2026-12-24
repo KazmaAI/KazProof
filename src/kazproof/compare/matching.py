@@ -292,7 +292,7 @@ class Index:
             value = self.weight(word) * passage.words[word]
             for number in places:
                 rough[number] += value
-        return sorted(rough, key=lambda n: (-rough[n], n))[:most]
+        return sorted(sorted(rough), key=rough.__getitem__, reverse=True)[:most]  # Of equal ones the first stays first.
 
     def _strongest(self, passage: Passage, words: list[str], most: int) -> list[int]:
         """The same choice for words with long lists. It looks at combinations of words, the heaviest first, so it never reads whole lists one by one."""
@@ -308,7 +308,7 @@ class Index:
             if step > _STEPS or -bound < _LEAST * rest[0]:
                 break
             if at == len(words):
-                result.update(dict.fromkeys(sorted((found or frozenset()).difference(result))[:most]))
+                result.update(dict.fromkeys(sorted(found or ())[:most]))
                 continue
             places = self._places(words[at])
             with_it = places if found is None else self._both(whole, words[at]) if whole else found & places

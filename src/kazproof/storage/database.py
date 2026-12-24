@@ -125,6 +125,7 @@ def statements(script: str) -> Iterator[str]:
 
 
 SYNCHRONOUS = "FULL"  # Every commit reaches the disk before it is reported.
+CACHE = 128 * 1024  # KiB of the database that may stay in memory. IDs are spread evenly, so a large workspace is read and written everywhere at once.
 
 
 def connect(path: Path, *, readonly: bool = False, wait: float = 5.0) -> sqlite3.Connection:
@@ -134,6 +135,7 @@ def connect(path: Path, *, readonly: bool = False, wait: float = 5.0) -> sqlite3
         db.execute("PRAGMA foreign_keys=ON")
         db.execute(f"PRAGMA synchronous={SYNCHRONOUS}")
         db.execute("PRAGMA trusted_schema=OFF")
+        db.execute(f"PRAGMA cache_size=-{CACHE}")
     except sqlite3.Error:
         db.close()
         raise

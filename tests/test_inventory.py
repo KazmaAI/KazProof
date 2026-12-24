@@ -488,6 +488,7 @@ class DutyTests(SurfaceCase):
         self.assertEqual([f.status for f in self.findings() if "report a loss" in f.title], ["awaiting_verification"])
 
     def test_duties_that_nobody_compared_are_counted(self):
+        self.edit("policy/retention.md", "Staff must", "Reports are read by one person.\n\nStaff must")  # A fact is no duty.
         text = self.cli("audit", self.config, code=None)
         self.assertRegex(text, r"duties not compared with the product +1\b")
         self.assertEqual(self.watch(code=None)["standing"]["unlinked"], 0)

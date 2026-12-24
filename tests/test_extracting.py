@@ -95,6 +95,17 @@ class ExtractionCase(ProjectCase):
         return claim
 
 
+class UnreadTests(ExtractionCase):
+    def test_a_new_page_that_cannot_be_read_is_told(self):
+        """A page that was read whole is not named again, one with parts that nobody read is."""
+        self.read()
+        self.cli("audit", self.config, code=None)
+        self.write("help/whole.md", "# Notes\n")
+        self.write("help/partly.pdf", "%PDF-1.4 nothing else")
+        found = self.result("watch", self.config, code=None)
+        self.assertEqual([(x["path"], x["reason"]) for x in found["gaps"]], [("partly.pdf", "new page without a recorded statement")])
+
+
 class ReadingTests(ExtractionCase):
     def test_scope_comes_from_the_nearest_mention(self):
         self.read()

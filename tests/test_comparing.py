@@ -118,6 +118,14 @@ class ProposalTests(ComparingCase):
         self.watch()
         self.assertEqual(sorted(self.verdicts()), sorted((HELP[0], HELP[2], HELP[3])))
 
+    def test_an_answered_comparison_waits_no_longer(self):
+        found = self.every()
+        self.cli("audit", self.config, code=None)
+        waits = lambda: self.result("next", self.config, "--kind", "comparison", code=None)["waiting"]  # noqa: E731
+        before = waits()
+        self.dismiss(found[HELP[1]]["comparison"])
+        self.assertEqual(waits(), before - 1)
+
     def test_dismissed_pairs_stay_quiet_until_a_statement_changes(self):
         self.dismiss(self.every()[HELP[1]]["comparison"])
         self.assertEqual(self.compared(), {})
