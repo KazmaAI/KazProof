@@ -139,7 +139,7 @@ class ReadTests(RichCase):
         self.assertEqual(found["problems"], [{"at": "page 2 box 0 0 612 792", "reason": "unsupported", "detail": "the picture has no text"}])
         self.assertEqual([(x["at"], x["form"], x["text"], x["under"], x.get("confidence")) for x in found["parts"]][1::6], [("page 1 box 72 80 400 92", "paragraph", KEEP, ["Retention"], None), ("page 3 box 1 2 3 4", "paragraph", "A blurred line.", ["Retention"], 70)])
         shown = self.cli("read", self.config, "help", "guide.pdf", "--limit", "2", code=3)
-        for text in ("8 parts, read as test-pages, 3 pages", "not read: page 2 box 0 0 612 792: the picture has no text", "left out: 1 hidden layer", "1 part with characters that are not certain", "6 more, see --limit"):
+        for text in ("8 parts, read as test-pages, 3 pages", "not read: page 2 box 0 0 612 792: the picture has no text", "left out: 1 hidden layer", "1 part with characters that are not certain", "6 more, see --skip, --limit"):
             self.assertIn(text, shown)
         self.assertIn("page 3 box 1 2 3 4  paragraph  ?70%  A blurred line.", self.cli("read", self.config, "help", "guide.pdf", code=3))
 

@@ -46,7 +46,7 @@ SAMPLES = (".md", ".html", ".css", ".toml", ".json", ".jsonl", ".csv", ".txt", "
 PAGE = (".html", ".css", ".js", ".json", ".svg", ".ico")  # the files of the window
 PARTS = ("METADATA", "RECORD", "WHEEL", "entry_points.txt", "top_level.txt")
 INVENTED = re.compile(r"/home/kim/|(?:[\w.-]+\.)?(?:example|invalid|test)\b|(?:[\w.-]+\.)?example\.(?:com|org|net)\b")  # people and places of the guides
-HARMLESS = ("project.internal", "token = found[0]", "token = secrets.token_urlsafe(16)", "secret = secrets.token_urlsafe(32)")  # Looked at: words of the program that only look like a host or a key.
+HARMLESS = ("project.internal", "results.number.internal", "token = found[0]", "token = secrets.token_urlsafe(16)", "secret = secrets.token_urlsafe(32)")  # Looked at: words of the program that only look like a host or a key.
 NAMES_OF_FORMATS = ("schemas.openxmlformats.org", "schemas.microsoft.com", "purl.org", "purl.oclc.org", "www.w3.org", "json.schemastore.org", "git-lfs.github.com", "127.0.0.1", "localhost")
 MAKERS = {"kazproof/interfaces/window/needs.py": ("gitforwindows.org", "github.com", "git-scm.com", "tesseract-ocr.github.io", "www.docker.com", "docs.docker.com")}  # Public pages of the programs that a person can add, in the one file that names them.
 
