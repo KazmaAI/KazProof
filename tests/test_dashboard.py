@@ -265,7 +265,7 @@ class PageTests(unittest.TestCase):
         self.assertIn("Verify a correction (somebody other than kim )", plain(text))
 
     def test_the_age_is_counted_as_the_language_does(self):
-        for days, english, arabic in ((1, "1 day", "1 يوم"), (3, "3 days", "3 أيام"), (20, "20 days", "20 يومًا")):
+        for days, english, arabic in ((1, "1 day", "يوم واحد"), (3, "3 days", "3 أيام"), (20, "20 days", "20 يومًا")):
             since = f"2027-03-{20 - days:02}T09:00:00Z" if days < 20 else "2027-02-28T09:00:00Z"
             self.assertEqual(tile(written([task(1, since=since)]), "inbox"), f"Waiting for somebody 1 The oldest: {english}")
             self.assertEqual(tile(written([task(1, since=since)], language="ar"), "inbox"), f"في انتظار شخص 1 الأقدم: {arabic}")

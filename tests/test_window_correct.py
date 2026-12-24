@@ -24,6 +24,7 @@ from kazproof.project import load_project
 from kazproof.report.texts import VALUES
 from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
+from support.desk import DeskCase
 from support.project import CONFIG, source_toml
 from support.window import WindowCase
 from test_release import SCENARIOS, ReleaseCase
@@ -134,6 +135,9 @@ class CorrectCase(WindowCase):
     def change(self) -> None:
         """A person puts the words about the days into the documents."""
         self.edit("help/en/keep.md", "**30**", "**14**")
+        self.change_rest()
+
+    def change_rest(self) -> None:
         self.edit("help/en/questions.md", "30 days", "14 days")
         self.edit("help/ar/keep.md", "30 يومًا", "14 يومًا")
         self.edit("help/ar/questions.md", "شهر كامل", "14 يومًا")
@@ -539,6 +543,7 @@ class TextTests(unittest.TestCase):
     def test_every_state_has_its_words(self):
         for column, language in enumerate(("en", "ar")):
             texts = json.loads((server.WEB / "texts" / f"correct.{language}.json").read_text(encoding="utf-8"))
+            self.assertNotIn("KazProof", texts["correct.next.one"])  # An earlier audit may have found it.
             for ours, theirs in (("owner", "owner"), ("severity", "severity"), ("finding", "status"), ("cause", "cause"), ("fix", "correction")):
                 for key, names in VALUES[theirs].items():
                     self.assertEqual(texts[f"correct.{ours}.{key}"], names[column])
@@ -657,6 +662,7 @@ class PageTests(CorrectCase):
         self.ask("person.set", language="ar")
         self.open(f"/cause/{cause['id']}")
         self.says("يجب أن يُذكر في كل المواضع")
+        self.assertNotIn("كتب KazProof هذا العنوان", self.page.text("#page"))  # It can be a sentence of a document.
         self.assertIn(cause["remedy"], self.page.js("[...document.querySelectorAll('#page [lang=en]')].map(x => x.innerText)"))
         self.assertEqual(self.page.js("[...document.querySelectorAll('#page p:not([lang=en], [lang=en] *)')].map(x => x.innerText).filter(x => /^[A-Za-z]/.test(x) && !/[\\u0600-\\u06ff]/.test(x))"), [])
         self.calm()
@@ -664,7 +670,7 @@ class PageTests(CorrectCase):
     def test_a_finding_that_was_confirmed_is_not_asked_about_again(self):
         one = self.proposal("شهر")
         self.open(f"/cause/{one['id']}")
-        self.says("Read it and decide whether it has to be corrected.")
+        self.says("Read this finding and decide whether it has to be corrected.")
         self.cli("review", "triage", self.config, one["findings"][0], "--status", "triaged", "--reason", "It is wrong", "--actor", "sam", code=None)
         self.open(f"/cause/{one['id']}")
         self.says("This finding is confirmed.")
@@ -826,6 +832,52 @@ class PageTests(CorrectCase):
         self.assertEqual(self.home.person, "Rana")
         self.calm()
 
+    def test_documents_that_somebody_corrected_already(self):
+        """The newest check found the mistake no more. Nobody has to correct it, and nobody has verified it."""
+        gone, changed, ahead = ("The last check did not find this mistake any more. " + x for x in ("Confirm the cause", "Have the documents read again", "Reject this correction"))
+        self.change()
+        console("watch", self.config)
+        self.open()
+        self.says(gone)
+        cause = self.do("confirm", ids=[next(p for p in self.see("list")["proposals"] if p["statuses"] == {"awaiting_verification": 3})["id"]], reason="Read all of them")["causes"][0]["id"]
+        self.open(f"/cause/{cause}")
+        self.says(changed)
+        self.assertNotIn("Now a correction can be proposed", self.page.text("#page"))
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.way li')].map(x => x.dataset.state)"), ["past", "later", "later", "now", "later"])  # Nobody proposed or approved anything here.
+        self.open()
+        self.says("If the documents were changed already, KazProof reads them again.")
+        self.assertNotIn("The words are approved.", self.page.text("#page"))
+        self.open(f"/cause/{cause}")
+        self.page.click("button.primary", "Read the documents again")
+        self.says("What KazProof found when it read again")
+        self.assertEqual(self.see("cause", cause=cause)["cause"]["fix"]["status"], "awaiting_verification")
+        self.assertIn(ahead, json.loads((server.WEB / "texts" / "correct.en.json").read_text(encoding="utf-8"))["correct.next.ahead"])
+        self.calm()
+
+    def test_a_correction_on_its_way_and_documents_that_are_right(self):
+        for status, told in (("proposed", "Reject this correction, then have the documents read again."), ("approved", "Have the documents read again.")):  # Nobody can approve words for a text that is gone.
+            with self.subTest(status):
+                fix = self.fix() if status == "proposed" else self.fix(ROWS)
+                self.person("Kim")
+                if status == "proposed":
+                    self.edit("help/en/keep.md", "**30**", "**14**")
+                    console("watch", self.config)
+                    self.open()
+                    self.says("Corrected, not verified: 1")  # The other pages are still wrong.
+                    self.assertNotIn(told, self.page.text("#page"))
+                    self.change_rest()
+                else:
+                    self.do("approve", fix=fix["id"], revision=1, reason="Good words")
+                    self.edit("help/en/export.html", "<b>500</b>", "<b>400</b>")
+                    self.edit("help/en/details.md", "at most 500 rows", "at most 400 rows")
+                console("watch", self.config)
+                for rest in ("", f"/cause/{fix['cause']}", f"/fix/{fix['id']}"):
+                    self.open(rest)
+                    self.says(told)
+                    self.assertNotIn("Now a person changes the documents.", self.page.text("#page"))
+                    self.assertNotIn("Replace the old words with the new ones", self.page.text("#page"))
+        self.calm()
+
     def test_nothing_to_correct(self):
         shutil.rmtree(self.base / ".kazproof", ignore_errors=True)
         self.edit("product/settings.toml", "rows = 400", "rows = 401")
@@ -833,9 +885,37 @@ class PageTests(CorrectCase):
         shutil.rmtree(state, ignore_errors=True)
         console("init", self.config)
         self.open()
-        self.says("No correction is needed yet")
-        self.says("what was checked and what was not")
+        self.says("Nothing was checked yet")
+        self.assertNotIn("No correction is needed", self.page.text("#page"))
         self.calm()
+
+
+@unittest.skipUnless(CHROME, "needs Chrome or Edge")
+class BeforeTests(WindowCase, DeskCase):
+    """Differences between documents become corrections only after somebody accepted them and the next check ran. Without this the page says that nothing has to be done."""
+
+    def test_what_has_to_happen_first(self):
+        self.home.set(person="Rana")
+        self.project, page = self.known(), self.enterContext(Browser())
+        def open_() -> str:
+            page.open("about:blank")
+            page.open(self.address(f"/project/{self.project}/correct"))
+            page.wait("document.body.dataset.ready")
+            return page.text("#page")
+        self.assertEqual(self.ask("correct.list", project=self.project)["first"], {"checked": True, "decided": False, "differences": 4})
+        self.assertIn("Differences that wait in Review: 4.", open_())
+        self.say("accept", self.of("conflict"))
+        told = open_()
+        self.assertIn("Differences that wait in Review: 3.", told)
+        self.assertIn("Somebody decided something since the last check.", told)
+        self.cli("audit", self.config, code=None)
+        self.assertNotIn("since the last check", open_())
+        for item in self.search("--limit", "50")["items"]:
+            if item["kind"] == "comparison":
+                self.say("dismiss", item["id"])
+        self.cli("audit", self.config, code=None)
+        self.assertNotIn("wait in Review", open_())
+        self.assertEqual(page.errors, [])
 
 
 if __name__ == "__main__":

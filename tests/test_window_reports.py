@@ -636,6 +636,7 @@ class SettingsPageTests(SettingsCase, WindowCase):
             self.type(page, "[...document.querySelectorAll('fieldset.entry')].pop().querySelector('input[type=text]')", "refunds")
             self.saved(page)
             self.assertEqual(values(self.text())["rules"], [{**values(FILE)["rules"][0], "require_approval": False}, {"id": "rule", "question": "obligation", "within": "refunds", "authority": ["policy"], "targets": ["help"], "require_approval": True}])
+            before = values(self.text())["sources"]
             self.go(page, "/limits")
             of = lambda name: f"[...document.querySelectorAll('.field')].find(x => x.querySelector('label').innerText === '{name}').querySelector('input, textarea')"
             for name, value in (("Critical", "0"), ("Open questions", "5"), ("A figure is old after days", "90"), ("Languages of the documents", "en\nar\nfr")):
@@ -643,6 +644,9 @@ class SettingsPageTests(SettingsCase, WindowCase):
             self.saved(page)
             now = values(self.text())
             self.assertEqual((now["gate"], now["figures"], now["languages"], now["as_of"]), ({"new": {"Critical": 0}, "questions": 5}, {"max_age_days": 90}, ["en", "ar", "fr"], "2027-07-02T00:00:00Z"))
+            # A language counts only where a source names its pages, so the new one gets the same names as in a new project.
+            self.assertEqual([x.get("locales", {}).get("fr") for x in now["sources"]], [["**/fr/**", "**/*.fr.*"]] * len(now["sources"]))
+            self.assertEqual([{**x, "locales": {k: v for k, v in x.get("locales", {}).items() if k != "fr"}} for x in now["sources"]], [{"locales": {}, **x} for x in before])
             for name in ("Critical", "Open questions", "A figure is old after days"):
                 self.type(page, of(name), "")
             page.click(".form .row button")

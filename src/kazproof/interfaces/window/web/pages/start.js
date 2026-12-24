@@ -104,6 +104,7 @@ const pages_ = {
       if (found.problem) { alert.replaceChildren(why(app, found.problem, path)); return; }
       if (draft.folders.some((x) => x.path === found.path)) { alert.replaceChildren(why(app, "twice", found.path)); return; }
       draft.folders.push({ path: found.path, decides: false, language: "", holds: found });
+      for (const x of found.languages) if (!draft.languages.includes(x)) draft.languages.push(x); // Whoever does not want it takes the tick away.
       alert.replaceChildren();
       draw();
     };
@@ -121,7 +122,8 @@ const pages_ = {
       const known = ["en", "ar", ...draft.languages.filter((x) => !["en", "ar"].includes(x))], several = draft.languages.length > 1;
       const toggle = (x, on) => { draft.languages = known.filter((y) => (y === x ? on : draft.languages.includes(y))); if (!draft.languages.includes(draft.main)) draft.main = draft.languages[0] ?? ""; alert.replaceChildren(); draw(); };
       const other = select([["", app.t("start.languages.add")], ...MORE.filter((x) => !draft.languages.includes(x)).map((x) => [x, named(app, x)])], "", { "aria-label": app.t("start.languages.add"), on: { change: (event) => { if (event.target.value) { draft.languages.push(event.target.value); draft.main ||= event.target.value; draw(); } } } });
-      const parts = [text(app.t("start.languages.text")), el("fieldset", {}, el("legend", {}, app.t("start.languages.legend")), known.map((x) => el("label", { class: "choice" }, el("input", { type: "checkbox", value: x, checked: draft.languages.includes(x), on: { change: (event) => toggle(x, event.target.checked) } }), named(app, x))), other)];
+      const parts = [text(app.t("start.languages.text")), el("fieldset", {}, el("legend", {}, app.t("start.languages.legend")), known.map((x) => el("label", { class: "choice" }, el("input", { type: "checkbox", value: x, checked: draft.languages.includes(x), on: { change: (event) => toggle(x, event.target.checked) } }), named(app, x))), other)], seen = draft.folders.flatMap((x) => x.holds.languages).filter((x, n, all) => all.indexOf(x) === n);
+      if (seen.length) parts.push(muted(app.t("start.languages.seen", { languages: new Intl.ListFormat(app.language).format(seen.map((x) => named(app, x))) })));
       if (draft.languages.some((x) => !["en", "ar"].includes(x))) parts.push(state("warn", app.t("start.languages.few")));
       if (several) parts.push(el("fieldset", {}, el("legend", {}, app.t("start.languages.main")), draft.languages.map((x) => el("label", { class: "choice" }, el("input", { type: "radio", name: "main", value: x, checked: draft.main === x, on: { change: () => { draft.main = x; } } }), named(app, x)))), head(app.t("start.languages.folders")), muted(app.t("start.languages.how")),
         ...draft.folders.map((x) => { const choice = select([["", app.t("start.languages.names")], ...draft.languages.map((y) => [y, app.t("start.languages.all", { language: named(app, y) })])], draft.languages.includes(x.language) ? x.language : "", { on: { change: (event) => { x.language = event.target.value; } } }); const node = field("", choice); node.querySelector("label").append(where(x.path)); return node; }));
@@ -244,17 +246,19 @@ async function folders(root, app, id) {
 async function earlier(root, app, id) {
   put(root, title(app.t("start.import")), text(app.t("start.import.text")));
   const usable = app.projects.filter((x) => !x.problem);
-  if (!usable.length) { put(root, state("warn", app.t("start.import.none")), foot(button(app.t("start.cancel"), () => app.go("/")), primary(app.t("start.new.go"), () => { draft = fresh(); app.go("/new"); }))); return; }
+  if (!usable.length) { put(root, state("warn", app.t("start.import.none")), foot(button(app.t("start.cancel"), () => app.go("/")), button(app.t("start.open"), () => app.go("/open")), primary(app.t("start.new.go"), () => { draft = fresh(); app.go("/new"); }))); return; }
   const into = select(usable.map((x) => [x.id, plain(x.folder)]), usable.some((x) => x.id === id) ? id : usable[0].id), alert = said(), told = el("div", { "aria-live": "polite" });
   const spaces = el("div"), name = input("", { dir: "auto", maxlength: "100" }), keep = el("input", { type: "checkbox" });
   let maps = {};
-  const again = () => { alert.replaceChildren(); told.replaceChildren(); buttons.replaceChildren(cancel, look); };
+  let ready = true; // Only a project that was checked once can take it in.
+  const again = () => { told.replaceChildren(); alert.replaceChildren(...(ready ? [] : [state("warn", app.t("start.import.fresh"))])); buttons.replaceChildren(cancel, ready ? look : primary(app.t("start.done.overview"), () => app.go(`/project/${into.value}`))); };
   const archive = chooser(app, app.t("start.import.where"), "", { show: "archives", titled: app.t("start.pick.archives"), hint: app.t("start.import.hint"), changed: () => again() });
   const draw = async () => {
     const { folders: rows, made } = await app.ask("projects.state", { project: into.value });
     maps = Object.fromEntries(["documents", "evidence"].map((space) => [space, select([["", app.t("start.import.nowhere")], ...rows.map((x) => [x.source, `${x.source} (${app.t(x.decides ? "start.decides.yes" : "start.decides.no")})`])], "", { on: { change: again } })]));
     spaces.replaceChildren(field(app.t("start.import.documents"), maps.documents), field(app.t("start.import.evidence"), maps.evidence));
-    if (!made) alert.replaceChildren(state("warn", app.t("start.import.fresh")));
+    ready = made;
+    again();
   };
   const given = () => ({ project: into.value, archive: archive.value(), ...Object.fromEntries(Object.entries(maps).filter(([, x]) => x.value).map(([k, x]) => [k, x.value])), ...(name.value.trim() ? { name: name.value.trim() } : {}), ...(keep.checked ? { keep: true } : {}) });
   const show = (r) => [el("dl", { class: "numbers" }, ["claims", "findings", "withdrawn", "documents", "groups"].filter((k) => k in r.unique).map((k) => el("div", {}, el("dt", {}, app.t(`start.import.${k === "documents" ? "pages" : k}`)), el("dd", {}, app.number(r.unique[k]))))),
@@ -267,7 +271,7 @@ async function earlier(root, app, id) {
   const run = primary(app.t("start.import.run"), attempt("import.run", (r) => { told.replaceChildren(card(state("ok", app.t(r.already_imported ? "start.import.before" : "start.import.done")), ...show(r).filter(Boolean))); buttons.replaceChildren(primary(app.t("start.done.overview"), () => app.go(`/project/${into.value}`))); }));
   const look = primary(app.t("start.import.look"), attempt("import.try", (r) => { told.replaceChildren(card(head(app.t("start.import.would")), muted(app.t("start.import.unwritten")), ...show(r).filter(Boolean))); buttons.replaceChildren(cancel, look2, run); }));
   const look2 = button(app.t("start.import.look"), () => { again(); look.click(); }), cancel = button(app.t("start.cancel"), () => app.go("/")), buttons = foot(cancel, look);
-  into.addEventListener("change", () => { again(); draw(); });
+  into.addEventListener("change", draw);
   for (const x of [name, keep]) x.addEventListener("input", again);
   await draw();
   put(root, field(app.t("start.import.into"), into), archive.node, el("details", {}, el("summary", {}, app.t("start.import.more")), muted(app.t("start.import.map")), spaces, field(app.t("start.import.name"), name, app.t("start.import.named")), el("label", { class: "choice" }, keep, app.t("start.import.keep"))), alert, told, buttons);

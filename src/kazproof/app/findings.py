@@ -22,6 +22,8 @@ from ..storage.store import Store
 WRONG = ("contradicted", "conflict")
 WAITS = ("open", "triaged", "proposed", "applied", "deferred")  # nothing here says yet that it was corrected
 UNRATED = "Not stated. Severity is the default until a reviewer sets it."
+UNTOLD = "Not stated by the earlier audit."
+SILENT = (UNRATED, UNTOLD)  # Nobody said what it means for readers.
 TYPE = {SITE_PAGE: "publication", TRANSLATED: "translation"}
 
 

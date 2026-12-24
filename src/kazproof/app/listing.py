@@ -148,7 +148,7 @@ class Open:
 
     @property
     def decide(self) -> int:
-        """What nobody has decided yet, as `kazproof review search` counts it. The rest are findings that a person confirmed and that wait for their correction."""
+        """What nobody has decided yet, as `kazproof review search` counts it. The rest are findings in the corrections: confirmed ones, and corrected ones that nobody has verified."""
         return sum(p.status == "open" for p in self.points)
 
     def grades(self, kind: str, order: Iterable[str]) -> dict[str, int]:

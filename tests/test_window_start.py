@@ -546,6 +546,16 @@ class FolderTests(PageCase):
         self.assertEqual({k: found[k] for k in ("documents", "foreign", "other", "more")}, {"documents": 3, "foreign": 1, "other": 1, "more": False})
         self.assertTrue(starting.counted(self.docs, most=2)["more"])
 
+    def test_which_languages_the_names_tell(self):
+        """The same names that a new project reads by. A folder that only looks like one, or holds no document, tells nothing."""
+        self.assertEqual(self.ask("folders.look", path=str(self.docs))["languages"], [])
+        for name in ("arrivals/a.md", "ar.md", "en/photo.png", ".git/ar/x.md"):
+            self.write(f"Company/Help/{name}", "x")
+        self.assertEqual(self.ask("folders.look", path=str(self.docs))["languages"], [])
+        self.write("Company/Policy/terms.ar.docx", "x")
+        self.write("Company/Help/deep/ar/more/b.md", "x")
+        self.assertEqual([self.ask("folders.look", path=str(x))["languages"] for x in (self.docs, self.rules)], [["ar"], ["ar"]])
+
     def test_the_real_places_of_this_computer(self):
         """Only that they are folders. Their names stay here."""
         patch.stopall()
@@ -685,6 +695,32 @@ class BrowserTests(PageCase):
         self.press("documents.add")
         self.page.wait("!!document.querySelector('dialog.picker bdi[dir=ltr]')")
         self.assertRegex(self.page.js("document.querySelector('dialog.picker bdi[dir=ltr]').textContent"), "^([A-Z]:|/)")
+    def test_pages_in_a_language_that_nobody_ticked(self):
+        """A name such as `ar` tells the language, and the step says so. Without such a name the result says what to do, and not that the files are damaged."""
+        arabic = "# الإرجاع\n\nيمكنك إرجاع المنتج خلال 20 يومًا بعد التسليم. نرد المبلغ خلال أسبوع واحد إلى وسيلة الدفع نفسها.\n"
+        self.write("Company/Help/ar/returns.md", arabic)
+        self.open()
+        self.begin()
+        self.page.js("document.querySelectorAll('.choice input')[1].click()")
+        self.press("next")
+        self.at("/new/languages")
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.choice input:checked')].map((x) => x.value)"), ["en", "ar", "en"])
+        self.says("languages.seen", languages="Arabic")
+        self.page.js("document.querySelector('.choice input[value=ar]').click()")
+        self.press("next")
+        self.at("/new/place")
+        self.page.fill(".path input", str(self.mine))
+        self.press("next")
+        self.at("/new/summary")
+        self.press("summary.go")
+        self.at("/new/done")
+        self.says("done.language")
+        self.assertIn(OVERVIEW["en"]["results.why.language"], self.page.text("#page"))
+        self.assertNotIn(self.text("done.fix"), self.page.text("#page"))
+        self.assertNotIn("locales", self.page.text("#page"))
+        self.press("done.languages", "#page .foot .primary")
+        self.page.wait("location.hash.endsWith('/settings/limits') && document.body.innerText.includes('set it in the settings of its source')")
+        self.assertEqual(self.page.errors, [])
 
     def test_next_waits_for_a_folder_that_is_still_looked_at(self):
         """A large folder takes a while. A click on Next in that time must not judge the list without it."""
@@ -978,6 +1014,22 @@ class BrowserTests(PageCase):
         self.press("import.run", "#page .primary")
         self.says("import.done")
         self.assertEqual(self.result("workspace", "check", config)["records"]["claim"], 6)
+        self.fine()
+
+    def test_an_earlier_audit_without_a_project_that_can_take_it(self):
+        """Somebody who has a project is not sent to a new check, and a project that was never checked is not offered a preview that blames the file."""
+        self.open("/import")
+        self.says("import.none")
+        self.assertIn("a project with the same documents", self.text("import.none"))
+        self.press("open")
+        self.at("/open")
+        config = Path(self.made()["path"])
+        shutil.rmtree(load_project(config).state)
+        self.open("/import")
+        self.says("import.fresh")
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.foot button')].map((x) => x.innerText)"), [self.text("cancel"), self.text("done.overview")])
+        self.press("done.overview", "#page .primary")
+        self.page.wait(f"location.hash === '#/project/{self.home.projects()[0]['id']}'")
         self.fine()
 
     def test_the_example_in_arabic(self):
