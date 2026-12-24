@@ -57,7 +57,7 @@
  "results.step.correct": "Next: go on with the corrections.",
  "results.step.languages": "Next: set the languages of the project, then check again. Some documents are written in another language than the one they were read in, so KazProof did not understand them.",
  "results.step.documents": "Next: look at the documents that were not read.",
- "results.step.evidence": "Next: name the evidence for these statements, or say that they need none.",
+ "results.step.evidence": "Next: name the evidence for these statements.",
  "results.evidence": "Show these statements",
  "results.step.report": "Next: write a report, or check again after your next change.",
  "results.today": "Judge the documents for today",

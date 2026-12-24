@@ -60,7 +60,7 @@ class ViewCase(WithheldCase):
     def shared(self, *names: str) -> dict[str, tuple]:
         """Every command that takes --as."""
         c, who = self.config, [x for n in names for x in ("--as", n)]
-        return {"sources": ("sources", c, *who), "entries": ("sources", c, "--entries", *who), "statements": ("statements", c, *who), "lacking evidence": ("statements", c, "--lacking", "evidence", *who), "lacking proof": ("statements", c, "--lacking", "proof", *who), "read": ("read", c, "wiki", "keep.md", *who), "review list": ("review", "list", c, *who), "review search": ("review", "search", c, "--state", "all", "--limit", "200", *who),
+        return {"sources": ("sources", c, *who), "entries": ("sources", c, "--entries", *who), "statements": ("statements", c, *who), "read": ("read", c, "wiki", "keep.md", *who), "review list": ("review", "list", c, *who), "review search": ("review", "search", c, "--state", "all", "--limit", "200", *who),
                 "group list": ("group", "list", c, "--all", *who), "fix list": ("fix", "list", c, "--all", *who), "next": ("next", c, "--limit", "10", *who), "inbox": ("inbox", c, *who), "dashboard": ("dashboard", c, "--output", self.base / f"page-{'-'.join(names)}", *who), "report": ("report", c, *who),
                 "baseline list": ("baseline", "list", c, *who), "uses": ("uses", c, "product/limits.json", "--related", *who)}
 
@@ -95,6 +95,7 @@ class SightTests(ViewCase):
             gone = ids - {x.id for kind in store.kinds() for x in store.heads(kind)}
             self.assertGreater(len(gone), 15)
             answers = self.said(name)
+            answers |= {f"lacking {x}": self.cli("statements", self.config, "--lacking", x, "--json", "--as", name, code=None) for x in ("evidence", "proof")}
             answers |= {f"explain {x}": self.cli("explain", self.config, x, "--json", "--as", name, code=None) for x in sorted(ids - gone) if x.partition(":")[0] in ("claim", "occ", "finding", "decision")}
             answers |= {f"review show {x}": self.cli("review", "show", self.config, x, "--json", "--as", name, code=(0, 2, 3)) for x in sorted(ids - gone) if x.partition(":")[0] in ("claim", "occ", "finding", "decision")}
             listed = self.result("group", "list", self.config, "--all", "--as", name)
