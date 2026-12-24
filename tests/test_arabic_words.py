@@ -68,7 +68,7 @@ class SentenceTests(unittest.TestCase):
 
 
 # Code whose sentences reach somebody in the window or a report: what is refused there, what is stored as a reason, and what is told about files that could not be read.
-REFUSING = [f"app/{x}.py" for x in "answering approving auditing baselines fixing grouping keeping linking listing meanwhile prompting proving reading reporting reviewing searching settings showing starting verifying workspace".split()] + ["storage/recovery.py", "review/edits.py", "review/recorded.py", "review/rewrite.py", "interfaces/cli.py"] \
+REFUSING = [f"app/{x}.py" for x in "answering approving auditing baselines fixing grouping keeping linking listing meanwhile prompting proving reading reporting reviewing searching settings showing starting verifying workspace".split()] + ["storage/recovery.py", "storage/database.py", "extract/html.py", "extract/markdown.py", "review/edits.py", "review/recorded.py", "review/rewrite.py", "interfaces/cli.py"] \
     + [f"interfaces/window/{x}.py" for x in ("home", "jobs", "needs", "server", *(f"actions/{y}" for y in "__init__ agents approve correct needs reports results review start".split()))]
 STORING = [f"app/{x}.py" for x in "auditing authoring capture comparing extracting findings fixing grouping importing linking observing pairing projecting proving rehearsing reviewing surface verifying".split()] + ["evidence/assess.py", "evidence/authority.py", "storage/store.py"]
 READING = [f"extract/{x}.py" for x in "documents drawing layout markdown office pdf scans sheets slides transcript word".split()] + [f"sources/{x}.py" for x in "files live manifest transcripts".split()] + ["evidence/stated.py", "extract/statements.py"]
@@ -97,10 +97,12 @@ def shapes(node: ast.AST) -> list[str]:
 
 def written(path: str, code: str | None = None) -> set[str]:
     found: set[str] = set()
-    for node in ast.walk(ast.parse(code if code is not None else (ROOT / "src/kazproof" / path).read_text(encoding="utf-8"))):
+    tree = ast.parse(code if code is not None else (ROOT / "src/kazproof" / path).read_text(encoding="utf-8"))
+    named = {x.targets[0].id: x.value for x in tree.body if isinstance(x, ast.Assign) and isinstance(x.targets[0], ast.Name)}  # A sentence can have a name, because it is said in several places.
+    for node in ast.walk(tree):
         given: list[ast.AST] = []
         if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and path in REFUSING:
-            given = node.exc.args[:1]
+            given = [named.get(x.id, x) if isinstance(x, ast.Name) else x for x in node.exc.args[:1]]
         elif isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "GAPS" and isinstance(node.value, ast.Dict):
             given = node.value.values
         elif isinstance(node, ast.Return) and isinstance(node.value, (ast.Tuple, ast.IfExp)) and path == "extract/statements.py":
@@ -125,6 +127,7 @@ class FixedTests(unittest.TestCase):
 
     def test_a_sentence_without_words_is_found(self):
         self.assertEqual(written("app/fixing.py", 'raise Conflict(f"{a} is blue")\nraise Conflict("nobody knows this" if a else f"{b} was lost")\nraise Conflict("--limit is wrong")'), {"{} is blue", "nobody knows this", "{} was lost"})
+        self.assertEqual(written("app/fixing.py", 'LOST = "all of it was lost"\nraise Conflict(LOST)'), {"all of it was lost"})
         self.assertGreater(sum(len(written(x)) for x in REFUSING), 100)
         self.assertNotIn("{} is blue", KNOWN)
 

@@ -12,7 +12,7 @@ from kazproof.extract.documents import OFFICE, TRANSCRIBERS, transcriber
 from kazproof.project import load_project
 from kazproof.sources.manifest import media_type
 from kazproof.storage.store import Store
-from support import office
+from support import office, placed
 from support.project import ProjectCase, source_toml
 
 CLAIMS = '''schema = 1
@@ -128,12 +128,7 @@ class JourneyTests(OfficeCase):
 
     def test_every_report_names_the_place(self):
         self.judged()
-        self.cli("report", self.config, "--output", self.base / "out", *(x for f in ("html", "markdown", "json", "csv", "sarif") for x in ("--format", f)), code=None)
-        for name in ("report.en.md", "report.en.html", "report.json", "findings.csv", "report.sarif"):
-            [file] = (self.base / "out").rglob(name)
-            text = file.read_text(encoding="utf-8").replace("<wbr>", "")
-            self.assertIn("intro.pptx", text, name)
-            self.assertRegex(text, r"/cSld/spTree/sp\[2\]/txBody/p\[1\]", name)
+        placed.check(self, "occ:slide", "help/intro.pptx", 2, "ppt/slides/slide2.xml /cSld/spTree/sp[2]/txBody/p[1]", {"en": "slide 2, text box 2, paragraph 1", "ar": "الشريحة 2، مربع النص 2، الفقرة 1"})
 
     def test_evidence_in_a_workbook_is_quoted_with_its_words(self):
         """For a person, and for a model that is asked. Both see what is written in the cell and nothing of the packed file."""

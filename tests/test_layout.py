@@ -867,6 +867,12 @@ class DirectionTests(unittest.TestCase):
             told = self.line(drawn, right)[1]
             self.assertEqual(word in told if word else not told or drawn.startswith("The"), True, (drawn, told))
 
+    def test_an_arabic_comma_never_begins_a_foreign_word(self):
+        """A path that is broken in an Arabic list: its last line holds only the path and the comma behind it."""
+        self.assertEqual(self.line("،loans/fees.md", True, come=True), ("loans/fees.md،", set()))
+        self.assertEqual(self.line("،Save as", True, come=True), ("Save as،", set()))
+        self.assertEqual(self.line(",loans/fees.md", True, come=True)[0], ",loans/fees.md")
+
     def test_two_passages_beside_each_other_are_told(self):
         """An Arabic line with `Save : Open` can mean either order. Signs inside of a name and between numbers divide nothing."""
         self.assertEqual(self.line("Save : Open فلملا يف", True)[1], {"Save", "Open"})
