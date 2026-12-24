@@ -203,6 +203,25 @@ class RejectionTests(ImportCase):
         (self.folder / "archive.json").unlink()
         self.reject("archive.json")
 
+    def test_a_damaged_file_is_told_wherever_the_damage_is(self):
+        """Every third byte takes another value, one at a time. Nothing but a clear refusal or the exact content may come out."""
+        from kazproof.domain.errors import InvalidInput
+        from kazproof.sources.archive import Archive
+        content = {k: v for k, v in archive.build().items() if k in ("archive.json", "pass-1/claims.jsonl")}
+        whole = archive.write_zip(self.base / "whole.zip", content).read_bytes()
+        path, told = self.base / "damaged.zip", 0
+        for at in range(0, len(whole), 3):
+            path.write_bytes(whole[:at] + bytes([whole[at] ^ 0x95]) + whole[at + 1:])
+            with self.subTest(at=at):
+                try:
+                    with Archive(path) as source:
+                        for name, data in content.items():
+                            self.assertEqual(source.read(name), data)
+                except InvalidInput as error:
+                    self.assertNotIn("decompress", str(error))
+                    told += 1
+        self.assertGreater(told, len(whole) // 6)
+
     def test_reading_reserves_only_the_real_size(self):
         import tracemalloc
         from kazproof.sources.archive import Archive

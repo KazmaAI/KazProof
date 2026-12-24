@@ -18,11 +18,14 @@ UNITS: dict[str, tuple[str, Decimal]] = {
     "month": ("calendar", Decimal(1)), "quarter": ("calendar", Decimal(3)), "year": ("calendar", Decimal(12)),
     **{n: ("data", Decimal(f)) for n, f in (("byte", 1), ("kilobyte", 10**3), ("megabyte", 10**6), ("gigabyte", 10**9), ("terabyte", 10**12),
                                             ("kibibyte", 2**10), ("mebibyte", 2**20), ("gibibyte", 2**30), ("tebibyte", 2**40))},
-    **{n: ("mass", Decimal(f)) for n, f in (("milligram", "0.001"), ("gram", "1"), ("kilogram", "1000"))},
-    **{n: ("length", Decimal(f)) for n, f in (("millimeter", "0.001"), ("centimeter", "0.01"), ("meter", "1"), ("kilometer", "1000"))},
+    **{n: ("mass", Decimal(f)) for n, f in (("milligram", "0.001"), ("gram", "1"), ("kilogram", "1000"), ("oz", "28.349523125"), ("lb", "453.59237"))},
+    **{n: ("length", Decimal(f)) for n, f in (("millimeter", "0.001"), ("centimeter", "0.01"), ("meter", "1"), ("kilometer", "1000"), ("inch", "0.0254"), ("foot", "0.3048"), ("mile", "1609.344"))},
+    **{n: ("volume", Decimal(f)) for n, f in (("milliliter", "0.001"), ("liter", "1"))},
+    "celsius": ("temperature", Decimal("1.8")), "fahrenheit": ("temperature", Decimal(1)),
     "workday": ("workday", Decimal(1)),
     "percent": ("ratio", Decimal("0.01")), "ratio": ("ratio", Decimal(1)),
 }
+_ZERO = {"celsius": Decimal(32)}  # where a scale begins on the one of its base
 _TIMES = ("duration", "calendar", "workday")  # families of time spans
 CURRENCIES = {"$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY", "₹": "INR", "﷼": "SAR", "ر.س": "SAR", "د.إ": "AED"}
 _CODES = {"USD", "EUR", "GBP", "JPY", "INR", "SAR", "AED", "CAD", "AUD", "CHF", "CNY", "EGP", "KWD", "QAR", "BHD", "OMR"}
@@ -65,7 +68,7 @@ class Fact:
 
     @property
     def base(self) -> Decimal | str:
-        return self.value * UNITS[self.unit][1] if self.kind == "number" and self.unit in UNITS else self.value
+        return self.value * UNITS[self.unit][1] + _ZERO.get(self.unit, 0) if self.kind == "number" and self.unit in UNITS else self.value
 
 
 @dataclass(frozen=True)
@@ -108,7 +111,7 @@ def convert(value: Decimal, unit: str | None, target: str | None) -> Decimal | N
     if unit == target:
         return value
     if unit in UNITS and target in UNITS and UNITS[unit][0] == UNITS[target][0]:
-        return value * UNITS[unit][1] / UNITS[target][1]
+        return (value * UNITS[unit][1] + _ZERO.get(unit, 0) - _ZERO.get(target, 0)) / UNITS[target][1]
     return None
 
 
@@ -338,8 +341,9 @@ def _facts(text: str, pack: Language) -> tuple[Fact, ...]:
     plain, places = folded(text)
     clocks = _clocks(text, plain, places, pack)
     found = [replace(f, operator=_comparator(text, f, pack)) for f in clocks]
+    names = numbered(text, pack.tag)
     found += [replace(f, operator=_comparator(text, f, pack), per=_rates(text, f.end, pack) if f.kind == "number" else ()) for f in (_halved(text, x, pack) for x in _scan(text, pack))
-              if not any(c.start < f.end and f.start < c.end for c in clocks)]
+              if not any(c.start < f.end and f.start < c.end for c in clocks) and not any(n.at < f.end and f.start < n.end for n in names)]
     found += [Fact("unlimited", "unlimited", None, places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.unlimited, plain)]
     found += [f for f in _ones(text, plain, places, pack) if not any(x.start < f.end and f.start < x.end for x in found)]
     return tuple(sorted((replace(f, side=side) if (side := _side(text, f, pack)) != ("", "") else f for f in found), key=lambda f: f.start))
@@ -401,6 +405,73 @@ def rhythms(text: str, tag: str) -> tuple[Rhythm, ...]:
             add(1, Decimal(span[0]), span[1], word.start(), word.end())
         before = word[0]
     return tuple(sorted(found, key=lambda x: x.start))
+
+
+@dataclass(frozen=True)
+class Numbered:
+    """A thing that has a number or a letter as its name, such as `room 12`, `gate B` or `rooms 12 to 15`."""
+
+    kind: str  # its English name
+    names: frozenset[str]
+    start: int
+    at: int  # where the names begin
+    end: int
+
+
+_CALLED = re.compile(r"(?<![\w.,-])(?:[a-z]{0,2}-?\d{1,6}[a-z]?|[a-z\u0627\u0628\u062c\u062f\u0647])(?![\w%\u066a]|[.,:/]\d|-\w)")
+_ALSO = re.compile(r"\s*(?P<to>-|\u2013|to|through|\u0627\u0644\u064a|\u062d\u062a\u064a)?(?:,|&|and|or|\u060c|\u0648|\u0627\u0648)?\s*(?=[\d])")
+
+
+@lru_cache(maxsize=8192)
+def numbered(text: str, tag: str) -> tuple[Numbered, ...]:
+    """Things that are told apart by their number. The number is no amount."""
+    pack = language(tag)
+    if not pack.numbered:
+        return ()
+    plain, places = folded(text)
+    found: list[Numbered] = []
+    for match in re.finditer(WORD, plain):
+        kind = pack.word(pack.numbered, match[0])
+        if not kind or found and places[match.start()] < found[-1].end or re.search(rf"(?<!\w)(?:{pack.rated}|{pack.repeated})\s+$", plain[:match.start()]):
+            continue  # `Each room 5 people` counts the people.
+        gap = re.compile(rf"\s+(?:(?:{pack.numbering})\s*)?").match(plain, match.end())
+        name = gap and _CALLED.match(plain, gap.end())
+        if not name or not name[0][-1:].isdigit() and not any(c.isdigit() for c in name[0]) and pack.capital and not (text[places[name.start()]].isupper() and name[0] != "i"):
+            continue
+        start, end, names = name.start(), name.end(), [name[0]]
+        while str(kind).endswith("+") and (link := _ALSO.match(plain, end)) and link.end() > end and (more := _CALLED.match(plain, link.end())):
+            if link["to"] and names[-1].isdigit() and more[0].isdigit() and 0 < _digits(more[0]) - _digits(names[-1]) <= 1000:
+                names += map(str, range(_digits(names[-1]) + 1, _digits(more[0])))
+            names.append(more[0])
+            end = more.end()
+        if names[-1].isdigit() and _measured(text, places[end - 1] + 1, pack):
+            continue  # `Open the gate 5 minutes before the start.`
+        found.append(Numbered(str(kind).rstrip("+"), frozenset(str(_digits(n)) if n.isdigit() else n for n in names), places[match.start()], places[start], places[end - 1] + 1))
+    return tuple(found)
+
+
+@lru_cache(maxsize=8192)
+def counted(text: str, tag: str) -> tuple[tuple[str, Fact], ...]:
+    """Amounts of things that are no known unit, with the word for them, such as `two doctors`. The number can be a word."""
+    pack, found = language(tag), []
+    stated, barred = _facts(text, pack), numbered(text, tag)
+    for fact in stated:
+        if fact.kind == "number" and fact.unit is None and not fact.per and (after := _FOLLOWED.match(text, fact.end)):
+            found.append((after[1], fact))
+    at = 0
+    while word := _SPOKEN.search(text, at):
+        spoken = _numeral(text, word.start(), pack)
+        at = spoken[1] if spoken else word.end()
+        if spoken is None or any(f.start < at and word.start() < f.end for f in (*stated, *barred)) or not (after := _FOLLOWED.match(text, at)):
+            continue
+        if key(after[1]) in pack.stop or pack.word(pack.numbers, after[1]) is not None or pack.word(pack.months, after[1]) or re.match(pack.weekday, folded(text[word.start():at])[0]):
+            continue
+        fact = Fact("number", spoken[0], None, word.start(), at)
+        found.append((after[1], replace(fact, operator=_comparator(text, fact, pack))))
+    for word in re.finditer(WORD, text) if pack.behind else ():
+        if (after := _FOLLOWED.match(text, word.end())) and (count := pack.behind.get(key(after[1]))) and pack.word(pack.units, word[0]) is None and not re.search(rf"^(?:{pack.weekday})", folded(text[word.start():after.end()])[0]):
+            found.append((word[0], Fact("number", Decimal(count), None, after.start(1), after.end())))
+    return tuple(sorted(found, key=lambda x: x[1].start))
 
 
 @dataclass(frozen=True)
@@ -511,6 +582,9 @@ def _scan(text: str, pack: Language) -> Iterator[Fact]:
 def _suffix(text: str, at: int, value: Decimal, unit: str | None, pack: Language) -> tuple[Decimal, str | None, int]:
     """Scale word and unit behind a number."""
     for _ in range(3):
+        for pattern, named in ((pack.workdays, "workday"), *pack.compound) if unit is None else ():  # Nobody can convert business days without a calendar.
+            if phrase := re.compile(rf"[\s\u00a0-]*(?:{pattern})(?!\w)", re.I).match(text, at):
+                return value, named, phrase.end()
         after = _AFTER.match(text, at)
         if not after:
             break
@@ -519,9 +593,6 @@ def _suffix(text: str, at: int, value: Decimal, unit: str | None, pack: Language
                 break
             unit = unit_name(after["mark"])
             return value, unit, after.end()
-        for pattern, named in ((pack.workdays, "workday"), *pack.compound) if unit is None else ():  # Nobody can convert business days without a calendar.
-            if phrase := re.compile(rf"[\s-]+(?:{pattern})(?!\w)", re.I).match(text, at):
-                return value, named, phrase.end()
         word = after["word"]
         attached = after.start("word") == at
         scale = pack.word(pack.scales, word)
@@ -533,7 +604,7 @@ def _suffix(text: str, at: int, value: Decimal, unit: str | None, pack: Language
         name = pack.word(pack.units, word)
         if word.upper() in _CODES and word.isupper():
             name = word
-        if name and (len(word) > 1 or attached and word != "D" or word in ("s", "h", "d")):  # `3D` is no duration.
+        if name and (len(word) > 1 or attached and word not in ("D", "G") or word in ("s", "h", "d", "g", "l", "L")):  # `3D` is no duration, and `5G` no weight.
             return value, str(name), after.end()
         break
     return value, unit, at

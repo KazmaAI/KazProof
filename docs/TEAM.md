@@ -49,12 +49,12 @@ conflict  A lost parcel is refunded within 10 days.  (policy/terms-2027.md:5)
 
 $ kazproof audit project.toml
 Evaluated at 2027-07-01T00:00:00Z
-contradicted           1
-open findings          1  (docs 1)
-not linked             3
-waiting for a person   0
-conflict in documents  2
-Incomplete. Use kazproof explain with a claim, or --json for every gap.
+contradicted                     1
+open findings                    1  (docs 1)
+not linked                       3
+statements waiting for a person  0
+points to review in documents    2  (conflict 2)
+Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
 
 The help says 14 days where the terms say 30, a draft says 5 days where the terms say 10, and the product keeps the position of a parcel for 60 days instead of 90.
@@ -117,7 +117,7 @@ No source or document names writers as a reader, so writers sees what everybody 
 
 $ kazproof inbox project.toml --as writers
 Only what may be read by writers
-2 pieces of work for 1 owner
+3 pieces of work for 2 owners
 
 writers  2 waiting, the oldest since 2027-07-01, 0 days  (correct 1, comparison 1)
   correct  Medium  since 2027-07-01, 0 days  cause:6e7c2247a93a6462fe6f48ab
@@ -128,9 +128,15 @@ writers  2 waiting, the oldest since 2027-07-01, 0 days  (correct 1, comparison 
     Customers can return a parcel within 14 days.
     help/returns.md:3
     kazproof review accept project.toml comparison:160c9fe858198346bed14733 --reason REASON --actor NAME
+
+legal  1 waiting, the oldest since 2027-07-01, 0 days  (comparison 1)
+  comparison  since 2027-07-01, 0 days  comparison:961eed2b459f18719c45a243
+    A lost parcel is refunded within 10 days.
+    policy/terms-2027.md:5
+    kazproof review dismiss project.toml comparison:961eed2b459f18719c45a243 --reason REASON --actor NAME
 ```
 
-With `--as`, the audit is decided again without everything that these people may not read. The conflict in the draft is gone, together with every number that would tell of it. Asking for it by its ID gets the same answer as asking for something that never existed. Several names count together, for example a person and their groups: `--as kim --as writers`.
+With `--as`, the audit is decided again without everything that these people may not read. The conflict in the draft is gone, together with every number that would tell of it. For these readers no page repeats the sentence about lost parcels, so it is listed as one that a page may lack. Asking for it by its ID gets the same answer as asking for something that never existed. Several names count together, for example a person and their groups: `--as kim --as writers`.
 
 These commands take `--as`: `sources`, `statements`, `read`, `uses`, `next`, `inbox`, `explain`, `report`, `dashboard`, `review list`, `group list`, `fix list`, `fix show`, `baseline list` and `agent serve`. All of them only read.
 
@@ -144,7 +150,7 @@ outstanding findings  1
 waiting for somebody  3  (writers 2, legal 1)
 The audit is incomplete.
 
-Wrote 4 files to dashboard
+Wrote 4 files to reports/dashboard
   dashboard.ar.html
   dashboard.en.html
   report.ar.html
@@ -169,7 +175,7 @@ A page for others needs a folder of its own, so that it never replaces yours.
 $ kazproof dashboard project.toml --as writers --output for-writers
 Only what may be read by writers
 outstanding findings  1
-waiting for somebody  2  (writers 2)
+waiting for somebody  3  (writers 2, legal 1)
 The audit is incomplete.
 
 Wrote 2 files to for-writers

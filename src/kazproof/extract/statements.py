@@ -136,7 +136,7 @@ def sentences(text: str, pack: Language, protected: Iterable[tuple[int, int]] = 
         after = text[found.end():].lstrip()
         code = any(a <= len(text) - len(after) < b for a, b in inside)  # A sentence can start with a setting in small letters.
         if text[first] == ".":
-            word = re.search(r"[\w.]+$", text[:first])
+            word = re.search(r"(?<![\w.])[\w.]+$", text[:first])
             name = folded(word[0])[0] if word else ""
             if name in pack.abbreviations and not (name == "no" and not after[:1].isdigit()) or len(name) == 1 and name.isalpha() and word[0].isupper() or name and not name.isascii() and re.fullmatch(r"(?:[^\W\d_]\.)+[^\W\d_]", name) or after[:1].islower() and not code:
                 if after:

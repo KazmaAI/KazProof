@@ -67,7 +67,7 @@ Published pages and other languages that no longer agree with the new words beco
 
 `kazproof fix verify CONFIG FIX --reason TEXT --actor NAME` looks at everything again and does not rely on what the editor recorded.
 
-- **Nobody verifies the own work.** Whoever wrote a part of the correction is refused. Whoever approved the words can verify them. KazProof cannot know who sits at the keyboard, so the names are only as good as your rules for using them.
+- **Nobody verifies the own work.** Whoever wrote a part of the correction is refused. Whoever approved the words can verify them. KazProof cannot know who sits at the keyboard, so the names are only as good as your rules for using them. `Lee`, `lee ` and `LEE` are the same person.
 - **The former state is the control.** The same rules judge the captures in which the mistake was found. If they do not find it there, they have not checked it here, and nothing is closed. This also stops a selector that was pointed at a value that happens to fit.
 - **All places or none.** One place that still waits keeps every finding of the cause open. So does a copy with the same mistake that nobody added, and another document that contradicts the new words.
 - **A new mistake on a corrected page** makes the correction fail, and so do words that are still wrong. KazProof compares with the last capture in which the page still had the former sentence, so a mistake that already stood beside it does not count.

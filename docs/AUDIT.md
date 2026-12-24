@@ -36,13 +36,13 @@ A governing statement that a person linked with `review accept` counts like any 
 | `partial` | The value holds, but a condition or exception was not tested. The parts are listed |
 | `insufficient` | Nothing applicable, or a place, unit, range or notation that leaves doubt |
 
-A missing place never becomes a contradiction. Prose that does not mention a value is `insufficient`. Two currencies differ, a month and 30 days are not comparable.
+A missing place never becomes a contradiction. If the words of a statement name another amount than the `value` that a list gives for it, the evidence decides nothing, because it would be compared with a value that no reader sees. Prose that does not mention a value is `insufficient`. Two currencies differ, a month and 30 days are not comparable.
 
 An imported verdict is carried with the basis `imported`. A statement without a checkable value needs a reviewer. When the evidence behind either changes, the decision is marked stale and a review packet is written. The old verdict is not replaced by a guess. An earlier decision never returns on its own, also not if the change is undone.
 
 ## Findings
 
-A finding opens with a contradiction or conflict. If later evidence agrees, it becomes `awaiting_verification`. Only an independent verification closes it, and until then `audit` exits with 1. If the evidence contradicts the statement again, it reopens.
+A finding opens with a contradiction or conflict. If later evidence agrees, it becomes `awaiting_verification`. Only an independent verification closes it, and until then `audit` exits with 1. A difference between two documents is no finding yet, however clear it looks. `audit` counts it as a point to review, and it is decided like everything else once somebody has [accepted the pair](FORMATS.md#comparisons-between-documents). If the evidence contradicts the statement again, it reopens.
 
 The owner of a finding is the side that has to act first. `audit`, `watch` and `explain` name it.
 

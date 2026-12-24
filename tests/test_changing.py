@@ -238,7 +238,7 @@ class TrustTests(ChangeCase):
         self.assertEqual((named["new"], named["policy"]["changed"]), ([], []))
         told = self.cli("change", "check", "project.toml", "--repository", self.repo, "--base", "main", "--policy", "feature", code=3)
         self.assertIn("which is not the base", told)
-        self.assertIn("Incomplete: guide * (never_read) no statement of its pages is known", told)
+        self.assertIn("Incomplete: guide (never_read) no statement of its pages is known", told)
         self.assertNotEqual(named["id"], result["id"])
 
     def test_a_project_file_that_only_the_change_has(self):

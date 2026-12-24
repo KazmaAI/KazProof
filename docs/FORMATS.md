@@ -63,7 +63,7 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 | `revision` | Branch, tag or commit of a `git` source. Only committed content is read | `HEAD` |
 | `max_file_bytes` | Larger files become a gap | 20 MiB |
 | `address`, `start`, `max_pages`, `max_age_days` | Only for the kind `live`, see [below](#published-sites-and-permissions) | |
-| `language`, `locales` | Language of the source, and patterns per language | first project language |
+| `language`, `locales` | Language of the source, and patterns per language, such as `{ ar = ["**/ar/**"] }`. If nothing names the language of a page and most of its letters belong to another script, the page has a gap `language` | first project language |
 | `scope`, `effective_from`, `effective_to` | Applicability inherited by everything in the source | unknown |
 | `approval`, `owner`, `readers` | Approval state, responsible person or team, and the people and groups who may read it, see [results for others](#results-for-others) | unstated, none, everybody |
 | `scopes`, `accept_hidden`, `relist_days`, `max_age_days` | Only for the kind `feed`, see [below](#connected-systems) | |
@@ -288,7 +288,7 @@ A request and its answer are one JSON object each, in UTF-8. An answer has at mo
 | `media_type`, `language`, `address`, `readers` | Its type, language, the address for people and who may read it, if the system knows |
 | `position` | When this happened, if it is earlier than the position of the page |
 
-Pages in a folder are files ending in `.json`. Their names mean nothing. The newest answer to the same request counts, and a damaged page makes the capture incomplete.
+Pages in a folder are files ending in `.json`. Their names mean nothing. The newest answer to the same request counts. A damaged page makes the capture incomplete, and so do two different answers of the same time, until there is a newer one.
 
 A withheld document takes everything with it that rests on it, in every command. A snapshot with withheld documents has the gap `withheld`. A baseline has `"withheld": true` if it was approved for more than can be shown now, and then only its label and its dates are told.
 
@@ -467,7 +467,7 @@ The flat ledger from the [preview](PREVIEW.md) is accepted too. It has no pass d
 
 `kazproof extract CONFIG` reads every page of the publication, translation and obligation sources, or of the sources named with `--source`. `kazproof statements CONFIG` lists the result with its meaning, scope and place. From then on `audit` and `watch` read new and changed pages of these sources before they evaluate. Reading an unchanged page again writes nothing.
 
-Every sentence, table cell, list item, caption and image text becomes a claim with a disposition: `checkable`, `procedure` (a step), `narrative`, `example` or `unclassified`. So does every command in a code sample, as an `example` with the form `command`. Text that no language pack describes is `unclassified`. The coverage record of a page counts all of them, together with the regions that hold no statement, such as code samples and comments. Regions that cannot be read are gaps, and the command returns 3, also when it is repeated. The same holds for [documents without a reader](FILES.md#5-what-is-read). `unknown` in the result lists files whose ending says nothing. They are no gap.
+Every sentence, table cell, list item, caption and image text becomes a claim with a disposition: `checkable`, `procedure` (a step), `narrative`, `example` or `unclassified`. So does every command in a code sample, as an `example` with the form `command`. Text that no language pack describes is `unclassified`. The coverage record of a page counts all of them, together with the regions that hold no statement, such as code samples and comments. Regions that cannot be read are gaps, and the command returns 3, also when it is repeated. The same holds for [documents without a reader](FILES.md#5-what-is-read). `unknown` in the result lists files whose ending says nothing. They are no gap, but they prevent a clean label. A source without any page is named, and if no source has one, the command returns 3.
 
 | Field | How it is filled |
 | --- | --- |
@@ -528,20 +528,20 @@ A name of a registry is found in the text and headings of a statement as a whole
 | `relation` | Meaning |
 | --- | --- |
 | `same`, `agrees` | Equal wording, or equal values and meaning |
-| `conflict` | A value, currency, code or denial differs, and the statements are clearly about the same subject |
+| `conflict` | A value, a count, a currency, a code, a denial, a state such as `open` and `closed`, or a relation such as `before` and `after` differs, and the statements are clearly about the same subject |
 | `outdated` | The page repeats an earlier edition. `since` names the date of the change |
 | `upcoming` | The page is right until the governing statement of `since` takes effect. `also` names what governs until then |
 | `disagreement` | Two governing statements contradict each other, or two pages that no document governs |
-| `unclear` | A difference that needs a person: a weak match, two counts in sentences with different words, a unit without an exact conversion, or plans that differ while the page names none |
+| `unclear` | A difference that needs a person: a weak match, a date such as 01/03/2027 that can be read in two ways, two counts in sentences with different words, a unit without an exact conversion, or plans that differ while the page names none |
 | `qualifier` | Another condition, exception, bound or strength, such as `should` for `must`, or a governing statement that holds only for a plan or a version that the page does not mention. A page that speaks about less than the governing statement is right |
 | `missing` | A governing statement or step without a counterpart on a page that covers its neighbors |
 | `extra`, `order` | A step that the governing list does not have, or a step at another position |
 | `basis` | A measured figure on a published page that does not say how it was measured. See [figures and dates](#figures-and-dates) |
 | `stale` | A statement that reads as current although its date has passed, or a figure that is too old |
 
-Rules of the same form for different things are told apart. Where at least four different statements differ in one word only, such as the name of a warehouse, this word names a thing, and a sentence about another thing is not compared with them. Two pages or two governing documents contradict each other only if at least one of them names nothing that the other one lacks.
+Rules of the same form for different things are told apart. Where at least four different statements differ in one word only, such as the name of a warehouse, this word names a thing, and a sentence about another thing is not compared with them. The same holds for things with a number, such as room 12 and room 15, and for the two sides of an action, such as import and export. Two pages or two governing documents contradict each other only if at least one of them names nothing that the other one lacks.
 
-A comparison has a `status`: `open`, `accepted`, `dismissed`, or `closed` when its pair no longer exists. `differences` lists each `aspect` with both sides. The result also names statements without a counterpart on either side, repeated sentences, and why statements were left out, for example because their page is a draft.
+A comparison has a `status`: `open`, `accepted`, `dismissed`, or `closed` when its pair no longer exists. `differences` lists each `aspect` with both sides. `page` names another document that a difference mentions, as source and path, for example the one that lacks a statement. The result also names statements without a counterpart on either side, repeated sentences, and why statements were left out, for example because their page is a draft.
 
 - `kazproof review accept CONFIG ID… --reason TEXT --actor NAME` confirms that two statements are about the same subject. The governing statement becomes evidence for the page through a `statement` selector, and the next evaluation decides. Both statements are followed from then on. `--relation agrees --relation same` accepts all open pairs of a kind.
 - `kazproof review dismiss CONFIG ID… --reason TEXT --actor NAME` sets a difference aside until one of its statements changes. For an accepted pair it takes the acceptance back.
@@ -987,7 +987,7 @@ What is closed is hidden together with everything that rests on it, as for a [wi
 
 `baseline verify` recalculates every digest, checks all captured content and decides every statement again from that content. It needs neither the sources nor the network. It exits with 1 if a member was modified or a decision does not follow from its evidence. If a later release changed the decision rules, only verdicts are compared.
 
-`baseline promote --approver NAME [--label LABEL]` adds an [approval](REMEDIATION.md#approve-the-result), which is a baseline record of its own with the label `clean`, `exceptions` or `provisional`. Contradicted, undecided, imported, expired and unlocated statements, open and accepted findings, review work, incomplete captures and pages without a finished review all prevent a clean label, and each reason is listed with a count in `blockers`. With `exceptions`, accepted findings and their statements are left out of this list. Names are recorded as given. The tool does not authenticate people.
+`baseline promote --approver NAME [--label LABEL]` adds an [approval](REMEDIATION.md#approve-the-result), which is a baseline record of its own with the label `clean`, `exceptions` or `provisional`. Contradicted, undecided, imported, expired and unlocated statements, open and accepted findings, review work, incomplete captures, files that nobody can tell the kind of and pages without a finished review all prevent a clean label, and each reason is listed with a count in `blockers`. With `exceptions`, accepted findings and their statements are left out of this list. Names are recorded as given. The tool does not authenticate people. Where two people are needed, names are compared without regard to capital letters, spaces, wide letters and characters that nobody sees. Letters of another alphabet that only look the same are not recognized.
 
 | Field of a baseline | Content |
 | --- | --- |

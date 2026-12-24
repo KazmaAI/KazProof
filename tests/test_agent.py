@@ -355,7 +355,7 @@ class ProjectTests(CauseCase):
     def equal(self, name: str, given: dict, *args: str) -> dict:
         """The tool gives what the command prints with --json."""
         code = {"next": (0, 3)}.get(name, (0, 1, 3))
-        printed = self.run_json(*args, code=code)
+        printed = json.loads(self.cli(*args, "--json", code=code).replace(json.dumps(str(self.config))[1:-1], self.config.name))  # An agent needs no folder of this computer.
         found = self.talk().call(name, **given)["result"]
         self.assertFalse(found["isError"], found)
         self.assertEqual(found["structuredContent"], printed)

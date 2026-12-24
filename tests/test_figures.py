@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.compare.figures import inspect, unlike
+from kazproof.compare.figures import inspect, measured, unlike
 from kazproof.compare.matching import Passage
 from kazproof.evidence.stated import Glossary, passage_of, read_page
 from kazproof.extract.documents import read
@@ -77,6 +77,16 @@ class BasisTests(unittest.TestCase):
                      "We guarantee 99.9% uptime.", "The fee is 2% of the price.", "Exports are kept for 30 days.", "Zoom to 150%."):
             with self.subTest(text):
                 self.assertEqual(doubts(text), [])
+
+    def test_arabic_words_inside_other_words(self):
+        """`Usually` stands in `return`, `limit` in `one`, `guarantees` in `contains` and `grew` in `while`. What is written together with a word still belongs to it."""
+        for text, kind in (("يمكن للعملاء إعادة الطرد خلال 14 يومًا.", ""), ("تستغرق إعادة التشغيل 5 دقائق.", ""), ("بينما يحصل الأعضاء على خصم بنسبة 20%، يدفع الآخرون السعر.", ""),
+                           ("يمكنك المحاولة 3 مرات قبل قفل الحساب.", ""), ("نرسل التقرير مرتين في الأسبوع.", ""), ("الحد الأقصى للمتوسط 3 دقائق.", ""),
+                           ("يستغرق الرد عادةً 14 دقيقة.", "performance"), ("وعادةً ما يستغرق الرد 14 دقيقة.", "performance"), ("يستغرق طلب واحد في المتوسط 3 أيام.", "performance"),
+                           ("يتضمن التقرير متوسط الانتظار وهو 3 دقائق.", "performance"), ("الإصدار الجديد أسرع مرتين من القديم.", "change"), ("الإصدار الجديد أسرع بثلاث مرات.", "change"),
+                           ("وارتفعت المبيعات بنسبة 20%.", "change"), ("تبلغ الدقة 95%.", "score")):
+            with self.subTest(text):
+                self.assertEqual(measured(Passage("x", "help", "page.md", text, "ar"))[0], kind)
 
     def test_a_statement_with_a_recorded_run_is_left_to_the_evaluation(self):
         found = page("82% of customers renew.")

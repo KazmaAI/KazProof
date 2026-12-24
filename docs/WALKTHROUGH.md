@@ -34,7 +34,7 @@ $ kazproof watch project.toml
 First evaluation at 2027-07-15T00:00:00Z
 
 Direct effects: 0 of 12 rechecked answers
-Standing: 11 supported, 1 waiting for a person, 0 open findings
+Standing: 11 supported, 1 statement waiting for a person, 0 open findings
 ```
 
 Statements with a value were checked by rule. One statement describes a command. No rule can decide that, so it waits for a person.
@@ -51,7 +51,7 @@ supported  behavior  occ:export-example.1@1
 
 $ kazproof watch project.toml
 No change since the evaluation at 2027-07-15T00:00:00Z.
-Standing: 12 supported, 0 waiting for a person, 0 open findings
+Standing: 12 supported, 0 statements waiting for a person, 0 open findings
 ```
 
 A run without changes says so in one line and ends with status 0.
@@ -88,7 +88,7 @@ now wrong  High  for product  تُحفظ السجلات في الخطة الأس
 
 Related: 2 statements in 1 group, not rechecked
   2  the same subject retention.days
-A watch would leave: 3 contradicted, 9 supported, 0 waiting for a person, 3 open findings (product 3). Nothing was recorded
+A watch would leave: 3 contradicted, 9 supported, 0 statements waiting for a person, 3 open findings (product 3). Nothing was recorded
 
 $ kazproof watch project.toml
 Compared with the evaluation at 2027-07-15T00:00:00Z
@@ -109,7 +109,7 @@ now wrong  High  for product  تُحفظ السجلات في الخطة الأس
 
 Related: 2 statements in 1 group, not rechecked
   2  the same subject retention.days
-Standing: 3 contradicted, 9 supported, 0 waiting for a person, 3 open findings (product 3)
+Standing: 3 contradicted, 9 supported, 0 statements waiting for a person, 3 open findings (product 3)
 ```
 
 Three places are wrong now, among them the translation. The Enterprise plan has its own setting and version 1 has its own product, so their statements are listed only as related. The status is 1 because something new needs attention.
@@ -166,7 +166,7 @@ No file changes here. A new policy applies from August. Until then the old one c
 ```console
 $ kazproof watch project.toml --as-of 2027-07-31T23:59:59Z
 No change since the evaluation at 2027-07-15T00:00:00Z.
-Standing: 3 contradicted, 9 supported, 0 waiting for a person, 3 open findings (product 3)
+Standing: 3 contradicted, 9 supported, 0 statements waiting for a person, 3 open findings (product 3)
 
 $ kazproof watch project.toml --as-of 2027-08-01T00:00:00Z
 Compared with the evaluation at 2027-07-31T23:59:59Z, now at 2027-08-01T00:00:00Z
@@ -184,7 +184,7 @@ now wrong  High  for docs  تُحفظ السجلات في الخطة الأسا�
 
 Related: 2 statements in 1 group, not rechecked
   2  the same subject retention.days
-Standing: 6 contradicted, 6 supported, 0 waiting for a person, 6 open findings (docs 6)
+Standing: 6 contradicted, 6 supported, 0 statements waiting for a person, 6 open findings (docs 6)
 ```
 
 From August the policy says 14 days as well. Now the guide is what has to change, so the findings of section 2 move on to the owner `docs`. The three new ones say that the guide contradicts the policy.
@@ -208,7 +208,7 @@ Changed
   help  1 file reformatted, 1 file renamed
 
 Direct effects: 0 of 6 rechecked answers
-Standing: 6 contradicted, 6 supported, 0 waiting for a person, 6 open findings (docs 6)
+Standing: 6 contradicted, 6 supported, 0 statements waiting for a person, 6 open findings (docs 6)
 ```
 
 Now the sentence disappears. KazProof does not guess whether the new wording means the same.
@@ -234,11 +234,11 @@ lost its place  Medium  Exports contain at most 5000 rows.
 
 Not covered: 1
   help/start/guide.md:13  text without a recorded statement  Sample Help > Export
-Standing: 6 contradicted, 6 supported, 1 waiting for a person, 6 open findings (docs 6)
+Standing: 6 contradicted, 6 supported, 1 statement waiting for a person, 6 open findings (docs 6)
 
 $ kazproof watch project.toml --as-of 2027-08-01T00:00:00Z --full
 No change since the evaluation at 2027-08-01T00:00:00Z.
-Standing: 6 contradicted, 6 supported, 1 waiting for a person, 6 open findings (docs 6)
+Standing: 6 contradicted, 6 supported, 1 statement waiting for a person, 6 open findings (docs 6)
 ```
 
 `--full` rechecks everything from the content and compares the answers with the incremental ones. A difference would be reported as a missed invalidation.
@@ -273,11 +273,11 @@ First evaluation at 2027-07-15T00:00:00Z
 
 Direct effects: 0 of 5 rechecked answers
 Never read: policy, drafts, help-v1, site. Use kazproof extract to find what their pages state
-Standing: 1 insufficient, 4 supported, 0 waiting for a person, 1 open finding (docs 1)
+Standing: 1 insufficient, 4 supported, 0 statements waiting for a person, 1 open finding (docs 1)
 
 $ kazproof watch project.toml
 No change since the evaluation at 2027-07-15T00:00:00Z.
-Standing: 1 insufficient, 4 supported, 0 waiting for a person, 1 open finding (docs 1)
+Standing: 1 insufficient, 4 supported, 0 statements waiting for a person, 1 open finding (docs 1)
 ```
 
 `Never read` is told once. The five statements came with the earlier audit, and nobody has looked for others in these sources yet.
@@ -304,7 +304,7 @@ needs a new review  Medium  تُحفظ السجلات في الخطة الأسا
     help/ar/guide.md:5  ar
   behavior: was supported. settings.toml:3: “days = 30” became “days = 14”
   because of product/settings.toml
-Standing: 1 insufficient, 4 supported, 2 waiting for a person, 1 open finding (docs 1)
+Standing: 1 insufficient, 4 supported, 2 statements waiting for a person, 1 open finding (docs 1)
 
 $ kazproof review list project.toml
 2 statements waiting for a person

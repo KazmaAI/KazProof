@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
+from ..domain.people import person
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
 from . import suggesting
@@ -40,7 +41,7 @@ def _acceptable(store: Store, item: r.Proposal, live: list[r.Proposal], actor: s
     """Only what nothing speaks against can be taken over without looking at the evidence anew."""
     if item.outcome != "proposed":
         raise Conflict(f"{item.id} has no answer. {item.reason}")
-    if actor.casefold() in (item.provider.casefold(), item.model.casefold()):
+    if person(actor) in (person(item.provider), person(item.model)):
         raise Conflict("a model cannot agree with itself, a person has to decide")
     if item.id not in {p.id for p in live}:
         raise Conflict(f"{item.id} is about a former state of the statement or its evidence, ask again with kazproof assist run")

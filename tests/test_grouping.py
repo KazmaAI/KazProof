@@ -281,8 +281,9 @@ class GroupTests(CauseCase):
         self.assertEqual([(p["actor"], p["owner"], p["reason"]) for p in now["positions"]], [("dana", "product", "30 days were promised"), ("lee", "policy", "Nobody wrote the promise down")])
         self.assertIn("dana says product: 30 days were promised", self.cli("group", "list", self.config))
         for words in (("assign", cause["id"], "--owner", "product"), ("withdraw", cause["id"])):
-            self.group(*words, actor="Dana", code=2)
-            self.assertIn("took part in the dispute", self.stderr)
+            for name in ("Dana", "da\u200bna "):
+                self.group(*words, actor=name, code=2)
+                self.assertIn("took part in the dispute", self.stderr)
         self.group("confirm", self.rows["id"])
         for words in (("confirm", cause["id"]), ("split", cause["id"], cause["findings"][0]), ("merge", cause["id"], self.rows["id"])):
             self.group(*words, actor="kim", code=2)
@@ -381,6 +382,8 @@ class TriageTests(CauseCase):
             self.triage(self.first, *words, actor="lee", code=2)
             self.assertIn("edited a correction", self.stderr)
         self.decide("supported", "sam")
+        self.triage(self.first, action="withdraw", actor="\uff4cee ", code=2)
+        self.assertIn("edited a correction", self.stderr)
         self.triage(self.first, action="withdraw", actor="lee", code=2)
         self.assertIn("edited a correction", self.stderr)
         self.triage(self.first, "--severity", "High", actor="lee")  # Nobody minds that.
@@ -501,6 +504,9 @@ class TriageTests(CauseCase):
             decision = store.get(self.finding(self.first).decisions[0])
         self.cli("review", "decide", self.config, decision.occurrence.partition("@")[0], "--verdict", "supported", "--reason", "The page describes an older version", "--actor", "sam")
         self.assertEqual(self.states()[0][0], "awaiting_verification")
+        for name in ("sam ", "s\u00adam"):
+            self.triage(self.first, action="withdraw", actor=name, code=2)
+            self.assertIn("somebody else", self.stderr)
         self.triage(self.first, action="withdraw", actor="Sam", code=2)
         self.assertIn("somebody else", self.stderr)
         self.triage(self.first, action="withdraw", actor="dana", reason="Agreed")

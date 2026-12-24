@@ -9,6 +9,7 @@ from typing import Any
 from ..compare.values import open_bound
 from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
+from ..domain.people import person, same_person
 from ..domain.wire import is_time, plain, utc_text
 from ..evidence.assess import Assessment, Assessor, decision_id
 from ..evidence.links import DERIVED, PAIRED, decisions, linked, unclassified
@@ -82,7 +83,8 @@ def waiting_rows(store: Store, worker: Callable[[], Assessor]) -> list[dict[str,
         about = said.get((row["occurrence"], row["question"]), ()) if row["kind"] != "comparison" else ()
         row["suggestions"] = [{"id": p.id, "provider": p.provider, "model": p.model, "simulated": p.simulated, "answer": p.answer, "reason": p.reason, "against": list(p.against)} for p in about]
         row["disputed"] = suggesting.disputed(about)
-    rows.sort(key=lambda x: (KINDS.index(x["kind"]), not x["disputed"], x["place"], x["question"] or ""))
+    urgent = lambda x: comparing.WORK.index(x["comparison"]["relation"]) if x["kind"] == "comparison" else 0  # noqa: E731
+    rows.sort(key=lambda x: (KINDS.index(x["kind"]), not x["disputed"], urgent(x), x["place"], x["question"] or ""))
     return rows
 
 
@@ -108,7 +110,7 @@ def queue(config: Path, *, state_dir: Path | None = None, clock: Clock = system_
         listed, hidden = comparing.grouped(pairs)
         lines += ["", "In documents. Use kazproof review accept or dismiss", *(f"  {x}" for x in listed)]
         if hidden:
-            lines.append(f"  {hidden} more groups in --json")
+            lines.append(f"  {hidden} more groups in --json. After an audit, kazproof next hands out one after the other and kazproof inbox lists all of them")
     if kinds["uncertain"]:
         lines += ["", "Not compared completely. Use kazproof review decide"]
         for row in kinds["uncertain"][:SHOWN]:
@@ -371,7 +373,7 @@ def _settling(store: Store, idents: list[str]) -> list[r.Finding]:
 
 def _impartial(store: Store, found: r.Finding, actor: str, what: str) -> None:
     """Whoever corrects something cannot make its finding smaller or go away."""
-    if found.cause and any(actor.casefold() in editors(store, f) for f in fixes(store, found.cause)):
+    if found.cause and any(person(actor) in editors(store, f) for f in fixes(store, found.cause)):
         raise Conflict(f"{actor} edited a correction of {found.id}, somebody else has to {what}")
 
 
@@ -425,7 +427,7 @@ def withdraw(config: Path, idents: list[str], *, reason: str, actor: str, state_
             for decision in map(store.get, item.decisions):
                 if decision.verdict != "supported" or decision.method != "review":
                     raise Conflict(f"nobody has looked at the evidence and found that {store.get(decision.occurrence).ref} is right. Use kazproof review decide first")
-                if decision.actor.casefold() == actor.casefold():
+                if same_person(decision.actor, actor):
                     raise Conflict(f"{actor} decided that the statement is right, somebody else has to withdraw the finding")
             _impartial(store, item, actor, "withdraw it")
         with store.change("withdraw", actor=actor, reason=reason.strip()) as change:

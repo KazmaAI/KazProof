@@ -96,12 +96,12 @@ def _told(item: Task, now: datetime) -> list[str]:
             f"    {' '.join(item.text.split())[:160]}", *([f"    {item.place}" + (f" and {count(item.places - 1, 'more place')}" if item.places > 1 else "")] if item.place else []), f"    {item.commands[0]}"]
 
 
-def inbox(config: Path, *, owner: str | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
-    """`owner` is an owner of sources, a side or a person who has to do something."""
+def inbox(config: Path, *, owner: str | None = None, typed: str | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """`owner` is an owner of sources, a side or a person who has to do something. `typed` names the project file in the commands."""
     project, now = load_project(config, state_dir=state_dir), clock()
     with open_store(project, clock=clock) as store:
         basis = last_evaluation(store)
-        every = tasks(store, assessor(store, project, basis["moment"]), config.name)
+        every = tasks(store, assessor(store, project, basis["moment"]), typed or config.name)
         diagnostics = upcoming.outdated(store, project, basis)
     chosen = [x for x in every if owner is None or x.is_for(owner)]
     found = {owner: chosen} if owner is not None and chosen else queues(chosen)

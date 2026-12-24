@@ -4,7 +4,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import stat
+import struct
 import zipfile
+import zlib
 
 from ..domain.errors import InvalidInput
 from ..domain.records import _relative as is_relative
@@ -14,6 +16,7 @@ MEMBER_LIMIT = 512 * 1024 * 1024
 TOTAL_LIMIT = 4 * 1024 * 1024 * 1024
 MEMBER_COUNT = 1_000_000
 RATIO = 200
+_DAMAGE = (zipfile.BadZipFile, zlib.error, struct.error, NotImplementedError, RuntimeError, EOFError, OSError, ValueError, OverflowError)
 
 
 class Archive:
@@ -28,7 +31,7 @@ class Archive:
         elif path.is_file():
             try:
                 self._zip = zipfile.ZipFile(path)
-            except (zipfile.BadZipFile, NotImplementedError, OSError):
+            except _DAMAGE:
                 raise InvalidInput("the archive is neither a directory nor a readable ZIP file") from None
             self._check_zip(self._zip)
         else:
@@ -77,7 +80,7 @@ class Archive:
             try:
                 with self._zip.open(name) as stream:
                     data = stream.read(size + 1)
-            except (zipfile.BadZipFile, EOFError, NotImplementedError):
+            except _DAMAGE:
                 raise InvalidInput(f"archive member {name} is damaged") from None
         else:
             path = self.root

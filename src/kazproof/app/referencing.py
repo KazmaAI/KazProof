@@ -15,7 +15,7 @@ from ..review import generated, patch
 from ..review.edits import LOCAL
 from .capture import current_view
 from .fixing import save_patches
-from .outcome import Outcome, count
+from .outcome import Outcome, count, shown_at
 from .workspace import open_store
 
 PAGES = ("text/markdown", "text/html")
@@ -141,7 +141,7 @@ def references(config: Path, names: Collection[str] = (), *, output: Path | None
     files: list[str] = []
     if output is not None and patches:
         files = save_patches(project, output, patches, {"references": sorted(chosen)})
-        lines += ["", f"Wrote {', '.join(files)} to {output.name}. Apply a patch in the folder of its source, for example with git apply"]
+        lines += ["", f"Wrote {', '.join(files)} to {shown_at(output)}. Apply a patch in the folder of its source, for example with git apply"]
     gaps = states["unavailable"] or unread or any(x["reason"] for x in described)
     return Outcome("reference", {"references": described, "tables": rows, "unread": unread, "patches": patches}, lines, "findings" if states.total() != states["current"] or unplaced else "ok", "partial" if gaps else "complete",
                    revisions={n: v.manifest.revision for n, v in views.items()}, suppressed=max(0, states.total() - states["current"] - SHOWN), artifacts=files)

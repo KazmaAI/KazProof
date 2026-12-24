@@ -29,7 +29,7 @@ $ kazproof watch project.toml
 First evaluation at 2027-07-15T00:00:00Z
 
 Direct effects: 0 of 12 rechecked answers
-Standing: 11 supported, 1 waiting for a person, 0 open findings
+Standing: 11 supported, 1 statement waiting for a person, 0 open findings
 ```
 
 Somebody, a person or an agent, raises the time for which records are kept.
@@ -58,7 +58,7 @@ now wrong  High  for product  Records on the Basic plan are kept for 30 days.
 Related: 2 statements in 1 group, not rechecked
   2  the same subject retention.days
 2 more entries with a higher --limit
-A watch would leave: 3 contradicted, 8 supported, 1 waiting for a person, 3 open findings (product 3). Nothing was recorded
+A watch would leave: 3 contradicted, 8 supported, 1 statement waiting for a person, 3 open findings (product 3). Nothing was recorded
 ```
 
 ## 2. Take the next piece of work
@@ -85,7 +85,7 @@ now wrong  High  for product  تُحفظ السجلات في الخطة الأس
 
 Related: 2 statements in 1 group, not rechecked
   2  the same subject retention.days
-Standing: 3 contradicted, 8 supported, 1 waiting for a person, 3 open findings (product 3)
+Standing: 3 contradicted, 8 supported, 1 statement waiting for a person, 3 open findings (product 3)
 
 $ kazproof next project.toml --limit 1
 2 pieces of work, 1 piece shown, 1 after them
@@ -108,7 +108,7 @@ cause:1081f815839d170d6480439c  correct  High  for product
   kazproof fix propose project.toml cause:1081f815839d170d6480439c --actor NAME
 
 Go on with --after cause:1081f815839d170d6480439c
-Standing: 3 contradicted, 8 supported, 1 waiting for a person, 3 open findings (product 3)
+Standing: 3 contradicted, 8 supported, 1 statement waiting for a person, 3 open findings (product 3)
 ```
 
 The ID at the end leads to the following piece. If that piece no longer waits, `next` says so instead of leaving something out.
@@ -123,7 +123,7 @@ decision:05205cfcb668d21cb52851ea  undecided  help/guide.md:11
     E1  product/cli.py:4-7  def export(days: int, target: str) -> int: """Write the records of the last days to a file.""" first = today() - days return write(target, [r for r in records()
   No rule can decide this. A person compares the statement with its evidence.
   kazproof review decide project.toml occ:export-example.1 --question behavior --verdict VERDICT --reason REASON --actor NAME
-Standing: 3 contradicted, 8 supported, 1 waiting for a person, 3 open findings (product 3)
+Standing: 3 contradicted, 8 supported, 1 statement waiting for a person, 3 open findings (product 3)
 ```
 
 If sources were captured after the last evaluation, the answer says that it is incomplete and ends with exit code 3.

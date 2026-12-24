@@ -200,6 +200,29 @@ class RelationTests(unittest.TestCase):
         self.assertEqual(self.kind("Admins can export reports for 30 days in version 3.", "In version 3, admins can export reports for 30 days."), ("agrees", []))
 
 
+    def test_spans_of_days_and_of_rooms(self):
+        week, rooms = "The help desk is open from Monday to Friday.", "Rooms 12 to 15 can be booked for 3 hours."
+        for governing, other, expected in ((week, "The help desk is open on Wednesday.", ("agrees", [])), (week, "The help desk is open from Tuesday to Thursday.", ("agrees", [])),
+                                           (week, "The help desk is open on Sunday.", ("unclear", ["value"])), (week, "The help desk is closed on Sunday.", ("agrees", [])),
+                                           (rooms, "Room 14 can be booked for 2 hours.", ("conflict", ["value"])), (rooms, "Room 19 can be booked for 2 hours.", ("apart", ["value"]))):
+            with self.subTest(other):
+                self.assertEqual(self.kind(governing, other), expected)
+
+    def test_how_a_sentence_stands_to_the_same_thing(self):
+        lamp = "Lights are checked with a lamp before the rental."
+        for governing, other, expected in ((lamp, "Lights are checked with a lamp after the rental.", ("conflict", ["condition"])), (lamp, "Lights are checked with a lamp during the rental.", ("unclear", ["condition"])),
+                                           (lamp, "Lights are checked without a lamp after the rental.", ("unclear", ["condition"])), (lamp, lamp, ("same", []))):
+            with self.subTest(other):
+                self.assertEqual(self.kind(governing, other), expected)
+
+    def test_a_state_that_nobody_translated(self):
+        """Nobody knows whether the unknown word says the same. A known one decides."""
+        off = "Notifications are disabled by default."
+        for other, expected in (("الإشعارات موقوفة افتراضيًا.", ("unclear", ["polarity"])), ("الإشعارات مفعّلة افتراضيًا.", ("conflict", ["polarity"])), ("الإشعارات معطّلة افتراضيًا.", ("agrees", []))):
+            with self.subTest(other):
+                self.assertEqual(self.kind(off, other, right="ar"), expected)
+
+
 class ScopeTests(unittest.TestCase):
     def relations(self, governing: list[Passage], others: list[Passage], moment: str = NOW) -> list[tuple[str, str | None, str | None]]:
         return [(x.kind, x.governing.id if x.governing else None, x.other.id if x.other else None) for x in match(governing, others, moment).relations]

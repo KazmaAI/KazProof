@@ -21,7 +21,7 @@ from . import comparing, extracting, linking, pairing, surface
 from .capture import completeness, current_view, dated, latest_snapshot, source_record, take, view_of
 from .findings import WAITS, findings_for, lapse, regressed
 from .following import Captures, evaluated, looked, silent
-from .outcome import Outcome, count, table
+from .outcome import GAPS, Outcome, count, table, unread_line
 from .policy import moment_of, policy_digest, rule_wire
 from .tracing import title
 from .waiting import stopped
@@ -300,7 +300,7 @@ READING = {"unread_pages": "that could not be read", "partial_pages": "read in p
 def summary_line(state: dict[str, Any]) -> str:
     verdicts = {k: n - (state["undecided"] if k == "insufficient" else 0) for k, n in state["verdicts"].items()}
     parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + [f"{count(n, noun)} {told[k]}" for name, (noun, told) in WHOLE.items() for k, n in state[name].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else [])
-    return ", ".join([*parts, f"{state['review'] + state['undecided']} waiting for a person", count(open_findings(state), "open finding") + (f" ({_owners(state)})" if open_findings(state) else ""),
+    return ", ".join([*parts, f"{count(state['review'] + state['undecided'], 'statement')} waiting for a person", count(open_findings(state), "open finding") + (f" ({_owners(state)})" if open_findings(state) else ""),
                       *([count(sum(state["comparisons"].values()), "point") + " to review in documents"] if state["comparisons"] else []),
                       *([count(state["undocumented"], "public name") + " in no document"] if state["undocumented"] else []),
                       *([f"{count(state[k], 'page')} {told}" for k, told in READING.items() if state[k]])])
@@ -340,8 +340,9 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     partial = incomplete(state) or completeness(reports) != "complete"
     opened = open_findings(state)
     lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" if opened else 0), ("not linked", state["unlinked"]),
-                                               ("waiting for a person", state["review"] + state["undecided"]),
-                                               *((f"{relation} in documents", n) for relation, n in state["comparisons"].items()),
+                                               ("statements waiting for a person", state["review"] + state["undecided"]),
+                                               *([("points to review in documents", f"{sum(state['comparisons'].values())}  ({', '.join(f'{k} {n}' for k, n in state['comparisons'].items())})")] if state["comparisons"] else []),
+                                               *([("statements that nobody classified", state["unclassified"])] if state["unclassified"] else []),
                                                *([("public names in no document", state["undocumented"])] if state["undocumented"] else []),
                                                *([("duties not compared with the product", state["duties"])] if state["duties"] else []),
                                                *((f"pages {told}", state[k]) for k, told in READING.items() if state[k])])]
@@ -351,8 +352,10 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         lines.append(f"Linked {count(links.new, 'statement')} to command lines in the code")
     if state["undocumented"]:
         lines.append("Use kazproof inventory to see the public names that no document describes")
+    told = list(dict.fromkeys(unread_line(g, "Incomplete" if partial else "Note") for g in gaps))
+    lines += told[:GAPS] + ([f"{len(told) - GAPS} more gaps in --json"] if len(told) > GAPS else [])
     if partial:
-        lines.append("Incomplete. Use kazproof explain with a claim, or --json for every gap.")
+        lines.append("Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim." if examined(state) else "Incomplete.")
     return dated(Outcome("audit", {"moment": moment, "state": state, "never_read": never, "gaps": gaps}, lines, "findings" if opened else "ok",
                          completeness="partial" if partial else "complete", run=run,
                          revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=gaps), reports)

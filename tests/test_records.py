@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from kazproof.domain import records as r
+from kazproof.domain.people import person, same_person
 from kazproof.domain.errors import InvalidInput, UnsupportedSchema
 from kazproof.domain.scope import Scope
 from kazproof.domain.wire import canonical, digest, loads
@@ -251,6 +252,29 @@ class ScopeTests(unittest.TestCase):
         page = Scope(dims={"version": ("2",), "plan": ("*",)})
         merged = Scope(dims={"plan": ("basic",)}).inherit(page)
         self.assertEqual(dict(merged.dims), {"plan": ("basic",), "version": ("2",)})
+
+
+class PeopleTests(unittest.TestCase):
+    """The four eyes of a rule belong to two people, not to two spellings."""
+
+    def test_one_person_in_many_spellings(self):
+        for name, others in {
+            "lee": ("Lee", "lee ", "\tlee", "l\u200bee", "le\u00ade", "lee\ufeff", "\uff4c\uff45\uff45", "\u2066lee\u2069", "lee\u3164", "lee\ufe0f"),
+            "Zo\u00eb Kim": ("Zoe\u0308 Kim", "ZOE\u0308  KIM", "zo\u00eb\u00a0kim", "zo\u00eb\u3000kim"),
+            "\u0623\u062d\u0645\u062f": ("\u0627\u0654\u062d\u0645\u062f", "\u200f\u0623\u062d\u0645\u062f", "\ufe83\u062d\u0645\u062f"),
+            "Stra\u00dfe": ("STRASSE", "strasse"),
+        }.items():
+            for other in others:
+                with self.subTest(ascii(name), other=ascii(other)):
+                    self.assertTrue(same_person(name, other))
+
+    def test_different_people(self):
+        for one, other in (("lee", "leo"), ("lee", "lee k"), ("zoe", "zo\u00eb"), ("kim lee", "kimlee"), ("\u0633\u0627\u0645\u064a", "\u0633\u0627\u0645\u0631")):
+            with self.subTest(ascii(one), other=ascii(other)):
+                self.assertFalse(same_person(one, other))
+
+    def test_a_name_that_nobody_can_see_is_none(self):
+        self.assertEqual([person(x) for x in ("", " \t", "\u200b", "\u3164\ufe0f", "\u202e ")], [""] * 5)
 
 
 if __name__ == "__main__":

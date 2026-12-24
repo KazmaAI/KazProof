@@ -12,6 +12,7 @@ from typing import Any
 from ..compare.published import Point, tidy
 from ..domain import records as r
 from ..domain.errors import IntegrityError, InvalidInput, NotFound
+from ..domain.people import person
 from ..domain.wire import digest, plain
 from ..evidence.assess import PLACE, Assessment, Assessor, answer, decision_id
 from ..evidence.links import DERIVED, PAIRED, SITE_PAGE, WITHDRAWN
@@ -202,13 +203,20 @@ def _judged(store: Store, seen: Captures, spot: Spot, item: Assessment | None, e
         return "inspect", decision.reason, verdict
     if verdict != "supported":
         return "review", decision.reason, verdict
+    if not _standing(item.occurrence):
+        return "record", f"Nobody found these words on {path}: “{item.claim.text[:200]}” ({item.occurrence.status}). The page can still say something wrong. Record the words that it has.", verdict
     if spot.old.verdict == "supported":
         return "inspect", "The earlier audit objected to something else than the facts, and no rule checks that.", verdict
-    if decision.method == "review" and decision.actor.casefold() in editors:
+    if decision.method == "review" and person(decision.actor) in editors:
         return "own", f"{decision.actor} made the correction and also decided that it is right.", verdict
     if who := _relinked(store, spot, item, editors):
         return "own", f"{who} made the correction and also chose the evidence.", verdict
     return "right", decision.reason, verdict
+
+
+def _standing(place: r.Occurrence) -> bool:
+    """Whether the statement was seen on its page. One that an earlier audit put in its own words is known by its lines."""
+    return place.status == "resolved" or place.status == "unresolved" and place.locator.start_byte is not None
 
 
 def _compared(store: Store, seen: Captures, spot: Spot, item: Assessment | None, editors: Collection[str]) -> tuple[str, str, str]:
@@ -233,7 +241,7 @@ def _compared(store: Store, seen: Captures, spot: Spot, item: Assessment | None,
         return "review", ". ".join(p.told.rstrip(".") for p in left) or decision.reason, verdict
     if now == old:
         return "same", "Neither of the two pages changed. If the finding was wrong, use kazproof review withdraw.", verdict
-    if decision.method == "review" and decision.actor.casefold() in editors:
+    if decision.method == "review" and person(decision.actor) in editors:
         return "own", f"{decision.actor} made the correction and also decided that it is right.", verdict
     return "right", "The page has other differences, but no longer this one." if verdict in WRONG else decision.reason, verdict
 
@@ -299,7 +307,7 @@ def _relinked(store: Store, spot: Spot, item: Assessment, editors: Collection[st
         link = links.get(selector) or before[selector]
         if link.method != DERIVED:  # Whoever recorded other words without a link that the former ones had also decided that.
             chosen.append(link.ref if selector in links else item.claim.ref)
-    return next((who for ref in chosen if store.order(ref) > until and (who := store.author(ref)).casefold() in editors), "")
+    return next((who for ref in chosen if store.order(ref) > until and person(who := store.author(ref)) in editors), "")
 
 
 # The control -----------------------------------------------------------------------------------------------------
@@ -510,7 +518,7 @@ def eased(store: Store, cause: r.Cause, editors: Collection[str]) -> list[tuple[
     for finding in map(store.get, cause.members):
         revisions = store.history(finding.id)
         last = next((n for n in range(len(revisions) - 1, 0, -1) if revisions[n].severity != revisions[n - 1].severity), 0)
-        if last and r.SEVERITIES.index(revisions[last].severity) > r.SEVERITIES.index(revisions[last - 1].severity) and (who := store.author(revisions[last].ref)).casefold() in editors:
+        if last and r.SEVERITIES.index(revisions[last].severity) > r.SEVERITIES.index(revisions[last - 1].severity) and person(who := store.author(revisions[last].ref)) in editors:
             result.append((finding.id, who))
     return result
 

@@ -1,6 +1,7 @@
 """What an operator meets: damage, a backup, another computer, rights that end and days that pass."""
 from __future__ import annotations
 
+from dataclasses import replace
 import os
 from pathlib import Path
 import shutil
@@ -9,12 +10,14 @@ import subprocess
 import sys
 import threading
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.domain.errors import Conflict
 from kazproof.project import load_project
+from kazproof.storage import database
 from kazproof.storage.store import Store
 from support import reference
 from support.project import ProjectCase
@@ -95,6 +98,80 @@ class DamageTests(OperatedCase):
                     self.assertTrue(any(f"{ident}@1" in p for p in found), found)
                     self.assertIn("the indexes were not checked, because records are damaged", found)
         self.assertEqual(self.problems(), [])
+
+    def test_every_page_of_the_database(self):
+        path = self.state / "kazproof.sqlite3"
+        whole, (size,) = path.read_bytes(), self.rows("PRAGMA page_size")[0]
+        asked = (("statements",), ("next",), ("report",), ("runs",))
+        answers = lambda: [self.cli(*command, self.config, code=None) for command in asked]  # noqa: E731
+        good, unnoticed = answers(), []
+        for number in range(len(whole) // size):
+            path.write_bytes(whole[:number * size] + bytes(size) + whole[(number + 1) * size:])
+            with self.subTest(page=number + 1):
+                told = self.cli("workspace", "check", self.config, code=(0, 1, 2)) + self.stderr
+                if "Problems    0" not in told:
+                    self.assertRegex(told, "damaged|differs|database|restore a backup")
+                else:
+                    unnoticed.append(number + 1)
+                    self.assertEqual(answers(), good)
+        self.assertLess(len(unnoticed), 4)  # Pages without any content.
+        path.write_bytes(whole)
+        self.assertEqual(self.problems(), [])
+
+    def test_a_run_whose_result_is_damaged(self):
+        ident, stats = self.rows("SELECT id, stats FROM run WHERE operation='audit'")[0]
+        self.sql(("UPDATE run SET stats=? WHERE id=?", (stats[:-4], ident)))
+        self.assertEqual(self.problems(), [f"{ident} is damaged, restore a backup"])
+
+    def test_a_database_that_is_damaged_in_one_part(self):
+        """The rest is still checked, and nobody is told that this program failed."""
+        path, [(size,)] = self.state / "kazproof.sqlite3", self.rows("PRAGMA page_size")
+        [(root,)] = self.rows("SELECT rootpage FROM sqlite_master WHERE name='event' AND type='table'")
+        with path.open("r+b") as file:
+            file.seek((root - 1) * size)
+            file.write(b"\xff" * size)
+        min(p for p in (self.state / "blobs").rglob("*") if p.is_file()).write_bytes(b"other")
+        found = self.problems()
+        self.assertIn(database.DAMAGED, found)
+        self.assertTrue([x for x in found if x != database.DAMAGED and "content" in x], found)
+        self.cli("audit", self.config, code=2)
+        self.assertIn("kazproof workspace check, or restore a backup", self.stderr)
+
+    def test_a_check_sees_one_state_while_another_process_writes(self):
+        derived, writers, failed = Store._derived, [], []
+
+        def write():
+            try:
+                with Store.open(self.state, wait=0.1) as other, other.change("note", actor="rita", reason="Meanwhile") as change:
+                    source = next(iter(other.heads("source")))
+                    change.put(replace(source, rev=source.rev + 1))
+            except Exception as error:
+                failed.append(error)
+
+        def between(store):
+            found = derived(store)
+            writers.append(threading.Thread(target=write))
+            writers[0].start()
+            writers[0].join(1.5)
+            return found
+
+        with patch.object(Store, "_derived", between):
+            self.assertEqual(self.problems(), [])
+        writers[0].join(30)
+        self.assertEqual((failed, self.rows("SELECT reason FROM event ORDER BY seq DESC LIMIT 1")), ([], [("Meanwhile",)]))
+        self.assertEqual(self.problems(), [])
+
+    def test_a_database_that_cannot_be_written(self):
+        path = self.state / "kazproof.sqlite3"
+        path.chmod(0o444)
+        try:
+            if os.access(path, os.W_OK):
+                self.skipTest("this account may write everything")
+            self.cli("review", "triage", self.config, *self.wrong(), "--status", "deferred", "--reason", "Later", "--actor", "rita", code=2)
+            self.assertIn("read-only", self.stderr)
+            self.cli("next", self.config)
+        finally:
+            path.chmod(0o644)
 
     def test_indexes_can_be_written_again(self):
         for table, statement in {"head": "DELETE FROM head WHERE kind='claim'", "reference": "DELETE FROM reference WHERE role='claim'", "lookup": "DELETE FROM lookup"}.items():

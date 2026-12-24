@@ -167,7 +167,7 @@ class StateTests(NextCase):
         path.write_text(path.read_text(encoding="utf-8").replace("days = 14", "days = 30"), encoding="utf-8")
         self.evaluate(code=None)
         found = self.of(DAYS)
-        self.assertEqual((found["kind"], found["commands"]), ("record", [f"kazproof fix applied project.toml {cause} --actor NAME"]))
+        self.assertEqual((found["kind"], found["commands"]), ("record", [f"kazproof fix applied {self.config} {cause} --actor NAME"]))
         self.assertIn("no open finding", self.cli("fix", "propose", self.config, cause, "--actor", "kim", code=2) + self.stderr)
         self.cli("fix", "applied", self.config, cause, "--actor", "kim")
         self.assertEqual(self.of(DAYS)["kind"], "verify")

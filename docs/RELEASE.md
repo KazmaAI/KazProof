@@ -43,8 +43,8 @@ translations not compared completely  2
 translations as the original          2
 open findings                         0
 not linked                            0
-waiting for a person                  0
-Incomplete. Use kazproof explain with a claim, or --json for every gap.
+statements waiting for a person       0
+Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
 
 Everything holds that KazProof can compare. It knows no French words, only the figures, code and links of these pages, so it asks a person. Without this answer the release would stay incomplete.
@@ -69,12 +69,12 @@ supported  translation  occ:96c89f28872a0776d7c0c08d@1
 
 $ kazproof audit project.toml --no-snapshot
 Evaluated at 2027-07-02T00:00:00Z
-supported                     20
-pages shown as written        6
-translations as the original  4
-open findings                 0
-not linked                    0
-waiting for a person          0
+supported                        20
+pages shown as written           6
+translations as the original     4
+open findings                    0
+not linked                       0
+statements waiting for a person  0
 ```
 
 ## 2. The product changes
@@ -136,7 +136,7 @@ now wrong  Medium  for docs  تُحفظ السجلات لمدة 30 يومًا.
 Related: 2 statements in 2 groups, not rechecked
   1  the same text of “Records are kept for 30 days.”
   1  the same subject retention.days
-Standing: 13 contradicted, 7 supported, 6 pages shown as written, 4 translations as the original, 0 waiting for a person, 13 open findings (docs 6, product 7)
+Standing: 13 contradicted, 7 supported, 6 pages shown as written, 4 translations as the original, 0 statements waiting for a person, 13 open findings (docs 6, product 7)
 ```
 
 Two different things happened. Nobody has promised the default, so the six places that name it are outdated and belong to `docs`. The time for the Regulated plan is promised. The guide repeats that promise and is right. The product breaks it, so these places and the policy itself belong to `product`. The help for version 1 is not in the list, because version 1 has not changed.
@@ -186,7 +186,7 @@ Not covered: 1
 Related: 15 statements in 2 groups, not rechecked
   2  the same text of “Records on the Regulated plan are kept for 30 days.”
   13  the same subject retention.days
-Standing: 13 contradicted, 7 supported, 1 page shown differently, 5 pages shown as written, 2 translations different, 2 translations as the original, 2 waiting for a person, 16 open findings (docs 6, product 7, publication 1, translation 2)
+Standing: 13 contradicted, 7 supported, 1 page shown differently, 5 pages shown as written, 2 translations different, 2 translations as the original, 2 statements waiting for a person, 16 open findings (docs 6, product 7, publication 1, translation 2)
 ```
 
 The seven findings for the product stay open, because the promise is still broken. The sentence that is gone needs a person, and the translations no longer say what the English page says.
@@ -252,7 +252,7 @@ now supported  Medium  تُحفظ السجلات في الخطة المنظَّ�
 
 Related: 7 statements in 1 group, not rechecked
   7  the same subject retention.days
-Standing: 6 contradicted, 14 supported, 6 pages shown as written, 1 translation not compared completely, 3 translations as the original, 0 waiting for a person, 16 open findings (docs 6, product 7, publication 1, translation 2, 10 to verify)
+Standing: 6 contradicted, 14 supported, 6 pages shown as written, 1 translation not compared completely, 3 translations as the original, 0 statements waiting for a person, 16 open findings (docs 6, product 7, publication 1, translation 2, 10 to verify)
 ```
 
 A clean comparison is not a verification. The findings wait until somebody has checked the correction. The French page needs a person again as well, because an earlier answer never returns on its own.
@@ -304,7 +304,7 @@ now wrong  High  for translation  guide/ar/delete.md says the same in Arabic as 
     guide/ar/delete.md  ar
   translation: supported → contradicted. guide/en/delete.md: The passage “Only administrators can delete records.” differs: “administrators” became “المستخدمين”, the restriction is missing.
   because of guide/ar/delete.md
-Standing: 6 contradicted, 14 supported, 3 pages shown differently, 3 pages shown as written, 1 translation different, 1 translation not compared completely, 2 translations as the original, 0 waiting for a person, 18 open findings (docs 6, product 7, publication 2, translation 3, 10 to verify)
+Standing: 6 contradicted, 14 supported, 3 pages shown differently, 3 pages shown as written, 1 translation different, 1 translation not compared completely, 2 translations as the original, 0 statements waiting for a person, 18 open findings (docs 6, product 7, publication 2, translation 3, 10 to verify)
 ```
 
 The hidden warning is one finding for three pages, with the owner `publication`. The wrong Arabic sentence belongs to `translation`. The page shows what the translator wrote, so comparing the page with its source alone would not find it. The section for the support team is missing on all three pages as well, but `project.toml` says that this is on purpose.

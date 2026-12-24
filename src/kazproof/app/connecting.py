@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 import os
 from pathlib import Path
@@ -49,8 +49,10 @@ class Folder:
             names = sorted(x.name for x in root.iterdir() if x.suffix.casefold() == ".json")
         except OSError as error:
             raise Incomplete(f"cannot read the folder {root.name}: {error.strerror or type(error).__name__}") from None
+        self._twice: dict[tuple[str, str, str | None], str] = {}  # requests with two different answers of the same age
         for name in names:
             self._learn(root / name)
+        self.broken += self._twice.values()
 
     def _learn(self, path: Path) -> None:
         try:
@@ -64,12 +66,15 @@ class Folder:
         key, mark = (page.scope, page.ask, page.cursor), digest_bytes(data)
         old = self._pages.get(key)
         if old is not None and old[0] == page.position and old[2] != mark:
-            self.broken.append(f"{old[1].name} and {path.name} answer the same request in two ways")
+            self._twice[key] = f"{old[1].name} and {path.name} answer the same request in two ways"
         if old is None or page.position > old[0]:
+            self._twice.pop(key, None)
             self._pages[key] = page.position, path, mark, page.error == "denied"
 
     def __call__(self, request: Request) -> Page | None:
-        found = self._pages.get((request.scope, request.ask, request.cursor))
+        if (key := (request.scope, request.ask, request.cursor)) in self._twice:  # One of them can hide what the other one shows.
+            return Page(*key, error="failed", detail=self._twice[key])
+        found = self._pages.get(key)
         if request.ask == "changes" and (whole := self._pages.get((request.scope, "full", None))) is not None:
             if whole[3] and whole[0] > max(self._known(request.scope), found[0] if found else 0):
                 return Page(request.scope, request.ask, request.cursor, error="denied")
@@ -201,4 +206,7 @@ def gather(store: Store, project: Project, source: Source, now: datetime, *, ful
         reading = Reading(source, language, feed, ask, store.blobs.put, moment, looks=False, follows=True)
         for scope in source.scopes:
             reading.read(scope, full)
+            if ask.broken and not (known := feed.progress(scope)).trouble:  # It can be newer than all that was read, and hide a document.
+                feed.write(scope, {}, replace(known, trouble="damaged"))
+        ask.told += [x for x in ask.broken[:3] if not any(x in told for told in reading.told)]
     return Handed(compose(source, feed, moment), as_of(source, feed, moment), tuple(_printable(x) for x in (*ask.told, *reading.told)), reading.counts)

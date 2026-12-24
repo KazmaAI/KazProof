@@ -10,7 +10,7 @@ from typing import Any, Literal
 from ..domain.records import Part, Predicate
 from ..extract.languages import key as folded
 from ..extract.languages import language as pack_for
-from ..extract.quantities import Fact, convert, facts, unit_name
+from ..extract.quantities import UNITS, Fact, convert, facts, unit_name
 from ..extract.text import squash
 
 VERSION = "5"
@@ -28,11 +28,12 @@ class Judgment:
     parts: tuple[Part, ...] = ()  # differences that count one by one
 
 
-_SAME = {"percent", "ratio", "number"}
-_MANY = {"copy": "copies"}
+_SAME = {"percent", "ratio", "number", "celsius", "fahrenheit", "lb", "oz"}
+_MANY = {"copy": "copies", "foot": "feet", "inch": "inches"}
 _BOUND = {"le": ("max", "maximum", "limit", "limits", "cap", "quota", "quotas"), "ge": ("min", "minimum")}
 _LIMIT = {"maximum": "le", "minimum": "ge"}
 _SHOWN = {"workday": "business day"}
+_SIGNED = {"celsius": "°C", "fahrenheit": "°F"}
 
 
 def show(value: Any, unit: str | None = None) -> str:
@@ -46,6 +47,8 @@ def show(value: Any, unit: str | None = None) -> str:
         text = "nothing" if value is None else str(value)
     if not unit:
         return text
+    if unit in _SIGNED:
+        return f"{text} {_SIGNED[unit]}"
     if unit in _SHOWN:
         return f"{text} {_SHOWN[unit]}" + ("" if text in ("1", "-1") else "s")
     counts = unit.islower() and unit not in _SAME and unit_name(unit, "en") == unit
@@ -174,6 +177,27 @@ def judge_run(predicate: Predicate | None, facts_: Mapping[str, Any]) -> Judgmen
 def open_bound(predicate: Predicate | None, name: str | None) -> bool:
     """Whether a statement gives a bound and the name of the setting does not say that it holds one."""
     return predicate is not None and predicate.operator in ("lt", "le", "gt", "ge") and key_bound(name) == "eq"
+
+
+def denied_by_words(predicate: Predicate | None, text: str, language: str) -> str | None:
+    """Why the value that a rule would check cannot be the one in the words of the statement. A list can say 60 days for a sentence with 90 days, and evidence for one of them proves nothing about the other."""
+    claimed = as_number(predicate.value) if predicate is not None and not isinstance(predicate.value, (bool, str)) else None
+    if claimed is None or predicate.operator not in _ORDER:
+        return None
+    unit = unit_name(predicate.unit or "") or predicate.unit
+    told = []
+    for fact in facts(text, language):
+        if fact.kind != "number":
+            continue
+        if unit is None:
+            same = [fact.value, *([fact.high] if fact.high is not None else []), *(convert(fact.value, fact.unit, x) for x in UNITS if fact.unit in UNITS and UNITS[x][0] == UNITS[fact.unit][0])]
+        else:
+            same = [x for value in (fact.value, fact.high) if value is not None and (x := value if fact.unit == unit else convert(value, fact.unit, unit)) is not None]
+        if claimed in same:
+            return None
+        if same:
+            told.append(show(fact.value, fact.unit))
+    return f"the statement says {' and '.join(dict.fromkeys(told))}, but the value that was given for it is {show(claimed, unit)}" if told else None
 
 
 def judge(predicate: Predicate, observed: Any, *, form: str, name: str | None = None, limit: str | None = None, language: str = "en") -> Judgment:

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import random
 import sys
+import time
 import tomllib
 import unittest
 
@@ -15,7 +16,8 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.extract.documents import read
 from kazproof.extract.languages import Language, language, register, supported
 from kazproof.extract.python import Module
-from kazproof.extract.quantities import facts, named, numerals, rhythms
+from kazproof.extract.quantities import convert, counted, facts, named, numbered, numerals, rhythms
+from kazproof.extract.statements import extract
 from kazproof.extract.structured import Malformed, lookup, parse
 from kazproof.extract.text import Text
 from kazproof.extract.xml import parse_xml
@@ -274,6 +276,41 @@ class QuantityTests(unittest.TestCase):
             for text, side in table.items():
                 with self.subTest(text):
                     self.assertEqual(facts(text, tag)[0].side, side)
+
+    def test_weights_lengths_and_temperatures(self):
+        said = lambda text, tag="en": [(str(f.value), f.unit, f.operator) for f in facts(text, tag)]  # noqa: E731
+        self.assertEqual(said("Less than 8 °C, above 46.4 degrees Fahrenheit, 2 lb, 500 g, 3 ft and 2 l."),
+                         [("8", "celsius", "lt"), ("46.4", "fahrenheit", "gt"), ("2", "lb", "eq"), ("500", "gram", "eq"), ("3", "foot", "eq"), ("2", "liter", "eq")])
+        self.assertEqual(said("أقل من 8 درجات مئوية و 3 لترات، دون سن 14 عامًا", "ar"), [("8", "celsius", "lt"), ("3", "liter", "eq"), ("14", "year", "lt")])
+        self.assertEqual(said("The 5G network and 3D models.")[0][1], None)
+        self.assertEqual((convert(Decimal(8), "celsius", "fahrenheit"), convert(Decimal(32), "fahrenheit", "celsius"), convert(Decimal(1), "foot", "inch")), (Decimal("46.4"), 0, 12))
+        self.assertEqual(facts("8 °C", "en")[0].base, facts("46.4 °F", "en")[0].base)
+
+    def test_a_number_that_is_a_name(self):
+        said = lambda text, tag="en": [(x.kind, sorted(x.names)) for x in numbered(text, tag)]  # noqa: E731
+        self.assertEqual(said("Room 12 and gates A holds 40 people."), [("room", ["12"]), ("gate", ["a"])])
+        self.assertEqual(said("Rooms 12 to 14 and 20 are closed."), [("room", ["12", "13", "14", "20"])])
+        self.assertEqual(said("القاعة رقم ٣ والغرفة 12", "ar"), [("hall", ["3"]), ("room", ["12"])])
+        self.assertEqual([str(f.value) for f in facts("Room 12 holds 40 people.", "en")], ["40"])
+        for text in ("Open the gate 5 minutes before the start.", "Each room 5 people.", "The room a guest uses.", "Port 443 is open."):
+            self.assertEqual(said(text), [], text)
+
+    def test_how_many_of_a_thing(self):
+        said = lambda text, tag="en": [(word, str(f.value), f.operator) for word, f in counted(text, tag)]  # noqa: E731
+        self.assertEqual(said("Two doctors sign at least 3 forms."), [("doctors", "2", "eq"), ("forms", "3", "ge")])
+        self.assertEqual((said("يوقع ثلاثة أطباء.", "ar"), said("يوقع طبيب واحد.", "ar")), ([("أطباء", "3", "eq")], [("طبيب", "1", "eq")]))
+        self.assertEqual((said("One of the doctors signs."), said("Room 12 closes.")), ([], []))
+
+    def test_long_runs_take_no_time(self):
+        started = time.monotonic()
+        for sign in ("x", "1.", "ب", " ", "'", " #", ":", "_a", "(", "a-"):
+            line = sign * (200_000 // len(sign))
+            for kind, text in (("text/markdown", f"# T\n\nText {line} is 5 days.\n"), ("application/yaml", f"a: b\nText {line} is c\n"), ("text/x-java-properties", f"a = b{line} c\n")):
+                try:
+                    extract(read(text.encode("utf-8"), kind), "en")
+                except Malformed:
+                    pass  # Only the time counts here.
+        self.assertLess(time.monotonic() - started, 60)
 
     def test_a_long_text_says_what_its_sentences_say(self):
         """Long texts are read in pieces. Reading them whole took minutes for a log of 150 KB."""

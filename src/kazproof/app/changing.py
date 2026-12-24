@@ -30,7 +30,7 @@ from .auditing import ENGINE, examined
 from .baselines import keep
 from .capture import current_view, latest_snapshot, source_record, take
 from .observing import LISTS, Seen, effects
-from .outcome import Outcome, count, unread_line
+from .outcome import Outcome, count, shown_at, unread_line
 from .policy import moment_of, policy_digest
 from .reporting import WRITERS, newest, project_view
 from .workspace import open_store
@@ -265,7 +265,7 @@ def _check(folder: Path, file: str, *, base: str | None, head: str, staged: bool
     full = replace(done, result=result, lines=[])
     files[RESULT] = json.dumps({**full.envelope(), "exit_code": full.exit_code}, ensure_ascii=False, sort_keys=True, indent=1) + "\n"
     replace_all(output.absolute(), FILES, {k: x if isinstance(x, bytes) else x.encode("utf-8") for k, x in files.items()}, {"change": result["id"], "note": marker(project.project)})
-    done.lines += ["", f"Wrote {count(len(files), 'file')} to {output.name}"]
+    done.lines += ["", f"Wrote {count(len(files), 'file')} to {shown_at(output)}"]
     return done
 
 

@@ -10,6 +10,7 @@ import re
 from typing import Any, Literal
 
 from ..domain.errors import InvalidInput
+from ..domain.people import person
 from ..domain.records import Question as Asks
 from ..domain.wire import Digest, Positive, Structure, Text, Time, build, digest, plain
 from . import checks, prose, redact, tasks
@@ -73,13 +74,13 @@ class Case(Structure):
                 raise InvalidInput(f"{self.id}: {label.by} names a passage that does not exist or names one twice")
             if (label.verdict in checks.GROUNDED) != bool(label.evidence) or label.verdict == "conflict" and len(label.evidence) < 2:
                 raise InvalidInput(f"{self.id}: {label.by} says {label.verdict}, which does not go with {len(label.evidence)} deciding passages")
-        names = [x.by.casefold() for x in self.labels]
+        names = [person(x.by) for x in self.labels]
         if len(set(names)) != len(names):
             raise InvalidInput(f"{self.id} has two labels of one person")
         if len({x.verdict for x in self.labels}) > 1:
             if self.decided is None:
                 raise InvalidInput(f"{self.id}: {' and '.join(x.by for x in self.labels)} do not agree. Somebody else has to decide")
-            if self.decided.by.casefold() in names:
+            if person(self.decided.by) in names:
                 raise InvalidInput(f"{self.id}: {self.decided.by} cannot decide a dispute about an own label")
         elif self.decided is not None:
             raise InvalidInput(f"{self.id} is not disputed, so there is nothing to decide")
@@ -300,7 +301,7 @@ def score(settled: Lock, labels: Labels, given: Answers, *, earlier: int = 0, ot
         "without_verdict": _share(sum(not x["usable"] for x in rows), total), "citations": {**_share(applicable, cited), "verbatim": valid, "invented": invented, "missing": missing},
         "slices": slices, "seconds": {"median": _middle(seconds, Decimal("0.5")), "p95": _middle(seconds, Decimal("0.95"))}, "requests": sum(a.requests for a in given.answers), "repeated": sum(max(0, a.requests - 1) for a in given.answers),
         "input_tokens": sum(a.input_tokens for a in given.answers), "output_tokens": sum(a.output_tokens for a in given.answers), "estimated": sum(a.estimated for a in given.answers), "cost": str(cost), "currency": given.currency,
-        "own_labels": sum(any(x.by.casefold() in (given.provider.casefold(), given.model.casefold()) for x in (*k.case.labels, *([k.case.decided] if k.case.decided else []))) for k in labels.keys),
+        "own_labels": sum(any(person(x.by) in (person(given.provider), person(given.model)) for x in (*k.case.labels, *([k.case.decided] if k.case.decided else []))) for k in labels.keys),
         "cost_per_correct": str((cost / right).quantize(Decimal("0.000001"))) if right else None, "disputed_labels": sum(k.case.decided is not None for k in labels.keys), "causes": len({k.case.cause.casefold() for k in labels.keys}),
     }
     return {"trial": settled.name, "locked_at": settled.locked_at, "provider": given.provider, "model": given.model, "simulated": given.simulated, "earlier_runs": earlier, "other_models": list(others), "labelers": settled.labelers, **result, "role": _role(settled, given, result, earlier, others), "rows": rows}

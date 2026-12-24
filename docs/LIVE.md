@@ -94,11 +94,11 @@ KazProof also asked for each page that the project expects, whether anybody link
 ```console
 $ kazproof audit project.toml
 Evaluated at 2027-07-02T00:00:00Z
-pages shown differently  5
-pages shown as written   1
-open findings            6  (publication 6)
-not linked               0
-waiting for a person     0
+pages shown differently          5
+pages shown as written           1
+open findings                    6  (publication 6)
+not linked                       0
+statements waiting for a person  0
 site was not read now, this is the capture of 2027-07-01
 ```
 

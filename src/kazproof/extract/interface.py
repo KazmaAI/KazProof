@@ -17,7 +17,7 @@ from .flow import Files, Flow, finish
 from .symbolic import (Cases, Class, Ended, Env, External, First, Frame, Function, Given, Opaque, Place, Refusal, Setting, Sink, Test, first, leaves,
                        plain_data)
 
-VERSION = "2"  # Part of every cache key.
+VERSION = "3"  # Part of every cache key.
 WHOLE = 5  # Declaring every command of a program may take so many times the work of following one of them.
 LIBRARIES = ("argparse", "click", "typer")
 _ENDLESS = 1_000_000
@@ -344,15 +344,7 @@ class Reader(Flow):
 
     def compared(self, test: Test) -> bool | None:
         """Which subcommand runs is settled while the code of one is followed."""
-        if self.handling and isinstance(test.subject, Given) and test.operator in ("eq", "ne", "in", "out"):
-            path = self.handling[-1].chain
-            for above, below in zip(path, path[1:]):
-                if above.dest == test.subject.dest:
-                    names = (below.name, *below.aliases)
-                    wanted = test.value if isinstance(test.value, (list, tuple)) and test.operator in ("in", "out") else (test.value,)
-                    if all(isinstance(w, str) for w in wanted):
-                        return any(w in names for w in wanted) is (test.operator in ("eq", "in"))
-        return None
+        return _settled(test, self.handling[-1]) if self.handling else None
 
     def call(self, callee: Any, args: list[Any], named: dict[str, Any], node: ast.Call) -> Any:
         if isinstance(callee, Bound):
@@ -886,10 +878,33 @@ def _stem(path: str) -> str:
 
 # Facts --------------------------------------------------------------------------------------------------------
 
-def limits(refusals: Iterable[Refusal], dest: str) -> tuple[Any, Any]:
+def _settled(test: Test, command: Command) -> bool | None:
+    """Whether a condition such as `args.command == "export"` holds for this command, or nothing if it asks for something else."""
+    if isinstance(test.subject, Given) and test.operator in ("eq", "ne", "in", "out"):
+        for above, below in zip(command.chain, command.chain[1:]):
+            if above.dest == test.subject.dest:
+                names = (below.name, *below.aliases)
+                wanted = test.value if isinstance(test.value, (list, tuple)) and test.operator in ("in", "out") else (test.value,)
+                if all(isinstance(w, str) for w in wanted):
+                    return any(w in names for w in wanted) is (test.operator in ("eq", "in"))
+    return None
+
+
+def refusals(command: Command, level: Command | None = None) -> list[Refusal]:
+    """When the code of one level stops for this command, without the conditions that hold whenever the command runs."""
+    single = lambda t: [x for p in t.parts for x in single(p)] if t.parts else [t]  # noqa: E731
+    result = []
+    for refusal in (level or command).refusals:
+        known = [(t, _settled(t, command)) for test in refusal.tests for t in single(test)]
+        if all(holds is not False for _, holds in known):
+            result.append(replace(refusal, tests=tuple(t for t, holds in known if holds is None)))
+    return result
+
+
+def limits(found: Iterable[Refusal], dest: str) -> tuple[Any, Any]:
     """The smallest and largest value that the code accepts, from the conditions under which it stops."""
     low = high = None
-    for refusal in refusals:
+    for refusal in found:
         if len(refusal.tests) != 1:
             continue
         test = refusal.tests[0]
@@ -1029,7 +1044,7 @@ def _prefix(short: Any, long: Any) -> bool:
 def facts(command: Command, option: Option) -> dict[str, Any]:
     """What the source shows about one option, as plain data. Usual values are left out."""
     order, defaults, opened = effective(command, option)
-    low, high = limits((r for c in command.chain for r in c.refusals), option.dest)
+    low, high = limits((r for c in command.chain for r in refusals(command, c)), option.dest)
     low, high = (option.low if option.low is not None else low), (option.high if option.high is not None else high)
     effect = "read" if option.ends or option.dest in command.reads or any(option.dest in c.reads for c in command.chain) else \
         "unknown" if any(c.escapes for c in command.chain) or not any(c.followed for c in command.chain) else "none found"
@@ -1050,7 +1065,7 @@ def summary(command: Command) -> dict[str, Any]:
     result: dict[str, Any] = {"command": command.path, "options": sorted(n for o in command.options for n in (*o.names, *o.off)), "arguments": [o.name for o in command.options if o.positional],
                               "path": "followed" if command.followed else "shared" if any(c.followed for c in command.chain) else "none found"}
     for key, value in (("meaning", command.help), ("aliases", list(command.aliases)), ("commands", sorted(command.commands)), ("open", list(dict.fromkeys(command.open))),
-                       ("refuses", [{"when": " and ".join(_said(t, command) for t in r.tests) or "always", "error": r.error, **({"message": r.message} if r.message else {})} for r in command.refusals]),
+                       ("refuses", [{"when": " and ".join(_said(t, command) for t in r.tests) or "always", "error": r.error, **({"message": r.message} if r.message else {})} for r in refusals(command)]),
                        ("hidden", command.hidden or None)):
         if value:
             result[key] = value

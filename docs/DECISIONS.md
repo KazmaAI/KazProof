@@ -481,12 +481,47 @@ Applies to S06-01, S06-02, S12-01 and S12-03.
 - **Known formats without a reader are gaps.** They go the same way as a damaged file: the audit, the report and an approval are incomplete until the file is saved in another format or left out on purpose.
 - **An unknown ending is told, and it is no gap.** Every project has files such as `LICENSE` that nobody wants to check. A list of formats can never be complete, so silence is no choice either.
 - **Whoever asks again does not hear less.** `extract`, `compare`, `inventory` and `audit` list everything that is unread now. `watch` tells what is new since the last evaluation, and its standing stays incomplete.
-- **A page that could not be read counts in the state.** Until now `audit`, `watch` and `report` could call a project complete although one of its files was damaged. All three end as incomplete now, and `watch` ends with 3 every day until the file is repaired.
+- **A page that could not be read counts in the state.** Until now `audit`, `watch` and `report` could call a project complete although one of its files was damaged. All three say now that it is incomplete, and `audit` and `watch` end with 3 every day until the file is repaired.
 - **A page with an unread part is told, but `watch` does not end with 3 for it.** Nobody can repair an embedded video. A daily check that always fails would soon be ignored. `audit` and an approval stay incomplete.
 - **A drawing without words is a picture.** Otherwise the small signs of almost every web page would count as unread.
 - **A published site is an exception.** Files that a page only links to, other than PDF and Office files, stay left out as before. They are listed with the rule `no page`.
 
 Applies to S02-01, S05-01 and S11-01.
+
+## D052 · What makes two sentences disagree · initial design
+
+24 December 2026. A reviewer who had not seen the program wrote 90 pairs of sentences with the answer that a person gives. The rules gave a misleading answer to 32 of them: a contradiction was called agreement, or the other way round. A second set of 74 pairs was written before the rules were changed and not looked at while they were changed. The former rules misled on 27 of them, the new ones on 1 at first.
+
+- **Two errors count, and the others are only work.** A contradiction that is called agreement is never seen again. An agreement that is called a contradiction costs trust. `unclear` costs a look. Where the words leave a doubt, the answer is `unclear`.
+- **Words of relation are compared for the same thing.** `Before every rental` and `after every rental` cannot both hold. `During` and `before` may, so they are `unclear`. Two such reversals in one sentence can cancel each other out and are `unclear` too.
+- **A number can be a name.** Room 12 and room 15 are two rooms, and a rule for one says nothing about the other. The number is no amount then.
+- **Two actions are no contradiction.** Import and export, or that somebody can enable and can disable something, are about different things.
+- **Counts in words are values.** `Two doctors` and `one doctor` differ like 2 and 1. `Up to 12` and `under 13` are the same for whole numbers.
+- **Days are sets.** `Monday to Friday` holds Wednesday, and `closed on Sunday` does not deny it.
+- **Arabic words need both boundaries.** A pattern without them found `limit` inside `one` and `usually` inside `return`. A word without a listed translation makes a difference `unclear`, because nobody knows what it says.
+- **A list cannot say something else than its sentence.** If the words of a statement name another amount than the value beside it, evidence for that value decides nothing.
+- **Both sets stay as tests.** `tests/fixtures/pairs.txt` is the one that the rules were written for, and `pairs-unseen.txt` the other one. No pair may mislead. Both were made up by a language model that worked for the builder, so they are no independent proof.
+
+Applies to S05-03, S05-04, S06-04 and S12-03.
+
+## D053 · Trouble is told where it is, and work goes on beside it · initial design
+
+24 December 2026. A second reviewer attacked the program with damaged files, withdrawn documents and names that only look different, and a third one used it for the first time with the guides alone.
+
+- **A withdrawn document stops nothing else.** Comparisons go on for the rest. A comparison stores the document that it names, so it can be hidden together with it. A sentence that an open page has as well keeps the form of the open page.
+- **A damaged page of a connector makes the capture incomplete.** It can hold the news that a document was withdrawn. Two different answers of the same time are trouble too, until there is a newer one.
+- **Damage is no defect of the program.** A damaged, full, busy or read-only database ends with 2 and says what helps. `workspace check` looks at everything that can still be read, and it sees one state while others write.
+- **A command that writes waits for those that read,** five minutes at most. Otherwise a long check would undo the work of an hour.
+- **People are compared by more than their spelling.** Capital letters, spaces, wide letters and characters that nobody sees make no second person. Letters of another alphabet do, because names are typed anyway and prove nothing.
+- **A file of an unknown kind prevents a clean label.** It is still no gap, as D051 says, so a daily check does not end with 3 for it. But who approves everything has to know that nobody looked at it.
+- **Letters that do not fit the language are a gap.** A page in Arabic that is read as English holds no statement that anybody understands, and the result looked complete. This is only told if nobody named the language.
+- **Nothing examined is no good result.** An empty folder, a source that was never captured and a page without statements are three different messages, and none of them ends with 0 if there is nothing else.
+- **A limit belongs to the command that checks it.** Code often asks for the chosen command first. That condition is settled for each command, so the limits of others do not count.
+- **Contradictions are handed out before doubts.** `next` and `inbox` use the order of urgency that `compare` has.
+- **Commands in an answer work where the question was asked.** They repeat the path as it was typed. Agents and pages for others only get the name of the file.
+- **Long work shows that it goes on,** on a terminal and nowhere else. A program that reads the output never gets such a line.
+
+Applies to S02-03, S04-02, S08-04, S11-01, S11-03, S11-05, S12-01 and S12-03.
 
 ## Pending owner choices
 

@@ -39,14 +39,14 @@ site  changed  4 files  complete  content:228f6a2b6cbb4adf
 
 $ kazproof audit project.toml
 Evaluated at 2027-07-02T00:00:00Z
-contradicted                  5
-insufficient                  1
-pages shown as written        4
-translations as the original  2
-open findings                 6  (docs 6)
-not linked                    0
-waiting for a person          0
-Incomplete. Use kazproof explain with a claim, or --json for every gap.
+contradicted                     5
+insufficient                     1
+pages shown as written           4
+translations as the original     2
+open findings                    6  (docs 6)
+not linked                       0
+statements waiting for a person  0
+Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
 
 An imported verdict is what somebody said in January. KazProof keeps it, but it does not count as verified. The findings already form groups, because the old audit named the same line of the product and the same correction for four of them.
@@ -101,15 +101,15 @@ The next audit or watch decides with it.
 
 $ kazproof audit project.toml
 Evaluated at 2027-07-02T00:00:00Z
-contradicted                  4
-insufficient                  1
-supported                     1
-pages shown as written        4
-translations as the original  2
-open findings                 6  (docs 6, 1 to verify)
-not linked                    0
-waiting for a person          0
-Incomplete. Use kazproof explain with a claim, or --json for every gap.
+contradicted                     4
+insufficient                     1
+supported                        1
+pages shown as written           4
+translations as the original     2
+open findings                    6  (docs 6, 1 to verify)
+not linked                       0
+statements waiting for a person  0
+Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
 
 The name `rows` does not say that it is the most an export can have, so the link says it. The product was changed since the old audit and allows 500 rows now. That statement is right today, and its finding waits for somebody who confirms this.
@@ -279,13 +279,13 @@ Since the last reading: 1 new, 5 recorded by hand
 
 $ kazproof audit project.toml
 Evaluated at 2027-07-02T00:00:00Z
-supported                     5
-pages shown as written        4
-translations as the original  2
-open findings                 0
-not linked                    1
-waiting for a person          0
-Incomplete. Use kazproof explain with a claim, or --json for every gap.
+supported                        5
+pages shown as written           4
+translations as the original     2
+open findings                    0
+not linked                       1
+statements waiting for a person  0
+Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 
 $ kazproof statements project.toml --path ar/export.md
 2 statements
@@ -307,12 +307,12 @@ The next audit or watch decides with it.
 
 $ kazproof audit project.toml
 Evaluated at 2027-07-02T00:00:00Z
-supported                     6
-pages shown as written        4
-translations as the original  2
-open findings                 0
-not linked                    0
-waiting for a person          0
+supported                        6
+pages shown as written           4
+translations as the original     2
+open findings                    0
+not linked                       0
+statements waiting for a person  0
 ```
 
 ## 6. Approve it
@@ -362,13 +362,13 @@ open questions        0
 ```console
 $ kazproof audit project.toml
 Evaluated at 2027-07-02T00:00:00Z
-contradicted                  2
-supported                     4
-pages shown as written        4
-translations as the original  2
-open findings                 2  (docs 2)
-not linked                    0
-waiting for a person          0
+contradicted                     2
+supported                        4
+pages shown as written           4
+translations as the original     2
+open findings                    2  (docs 2)
+not linked                       0
+statements waiting for a person  0
 
 $ kazproof group list project.toml
 2 open findings. 1 in 1 cause, 1 in 1 proposal

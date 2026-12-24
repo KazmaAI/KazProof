@@ -34,8 +34,8 @@ translations not compared completely  2
 translations as the original          2
 open findings                         0
 not linked                            0
-waiting for a person                  0
-Incomplete. Use kazproof explain with a claim, or --json for every gap.
+statements waiting for a person       0
+Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 
 $ kazproof baseline freeze project.toml --reason "Before the change"
 Froze baseline:5a1f386ccfcd045bea6e1dca
@@ -76,8 +76,8 @@ translations not compared completely  2
 translations as the original          2
 open findings                         13  (docs 6, product 7)
 not linked                            0
-waiting for a person                  0
-Incomplete. Use kazproof explain with a claim, or --json for every gap.
+statements waiting for a person       0
+Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
 
 ## 2. Read the summary

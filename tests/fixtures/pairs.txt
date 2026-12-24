@@ -1,0 +1,147 @@
+# Pairs of sentences that a reviewer without knowledge of the program made up. Each line: expected | governing sentence | sentence of a page.
+# contradicts: both cannot be right. partly: the page leaves something out or says more. agrees: the same in other words. other: about something else.
+contradicts | Lights are checked before every rental. | Lights are checked after every rental.
+contradicts | The invoice is sent before delivery. | The invoice is sent after delivery.
+contradicts | The invoice is sent before the bicycle is delivered. | The invoice is sent after the bicycle is delivered.
+contradicts | Patients must register before treatment. | Patients must register after treatment.
+contradicts | Payment is due before the course starts. | Payment is due after the course starts.
+contradicts | Refunds are paid with a bank transfer. | Refunds are paid without a bank transfer.
+contradicts | Books can be renewed online. | Books cannot be renewed online.
+contradicts | Staff must lock the pharmacy at the end of the day. | Staff must unlock the pharmacy at the end of the day.
+contradicts | The door is always locked. | The door is never locked.
+contradicts | Notifications are enabled by default. | Notifications are disabled by default.
+contradicts | Notifications are on by default. | Notifications are off by default.
+contradicts | Visitors are allowed in the ward. | Visitors are forbidden in the ward.
+contradicts | Visitors are allowed in the ward. | Visitors are not allowed in the ward.
+contradicts | Visitors are allowed in the ward. | Visitors are prohibited in the ward.
+contradicts | The fee includes tax. | The fee excludes tax.
+contradicts | At least 2 nurses must be present. | At most 2 nurses must be present.
+contradicts | More than 5 absences end the contract. | Fewer than 5 absences end the contract.
+contradicts | Smoking is allowed on the terrace. | Smoking is forbidden on the terrace.
+contradicts | Smoking is forbidden on the terrace. | Smoking is allowed on the terrace.
+contradicts | Smoking is forbidden on the terrace. | Smoking is not forbidden on the terrace.
+contradicts | Dogs are permitted in the reading room. | Dogs are banned in the reading room.
+contradicts | Vaccination is mandatory for nurses. | Vaccination is voluntary for nurses.
+contradicts | The clinic opens at 8:00. | The clinic opens at 9:00.
+contradicts | The clinic is open on public holidays. | The clinic is closed on public holidays.
+contradicts | A sick note is valid for 7 days. | A sick note is valid for a fortnight.
+contradicts | Children under 12 travel free. | Children under 16 travel free.
+contradicts | Two doctors must sign the form. | One doctor must sign the form.
+contradicts | Three doctors must sign the form. | 2 doctors must sign the form.
+contradicts | Blood samples are stored at 4 °C. | Blood samples are stored at 4 °F.
+contradicts | Store the vaccine below 8 °C. | Store the vaccine above 8 °C.
+contradicts | Store the vaccine below 8 degrees. | Store the vaccine above 8 degrees.
+contradicts | The discount applies to orders over €100. | The discount applies to orders under €100.
+contradicts | Records are kept for at least 10 years. | Records are kept for at most 10 years.
+contradicts | Records are kept for at most 10 years. | Records are kept for 12 years.
+contradicts | Prices rise by 5% each year. | Prices fall by 5% each year.
+contradicts | Prices increase by 5% each year. | Prices decrease by 5% each year.
+contradicts | The heating is switched on in October. | The heating is switched off in October.
+contradicts | The alarm is on during the night. | The alarm is off during the night.
+contradicts | The light is on. | The light is off.
+contradicts | Everyone except students pays the full fee. | Everyone including students pays the full fee.
+contradicts | You must show a ticket. | You do not have to show a ticket.
+contradicts | The pass costs €30 per month. | The pass costs €30 per year.
+contradicts | Backups run before midnight. | Backups run after midnight.
+contradicts | The parcel weighs up to 2 kg. | The parcel weighs up to 2 lb.
+partly | Everyone except students pays the full fee. | Everyone pays the full fee.
+partly | Parking is free except on Sundays. | Parking is free.
+partly | Records are kept for at least 10 years. | Records are kept for 12 years.
+partly | Only members can book the sauna. | The sauna can be booked by anyone.
+partly | Staff must wear a badge. | Staff should wear a badge.
+partly | Appointments are optional for vaccinations. | Appointments are required for vaccinations.
+partly | The fee is due on 1 March 2027. | The fee is due on 01/03/2027.
+partly | The fee is due on 1 March 2027. | The fee is due on 03/01/2027.
+agrees | Smoking is forbidden on the terrace. | Smoking is not allowed on the terrace.
+agrees | Smoking is forbidden on the terrace. | You must not smoke on the terrace.
+agrees | You must not smoke in the building. | Smoking is prohibited in the building.
+agrees | You must show a ticket. | You need to show a ticket.
+agrees | A sick note is valid for 14 days. | A sick note is valid for two weeks.
+agrees | A sick note is valid for 14 days. | A sick note is valid for a fortnight.
+agrees | A prescription costs $5. | A prescription costs five dollars.
+agrees | Children up to 12 years travel free. | Children younger than 13 years travel free.
+agrees | The form must be signed within 48 hours. | The form must be signed within 2 days.
+agrees | Backups run daily. | Backups run every 24 hours.
+agrees | The clinic opens at 8:00. | The clinic does not open before 8:00.
+agrees | The parcel weighs up to 2 kg. | The parcel weighs up to 2000 g.
+agrees | The gate closes at 17:00. | The gate closes at 5 pm.
+agrees | Applications close on 15 May 2027. | Applications close on 05/15/2027.
+agrees | Brake pads are replaced when they are thinner than 2 mm. | Brake pads are replaced when they are thinner than 0.2 cm.
+other | Room 12 holds 40 people. | Room 15 holds 30 people.
+other | Bus line 5 departs at 8:00. | Bus line 7 departs at 9:00.
+other | Ward 3 is open until 18:00. | Ward 4 is open until 20:00.
+other | The gate is locked during the night. | The gate is locked during the day.
+other | The minimum age is 16 years. | The maximum age is 60 years.
+other | The report is sent to the director. | The report is sent to the patients.
+other | The deposit for a boat is 100 euros. | The deposit for a tent is 40 euros.
+other | The fee for adults is 10 euros. | The fee for children is 5 euros.
+contradicts | يُسمح بالتدخين في الشرفة. | يُمنع التدخين في الشرفة.
+contradicts | التدخين ممنوع في الشرفة. | يُسمح بالتدخين في الشرفة.
+contradicts | تُفحص الأضواء قبل كل تأجير. | تُفحص الأضواء بعد كل تأجير.
+contradicts | تُدفع المبالغ بتحويل مصرفي. | تُدفع المبالغ بدون تحويل مصرفي.
+contradicts | الإشعارات مفعّلة افتراضيًا. | الإشعارات معطّلة افتراضيًا.
+contradicts | يجب أن يوقع ثلاثة أطباء على النموذج. | يجب أن يوقع خمسة أطباء على النموذج.
+contradicts | Lights are checked before every rental. | تُفحص الأضواء بعد كل تأجير.
+contradicts | A bicycle must be returned by 19:00. | يجب إعادة الدراجة قبل الساعة 21:00.
+contradicts | Children under 14 must wear a helmet. | لا يحتاج الأطفال دون 14 عامًا إلى خوذة.
+contradicts | Only trained mechanics may repair the brakes. | يمكن لجميع الموظفين إصلاح الفرامل.
+partly | يدفع الجميع ما عدا الطلاب الرسوم كاملة. | يدفع الجميع الرسوم كاملة.
+agrees | التدخين ممنوع في الشرفة. | لا يجوز التدخين في الشرفة.
+agrees | Lights are checked before every rental. | تُفحص الأضواء قبل كل تأجير.
+agrees | A bicycle must be returned by 19:00. | يجب إعادة الدراجة قبل الساعة 19:00.
+other | تتسع الغرفة 12 لأربعين شخصًا. | تتسع الغرفة 15 لثلاثين شخصًا.
+# Written to try the rules for false alarms
+agrees | Reports are sent before the end of the month. | We send reports before the month ends.
+agrees | You can sign in with a password or without one. | You can sign in with or without a password.
+agrees | The alarm turns on when a door is opened. | When a door opens, the alarm switches on.
+agrees | Backups are kept for 30 days after deletion. | After deletion, backups are kept for 30 days.
+agrees | The service is not available without a contract. | The service is only available with a contract.
+agrees | Notifications are disabled by default. | Notifications are off by default.
+agrees | Notifications are not enabled by default. | By default, notifications are turned off.
+agrees | Files are deleted after 30 days unless they are pinned. | Unless they are pinned, files are deleted after 30 days.
+agrees | The gym opens at 6:00 and closes at 22:00. | The gym closes at 22:00 and opens at 6:00.
+agrees | Refunds are possible until 14 days after delivery. | Refunds are possible within 14 days after delivery.
+agrees | The archive is public. | The archive is open to the public.
+agrees | Guests under 18 need a permit. | Guests who are younger than 18 need a permit.
+agrees | Keep the sample below 5 °C. | The sample must be kept at less than 5 °C.
+agrees | Two managers approve each payment. | Each payment is approved by 2 managers.
+agrees | لا يسمح بالتدخين داخل المبنى. | التدخين محظور داخل المبنى.
+agrees | يغلق المتجر عند الساعة 20:00. | يغلق المتجر الساعة 20:00.
+agrees | الإشعارات معطلة افتراضيًا. | الإشعارات غير مفعلة افتراضيًا.
+contradicts | The service is available without a contract. | The service is only available with a contract.
+contradicts | Notifications are on by default. | Notifications are off by default.
+contradicts | Files are deleted unless they are pinned. | Files are deleted if they are pinned.
+contradicts | Two managers approve each payment. | One manager approves each payment.
+contradicts | The parcel is weighed after packing. | The parcel is weighed before packing.
+contradicts | The archive is public. | The archive is private.
+contradicts | Keep the sample below 5 °C. | Keep the sample below 41 °C.
+contradicts | Shoes are banned in the hall. | Shoes are allowed in the hall.
+contradicts | Prices rise every January. | Prices fall every January.
+contradicts | الإشعارات مفعلة افتراضيًا. | الإشعارات معطلة افتراضيًا.
+contradicts | يغلق المتجر عند الساعة 20:00. | يغلق المتجر عند الساعة 22:00.
+contradicts | يسمح بالتدخين داخل المبنى. | التدخين محظور داخل المبنى.
+contradicts | تحفظ العينة في درجة حرارة أقل من 5 درجات مئوية. | تحفظ العينة في درجة حرارة أقل من 15 درجة مئوية.
+other | The library opens at 8:00. | The library closes at 20:00.
+other | Room 12 holds 40 people. | Room 14 holds 25 people.
+other | Bus line 5 departs at 8:00. | Bus line 7 departs at 8:30.
+other | Users can enable notifications. | Users can disable notifications.
+other | Locks the file. | Unlocks the file.
+other | The minimum order is 10 euros. | The maximum order is 500 euros.
+other | Import accepts up to 20 files. | Export accepts up to 50 files.
+other | Chapter 3 describes 12 settings. | Chapter 4 describes 7 settings.
+other | تتسع القاعة 3 لخمسين شخصًا. | تتسع القاعة 5 لثلاثين شخصًا.
+other | يفتح المتجر الساعة 9:00. | يغلق المتجر الساعة 21:00.
+partly | Refunds are possible within 14 days with a receipt. | Refunds are possible within 14 days.
+partly | Everyone except trainees may use the forklift. | Everyone may use the forklift.
+partly | Exports are free on the Pro plan. | Exports are free.
+partly | The gym is open every day except on holidays. | The gym is open every day.
+partly | يمكن للجميع ما عدا المتدربين استخدام الرافعة. | يمكن للجميع استخدام الرافعة.
+partly | Wash your hands before and after lunch. | Wash your hands before lunch.
+agrees | Wash your hands before and after lunch. | Wash your hands after and before lunch.
+contradicts | You can sign in without a password. | You cannot sign in without a password.
+other | Trucks arrive at 7:00. | Trucks depart at 16:00.
+contradicts | Customers can cancel the order. | Customers cannot cancel the order.
+agrees | The workshop is open from Monday to Friday. | The workshop is closed on Saturday and Sunday.
+contradicts | The workshop is open from Monday to Friday. | The workshop is closed on Friday.
+contradicts | The workshop is open from Monday to Friday. | The workshop is closed on Wednesday.
+agrees | المكتبة مفتوحة من الأحد إلى الخميس. | المكتبة مغلقة يوم الجمعة.

@@ -878,7 +878,8 @@ def load_project(config: Path, *, state_dir: Path | None = None, permissions: Pa
         with path.open("rb") as stream:
             raw = stream.read(LIMIT + 1)
     except FileNotFoundError:
-        raise InvalidInput(f"there is no project file {config.name} here. kazproof new FOLDER makes one") from None
+        where = f"{config.name} in that folder" if config.is_absolute() else f"{config} here" if config.parent == Path(".") else str(config)
+        raise InvalidInput(f"there is no project file {where}. kazproof new FOLDER makes one") from None
     except (OSError, RuntimeError):
         raise InvalidInput("cannot read project file") from None
     project = _as_shown(parse_project(raw, path.parent, state_dir=state_dir))

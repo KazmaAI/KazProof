@@ -78,11 +78,11 @@ The section for the support team is not for readers. Write down why, and it is l
 ```console
 $ kazproof audit project.toml
 Evaluated at 2027-07-02T00:00:00Z
-pages shown differently  6
-pages shown as written   1
-open findings            6  (publication 6)
-not linked               0
-waiting for a person     0
+pages shown differently          6
+pages shown as written           1
+open findings                    6  (publication 6)
+not linked                       0
+statements waiting for a person  0
 ```
 
 ## 5. Change something
@@ -117,7 +117,7 @@ still wrong for another reason  High  for publication  Readers get pages/en/expo
   publication: still contradicted
     new: The site still shows “Edit this page”. i18n/en.json says “Improve this page” now
   because of pages/i18n/en.json
-Standing: 7 pages shown differently, 0 waiting for a person, 7 open findings (publication 7)
+Standing: 7 pages shown differently, 0 statements waiting for a person, 7 open findings (publication 7)
 ```
 
 The old label is recognised because an earlier capture had it. The same works for passages and for titles in menus: the answer names the last revision that said so.
@@ -147,7 +147,7 @@ now supported  High  Readers get pages/ar/delete.md as written at site/ar/delete
     pages/ar/delete.md  ar
   publication: contradicted → supported. site/ar/delete/index.html: readers get what was written, 5 of 5 passages were compared.
   because of site/site.css
-Standing: 6 pages shown differently, 1 page shown as written, 0 waiting for a person, 7 open findings (publication 7, 1 to verify)
+Standing: 6 pages shown differently, 1 page shown as written, 0 statements waiting for a person, 7 open findings (publication 7, 1 to verify)
 ```
 
 The finding waits for a verification now. A corrected site never closes a finding by itself.

@@ -20,7 +20,7 @@ LOOSE = ("cause", "copy_of", "translation_of", "supersedes", "parent", "exceptio
 STATED = ("claim", "occurrence", "selector", "binding")  # what somebody says, and not what a run found out
 SUMMARIES = ("inventory",)  # methods of coverage that speak about many documents at once
 WHOLE = ""  # instead of a path
-_TABLES = ("withheld", "fresh", "hidden_place")
+_TABLES = ("withheld", "fresh", "hidden_place", "earlier")
 _VIEWS = ("head", "revision", "reference")
 
 
@@ -33,6 +33,9 @@ class Withheld:
 
     def of(self, source: str) -> frozenset[str]:
         return self.places.get(source, frozenset())
+
+    def hides(self, source: str, path: str) -> bool:
+        return not self.of(source).isdisjoint((path, WHOLE))
 
     def gaps(self, given: Iterable[Gap], source: str) -> tuple[Gap, ...]:
         told, hidden = withheld_gap(source.partition(":")[2]), self.of(source)
@@ -114,9 +117,13 @@ def apply(db: sqlite3.Connection, withheld: Withheld | None) -> None:
     try:
         _mark(db, withheld)
         if db.execute("SELECT 1 FROM temp.sqlite_master WHERE name='head'").fetchone():  # A frozen state has its own.
-            db.execute("DELETE FROM temp.head WHERE EXISTS (SELECT 1 FROM temp.withheld w WHERE w.id=head.id AND w.rev=head.rev)")
+            hidden = "EXISTS (SELECT 1 FROM temp.withheld w WHERE w.id=head.id AND w.rev=head.rev)"
+            seen = "(SELECT max(v.rev) FROM main.revision v WHERE v.id=head.id AND v.rev<head.rev AND NOT EXISTS (SELECT 1 FROM temp.withheld w WHERE w.id=v.id AND w.rev=v.rev))"
+            db.execute(f"UPDATE temp.head SET rev={seen} WHERE kind='claim' AND {hidden} AND {seen} IS NOT NULL")
+            db.execute(f"DELETE FROM temp.head WHERE {hidden}")
         else:
-            db.execute("CREATE TEMP VIEW head AS SELECT id, kind, rev FROM main.head h WHERE NOT EXISTS (SELECT 1 FROM temp.withheld w WHERE w.id=h.id AND w.rev=h.rev)")
+            db.execute("CREATE TEMP VIEW head AS SELECT id, kind, CASE WHEN EXISTS (SELECT 1 FROM temp.withheld w WHERE w.id=h.id AND w.rev=h.rev) THEN (SELECT e.rev FROM temp.earlier e WHERE e.id=h.id) ELSE rev END AS rev"
+                       " FROM main.head h WHERE NOT EXISTS (SELECT 1 FROM temp.withheld w WHERE w.id=h.id AND w.rev=h.rev) OR EXISTS (SELECT 1 FROM temp.earlier e WHERE e.id=h.id)")
         db.execute("CREATE TEMP VIEW revision AS SELECT rowid, id, rev, event, digest, body FROM main.revision v WHERE NOT EXISTS (SELECT 1 FROM temp.withheld w WHERE w.id=v.id AND w.rev=v.rev)")
         db.execute("CREATE TEMP VIEW reference AS SELECT id, rev, role, target, target_rev FROM main.reference f WHERE NOT EXISTS (SELECT 1 FROM temp.withheld w WHERE w.id=f.id AND w.rev=f.rev)")
         if not inside:
@@ -141,6 +148,8 @@ def _mark(db: sqlite3.Connection, withheld: Withheld) -> None:
     for source, event in withheld.events.items():  # What was counted or searched for in the whole source.
         db.execute(begin + "SELECT f.id, f.rev FROM main.lookup t CROSS JOIN main.reference f ON f.target=t.id AND f.role='selector' JOIN main.identity i ON i.id=f.id AND i.kind='evidence'"
                            " JOIN main.revision v ON v.id=f.id AND v.rev=f.rev WHERE t.field='tree' AND t.value=? AND v.event<=?", (source, event))
+    db.execute(begin + "SELECT v.id, v.rev FROM main.head h CROSS JOIN main.revision v ON v.id=h.id WHERE h.kind='comparison' AND v.event<=? AND json_extract(v.body, '$.page') IS NULL"
+                       " AND json_extract(v.body, '$.relation') IN ('missing', 'outdated')", (max(withheld.events.values()),))  # An earlier version named the other document only in its text.
     db.execute(begin + "SELECT v.id, v.rev FROM main.head h CROSS JOIN main.revision v ON v.id=h.id WHERE h.kind='coverage' AND v.event<=?"
                        f" AND json_extract(v.body, '$.method') IN ({', '.join('?' * len(SUMMARIES))})", (max(withheld.events.values()), *SUMMARIES))
     while db.execute("SELECT 1 FROM temp.fresh LIMIT 1").fetchone():
@@ -151,6 +160,12 @@ def _mark(db: sqlite3.Connection, withheld: Withheld) -> None:
     db.execute("INSERT OR IGNORE INTO temp.withheld SELECT v.id, v.rev FROM main.head h CROSS JOIN main.revision v ON v.id=h.id JOIN json_each(v.body, '$.items') j ON 1"
                " WHERE h.kind='packet' AND EXISTS (SELECT 1 FROM temp.withheld w WHERE w.id=substr(j.value, 1, instr(j.value || '@', '@') - 1)"
                " AND (instr(j.value, '@')=0 OR w.rev=CAST(substr(j.value, instr(j.value, '@') + 1) AS INTEGER)))")
+
+
+    # A hidden document can repeat a sentence in another form, which is a new revision of the same statement. The one before it still belongs to the other places.
+    db.execute("CREATE TEMP TABLE earlier(id TEXT PRIMARY KEY, rev INTEGER NOT NULL) WITHOUT ROWID")
+    db.execute("INSERT INTO temp.earlier SELECT h.id, max(v.rev) FROM temp.withheld x JOIN main.head h ON h.id=x.id AND h.rev=x.rev JOIN main.revision v ON v.id=h.id"
+               " WHERE h.kind='claim' AND NOT EXISTS (SELECT 1 FROM temp.withheld w WHERE w.id=v.id AND w.rev=v.rev) GROUP BY h.id")
 
 
 _SEEN = "NOT EXISTS (SELECT 1 FROM temp.withheld x WHERE x.id=g.id AND x.rev=g.rev)"

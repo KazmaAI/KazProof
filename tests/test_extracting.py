@@ -311,10 +311,10 @@ class RereadingTests(ExtractionCase):
         self.cli("extract", twin / "project.toml")
         original, calls = extracting.PageWriter.write, iter(range(100))
 
-        def failing(writer, *args):
+        def failing(writer, *args, **more):
             if next(calls) == 4:
                 raise KeyboardInterrupt
-            return original(writer, *args)
+            return original(writer, *args, **more)
         with patch.object(extracting, "PAGES", 2), patch.object(extracting.PageWriter, "write", failing):
             self.cli("extract", self.config, code=130)
         self.assertLess(len(self.rows()), len(self.result("statements", twin / "project.toml")["statements"]))

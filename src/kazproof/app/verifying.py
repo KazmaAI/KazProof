@@ -10,6 +10,7 @@ from typing import Any
 from .. import __version__
 from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
+from ..domain.people import person
 from ..domain.wire import canonical, utc_text
 from ..evidence.assess import ENGINE
 from ..evidence.links import PAIRED
@@ -155,7 +156,7 @@ def applied(config: Path, ident: str, *, summary: str = "", as_of: str | None = 
         goes_on = item is not None and item.status in GOES_ON
         if not goes_on and cause.status != "confirmed":
             raise Conflict(f"{cause.id} is {cause.status}, confirm it first")
-        found = _examined(store, project, moment, cause, {e.occurrence: e for e in item.places} if goes_on else {}, editors(store, item) | {actor.casefold()} if item else {actor.casefold()}, actor=actor)
+        found = _examined(store, project, moment, cause, {e.occurrence: e for e in item.places} if goes_on else {}, editors(store, item) | {person(actor)} if item else {person(actor)}, actor=actor)
         late = {f.id for f in found.followers}
         if all(s.state in ("waits", "same") or s.finding.id in late for s in found.spots):
             raise Conflict(f"no place of {cause.id} has changed since it was found wrong. Change the sources first, and publish a site before you capture it. If the finding was wrong, use kazproof review withdraw")
@@ -216,7 +217,7 @@ def verify(config: Path, ident: str, *, reason: str, inspected: Collection[str] 
         if item is None or item.status not in ("applied", "awaiting_verification"):
             raise Conflict(f"{item.id} is {item.status}, nobody recorded that it was applied. Use kazproof fix applied" if item else f"nobody recorded a correction for {cause.id}. Use kazproof fix applied")
         names = editors(store, item)
-        if actor.casefold() in names:
+        if person(actor) in names:
             raise Conflict(f"{actor} wrote a part of this correction, somebody else has to verify it")
         found = _examined(store, project, moment, cause, {e.occurrence: e for e in item.places}, names, actor=actor)
         if again := _unrecorded(store, item, found.spots):

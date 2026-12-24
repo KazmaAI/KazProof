@@ -20,6 +20,7 @@ from ..domain.ledger import Row
 from ..observe.impact import Hunk, impact
 from ..project import doctor, load_project
 from . import agent, commands as workspace_commands
+from .progress import Progress
 from ..sources.bundle import read_bundle
 
 
@@ -135,7 +136,8 @@ def emit(text: str) -> bool:
 def workspace_main(args: argparse.Namespace) -> int:
     """Exit codes: 0 complete, 1 findings, 2 invalid input, 3 incomplete, 4 internal, 130 cancelled."""
     try:
-        outcome = workspace_commands.execute(args)
+        with Progress():
+            outcome = workspace_commands.execute(args)
     except KazProofError as error:
         print("\n".join(map(printable, f"kazproof: {error}".splitlines())), file=sys.stderr)
         return error.exit_code
@@ -143,10 +145,10 @@ def workspace_main(args: argparse.Namespace) -> int:
         print("kazproof: cancelled, committed progress is kept", file=sys.stderr)
         return 130
     except OSError as error:
-        print(f"kazproof: {error.strerror or error} ({Path(error.filename).name if error.filename else 'file'})", file=sys.stderr)
+        print(printable(f"kazproof: {error.strerror or error} ({Path(error.filename).name if error.filename else 'file'})"), file=sys.stderr)
         return 2
     except Exception as error:  # Any other failure is a defect and must never look like a pass.
-        print(f"kazproof: internal failure, {type(error).__name__}: {error}", file=sys.stderr)
+        print(printable(f"kazproof: internal failure, {type(error).__name__}: {error}"), file=sys.stderr)
         return 4
     if not emit(json.dumps(outcome.envelope(), ensure_ascii=False, sort_keys=True) if args.json else "\n".join(map(printable, outcome.lines))):
         return 2
@@ -189,7 +191,9 @@ def serve(args: argparse.Namespace) -> int:
     project = [str(args.config), *(["--state-dir", str(args.state_dir)] if args.state_dir else [])]
 
     def run(words: list[str]) -> Outcome:
-        return workspace_commands.execute(resolve([words[0], *project, *words[1:], *(x for name in args.shown_to for x in ("--as", name))]))
+        asked = resolve([words[0], *project, *words[1:], *(x for name in args.shown_to for x in ("--as", name))])
+        asked.typed = args.config.name  # An agent needs no folder of this computer.
+        return workspace_commands.execute(asked)
     try:
         with open_store(load_project(args.config, state_dir=args.state_dir)):
             pass  # A project that cannot be read is told at once and not to the agent.
@@ -221,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
         report = run(args)
         output = render(args, report)
     except (ValueError, OSError, csv.Error) as exc:
-        print(f"kazproof: {exc}", file=sys.stderr)
+        print("\n".join(map(printable, f"kazproof: {exc}".splitlines())), file=sys.stderr)
         return 2
     if not emit(output):
         return 2

@@ -16,6 +16,7 @@ from typing import Any
 from .. import __version__
 from ..domain import records as r
 from ..domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
+from ..domain.people import person
 from ..domain.wire import canonical, digest, digest_bytes, loads, utc_text
 from ..sources.manifest import Manifest
 from . import database, withheld
@@ -23,6 +24,7 @@ from .blobs import BlobStore, Layered, write_atomic
 
 Clock = Callable[[], datetime]
 LEASE = timedelta(minutes=10)
+LISTENERS: list[Callable[[str], None]] = []  # Hear the reason of every change after it was stored.
 ACTIVE = ("running", "staged")
 
 
@@ -125,9 +127,9 @@ class Change:
         db = store.db
         row = db.execute("SELECT rev FROM main.head WHERE id=?", (record.id,)).fetchone()
         current = row[0] if row else 0
-        if current and record.rev == 1 and store.withheld and not db.execute("SELECT 1 FROM head WHERE id=?", (record.id,)).fetchone():
-            record = replace(record, rev=current + 1)  # Whoever wrote it could not see that there were earlier ones.
-            store.renumbered[record.id, 1] = record.rev
+        if record.rev <= current and store.hides(record.id, current):
+            store.renumbered[record.id, record.rev] = current + 1  # Whoever wrote it could not see that there were earlier ones.
+            record = replace(record, rev=current + 1)
             body = r.dump(record)
             checksum = digest_bytes(body.encode("utf-8"))
         if record.rev != current + 1:
@@ -415,7 +417,10 @@ class Store:
         self._depth = 1
         try:
             yield
-            self.db.execute("RELEASE change" if self._outer else "COMMIT")
+            if self._outer:
+                self.db.execute("RELEASE change")
+            else:
+                database.commit(self.db)
         except BaseException:
             if self.db.in_transaction:
                 self.db.execute("ROLLBACK TO change" if self._outer else "ROLLBACK")
@@ -436,7 +441,7 @@ class Store:
         try:
             yield
             staged.keep()
-            self.db.execute("COMMIT")
+            database.commit(self.db)
         finally:
             self._outer, self.blobs = False, blobs
             if self.db.in_transaction:
@@ -478,7 +483,7 @@ class Store:
         """All records of the block become visible together, described by one event."""
         if self._depth:
             raise InvalidInput("finish the current change before starting another")
-        if not actor.strip():
+        if not person(actor):
             raise InvalidInput("name the actor responsible for this change")
         with self.writing():
             if withheld.transitions(self.db) != self._seen:
@@ -498,6 +503,8 @@ class Store:
             content = digest(sorted(change.written))
             values = (sequence, time, actor, operation, reason, len(change.written), content, previous)
             self.db.execute("INSERT INTO event VALUES(?,?,?,?,?,?,?,?,?)", (*values, _event_digest(*values)))
+        for listen in LISTENERS:
+            listen(reason or operation)
 
     # Reading -------------------------------------------------------------------------------
 
@@ -798,6 +805,10 @@ class Store:
         rows = self.db.execute("SELECT id FROM run WHERE (?1 IS NULL OR operation=?1) AND number>?2 ORDER BY number", (operation, self.withheld.run if self.withheld else -1))
         return [self.run(row[0]) for row in rows.fetchall()]
 
+    def ran(self, operation: str) -> bool:
+        """Whether such a run was ever completed, also before documents were withdrawn. What it found is not told."""
+        return self.db.execute("SELECT 1 FROM main.run WHERE operation=? AND status='completed' LIMIT 1", (operation,)).fetchone() is not None
+
     # Integrity -----------------------------------------------------------------------------
 
     def _derived(self) -> tuple[dict[str, tuple[str, int]], set[tuple[Any, ...]], list[str]]:
@@ -834,10 +845,53 @@ class Store:
 
     def problems(self, *, content: bool = True) -> list[str]:
         """Every detected inconsistency. An empty list means the workspace is sound."""
-        found = [f"database {row[0]}" for row in self.db.execute("PRAGMA integrity_check") if row[0] != "ok"]
-        found += [f"broken reference in {row[0]}" for row in self.db.execute("PRAGMA foreign_key_check")]
+        found: list[str] = []
+        needed: set[str] = set()
+        unread: list[str] = []
+        parts: list[Callable[[], Iterable[str]]] = [self._structure, self._history, self._results]
+        if content:
+            parts.append(lambda: needed.update(self.referenced_blobs(unread)) or ())
+        own = not self.db.in_transaction
+        if own:
+            self.db.execute("BEGIN")  # All parts see the same state, also while another process writes.
+        try:
+            for part in parts:
+                try:
+                    found += part()
+                except sqlite3.DatabaseError as error:  # It cannot be read further, and the other parts can still tell more.
+                    if not isinstance(database.explained(error), IntegrityError):
+                        raise
+                    found.append(database.DAMAGED)
+        finally:
+            if own and self.db.in_transaction:
+                self.db.execute("ROLLBACK")
+        if content:
+            found += [f"missing content {d}" for d in sorted(needed) if not self.blobs.has(d)]
+            found += self.blobs.problems()
+            if unread:
+                found.append("more content can be missing, because what names it is damaged")
+        if self.withheld:
+            unseen = "a record that may not be shown any more is damaged"
+            found = [unseen if any(self._unseen(x.partition("@")[0].rstrip(":")) for x in told.split()) else told for told in found]
+        return list(dict.fromkeys(found))
+
+    def _structure(self) -> Iterable[str]:
+        found = [f"database {line}" for row in self.db.execute("PRAGMA integrity_check") if row[0] != "ok" for line in row[0].splitlines()]
+        return found or [f"broken reference in {row[0]}" for row in self.db.execute("PRAGMA foreign_key_check")]
+
+    def _results(self) -> Iterator[str]:
+        """Runs and what other systems told are no part of the history, so no digest protects them. At least they have to be readable."""
+        for (ident,) in self.db.execute("SELECT id FROM main.run ORDER BY number").fetchall():
+            try:
+                self.run(ident)
+            except (ValueError, TypeError, KeyError):
+                yield f"{ident} is damaged, restore a backup"
+        for (source,) in self.db.execute("SELECT DISTINCT source FROM main.feed_item WHERE NOT json_valid(ifnull(entry, '{}')) OR NOT json_valid(ifnull(readers, '[]')) ORDER BY source"):
+            yield f"what the connector told about a document of {source} is damaged, restore a backup"
+
+    def _history(self) -> Iterable[str]:
         heads, links, damaged = self._derived()
-        found += damaged
+        found = list(damaged)
         if damaged:  # They follow from the history, so there is nothing to hold them against.
             found.append("the indexes were not checked, because records are damaged")
         else:
@@ -857,15 +911,6 @@ class Store:
                     or checksum != _event_digest(number, time, actor, operation, reason, subjects, body, prior)):
                 found.append(f"event {number} does not match its content or predecessor")
             previous = checksum
-        if content:
-            unread: list[str] = []
-            found += [f"missing content {d}" for d in sorted(self.referenced_blobs(unread)) if not self.blobs.has(d)]
-            found += self.blobs.problems()
-            if unread:
-                found.append("more content can be missing, because what names it is damaged")
-        if self.withheld:
-            unseen = "a record that may not be shown any more is damaged"
-            found = list(dict.fromkeys(unseen if any(self._unseen(x.partition("@")[0].rstrip(":")) for x in told.split()) else told for told in found))
         return found
 
     def rebuild(self) -> None:

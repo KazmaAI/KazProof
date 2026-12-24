@@ -8,6 +8,7 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
+from ..domain.people import same_person
 from ..domain.wire import is_time, utc_text
 from ..observe import baseline
 from ..project import load_project
@@ -83,7 +84,7 @@ def promote(config: Path, ident: str | None, *, approver: str, label: str = "cle
             agreed = [f for f in map(past.get, past.lookup("status", "accepted", kind="finding")) if ((f.extra or {}).get("until") or "") > now]
             accepted = sorted(agreed, key=lambda f: f.id) if label != "clean" else []
             for name, act in involved(store, past, item, accepted):
-                if name.strip().casefold() == approver.casefold():
+                if same_person(name, approver):
                     raise Conflict(f"{approver} {act}, another person has to approve")
             open_items = blockers(past, frozen.basis, now, accepted)
         ends = _ends(accepted, label, until, now)

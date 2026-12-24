@@ -116,14 +116,17 @@ $ kazproof claims project.toml claims.toml
 
 $ kazproof audit project.toml
 Evaluated at 2027-07-01T00:00:00Z
-contradicted           1
-open findings          1  (docs 1)
-not linked             8
-waiting for a person   0
-conflict in documents  3
-unclear in documents   1
-pages read in part     1
-Incomplete. Use kazproof explain with a claim, or --json for every gap.
+contradicted                       1
+open findings                      1  (docs 1)
+not linked                         8
+statements waiting for a person    0
+points to review in documents      4  (conflict 3, unclear 1)
+statements that nobody classified  1
+pages read in part                 1
+Incomplete: help handbook.pdf (unrecognized) 1 picture of text in it was not recognized
+Incomplete: help (recognition) recognizing text in pictures needs a permission file with a table [[recognition]], name it with --permissions
+Incomplete: help handbook.pdf page 3 box 60 82 460 142 (unsupported) the text of this picture was not recognized
+Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 
 $ kazproof next project.toml --kind correct
 1 piece of work, 1 piece shown, 0 after them
@@ -137,7 +140,7 @@ cause:52614d54ad96c3086d0c0b76  correct  Medium  for docs
   The evidence speaks against these places. Somebody writes a correction.
   kazproof group confirm project.toml cause:52614d54ad96c3086d0c0b76 --reason REASON --actor NAME
   kazproof fix propose project.toml cause:52614d54ad96c3086d0c0b76 --actor NAME
-Standing: 1 contradicted, 8 without evidence, 0 waiting for a person, 1 open finding (docs 1), 4 points to review in documents, 1 page read in part
+Standing: 1 contradicted, 8 without evidence, 0 statements waiting for a person, 1 open finding (docs 1), 4 points to review in documents, 1 page read in part
 ```
 
 `word/document.xml /body/p[3]` is the third paragraph of the text of the Word file. `Branches!B2` is the cell B2 of the sheet Branches.
@@ -190,12 +193,16 @@ Incomplete: help handbook.pdf page 3 box 60 82 460 142 (unsupported) the text of
 
 $ kazproof audit project.toml
 Evaluated at 2027-07-01T00:00:00Z
-contradicted          1
-open findings         1  (docs 1, 1 to verify)
-not linked            9
-waiting for a person  1
-pages read in part    1
-Incomplete. Use kazproof explain with a claim, or --json for every gap.
+contradicted                       1
+open findings                      1  (docs 1, 1 to verify)
+not linked                         9
+statements waiting for a person    1
+statements that nobody classified  1
+pages read in part                 1
+Incomplete: help handbook.pdf (unrecognized) 1 picture of text in it was not recognized
+Incomplete: help (recognition) recognizing text in pictures needs a permission file with a table [[recognition]], name it with --permissions
+Incomplete: help handbook.pdf page 3 box 60 82 460 142 (unsupported) the text of this picture was not recognized
+Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 
 $ kazproof next project.toml
 3 pieces of work, 3 pieces shown, 0 after them
@@ -222,7 +229,7 @@ occ:e2aa004be56da8dd97ce68e3  unclassified  api/openapi.yaml:9
   no rule recognizes a statement
   Nobody knows yet whether this sentence needs evidence. A person says what it is.
   kazproof review classify project.toml claim:950abb9039749e336ab4d675 --as KIND --reason REASON --actor NAME
-Standing: 1 contradicted, 9 without evidence, 1 waiting for a person, 1 open finding (docs 1, 1 to verify), 1 page read in part
+Standing: 1 contradicted, 9 without evidence, 1 statement waiting for a person, 1 open finding (docs 1, 1 to verify), 1 page read in part
 ```
 
 The words are right again, but nobody said so yet. Whoever corrected them records it, and somebody else verifies it, as for [every correction](REMEDIATION.md).
@@ -241,7 +248,7 @@ The words are right again, but nobody said so yet. Whoever corrected them record
 
 Text files are read as well: Markdown, HTML, plain text and reStructuredText, and a `README`, `CHANGELOG` or `CONTRIBUTING` without an ending.
 
-**A document that nobody can read is named.** There is no reader for OpenDocument, RTF, EPUB, AsciiDoc, LaTeX, Org, Textile, wiki text, notebooks, mail, Pages and Numbers. Such a file makes the result incomplete, each time, until you save it in another format or leave it out with [`exclude`](FORMATS.md#project-file-schema-1). A file whose ending says nothing is no gap, but `extract` lists it under `Not looked at`.
+**A document that nobody can read is named.** There is no reader for OpenDocument, RTF, EPUB, AsciiDoc, LaTeX, Org, Textile, wiki text, notebooks, mail, Pages and Numbers. Such a file makes the result incomplete, each time, until you save it in another format or leave it out with [`exclude`](FORMATS.md#project-file-schema-1). A file whose ending says nothing is no gap, but `extract` lists it under `Not looked at`, and a clean approval is not possible until it is renamed or left out.
 
 `read` lists what was left out on purpose, with its number. What could not be read is another matter: it makes the result incomplete until somebody repairs the file or excludes it.
 

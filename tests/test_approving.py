@@ -121,6 +121,20 @@ class LabelTests(ApprovalCase):
         self.assertEqual((done["baseline"]["label"], done["baseline"]["approved_by"], done["baseline"]["expires_at"], done["baseline"]["standing"], done["blockers"]), ("clean", "rita", None, "current", []))
         self.assertIn("no end", self.refused("promote", self.config, "--until", "2090-01-01T00:00:00Z"))
 
+    def test_a_file_that_nobody_can_name(self):
+        """Nobody looked at it, so nobody can say that it is right. It is read by nobody until somebody saves it in another format or leaves it out."""
+        self.write("help/more.xyz", "Retention is 99 days.")
+        self.write("product/tool.xyz", "Not written for readers.")
+        self.cli("snapshot", self.config)
+        self.frozen(30, 5)
+        refused = self.promote(code=1)
+        self.assertEqual([(b["count"], b["examples"]) for b in refused["blockers"]], [(1, ["help/more.xyz"])])
+        self.assertIn("unknown format", refused["blockers"][0]["reason"])
+        (self.base / "help/more.xyz").unlink()
+        self.cli("snapshot", self.config)
+        self.frozen(30, 5)
+        self.assertEqual(self.promote()["blockers"], [])
+
     def test_an_accepted_finding_is_an_exception_and_not_clean(self):
         self.frozen(14, 5)
         self.accept("2090-01-01T00:00:00Z")
@@ -235,7 +249,8 @@ class LabelTests(ApprovalCase):
 class PeopleTests(ApprovalCase):
     def test_whoever_froze_it(self):
         ident = self.frozen(30, 5)
-        self.assertIn("froze this baseline", self.refused("promote", self.config, approver=" Finn "))
+        for name in (" Finn ", "f\u200dinn", "\uff26inn", "\ufb01nn"):
+            self.assertIn("froze this baseline", self.refused("promote", self.config, approver=name), ascii(name))
         clean = self.promote()["baseline"]["id"]
         self.assertNotEqual(clean, ident)
         self.assertIn("froze this baseline", self.refused("promote", self.config, clean, approver="finn"), "not by way of the approval either")

@@ -9,6 +9,7 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput, NotFound
+from ..domain.people import person, same_person
 from ..domain.scope import Scope
 from ..domain.wire import utc_text
 from ..project import load_project
@@ -35,7 +36,7 @@ def editors(store: Store, item: r.Remediation) -> set[str]:
         if old.status == "verified":
             names, done = set(), True
         elif not done or old.status != "reopened":  # Whoever wrote the former words did not make the mistake that is there now.
-            names, done = names | {old.editor.casefold()}, False
+            names, done = names | {person(old.editor)}, False
     return names
 
 
@@ -64,7 +65,7 @@ def agreed(cause: r.Cause) -> r.Cause:
 
 
 def _neutral(cause: r.Cause, actor: str) -> r.Cause:
-    if cause.status == "disputed" and any(p.actor.casefold() == actor.casefold() for p in cause.positions):
+    if cause.status == "disputed" and any(same_person(p.actor, actor) for p in cause.positions):
         raise Conflict(f"{actor} took part in the dispute, somebody else has to decide")
     return cause
 

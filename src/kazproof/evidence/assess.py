@@ -419,6 +419,8 @@ class Assessor:
             elif evidence is not None and evidence.status in ("resolved", "moved") and claim.predicate is not None:
                 language = view.entries[evidence.locator.path].language if (view := self.view(selector.source)) and evidence.locator.path else None
                 judgment = values.judge(claim.predicate, evidence.observed, form=selector.form, name=selector.key, limit=selector.limit, language=language or claim.language)
+            if judgment is not None and judgment.state in ("agrees", "disagrees") and selector.form not in ("statement", "counterpart", *PROGRAM) and (why_not := values.denied_by_words(claim.predicate, claim.text, claim.language)):
+                judgment = values.Judgment("unknown", why_not)
             name = selector.origin.id if selector.origin else f"{source.name}: {selector.key}" if selector.form in PROGRAM else f"{source.name}/{selector.path}" if selector.form == "counterpart" else \
                 f"{source.name}/{selector.path}" + (f" {selector.key or selector.quote or ''}".rstrip()[:80] if selector.form != "lines" else f":{selector.lines[0]}")
             if selector.form == "statement":

@@ -119,6 +119,8 @@ def blockers(store: Store, basis: dict[str, Any], now: str, accepted: Iterable[r
     pages = [c for c in store.heads("coverage") if c.status != "checked" and c.method not in (surface.METHOD, UNREAD) and not (c.method == extracting.METHOD_COVERAGE and c.status == "not_inspected")]
     add((c.path for c in pages), "pages with an incomplete review")
     add(unreviewed(store, store.heads("source"), basis.get("pairs", ())), "pages that nobody reviewed")
+    texts = [s.id for s in store.heads("source") if s.role in extracting.ROLES and basis["snapshots"].get(s.name)]
+    add((f"{x['source']}/{x['path']}" for x in extracting.unknown_files(store, texts)), "files of an unknown format that nobody looked at, save them in another one or leave them out with exclude")
     add(surface.gaps(store), "public names that no document describes")
     add((c.extra["name"] for c in surface.recorded(store) if c.inaccessible), "programs or registries that were not read completely")
     add((name for name, ident in basis["snapshots"].items() if ident is None), "sources without a snapshot")
@@ -178,10 +180,10 @@ def freeze(config: Path, *, as_of: str | None = None, reason: str = "", state_di
     with open_store(project, readonly=False, clock=clock) as store:
         found, basis, created = keep(store, project, moment, reason=reason, actor=actor)
         open_items = blockers(store, basis, utc_text(store.clock()))
-        members = baseline.counts(store, baseline.open_manifest(store, found.manifest))
+        members, shown = baseline.counts(store, baseline.open_manifest(store, found.manifest)), describe(store, found)
     lines = [f"{'Froze' if created else 'Unchanged,'} {found.id}", *table([("label", found.label), ("manifest", found.manifest), *members.items()]),
              f"{count(len(open_items), 'reason')} {'prevents' if len(open_items) == 1 else 'prevent'} a clean label. Run kazproof baseline verify to see them." if open_items else "Nothing prevents a clean label."]
-    return Outcome("baseline freeze", {"baseline": describe(store, found), "created": created, "members": members, "blockers": open_items}, lines)
+    return Outcome("baseline freeze", {"baseline": shown, "created": created, "members": members, "blockers": open_items}, lines)
 
 
 def replay(store: Store, frozen: baseline.Frozen) -> list[str]:

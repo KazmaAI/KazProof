@@ -384,7 +384,7 @@ def parse_env(text: str) -> Node:
             raise Malformed("expected a key and a value", start)
         value = found[2]
         if value[:1] not in ('"', "'"):
-            value = re.sub(r"\s+#.*$", "", value)
+            value = re.sub(r"(?<!\s)\s+#.*$", "", value)
         _add(root, found[1], Node("scalar", start, start + len(line.rstrip()), _unquote(value)), start)
     return root
 
@@ -425,7 +425,7 @@ def parse_table(text: str, delimiter: str) -> Node:
 
 # YAML ---------------------------------------------------------------------------------------
 
-_YAML_KEY = re.compile(r"""("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#&*!|>%@`"'\[\]{},?:-](?:[^:#]|:(?=\S)|(?<=\S)#)*?|-(?=\S)(?:[^:#]|:(?=\S))*?)\s*:(?=\s|$)""")
+_YAML_KEY = re.compile(r"""("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#&*!|>%@`"'\[\]{},?:-](?:[^:#]|:(?=\S)|(?<=\S)#)*?|-(?=\S)(?:[^:#]|:(?=\S))*?)(?<!\s)\s*:(?=\s|$)""")
 _YAML_COMMENT = re.compile(r"(?:^|\s)#.*$")
 _YAML_QUOTED = re.compile(r""""(?:[^"\\]|\\.)*"|'(?:[^']|'')*'(?!')""")
 _YAML_ESCAPE = re.compile(r"\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}|\\x[0-9a-fA-F]{2}|\\U[0-9a-fA-F]{8}|\\.", re.S)

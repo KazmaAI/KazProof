@@ -12,10 +12,10 @@ import posixpath
 import re
 from typing import Any
 
-from .interface import Command, Option, Program, limits
+from .interface import Command, Option, Program, limits, refusals
 from .text import squash
 
-VERSION = "4"
+VERSION = "5"
 SHELLS = ("", "sh", "bash", "shell", "zsh", "console", "terminal", "powershell", "pwsh", "ps1", "bat", "cmd", "text", "txt", "shell-session", "shellsession")
 SESSIONS = ("console", "terminal", "shell-session", "shellsession")  # what a terminal shows, with prompts and output
 LONGEST = 2000  # characters of one command
@@ -456,7 +456,7 @@ def _expanded(words: list[Word]) -> list[Word]:
 def _check_value(result: Check, option: Option, word: Word, command: Command) -> None:
     problem = _value_problem(option, word)
     if problem is None and option.takes in ("int", "float") and not word.open and re.fullmatch(r"-?\d+(?:\.\d+)?", word.text):
-        low, high = limits((r for c in command.chain for r in c.refusals), option.dest)
+        low, high = limits((r for c in command.chain for r in refusals(command, c)), option.dest)
         problem = _bound_problem(option, Decimal(word.text), low, high)
     if problem:
         result.problems.append(problem)

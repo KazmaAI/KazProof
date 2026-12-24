@@ -51,6 +51,20 @@ class ValueTests(unittest.TestCase):
         self.check("agrees", say("09:00", "clock"), "The office opens at 9 am.", "quote")
         self.check("unknown", say("09:00", "clock"), "soon")
 
+    def test_words_that_name_another_amount_than_the_value(self):
+        for text, tag, value, unit, told in (("Records are kept for 90 days.", "en", 60, "day", "the statement says 90 days, but the value that was given for it is 60 days"),
+                                             ("تُحفظ السجلات لمدة 90 يومًا.", "ar", 60, "day", "but the value that was given for it is 60 days"),
+                                             ("A file has at most 20 MB.", "en", 25, "megabyte", "the statement says 20 megabytes"),
+                                             ("Records are kept for 90 days.", "en", 90, "day", None), ("Records are kept for 2 weeks.", "en", 14, "day", None),
+                                             ("Records are kept for 90 days.", "en", 90, None, None), ("Records are kept for 30 to 60 days.", "en", 60, "day", None),
+                                             ("Records are kept for 90 days and copied to 2 places.", "en", 2, None, None),
+                                             ("Records are kept for one month.", "en", 30, "day", None), ("Records are kept for a while.", "en", 60, "day", None)):
+            with self.subTest(text, value=value):
+                found = values.denied_by_words(say(value, unit, "le" if unit == "megabyte" else "eq"), text, tag)
+                self.assertIn(told, found) if told else self.assertIsNone(found)
+        self.assertIsNone(values.denied_by_words(say("sqlite"), "It keeps 90 days in sqlite.", "en"))
+        self.assertIsNone(values.denied_by_words(None, "Records are kept for 90 days.", "en"))
+
     def test_a_setting_that_states_a_limit(self):
         self.check("agrees", say(5000, None, "le"), 5000, name="export.max_rows")
         self.check("disagrees", say(5000, None, "le"), 4000, name="export.max_rows")
@@ -485,6 +499,17 @@ class DecisionTests(RetentionCase):
         self.assertNotIn(self.decisions["behavior"].id, self.findings)
         (self.base / "product" / "settings.toml").unlink()
         self.assertEqual(self.decide(code=3)["behavior"], "insufficient")
+
+    def test_evidence_for_a_value_that_the_sentence_does_not_name(self):
+        """A mistake in the list of statements, and the setting has the value of the list. The page is still wrong or right by its own words."""
+        self.write("help/guide.md", "# Guide\n\nRetention is 60 days.\n")
+        self.claims.write_text((CLAIMS % KEPT).replace("Retention is 30 days.", "Retention is 60 days."), encoding="utf-8")
+        for days in (30, 60, 14):
+            self.write("product/settings.toml", f"[retention]\ndays = {days}\n")
+            with self.subTest(days):
+                self.assertEqual(self.decide(code=3)["behavior"], "insufficient")
+                self.assertIn("the statement says 60 days, but the value that was given for it is 30 days", self.decisions["behavior"].reason)
+                self.assertNotIn(self.decisions["behavior"].id, self.findings)
 
     def test_conditions_are_not_silently_supported(self):
         self.write("product/settings.toml", "[retention]\ndays = 30\n")

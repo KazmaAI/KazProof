@@ -30,6 +30,7 @@ REASONS = {
     "busy": "the system asked to wait",
     "failed": "the connector gave no usable answer",
     "unsteady": "the system changed while it was listed, so documents can be missing in the list",
+    "damaged": "the folder has a page that cannot be used, and nobody knows what it says",
 }
 
 

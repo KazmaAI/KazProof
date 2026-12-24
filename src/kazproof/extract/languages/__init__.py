@@ -165,6 +165,8 @@ class Language:
     sequence: str = r"(?!)"
     fronted: str = r"(?!)"  # `Measured in May, ` describes the assertion behind it
     compound: tuple[tuple[str, str], ...] = ()  # units of two words
+    numbered: Mapping[str, str] = field(default_factory=dict)  # what is told apart by a number, as in `room 12`, with its English name, and `+` if the word can have several numbers
+    numbering: str = r"(?!)"  # what can stand before that number
     since: str = r"(?!)"  # ends right before the first day on which a statement applies
     until: str = r"(?!)"  # ends right before the last day on which it applies
     before: str = r"(?!)"  # ends right before the first day on which it no longer applies
@@ -213,6 +215,10 @@ class Language:
     grammar: Grammar | None = None
     roles: frozenset[str] = frozenset()  # English stems of people whose rights can differ
     contraries: Mapping[str, str] = field(default_factory=dict)  # English word to its opposite
+    relations: tuple[tuple[str, str], ...] = ()  # words that say how something stands to what follows, by one of the names in `compare.matching`, the longest first
+    states: str = r"(?!)"  # a word said about the subject, as in `the door is locked`, as the group `state`
+    state: Mapping[str, str] = field(default_factory=dict)  # such a word to its English form
+    switched: tuple[tuple[str, bool], ...] = ()  # that something is on, and that it is off
 
     def has(self, words: frozenset[str], word: str) -> bool:
         """`word` is folded already."""
@@ -240,10 +246,15 @@ class Language:
 
     def concept(self, word: str) -> str:
         """Stem that is the same in every language, if this pack knows one."""
-        found = self.word(self.concepts, word) if self.concepts else None
-        stem = self.stem(word)
-        shared = found or self.concepts.get(stem)
-        return language("en").stem(str(shared)) if shared else stem
+        if shared := self.shared(word):
+            return language("en").stem(shared)
+        senses = self.senses(word) if self.meanings else ()
+        return min(senses) if len(senses) == 1 else self.stem(word)
+
+    def shared(self, word: str) -> str | None:
+        """The English word that always means the same, if this pack lists one."""
+        found = self.word(self.concepts, word) or self.concepts.get(self.stem(word)) if self.concepts else None
+        return str(found) if found else None
 
     def senses(self, word: str) -> frozenset[str]:
         """Every English stem that the word can stand for, nothing if the pack does not know it."""
@@ -284,7 +295,7 @@ _PACKS: dict[str, Language] = {}
 def register(pack: Language) -> Language:
     if not re.fullmatch(r"[a-z]{2,8}(-[a-z0-9]{1,8})*", pack.tag):
         raise InvalidInput("a language pack needs a lowercase language tag")
-    for name in ("units", "numbers", "ordinals", "before_ten", "recurring", "often", "moments", "parts", "weekdays", "scales", "duals", "months", "booleans", "synonyms"):
+    for name in ("units", "numbers", "ordinals", "before_ten", "recurring", "often", "moments", "parts", "weekdays", "scales", "duals", "months", "booleans", "synonyms", "numbered"):
         if any(key(w) != w for w in getattr(pack, name)):
             raise InvalidInput(f"the {name} of language pack {pack.tag} must use folded words")
     _PACKS[pack.tag] = pack

@@ -19,7 +19,7 @@ from kazproof.domain.errors import InvalidInput, NotPermitted
 from kazproof.domain.wire import utc_text
 from kazproof.permissions import Connection, load_permissions
 from kazproof.project import load_project
-from kazproof.sources.connector import Page, Request, write_page
+from kazproof.sources.connector import Item, Page, Request, write_page
 from kazproof.sources.feed import Stopped
 from kazproof.storage.store import Store
 from support import connected
@@ -290,6 +290,34 @@ class FolderTests(ConnectedCase):
         found = self.sync(code=None)
         self.assertEqual((self.texts(), found["completeness"]), (self.world.visible("help"), "partial"))
         self.assertEqual([g["detail"] for g in found["gaps"]], ["notes.json was left out, because it is no page"])
+
+    def test_a_damaged_page_that_is_newer_than_a_whole_one(self):
+        self.world.changes = False  # Each export is a whole list, so the older one still answers the request.
+        connected.export(self.world, self.folder, "a")
+        self.sync(code=0)
+        self.world.hide("d2")
+        connected.export(self.world, self.folder, "b")
+        whole = (self.folder / "b-1.json").read_bytes()
+        (self.folder / "b-1.json").write_bytes(whole[:-9])
+        found = self.sync(code=3)  # Nobody knows what it says. The older page alone would look like the present state.
+        self.assertEqual((found["completeness"], self.reasons(found)), ("partial", ["incomplete_sync", "connector"]))
+        self.assertIn("b-1.json", found["gaps"][-1]["detail"])
+        self.assertIn("cannot be used", self.run_json("connector", "status", self.config, code=3)["result"]["sources"][0]["scopes"][0]["detail"])
+        (self.folder / "b-1.json").write_bytes(whole)
+        self.assertEqual((self.sync(code=None)["artifacts"], self.texts()), (1, self.world.visible("help")))
+        self.assertEqual(self.run_json("connector", "status", self.config, code=0)["result"]["sources"][0]["scopes"][0]["state"], "current")
+
+    def test_two_answers_of_the_same_age_count_neither(self):
+        connected.export(self.world, self.folder, "a")
+        self.sync(code=0)
+        page = lambda text, position: write_page(Page("help", "full", position=position, at="2026-01-20T00:00:00Z", items=(Item("d1", version=position, path="one.md", text=text),)))  # noqa: E731
+        (self.folder / "x.json").write_bytes(page("One", 20))
+        (self.folder / "y.json").write_bytes(page("Two", 20))
+        found = self.sync(code=3)
+        self.assertEqual((found["artifacts"], self.texts()), (2, self.world.visible("help")))
+        self.assertTrue(any("x.json and y.json answer the same request in two ways" in g["detail"] for g in found["gaps"]))
+        (self.folder / "z.json").write_bytes(page("Three", 21))
+        self.assertIn("Three", self.sync(code=None) and self.texts().values())
 
     def test_two_answers_to_one_request(self):
         connected.export(self.world, self.folder, "a")

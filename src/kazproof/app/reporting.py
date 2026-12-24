@@ -21,7 +21,7 @@ from ..storage.store import Clock, Store, system_clock
 from .auditing import inputs
 from .baselines import AUDIT, frozen_states, pick, rank, state_of
 from .following import last_evaluation
-from .outcome import Outcome, count, table
+from .outcome import Outcome, count, shown_at, table
 from .projecting import Frame, Projection
 from .workspace import open_store, outside
 
@@ -122,5 +122,5 @@ def report(config: Path, *, output: Path | None = None, formats: Iterable[str] =
              "audience": shown.shared.audience if shown.shared else None,
              **({"shown_to": list(shown.shown_to)} if shown.shown_to else {}), "selection": {k: list(x) for k, x in shown.selection.items()}, "release": shown.release, "view": digest_bytes(canonical(wire).encode("utf-8"))}
     manifest = replace_all(folder, FILES, files, about)
-    lines += ["", f"Wrote {count(len(files), 'file')} to {folder.name}", *(f"  {name}" for name in manifest["files"])]
+    lines += ["", f"Wrote {count(len(files), 'file')} to {shown_at(folder)}", *(f"  {name}" for name in manifest["files"])]
     return Outcome("report", {"folder": folder.name, "manifest": manifest, "totals": wire["totals"]}, lines, artifacts=[*manifest["files"]])

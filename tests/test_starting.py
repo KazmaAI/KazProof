@@ -1,16 +1,25 @@
 """The first minutes: a folder is made, documents are copied into it, and a result appears."""
 from __future__ import annotations
 
+from contextlib import redirect_stderr
+from dataclasses import replace
 from datetime import datetime, timezone
+import io
 import os
 from pathlib import Path
+import re
 import sys
+import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.app import comparing
+from kazproof.interfaces import progress
 from kazproof.project import load_project
+from kazproof.storage.store import LISTENERS, Store
 from support.project import ProjectCase, source_toml
 
 TWO = "# Returns\n\nCustomers can return a parcel within 14 days.\n"
@@ -126,7 +135,7 @@ path = "page.md"
         self.cli("snapshot", self.config)
         self.cli("claims", self.config, claims)
         self.cli("extract", self.config, code=3)
-        for command, line in (("audit", "pages that could not be read  1"), ("watch", "1 page that could not be read"), ("watch", "1 page that could not be read")):
+        for command, line in (("audit", "pages that could not be read     1\nIncomplete: documents damaged.docx page (unreadable) the file is damaged"), ("watch", "1 page that could not be read"), ("watch", "1 page that could not be read")):
             self.assertIn(line, self.cli(command, self.config, code=3))
         self.assertIn("The audit is incomplete.", self.cli("report", self.config, "--format", "json"))
         (self.base / "check/documents/damaged.docx").unlink()
@@ -198,6 +207,13 @@ path = "page.md"
         self.cli("snapshot", self.config)
         self.assertIn("documents more3.xyz and 4 more", self.cli("extract", self.config))
 
+    def test_other_endings_of_markdown(self):
+        for ending in ("markdown", "mdown", "mkd", "mkdn", "mdwn"):
+            self.put(f"page.{ending}", f"# Keep\n\nThe {ending} is kept for 30 days.\n")
+        self.cli("snapshot", self.config)
+        self.assertEqual(self.run_json("extract", self.config)["result"]["unknown"], [])
+        self.assertEqual(len(self.run_json("statements", self.config)["result"]["statements"]), 5)
+
     def test_a_readme_needs_no_ending(self):
         self.put("README")
         self.cli("snapshot", self.config)
@@ -237,6 +253,139 @@ class StartingTests(ProjectCase):
         self.cli("new", "مراجعة")
         self.assertEqual([load_project(self.base / x / "project.toml").project for x in ("تدقيق", "مراجعة")], ["Audit", "check"])
         self.assertIn('compare "', self.cli("new", "with blanks"))
+
+    def test_pages_in_a_second_language(self):
+        """Their folder says it, and a page beside it is not read in the wrong language without a word."""
+        arabic = "# الإعادة\n\nيمكن للعملاء إعادة الطرد خلال 14 يومًا.\n"
+        self.assertIn("Those in ar belong into the folder of that name inside. Everything else counts as en", self.cli("new", "both", "--governing", "--language", "en", "--language", "ar"))
+        self.write("both/governing/terms.md", TWO.replace("14", "30"))
+        self.write("both/documents/ar/returns.md", arabic)
+        self.write("both/documents/last.ar.md", arabic)
+        self.assertIn("at most 14 days", self.cli("compare", "both/project.toml", code=1))
+
+        def rows() -> dict[str, str]:
+            with Store.open(load_project(self.base / "both/project.toml").state, readonly=True) as store:
+                return {x.path: x.language for x in store.heads("occurrence") if x.source == "source:documents" and x.state != "removed"}
+        self.assertEqual(rows(), {"ar/returns.md": "ar", "last.ar.md": "ar"})
+        self.write("both/documents/alone.md", arabic)
+        self.assertIn("documents alone.md page (language) most of it is not written in the letters of en", self.cli("compare", "both/project.toml", code=3))
+        self.assertIn("alone.md", self.cli("extract", "both/project.toml", code=3))
+        self.cli("audit", "both/project.toml", code=3)
+        text = (self.base / "both/project.toml").read_text(encoding="utf-8")
+        (self.base / "both/project.toml").write_text(text.replace('"**/*.ar.*"]', '"**/*.ar.*", "alone.md"]'), encoding="utf-8")
+        self.cli("compare", "both/project.toml", code=1)
+        self.assertEqual(set(rows().values()), {"ar"})
+
+    def test_a_language_that_somebody_named_is_no_guess(self):
+        """Other alphabets are told in both directions. A page with a few foreign words is as it should be, and so is one whose language is written down."""
+        latin = "# Returns\n\nReturn a parcel within 14 days of its delivery.\n"
+        self.cli("new", "one", "--language", "ar")
+        self.write("one/documents/a.md", latin)
+        self.assertIn("letters of ar", self.cli("compare", "one/project.toml", code=3))
+        self.write("one/documents/a.md", "# FAQ\n\nHTTP API, JSON.\n")
+        self.cli("compare", "one/project.toml")  # Too little to tell.
+        self.write("one/documents/a.md", "# الإعادة\n\nيمكن للعملاء إعادة الطرد عبر Parcel Desk خلال 14 يومًا.\n")
+        self.cli("compare", "one/project.toml")
+        text = (self.base / "one/project.toml").read_text(encoding="utf-8")
+        (self.base / "one/project.toml").write_text(text.replace('role = "publication"', 'role = "publication"\nlanguage = "ar"'), encoding="utf-8")
+        self.write("one/documents/a.md", latin)
+        self.cli("compare", "one/project.toml")
+        self.cli("new", "other", "--language", "ru")
+        self.write("other/documents/a.md", latin)
+        self.cli("compare", "other/project.toml")
+
+    def test_a_folder_without_pages_is_no_good_result(self):
+        self.cli("new", "one")
+        self.cli("new", "two", "--governing")
+        said = self.cli("extract", "one/project.toml", code=3)
+        self.assertIn("Nothing was captured yet, run kazproof snapshot first", said)
+        self.assertIn("Incomplete: documents (no_page) it holds no page", self.cli("compare", "one/project.toml", code=3))
+        self.assertIn("documents  it holds no page", self.cli("extract", "one/project.toml", code=3))
+        said = self.cli("audit", "one/project.toml", code=3)
+        self.assertTrue(said.rstrip().endswith("Nothing was examined, because no source holds a statement\nIncomplete."), said)
+        self.write("two/governing/terms.md", TWO)
+        said = self.cli("compare", "two/project.toml", code=3)
+        self.assertIn("Incomplete: documents rule governing (no_statements) it holds no page", said)
+        self.assertNotIn("Incomplete: governing", said)
+        self.assertNotIn("extract", said)
+        self.write("two/documents/empty.md", "# Only a title\n")
+        self.assertIn("(no_statements) no statement was found on its pages", self.cli("compare", "two/project.toml", code=3))
+        self.write("two/documents/page.md", TWO)
+        self.cli("compare", "two/project.toml")
+
+    def test_one_of_several_sources_without_pages(self):
+        self.write("site/a.md", TWO)
+        (self.base / "shop").mkdir()
+        self.configure(source_toml("site"), source_toml("shop"))
+        self.cli("init", self.config)
+        self.assertIn("No page was found in shop", self.cli("compare", self.config))
+        self.assertIn("shop  it holds no page", self.cli("extract", self.config))
+
+    def test_a_person_who_waits_sees_that_the_work_goes_on(self):
+        class Terminal(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        self.cli("new", "one")
+        self.cli("snapshot", "one/project.toml", code=None)
+        project = load_project(Path("one/project.toml"))
+        for screen, wanted in ((Terminal(), True), (io.StringIO(), False)):
+            with self.subTest(wanted), redirect_stderr(screen), patch.object(progress, "FIRST", 0.02), progress.Progress(), Store.open(project.state, readonly=False) as store:
+                with store.change("note", actor="rita", reason="Read \x1b[2Jpage") as change:
+                    source = next(iter(store.heads("source")))
+                    change.put(replace(source, rev=source.rev + 1))
+                until = time.monotonic() + (20 if wanted else 0.3)
+                while "the last one" not in screen.getvalue() and time.monotonic() < until:
+                    time.sleep(0.01)
+            said = screen.getvalue()
+            self.assertEqual(bool(re.search(r"^kazproof: working for \d+ s, 1 step stored, the last one: Read \?\[2Jpage$", said, re.M)), wanted, said)
+            self.assertNotIn("\x1b", said)
+            time.sleep(0.1)
+            self.assertEqual((screen.getvalue(), LISTENERS), (said, []), "nothing is told after the end")
+
+    def test_a_short_command_tells_nothing_of_its_work(self):
+        self.cli("new", "one")
+        self.cli("compare", "one/project.toml", code=3)
+        self.assertEqual(self.stderr, "")
+
+    def test_an_error_message_cannot_steer_the_terminal(self):
+        self.cli("new", "one")
+        self.cli("snapshot", "one/project.toml", "--source", "he\x1b[2Jlp", code=2)
+        self.assertIn("he?[2Jlp", self.stderr)
+        self.assertNotIn("\x1b", self.stderr)
+        with patch.object(comparing, "refresh", side_effect=RuntimeError("wrong \x1b[2J")):
+            self.cli("compare", "one/project.toml", code=4)
+        self.assertIn("internal failure, RuntimeError: wrong ?[2J", self.stderr)
+
+    def test_the_answer_names_what_was_typed(self):
+        """Its commands work in the same folder, and a mistake in a path can be seen."""
+        self.cli("audit", "nowhere/project.toml", code=2)
+        self.assertIn(f"there is no project file {Path('nowhere/project.toml')}. kazproof new", self.stderr)
+        self.cli("audit", self.base / "nowhere/project.toml", code=2)
+        self.assertIn("there is no project file project.toml in that folder", self.stderr)
+        self.assertNotIn(str(self.base), self.stderr)
+        self.cli("new", "my check", "--governing")
+        self.write("my check/documents/a.md", TWO)
+        self.write("my check/governing/a.md", TWO.replace("14", "30"))
+        typed = Path("my check/project.toml")
+        self.cli("compare", typed, code=1)
+        self.cli("audit", typed, code=3)
+        for name in ("next", "inbox"):
+            self.assertIn(f'kazproof review accept "{typed}" comparison:', self.cli(name, typed))
+        self.assertIn("Wrote 2 files to my check/reports/dashboard\n", self.cli("dashboard", typed))
+        self.assertIn("Wrote 1 file to notes/new\n", self.cli("report", typed, "--format", "json", "--output", "notes/new"))
+
+    def test_the_audit_names_what_it_could_not_read_and_what_waits(self):
+        self.cli("new", "one", "--governing")
+        self.write("one/governing/a.md", TWO.replace("14", "30"))
+        self.write("one/documents/a.md", TWO)
+        for number in range(12):
+            (self.base / f"one/documents/bad{number:02}.md").write_bytes(b"caf\xe9 au lait")
+        self.cli("compare", "one/project.toml", code=3)
+        said = self.cli("audit", "one/project.toml", code=3)
+        self.assertRegex(said, r"points to review in documents +1  \(conflict 1\)")
+        self.assertIn("Incomplete: documents bad00.md page (unreadable) not valid utf-8 at byte 3", said)
+        self.assertEqual((said.count("\nIncomplete: "), "2 more gaps in --json" in said), (10, True))
 
     def test_nothing_is_made_after_a_refusal(self):
         for more, said in ((("--name", "two words"), "identifier"), (("--language", "englisch!"), "languages expected")):

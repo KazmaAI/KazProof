@@ -1,0 +1,76 @@
+# Pairs of sentences that were written before the rules for opposite words existed. Each line: expected | governing sentence | sentence of a page.
+# contradicts: both cannot be right. partly: the page leaves something out or says more. agrees: the same in other words. other: about something else.
+contradicts | Hands are washed before every operation. | Hands are washed after every operation.
+contradicts | The contract is signed before the keys are handed over. | The contract is signed after the keys are handed over.
+contradicts | The alarm is switched on at night. | The alarm is switched off at night.
+contradicts | Location sharing is off by default. | Location sharing is on by default.
+contradicts | Meals are served with a drink. | Meals are served without a drink.
+contradicts | Entry is allowed without a ticket. | Entry is allowed only with a ticket.
+contradicts | Photography is prohibited in the museum. | Photography is permitted in the museum.
+contradicts | Fishing is banned in the harbour. | Fishing is allowed in the harbour.
+contradicts | Three teachers accompany each class. | Two teachers accompany each class.
+contradicts | One adult must supervise the pool. | Two adults must supervise the pool.
+contradicts | The library is closed on Christmas Day. | The library is open on Christmas Day.
+contradicts | The fire door must be kept unlocked. | The fire door must be kept locked.
+contradicts | Temperatures fall during the test. | Temperatures rise during the test.
+contradicts | Profiles are private by default. | Profiles are public by default.
+contradicts | Everyone except trainees may use the forklift. | Trainees may use the forklift.
+contradicts | The pool is open every day except Monday. | The pool is open on Monday.
+contradicts | Rest unless you feel well. | Rest if you feel well.
+contradicts | Store the medicine below 25 °C. | Store the medicine above 25 °C.
+contradicts | Riders must be older than 12 years. | Riders must be younger than 12 years.
+contradicts | The parcel may weigh at most 20 kg. | The parcel may weigh at most 30 kg.
+contradicts | Orders are shipped within a fortnight. | Orders are shipped within 7 days.
+contradicts | The valve opens automatically. | The valve opens manually.
+contradicts | The tank holds 50 litres. | The tank holds 40 litres.
+partly | Everyone except trainees may use the forklift. | Everyone may use the forklift.
+partly | Records are kept for at least 5 years. | Records are kept for 7 years.
+partly | The pool is open every day except Monday. | The pool is open every day.
+partly | Entry is free for members with a valid card. | Entry is free for members.
+agrees | Photography is prohibited in the museum. | You must not take photographs in the museum.
+agrees | Photography is forbidden in the museum. | Photography is not allowed in the museum.
+agrees | The shop does not open before 9:00. | The shop opens at 9:00.
+agrees | The alarm is switched on at night. | The alarm is on at night.
+agrees | Location sharing is off by default. | Location sharing is disabled by default.
+agrees | Entry is not allowed without a ticket. | Entry is allowed only with a ticket.
+agrees | Two teachers accompany each class. | 2 teachers accompany each class.
+agrees | Orders are shipped within a fortnight. | Orders are shipped within 14 days.
+agrees | The parcel may weigh at most 2 kg. | The parcel may weigh at most 2000 g.
+agrees | Hands are washed before every operation. | Before every operation, hands are washed.
+agrees | Children up to 11 years travel free. | Children under 12 years travel free.
+agrees | Trainees may not use the forklift. | The forklift is forbidden for trainees.
+other | Room 3 has 20 seats. | Room 4 has 25 seats.
+other | Line 2 runs every 10 minutes. | Line 8 runs every 15 minutes.
+other | Gate A opens at 6:00. | Gate B opens at 7:00.
+other | The shop opens at 9:00. | The shop closes at 18:00.
+other | Members can open tickets. | Members can close tickets.
+other | The tool imports CSV files. | The tool exports CSV files.
+other | Public repositories are scanned every day. | Private repositories are scanned every day.
+other | Chapter 2 describes the installation. | Chapter 5 describes the installation.
+contradicts | تُغسل الأيدي قبل كل عملية. | تُغسل الأيدي بعد كل عملية.
+contradicts | يُوقَّع العقد قبل تسليم المفاتيح. | يُوقَّع العقد بعد تسليم المفاتيح.
+contradicts | تُقدَّم الوجبات مع مشروب. | تُقدَّم الوجبات بدون مشروب.
+contradicts | التصوير ممنوع في المتحف. | التصوير مسموح في المتحف.
+contradicts | يُحظر الصيد في الميناء. | يُسمح بالصيد في الميناء.
+contradicts | يرافق ثلاثة معلمين كل صف. | يرافق خمسة معلمين كل صف.
+contradicts | المكتبة مغلقة في الأعياد. | المكتبة مفتوحة في الأعياد.
+contradicts | يجوز للجميع ما عدا المتدربين استخدام الرافعة. | يجوز للمتدربين استخدام الرافعة.
+contradicts | تعمل خدمة الموقع افتراضيًا. | لا تعمل خدمة الموقع افتراضيًا.
+contradicts | يُحفظ الدواء في درجة حرارة أقل من 25 درجة مئوية. | يُحفظ الدواء في درجة حرارة أكثر من 25 درجة مئوية.
+contradicts | الملفات الشخصية خاصة افتراضيًا. | الملفات الشخصية عامة افتراضيًا.
+partly | يجوز للجميع ما عدا المتدربين استخدام الرافعة. | يجوز للجميع استخدام الرافعة.
+partly | تُحفظ السجلات لمدة 5 سنوات على الأقل. | تُحفظ السجلات لمدة 7 سنوات.
+agrees | التصوير ممنوع في المتحف. | لا يُسمح بالتصوير في المتحف.
+agrees | يُحظر الصيد في الميناء. | يُمنع الصيد في الميناء.
+agrees | لا يُسمح بالدخول بدون تذكرة. | يُسمح بالدخول بتذكرة فقط.
+agrees | يرافق معلمان كل صف. | يرافق اثنان من المعلمين كل صف.
+other | تتسع القاعة 3 لعشرين شخصًا. | تتسع القاعة 4 لثلاثين شخصًا.
+other | يفتح المتجر الساعة 9:00. | يغلق المتجر الساعة 18:00.
+contradicts | Photography is prohibited in the museum. | يُسمح بالتصوير في المتحف.
+contradicts | Hands are washed before every operation. | تُغسل الأيدي بعد كل عملية.
+contradicts | The library is closed on public holidays. | المكتبة مفتوحة في العطلات الرسمية.
+contradicts | Refunds are paid without a fee. | تُدفع المبالغ المستردة مع رسوم.
+agrees | Photography is prohibited in the museum. | التصوير ممنوع في المتحف.
+agrees | Hands are washed before every operation. | تُغسل الأيدي قبل كل عملية.
+agrees | Children under 12 travel free. | يسافر الأطفال دون 12 عامًا مجانًا.
+other | Room 3 has 20 seats. | في الغرفة 4 يوجد 25 مقعدًا.

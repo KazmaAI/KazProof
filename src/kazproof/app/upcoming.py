@@ -232,8 +232,8 @@ def _told(item: dict[str, Any]) -> list[str]:
     return ["", *lines, f"  {item['for_a_person']}", *(f"  {x}" for x in item["commands"])]
 
 
-def upcoming(config: Path, *, limit: int = SHOWN, after: str | None = None, kinds: Iterable[str] = (), state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
-    """What waits after the last evaluation. `after` is the ID of the last piece that somebody received."""
+def upcoming(config: Path, *, limit: int = SHOWN, after: str | None = None, kinds: Iterable[str] = (), typed: str | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """What waits after the last evaluation. `after` is the ID of the last piece that somebody received, and `typed` names the project file in the commands."""
     if not 1 <= limit <= MOST:
         raise InvalidInput(f"--limit expects a number from 1 to {MOST}")
     chosen = frozenset(kinds)
@@ -241,7 +241,8 @@ def upcoming(config: Path, *, limit: int = SHOWN, after: str | None = None, kind
     with open_store(project, clock=clock) as store:
         basis = last_evaluation(store)
         worker = assessor(store, project, basis["moment"])
-        every = [*_causes(store, worker, config.name), *_queue(store, worker, config.name)]
+        named = typed or config.name
+        every = [*_causes(store, worker, named), *_queue(store, worker, named)]
         pieces = [x for x in every if not chosen or x.kind in chosen]
         start = 0
         if after is not None:

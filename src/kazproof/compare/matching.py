@@ -13,7 +13,7 @@ import re
 
 from ..domain.scope import Scope
 from ..extract.languages import folded, key, language
-from ..extract.quantities import Fact, facts, label_unit, named, rhythms
+from ..extract.quantities import Fact, counted, facts, label_unit, named, numbered, rhythms
 from ..extract.text import squash
 
 NEAR = 0.42  # below this, two statements are not about the same subject
@@ -26,6 +26,14 @@ _LONG, _MANY, _STEPS, _LEAST, _PAIRS = 4000, 1000, 2000, 0.15, 10000  # places t
 _TOKEN = re.compile(r"[^\W_](?:[^\W_]|['\u2019\u0300-\u036f\u064b-\u065f\u0670](?=\w)|[\u064b-\u065f\u0670])*")
 _QUALIFIER, _CONTEXT, _FOREIGN, _MEASURE, _APART = 0.4, 0.8, 0.5, 0.5, 0.25
 _NAMED = ("plan", "edition", "version", "region", "audience", "tenant", "platform")
+_PAIRS_AGAINST = [frozenset(map(language("en").stem, pair.split())) for pair in ("open closed", "locked unlocked", "public private", "visible hidden", "show hide", "automatic manual", "temporary permanent", "empty full", "internal external", "begin end", "start stop", "inward outward", "increase decrease",
+                                                                              "minimum maximum", "encrypt decrypt")]
+_ACTIONS = [frozenset(map(language("en").stem, pair.split())) for pair in ("import export", "upload download", "send receive", "arrive depart", "buy sell", "incoming outgoing")]  # Two things that somebody does, and no contradiction.
+_AGAINST = {word: frozenset(other for pair in (*_PAIRS_AGAINST, *_ACTIONS) if word in pair for other in pair - {word}) for pair_ in (*_PAIRS_AGAINST, *_ACTIONS) for word in pair_}
+ACTIONS = frozenset().union(*_ACTIONS)
+CONTRARY = {frozenset(x.split()) for x in ("before after", "before from", "until after", "until from", "with without", "if unless", "at unless", "above below", "inside outside")}  # Both cannot hold for the same thing.
+APART = {frozenset(x.split()) for x in ("before during", "after during", "before at", "after at", "before if", "to from", "into out", "at outside", "until during")}  # They say something else, and nobody can tell whether it matters.
+DENYING = frozenset(("without", "except", "unless"))
 
 
 @lru_cache(maxsize=65536)
@@ -44,8 +52,18 @@ def likeness(left: Sequence[str], right: Sequence[str]) -> float:
 
 @lru_cache(maxsize=65536)
 def concepts(text: str, tag: str) -> tuple[frozenset[str], int, frozenset[str]]:
-    """Words of a text as stems that several languages share, the number of denials such as `disabled`, and stems without a translation."""
-    pack, found, denied, foreign = language(tag), set(), 0, set()
+    """Words of a text as stems that several languages share, the number of denials such as `disabled`, and stems without a sure translation."""
+    pack, english, found, denied, foreign = language(tag), language("en"), set(), 0, set()
+    prohibited = next((p for p, name in pack.modality if name == "must_not"), r"(?!)")
+    plain, places = folded(text)
+    for pattern, on in pack.switched:
+        for match in re.finditer(pattern, plain):
+            found.add("enable")
+            denied += not on
+            text = _blank(text, places[match.start()], places[match.end() - 1] + 1)
+    for state, start, end in states(text, tag):
+        found.add(state)
+        text = _blank(text, start, end)
     for word in _TOKEN.findall(text):
         plain = key(word)
         if any(re.fullmatch(p, plain) for p in (pack.conditions, pack.exceptions, *(q for q, _ in pack.quantifiers))):
@@ -56,17 +74,72 @@ def concepts(text: str, tag: str) -> tuple[frozenset[str], int, frozenset[str]]:
         if stem in pack.stop:
             continue
         if stem in pack.opposites or plain in pack.opposites:
-            stem, denied = pack.opposites.get(stem) or pack.opposites[plain], denied + 1
-        name = pack.concept(word) if stem == pack.stem(word) else pack.concepts.get(stem, stem)
+            stem = pack.opposites.get(stem) or pack.opposites[plain]
+            denied += re.fullmatch(prohibited, plain) is None  # These words make the whole sentence a prohibition already.
+        name = pack.concept(word) if stem == pack.stem(word) else english.stem(str(pack.concepts.get(stem, stem)))
+        if pack is not english and name in english.opposites:
+            name, denied = english.opposites[name], denied + 1
         found.add(name)
-        if pack.tag != "en" and name == stem:
+        if pack is not english and not pack.shared(word):
             foreign.add(name)
     return frozenset(found), denied, frozenset(foreign)
 
 
+def _blank(text: str, start: int, end: int) -> str:
+    return text[:start] + " " * (end - start) + text[end:]
+
+
+@lru_cache(maxsize=65536)
+def states(text: str, tag: str) -> tuple[tuple[str, int, int], ...]:
+    """What is said about the subject in one word, as in `the door is locked`, as a stem with its place."""
+    pack, (plain, places) = language(tag), folded(text)
+    found = [(m[name], *m.span(name)) for m in re.finditer(pack.states, plain) for name in m.groupdict() if m[name]]
+    return tuple((language("en").stem(pack.state.get(word, word)), places[start], places[end - 1] + 1) for word, start, end in found)
+
+
+@dataclass(frozen=True)
+class Link:
+    """How a part of a sentence stands to the thing that it names first, as in `before every rental`."""
+
+    name: str
+    head: str
+    text: str
+
+
+@lru_cache(maxsize=256)
+def _linking(tag: str) -> re.Pattern:
+    return re.compile(r"(?<![\w-])(?:" + "|".join(f"(?P<{name}_>{words})" for name, words in language(tag).relations) + r")(?![\w-])" if language(tag).relations else r"(?!)")
+
+
+@lru_cache(maxsize=65536)
+def links(text: str, tag: str) -> tuple[Link, ...]:
+    """Every such part. What stands before a value belongs to the value."""
+    plain, places = folded(text)
+    marks = [*_linking(tag).finditer(plain)]
+    stated = {f.start for f in facts(text, tag)}
+    result, waiting = [], []
+    either = {"with", "without"} <= {str(m.lastgroup)[:-1] for m in marks}  # `With or without a password` asks for nothing.
+    for mark, following in zip(marks, [*(m.start() for m in marks[1:]), len(plain)]):
+        stop = next((m.start() for m in re.finditer(r"[,;:!?\u060c\u061b\u061f]|\.(?=\s|$)", plain[:following]) if m.start() >= mark.end()), following)
+        words = [m for m in _TOKEN.finditer(plain, mark.end(), stop)][:5]
+        name = str(mark.lastgroup)[:-1]
+        if either and name in ("with", "without"):
+            continue
+        if stop == following < len(plain) and not any(concepts(w[0], tag)[0] for w in words):
+            waiting.append((name, mark.start()))  # `Before and after lunch`.
+            continue
+        if words and places[words[0].start()] not in stated:
+            for word in words:
+                if heads := concepts(word[0], tag)[0]:
+                    result += [Link(n, min(heads), squash(text[places[at]:places[stop - 1] + 1])) for n, at in (*waiting, (name, mark.start()))]
+                    break
+        waiting = []
+    return tuple(result)
+
+
 _TIME = ("duration", "calendar", "workday")
 _IMPLIED = {kind: frozenset(language("en").stem(w) for w in words.split()) for kind, words in {
-    "time": "time duration long period", "money": "price fee amount sum", "data": "size space", "ratio": "rate share"}.items()}
+    "time": "time duration long period", "clock": "hour time clock", "money": "price fee amount sum", "data": "size space", "ratio": "rate share"}.items()}
 
 
 def measure(fact: Fact) -> str:
@@ -77,7 +150,7 @@ def measure(fact: Fact) -> str:
 @lru_cache(maxsize=65536)
 def unvalued(text: str, tag: str) -> str:
     """The text without its values and their units, and without what it says about how often and on which day something happens."""
-    for item in sorted({(x.start, x.end) for x in (*facts(text, tag), *rhythms(text, tag), *named(text, tag))}, reverse=True):
+    for item in sorted({*((x.start, x.end) for x in (*facts(text, tag), *rhythms(text, tag), *named(text, tag))), *((x.at, x.end) for x in numbered(text, tag))}, reverse=True):
         text = text[:item[0]] + " " * (item[1] - item[0]) + text[item[1]:]
     return text
 
@@ -146,7 +219,46 @@ class Passage:
         for name in self.terms:
             for word in concepts(name, self.tag)[0]:
                 result.pop(word, None)
-        return result | {f"term:{t}": 1.0 for t in self.terms.values()}
+        return result | {f"term:{t}": 1.0 for t in self.terms.values()} | {f"{kind} {name}": 1.0 for kind, names in self.numbers.items() for name in sorted(names)}
+
+    @cached_property
+    def numbers(self) -> Mapping[str, frozenset[str]]:
+        """Things that are told apart by a number, such as `room 12`."""
+        result: dict[str, frozenset[str]] = {}
+        for item in numbered(self.text, self.tag):
+            result[item.kind] = result.get(item.kind, frozenset()) | item.names
+        return result
+
+    @cached_property
+    def topics(self) -> frozenset[str]:
+        """The kinds of such things that the sentence is about, because nothing is said before them."""
+        pack = language(self.tag)
+        said = lambda text: sum(pack.has(pack.verbs, key(w)) for w in _TOKEN.findall(text))  # noqa: E731
+        return frozenset(x.kind for x in numbered(self.text, self.tag) if said(self.text[:x.start]) == 0 or pack.verb_first and len(self.text[:x.start].split()) < 2)
+
+    @cached_property
+    def amounts(self) -> Mapping[str, Fact]:
+        """How many of which things, for each that is counted once."""
+        found = [(min(names), fact) for word, fact in counted(self.main, self.tag) if (names := concepts(word, self.tag)[0])]
+        often = Counter(name for name, _ in found)
+        return {name: fact for name, fact in found if often[name] == 1}
+
+    @cached_property
+    def states(self) -> frozenset[str]:
+        return frozenset(name for name, _, _ in states(self.text, self.tag))
+
+    @cached_property
+    def links(self) -> Mapping[str, tuple[Link, ...]]:
+        """The parts of the sentence by what they name."""
+        result: dict[str, tuple[Link, ...]] = {}
+        for link in links(self.text, self.tag):
+            result[link.head] = (*result.get(link.head, ()), link)
+        return result
+
+    def against(self, other: Passage) -> list[tuple[str, str]]:
+        """Words of which one says the opposite of the other, such as `opens` and `closes`, if no side has both."""
+        lacking = self.words.keys() - other.words.keys()
+        return [(w, x) for w in sorted(lacking) for x in sorted(_AGAINST.get(w, ())) if x in other.words and x not in self.words]
 
     @cached_property
     def measures(self) -> tuple[str, ...]:
@@ -280,7 +392,7 @@ class Index:
         for word, value in values.items():
             if word in words:
                 got += value
-            elif word in around:
+            elif word in around or word in _AGAINST and not _AGAINST[word].isdisjoint(words):
                 got += value * _CONTEXT
         return got, total
 

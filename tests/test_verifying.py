@@ -196,7 +196,7 @@ class ClosingTests(VerifyCase):
         cause = self.approved()
         self.corrected()
         self.fix("applied", cause)
-        for name in ("lee", "LEE"):
+        for name in ("lee", "LEE", "lee ", "\uff4cee"):
             self.assertIn("wrote a part of this correction", self.refuses("verify", cause, actor=name))
         self.assertIn("needs a reason", self.refuses("verify", cause, reason=" "))
         self.assertEqual(self.fix("verify", cause, actor="kim")["verifier"], "kim", "whoever approved the words did not write them")
@@ -392,7 +392,7 @@ class ControlTests(VerifyCase):
         """No rule can compare the setting with the new words, so a person has to. That cannot be the editor."""
         self.evaluate()
         cause = self.confirm()
-        self.write("product/settings.toml", self.SETTINGS.replace("days = 14", 'days = "a fortnight"'))
+        self.write("product/settings.toml", self.SETTINGS.replace("days = 14", 'days = "a while"'))
         self.corrected()
         self.assertEqual(self.fix("applied", cause, code=None)["states"], {"review": 3})
         with self.store() as store:
@@ -402,6 +402,28 @@ class ControlTests(VerifyCase):
                 self.cli("review", "decide", self.config, place, "--question", "behavior", "--verdict", "supported", "--reason", "Asked the team", "--actor", who)
             self.assertEqual(self.fix("verify", cause, code=None)["states"], {state: 3})
         self.assertEqual(self.record_of(cause).status, "resolved")
+
+    def test_a_list_that_says_something_else_than_the_page(self):
+        """Somebody changes the list of claims so that it is right, while the pages still say something wrong."""
+        S, N = "Records are kept for 30 days.", "Records are kept for 14 days."
+        for title, page, said, value, state in (("the page has another wrong number", "Records are kept for 21 days.", N, 14, "record"), ("the page says the former number in other words", "All records are kept for 30 days.", N, 14, "record"),
+                                                ("only the value is changed", S + "\n\nThank you.", S, 14, "review"), ("the words change and stay wrong", "All records are kept for 30 days.", "All records are kept for 30 days.", 14, "review"),
+                                                ("both are right", N, N, 14, "right")):
+            with self.subTest(title):
+                self.setUp()
+                self.evaluate()
+                cause = self.confirm()
+                for name in self.names:
+                    path = self.base / "help" / name
+                    path.write_text(path.read_text(encoding="utf-8").replace(S, page), encoding="utf-8")
+                self.write("claims.toml", REST + "".join([*self.selectors, claim_toml("days-14", said, "days", [("help", p) for p in self.names], value=value), *self.claims]))
+                self.cli("snapshot", self.config, code=None)
+                self.cli("claims", self.config, self.base / "claims.toml", code=None)
+                self.assertEqual(self.fix("applied", cause, code=None)["states"], {state: 3})
+                if state == "right":
+                    continue
+                self.assertEqual(self.fix("verify", cause, code=3)["states"], {state: 3})
+                self.assertNotIn("closed", self.statuses(cause))
 
     def test_the_editor_does_not_choose_the_evidence(self):
         self.write("product/settings.toml", self.SETTINGS + "[archive]\ndays = 15\n")

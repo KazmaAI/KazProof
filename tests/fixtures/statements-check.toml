@@ -4,7 +4,7 @@
 [[en]]
 text = "Orders above $50 ship for free within the EU."
 is = "checkable"
-facts = ["eq 50 USD"]
+facts = ["gt 50 USD"]
 
 [[en]]
 text = "Returns are accepted up to 60 days after delivery."

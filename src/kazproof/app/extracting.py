@@ -12,10 +12,11 @@ from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.wire import digest, plain
 from ..evidence.links import DERIVED, PAIRED, linked
-from ..evidence.stated import METHOD, NEEDS_EVIDENCE, VERSION, Glossary, Stated, align, coverage, merged, read_page
+from ..evidence.stated import METHOD, NEEDS_EVIDENCE, VERSION, Glossary, Stated, align, coverage, merged, other_script, read_page
 from ..evidence.view import Unreadable, View
 from ..extract.text import text_digest
-from ..project import Project, load_project
+from ..project import Project, Source, load_project
+from ..sources.files import language_of
 from ..sources.manifest import UNKNOWN
 from ..storage.store import Change, Clock, Store, system_clock
 from .capture import current_view, pick, source_record
@@ -127,7 +128,8 @@ class PageWriter:
         lineage = new.lineage if any(x.partition("@")[0] == old.id for x in known) else (*new.lineage, r.Lineage("revised", old.ref))
         return replace(new, lineage=lineage[-20:], extra=extra or None, disposition=old.disposition if "classified_by" in extra else new.disposition)
 
-    def write(self, glossary: Glossary, language: str, key: str, former: str) -> None:
+    def write(self, glossary: Glossary, language: str, key: str, former: str, *, assumed: bool = False) -> None:
+        """`assumed` is a language that the page only has because it is the first one of the project."""
         cover = self.store.find(r.make_id("coverage", METHOD_COVERAGE, self.view.source, former))
         ends = cover.extra.get("ends") if cover else None
         store, change, path = self.store, self.change, self.path
@@ -161,7 +163,7 @@ class PageWriter:
                 claim = self._inherit(claims[old.id], claim, old.quote_digest == said)
                 self.report.work["revised" if old.quote_digest != said else "context"] += 1
             claim = change.save(claim)
-            place = dict(claim=claim.ref, path=path, status="resolved", quote_digest=said, page=None, **standing_of(page.info.state, ends), edition=page.info.edition,
+            place = dict(claim=claim.ref, path=path, language=item.statement.language, status="resolved", quote_digest=said, page=None, **standing_of(page.info.state, ends), edition=page.info.edition,
                          locator=self.view.locate(path, item.statement.start, item.statement.end, heading=claim.context[:item.statement.headings]))
             if old is not None:
                 moved = replace(old, **place)
@@ -176,12 +178,14 @@ class PageWriter:
                 if ident not in used and (known is None or known.state == "removed"):
                     break
             used.add(ident)
-            change.save(r.Occurrence(id=ident, rev=1, project=store.project, source=self.view.source, language=item.statement.language, method=METHOD,
+            change.save(r.Occurrence(id=ident, rev=1, project=store.project, source=self.view.source, method=METHOD,
                                      snapshot=self.view.snapshot, **place))
             self.report.work["new"] += 1
             self.report.touched.add(ident)
         self.remove(o for o in mine if o.id not in kept)
         counts, left_out, unread = coverage(page.reading, document)
+        if assumed and (reason := other_script(page.reading, language)):
+            unread = (r.Gap(subject="page", reason="language", detail=reason), *unread)
         self.cover(language, key, "partial" if unread else "checked", counts, left_out, unread, document=page.info.document, supersedes=page.info.supersedes,
                    edition=page.info.edition, state=page.info.state, scope=plain(page.info.scope), ends=ends)
 
@@ -204,7 +208,13 @@ def unread(store: Store, done: Refresh, sources: Iterable[str]) -> list[dict[str
     return [*(g for g in done.gaps if g["subject"] == "*"), *(g for p in pages for g in _told(p.source, p.path, p.inaccessible))]
 
 
-def _unknown(store: Store, sources: Iterable[str]) -> list[dict[str, str]]:
+def bare(store: Store, sources: Iterable[str]) -> list[dict[str, str]]:
+    """Captured sources without a single page, as gaps."""
+    return [{"source": s.partition(":")[2], "subject": "*", "reason": "no_page", "detail": "it holds no page"} for s in sources
+            if (view := current_view(store, s)) is not None and not any(view.is_document(p) or view.is_foreign(p) for p in view.entries)]
+
+
+def unknown_files(store: Store, sources: Iterable[str]) -> list[dict[str, str]]:
     """Files that may be documents. Their names do not tell, so nobody looked at them."""
     views = ((s, current_view(store, s)) for s in sources)
     return [{"source": s.partition(":")[2], "path": p} for s, view in views if view is not None for p in view.entries if view.media_type(p) == UNKNOWN]
@@ -214,7 +224,11 @@ def _found(item: r.Occurrence) -> bool:
     return item.status == "resolved" and item.locator.start_byte is not None
 
 
-def _pages(store: Store, view: View, version: list[Any], recorded: Mapping[str, list[r.Occurrence]]) -> tuple[list[tuple[str, str, str]], list[r.Coverage], int]:
+def _assumed(source: Source | None, path: str) -> bool:
+    return source is not None and not language_of(source, path, "")
+
+
+def _pages(store: Store, view: View, version: list[Any], recorded: Mapping[str, list[r.Occurrence]], source: Source | None = None) -> tuple[list[tuple[str, str, str]], list[r.Coverage], int]:
     """Pages to read as path, former path and key, records of pages that are gone, and the number of unchanged pages.
 
     A page is also read again if a person recorded a statement on it or took one back.
@@ -232,7 +246,7 @@ def _pages(store: Store, view: View, version: list[Any], recorded: Mapping[str, 
     work, same = [], 0
     for path, entry in pages.items():
         places = sorted({(o.locator.start_byte, o.locator.end_byte, o.quote_digest or "") for o in recorded.get(path, ()) if _found(o)})
-        key = digest([entry.content, entry.language, entry.status, *version, *([[list(p) for p in places]] if places else [])])
+        key = digest([entry.content, entry.language, entry.status, *version, *([[list(p) for p in places]] if places else []), *(["assumed"] if _assumed(source, path) else [])])
         if path in known and known[path].extra["key"] == key:
             same += 1
         else:
@@ -249,12 +263,13 @@ def refresh(store: Store, project: Project, sources: Iterable[str], *, actor: st
         if view is None:
             report.gaps.append({"source": source.partition(":")[2], "subject": "*", "reason": "no_snapshot", "detail": "run kazproof snapshot first"})
             continue
+        configured = next((s for s in project.sources if s.id == source.partition(":")[2]), None)
         others = store.placed(source, METHOD, *PAIRED)
         recorded = by_page(others)
-        work, gone, same = _pages(store, view, version, recorded)
+        work, gone, same = _pages(store, view, version, recorded, configured)
         if others and (work or gone):
             recorded = by_page(followed(store, others))
-            work, gone, same = _pages(store, view, version, recorded)
+            work, gone, same = _pages(store, view, version, recorded, configured)
         if same:
             report.pages["unchanged"] += same
         for start in range(0, max(len(work), 1), PAGES):
@@ -272,7 +287,7 @@ def refresh(store: Store, project: Project, sources: Iterable[str], *, actor: st
                         writer.cover(language, key, "inaccessible", unread=(r.Gap(subject="page", reason="unreadable", detail=str(error)),))
                         report.pages["unreadable"] += 1
                         continue
-                    writer.write(glossary, language, key, former)
+                    writer.write(glossary, language, key, former, assumed=_assumed(configured, path))
                     report.pages["read"] += 1
                 if last:
                     for page in gone:
@@ -312,14 +327,17 @@ def extract(config: Path, names: Iterable[str] = (), *, state_dir: Path | None =
                 change.save(source_record(project, source))
         idents = [r.named_id("source", s.id) for s in chosen]
         done = refresh(store, project, idents, actor=actor)
-        state, gaps, unknown = totals(store, idents), unread(store, done, idents), _unknown(store, idents)
+        state, gaps, unknown, empty = totals(store, idents), unread(store, done, idents), unknown_files(store, idents), bare(store, idents)
+    if len(empty) == len(idents):  # Nothing was looked at, which must not seem to be all right.
+        gaps += empty
+    told = {g["source"]: g["detail"] for g in (*gaps, *empty) if g["subject"] == "*"}
     work = dict(sorted(done.work.items()))
-    lines = [", ".join(f"{count(n, 'page')} {k}" for k, n in sorted(done.pages.items())) or "No page was found."]
+    lines = [", ".join(f"{count(n, 'page')} {k}" for k, n in sorted(done.pages.items())) or ("No page was found." if len(told) < len(chosen) or empty else "Nothing was captured yet, run kazproof snapshot first.")]
     for name, counts in state.items():
-        lines.append(f"{name}  {count(sum(counts.values()), 'statement')}: " + ", ".join(f"{counts[k]} {NAMES[k]}" for k in NAMES if counts.get(k)))
+        lines.append(f"{name}  " + (told[name] if name in told else count(sum(counts.values()), "statement") + (": " if counts else "") + ", ".join(f"{counts[k]} {NAMES[k]}" for k in NAMES if counts.get(k))))
     if work:
         lines.append("Since the last reading: " + ", ".join(f"{n} {'with a changed context' if k == 'context' else 'recorded by hand' if k == 'recorded' else k}" for k, n in work.items()))
-    lines += [f"  not read: {g['source']} {g['subject']} ({g['reason']}) {g['detail']}".rstrip() for g in gaps[:20]]
+    lines += [f"  not read: {g['source']} {g['subject']} ({g['reason']}) {g['detail']}".rstrip() for g in gaps[:20] if g["subject"] != "*"]
     if unknown:
         more = f" and {len(unknown) - 5} more" if len(unknown) > 5 else ""
         lines.append("Not looked at, because nobody knows their format: " + ", ".join(f"{x['source']} {x['path']}" for x in unknown[:5]) + more)

@@ -12,6 +12,7 @@ import re
 from typing import Annotated, Any, ClassVar, Literal, get_args, get_origin, get_type_hints
 
 from .errors import InvalidInput, UnsupportedSchema
+from .people import same_person
 from .scope import Scope
 from .wire import (Check, Count, Digest, Positive, Structure, Text, Time, build, canonical, coerce,
                    digest, loads, plain)
@@ -512,6 +513,7 @@ class Comparison(Record):
     other: _reference("occurrence", False) | None = None
     also: _reference("occurrence", False) | None = None  # the statement that governs until the other one takes effect
     differences: tuple[Contrast, ...] = ()
+    page: Text | None = None  # source and path of another document that the differences name, such as the page that lacks the statement
     since: Time | None = None
     status: Literal["open", "accepted", "dismissed", "closed"] = "open"
     actor: Text | None = None
@@ -585,10 +587,10 @@ class Remediation(Record):
     def check(self) -> None:
         if self.places and [e.occurrence for e in self.places] != [split_ref(x)[0] for x in self.affected]:
             raise InvalidInput("a correction names what every affected place needs")
-        if self.approved_by and self.approved_by.casefold() == self.editor.casefold():
+        if self.approved_by and same_person(self.approved_by, self.editor):
             raise InvalidInput("somebody else than the editor approves a correction")
         if self.status == "verified":
-            if not self.verifier or self.verifier.casefold() == self.editor.casefold():
+            if not self.verifier or same_person(self.verifier, self.editor):
                 raise InvalidInput("verification needs a verifier other than the editor")
             if self.outstanding or not self.after or not self.checks:
                 raise InvalidInput("verification needs a new revision, checks and no outstanding occurrences")

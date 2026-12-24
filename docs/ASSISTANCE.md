@@ -42,12 +42,12 @@ The next audit or watch decides with it.
 
 $ kazproof audit project.toml
 Evaluated at 2027-07-02T00:00:00Z
-insufficient          2
-supported             1
-open findings         0
-not linked            0
-waiting for a person  2
-Incomplete. Use kazproof explain with a claim, or --json for every gap.
+insufficient                     2
+supported                        1
+open findings                    0
+not linked                       0
+statements waiting for a person  2
+Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
 
 A rule settled the 30 days. The other two sentences have no value that a rule could compare.
@@ -181,13 +181,13 @@ insufficient  behavior  occ:090c545c9e3aad1ada7e36e7@1
 
 $ kazproof audit project.toml
 Evaluated at 2027-07-02T00:00:00Z
-contradicted          1
-insufficient          1
-supported             1
-open findings         1  (docs 1)
-not linked            0
-waiting for a person  0
-Incomplete. Use kazproof explain with a claim, or --json for every gap.
+contradicted                     1
+insufficient                     1
+supported                        1
+open findings                    1  (docs 1)
+not linked                       0
+statements waiting for a person  0
+Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 
 $ kazproof explain project.toml claim:1886abdf2dc74d185c389e1f
 The export keeps the order of the rows.

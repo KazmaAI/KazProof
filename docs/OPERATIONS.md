@@ -39,12 +39,12 @@ conflict  A lost parcel is refunded within 10 days.  (policy/terms-2027.md:5)
 
 $ kazproof audit project.toml
 Evaluated at 2027-07-01T00:00:00Z
-contradicted           1
-open findings          1  (docs 1)
-not linked             3
-waiting for a person   0
-conflict in documents  2
-Incomplete. Use kazproof explain with a claim, or --json for every gap.
+contradicted                     1
+open findings                    1  (docs 1)
+not linked                       3
+statements waiting for a person  0
+points to review in documents    2  (conflict 2)
+Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
 
 One page promises 90 days, and the product keeps the position of a parcel for 60. The page is rewritten in July anyway, so Rita accepts the mistake until 1 August. `next` names the cause that the command needs.
@@ -61,7 +61,7 @@ KazProof starts nothing by itself. Let the scheduler of your system run this com
 ```console
 $ kazproof watch project.toml --as-of now
 No change since the evaluation at 2027-07-01T00:00:00Z.
-Standing: 1 contradicted, 3 without evidence, 0 waiting for a person, 0 open findings, 2 points to review in documents
+Standing: 1 contradicted, 3 without evidence, 0 statements waiting for a person, 0 open findings, 2 points to review in documents
 ```
 
 **`--as-of now` matters.** The time in `project.toml` is fixed, so that everybody gets the same result from the same files. Without `--as-of now` no time passes: no exception ends, and no policy takes effect.
@@ -72,12 +72,14 @@ The scheduler can act on the exit code.
 | --- | --- | --- |
 | 0 | Nothing needs attention that did not before | Nothing |
 | 1 | Something is wrong now, not proven any more, new, or an exception is over | Look at `kazproof inbox project.toml` |
-| 2 | The command was refused, for example because a file of the project is wrong, another command is still writing or the state is damaged | Read the message |
-| 3 | A source could not be read completely. This outweighs 1 | The result says which one. What could not be read is never called right |
+| 2 | The command was refused, for example because a file of the project is wrong, another command is still writing, the disk is full or the state is damaged or read-only | Read the message |
+| 3 | Something could not be read or is not proven. This outweighs 1 | The lines that begin with `Incomplete` name what could not be read, the first ten of them, and `--json` has all. Nothing of it is ever called right |
 | 4 | A defect of KazProof | Keep the message and report it |
 | 130 | The run was ended | Start it again. It goes on where it was |
 
-If the computer stops in the middle, the next run finds the last completed step. Only one command writes at a time. A second one waits five seconds and is refused then, so start one after the other.
+If the computer stops in the middle, the next run finds the last completed step. Only one command writes at a time. A second one waits up to five seconds at each step, and it is refused when it comes to work that the first one is doing. So start one after the other. Commands that only read, such as `report` or `workspace check`, can run beside them. They see one state from beginning to end, and a command that wants to write meanwhile waits for them, five minutes at most.
+
+In a window, a command that takes longer than ten seconds tells from time to time how long it has been working and what it stored last. A scheduler and other programs never get these lines.
 
 ## 2. Save it, and bring it back
 
@@ -115,7 +117,7 @@ source      4
 
 $ kazproof watch project.toml --as-of now
 No change since the evaluation at 2027-07-01T09:00:00Z.
-Standing: 1 contradicted, 3 without evidence, 0 waiting for a person, 0 open findings, 2 points to review in documents
+Standing: 1 contradicted, 3 without evidence, 0 statements waiting for a person, 0 open findings, 2 points to review in documents
 ```
 
 Nothing has to be read or decided again. The same works on another computer: copy the folder of the project and the saved folder there, and run `workspace restore`.
@@ -126,7 +128,7 @@ If only one part is damaged, `workspace check` names it, and there is often a sm
 | --- | --- |
 | `content 0d6e… was altered on disk` or `missing content 0d6e…` | The name of a file is the digest of what it holds. Copy `blobs/0d/6e…` from a saved copy into the same place below `.kazproof`, and check again. Decisions made since then stay |
 | `the lookup index differs from history` | `kazproof workspace rebuild project.toml` |
-| `claim:…@1` is damaged, or an event does not match | The history itself is damaged. Move the state away and restore the last copy |
+| `claim:…@1` is damaged, an event does not match, or `the workspace database is damaged` | The history itself is damaged. Move the state away and restore the last copy. The check still looks at everything that can be read, so it can name more than one place |
 | With `--saved`: the copy ends later, or an event is another one | Somebody put an older state back, or wrote the history anew. The copy is the better one |
 
 After a new version of KazProof, a command can ask for `kazproof workspace upgrade project.toml`. It keeps the old database in `.kazproof/backups`, so the older version can still be used with it.
@@ -146,7 +148,7 @@ Direct effects: 0 of 0 rechecked answers
 Over: 1 exception or delay
   open again  Medium  for docs  The position of a parcel is kept for 90 days.
     It was accepted until 2027-08-01. The page is rewritten in July
-Standing: 1 contradicted, 3 without evidence, 0 waiting for a person, 1 open finding (docs 1), 2 points to review in documents
+Standing: 1 contradicted, 3 without evidence, 0 statements waiting for a person, 1 open finding (docs 1), 2 points to review in documents
 
 $ kazproof inbox project.toml --owner writers
 2 pieces of work for writers
@@ -218,7 +220,7 @@ Copy for mona  made 2027-08-02T09:00:00Z
 
 $ kazproof inbox project.toml --as mona
 Only what may be read by mona
-2 pieces of work for 1 owner
+3 pieces of work for 2 owners
 
 writers  2 waiting, the oldest since 2027-07-01, 32 days  (correct 1, comparison 1)
   correct  Medium  since 2027-08-02, 0 days  cause:6e7c2247a93a6462fe6f48ab
@@ -229,9 +231,15 @@ writers  2 waiting, the oldest since 2027-07-01, 32 days  (correct 1, comparison
     Customers can return a parcel within 14 days.
     help/returns.md:3
     kazproof review accept project.toml comparison:160c9fe858198346bed14733 --reason REASON --actor NAME
+
+legal  1 waiting, the oldest since 2027-08-02, 0 days  (comparison 1)
+  comparison  since 2027-08-02, 0 days  comparison:961eed2b459f18719c45a243
+    A lost parcel is refunded within 10 days.
+    policy/terms-2027.md:5
+    kazproof review dismiss project.toml comparison:961eed2b459f18719c45a243 --reason REASON --actor NAME
 ```
 
-The next result for Mona holds nothing from the drafts, also nothing that was found while they could still be read, and its numbers do not tell that something is missing. Two things are left to you:
+The sentence about lost parcels is listed now because, for Mona, no page repeats it any more. The next result for Mona holds nothing from the drafts, also nothing that was found while they could still be read, and its numbers do not tell that something is missing. Two things are left to you:
 
 - **Files that were handed over.** Pages and reports that were written before stay as they are. Remove them where they lie.
 - **The state itself.** Whoever can open `.kazproof` or a saved copy can read everything. Close these folders with the rights of your system.
@@ -259,7 +267,7 @@ These sizes were measured, on one computer with Windows 11, 32 processors and a 
 Both runs were also ended by force several times and continued. The result was the same as that of a new workspace every time.
 
 - **A changed sentence repeats the whole comparison between documents.** Which sentences belong together depends on how rare their words are in the whole collection. If this takes too long, split the collection into projects whose documents have nothing to say about each other, or leave `compare` out of the daily run and do it at night.
-- **Nothing is said about other sizes.** Measure your own before you promise anything: `python tools/scale.py --internal 900 --published 100` in a checkout makes such a collection, runs everything on it and prints this table. The repository keeps all numbers in `evidence/S11.md`.
+- **Nothing is said about other sizes.** Measure your own before you promise anything: `python tools/scale.py --internal 900 --published 100 --folder ../large` in a checkout makes such a collection, runs everything on it and prints this table. The repository keeps all numbers in `evidence/S11.md`.
 
 ## 6. What is not solved
 

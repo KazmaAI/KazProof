@@ -5,10 +5,11 @@ import argparse
 from pathlib import Path
 
 from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, executing, extracting, fixing, grouping, importing, inbox, observing, reading, referencing, releasing, reporting, reviewing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
-from ..app.outcome import Outcome
+from ..app.outcome import Outcome, quoted
 from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..report.view import SINCE
+from ..storage.database import explaining
 
 
 def _common(cmd: argparse.ArgumentParser, *, config: bool = True) -> argparse.ArgumentParser:
@@ -99,6 +100,11 @@ def _assistance(cmd: argparse.ArgumentParser, *, purpose: bool = True) -> None:
         cmd.add_argument("--again", action="store_true", help="also ask what this model already answered")
         rest = cmd.add_argument("id", nargs="*", help="claims, occurrences or decisions, instead of everything that waits")
         cmd.set_defaults(rest=rest)
+
+
+def _typed(args: argparse.Namespace) -> str:
+    """The project file as the person named it, so that the commands of an answer work in the same folder."""
+    return getattr(args, "typed", None) or quoted(args.config)
 
 
 def _most(value: str) -> int:
@@ -433,11 +439,11 @@ def register(commands) -> None:
     cmd.add_argument("--edited", action="store_true", help="also replace a table that somebody changed by hand")
     cmd.add_argument("--output", type=Path, metavar="FOLDER", help="write the patches there")
     cmd = _add(commands, "next", "show the next pieces of work with their evidence, the gravest first",
-               lambda a: upcoming.upcoming(a.config, limit=a.limit, after=a.after, kinds=a.kind, state_dir=a.state_dir), shared=True)
+               lambda a: upcoming.upcoming(a.config, limit=a.limit, after=a.after, kinds=a.kind, typed=_typed(a), state_dir=a.state_dir), shared=True)
     cmd.add_argument("--limit", type=int, default=upcoming.SHOWN, metavar="N", help=f"pieces shown at once, at most {upcoming.MOST}. Default is {upcoming.SHOWN}")
     cmd.add_argument("--after", metavar="ID", help="go on after this piece")
     cmd.add_argument("--kind", action="append", default=[], choices=upcoming.KINDS, help="only this kind, repeatable")
-    cmd = _add(commands, "inbox", "show everything that waits for somebody, by the people who own it", lambda a: inbox.inbox(a.config, owner=a.owner, state_dir=a.state_dir), shared=True)
+    cmd = _add(commands, "inbox", "show everything that waits for somebody, by the people who own it", lambda a: inbox.inbox(a.config, owner=a.owner, typed=_typed(a), state_dir=a.state_dir), shared=True)
     cmd.add_argument("--owner", metavar="NAME", help="only what waits for this owner of sources, this side or this person")
     cmd = _add(commands, "dashboard", "write one page about the state, the work that waits and the history",
                lambda a: dashboard.dashboard(a.config, output=a.output, languages=a.languages, show=a.open, state_dir=a.state_dir), shared=True)
@@ -557,6 +563,11 @@ def register(commands) -> None:
 
 
 def execute(args: argparse.Namespace) -> Outcome:
+    with explaining():
+        return _execute(args)
+
+
+def _execute(args: argparse.Namespace) -> Outcome:
     if not getattr(args, "shown_to", None):
         return args.handler(args)
     args.state_dir = viewing.prepared(args.config, args.shown_to, state_dir=args.state_dir)

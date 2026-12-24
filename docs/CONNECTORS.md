@@ -78,10 +78,10 @@ $ kazproof claims project.toml claims.toml
 
 $ kazproof audit project.toml --permissions ../allowed.toml
 Evaluated at 2027-07-02T00:00:00Z
-supported             2
-open findings         0
-not linked            0
-waiting for a person  0
+supported                        2
+open findings                    0
+not linked                       0
+statements waiting for a person  0
 ```
 
 From now on only changes are asked for. Somebody edits a page of the wiki.
@@ -110,7 +110,7 @@ lost its place  Medium  Records are kept for 30 days.
 
 Not covered: 1
   wiki/keep.md:3  text without a recorded statement  Keep records
-Standing: 2 supported, 1 waiting for a person, 0 open findings
+Standing: 2 supported, 1 statement waiting for a person, 0 open findings
 ```
 
 The place of the statement is found again by its words or by a claims file, as for every other source. Statements about pages that did not change keep their answers.
@@ -171,7 +171,7 @@ now supported  Medium  Records are kept for 30 days.
     wiki/keep.md:3  en
   behavior: gone → supported.
   because its place was missing before this source changed
-Standing: 2 supported, 0 waiting for a person, 0 open findings
+Standing: 2 supported, 0 statements waiting for a person, 0 open findings
 ```
 
 Withheld records are still stored on your computer. This keeps them out of answers and reports, not away from somebody who can open the files of the workspace. Reports that you made before stay where they are. While something is withheld, a baseline cannot be approved and an export for others is refused, because nobody could check all of it.
@@ -184,7 +184,7 @@ A document can also stay readable for some people only. The connector names them
 - **A document is only deleted if the system says so.** One that is missing in a whole list is asked for by itself. If the connector has no word about it, it counts as withheld.
 - **An unfinished list says nothing about what is missing in it.** What was read is kept, and the next capture goes on where this one stopped.
 - **A document that moves keeps its identity.** Its ID stays the same, so a new path or another scope is no deletion.
-- **Trouble is told and never hidden.** Without an answer the last documents stay, the result is incomplete, and `connector status` names the reason.
+- **Trouble is told and never hidden.** Without an answer the last documents stay, the result is incomplete, and `connector status` names the reason. A page in the folder that cannot be read is trouble too, because it can hold the news that a document was withdrawn.
 
 ## Write a connector
 

@@ -151,7 +151,8 @@ class SightTests(ViewCase):
         gap = {'"detail": "some documents may not be read, and nothing that rests on them is shown"', '"reason": "withheld"', '"source": "wiki"', '"subject": "wiki"', '"completeness": "partial"', '"complete": false', '"gaps": 1', '"gaps": ['}
         for name, words in self.shared("support").items():
             with self.subTest(name):
-                mine, other = (plain(case.cli(*words[:1], *(case.base / x.relative_to(self.base) if isinstance(x, Path) else x for x in words[1:]), "--json", code=(0, 1, 2, 3))) for case in (self, twin))
+                mine, other = (plain(case.cli(*words[:1], *(case.base / x.relative_to(self.base) if isinstance(x, Path) else x for x in words[1:]), "--json", code=(0, 1, 2, 3))
+                                     .replace(json.dumps(str(case.config))[1:-1], "project.toml")) for case in (self, twin))
                 self.assertEqual({x for x in mine - other if x not in "[]{}" and x not in gap}, set())
         mine, other = (Counter(re.findall(r">([^<>]+)<", (case.base / "page-support" / "dashboard.en.html").read_text(encoding="utf-8"))) for case in (self, twin))
         self.assertEqual((set(mine - other), set(other - mine)), ({"1/2", "in part"}, {"2/2", "complete"}))
@@ -394,6 +395,77 @@ class WholeSourceTests(ProjectCase):
                     told = self.cli(command, self.config, "--json", "--as", name, code=None)
                     self.assertEqual('site/' in told or '"site"' in told, seen and command != "inbox")  # The inbox names the first place and counts the others.
         self.assertEqual([self.run_json("inbox", self.config, "--as", name, code=None)["result"]["items"][0]["places"] for name in ("web", "writer")], [6, 3])  # Three languages, each with a page of the guide and one of the site.
+
+
+class TeamTests(ProjectCase):
+    """The sample for teams, whose drafts are closed for the writers, with one page more in them. The word Zebra stands only there."""
+
+    TERMS = ("Customers can return a parcel within 30 days.", "A lost parcel is refunded within 10 days.", "A damaged parcel is refunded within 20 days.")
+
+    def setUp(self):
+        super().setUp()
+        self.root = reference.copy(self.base / "team", "team")
+        self.config = self.root / "project.toml"
+
+    def put(self, path: str, title: str, *lines: str) -> None:
+        (self.root / path).write_text(f"# {title}\n\n" + "\n\n".join(lines) + "\n", encoding="utf-8")
+
+    def evaluate(self) -> None:
+        for command in (("init",), ("snapshot",), ("claims", self.root / "claims.toml"), ("extract",), ("compare",), ("audit",)):
+            self.cli(command[0], self.config, *command[1:], code=None)
+
+    def told(self, *names: str, more: tuple = ()) -> dict[str, str]:
+        """Everything that these readers can get, by command, also the files."""
+        who = [x for n in names for x in ("--as", n)]
+        found = {}
+        for number, words in enumerate((("next", "--limit", "10"), ("inbox",), ("review", "list"), ("group", "list", "--all"), ("fix", "list", "--all"), ("statements",), ("sources",), ("baseline", "list"), ("uses", "product/settings.toml"), *more)):
+            at = 2 if words[0] in ("review", "group", "fix", "baseline") else 1
+            for form in ((), ("--json",)):
+                found[" ".join(map(str, (*words, *form)))] = self.cli(*words[:at], self.config, *words[at:], *form, *who, code=(0, 1, 3)) + self.stderr
+        folder = self.base / f"out-{len(list(self.base.glob('out-*')))}"
+        self.cli("dashboard", self.config, *who, "--output", folder / "page", code=None)
+        self.cli("report", self.config, *who, "--output", folder / "report", *(x for f in ("html", "markdown", "json", "jsonl", "csv", "sarif") for x in ("--format", f)), code=None)
+        return found | {p.relative_to(folder).as_posix(): p.read_text(encoding="utf-8") for p in folder.rglob("*") if p.is_file()}
+
+    def closed(self, *more: tuple) -> None:
+        self.assertTrue(any(re.search("zebra", x, re.I) for x in self.told(more=more).values()), "the control names it")
+        for command, text in self.told("writers", more=more).items():
+            with self.subTest(command):
+                self.assertNotRegex(text, "(?i)zebra")
+
+    def test_a_trial_that_touches_a_closed_page(self):
+        settings = self.root / "product/settings.toml"
+        keep = re.search(r"keep_days *= *(\d+)", settings.read_text(encoding="utf-8"))[1]
+        self.put("drafts/zebra.md", "Zebra", f"Zebra parcels are tracked for {keep} days after the move.")
+        self.evaluate()
+        claim = next(x["claim"] for x in self.result("statements", self.config, "--source", "drafts")["statements"] if "Zebra" in x["text"])
+        self.cli("review", "link", self.config, claim, "--source", "product", "--path", "settings.toml", "--key", "tracking.keep_days", "--reason", "Fits", "--actor", "kim", code=None)
+        self.cli("audit", self.config, code=None)
+        cause = re.search(r"cause:[0-9a-f]{24}", self.cli("group", "list", self.config))[0]
+        self.cli("group", "confirm", self.config, cause, "--reason", "One", "--actor", "kim")
+        line = f"keep_days = {keep}"
+        self.assertIn(line, (text := settings.read_text(encoding="utf-8")))
+        number = text.splitlines().index(line) + 1
+        (self.root / "days.patch").write_text(f"--- a/settings.toml\n+++ b/settings.toml\n@@ -{number} +{number} @@\n-{line}\n+keep_days = 90\n", encoding="utf-8", newline="\n")
+        fix = self.result("fix", "propose", self.config, cause, "--actor", "lee", "--patch", f"product={self.root / 'days.patch'}", code=None)["fix"]["id"]
+        self.closed(("fix", "show", fix))
+
+    def test_a_closed_page_that_lacks_a_statement(self):
+        self.put("policy/terms-2027.md", "Terms", "## Parcels", *self.TERMS)
+        self.put("drafts/zebra.md", "Terms", "## Parcels", *self.TERMS[:2])
+        self.evaluate()
+        self.closed()
+
+    def test_a_closed_page_that_repeats_an_open_sentence_in_another_form(self):
+        self.put("help/size.md", "Parcels", "- A parcel weighs at most 20 kilograms.")
+        self.evaluate()
+        before = self.told("writers")
+        self.put("drafts/size.md", "Parcels", "A parcel weighs at most 20 kilograms.")
+        self.cli("watch", self.config, code=None)
+        after = self.told("writers")
+        self.assertEqual(before["statements"], after["statements"])
+        self.assertIn("A parcel weighs at most 20 kilograms.", after["statements"])
+        self.assertNotIn("drafts", "".join(after.values()))
 
 
 class AccessTests(ViewCase):

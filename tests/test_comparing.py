@@ -1,6 +1,7 @@
 """Policies compared with published pages in a workspace: what a person accepts, dismisses and what later edits do to it."""
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 import random
 import shutil
@@ -10,6 +11,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.app import comparing, extracting
+from kazproof.evidence.stated import Glossary
 from kazproof.project import load_project
 from kazproof.storage.store import Store
 from support.project import ProjectCase, rule_toml, source_toml
@@ -70,6 +73,19 @@ class ProposalTests(ComparingCase):
         self.assertEqual(self.verdicts(), {})
         state = self.result("audit", self.config, code=3)["state"]
         self.assertEqual((state["comparisons"], state["findings"], state["unlinked"]), ({"conflict": 1}, {}, 4))
+
+    def test_a_contradiction_comes_before_what_is_only_unclear(self):
+        """By place alone it would be the last one."""
+        self.write("help/access.md", "# Access\n\nCustomers can export their data at any time if they pay for it.\n")
+        self.write("help/zone.md", "# Zone\n\nChat messages are deleted after 90 days.\n")
+        self.page("data", HELP[:1])
+        self.cli("compare", self.config, code=None)
+        self.cli("audit", self.config, code=None)
+        found = [(x["comparison"]["relation"], x["statement"]["place"].partition(":")[0]) for x in self.result("next", self.config, "--limit", "10", code=None)["items"]]
+        self.assertEqual(found[0], ("conflict", "help/zone.md"))
+        self.assertIn("help/access.md", {place for _, place in found[1:]})
+        urgency = [comparing.WORK.index(kind) for kind, _ in found]
+        self.assertEqual(urgency, sorted(urgency))
 
     def test_accepted_pairs_are_decided_by_rule(self):
         found = self.every()
@@ -255,6 +271,40 @@ class RecordedTests(ComparingCase):
     def test_a_sentence_that_was_removed_is_compared_no_more(self):
         self.assertEqual({x for x, _ in self.now()}, {"missing"})
 
+    def test_a_sentence_that_comes_back_is_compared_again(self):
+        """Nothing else changes then, and the record of the person never did."""
+        waiting = lambda: self.cli("review", "list", self.config, code=None)  # noqa: E731
+        for lines, wanted in (([HELP[0], *HELP[2:]], False), (HELP, True), ([HELP[0], *HELP[2:]], False), (HELP, True)):
+            self.page("data", lines)
+            self.cli("watch", self.config, code=None)
+            with self.subTest(wanted):
+                self.assertEqual(f"conflict  {POLICY[1]}" in waiting(), wanted)
+
+    def test_a_recorded_sentence_whose_page_is_gone(self):
+        """A person decides what becomes of it, but nothing disagrees with it any more."""
+        waiting = lambda: [x for x in self.result("compare", self.config, code=None)["comparisons"] if (x["governing"] or {}).get("text") == POLICY[1]]  # noqa: E731
+        self.assertTrue(waiting())
+        (self.base / "help/data.md").unlink()
+        self.write("help/other.md", "# Other\n\nThe shop opens at 9 in the morning.\n")
+        self.cli("watch", self.config, code=None)
+        self.assertEqual([x["relation"] for x in waiting() if x["other"]], [])
+
+    def test_a_recorded_sentence_whose_capture_nobody_has(self):
+        """An imported list names no capture. If the sentence was not found, its words are no part of the page either."""
+        def conflicts() -> list[str]:
+            return [x["other"]["path"] for x in self.result("compare", self.config, "--relation", "conflict", code=None)["comparisons"]]
+        self.page("data", [HELP[0], *HELP[2:]])
+        self.cli("compare", self.config, code=None)
+        self.assertEqual(conflicts(), [])
+        with Store.open(load_project(self.config).state, readonly=False) as store:
+            known = next(x for x in store.heads("occurrence") if x.method != extracting.METHOD)
+            for status, wanted in (("resolved", ["old.md"]), ("missing", [])):
+                with store.change("import", actor="rana", reason="An earlier audit") as change:
+                    known = replace(known, rev=known.rev + 1, snapshot=None, status=status, path="old.md", locator=replace(known.locator, path="old.md"))
+                    change.put(known)
+                with self.subTest(status):
+                    self.assertEqual({x.path for x in comparing.Collection(store, load_project(self.config), Glossary(())).of(["help"]) if x.text == HELP[1]}, set(wanted))
+
     def test_a_sentence_that_only_moved_is_still_compared(self):
         self.assertEqual(self.now("News come first.", HELP[1]), {("conflict", HELP[1])})
 
@@ -266,6 +316,14 @@ class CoverageTests(ComparingCase):
                        rules=rule_toml("policy", "obligation", "all", ["policy"], ["help"], True))
         found = {k: v["relation"] for k, v in self.every().items() if v["other"] and v["other"]["language"] == "ar"}
         self.assertEqual(sorted(found.values()), ["agrees", "conflict"], found)
+
+    def test_a_sentence_that_only_shares_words_counts_as_one_without_a_rule(self):
+        self.page("data", [*HELP, "Customers can export their invoices as a table at the counter."])
+        found = self.result("compare", self.config, code=None)
+        self.assertEqual([x["text"] for x in found["unmatched"]["policy"]], ["Customers can export their invoices as a table at the counter."])
+        counts = found["totals"]["policy"]
+        self.assertEqual((counts["unmatched"], counts.get("similar")), (1, None))
+        self.assertEqual(sum(v for k, v in counts.items() if k not in ("uncovered", "missing")), 5)  # Every sentence of the page counts once.
 
     def test_an_unapproved_policy_is_reported_and_not_used(self):
         self.configure(source_toml("policy", role="obligation"), source_toml("help"), rules=rule_toml("policy", "obligation", "all", ["policy"], ["help"], True))

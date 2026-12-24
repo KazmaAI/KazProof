@@ -540,7 +540,10 @@ class DecisionTests(FixCase):
         self.assertIn("nobody proposed", self.refused("approve", self.config, cause, "--reason", "Fine", "--actor", "kim"))
         fix = self.propose(cause)
         self.assertEqual(self.status(cause), {"proposed"})
-        self.assertIn("somebody else has to approve", self.refused("approve", self.config, fix["id"], "--reason", "Fine", "--actor", "LEE"))
+        for name in ("LEE", "lee ", " Lee", "l\u200bee", "\uff4cee", "lee\u2060", "\u202elee"):  # One person, however the name is typed.
+            with self.subTest(ascii(name)):
+                self.assertIn("somebody else has to approve", self.refused("approve", self.config, fix["id"], "--reason", "Fine", "--actor", name))
+        self.assertIn("name the actor", self.refused("approve", self.config, fix["id"], "--reason", "Fine", "--actor", "\u200b"))
         self.assertIn("needs a reason", self.refused("approve", self.config, cause, "--reason", " ", "--actor", "kim"))
         done = self.result("fix", "approve", self.config, cause, "--reason", "Fine", "--actor", "kim")["fix"]
         self.assertEqual((done["status"], done["approved_by"], done["editor"]), ("approved", "kim", "lee"))

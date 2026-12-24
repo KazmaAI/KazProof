@@ -106,6 +106,22 @@ class DefaultTests(unittest.TestCase):
         both = "parser.add_argument('--rows', type=int)\nparser.add_argument('--fast', action='store_true')\nargs = parser.parse_args()\nif args.fast and args.rows > 9:\n    parser.error('rows')\n"
         self.assertNotIn("most", observed(PARSER + both, "tool --rows"))  # Only a limit for fast runs.
 
+    def test_a_limit_behind_the_choice_of_a_command(self):
+        """The condition that selects the command holds whenever it runs. The same option of another command has its own limit."""
+        head = ("sub = parser.add_subparsers(dest='command')\n"
+                "for name in ('one', 'two'):\n    sub.add_parser(name).add_argument('--days', type=int)\nargs = parser.parse_args()\n").replace(
+                "for name in ('one', 'two'):\n    sub.add_parser(name)", "one = sub.add_parser('one', aliases=['first'])\none.add_argument('--days', type=int)\none.add_argument('--fast', action='store_true')\nsub.add_parser('two')")
+        nested = "if args.command == 'one':\n    if args.days > 365:\n        parser.error('too many')\nelif args.command == 'two':\n    if args.days > 9:\n        parser.error('too many')\n    print(args.days)\n"
+        for name, tail, one, two in (("nested", nested, 365, 9), ("together", "if args.command == 'one' and args.days > 365:\n    parser.error('too many')\nprint(args.days)\n", 365, None),
+                                     ("several names", nested.replace("== 'one'", "in ('one', 'first')"), 365, 9), ("not the other", nested.replace("== 'one'", "!= 'two'"), 365, 9),
+                                     ("several names, one limit", "if args.command in ('one', 'first') and args.days > 365:\n    parser.error('too many')\nprint(args.days)\n", 365, None),
+                                     ("for both", "if args.days > 30:\n    parser.error('too many')\n", 30, 30), ("only sometimes", nested.replace("args.days > 365", "args.days > 365 and args.fast"), None, 9)):
+            with self.subTest(name):
+                self.assertEqual([observed(PARSER + head + tail, f"tool {c} --days").get("most") for c in ("one", "two")], [one, two])
+                known = read(PARSER + head + tail).programs
+                calls = [lines(f"tool {c} --days 400")[0] for c in ("one", "two")]
+                self.assertEqual([check(line, *program_of(line, known)).state for line in calls], ["refused" if most else "accepted" for most in (one, two)])
+
     def test_an_option_without_effect(self):
         code = PARSER + "parser.add_argument('--old', help='does nothing')\nparser.add_argument('--new')\nargs = parser.parse_args()\nprint(args.new)\n"
         self.assertEqual([observed(code, f"tool --{n}")["effect"] for n in ("old", "new")], ["none found", "read"])

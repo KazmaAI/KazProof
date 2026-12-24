@@ -17,11 +17,13 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.domain import records as r
 from kazproof.domain.errors import Conflict
+from kazproof.observe import baseline
 from kazproof.project import load_project
 from kazproof.sources.manifest import Entry, Ignored, Manifest
 from kazproof.storage import database
 from kazproof.storage.store import Store
 from kazproof.storage.withheld import Withheld
+from support.project import rule_toml, source_toml
 from test_connecting import ConnectedCase
 
 SECRET = "# Nightjar plan\n\nNightjar records are kept for 90 days.\n\nNightjar lists can be shared with 8 people.\n\nRecords are kept for 30 days.\n"
@@ -209,6 +211,7 @@ class LeakTests(WithheldCase):
             if text.startswith("{"):
                 found = json.loads(text)
                 text = json.dumps(found.get("result", found), indent=1, sort_keys=True, ensure_ascii=False)
+            text = text.replace(json.dumps(str(case.config))[1:-1], "project.toml")  # The two stand in different folders.
             text = re.sub(r'"(run|snapshot):[0-9a-f]+"|"\d{4}-\d\d-\d\dT[\d:]+Z"|"[0-9a-f]{64}"', '"X"', text)
             return [x.strip(" ,") for x in text.splitlines()]
         mine, other = self.commands(), twin.commands()
@@ -420,6 +423,86 @@ quote = "A list can be shared with 5 people."
             store.look_again()
             self.assertIsNone(store.find("claim:ringing"))
         self.assertEqual(self.store.problems(), [])
+
+
+class ComparisonTests(WithheldCase):
+    """A policy, a page that contradicts it, and a document of the wiki that repeats a part of the policy and is withdrawn later."""
+
+    TERMS = ("Customers can return a parcel within 30 days.", "A lost parcel is refunded within 10 days.", "A damaged parcel is refunded within 20 days.")
+
+    def setUp(self):
+        super().setUp()
+        self.write("policy/terms.md", "# Terms\n\n" + "\n\n".join(self.TERMS) + "\n")
+        self.write("help/page.md", "# Parcels\n\nCustomers can return a parcel within 14 days.\n\n- A parcel weighs at most 20 kilograms.\n")
+        self.world.put("s1", "# Nightjar\n\n" + "\n\n".join(self.TERMS[:2]) + "\n\nA parcel weighs at most 20 kilograms.\n", path="plans/nightjar.md")
+        text = self.config.read_text(encoding="utf-8")
+        self.config.write_text(text + "\n" + source_toml("policy", role="obligation", extra='approval = "approved"') + source_toml("help")
+                               + rule_toml("terms", "obligation", "all", ["policy"], ["help", "wiki"], True), encoding="utf-8")
+        self.sync(code=0)
+        for command in ("snapshot", "extract", "compare", "audit"):
+            self.cli(command, self.config, "--permissions", self.allowed, code=None) if command == "snapshot" else self.cli(command, self.config, code=None)
+
+    def relations(self, *command: object) -> set[tuple[str, str]]:
+        found = self.result(*(command or ("compare", self.config)), code=None)
+        return {(x["relation"], (x["other"] or x["governing"])["text"]) for x in found["comparisons"]}
+
+    def test_comparing_goes_on_after_a_withdrawal(self):
+        self.hide()
+        self.write("help/page.md", "# Parcels\n\nCustomers can return a parcel within 14 days.\n\nA lost parcel is refunded within 99 days.\n")
+        said = self.cli("watch", self.config, "--permissions", self.allowed, code=None)
+        self.assertIn("A lost parcel is refunded within 99 days.", said)
+        waiting = [x for x in self.result("next", self.config, "--limit", "10", code=None)["items"] if x["kind"] == "comparison"]
+        self.assertEqual(len([x for x in waiting if "99 days" in json.dumps(x) or "14 days" in json.dumps(x)]), 2)
+
+    def test_the_name_of_a_page_that_lacks_a_statement(self):
+        self.assertIn("nightjar", "".join(self.answers().values()), "the control names it")
+        self.hide()
+        self.cli("watch", self.config, "--permissions", self.allowed, code=None)
+        for command, text in self.answers().items():
+            with self.subTest(command):
+                self.assertNotIn("nightjar", text.casefold())
+
+    def test_nothing_was_compared_since_the_withdrawal(self):
+        """What was stored before must be right by itself. A page that is open is still named, and the hidden one is not."""
+        named = lambda: {x.page.partition(" ")[2] for x in self.store.heads("comparison") if x.page}  # noqa: E731
+        self.write("help/page.md", "# Parcels\n\nCustomers can return a parcel within 30 days.\n\nA lost parcel is refunded within 10 days.\n\n- A parcel weighs at most 20 kilograms.\n")
+        self.cli("watch", self.config, "--permissions", self.allowed, code=None)
+        self.assertEqual(named(), {"page.md", "plans/nightjar.md"}, "the control knows both")
+        self.world.hide("s1")
+        self.sync(code=3)
+        self.assertEqual(named(), {"page.md"})
+
+    def test_the_other_form_of_an_open_sentence_before_anything_is_read_again(self):
+        sentence, weight = "A parcel weighs at most 20 kilograms.", lambda store: [(x.text, x.rev) for x in store.heads("claim") if "20 kilograms" in x.text]
+        self.hide()
+        self.cli("watch", self.config, "--permissions", self.allowed, code=None)
+        [(_, rev)] = weight(self.store)
+        self.world.put("s2", f"# Parcels\n\n{sentence}\n", path="plans/later.md")
+        self.sync(code=3)
+        self.cli("watch", self.config, "--permissions", self.allowed, code=None)
+        self.assertGreater(max(n for _, n in weight(self.store)), rev, "the hidden page wrote the newest revision")
+        frozen = self.result("baseline", "freeze", self.config, code=None)["baseline"]["id"]
+        self.world.hide("s2")
+        self.sync(code=3)
+        store = self.store
+        self.assertEqual(weight(store), [(sentence, rev)])
+        with baseline.reopen(store, baseline.open_manifest(store, store.get(frozen).manifest)) as past:
+            self.assertEqual(weight(past), [(sentence, rev)])
+        self.cli("audit", self.config, "--no-snapshot", code=None)
+        for words in (("report", self.config), ("report", self.config, "--baseline", frozen), ("statements", self.config), ("baseline", "verify", self.config, frozen)):
+            self.cli(*words, code=(0, 1, 3))
+
+    def test_the_other_form_of_an_open_sentence(self):
+        self.hide()
+        self.cli("watch", self.config, "--permissions", self.allowed, code=None)
+        texts = [x["text"] for x in self.result("statements", self.config, code=None)["statements"]]
+        self.assertEqual(texts.count("A parcel weighs at most 20 kilograms."), 1)
+        self.cli("baseline", "freeze", self.config)
+        self.assertEqual(self.result("workspace", "check", self.config)["problems"], [])
+        self.show()
+        self.cli("watch", self.config, "--permissions", self.allowed, code=None)
+        texts = [x["text"] for x in self.result("statements", self.config, code=None)["statements"]]
+        self.assertEqual(texts.count("A parcel weighs at most 20 kilograms."), 2)
 
 
 class StateTests(WithheldCase):

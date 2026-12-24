@@ -54,19 +54,22 @@ $ kazproof init project.toml
 Created workspace for sample-library. No source was read. Continue with kazproof snapshot.
 
 $ kazproof compare project.toml
-lending  1 agrees, 1 conflict, 1 qualifier, 1 same
-  4 statements without a governing one, 0 governing without a page
+lending  1 agrees, 1 conflict, 1 qualifier, 1 same, 1 unclear
+  3 statements without a governing one, 0 governing without a page
 1 sentence repeated at 2 places
 
 conflict  A book is returned within 21 days.  (policy/lending.md:5)
   help/en/loans.md:5  Return a book within 30 days.  comparison:c1cc90a13f8543124b67b3b0
+    value: at most 30 days, governing: at most 21 days
+unclear  A book is returned within 21 days.  (policy/lending.md:5)
+  help/ar/loans.md:5  أعد الكتاب خلال 30 يومًا.  comparison:012ec1221f1dbd0456dc6b3a
     value: at most 30 days, governing: at most 21 days
 qualifier  Only librarians can delete a member account.  (policy/lending.md:7)
   help/ar/account.md:3  يمكن لجميع الأعضاء حذف حساب العضو.  comparison:be3b5395d9ab246fefda4c61
     quantifier: all, governing: only
 ```
 
-The rules say 21 days, and the English page says 30. The second entry is about an Arabic page: it says that all members can delete an account, and the rules say that only librarians can. These are proposals. A person decides whether two sentences really mean the same thing.
+The rules say 21 days, and the English page says 30. The Arabic page says 30 as well, but across two languages KazProof is less sure that both sentences speak about the same thing, so it says `unclear`. The last entry is about another Arabic page: it says that all members can delete an account, and the rules say that only librarians can. These are proposals. A person decides whether two sentences really mean the same thing.
 
 ```console
 $ kazproof review accept project.toml comparison:c1cc90a13f8543124b67b3b0 --reason "The rules decide" --actor kim
@@ -97,15 +100,15 @@ The next audit or watch decides with it.
 
 $ kazproof audit project.toml
 Evaluated at 2027-07-01T00:00:00Z
-contradicted                  1
-supported                     1
-translations different        1
-translations as the original  1
-open findings                 2  (docs 1, translation 1)
-not linked                    7
-waiting for a person          0
-qualifier in documents        1
-Incomplete. Use kazproof explain with a claim, or --json for every gap.
+contradicted                     1
+supported                        1
+translations different           1
+translations as the original     1
+open findings                    2  (docs 1, translation 1)
+not linked                       7
+statements waiting for a person  0
+points to review in documents    2  (qualifier 1, unclear 1)
+Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
 
 One statement is contradicted now, one is supported, and one translation differs. `Incomplete` means that nobody has said yet what the other seven statements rest on. KazProof never counts them as right.
@@ -114,7 +117,7 @@ One statement is contradicted now, one is supported, and one translation differs
 
 ```console
 $ kazproof next project.toml --limit 2
-3 pieces of work, 2 pieces shown, 1 after them
+4 pieces of work, 2 pieces shown, 2 after them
 
 cause:f584ce4039c85eb83f23de9d  correct  High  for translation
   The passage “Only librarians can delete a member account.” differs: the restriction is missing
@@ -137,7 +140,7 @@ cause:bca118cd6b8b512bdf28e8ca  correct  Medium  for docs
   kazproof fix propose project.toml cause:bca118cd6b8b512bdf28e8ca --actor NAME
 
 Go on with --after cause:bca118cd6b8b512bdf28e8ca
-Standing: 1 contradicted, 1 supported, 1 translation different, 1 translation as the original, 7 without evidence, 0 waiting for a person, 2 open findings (docs 1, translation 1), 1 point to review in documents
+Standing: 1 contradicted, 1 supported, 1 translation different, 1 translation as the original, 7 without evidence, 0 statements waiting for a person, 2 open findings (docs 1, translation 1), 2 points to review in documents
 ```
 
 Look at the same in a browser, with filters, in English or with `--in ar` in Arabic. Add `--open` and your browser opens it.
@@ -145,10 +148,10 @@ Look at the same in a browser, with filters, in English or with `--in ar` in Ara
 ```console
 $ kazproof dashboard project.toml
 outstanding findings  2
-waiting for somebody  3  (writers 3)
+waiting for somebody  4  (writers 4)
 The audit is incomplete.
 
-Wrote 2 files to dashboard
+Wrote 2 files to reports/dashboard
   dashboard.en.html
   report.en.html
 ```
@@ -176,7 +179,7 @@ The correction would lead to
   help/ar/loans.md  The passage “Return a book within 21 days.” says 21 days, the Arabic version says 30 days
 
 Patches: help for 1 file. No source was changed
-Wrote help.patch to patches. Apply a patch in the folder of its source, for example with git apply
+Wrote help.patch to reports/patches. Apply a patch in the folder of its source, for example with git apply
 
 $ kazproof fix approve project.toml cause:bca118cd6b8b512bdf28e8ca --reason "Agrees with the rules" --actor kim
 fix:f4f67603944de3c8a157323f is approved. Agrees with the rules
@@ -236,12 +239,12 @@ fix:fd37aaa3187653448c535a23  verified
 ```console
 $ kazproof audit project.toml
 Evaluated at 2027-07-01T00:00:00Z
-supported                     2
-translations as the original  2
-open findings                 0
-not linked                    7
-waiting for a person          0
-Incomplete. Use kazproof explain with a claim, or --json for every gap.
+supported                        2
+translations as the original     2
+open findings                    0
+not linked                       7
+statements waiting for a person  0
+Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 
 $ kazproof baseline freeze project.toml --actor kim
 Froze baseline:5a1f386ccfcd045bea6e1dca
@@ -250,7 +253,7 @@ manifest     e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9
 binding      5
 cause        2
 claim        16
-comparison   4
+comparison   5
 coverage     5
 decision     4
 evidence     4
@@ -313,7 +316,12 @@ now wrong  High  for translation  help/ar/loans.md says the same in Arabic as he
     help/ar/loans.md  ar
   translation: supported → contradicted. help/en/loans.md: The passage “Return a book within 28 days.” says 28 days, the Arabic version says 21 days.
   because of help/en/loans.md
-Standing: 2 supported, 1 translation different, 1 translation as the original, 7 without evidence, 0 waiting for a person, 1 open finding (translation 1)
+
+In documents: 1 new point
+  unclear  A book is returned within 28 days.  (policy/lending.md:5)
+    help/ar/loans.md:5  أعد الكتاب خلال 21 يومًا.  comparison:012ec1221f1dbd0456dc6b3a
+      value: at most 21 days, governing: at most 28 days
+Standing: 2 supported, 1 translation different, 1 translation as the original, 7 without evidence, 0 statements waiting for a person, 1 open finding (translation 1), 1 point to review in documents
 ```
 
 `watch` checks only what the change can touch. The rule and the program agree again. The Arabic page was forgotten.
@@ -356,7 +364,7 @@ manifest     e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9e0b9
 binding      7
 cause        3
 claim        19
-comparison   4
+comparison   5
 coverage     5
 decision     4
 evidence     4
@@ -382,7 +390,11 @@ $ kazproof baseline list project.toml
   provisional, current, approved by rita on 2027-07-01, until 2035-12-31T00:00:00Z
 ```
 
-If release 2 is taken back, `kazproof baseline rollback` returns to the approval of release 1. Both stay in the history.
+If release 2 is taken back, this returns to the approval of release 1. Both stay in the history.
+
+```sh
+kazproof baseline rollback project.toml --reason "Release 2 was taken back" --actor rita
+```
 
 ## 8. Your own documents
 
@@ -394,6 +406,7 @@ Made my-check with a project file and a folder for the documents.
 
 1. Copy the documents to check into ../my-check/documents
    and those that decide what is right into ../my-check/governing
+   Those in ar belong into the folder of that name inside. Everything else counts as en
 2. Compare what they say:
    kazproof compare ../my-check/project.toml
 3. Evaluate it:
@@ -404,7 +417,11 @@ Made my-check with a project file and a folder for the documents.
 
 Copy the documents that you want to check into `documents`, and those that decide what is right into `governing`. Leave out `--governing` if there are none: then your documents are compared with each other. Your originals stay where they are, and KazProof changes neither them nor the copies. Text, Markdown, web pages, [PDF, Word, Excel and PowerPoint files](FILES.md) can be read.
 
-Then enter the commands that it names. If something is found, go on with step 3.
+Arabic documents belong into the folder `ar` inside each of them, because KazProof reads a page in the first language if nobody says otherwise. It notices when the letters do not fit and says so.
+
+Then enter the commands that it names. If something is found, go on with step 3. A difference between two documents is a proposal, and `audit` counts it as a point to review. It becomes a finding when somebody has accepted the pair.
+
+`as_of` in `project.toml` is the moment at which you made the folder, so that a result can be repeated. For later days, add `--as-of now` to `audit` and `watch`, or change it.
 
 | If you want to… | Read |
 | --- | --- |

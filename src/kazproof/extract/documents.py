@@ -28,7 +28,7 @@ from .transcript import TooMuch, Transcript
 from .word import VERSION as WORD_VERSION
 from .word import read_word
 
-VERSION = "5"  # Part of every cache key. Raise it when a reader interprets the same bytes differently.
+VERSION = "6"  # Part of every cache key. Raise it when a reader interprets the same bytes differently.
 
 
 def parse_plain(text: Text) -> Document:

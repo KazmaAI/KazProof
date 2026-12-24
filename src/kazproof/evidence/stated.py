@@ -17,7 +17,7 @@ from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.scope import DIMENSIONS, Scope
 from ..domain.wire import canonical
-from ..extract.languages import folded, language
+from ..extract.languages import GENERIC, folded, language
 from ..extract.quantities import facts, label_unit, tidy
 from ..extract.regions import Document
 from ..extract.statements import VERSION as STATEMENTS
@@ -349,6 +349,17 @@ def align(olds: Sequence[tuple[r.Occurrence, r.Claim]], news: Sequence[Stated], 
         if clear and ident in left and index not in result:
             result[index] = left.pop(ident)[0]
     return result
+
+
+def other_script(reading: Reading, tag: str) -> str | None:
+    """Why a page cannot be in this language, if most of its letters belong to another script. Languages without a pack say nothing about it."""
+    own = re.compile(language(tag).letters)
+    if own.pattern == GENERIC.letters:
+        return None
+    letters = [bool(own.match(c)) for s in reading.statements for c in s.text if c.isalpha()]
+    if len(letters) < 20 or sum(letters) * 2 >= len(letters):
+        return None
+    return f"most of it is not written in the letters of {tag}, name its language in the project file with languages and locales"
 
 
 def coverage(reading: Reading, document: Document) -> tuple[Mapping[str, int], tuple[r.Gap, ...], tuple[r.Gap, ...]]:

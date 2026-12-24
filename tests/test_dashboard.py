@@ -65,7 +65,7 @@ class NumberTests(DashboardCase):
         rows = re.findall(r'<tr[^>]*data-id="([^"]+)"', text)
         self.assertEqual(rows, [x["id"] for x in box["items"]])
         for item in box["items"]:
-            for word in (item["text"], item["place"], *item["commands"]):
+            for word in (item["text"], item["place"], *(x.replace(str(self.config), self.config.name) for x in item["commands"])):  # A page for others names no folder of this computer.
                 self.assertIn(word, plain(text).replace("/ ", "/"))
         told = self.run_json("dashboard", self.config, code=None)["result"]
         self.assertEqual((told["outstanding"], told["waiting"], told["owners"]), (outstanding, 3, {"Writers": 3}))

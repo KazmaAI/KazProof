@@ -4,12 +4,15 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
 from typing import Any, Literal
 
 from ..domain.wire import plain
 
 SCHEMA = 1
 EXIT = {"ok": 0, "findings": 1, "incomplete": 3}
+
+GAPS = 10  # shown on the console
 
 
 @dataclass
@@ -51,14 +54,28 @@ def printable(text: str) -> str:
     return "".join(c if c.isprintable() or c in _KEPT else "?" for c in text)
 
 
+def quoted(path: Path) -> str:
+    """A path as a word of a command."""
+    text = str(path)
+    return f'"{text}"' if re.search(r"[^\w./\\:~-]", text) else text
+
+
+def shown_at(folder: Path) -> str:
+    """Where files were written, from the folder that the person works in."""
+    try:
+        return folder.resolve().relative_to(Path.cwd()).as_posix()
+    except (OSError, ValueError):
+        return folder.name
+
+
 def count(number: int, one: str, many: str | None = None) -> str:
     return f"{number} {one if number == 1 else many or one + 's'}"
 
 
-def unread_line(gap: Mapping[str, Any]) -> str:
-    """What could not be read. A gap that concerns a whole source has the name of the source as its subject."""
-    where = " ".join(dict.fromkeys(x for x in (gap["source"], gap["subject"]) if x))
-    return f"Incomplete: {where} ({gap['reason']}) {gap['detail']}".rstrip()
+def unread_line(gap: Mapping[str, Any], word: str = "Incomplete") -> str:
+    """What could not be read. A gap that concerns a whole source has its name or `*` as its subject."""
+    where = " ".join(dict.fromkeys(x for x in (gap["source"], gap["subject"]) if x and x != "*"))
+    return f"{word}: {where} ({gap['reason']}) {gap['detail']}".rstrip()
 
 
 def table(rows: Iterable[tuple[str, object]]) -> list[str]:

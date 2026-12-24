@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 import sqlite3
+import time
 
-from ..domain.errors import IntegrityError, InvalidInput
+from ..domain.errors import Conflict, IntegrityError, InvalidInput, KazProofError
 
 FILE = "kazproof.sqlite3"
 APPLICATION = 0x4B5A5046  # "KZPF", so other SQLite files are not adopted by accident.
@@ -95,6 +96,7 @@ LOOKUPS = (
     ("quote", ("occurrence",), _AT("quote_digest")),
     ("subject", ("claim",), _AT("predicate.subject")),
     ("question", ("binding", "decision"), _AT("question")),
+    ("reads", ("comparison",), _AT("page")),
     ("due", ("decision",), _AT("expires_at")),
     ("status", ("finding", "packet"), _AT("status")),
     ("disposition", ("claim",), _AT("disposition")),
@@ -124,6 +126,8 @@ def statements(script: str) -> Iterator[str]:
         yield pending
 
 
+DAMAGED = "the workspace database is damaged. Look with kazproof workspace check, or restore a backup"
+PATIENCE = 300  # Seconds that a change waits until others have read what they are reading.
 SYNCHRONOUS = "FULL"  # Every commit reaches the disk before it is reported.
 CACHE = 128 * 1024  # KiB of the database that may stay in memory. IDs are spread evenly, so a large workspace is read and written everywhere at once.
 
@@ -155,13 +159,53 @@ def hold(path: Path, wait: float) -> sqlite3.Connection | None:
         raise
 
 
+def explained(error: sqlite3.Error) -> KazProofError | None:
+    """What the operator can do about a failure of the database, or nothing if it is a mistake of this program."""
+    code = (getattr(error, "sqlite_errorcode", None) or 0) & 0xFF
+    if code in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+        return IntegrityError(DAMAGED)
+    if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+        return Conflict("another process is using this workspace, try again")
+    if code == sqlite3.SQLITE_READONLY:
+        return Conflict("the workspace cannot be written, because its database is read-only")
+    if code == sqlite3.SQLITE_FULL:
+        return Conflict("the disk is full, so this change was not stored")
+    if code in (sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_PERM, sqlite3.SQLITE_AUTH):
+        return Conflict(f"the workspace database cannot be used: {error}")
+    return None
+
+
+@contextmanager
+def explaining() -> Iterator[None]:
+    """A database that is damaged, in use or read-only is no mistake of this program, so the message says what helps."""
+    try:
+        yield
+    except sqlite3.Error as error:
+        if (known := explained(error)) is None:
+            raise
+        raise known from error
+
+
+def commit(db: sqlite3.Connection) -> None:
+    """End a transaction. A process that only reads can hold it up, for example a check of the whole workspace, and is waited for."""
+    until = time.monotonic() + PATIENCE
+    while True:
+        try:
+            db.execute("COMMIT")
+            return
+        except sqlite3.OperationalError as error:
+            if (error.sqlite_errorcode & 0xFF) != sqlite3.SQLITE_BUSY or time.monotonic() > until:
+                raise
+            time.sleep(0.05)
+
+
 def version(db: sqlite3.Connection) -> int:
     """Return the format version after confirming that the file is a KazProof workspace."""
     try:
         application = db.execute("PRAGMA application_id").fetchone()[0]
         number = db.execute("PRAGMA user_version").fetchone()[0]
     except sqlite3.DatabaseError:
-        raise IntegrityError("the workspace database is damaged, restore a backup") from None
+        raise IntegrityError(DAMAGED) from None
     if application != APPLICATION:
         raise InvalidInput("the state directory holds a database that is not a KazProof workspace")
     return number

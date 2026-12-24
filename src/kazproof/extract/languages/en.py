@@ -2,7 +2,7 @@
 from . import Language, Measures, Usage, register
 from .en_grammar import check
 
-_VERBS = """accept access add affect allow answer appear apply archive ask assign authorize back backup begin belong bill block buy call cancel change charge check
+_VERBS = """accept access add affect allow ban disallow answer appear apply archive ask assign authorize back backup begin belong bill block buy call cancel change charge check
     choose clear click close compare complete compress configure confirm connect contact contain continue contract copy cost count cover create customize decide default
     delete deliver depend describe disable discard display double download edit enable encrypt end ensure enter erase exceed exclude execute expire export extend fail
     filter find finish follow force generate get give go grant guarantee handle happen help hide hold ignore import include increase inform install invite invoice issue
@@ -44,6 +44,7 @@ _IRREGULAR = {"began": "begin", "begun": "begin", "bought": "buy", "built": "bui
               "gone": "go", "went": "go", "held": "hold", "kept": "keep", "left": "leave", "lost": "lose", "made": "make", "meant": "mean", "met": "meet", "paid": "pay", "ran": "run",
               "saw": "see", "seen": "see", "sent": "send", "shown": "show", "stood": "stand", "taken": "take", "took": "take", "told": "tell", "understood": "understand",
               "withdrawn": "withdraw", "written": "write", "wrote": "write", "said": "say", "sold": "sell", "won": "win", "worn": "wear", "broken": "break"}
+_BEING = "(?:is|are|be|was|were|been|being|stays?|remains?|kept|left|keeps?|leaves?)(?: (?:\\w+ly|always|still|not|never|also))*"
 _AUXILIARY = "(?:is|are|was|were|has|have|had|does|do|did|can|could|will|would|may|might|shall|should|must|cannot|can't|won't|isn't|aren't|doesn't|don't|didn't)"
 _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
 _ONES = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9}
@@ -63,7 +64,8 @@ EN = register(Language(
         "hour": "h hr hrs hour hours", "day": "d day days", "week": "week weeks wk wks", "month": "month months mo", "year": "year years yr yrs",
         "byte": "b byte bytes", "kilobyte": "kb kilobyte kilobytes", "megabyte": "mb megabyte megabytes", "gigabyte": "gb gigabyte gigabytes",
         "terabyte": "tb terabyte terabytes", "kibibyte": "kib", "mebibyte": "mib", "gibibyte": "gib", "tebibyte": "tib",
-        "milligram": "mg milligram milligrams", "gram": "gram grams", "kilogram": "kg kilogram kilograms kilo kilos",
+        "milligram": "mg milligram milligrams", "gram": "g gram grams", "oz": "oz ounce ounces", "lb": "lb lbs", "milliliter": "ml milliliter milliliters millilitre millilitres",
+        "liter": "l liter liters litre litres", "inch": "inch inches", "foot": "ft foot feet", "mile": "mile miles", "kilogram": "kg kilogram kilograms kilo kilos",
         "millimeter": "mm millimeter millimeters millimetre millimetres", "centimeter": "cm centimeter centimeters centimetre centimetres",
         "meter": "meter meters metre metres", "kilometer": "km kilometer kilometers kilometre kilometres",
         "percent": "percent pct", "user": "user users", "seat": "seat seats", "project": "project projects", "file": "file files",
@@ -81,6 +83,10 @@ EN = register(Language(
     sooner=(r"(?<!not )(?<!never )before|prior to|(?<!no )(?<!not )earlier than|(?:not|never) after|(?:no|not) later than", r"(?<!not )until|(?<!not )till|by|through|up to"),
     later=(r"(?<!not )(?<!never )after|following|(?<!no )(?<!not )later than|(?:not|never) before|(?:no|not) earlier than", r"from|since|as of|not (?:until|till)|(?:starting|beginning)(?: on| at| from)?|effective(?: from)?"),
     reckoned=(r"before|prior to|ahead of", r"after|from|following|since"), beside=r"(?:the|on|at) ", midnight=r"midnight", noon=r"noon|midday", ratio=r"scale|ratio|aspect|odds",
+    compound=((r"\u00b0\s?c|\u2103|degrees? (?:celsius|centigrade)", "celsius"), (r"\u00b0\s?f|\u2109|degrees? fahrenheit", "fahrenheit")), duals={"fortnight": "week"},
+    numbered={w: n for n in ("""room ward line bus tram train flight gate floor level building block hall house apartment suite office desk counter window table locker aisle bay dock platform track terminal station route road exit door zone area
+        sector district lane pier depot warehouse plant site unit branch class grade group team phase stage step chapter section article clause paragraph appendix annex figure lesson module volume tier channel camera pump tank machine
+        engine lift elevator pool court field pitch cabin berth carriage car vehicle truck cell bed studio lab laboratory shelf rack slot""".split()) for w, n in ((n, n), (n + "s", n + "+"))}, numbering=r"no\.?|number|nr\.?|#",
     lasting=r"within|for(?: up to| at least| at most| more than| less than)?|after|(?:up to|at least|at most|more than|less than|longer than|shorter than)", lone=r"an? ", dated=r"\w+ or two\b|an? \w+ or two\b|an? second \w",
     workdays=r"(?:business|working|work)[ -]?days?|weekdays",
     numbers={"zero": 0, **_ONES, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
@@ -92,25 +98,25 @@ EN = register(Language(
                  ("within", "le"), ("no less than", "ge"), ("not less than", "ge"), ("no fewer than", "ge"), ("at least", "ge"),
                  ("a minimum of", "ge"), ("minimum", "ge"), ("or more", "ge"), ("or less", "le"), ("or fewer", "le"), ("more than", "gt"),
                  ("greater than", "gt"), ("over", "gt"), ("exceeds", "gt"), ("exceed", "gt"), ("exceeding", "gt"), ("fewer than", "lt"), ("less than", "lt"), ("under", "lt"),
-                 ("below", "lt"), ("about", "approx"), ("around", "approx"), ("approximately", "approx"), ("roughly", "approx"),
+                 ("below", "lt"), ("above", "gt"), ("about", "approx"), ("around", "approx"), ("approximately", "approx"), ("roughly", "approx"),
                  ("nearly", "approx"), ("almost", "approx")),
     postfix=frozenset({"or more", "or less", "or fewer", "at most", "at least", "maximum", "minimum"}),
     bounds=((r"(?:not|never|cannot|n't|no)(?: be| become| get)? (?:more|longer|larger|greater|higher|later|bigger) than", "le"),
             (r"(?:not|never|cannot|n't|no)(?: be| become| get)? (?:less|shorter|smaller|lower|fewer|earlier) than", "ge"),
             (r"(?:not|never|cannot|n't) (?:exceed|(?:be )?(?:raised|set|increased|go|grow|pushed) (?:above|over|beyond|past|higher than))", "le"),
-            (r"(?:not|never|cannot|n't) (?:be )?(?:lowered|set|reduced|go|fall|drop) (?:below|under|lower than)", "ge"), (r"(?:longer|larger|higher|later|bigger) than", "gt"), (r"(?:shorter|smaller|lower|earlier) than", "lt"),
+            (r"(?:not|never|cannot|n't) (?:be )?(?:lowered|set|reduced|go|fall|drop) (?:below|under|lower than)", "ge"), (r"(?:longer|larger|higher|later|bigger|older|thicker|heavier|taller|wider|deeper|warmer|hotter) than", "gt"), (r"(?:shorter|smaller|lower|earlier|younger|thinner|lighter|narrower|colder|cooler) than", "lt"),
             (r"(?:limited to|limit (?:is|of)|limits? are|capped at|maximum (?:is|of)|max(?:\.| is)?)", "le"), (r"(?:minimum (?:is|of)|min(?:\.| is)?|starting (?:at|from)|starts at)", "ge")),
     unlimited=r"\bunlimited\b|\bwithout (?:a |any )?limits?\b|\bno limits?\b|\bforever\b|\bindefinitely\b",
     months={m: i for i, names in enumerate(("january jan", "february feb", "march mar", "april apr", "may", "june jun", "july jul",
                                             "august aug", "september sep sept", "october oct", "november nov", "december dec"), 1)
             for m in names.split()},
-    modality=((r"\b(?:must|shall|may) not\b|\bcannot\b|\bcan(?: not|'t)\b|\bmustn't\b|\bprohibited\b|\bnot (?:allowed|permitted)\b|\bforbidden\b", "must_not"),
+    modality=((r"\b(?:must|shall|may) not\b|\bcannot\b|\bcan(?: not|'t)\b|\bmustn't\b|\b(?:prohibited|forbidden|banned|disallowed)\b|\bnot (?:be )?(?:allowed|permitted)\b", "must_not"),
               (r"\b(?:must|shall|required|have to|has to|needs?|mandatory|obligatory)\b", "must"),
               (r"\b(?:should|recommended|ought to|we recommend)\b", "should"),
-              (rf"{_MAY}|\b(?:optional|optionally|might|(?:is|are) (?:allowed|permitted) to)\b", "may"),
+              (rf"{_MAY}|\b(?:optional|optionally|voluntary|voluntarily|might|(?:is|are) (?:allowed|permitted) to)\b", "may"),
               (r"\b(?:can|able to|lets you|allows you)\b", "can"), (r"\b(?:will|won't|going to)\b", "will")),
     negation=r"\b(?:not|no|never|none|neither|nor|cannot|nowhere|unavailable|unsupported)\b|n't\b",
-    neutral=r"\bnot (?:only|just|merely|simply)\b|\bbut also\b|\bno matter\b|\bwhether or not\b|\bno later than\b|\bno more than\b|\bnot more than\b|\bno less than\b|\bnot less than\b|\bno fewer than\b|\bno limits?\b|^\s*no(?=,)",
+    neutral=r"\bnot (?:only|just|merely|simply)\b|\bbut also\b|\bno matter\b|\bwhether or not\b|\bno later than\b|\bno more than\b|\bnot more than\b|\bno less than\b|\bnot less than\b|\bno fewer than\b|\bno limits?\b|^\s*no(?=,)|\bnot (?:prohibited|forbidden|banned|disallowed)\b",
     quantifiers=((r"(?<!-)\bonly\b|\bexclusively\b|\bsolely\b", "only"), (r"\b(?:all|every|each|any|always|everyone|anyone|everybody)\b", "all"),
                  (r"\b(?:some|several|certain|sometimes|many|most|multiple|various|occasionally)\b", "some"), (r"\b(?:none|nobody|no one)\b", "none")),
     conditions=r"\b(?:(?<!check )(?<!checks )(?<!see )(?<!know )(?<!ask )(?<!asks )(?<!sure )(?<!decide )(?<!determine )(?<!verify )(?<!verifies )(?<!wonder )(?<!as )(?<!even )if|when|whenever|while|provided(?: that)?(?! (?:by|in|for|with|to)\b)|as long as(?! (?:\d+|an?|one|two|three|several) (?:\w+ )?(?:second|minute|hour|day|week|month|year)s?\b)|once|after|before|until|without|in case|where)\b",
@@ -199,10 +205,11 @@ EN = register(Language(
               "disabled": False, "disable": False},
     endings=((r"(?<=\w{2})ies$", "y"), (r"^(\w*[aeiouy]\w*[^aeiou\W])(?:ed|ing|es|e)$", r"\1"), (r"(?<=\w[^suai])s$", "")),
     opposites={"exclude": "include", "omit": "include", "disable": "enable", "reject": "allow", "deny": "allow", "block": "allow", "prohibit": "allow", "forbid": "allow",
-               "refuse": "allow", "unavailable": "available", "unsupported": "support", "unencrypted": "encrypt", "invalid": "valid", "impossible": "possible", "inaccessible": "accessible"},
+               "refuse": "allow", "ban": "allow", "disallow": "allow", "decrease": "increase", "unavailable": "available", "unsupported": "support", "unencrypted": "encrypt", "invalid": "valid", "impossible": "possible", "inaccessible": "accessible"},
     synonyms=_stems({
         "include": "includes included including contain contains contained", "exclude": "excludes excluded excluding exclusion", "omit": "omits omitted", "available": "availability",
-        "reject": "rejects rejected", "deny": "denies denied", "block": "blocks blocked", "prohibit": "prohibits prohibited", "forbid": "forbids forbidden", "refuse": "refuses refused",
+        "reject": "rejects rejected", "deny": "denies denied", "block": "blocks blocked", "prohibit": "prohibits prohibited", "forbid": "forbids forbidden", "refuse": "refuses refused", "ban": "bans banned", "disallow": "disallows disallowed", "increase": "increases increased increasing rise rises rising rose risen grow grows growing grew grown",
+        "decrease": "decreases decreased decreasing fall falls falling fell fallen decline declines declined shrink shrinks shrank",
         "buy": "buys bought purchase purchases purchased", "begin": "begins began start starts started", "end": "ends ended ending finish finishes finished", "send": "sends sent sending",
         "open": "opens opened opening", "close": "closes closed closing", "setting": "settings option options preference preferences", "account": "accounts", "report": "reports reported",
         "update": "updates updated updating upgrade upgrades upgraded", "approve": "approves approved approval approvals", "employee": "employees staff", "manager": "managers", "team": "teams",
@@ -221,6 +228,8 @@ EN = register(Language(
         "encrypt": "encrypted encrypts encryption", "expire": "expires expired expiry expiration", "receive": "receives received get gets", "return": "returns returned",
         "enable": "enables enabled activate activated turn", "disable": "disables disabled deactivate deactivated", "share": "shares shared sharing", "link": "links",
         "workspace": "workspaces", "limit": "limits limited", "upload": "uploads uploaded", "issue": "issues issued", "run": "runs ran running", "owner": "owners",
+        "check": "checks checked checking inspect inspects inspected inspecting inspection inspections", "repair": "repairs repaired repairing fix fixes fixing", "child": "children childs", "person": "persons people", "man": "men", "woman": "women", "photo": "photos photograph photographs photography",
+        "harbour": "harbor harbors harbours", "elevator": "elevators lift lifts",
         "ship": "ships shipped shipping shipment deliver delivers delivered delivery", "order": "orders ordered", "pay": "pays paid payment payments", "key": "keys",
     }),
     idioms=((r"(?:turn|switch)(?:s|es|ed|ing)? (?:(?!on\b|off\b)[\w']+ ){0,3}(?:on (?:and|or) off|off (?:and|or) on)", "enable/run disable/stop"), (r"(?:turn|switch)(?:s|es|ed|ing)? (?:(?!on\b)[\w']+ ){0,3}off", "disable/stop"),
@@ -245,6 +254,13 @@ EN = register(Language(
     obliges=r"\b(?:must|shall|ha(?:ve|s) to|mandatory|obligatory|compulsory|(?:is|are|be|was|were)(?: \w+ly)? required(?! by)|needs? to|obliged)\b(?! not)",
     restricts=r"\b(?:just|merely|limited|restricted to|reserved for|nothing but|alone|sole|solely|exclusive(?:ly)?|\w+-only)\b",
     plurals=("one", "other"), counts={"one": 1, "other": 2}, grammar=check,
+    relations=(("except", r"except(?: for| when| if| that| on| in)?|excluding|other than|apart from|but not|with the exception of"), ("before", r"before|prior to|ahead of|earlier than"), ("after", r"after|following|once"), ("until", r"until|till"),
+               ("from", r"from|since|as of|starting(?: with| on| from)?"), ("during", r"during|while|throughout"), ("unless", r"unless"), ("if", r"if|provided(?: that)?|as long as|in case"), ("without", r"without"), ("with", r"with|using"), ("including", r"including"),
+               ("into", r"into"), ("out", r"out of"), ("to", r"to"), ("above", r"above"), ("below", r"below|beneath"), ("inside", r"inside"), ("outside", r"outside(?: of)?"), ("at", r"when|whenever|on|at|upon")),
+    states=rf"(?<![\w-]){_BEING} (?P<state>open|closed|shut|locked|unlocked|visible|hidden|public|private|automatic|manual|temporary|permanent|empty|full|internal|external)(?![\w-])|(?<![\w-])(?P<way>automatically|manually|by hand|temporarily|permanently|publicly|privately)(?![\w-])",
+    state={"shut": "closed", "automatically": "automatic", "manually": "manual", "by hand": "manual", "temporarily": "temporary", "permanently": "permanent", "publicly": "public", "privately": "private"},
+    switched=((rf"(?<![\w-])(?:{_BEING}|(?:set|defaults?|{_BEING} set) to|(?:turn|switch)(?:s|es|ed|ing)?(?: (?!on\b|off\b)[\w']+){{0,3}}) on(?= (?:by default|during|when|while|if|until|unless|after|before|again|and|or|in|from|for|between|at|all|every|only|automatically)\b|\s*(?:[.,;:!?)]|$))", True),
+              (rf"(?<![\w-])(?:{_BEING}|(?:set|defaults?|{_BEING} set) to|(?:turn|switch)(?:s|es|ed|ing)?(?: (?!on\b|off\b)[\w']+){{0,3}}) off(?! (?:the|an?|your|our|their|its) )(?![\w-])", False)),
     roles=frozenset("administrator owner member guest user customer employee manager editor viewer agent partner supplier student teacher parent child leader developer reviewer".split()),
     contraries={a: b for pair in ("before after", "enable disable", "public private", "minimum maximum", "first last", "include exclude", "allow deny", "increase decrease", "start stop", "begin end", "open close", "import export",
                                   "upload download", "internal external", "local remote", "automatic manual", "temporary permanent", "optional require", "encrypt decrypt", "show hide", "visible hidden", "old new", "lock unlock", "read write",

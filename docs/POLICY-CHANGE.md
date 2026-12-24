@@ -66,7 +66,7 @@ Direct effects: 1 of 8 rechecked answers
 now wrong  Medium  for docs  Answer support requests within 3 days.
     training/first-week.md:5  en
   obligation: not decided → contradicted. policy/support.md:8: “Support requests are answered within 2 days” differs in value: at most 3 days instead of at most 2 days.
-Standing: 1 contradicted, 7 supported, 2 without evidence, 0 waiting for a person, 1 open finding (docs 1), 1 point to review in documents
+Standing: 1 contradicted, 7 supported, 2 without evidence, 0 statements waiting for a person, 1 open finding (docs 1), 1 point to review in documents
 ```
 
 One statement is wrong. The figure without a basis stays on the list until somebody answers it.
@@ -95,7 +95,7 @@ still wrong for another reason  Medium  for docs  Answer support requests within
     training/first-week.md:5  en
   obligation: contradicted → contradicted. policy/support.md:8: “Support requests are answered within 1 day” differs in value: at most 3 days instead of at most 1 day.
   because the statement or its evidence was recorded or edited
-Standing: 2 contradicted, 6 supported, 2 without evidence, 0 waiting for a person, 2 open findings (docs 2), 1 point to review in documents
+Standing: 2 contradicted, 6 supported, 2 without evidence, 0 statements waiting for a person, 2 open findings (docs 2), 1 point to review in documents
 ```
 
 Only the two statements about support requests were rechecked. The pages about returns have nothing to do with this change.
@@ -107,7 +107,7 @@ No file changes. The last moment of June is quiet.
 ```console
 $ kazproof watch project.toml --as-of 2027-06-30T23:59:59Z
 No change since the evaluation at 2027-06-15T00:00:00Z.
-Standing: 2 contradicted, 6 supported, 2 without evidence, 0 waiting for a person, 2 open findings (docs 2), 1 point to review in documents
+Standing: 2 contradicted, 6 supported, 2 without evidence, 0 statements waiting for a person, 2 open findings (docs 2), 1 point to review in documents
 
 $ kazproof watch project.toml --as-of 2027-07-01T00:00:00Z
 Compared with the evaluation at 2027-06-30T23:59:59Z, now at 2027-07-01T00:00:00Z
@@ -128,7 +128,7 @@ now wrong  Medium  for docs  يمكن للعملاء إرجاع المنتج خ�
 
 Related: 1 statement in 1 group, not rechecked
   1  the same subject You can return a product within … after delivery
-Standing: 5 contradicted, 3 supported, 2 without evidence, 0 waiting for a person, 5 open findings (docs 5), 1 point to review in documents
+Standing: 5 contradicted, 3 supported, 2 without evidence, 0 statements waiting for a person, 5 open findings (docs 5), 1 point to review in documents
 ```
 
 The three promises of 30 days are wrong from this moment, in both languages. The refund period and the rule about software are the same in both editions. Their answers were rechecked and did not change.
@@ -175,7 +175,7 @@ Not covered: 1
 
 Related: 1 statement in 1 group, not rechecked
   1  the same subject You can return a product within … after delivery
-Standing: 3 contradicted, 5 supported, 2 without evidence, 0 waiting for a person, 5 open findings (docs 5, 2 to verify)
+Standing: 3 contradicted, 5 supported, 2 without evidence, 0 statements waiting for a person, 5 open findings (docs 5, 2 to verify)
 ```
 
 The corrected statements are supported. The figure names its basis now and leaves the list. The training guide was not corrected and stays wrong. The findings stay open, because an edit alone does not close them.
@@ -207,7 +207,7 @@ In documents: 1 new point
   missing  Returns are free.  (policy/returns-2027.md:13)
     comparison:3a23e6b454876a46c3150eab
       statement: not on help/ar/returns.md, governing: Returns are free.
-Standing: 3 contradicted, 4 supported, 2 without evidence, 1 waiting for a person, 5 open findings (docs 5, 2 to verify), 1 point to review in documents
+Standing: 3 contradicted, 4 supported, 2 without evidence, 1 statement waiting for a person, 5 open findings (docs 5, 2 to verify), 1 point to review in documents
 
 $ kazproof review list project.toml
 1 statement waiting for a person, 1 point in documents
@@ -247,7 +247,7 @@ In documents: 2 new points
   missing  Refunds are paid within 20 days.  (policy/support.md:10)
     comparison:796619a42061fd512cb6158d
       statement: not on help/support.md, governing: Refunds are paid within 20 days.
-Standing: 3 contradicted, 4 supported, 2 without evidence, 1 waiting for a person, 5 open findings (docs 5, 2 to verify), 3 points to review in documents
+Standing: 3 contradicted, 4 supported, 2 without evidence, 1 statement waiting for a person, 5 open findings (docs 5, 2 to verify), 3 points to review in documents
 ```
 
 Both policies are approved and in force. KazProof does not choose between them. The owner of the policies has to.

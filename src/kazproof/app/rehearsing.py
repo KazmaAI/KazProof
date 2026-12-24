@@ -130,6 +130,20 @@ def _state(store: Store, place: Place) -> str:
     return "wrong" if decision.verdict in WRONG and store.get(decision.occurrence).claim == item.claim else "review"
 
 
+def _rests(store: Store, finding: r.Finding) -> list[str]:
+    """Every document that a finding rests on. The words of the list show them, so whoever may not see one of them may not see its line either."""
+    found = set()
+    for decision in map(store.get, finding.decisions):
+        for item in (store.get(decision.occurrence), *(store.get(store.get(e).selector) for e in decision.evidence)):
+            found.add(f"{item.source} {item.path}")
+            if isinstance(item, r.Occurrence):
+                found.add(f"{item.source} {item.locator.path or item.path}")
+            elif item.statement:
+                other = store.get(item.statement)
+                found.add(f"{other.source} {other.locator.path or other.path}")
+    return sorted(found)
+
+
 def rehearse(store: Store, project: Project, moment: str, places: Iterable[Place], files: Files, *, by_hand: Iterable[tuple[str, str]] = (), actor: str) -> Rehearsal:
     """`by_hand` names the files that a person changed. What stands at their places is read from the new content."""
     known = {f.id for f in store.heads("finding") if f.status not in (*r.CLOSED, "awaiting_verification")}
@@ -146,8 +160,9 @@ def rehearse(store: Store, project: Project, moment: str, places: Iterable[Place
         done = follow(store, project, moment, actor=actor)
         states = {p.occurrence.id: _state(store, p) for p in tried}
         opened = [{"kind": "unpublished" if unpublished(store, f) else "finding", "id": f.id, "title": f.title, "reason": f.actual or f.reason, "owner": f.owner, "severity": f.severity,
-                   "places": [title(store, r.split_ref(store.get(d).occurrence)[0]) for d in f.decisions]} for f in store.heads("finding") if f.status == "open" and f.id not in known]
+                   "places": [title(store, r.split_ref(store.get(d).occurrence)[0]) for d in f.decisions], "rests": _rests(store, f)} for f in store.heads("finding") if f.status == "open" and f.id not in known]
         for row in done.opened:
             side = row["other"] or row["governing"]
-            opened.append({"kind": "comparison", "id": row["comparison"], "title": side["text"], "reason": row["reason"], "owner": None, "severity": None, "places": [comparing.at(side)]})
+            opened.append({"kind": "comparison", "id": row["comparison"], "title": side["text"], "reason": row["reason"], "owner": None, "severity": None, "places": [comparing.at(side)],
+                           "rests": sorted({f"source:{x['source']} {x['path']}" for x in (row["governing"], row["other"], row["also"]) if x})})
     return Rehearsal(tried, states, opened)

@@ -906,7 +906,7 @@ class PartialFilesTests(ProjectCase):
         self.write("docs/parts/days.md", "Records are kept for 30 days.\n")
         self.write("site/en/keep/index.html", page("Keep", "<p>Records are kept for 14 days.</p>"))
         self.cli("init", self.config)
-        self.cli("audit", self.config, code=1)
+        self.assertIn("Note: docs site help (no_address) 1 written page without a route, such as parts/days.md", self.cli("audit", self.config, code=1))
         before, read = self.state(), files._read
         self.assertEqual(before, ({"docs/en/keep.md": "contradicted"}, {"value": "open"}))
 

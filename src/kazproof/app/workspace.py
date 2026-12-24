@@ -81,16 +81,21 @@ def check(config: Path, *, saved: Path | None = None, state_dir: Path | None = N
     """`saved` is an earlier copy that has to be the beginning of this history."""
     project = load_project(config, state_dir=state_dir)
     with open_store(project) as store:
-        problems = store.problems()
+        problems, kinds, events = store.problems(), {}, 0
+        for look in (lambda: causes.problems(store), lambda: departures(store, saved.absolute()) if saved is not None else []):
+            try:
+                with database.explaining():
+                    problems += look()
+            except IntegrityError:
+                if not problems:  # A damaged record is in the list already.
+                    raise
         try:
-            problems += causes.problems(store)
+            with database.explaining():
+                kinds = {k: store.count(k) for k in store.kinds()}
+                events = store.last_event()[0]
         except IntegrityError:
-            if not problems:  # A damaged record is in the list already.
+            if not problems:
                 raise
-        if saved is not None:
-            problems += departures(store, saved.absolute())
-        kinds = {k: store.count(k) for k in store.kinds()}
-        events = store.last_event()[0]
     result = {"project": project.project, "format": database.VERSION, "problems": problems, "records": kinds,
               "events": events}
     lines = table([("Problems", len(problems)), ("Events", events), *kinds.items()]) + problems

@@ -18,7 +18,7 @@ Status = Literal["captured", "binary", "link", "too_large", "unreadable", "chang
                  "pointer", "denied", "unavailable"]
 READ = ("captured", "binary")
 Sink = Callable[[bytes], str]
-_TYPES = {".md": "text/markdown", ".markdown": "text/markdown", ".mdx": "text/markdown", ".rst": "text/x-rst", ".txt": "text/plain",
+_TYPES = {**dict.fromkeys((".md", ".markdown", ".mdx", ".mdown", ".mkd", ".mkdn", ".mkdown", ".mdwn"), "text/markdown"), ".rst": "text/x-rst", ".txt": "text/plain",
           ".html": "text/html", ".htm": "text/html", ".xhtml": "text/html", ".json": "application/json",
           ".jsonl": "application/jsonl", ".toml": "application/toml", ".yaml": "application/yaml", ".yml": "application/yaml",
           ".csv": "text/csv", ".tsv": "text/tab-separated-values", ".ini": "text/x-ini", ".cfg": "text/x-ini",

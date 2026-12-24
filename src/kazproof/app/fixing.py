@@ -10,6 +10,7 @@ from typing import Any
 from ..compare.values import as_number
 from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput, NotFound
+from ..domain.people import person
 from ..domain.wire import canonical, digest_bytes, loads
 from ..evidence.view import View
 from ..project import Project, load_project
@@ -22,7 +23,7 @@ from ..storage.store import Change, Clock, Store, system_clock
 from .capture import current_view, latest_snapshot
 from .following import followed, last_evaluation
 from .grouping import active, agreed, editors, fixes, given
-from .outcome import Outcome, count
+from .outcome import Outcome, count, shown_at
 from .rehearsing import Rehearsal, rehearse, successor
 from .workspace import open_store, outside
 
@@ -161,8 +162,17 @@ def bundle_of(store: Store, item: r.Remediation) -> dict[str, Any]:
     data = loads(store.blobs.get(item.patch).decode("utf-8"), "correction")
     if data.get("format") != FORMAT or data.get("schema") != 1:
         raise InvalidInput(f"{item.id} has a patch that another program wrote")
-    return data
+    return _visible(store, data)
 
+
+def _visible(store: Store, data: dict[str, Any]) -> dict[str, Any]:
+    """Without the lines and patches that show a document that may not be seen now. The records of the workspace cannot hide them, because this is a file of its own."""
+    if store.withheld is None:
+        return data
+    hides = store.withheld.hides
+    closed = {x["source"] for x in data["files"] if hides(f"source:{x['source']}", x["path"])}
+    return {**data, "opened": [x for x in data["opened"] if "rests" in x and not any(hides(*place.split(" ", 1)) for place in x["rests"])],  # An older file does not name the documents.
+            "files": [x for x in data["files"] if not hides(f"source:{x['source']}", x["path"])], "patches": {k: v for k, v in data["patches"].items() if k not in closed}}
 
 def described(store: Store, item: r.Remediation, bundle: Mapping[str, Any]) -> dict[str, Any]:
     cause = store.get(item.cause)
@@ -174,7 +184,7 @@ def described(store: Store, item: r.Remediation, bundle: Mapping[str, Any]) -> d
                        "note": edit.note, "state": bundle["states"].get(edit.occurrence, "") if planned else "open" if edit.occurrence in item.outstanding else "changed"})
     return {"id": item.id, "revision": item.rev, "status": item.status, "cause": cause.id, "title": cause.title, "editor": item.editor, "summary": item.summary, "approved_by": item.approved_by, "verifier": item.verifier, "reason": item.reason,
             "before": list(item.before), "after": list(item.after), "outstanding": list(item.outstanding), "checks": list(item.checks), "places": places, "states": dict(sorted(Counter(p["state"] for p in places).items())),
-            **{k: bundle[k] for k in ("files", "patches", "claims", "opened")}}
+            **{k: bundle[k] for k in ("files", "patches", "claims")}, "opened": [{k: v for k, v in x.items() if k != "rests"} for x in bundle["opened"]]}
 
 
 def _told(row: Mapping[str, Any]) -> list[str]:
@@ -226,7 +236,7 @@ def _outcome(command: str, project: Project, row: dict[str, Any], output: Path |
             files = save_patches(project, output, row["patches"], {"fix": row["id"], "revision": row["revision"], "status": row["status"]})
         except Conflict as error:
             raise Conflict(f"{error}. {row['id']} is recorded, use kazproof fix show with another folder" if recorded else str(error)) from None
-        lines += [f"Wrote {', '.join(files)} to {output.name}. Apply a patch in the folder of its source, for example with git apply"]
+        lines += [f"Wrote {', '.join(files)} to {shown_at(output)}. Apply a patch in the folder of its source, for example with git apply"]
     if not recorded:
         lines += ["Nothing was recorded"]
     bad = bool(_new(row)) or "wrong" in row["states"]
@@ -329,7 +339,7 @@ def approve(config: Path, ident: str, *, reason: str, actor: str, state_dir: Pat
     def act(store: Store, item: r.Remediation, change: Change) -> r.Remediation:
         if item.status != "proposed":
             raise Conflict(f"{item.id} is {item.status}, only a proposal can be approved")
-        if actor.casefold() in editors(store, item):
+        if person(actor) in editors(store, item):
             raise Conflict(f"{actor} wrote a part of this correction, somebody else has to approve it")
         agreed(store.get(item.cause))
         for file in bundle_of(store, item)["files"]:

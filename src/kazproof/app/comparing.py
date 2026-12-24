@@ -20,7 +20,7 @@ from ..observe import affected
 from ..project import Project, Rule, load_project
 from ..storage.store import Change, Clock, Store, system_clock
 from . import extracting
-from .capture import completeness, dated, source_record, take
+from .capture import completeness, current_view, dated, latest_snapshot, source_record, take
 from .following import Captures, followed
 from .outcome import Outcome, count, unread_line
 from .policy import moment_of, policy_digest
@@ -59,19 +59,24 @@ def compared(store: Store) -> r.Run | None:
 
 def _lost(store: Store, items: Iterable[r.Occurrence]) -> set[str]:
     """Statements that a person or an import recorded and that their page does not say any more. A person decides what becomes of them, but nothing can disagree with words that are gone."""
-    seen, changed = Captures(store), []
+    seen, changed, lost = Captures(store), [], set()
     for item in items:
         now, then, path = seen.now(item.source), seen.then(item), item.locator.path or item.path
-        if now is not None and then is not None and getattr(now.entry(path), "content", None) != getattr(then.entry(path), "content", None):
+        if now is None or then is None:
+            lost |= {item.id} if item.status == "missing" else set()
+        elif getattr(now.entry(path), "content", None) != getattr(then.entry(path), "content", None):
             changed.append(item)
-    return {x.id for x in followed(store, changed) if x.status == "missing"}
+    return lost | {x.id for x in followed(store, changed) if x.status == "missing"}
 
 
-def _passages(store: Store, project: Project, name: str, glossary: Glossary) -> Iterator[tuple[Passage, r.Claim, bool]]:
+def _passages(store: Store, project: Project, name: str, glossary: Glossary, followed_: set[str]) -> Iterator[tuple[Passage, r.Claim, bool]]:
     """`True` marks a statement of a page that has a later edition."""
     source = source_record(project, next(s for s in project.sources if s.id == name))
-    items = [x for x in store.referrers(source.id, kind="occurrence", role="source") if x.state != "removed" and x.status == "resolved" and x.method not in PAIRED]
-    lost = _lost(store, (x for x in items if x.method != extracting.METHOD))
+    items = [x for x in store.referrers(source.id, kind="occurrence", role="source") if x.state != "removed" and x.method not in PAIRED and (x.status == "resolved" or x.status == "missing" and x.method != extracting.METHOD)]
+    recorded = [x for x in items if x.method != extracting.METHOD]  # One that was lost can be back. The evaluation notices that later than this comparison.
+    if recorded:
+        followed_.add(name)
+    lost = _lost(store, recorded)
     for item in items:
         if item.id in lost:
             continue
@@ -105,7 +110,7 @@ def _record(project: Project, rule: Rule | None, relation: Relation, claims: dic
     question = rule.question if rule else "measurement" if relation.kind == "basis" or detail and relation.differences[0].aspect == "age" else "publication"
     new = r.Comparison(id=_name(rule, relation), rev=1, project=project.project, rule=rule.id if rule else None, question=question, relation=relation.kind,
                        key=digest([relation.kind, since, said, detail]), governing=governing, other=other, also=also, since=relation.since,
-                       differences=tuple(map(_contrast, relation.differences)))
+                       differences=tuple(map(_contrast, relation.differences)), page=f"{r.named_id('source', relation.page[0])} {relation.page[1]}" if relation.page else None)
     if known is None or known.status == "closed":
         return new
     if known.status == "accepted" or known.key == new.key:
@@ -142,16 +147,27 @@ class Collection:
     claims: dict[str, r.Claim] = field(default_factory=dict)
     asides: dict[str, list[Passage]] = field(default_factory=dict)  # sentences that assert nothing, but may tell how a figure was measured
     replaced: set[str] = field(default_factory=set)
+    followed: set[str] = field(default_factory=set)  # sources whose next capture can change the answer, although nobody recorded anything
 
     def of(self, names: Iterable[str]) -> list[Passage]:
         for name in names:
             if name not in self.known:
-                found = list(_passages(self.store, self.project, name, self.glossary))
+                found = list(_passages(self.store, self.project, name, self.glossary, self.followed))
                 self.known[name] = [p for p, _, _ in found if p.said]
                 self.asides[name] = [p for p, _, _ in found if not p.said and p.form != "command"]
                 self.claims.update((p.id, c) for p, c, _ in found)
                 self.replaced.update(p.id for p, _, ended in found if ended)
         return [p for n in names for p in self.known[n]]
+
+
+def _silent(store: Store, name: str) -> str:
+    """Why nothing is known from a source."""
+    ident = r.named_id("source", name)
+    if current_view(store, ident) is None:
+        return "it was not captured yet, run kazproof snapshot"
+    if extracting.bare(store, [ident]):
+        return "it holds no page"
+    return "no statement was found on its pages" if ident in extracting.extracted(store) else "its pages were not read yet, run kazproof extract"
 
 
 def _apply(rule: Rule, pages: Collection, result: Compared, moment: str) -> tuple[list[Relation], set[str]]:
@@ -162,17 +178,22 @@ def _apply(rule: Rule, pages: Collection, result: Compared, moment: str) -> tupl
         result.notes.append({"source": name, "subject": f"rule {rule.id}", "reason": "not_approved", "detail": "it is not marked as approved and governs nothing"})
     for name in (*rule.authority, *rule.targets):
         if name not in barred and not pages.of([name]):
-            result.notes.append({"source": name, "subject": f"rule {rule.id}", "reason": "no_statements", "detail": "it has no recorded statements, run kazproof extract"})
+            result.notes.append({"source": name, "subject": f"rule {rule.id}", "reason": "no_statements", "detail": _silent(pages.store, name)})
+            pages.followed.add(name)  # Another capture can have a page.
     mine, theirs = pages.of([n for n in rule.authority if n not in barred]), pages.of(rule.targets)
     covered = {p.id for p in (*mine, *theirs) if Authority.covers(rule, pages.claims[p.id])}
     found = match(mine, theirs, moment)
-    relations = [*found.relations, *(replace(x, kind="disagreement") for x in (*peers(mine, moment), *peers(found.unmatched, moment)))]
-    relations = [x for x in relations if x.kind != "similar" and any(p and p.id in covered for p in (x.governing, x.other))]
-    result.unmatched[rule.id] = [p.id for p in found.unmatched if p.id in covered]
-    result.uncovered[rule.id] = [p.id for p in found.uncovered if p.id in covered]
+    alike = [x for x in found.relations if x.kind == "similar"]  # Words in common are no counterpart, so both sides count as having none.
+    paired = {x.governing.id for x in found.relations if x.kind != "similar" and x.governing}
+    unmatched = sorted([*found.unmatched, *(x.other for x in alike if x.other)], key=lambda p: p.at)
+    uncovered = sorted({p.id: p for p in (*found.uncovered, *(x.governing for x in alike if x.governing and x.governing.id not in paired))}.values(), key=lambda p: p.at)
+    relations = [*(x for x in found.relations if x.kind != "similar"), *(replace(x, kind="disagreement") for x in (*peers(mine, moment), *peers(unmatched, moment)))]
+    relations = [x for x in relations if any(p and p.id in covered for p in (x.governing, x.other))]
+    result.unmatched[rule.id] = [p.id for p in unmatched if p.id in covered]
+    result.uncovered[rule.id] = [p.id for p in uncovered if p.id in covered]
     result.skipped[rule.id] = dict(sorted(found.skipped.items()))
     result.totals[rule.id] = {**dict(sorted(Counter(x.kind for x in relations).items())), "unmatched": len(result.unmatched[rule.id]), "uncovered": len(result.uncovered[rule.id])}
-    return relations, {p.id for p in found.unmatched}
+    return relations, {p.id for p in unmatched}
 
 
 def _alone(pages: Collection, result: Compared, moment: str, governed_: list[tuple[Rule, set[str]]], paired: set[frozenset[str]]) -> tuple[list[Relation], str | None]:
@@ -189,12 +210,17 @@ def _alone(pages: Collection, result: Compared, moment: str, governed_: list[tup
     return [*relations, *doubts], until
 
 
+def _captures(store: Store, names: Iterable[str]) -> dict[str, str | None]:
+    """A recorded statement counts as long as its page has it. So another capture can change the answer, although nobody recorded anything."""
+    return {name: found.id if (found := latest_snapshot(store, r.named_id("source", name))) else None for name in sorted(names)}
+
+
 def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compared:
     """Compare again if a statement, a rule, a name or a date changed anything. Otherwise nothing is read or written."""
     result, glossary = Compared(), Glossary(project.terms)
     basis = {"engine": f"{VERSION}.{figures.VERSION}", "policy": policy_digest(project), "terms": digest(glossary.wire), "statements": store.last_change(affected.AUTHORED, ignoring=affected.EVALUATION), "withheld": store.mark}
     last = compared(store)
-    if last is not None and all(plain(last.stats.get(k)) == v for k, v in basis.items()) and last.stats["moment"] <= moment and (last.stats["until"] is None or moment < last.stats["until"]):
+    if last is not None and all(plain(last.stats.get(k)) == v for k, v in basis.items()) and _captures(store, plain(last.stats.get("captures") or {})) == plain(last.stats.get("captures")) and last.stats["moment"] <= moment and (last.stats["until"] is None or moment < last.stats["until"]):
         for name in SAVED:
             setattr(result, name, plain(last.stats[name]))
         return result
@@ -233,13 +259,13 @@ def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compa
                 _link(store, change, item)
         basis["statements"] = store.last_change(affected.AUTHORED, ignoring=affected.EVALUATION)
     until = min(filter(None, (next_boundary((p.scope for passages in pages.known.values() for p in passages), moment), passing)), default=None)
-    run.finish("completed", {**basis, "moment": moment, "until": until, **{n: getattr(result, n) for n in SAVED}})
+    run.finish("completed", {**basis, "captures": _captures(store, pages.followed), "moment": moment, "until": until, **{n: getattr(result, n) for n in SAVED}})
     return result
 
 
 def follow(store: Store, project: Project, moment: str, *, actor: str) -> Compared:
-    """Repeat the comparison with every evaluation, once somebody asked for one."""
-    return refresh(store, project, moment, actor=actor) if compared(store) is not None else Compared()
+    """Repeat the comparison with every evaluation, once somebody asked for one. That holds as well if nobody may go on from its results, because documents were withdrawn since."""
+    return refresh(store, project, moment, actor=actor) if store.ran("compare") else Compared()
 
 
 # Showing and answering --------------------------------------------------------------------------------------
@@ -322,11 +348,13 @@ def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rul
         wide = sorted({*extracting.extracted(store), *pages})
         read = extracting.unread(store, extracting.refresh(store, project, wide, actor=actor), wide)
         done = refresh(store, project, moment, actor=actor)
+        empty = extracting.bare(store, pages)
         rows = [row(store, c) for c in store.heads("comparison") if c.status != "closed" and rule in (None, c.rule) and (c.relation in wanted and (relations or c.status == "open"))]
         rows.sort(key=lambda x: (WORK.index(x["relation"]) if x["relation"] in WORK else len(WORK), at(x["other"] or x["governing"]), x["comparison"]))
         same = [[place(store, i) for i in group] for group in done.duplicates]
         lost = {name: {k: [place(store, i) for i in v] for k, v in getattr(done, name).items() if rule in (None, k)} for name in ("unmatched", "uncovered")}
-    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read + done.notes
+    known = {(g["source"], g["detail"]) for g in done.notes}
+    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read + done.notes + [g for g in empty if len(empty) == len(pages) and (g["source"], g["detail"]) not in known]
     lines = [] if ruled else ["No document governs these pages. They are compared with each other only."]
     for name, totals in done.totals.items():
         if rule in (None, name):
@@ -334,6 +362,8 @@ def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rul
             lines.append(f"{name}  {', '.join(shown) or 'nothing matches'}")
             lines.append(f"  {count(totals['unmatched'], 'statement')} without a governing one, {totals['uncovered']} governing without a page")
             lines += [f"  not compared: {n}, {why}" for why, n in done.skipped[name].items()]
+    if empty and len(empty) < len(pages):
+        lines.append(f"No page was found in {', '.join(g['source'] for g in empty)}")
     if rule is None and done.pages:
         lines.append(f"published pages  {', '.join(f'{n} {k}' for k, n in done.pages.items())}")
     if same:
@@ -341,7 +371,7 @@ def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rul
     listed, hidden = grouped(rows)
     lines += ["", *listed] if listed else []
     if hidden:
-        lines.append(f"{hidden} more groups in --json")
+        lines.append(f"{hidden} more groups in --json. After an audit, kazproof next hands out one after the other and kazproof inbox lists all of them")
     lines += [unread_line(g) for g in gaps[:SHOWN]]
     result = {"moment": moment, "totals": {k: v for k, v in done.totals.items() if rule in (None, k)}, "pages": done.pages if rule is None else {}, "skipped": done.skipped, "comparisons": rows, "duplicates": same, **lost}
     return dated(Outcome("compare", result, lines, "findings" if any(x["status"] == "open" and x["relation"] in WORK for x in rows) else "ok",
