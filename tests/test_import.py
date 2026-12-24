@@ -132,12 +132,12 @@ class ReconciliationTests(ImportCase):
         self.assertIn("does not say when it was made", note)
         self.assertNotRegex(note, "ledger|pass|declared")
         self.assertTrue(sentence(note), "in Arabic as well")
+        self.cli("import", self.config, ROOT / "examples/retention", "--map", "documents=absent", code=2)
 
     def test_notes_have_arabic_words(self):
         told = sentence("pass-2 lists F-4 in the groups R-1 and R-2. It is kept in R-1.")
         self.assertTrue(told)
         self.assertEqual([x in str(told) for x in ("pass-2", "F-4", "R-1", "R-2")], [True] * 4)
-        self.cli("import", self.config, ROOT / "examples/retention", "--map", "documents=absent", code=2)
 
 
 class RejectionTests(ImportCase):
