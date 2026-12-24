@@ -362,10 +362,19 @@ def named(words: Iterable[str], project: Path | None) -> Run:
             args = cli.resolve([str(project) if w == PROJECT else str(w) for w in words])
         except SystemExit:
             raise InvalidInput(said.getvalue().strip().rpartition("\n")[2]) from None
-    command = " ".join(x for x in (args.command, getattr(args, "action", None)) if x)
+    command = _command(args)
     free = [a for a in console()[command]._actions if (a.option_strings or a.nargs in ("?", "*")) and a.dest not in ("help", "json", "dry_run")]
     given = {a.option_strings[-1] if a.option_strings else str(a.metavar or a.dest) for a in free if getattr(args, a.dest, a.default) != a.default}
     return Run(command, bool(getattr(args, "dry_run", False)), frozenset(given))
+
+
+def _command(args: argparse.Namespace) -> str:
+    """The words of the command, however deep its group lies."""
+    at, found = cli.parser(), []
+    while group := next((a for a in at._actions if isinstance(a, argparse._SubParsersAction)), None):
+        found.append(getattr(args, group.dest))
+        at = group.choices[found[-1]]
+    return " ".join(found)
 
 
 @contextmanager
@@ -378,15 +387,18 @@ def _one_parser() -> Iterator[None]:
 @contextmanager
 def _kept(window: Window) -> Iterator[None]:
     """A person at the window whose settings are the same again afterwards."""
-    data, file = copy.deepcopy(window.home.data), window.home.place / "window.json"
+    home, file = window.home, window.home.place / "window.json"
+    known, unread, problem = copy.deepcopy(home.data), home.unread, home.problem
     before = file.read_bytes() if file.is_file() else None
     try:
         yield
     finally:
-        if window.home.data != data or before is not None and (not file.is_file() or file.read_bytes() != before):
-            window.home.data = data
-            if before is not None:
+        with home.lock:
+            if before is None:
+                file.unlink(missing_ok=True)
+            elif not file.is_file() or file.read_bytes() != before:
                 file.write_bytes(before)
+            home.known, home.unread, home.problem, home.stamp = known, unread, problem, home._stamp()
 
 
 def pressed(window: Window, base: Path, project: str, actions: Mapping[str, Action] | None = None, *, told: Mapping[str, Collection[Any]] = {}) -> dict[str, Pressed]:
@@ -609,9 +621,9 @@ def unproven(run: Run, harmless: Collection[Run]) -> frozenset[str] | None:
 
 
 def _part(file: str, other: str) -> bool:
-    """The file itself, its folder, or the new state of the file before it takes the place of the old one."""
+    """The file itself, its folder, the file that says whose turn it is to write, or the new state of the file before it takes the place of the old one."""
     folder = file.rpartition("/")[0]
-    return other in (file, folder) or other.startswith(f"{folder}/.tmp-") and "/" not in other[len(folder) + 1:]
+    return other in (file, folder, f"{file}.lock") or other.startswith(f"{folder}/.tmp-") and "/" not in other[len(folder) + 1:]
 
 
 def page_of(address: str, pages: Iterable[Page]) -> Page | None:

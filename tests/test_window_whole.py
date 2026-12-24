@@ -20,7 +20,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests"), str(ROOT / "tools")]
 
 from kazproof.interfaces.window import server
 from kazproof.interfaces.window.actions import PROJECT, Action, option, words
-from support import whole
+from support import prompts, whole
 from support.browser import CHROME, Browser
 from support.causes import CauseCase
 from support.project import source_toml
@@ -42,6 +42,7 @@ CONSOLE = {
     "snapshot": "Each check reads the documents first, so there is no step for a person in between.",
     "extract": "Each check finds the statements in the documents that it read, so there is no step for a person in between.",
     "sources": "The list of the documents shows what was read of each source and what was not.",
+    "export": "It writes the history into a file for an empty state of the same project. In the window a backup keeps everything that is stored, and can be put back.",
     "claims": "It reads a file that is written by hand in an editor. In the window a person links one piece of evidence to a statement.",
     "inbox": "The overview counts this work. The page of the corrections lists the causes with their next step, and the review lists the rest.",
     "review list": "The list of the review shows the same statements and can search them.",
@@ -88,7 +89,7 @@ class WindowTests(WindowCase, CauseCase):
 
     def told(self) -> dict[str, Collection[Any]]:
         """What a page makes and no answer tells: a change of the settings, folders that a person chose, and a backup."""
-        return {"edits": ['[{"at": "as_of", "to": "2027-07-03T00:00:00Z"}]'], "path": [str(self.base / "help")], "folder": [str(self.base)], "backup": [str(self.base / "saved")]}
+        return {"edits": ['[{"at": "as_of", "to": "2027-07-03T00:00:00Z"}]'], "path": [str(self.base / "help")], "folder": [str(self.base), str(self.base / "release")], "backup": [str(self.base / "saved")]}
 
     def setUp(self):
         super().setUp()
@@ -105,6 +106,7 @@ class WindowTests(WindowCase, CauseCase):
             self.cli("settings", "change", self.config, "--with", self.write("new.toml", self.config.read_text(encoding="utf-8") + "# Checked every month\n"))
         self.cli("inbox", self.config, "--as", "lee", code=None)  # leaves a copy for this reader
         self.cli("workspace", "backup", self.config, self.base / "saved")
+        prompts.release(self.base / "release")
         if "workspace swap" in whole.known_commands():  # leaves a former state
             former = json.loads(self.cli("init", self.config, "--aside", "--json"))["result"]["aside"]
             self.cli("workspace", "swap", self.config, former)
@@ -119,6 +121,18 @@ class WindowTests(WindowCase, CauseCase):
         tried, harmless = whole.asked(self.window, self.base, self.known(), asker=Asker(self.base, self.told()), seen=seen)
         problems = whole.changes_wrong(self.window.actions, seen, tried, harmless, OWN)
         self.assertEqual(problems, [], told(problems))
+
+    def test_a_prompt_for_folders_changes_nothing(self):
+        """The check above gives the project to each action that can take one. This one can also be asked for folders without a project, and that is another way through it."""
+        self.assertEqual([a.name for a in self.window.actions.values() if not a.long and "project" in a.properties and {"documents", "place"} & a.properties.keys() and "project" not in a.needs], ["agents.work"])
+        self.fill()
+        before = whole.photograph(self.base)
+        given = {"documents": [str(self.base / "help")], "deciding": [str(self.base / "product")], "languages": ["en"], "place": str(self.base), "name": "fresh"}
+        for more in ({"task": "first"}, {"task": "earlier", "earlier": str(self.base / "saved")}):
+            with self.subTest(more), Watch(self.base) as watch:
+                self.assertIn("fresh", self.window.ask("agents.work", {**given, **more, "language": "en"})["outcome"]["result"]["text"])
+            self.assertEqual((watch.written, watch.opened, watch.started, watch.lasting, watch.refused), ([], [], [], [], []))
+        self.assertEqual(whole.photograph(self.base), before)
 
     def test_work_would_be_noticed_if_it_was_asked(self):
         """Whether the check above can be trusted: each action that is work is asked in turn, as if somebody had forgotten to say that it is work."""
@@ -382,6 +396,7 @@ class MadeUpTests(WindowCase):
             "made.quiet": (quiet, ident, {}, ""), "made.beside": (beside, ident, {}, "it is asked, and it changed note.txt"), "made.undone": (undone, ident, {}, "it is asked, and it changed short.txt"),
             "made.rarely": (rarely, {**ident, "id": words("ID")}, {}, "it is asked, and it changed project.toml"), "made.refused": (refused, ident, {}, "it never gave an answer"),
             "made.person": (person, {"person": words("Name of the person")}, {"made.person": "home/window.json"}, ""), "made.loud": (person, {"person": words("Name of the person")}, {}, "it is asked, and it changed home/window.json"),
+            "made.other": (lambda context, given: (context.home.set(person="Rana"), (context.home.place / "other.json.lock").write_text("x"), {})[2], ident, {"made.other": "home/window.json"}, "it is asked, and it changed home/other.json.lock"),
             "made.never": (quiet, ident, {"made.never": "home/window.json"}, "it is said to keep a setting, and it never did"),
             "made.both": (lambda context, given: (beside(context, given), person(context, given))[1], {**ident, "person": words("Name of the person")}, {"made.both": "home/window.json"}, "it is asked, and it changed note.txt. It has to be started"),
             "made.console": (lambda context, given: context.run("init", PROJECT), ident, {}, "it is asked, and it changed .kazproof"),
