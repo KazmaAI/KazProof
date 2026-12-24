@@ -5,7 +5,9 @@ import argparse
 import csv
 import json
 from pathlib import Path
+import signal
 import sys
+import threading
 
 from .. import __version__
 from ..app import find, focus, summary
@@ -185,7 +187,16 @@ def serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _stop_in_order() -> None:
+    """A service that cancels a job sends a signal that would end the program at once. It then ends as it does after Ctrl+C, so that temporary folders are removed."""
+    if threading.current_thread() is threading.main_thread():
+        for name in ("SIGTERM", "SIGBREAK"):  # The second one is that of Windows.
+            if (number := getattr(signal, name, None)) is not None and signal.getsignal(number) is signal.SIG_DFL:
+                signal.signal(number, signal.default_int_handler)
+
+
 def main(argv: list[str] | None = None) -> int:
+    _stop_in_order()
     args = resolve(argv)
     if args.command == "agent" and args.action == "serve":
         return serve(args)

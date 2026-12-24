@@ -135,6 +135,22 @@ class AuthoringTests(ProjectCase):
         self.assertEqual([p["path"] for p in report["unresolved"]], ["guide.ar.md"])
         self.assertEqual(self.store().get("occ:help-en").locator.start_line, 3)
 
+    def test_a_sentence_that_nobody_has_found_is_a_question_and_no_finding(self):
+        """The claim is wrong, but the page does not say it. As soon as the page does, there is something to correct."""
+        text = (self.base / "help/guide.md").read_text(encoding="utf-8")
+        self.write("help/guide.md", "Nothing about it.\n")
+        self.cli("snapshot", self.config)
+        self.cli("claims", self.config, self.claims, code=3)
+        self.cli("audit", self.config, code=None)
+
+        def found() -> list[str]:
+            return [store.get(d).occurrence.partition("@")[0] for store in [self.store()] for f in store.heads("finding") if f.status == "open" for d in f.decisions]
+        self.assertNotIn("occ:help-en", found())
+        self.assertIn("contradicted", {d.verdict for d in self.store().heads("decision") if d.occurrence.startswith("occ:help-en@")})
+        self.write("help/guide.md", text)
+        self.cli("watch", self.config, code=None)
+        self.assertIn("occ:help-en", found())
+
     def test_edits_revise_and_removals_keep_history(self):
         self.cli("snapshot", self.config)
         self.cli("claims", self.config, self.claims)

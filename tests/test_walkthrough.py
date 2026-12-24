@@ -23,9 +23,9 @@ from unittest.mock import patch
 
 from kazproof.sources import fetch
 from support import reference, reported
-from support.project import ProjectCase
+from support.project import GIT, ProjectCase
 
-PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md", "LIVE.md", "RELEASE.md", "REPORTS.md", "BACKLOG.md", "ASSISTANCE.md", "AGENT-ACCESS.md")]
+PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md", "LIVE.md", "RELEASE.md", "REPORTS.md", "BACKLOG.md", "ASSISTANCE.md", "AGENT-ACCESS.md", "CHECKS.md")]
 # What another day or another run changes: dates of captures, baselines and approvals, and digests over them.
 DAILY = {r"(?m)(?<=the capture of )[\d-]{10}|(?<=^since )[\d-]{10}|(?<= by )(\w+ on )[\d-]{10}": r"\g<1>2027-07-01", r"(?<= USD until )[\d-]{10}": "2027-08-31", r"(?m)^[\d-]{10}T[\d:]{8}Z(?=  )": "2027-07-01T09:00:00Z", r"(?m)^(manifest +)[0-9a-f]{64}": r"\g<1>" + "e0b9" * 16}
 FROZEN = ("5a1f386ccfcd045bea6e1dca", "91c07d35be2246f8a03d61b2", "d84b20f6715a9cce3f0e7a18", "2e6f9b1047cd83a5f1b2906c")  # stand for the baselines of a page, in their order
@@ -94,8 +94,11 @@ class WalkthroughTests(ProjectCase):
                 for line in body.splitlines():
                     if line.startswith("$ kazproof "):
                         # A refusal is a part of the story. An unexpected one differs from the page.
-                        out = self.cli(*shlex.split(UNTIL.sub(later, line[11:])), code=(0, 1, 2, 3))
+                        asked = re.sub(r"\$\(git ([^)]*)\)", lambda m: self.git(root, *m[1].split()), line[11:])
+                        out = self.cli(*shlex.split(UNTIL.sub(later, asked)), code=(0, 1, 2, 3))
                         text.append(f"{line}\n{(out + self.stderr).rstrip()}\n")
+                    elif line.startswith("$ git "):  # with a fixed author and time, so that commits have the same names every day
+                        text.append(f"{line}\n{self.git(root, *shlex.split(line[6:]))}".rstrip() + "\n")
                     elif line.startswith("$ python "):
                         with patch.object(sys, "argv", shlex.split(line[9:])):
                             runpy.run_path(str(root / sys.argv[0]), run_name="__main__")
@@ -147,6 +150,10 @@ class WalkthroughTests(ProjectCase):
 
     def test_agent_access(self):
         self.shown(PAGES[9], 5)
+
+    @unittest.skipUnless(GIT, "needs git")
+    def test_checks_of_changes(self):
+        self.shown(PAGES[10], 6)
 
     def test_examples_are_untouched(self):
         self.assertEqual([str(p) for p in reference.ROOT.parent.rglob(".kazproof")], [])

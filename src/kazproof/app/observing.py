@@ -300,6 +300,37 @@ def follow(store: Store, project: Project, moment: str, *, actor: str, full: boo
     return result
 
 
+@dataclass
+class Seen:
+    """What the newest captures change for a reader, as data."""
+
+    result: dict[str, Any]
+    affected: Affected
+    missing: list[dict[str, Any]]
+    worse: bool  # whether anything needs attention that did not before
+    complete: bool
+    run: str | None
+
+
+def effects(store: Store, project: Project, moment: str, reports: list[dict[str, Any]], *, actor: str, full: bool = False) -> Seen:
+    done = follow(store, project, moment, actor=actor, full=full)
+    base, affected, rows = done.base, done.affected, done.rows
+    gaps = unlinked(store, affected) if base is not None else []
+    groups = related(store, rows)
+    for group in groups:
+        group["titles"] = [title(store, m) for m in group["members"]]
+    missing = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + done.notes
+    missed = sum(x["unexplained"] for x in rows)
+    if missed:
+        missing.append({"source": "", "subject": "dependency index", "reason": "missed_invalidation",
+                        "detail": f"{missed} answers changed that the incremental comparison would not have rechecked. This run corrected them"})
+    result = {"base": base["moment"] if base else None, "moment": moment, "full": affected.full or ("requested" if full else ""), "assessed": done.assessed,
+              "quiet": affected.quiet, "changes": plain([c for s in affected.sources for c in s.changes]), "policy": affected.policy,
+              "direct": rows, "comparisons": done.opened, "undocumented": done.unnamed, "gaps": gaps, "related": groups, "standing": standing(store)}
+    worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows) or bool(done.opened) or bool(done.unnamed)
+    return Seen(result, affected, missing, worse, not missed and completeness(reports) == "complete", done.run)
+
+
 LISTS = ("changes", "direct", "comparisons", "undocumented", "gaps", "related")
 
 
@@ -326,29 +357,15 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
         reports = take(store, project, project.sources, actor=actor, capture=capture)
         if not record and keep:
             preview.enter_context(store.preview())
-        done = follow(store, project, moment, actor=actor, full=full)
-        base, affected, rows = done.base, done.affected, done.rows
-        gaps = unlinked(store, affected) if base is not None else []
-        groups = related(store, rows)
-        for group in groups:
-            group["titles"] = [title(store, m) for m in group["members"]]
-        state = standing(store)
-    missing = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + done.notes
-    missed = sum(x["unexplained"] for x in rows)
-    if missed:
-        missing.append({"source": "", "subject": "dependency index", "reason": "missed_invalidation",
-                        "detail": f"{missed} answers changed that the incremental comparison would not have rechecked. This run corrected them"})
-    result = {"base": base["moment"] if base else None, "moment": moment, "full": affected.full or ("requested" if full else ""), "assessed": done.assessed,
-              "quiet": affected.quiet, "changes": plain([c for s in affected.sources for c in s.changes]), "policy": affected.policy,
-              "direct": rows, "comparisons": done.opened, "undocumented": done.unnamed, "gaps": gaps, "related": groups, "standing": state, "recorded": record}
+        seen = effects(store, project, moment, reports, actor=actor, full=full)
+    result, missing = {**seen.result, "recorded": record}, seen.missing
     if limit is not None:
         result = _cut(result, limit)
-    lines, hidden = present(result, affected)
+    lines, hidden = present(result, seen.affected)
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     lines += [f"Incomplete: {x['source']} {x['subject']} ({x['reason']}) {x['detail']}".rstrip() for x in missing[:GAPS]]
-    lines.append(f"Standing: {summary_line(state)}" if record else f"A watch would leave: {summary_line(state)}. Nothing was recorded")
-    worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows) or bool(done.opened) or bool(done.unnamed)
-    return dated(Outcome(command, result, lines, "findings" if worse else "ok", completeness="partial" if missed or completeness(reports) != "complete" else "complete", run=done.run if record else None,
+    lines.append(f"Standing: {summary_line(result['standing'])}" if record else f"A watch would leave: {summary_line(result['standing'])}. Nothing was recorded")
+    return dated(Outcome(command, result, lines, "findings" if seen.worse else "ok", completeness="complete" if seen.complete else "partial", run=seen.run if record else None,
                          revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=missing, suppressed=hidden + max(0, len(missing) - GAPS)), reports)
 
 

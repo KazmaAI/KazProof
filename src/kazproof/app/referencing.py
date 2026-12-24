@@ -85,6 +85,32 @@ def _described(spec: Reference, made: Table | None, reason: str, view: View, pla
             "left_out": [{"name": n, "reason": why} for n, why in made.left_out] if made else [], "places": [p["place"] for p in places if p["reference"] == spec.id]}
 
 
+def examine(project: Project, views: Mapping[str, View], chosen: Mapping[str, Reference], *, edited: bool = False) -> tuple[dict[str, tuple[Table | None, str]], list[dict[str, Any]], list[dict[str, str]], dict[str, dict[str, tuple[str, str]]]]:
+    """The tables themselves, what became of them in the pages, pages that could not be read, and the pages with new tables."""
+    known = {x.id: x for x in project.references}
+    tables = {n: _made(project, x, views) for n, x in chosen.items()}
+    rows: list[dict[str, Any]] = []
+    unread: list[dict[str, str]] = []
+    changes: dict[str, dict[str, tuple[str, str]]] = defaultdict(dict)
+    for source, path, view in _pages(project, views):
+        try:
+            raw = view.text(path).text
+            if generated.NAME not in raw:
+                continue
+            new, offset = raw, 0
+            for row, region, text in _places(project, source, path, view, chosen, known, tables):
+                rows.append(row)
+                if region is not None and (row["state"] in WRITES or edited and row["state"] == "edited"):
+                    new = new[:region.start + offset] + text + new[region.end + offset:]
+                    offset += len(text) - (region.end - region.start)
+            if new != raw:
+                whole = _utf8(view, path)  # with its byte order mark
+                changes[source][path] = whole, whole[:len(whole) - len(raw)] + new
+        except InvalidInput as error:
+            unread.append({"place": f"{source}/{path}", "reason": str(error)})
+    return tables, rows, unread, changes
+
+
 def references(config: Path, names: Collection[str] = (), *, output: Path | None = None, edited: bool = False, state_dir: Path | None = None) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     known = {x.id: x for x in project.references}
@@ -99,26 +125,7 @@ def references(config: Path, names: Collection[str] = (), *, output: Path | None
             if (view := current_view(store, r.named_id("source", source.id))) is None:
                 raise InvalidInput(f"{source.id} has no snapshot yet, run kazproof snapshot first")
             views[source.id] = view
-        tables = {n: _made(project, x, views) for n, x in chosen.items()}
-        rows: list[dict[str, Any]] = []
-        unread: list[dict[str, str]] = []
-        changes: dict[str, dict[str, tuple[str, str]]] = defaultdict(dict)
-        for source, path, view in _pages(project, views):
-            try:
-                raw = view.text(path).text
-                if generated.NAME not in raw:
-                    continue
-                new, offset = raw, 0
-                for row, region, text in _places(project, source, path, view, chosen, known, tables):
-                    rows.append(row)
-                    if region is not None and (row["state"] in WRITES or edited and row["state"] == "edited"):
-                        new = new[:region.start + offset] + text + new[region.end + offset:]
-                        offset += len(text) - (region.end - region.start)
-                if new != raw:
-                    whole = _utf8(view, path)  # with its byte order mark
-                    changes[source][path] = whole, whole[:len(whole) - len(raw)] + new
-            except InvalidInput as error:
-                unread.append({"place": f"{source}/{path}", "reason": str(error)})
+        tables, rows, unread, changes = examine(project, views, chosen, edited=edited)
         described = [_described(x, *tables[n], views[x.source], rows) for n, x in chosen.items()]
     patches = {source: patch.make_all(x) for source, x in sorted(changes.items())}
     states = Counter(x["state"] for x in rows)

@@ -1,0 +1,41 @@
+# An example. It does nothing here. To use it, copy it to .github/workflows/ of your own repository.
+# Before that, create the repository variable KAZPROOF with the address of a version that you trust, such as a wheel in your own package index.
+name: Documents
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: documents-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # KazProof is installed before anything of the change is on the disk. Otherwise the change could replace it.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install KazProof
+        env:
+          KAZPROOF: ${{ vars.KAZPROOF }}
+        run: python -m pip install "$KAZPROOF"
+      # The whole history is needed to find out what a merge would give.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check what the change does to the documents
+        env:
+          BASE: origin/${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          FOLDER: ${{ runner.temp }}/kazproof
+        run: |
+          code=0
+          kazproof change check project.toml --base "$BASE" --head "$HEAD" --output "$FOLDER" || code=$?
+          if [ -f "$FOLDER/comment.en.md" ]; then cat "$FOLDER/comment.en.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          # 1 means that something was found. This job only gives advice, so that does not fail it.
+          # Any other code means that the check did not work or is not complete. That is never shown as a success.
+          if [ "$code" -eq 1 ]; then exit 0; fi
+          exit "$code"

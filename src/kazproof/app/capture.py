@@ -135,11 +135,13 @@ def _last(store: Store, project: Project, source: Source, why: str = "", asked: 
     return _report(source, snapshot, False, gaps, why, captured)
 
 
-def take(store: Store, project: Project, sources: Iterable[Source], *, actor: str, capture: bool = True, retry: bool = False, asked: bool = False) -> list[dict[str, Any]]:
+def take(store: Store, project: Project, sources: Iterable[Source], *, actor: str, capture: bool = True, retry: bool = False, asked: bool = False,
+         read: Callable[[Source, Sink], Manifest | None] | None = None) -> list[dict[str, Any]]:
     """Capture each source on its own. One unavailable source never hides or deletes another.
 
     Originals come before their translations. If both changed, the translation is then not the older one. Published pages come after the pages that they were made from.
     Without `capture` the reports tell the state of the last captures, so that a gap in one of them stays visible. With `asked`, reading the sources is the purpose and not a preparation.
+    `read` replaces the usual way to read a source that is no published site. If it returns nothing, the last capture stands for the source.
     """
     reports, wanted = [], list(sources)
     if not capture:
@@ -154,7 +156,13 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
         ranks = {}
     for source in sorted(wanted, key=lambda s: ranks.get(s.id, 0)):
         try:
-            manifest = _ask(store, project, source, store.blobs.put, retry) if source.kind == "live" else ADAPTERS[source.kind](source, project.languages[0], store.blobs.put)
+            if source.kind == "live":
+                manifest = _ask(store, project, source, store.blobs.put, retry)
+            elif read is None:
+                manifest = ADAPTERS[source.kind](source, project.languages[0], store.blobs.put)
+            elif (manifest := read(source, store.blobs.put)) is None:
+                reports.append(_last(store, project, source))
+                continue
         except NotPermitted as error:
             reports.append(_last(store, project, source, str(error), asked))
             continue

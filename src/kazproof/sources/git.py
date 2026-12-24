@@ -1,11 +1,13 @@
 """Read committed trees through Git object commands. The working copy, hooks and filters are never used."""
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterable, Iterator
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import unicodedata
 
 from ..domain.errors import Incomplete, InvalidInput
 from ..domain.records import Gap
@@ -15,6 +17,7 @@ from .files import language_of, policy_of
 from .manifest import Entry, Ignored, Manifest, Sink, content_entry, entry_gaps
 
 VERSION = "1"
+OWN = ".git"  # where a repository keeps itself
 TIMEOUT = 120
 _SAFE = ("-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-c", "protocol.allow=never",
          "-c", "core.pager=cat", "-c", "credential.helper=", "--no-optional-locks", "--no-replace-objects")
@@ -24,10 +27,10 @@ class MissingRevision(Incomplete):
     """The requested commit is absent, for example in a shallow or unfetched clone."""
 
 
-def _environment() -> dict[str, str]:
+def _environment(**more: str) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1",
-               LC_ALL="C", GIT_PAGER="cat")
+               LC_ALL="C", GIT_PAGER="cat", **more)
     return env
 
 
@@ -38,16 +41,21 @@ def _command(root: Path, *args: str) -> list[str]:
     return [program, *_SAFE, "-C", str(root), *args]
 
 
-def run(root: Path, *args: str) -> bytes:
+def call(root: Path, *args: str, answers: Collection[int] = (0,), **environment: str) -> tuple[int, bytes]:
+    """Exit code and output. `answers` are the codes that are an answer and not a failure."""
     try:
-        done = subprocess.run(_command(root, *args), env=_environment(), stdin=subprocess.DEVNULL, capture_output=True,
+        done = subprocess.run(_command(root, *args), env=_environment(**environment), stdin=subprocess.DEVNULL, capture_output=True,
                               timeout=TIMEOUT, check=False)
     except subprocess.TimeoutExpired:
         raise Incomplete(f"git {args[0]} did not finish in {TIMEOUT} seconds") from None
-    if done.returncode:
+    if done.returncode not in answers:
         message = done.stderr.decode("utf-8", "replace").strip().splitlines()
         raise Incomplete(f"git {args[0]} failed: {message[-1] if message else 'no message'}")
-    return done.stdout
+    return done.returncode, done.stdout
+
+
+def run(root: Path, *args: str) -> bytes:
+    return call(root, *args)[1]
 
 
 def resolve(root: Path, revision: str) -> str:
@@ -64,7 +72,11 @@ def resolve(root: Path, revision: str) -> str:
 
 def tree(root: Path, commit: str) -> Iterator[tuple[str, str, str, int | None, bytes]]:
     """Yield mode, type, object, size and raw path below the source directory."""
-    for row in run(root, "ls-tree", "-r", "-z", "-l", commit).split(b"\0"):
+    return _tree(run(root, "ls-tree", "-r", "-z", "-l", commit))
+
+
+def _tree(listing: bytes) -> Iterator[tuple[str, str, str, int | None, bytes]]:
+    for row in listing.split(b"\0"):
         if row:
             meta, _, path = row.partition(b"\t")
             mode, form, name, size = meta.decode("ascii").split()
@@ -112,11 +124,16 @@ def capture(source: Source, default_language: str, sink: Sink) -> Manifest:
     if not source.root.is_dir():
         raise Incomplete(f"source {source.id} directory is missing or unreadable")
     commit = resolve(source.root, source.revision or "HEAD")
+    return collect(source.root, tree(source.root, commit), commit, source, default_language, sink)
+
+
+def collect(objects: Path, rows: Iterable[tuple[str, str, str, int | None, bytes]], revision: str, source: Source, default_language: str, sink: Sink) -> Manifest:
+    """Read the wanted files of a tree. `objects` is the repository that holds their content."""
     entries: list[Entry] = []
     ignored: list[Ignored] = []
     gaps: list[Gap] = []
     wanted: list[tuple[str, str]] = []
-    for mode, form, name, size, raw in tree(source.root, commit):
+    for mode, form, name, size, raw in rows:
         path = _name(raw)
         if path is None:
             gaps.append(Gap(subject=raw.decode("utf-8", "backslashreplace"), reason="unsafe_path"))
@@ -132,10 +149,144 @@ def capture(source: Source, default_language: str, sink: Sink) -> Manifest:
             entries.append(Entry(path=path, status="too_large", size=size, detail=f"limit {source.max_file_bytes} bytes"))
         else:
             wanted.append((path, name))
-    for (path, _), data in zip(wanted, read_objects(source.root, [name for _, name in wanted]), strict=True):
+    for (path, _), data in zip(wanted, read_objects(objects, [name for _, name in wanted]), strict=True):
         entries.append(content_entry(path, data, language_of(source, path, default_language), sink))
     entries.sort(key=lambda e: e.path)
     ignored.sort(key=lambda e: e.path)
     gaps = sorted([*gaps, *entry_gaps(entries)], key=lambda g: (g.subject, g.reason))
-    return Manifest(source=source.id, adapter="git", adapter_version=VERSION, revision=commit, policy=policy_of(source),
+    return Manifest(source=source.id, adapter="git", adapter_version=VERSION, revision=revision, policy=policy_of(source),
                     entries=tuple(entries), ignored=tuple(ignored), gaps=tuple(gaps))
+
+
+def alike(name: str) -> str:
+    """One form for all names that some disk takes for the same."""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold()).rstrip(" .")
+
+
+class Trees:
+    """Trees of a repository and what a merge would make of them.
+
+    Everything runs in an empty repository of its own that only borrows the objects. So nothing is written to the audited one, and its settings, attributes and hooks do not count.
+    """
+
+    def __init__(self, repository: Path, folder: Path):
+        run(repository, "rev-parse", "--git-dir")
+        bare = self._line(run(repository, "rev-parse", "--is-bare-repository")) == "true"
+        self.top = Path(self._line(run(repository, "rev-parse", "--absolute-git-dir" if bare else "--show-toplevel")))
+        self.own = self.top if bare else self.top / OWN
+        self._found: dict[tuple[str, str], tuple[str, str] | None] = {}  # A tree never changes.
+        borrowed = self._line(run(self.top, "rev-parse", "--path-format=absolute", "--git-path", "objects"))
+        form = self._line(run(self.top, "rev-parse", "--show-object-format"))
+        self.folder = folder
+        folder.mkdir()
+        call(folder, "init", "--quiet", "--bare", "--template=", f"--object-format={form}", ".", GIT_CONFIG_GLOBAL=os.devnull)
+        (folder / "objects" / "info").mkdir(exist_ok=True)
+        (folder / "objects" / "info" / "alternates").write_bytes(borrowed.encode("utf-8") + b"\n")
+
+    @staticmethod
+    def _line(output: bytes) -> str:
+        try:
+            text = output.decode("utf-8").removesuffix("\n").removesuffix("\r")
+        except UnicodeDecodeError:
+            raise Incomplete("the path of the repository is not UTF-8") from None
+        if "\n" in text or text.startswith('"'):
+            raise Incomplete("the path of the repository has signs that git cannot borrow objects through")
+        return text
+
+    def _ask(self, *args: str, answers: Collection[int] = (0,), **environment: str) -> tuple[int, bytes]:
+        return call(self.folder, *args, answers=answers, GIT_CONFIG_GLOBAL=os.devnull, **environment)
+
+    def commit(self, name: str) -> str:
+        """Names are those of the repository itself."""
+        return resolve(self.top, name)
+
+    def _parents(self, commit: str) -> list[str]:
+        head = self._ask("cat-file", "commit", commit)[1].partition(b"\n\n")[0]
+        return [x[7:].decode("ascii") for x in head.split(b"\n") if x.startswith(b"parent ")]
+
+    def of(self, commit: str) -> str:
+        return self._ask("rev-parse", "--verify", "--quiet", "--end-of-options", commit + "^{tree}")[1].decode("ascii").strip()
+
+    def contains(self, head: str, base: str) -> bool:
+        """Whether `head` was made from `base`. The history between them has to be there, except behind a merge of both."""
+        if head == base or base in self._parents(head):
+            return True
+        try:
+            return self._ask("merge-base", "--is-ancestor", base, head, answers=(0, 1))[0] == 0
+        except Incomplete:
+            raise MissingRevision("the history between base and head is not complete here, fetch all of it first") from None
+
+    def merged(self, base: str, head: str) -> str:
+        """The tree that a merge of `head` into `base` gives."""
+        if self.contains(head, base):
+            return self.of(head)
+        try:
+            code, output = self._ask("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, head, answers=(0, 1))
+        except Incomplete as error:
+            raise Incomplete(f"base and head could not be merged for the check, which needs git 2.38 and the whole history. {error}") from None
+        name, *paths = output.split(b"\0")
+        if code:
+            shown = ", ".join(x.decode("utf-8", "backslashreplace") for x in paths[:5] if x)
+            raise Incomplete(f"base and head change the same lines, so there is no result to check until somebody merges them: {shown}")
+        return name.decode("ascii").strip()
+
+    def staged(self) -> str:
+        """The tree of what would be committed next. A hook names another index if only some files are committed."""
+        given = os.environ.get("GIT_INDEX_FILE")
+        index = Path(given).absolute() if given else Path(self._line(run(self.top, "rev-parse", "--path-format=absolute", "--git-path", "index")))
+        copy = self.folder / "staged"
+        try:
+            shutil.copyfile(index, copy)
+        except FileNotFoundError:
+            raise Incomplete("nothing is staged in this repository yet") from None
+        try:
+            return self._ask("write-tree", GIT_INDEX_FILE=str(copy))[1].decode("ascii").strip()
+        except Incomplete as error:
+            raise Incomplete(f"what is staged cannot be read, for example because of an unfinished merge. {error}") from None
+
+    def find(self, tree: str, path: str) -> tuple[str, str] | None:
+        """Kind and name of the object at a path. The content of a submodule belongs to another repository."""
+        if (tree, path) not in self._found:
+            self._found[tree, path] = self._find(tree, path)
+        return self._found[tree, path]
+
+    def _find(self, tree: str, path: str) -> tuple[str, str] | None:
+        code, output = self._ask("rev-parse", "--verify", "--quiet", "--end-of-options", f"{tree}:{path}" if path else tree, answers=(0, 1))
+        if code:
+            return None
+        name = output.decode("ascii").strip()
+        code, form = self._ask("cat-file", "-t", name, answers=(0, 128))
+        return ("commit" if code else form.decode("ascii").strip()), name
+
+    def holds(self, tree: str, path: str) -> bool:
+        """Whether a checkout of this tree can decide what lies at a path of the disk. Some disks take names for the same that differ in case or in how letters are made."""
+        level = [tree]
+        for part in path.split("/"):
+            same = [(form, ident) for one in level for _, form, ident, _, raw in self._rows(one, recursive=False) if alike(raw.decode("utf-8", "replace")) == alike(part)]
+            if any(form != "tree" for form, _ in same):
+                return True  # A file, or a link or another repository, behind which anything can lie.
+            level = [ident for _, ident in same]
+        return bool(level)
+
+    def data(self, tree: str, path: str, limit: int) -> bytes | None:
+        """A file, or nothing if there is none. A link counts as none."""
+        folder, _, name = path.rpartition("/")
+        above = self.find(tree, folder)
+        if above is None or above[0] != "tree":
+            return None
+        for mode, form, ident, size, raw in self._rows(above[1], recursive=False):
+            if raw == name.encode("utf-8") and form == "blob" and mode != "120000":
+                if size is None or size > limit:
+                    raise InvalidInput(f"{path} exceeds {limit} bytes")
+                return next(read_objects(self.folder, [ident]))
+        return None
+
+    def _rows(self, tree: str, *, recursive: bool = True) -> Iterator[tuple[str, str, str, int | None, bytes]]:
+        return _tree(self._ask("ls-tree", *(["-r"] if recursive else []), "-z", "-l", tree)[1])
+
+    def capture(self, tree: str, folder: str, revision: str, source: Source, default_language: str, sink: Sink) -> Manifest:
+        """The files of a source in this tree. `revision` names the commit that a reader can look up."""
+        found = self.find(tree, folder)
+        if found is None or found[0] != "tree":
+            raise Incomplete(f"the folder of {source.id} does not exist in this revision" if found is None else f"the folder of {source.id} is a link, a file or another repository in this revision")
+        return collect(self.folder, self._rows(found[1]), revision, source, default_language, sink)

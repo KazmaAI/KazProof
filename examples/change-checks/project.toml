@@ -1,0 +1,31 @@
+schema = 1
+project = "change-checks"
+languages = ["en", "ar"]
+as_of = "2027-07-02T00:00:00Z"
+
+[[sources]]
+id = "product"
+kind = "files"
+root = "product"
+role = "behavior"
+
+[[sources]]
+id = "guide"
+kind = "files"
+root = "guide"
+role = "publication"
+
+[sources.locales]
+en = ["en/**"]
+ar = ["ar/**"]
+
+[[translations]]
+id = "guide"
+source = "guide"
+pages = [{ from = "{lang}/{page}.md", to = "{lang}/{page}.md" }]
+
+# How a proposed change is checked. The version of the branch that the change is made for counts.
+[change]
+claims = ["claims.toml"]
+extract = []
+comment = true

@@ -18,7 +18,7 @@ from ..domain import records as r
 from ..domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
 from ..domain.wire import canonical, digest, digest_bytes, loads, utc_text
 from . import database
-from .blobs import BlobStore, write_atomic
+from .blobs import BlobStore, Layered, write_atomic
 
 Clock = Callable[[], datetime]
 LEASE = timedelta(minutes=10)
@@ -190,12 +190,14 @@ class Change:
 
 
 class Store:
-    def __init__(self, root: Path, db: sqlite3.Connection, *, readonly: bool, clock: Clock):
+    def __init__(self, root: Path, db: sqlite3.Connection, *, readonly: bool, clock: Clock, below: BlobStore | None = None):
+        """`below` is the content of the workspace that this one was forked from."""
         self.root = root
         self.db = db
         self.readonly = readonly
         self.clock = clock
-        self.blobs = BlobStore(root / "blobs")
+        self.below = below
+        self.blobs = BlobStore(root / "blobs") if below is None else Layered(root / "blobs", below)
         self._depth = 0
         self._outer = False  # Changes are parts of a longer transaction.
         self._within = False  # A trial is under way.
@@ -290,7 +292,18 @@ class Store:
             db.executemany("INSERT INTO temp.head VALUES(?,?,?)", members)
             db.execute("CREATE INDEX temp.frozen_kind ON head(kind, id)")
             db.execute("COMMIT")
-            return Store(self.root, db, readonly=True, clock=self.clock)
+            return Store(self.root, db, readonly=True, clock=self.clock, below=self.below)
+        except BaseException:
+            db.close()
+            raise
+
+    def fork(self, root: Path, clock: Clock | None = None) -> Store:
+        """A copy to try things out in. It reads the content of this workspace and never writes to it. It is of no use without this one."""
+        root.mkdir()
+        database.copy(self.db, root / database.FILE)
+        db = database.connect(root / database.FILE)
+        try:
+            return Store(root, db, readonly=False, clock=clock or self.clock, below=self.blobs)
         except BaseException:
             db.close()
             raise

@@ -1,0 +1,69 @@
+schema = 1
+
+[[selectors]]
+id = "kept"
+source = "product"
+path = "limits.toml"
+key = "files.kept"
+
+[[selectors]]
+id = "days"
+source = "product"
+path = "limits.toml"
+key = "files.days"
+
+[[claims]]
+id = "kept"
+text = "You can keep 30 files."
+subject = "files.kept"
+operator = "eq"
+value = 30
+question = "behavior"
+evidence = ["kept"]
+
+[[claims.occurrences]]
+source = "guide"
+path = "en/limits.md"
+
+[[claims]]
+id = "kept-ar"
+text = "يمكنك الاحتفاظ بـ 30 ملفًا."
+language = "ar"
+subject = "files.kept"
+operator = "eq"
+value = 30
+question = "behavior"
+evidence = ["kept"]
+
+[[claims.occurrences]]
+source = "guide"
+path = "ar/limits.md"
+
+[[claims]]
+id = "days"
+text = "Deleted files stay in the bin for 7 days."
+subject = "files.days"
+operator = "eq"
+value = 7
+unit = "day"
+question = "behavior"
+evidence = ["days"]
+
+[[claims.occurrences]]
+source = "guide"
+path = "en/limits.md"
+
+[[claims]]
+id = "days-ar"
+text = "تبقى الملفات المحذوفة في السلة 7 أيام."
+language = "ar"
+subject = "files.days"
+operator = "eq"
+value = 7
+unit = "day"
+question = "behavior"
+evidence = ["days"]
+
+[[claims.occurrences]]
+source = "guide"
+path = "ar/limits.md"

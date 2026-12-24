@@ -440,7 +440,7 @@ class WordTests(unittest.TestCase):
         self.assertNotEqual(compare_catalogs(english, arabic, ("en", "ar")).points, ())
 
     def test_no_word_is_left_over_or_missing(self):
-        code = "".join((ROOT / "src/kazproof/report" / name).read_text(encoding="utf-8") for name in ("compose.py", "pages.py", "texts.py", "pdf.py", "xlsx.py"))
+        code = "".join((ROOT / "src/kazproof/report" / name).read_text(encoding="utf-8") for name in ("compose.py", "pages.py", "texts.py", "pdf.py", "xlsx.py", "change.py"))
         for name in texts.TEXTS:
             self.assertGreater(len(re.findall(f'"{re.escape(name)}"', code)), 1, name)
         for first, second in texts.TEXTS.values():

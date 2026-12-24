@@ -144,36 +144,38 @@ def told(store: Store, item: r.Baseline) -> str:
     return f"{item.label}, {standing}, approved by {item.approved_by} on {item.created_at[:10]}{ends}{taken}"
 
 
+def keep(store: Store, project: Project, moment: str, *, reason: str = "", actor: str) -> tuple[r.Baseline, dict[str, Any], bool]:
+    """Freeze the present state. Returns its record, what it rests on and whether it is a new one."""
+    ensure(store, project, moment, actor=actor)
+    basis = inputs(store, project, moment)
+    # The event number of the statements is a local detail. The members already name every statement.
+    basis.pop("statements")
+    if ages := {s.id: s.max_age_days for s in project.sources if s.kind == "live"}:
+        basis["max_ages"] = ages
+    manifest = baseline.freeze(store, basis, [rule_wire(x) for x in project.rules])
+    ident = r.make_id("baseline", "audit", manifest)
+    if (found := store.find(ident)) is not None:
+        return found, basis, False
+    state = standing(store)
+    parent = newest(store)
+    record = r.Baseline(id=ident, rev=1, project=store.project, label="audit", manifest=manifest, engine=basis["engine"],
+                        snapshots=tuple(sorted(i for i in basis["snapshots"].values() if i)), policy=basis["policy"],
+                        created_at=utc_text(store.clock()), parent=parent.id if parent else None, reason=reason,
+                        open_findings=sum(n for k, n in state["findings"].items() if k not in r.CLOSED), frozen_by=actor,
+                        unknowns=state["verdicts"].get("insufficient", 0) + state["verdicts"].get("partial", 0) + state["unlinked"])
+    with store.change("baseline", actor=actor, reason=reason or "Froze the audit state") as change:
+        return change.save(record), basis, True
+
+
 def freeze(config: Path, *, as_of: str | None = None, reason: str = "", state_dir: Path | None = None,
            actor: str = "operator", clock: Clock = system_clock) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     moment = moment_of(project, as_of, clock)
     with open_store(project, readonly=False, clock=clock) as store:
-        ensure(store, project, moment, actor=actor)
-        basis = inputs(store, project, moment)
-        # The event number of the statements is a local detail. The members already name every statement.
-        basis.pop("statements")
-        if ages := {s.id: s.max_age_days for s in project.sources if s.kind == "live"}:
-            basis["max_ages"] = ages
-        manifest = baseline.freeze(store, basis, [rule_wire(x) for x in project.rules])
-        ident = r.make_id("baseline", "audit", manifest)
-        found = store.find(ident)
-        if found is None:
-            state = standing(store)
-            parent = newest(store)
-            record = r.Baseline(id=ident, rev=1, project=store.project, label="audit", manifest=manifest, engine=basis["engine"],
-                                snapshots=tuple(sorted(i for i in basis["snapshots"].values() if i)), policy=basis["policy"],
-                                created_at=utc_text(store.clock()), parent=parent.id if parent else None, reason=reason,
-                                open_findings=sum(n for k, n in state["findings"].items() if k not in r.CLOSED), frozen_by=actor,
-                                unknowns=state["verdicts"].get("insufficient", 0) + state["verdicts"].get("partial", 0) + state["unlinked"])
-            with store.change("baseline", actor=actor, reason=reason or "Froze the audit state") as change:
-                found = change.save(record)
-            created = True
-        else:
-            created = False
+        found, basis, created = keep(store, project, moment, reason=reason, actor=actor)
         open_items = blockers(store, basis, utc_text(store.clock()))
-        members = {k: v["count"] for k, v in baseline.open_manifest(store, manifest).members.items() if v["count"]}
-    lines = [f"{'Froze' if created else 'Unchanged,'} {found.id}", *table([("label", found.label), ("manifest", manifest), *members.items()]),
+        members = {k: v["count"] for k, v in baseline.open_manifest(store, found.manifest).members.items() if v["count"]}
+    lines = [f"{'Froze' if created else 'Unchanged,'} {found.id}", *table([("label", found.label), ("manifest", found.manifest), *members.items()]),
              f"{len(open_items)} reasons prevent a clean label. Run kazproof baseline verify to see them." if open_items else "Nothing prevents a clean label."]
     return Outcome("baseline freeze", {"baseline": describe(store, found), "created": created, "members": members, "blockers": open_items}, lines)
 

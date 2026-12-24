@@ -99,6 +99,28 @@ class BlobStore:
         return found
 
 
+class Layered(BlobStore):
+    """Content of its own above that of another store, which is only read."""
+
+    def __init__(self, root: Path, below: BlobStore):
+        super().__init__(root)
+        self._below = below
+
+    def has(self, digest: str) -> bool:
+        return super().has(digest) or self._below.has(digest)
+
+    def put(self, data: bytes) -> str:
+        digest = digest_bytes(data)
+        try:
+            self._below.get(digest)
+        except (NotFound, IntegrityError):
+            super().put(data)
+        return digest
+
+    def get(self, digest: str) -> bytes:
+        return super().get(digest) if super().has(digest) else self._below.get(digest)
+
+
 class _Staged(BlobStore):
     def __init__(self, below: BlobStore):
         super().__init__(below.root)

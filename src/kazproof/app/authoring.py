@@ -79,34 +79,39 @@ def _unlinked(store: Store, authored: Authored) -> list[r.Binding]:
             if b.id not in listed and (origin := store.get(b.selector).origin) is not None and origin.namespace == namespace]
 
 
+def record(store: Store, project: Project, raw: bytes, *, name: str, file: str, dry_run: bool = False, actor: str) -> tuple[Authored, list[r.Occurrence], list[dict[str, str]], list[r.Occurrence], int]:
+    """Record a file of claims. Returns its content, places, problems, places that it no longer names and the number of revisions."""
+    authored = parse(raw, project, name)
+    places, problems = _place(store, authored)
+    for claim in authored.claims:
+        known = store.find(claim.id)
+        if known is not None and (known.origin is None or known.origin.namespace != claim.origin.namespace):
+            raise InvalidInput(f"{claim.id} already comes from {known.origin.namespace if known.origin else 'another origin'}")
+    dropped, unlinked = _dropped(store, authored), _unlinked(store, authored)
+    if dry_run:
+        return authored, places, problems, dropped, 0
+    with store.change("claims", actor=actor, reason=f"Recorded {file}") as change:
+        needed = {x.source for x in (*authored.selectors, *places)}
+        for item in project.sources:
+            if r.named_id("source", item.id) in needed:
+                change.save(source_record(project, item))
+        revisions = {c.id: change.save(c).ref for c in authored.claims}
+        for item in (*authored.selectors, *authored.bindings, *unlinked):
+            change.save(item)
+        for item in places:
+            change.save(replace(item, claim=revisions[r.split_ref(item.claim)[0]]))
+        for item in dropped:
+            change.save(item)
+        return authored, places, problems, dropped, len(change.written)
+
+
 def record_claims(config: Path, source: Path, *, name: str | None = None, dry_run: bool = False, state_dir: Path | None = None,
                   actor: str = "operator", clock: Clock = system_clock) -> Outcome:
     project: Project = load_project(config, state_dir=state_dir)
     with source.open("rb") as stream:
         raw = stream.read(LIMIT + 1)
-    authored = parse(raw, project, name or source.stem)
     with open_store(project, readonly=dry_run, clock=clock) as store:
-        places, problems = _place(store, authored)
-        for claim in authored.claims:
-            known = store.find(claim.id)
-            if known is not None and (known.origin is None or known.origin.namespace != claim.origin.namespace):
-                raise InvalidInput(f"{claim.id} already comes from {known.origin.namespace if known.origin else 'another origin'}")
-        dropped, unlinked = _dropped(store, authored), _unlinked(store, authored)
-        written = 0
-        if not dry_run:
-            with store.change("claims", actor=actor, reason=f"Recorded {source.name}") as change:
-                needed = {x.source for x in (*authored.selectors, *places)}
-                for item in project.sources:
-                    if r.named_id("source", item.id) in needed:
-                        change.save(source_record(project, item))
-                revisions = {c.id: change.save(c).ref for c in authored.claims}
-                for record in (*authored.selectors, *authored.bindings, *unlinked):
-                    change.save(record)
-                for record in places:
-                    change.save(replace(record, claim=revisions[r.split_ref(record.claim)[0]]))
-                for record in dropped:
-                    change.save(record)
-                written = len(change.written)
+        authored, places, problems, dropped, written = record(store, project, raw, name=name or source.stem, file=source.name, dry_run=dry_run, actor=actor)
     result = {"claims": len(authored.claims), "occurrences": len(places), "selectors": len(authored.selectors),
               "written": written, "removed": [o.id for o in dropped], "unresolved": problems}
     lines = [f"{len(authored.claims)} claims, {len(places)} occurrences, {len(authored.selectors)} selectors, {written} revisions written"]

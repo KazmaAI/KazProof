@@ -180,14 +180,19 @@ class Composer:
             blocks.append(Paragraph(w("kept", baseline=Code(report.baseline.id), date=self.date(report.baseline.created_at)), "note"))
             blocks += self.approval(report.baseline)
         if report.shared:
-            names = joined(((self.named("hidden", x),) for x in report.shared.hidden), self.comma)
-            blocks.append(Paragraph(w("for", audience=Name(report.shared.audience)) + ((". ", *w("hidden", details=names)) if names else ()), "note"))
+            blocks.append(self.audience())
         if report.selection:
             chosen = joined(((w.name("property", k) or k, ": ", *joined(((self._choice(k, x),) for x in values), self.comma)) for k, values in report.selection.items()), self.semicolon)
             left = joined(((w.name("row", k) or k, " ", str(n)) for k, n in report.left_out.items()), self.comma) or w("nothing left")
             blocks.append(Paragraph(w("selected", selection=chosen, left=left), "warning"))
         blocks.append(Paragraph(w("complete" if report.complete else "incomplete"), "plain" if report.complete else "warning"))
         return blocks
+
+    def audience(self) -> Paragraph:
+        """Whom this version is for and what it leaves out."""
+        shared = self.report.shared
+        names = joined(((self.named("hidden", x),) for x in shared.hidden), self.comma)
+        return Paragraph(self.words("for", audience=Name(shared.audience)) + ((". ", *self.words("hidden", details=names)) if names else ()), "note")
 
     def approval(self, state: State) -> Iterator[Block]:
         """What the approval says, and what became of it."""

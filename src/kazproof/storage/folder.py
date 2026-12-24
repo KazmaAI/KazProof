@@ -60,3 +60,21 @@ def replace_all(folder: Path, form: str, files: Mapping[str, bytes], about: Mapp
     os.replace(folder / NEXT, folder / LIST)
     sync_directory(folder)
     return manifest
+
+
+def read_all(folder: Path, form: str) -> tuple[dict[str, Any], dict[str, bytes]]:
+    """What a complete folder says about itself, and its files. A file that is missing or was changed is no result."""
+    if (folder / NEXT).exists():
+        raise Conflict(f"{folder.name} was not written completely, repeat the command that writes it")
+    listed = _listed(folder / LIST, form)
+    if not listed:
+        raise InvalidInput(f"{folder.name} holds no result of this kind")
+    about, files = loads((folder / LIST).read_bytes().decode("utf-8"), LIST), {}
+    for name, entry in listed.items():
+        try:
+            files[name] = (folder / name).read_bytes()
+        except FileNotFoundError:
+            raise Conflict(f"{name} is missing in {folder.name}") from None
+        if digest_bytes(files[name]) != entry["sha256"]:
+            raise Conflict(f"{name} in {folder.name} was changed after it was written")
+    return about, files

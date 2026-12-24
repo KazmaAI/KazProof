@@ -525,6 +525,49 @@ A statement or piece of evidence has its `text` with at most 2,000 characters, `
 - A message has at most 1,000,000 bytes and a result 200,000 characters. A longer result is refused as a whole. At most 32 calls wait, and they run one after the other. `notifications/cancelled` ends a call without an answer.
 - When the input ends, calls under way have two seconds to finish.
 
+### Checks of a change
+
+`[change]` in the project file says how `kazproof change check` works. [Check a change](CHECKS.md) shows how to use it. The table counts as it stands in the revision with the rules, which is the base unless `--policy` names another one.
+
+| Key of `[change]` | Meaning | Default |
+| --- | --- | --- |
+| `claims` | Paths of files with [hand-written claims](#hand-written-claims), relative to the project file | none |
+| `extract` | IDs of the sources from which statements are read | all sources with the role `publication`, `translation` or `obligation` |
+| `compare` | Whether statements are compared with each other | `false` |
+| `comment` | Whether `change comment` may answer `create` or `update` | `false` |
+
+With `--state-dir` the statements, claims and decisions of that workspace count, and only `comment` has an effect.
+
+`change.json` has the usual envelope with `exit_code` and this `result`:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The same for the same commits, rules, moment, engine, given workspace and audience |
+| `base`, `head` | `name` as it was given and `commit`. Both are `null` in `head` if the check is about staged files |
+| `tree`, `merged` | The Git tree that was judged, and whether it is the result of a merge that was only computed |
+| `policy` | `file`, the `commit` that it comes from, and in `changed` the files with rules that the change edits |
+| `state` | `given`, or `built from the base` |
+| `moment` | The time for which everything was evaluated. Captures and answers of the check carry it as well |
+| `new`, `changed`, `settled` | Findings that are new or open again, that are wrong in another way than before, and that are no longer wrong |
+| `existing` | Outstanding findings that the change did not touch, by severity |
+| `unplaced` | Claims that the base itself does not fit, with `claims`, `place`, `status` and `reason`. They were not checked |
+| `questions` | Open rows of a [report](#reports) that were not open before |
+| `tables` | Generated tables that the change makes outdated |
+| `audience`, `comment` | For whom the result was made. Whether a comment is allowed, and which sources have `readers` that forbid it |
+| `effects` | What `watch` tells about the change. Left out for an audience |
+
+Each finding has its places, and `file` is the path in the repository. The status is `findings` if there is anything new or changed, a table to renew, or a new question other than a statement without evidence.
+
+A note begins with `<!-- kazproof:change ID -->`. The ID is made from the name of the project and does not tell it. `manifest.json` lists the files with their digests, and `change comment` refuses files that do not fit.
+
+`change comment` returns `action`, `reason`, the `comment` to replace, the `file` with the text, `repeated` notes of the same account, and the `change` and `head` that the result is about.
+
+| Reason | Action |
+| --- | --- |
+| `first` | `create` |
+| `changed` | `update` |
+| `unchanged`, `nothing_new`, `stale_head`, `not_allowed`, `limited_source` | `none` |
+
 ### Suggestions of a model
 
 `kazproof assist` asks a model that a [permission file](#published-sites-and-permissions) names about `undecided` and `recheck` statements (`judge`) and about unclassified sentences (`classify`). `assist show` prints what would be sent, word by word, and sends nothing.

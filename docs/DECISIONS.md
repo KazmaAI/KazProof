@@ -297,6 +297,21 @@ An agent with a console can still run every command. The history shows a name an
 
 Applies to S08, S10 and S11.
 
+## D037 · A change is judged by the rules of its base, and KazProof only answers · initial design
+
+24 December 2026. A proposed change can come from anybody. It can edit the rules, the claims, the state and the files that a check reads. Its result can end up where everybody reads it.
+
+- **Rules come from the base.** The project file and the files with claims are read from the commit that the change is made for. `--policy` names another one, and then the result says so. A change that adds the first project file needs it.
+- **Only Git objects are read.** The files on the disk, links, filters, hooks and settings of the repository have no say. A repository of its own in a temporary folder borrows the objects, so nothing is written to the audited one. This leaves out what Git does not hold, such as built sites and large files that are stored elsewhere.
+- **The result of a merge counts.** If the base went on, comparing the two tips would blame the change for the work of others or praise it for old content. If a merge is not possible, there is no result.
+- **Everything happens in a copy** that is thrown away. A workspace can be given, and it is only read. One that lies in the checkout is never used by itself, and a folder that the change could have filled is refused.
+- **What was wrong before is counted and not blamed on the change.** This includes claims that the base itself does not fit. They would otherwise make every later check incomplete.
+- **Nothing is sent.** `change comment` says whether a script should create, replace or leave a note, and it can only say so if the base allows comments. The connection, the account and its rights stay with the operator. This is the default of the open owner choice P04.
+- **Advice first.** The examples let findings pass and nothing else. An incomplete check is a failure.
+- **A sentence that nobody has found is no finding.** Until now `audit` opened one if the claim was wrong, although no page said it. Its place is an open question, and the finding opens as soon as a page says it.
+
+Applies to S03, S10 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

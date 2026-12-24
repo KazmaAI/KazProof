@@ -142,6 +142,16 @@ class Internal:
 
 
 @dataclass(frozen=True)
+class Checks:
+    """How a proposed change is checked where no workspace is at hand, and what may be done with the result."""
+
+    claims: tuple[str, ...] = ()  # files of claims, beside the project file
+    extract: tuple[str, ...] | None = None  # sources whose pages are read into statements, or all that have readers
+    compare: bool = False  # whether documents are compared with each other
+    comment: bool = False  # whether the result may be shown to everybody who can see the change
+
+
+@dataclass(frozen=True)
 class Project:
     schema: int
     project: str
@@ -161,6 +171,7 @@ class Project:
     sites: tuple[Site, ...] = ()
     translations: tuple[Translation, ...] = ()
     permissions: Permissions | None = None  # what the operator allows this run, never from the project file
+    change: Checks = field(default_factory=Checks)
 
 
 QUESTIONS = {"behavior", "obligation", "publication", "measurement", "translation"}
@@ -668,9 +679,20 @@ def _translations(data, sources, languages, terms):
                           tuple(_exceptions(row.get("exceptions", []), f"{loc}.exceptions", chosen)), terms, review)
 
 
+def _change(data, ids):
+    row = _table(data.get("change", {}), "change", (), ("claims", "extract", "compare", "comment"))
+    claims = _texts(row["claims"], "change.claims") if "claims" in row else ()
+    for path in claims:
+        _root(Path(), path, "change.claims")
+    for key in ("compare", "comment"):
+        if type(row.get(key, False)) is not bool:
+            raise InvalidInput(f"change.{key} expected boolean")
+    return Checks(claims, (_names(row["extract"], "change.extract", ids) if row["extract"] != [] else ()) if "extract" in row else None, row.get("compare", False), row.get("comment", False))
+
+
 def _validate(data, base, state_dir):
     _table(data, "project", ("schema", "project", "languages", "as_of", "sources"),
-           ("rules", "terms", "figures", "registries", "internal", "references", "examples", "sites", "translations", "access", "state", "reports"))
+           ("rules", "terms", "figures", "registries", "internal", "references", "examples", "sites", "translations", "change", "access", "state", "reports"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("unsupported schema, expected 1")
     name = _name(data["project"], "project")
@@ -745,7 +767,18 @@ def _validate(data, base, state_dir):
         raise InvalidInput("figures.max_age_days expected a number of days from 1 to 36500")
     terms = _terms(data, languages)
     return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports, terms, age,
-                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_references(data, ids)), tuple(_examples(data, ids)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)))
+                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_references(data, ids)), tuple(_examples(data, ids)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)), change=_change(data, ids))
+
+
+def parse_project(raw: bytes, base: Path, *, state_dir: Path | None = None) -> Project:
+    """The project that these bytes describe, as if the file stood in the folder `base`."""
+    if len(raw) > LIMIT:
+        raise InvalidInput("project exceeds 256 KiB")
+    try:
+        data = tomllib.loads(raw.decode("utf-8-sig"))
+    except (ValueError, RecursionError):
+        raise InvalidInput("invalid UTF-8 TOML project") from None
+    return _validate(data, base, state_dir)
 
 
 def load_project(config: Path, *, state_dir: Path | None = None, permissions: Path | None = None) -> Project:
@@ -759,13 +792,7 @@ def load_project(config: Path, *, state_dir: Path | None = None, permissions: Pa
             raw = stream.read(LIMIT + 1)
     except (OSError, RuntimeError):
         raise InvalidInput("cannot read project file") from None
-    if len(raw) > LIMIT:
-        raise InvalidInput("project exceeds 256 KiB")
-    try:
-        data = tomllib.loads(raw.decode("utf-8-sig"))
-    except (ValueError, RecursionError):
-        raise InvalidInput("invalid UTF-8 TOML project") from None
-    project = _validate(data, path.parent, state_dir)
+    project = parse_project(raw, path.parent, state_dir=state_dir)
     if permissions is None:
         return project
     return replace(project, permissions=load_permissions(permissions, project.project, path.parent))

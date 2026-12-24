@@ -32,6 +32,7 @@ The fictional ledger has two open findings and one withdrawn finding. The change
 | Know how a verdict is reached | [Audit reference](docs/AUDIT.md) |
 | Correct what was found, or let a table follow the code | [Corrections](docs/REMEDIATION.md) |
 | Let an agent ask what its change does | [Agent access](docs/AGENT-ACCESS.md) |
+| Check a proposed change before it is accepted | [Checks of changes](docs/CHECKS.md) |
 | Let a model suggest answers, or execute the examples of a page | [Assistance](docs/ASSISTANCE.md) |
 | Settle the findings of an old audit and approve the result | [From a backlog to a release](docs/BACKLOG.md) |
 | Read or write the data | [Formats](docs/FORMATS.md) |

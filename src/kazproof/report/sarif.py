@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 import json
 import re
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import quote
 
@@ -19,6 +20,7 @@ SCHEMA, VERSION = "https://json.schemastore.org/sarif-2.1.0.json", "2.1.0"
 LEVELS = {"Critical": "error", "High": "error", "Medium": "warning", "Low": "note"}
 SHOWN = ("open", "triaged", "proposed", "applied", "awaiting_verification", "deferred", "accepted")
 SINCE = {"new": "new", "reopened": "new", "corrected": "updated", "accepted": "updated"}
+TOP = "%SRCROOT%"
 _LINK = re.compile(r"\[(?=[^\]]*\]\()")
 _DONE = re.compile(r"[.!?。؟…][”»)]?$")
 
@@ -32,16 +34,18 @@ def sentence(*parts: str) -> str:
     return " ".join(p if _DONE.search(p) else f"{p}." for p in (" ".join(x.split()) for x in parts) if p)
 
 
-def location(spot: Spot, *, snippet: str = "", about: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def location(spot: Spot, roots: Mapping[str, str] = MappingProxyType({}), *, snippet: str = "", about: Mapping[str, Any] | None = None) -> dict[str, Any]:
     region = {"startLine": spot.start_line, **({"endLine": spot.end_line} if spot.end_line else {}), **({"snippet": {"text": visible(snippet)}} if snippet else {})} if spot.start_line else {}
     named = [x for x in (spot.pointer, " > ".join(spot.heading), f"page {spot.page}" if spot.page else "") if x]
-    return {**({"physicalLocation": {"artifactLocation": {"uri": quote(spot.path, safe="/"), "uriBaseId": spot.source}, **({"region": region} if region else {})}} if spot.path else {}),
+    uri, base = (roots[spot.source] + spot.path, TOP) if spot.source in roots else (spot.path, spot.source)
+    return {**({"physicalLocation": {"artifactLocation": {"uri": quote(uri, safe="/"), "uriBaseId": base}, **({"region": region} if region else {})}} if spot.path else {}),
             **({"logicalLocations": [{"fullyQualifiedName": visible(x)} for x in (named or [spot.source])]} if named or not spot.path else {}), **({"properties": dict(about)} if about else {})}
 
 
 class Writer:
-    def __init__(self, report: Report):
-        self.report, self.words = report, Words("en")
+    def __init__(self, report: Report, roots: Mapping[str, str] | None = None):
+        """`roots` are the folders of the sources in one repository. Paths then start at its top, as the services that show them beside the code expect."""
+        self.report, self.words, self.roots = report, Words("en"), roots or {}
         self.places, self.answers, self.proofs = {p.id: p for p in report.places}, {a.id: a for a in report.answers}, {p.id: p for p in report.proofs}
         self.shown = [f for f in report.findings if f.status in SHOWN]
         self.types = list(dict.fromkeys(f.type for f in self.shown))
@@ -57,13 +61,13 @@ class Writer:
 
     def place(self, item: Place) -> dict[str, Any]:
         about = {"statement": item.id, "language": item.language, **({"stated": spoken(self.words.value(item.stated), "ltr")} if item.stated else {}), **({"scope": scope_text(item.scope)} if item.scope != type(item.scope)() else {})}
-        return location(item.spot, snippet=item.text if item.kind == "statement" else "", about=about)
+        return location(item.spot, self.roots, snippet=item.text if item.kind == "statement" else "", about=about)
 
     def related(self, item: Finding) -> Iterable[dict[str, Any]]:
         cited = dict.fromkeys(e for a in item.answers for e in self.answers[a].evidence)
         for number, proof in enumerate((self.proofs[e] for e in cited), 1):
             seen = spoken(self.words.value(proof.observed), "ltr") if proof.observed else ""
-            yield {"id": number, **location(proof.spot, snippet=proof.excerpt, about={"evidence": proof.id}), "message": message(sentence(f"Evidence: {seen}" if seen else "Evidence"))}
+            yield {"id": number, **location(proof.spot, self.roots, snippet=proof.excerpt, about={"evidence": proof.id}), "message": message(sentence(f"Evidence: {seen}" if seen else "Evidence"))}
 
     def result(self, item: Finding) -> dict[str, Any]:
         changes = [f"{self.words.name('difference', d.kind) or d.kind}: {' instead of '.join(f'“{x}”' for x in (d.shown, d.written) if x)}" for d in item.differences if d.shown or d.written]
@@ -86,9 +90,9 @@ class Writer:
                  **({"audience": report.shared.audience, "leftOutForAudience": list(report.shared.hidden)} if report.shared else {})}
         used = dict.fromkeys(x.spot.source for f in self.shown for x in (*(self.places[p] for p in f.places), *(self.proofs[e] for a in f.answers for e in self.answers[a].evidence)))
         return {"tool": {"driver": {"name": "KazProof", "version": report.release, "rules": list(map(self.rule, self.types))}}, "automationDetails": {"id": f"kazproof/{quote(report.project, safe='')}/"},
-                "invocations": [{"executionSuccessful": True, **({"toolExecutionNotifications": notes} if notes else {})}], "originalUriBaseIds": {name: {"description": message(f"The root folder or address of the source {name}.")} for name in used},
+                "invocations": [{"executionSuccessful": True, **({"toolExecutionNotifications": notes} if notes else {})}], "originalUriBaseIds": {name: {"description": message(f"The root folder or address of the source {name}." if name != TOP else "The top folder of the repository.")} for name in dict.fromkeys(TOP if x in self.roots else x for x in used)},
                 "columnKind": "unicodeCodePoints", "language": "en", "results": list(map(self.result, self.shown)), "properties": about}
 
 
-def write(report: Report) -> str:
-    return json.dumps({"$schema": SCHEMA, "version": VERSION, "runs": [Writer(report).run()]}, ensure_ascii=False, indent=1) + "\n"
+def write(report: Report, roots: Mapping[str, str] | None = None) -> str:
+    return json.dumps({"$schema": SCHEMA, "version": VERSION, "runs": [Writer(report, roots).run()]}, ensure_ascii=False, indent=1) + "\n"

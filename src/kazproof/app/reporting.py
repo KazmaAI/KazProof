@@ -38,7 +38,7 @@ WRITERS: dict[str, Callable[[view.Report, Sequence[str], Sequence[Path]], Mappin
 }
 
 
-def _newest(store: Store, project: Project) -> Frame:
+def newest(store: Store, project: Project) -> Frame:
     """The last evaluation. It is no longer the current state once anything changed that it rests on."""
     basis = evaluated(store)
     if basis is None:
@@ -80,7 +80,7 @@ def _earlier(store: Store, shown: r.Baseline | None, wanted: str | None) -> r.Ba
 def project_view(store: Store, project: Project, *, ident: str | None = None, since: str | None = None) -> view.Report:
     shown = pick(store, ident) if ident else None
     older = _earlier(store, shown, since)
-    with (_frozen(store, shown) if shown else nullcontext(_newest(store, project))) as frame, (_frozen(store, older) if older else nullcontext(None)) as past:
+    with (_frozen(store, shown) if shown else nullcontext(newest(store, project))) as frame, (_frozen(store, older) if older else nullcontext(None)) as past:
         return Projection(frame, past).report()
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, comparing, executing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, skills, surface, tracing, translations, trialing, upcoming, verifying, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, executing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, skills, surface, tracing, translations, trialing, upcoming, verifying, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -450,6 +450,33 @@ def register(commands) -> None:
     cmd.add_argument("item", metavar="ITEM", help="SOURCE/PATH or a record ID")
     cmd.add_argument("--limit", type=int, metavar="N", help="only the first N, the nearest first, and how many there are besides")
     cmd.add_argument("--related", action="store_true", help="follow copies, translations, shared topics and causes too")
+    group = commands.add_parser("change", help="check what a proposed change does to the documents, before anybody accepts it",
+                                description="Commands for changes in a Git repository.").add_subparsers(dest="action", required=True)
+    cmd = _add(group, "check", "compare a change, or what is staged, with its base by the rules of the base",
+               lambda a: changing.check(a.file, base=a.base, head=a.head, staged=a.staged, policy=a.policy, repository=a.repository, state_dir=a.state_dir, output=a.output, formats=a.format, languages=a.words,
+                                        audience=a.audience, permissions=a.permissions, as_of=a.as_of, limit=a.limit), config=False)
+    cmd.add_argument("file", metavar="PROJECT", help="the project file by its path in the repository, such as docs/project.toml")
+    cmd.add_argument("--base", metavar="REVISION", help="branch, tag or commit that the change is made for. Its project file and claims count. Default with --staged is HEAD")
+    what = cmd.add_mutually_exclusive_group()
+    what.add_argument("--head", default="HEAD", metavar="REVISION", help="newest commit of the change. Default is HEAD")
+    what.add_argument("--staged", action="store_true", help="check what is staged for the next commit")
+    cmd.add_argument("--policy", metavar="REVISION", help="take the project file and claims from this revision. Only name one that you trust")
+    cmd.add_argument("--repository", type=Path, default=".", metavar="FOLDER", help="a folder of the repository. Default is the present one")
+    cmd.add_argument("--state-dir", type=Path, help="start from this workspace with its decisions, which is only read. Without it everything is built from the base")
+    cmd.add_argument("--output", type=Path, metavar="FOLDER", help="write the result and a short note here")
+    cmd.add_argument("--format", action="append", default=[], choices=reporting.FORMATS, help="also write a whole report of this kind, repeatable")
+    cmd.add_argument("--in", dest="words", action="append", default=[], choices=reporting.LANGUAGES, help="language of the note and the report, repeatable. Default is English")
+    cmd.add_argument("--for", dest="audience", metavar="AUDIENCE", help="leave out what the permission file does not allow this audience to see")
+    cmd.add_argument("--permissions", type=Path, metavar="FILE", help="permission file, outside of the repository")
+    cmd.add_argument("--limit", type=int, metavar="NUMBER", help="show at most this many entries of each list, 1 to 100. Files hold all of them")
+    _moment(cmd, actor=False)
+    cmd = _add(group, "comment", "say whether the note about a change belongs in a new comment, an earlier one or nowhere. Nothing is sent",
+               lambda a: commenting.comment(a.folder, comments=a.comments, author=a.author, head=a.head, language=a.words), config=False)
+    cmd.add_argument("folder", type=Path, help="folder that change check wrote")
+    cmd.add_argument("--comments", type=Path, required=True, metavar="FILE", help="the comments that are there now, as JSON from the service")
+    cmd.add_argument("--author", required=True, metavar="NAME", help="the account that writes the notes. Notes of others are ignored")
+    cmd.add_argument("--head", required=True, metavar="COMMIT", help="the newest commit of the change now, as the service names it")
+    cmd.add_argument("--in", dest="words", choices=reporting.LANGUAGES, help="language of the note. Default is English if there is one")
     cmd = _add(commands, "import", "stage, reconcile and activate an earlier audit or a portable export",
                lambda a: importing.run_import(a.config, a.archive, mapping=_pairs(a.map, "--map"), name=a.name, dry_run=a.dry_run,
                                               keep_local=a.keep_local, state_dir=a.state_dir, actor=a.actor))

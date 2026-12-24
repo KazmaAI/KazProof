@@ -137,6 +137,8 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
         return None
     if decision.method == WITHDRAWN and waits:
         return replace(found, status="awaiting_verification", reason=decision.reason, extra={"key": decision.dependency_key, **_kept(found)})
+    if found is None and item.occurrence.status == "missing" and decision.method != "review":
+        return None  # Nobody has found this statement on a page yet, so nothing there can be corrected. Its place is an open question.
     if decision.verdict in WRONG:
         owner, remark = _owner(store, item, found)
         duty = owner == "product"  # A policy says so. What a person says is no duty.
