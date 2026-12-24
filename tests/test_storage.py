@@ -328,6 +328,33 @@ class StoreTests(Workspace):
             change.save(claim("half"))
         self.assertEqual(self.store.get("claim:half").rev, 1)
 
+    def test_a_look_after_a_writer_was_killed_while_it_saved(self):
+        """The half of a change that reached the file has to be undone first, and a look that may not write cannot do that."""
+        self.seed()
+        before = self.store.last_event()
+        self.store.close()
+        script = (
+            "import os, sqlite3, sys\n"
+            "db = sqlite3.connect(sys.argv[1], isolation_level=None)\n"
+            "db.execute('PRAGMA cache_size=5')\n"  # So the change reaches the file before it is complete.
+            "db.execute('BEGIN IMMEDIATE')\n"
+            "db.execute('CREATE TABLE half(x)')\n"
+            "db.executemany('INSERT INTO half VALUES(?)', [('a' * 900,)] * 400)\n"
+            "os._exit(9)\n")
+        path = self.root / "kazproof.sqlite3"
+        result = subprocess.run([sys.executable, "-B", "-c", script, str(path)], capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 9, result.stderr)
+        journal = path.with_name(path.name + "-journal")
+        self.assertTrue(journal.stat().st_size)
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as raw, self.assertRaises(sqlite3.OperationalError):
+            raw.execute("SELECT count(*) FROM event").fetchone()  # The state that this test is about.
+        with Store.open(self.root, readonly=True) as store:
+            self.assertEqual(store.last_event(), before)
+            self.assertFalse(store.problems())
+            with self.assertRaises(sqlite3.OperationalError):
+                store.db.execute("DELETE FROM lookup")  # It is still a look.
+        self.assertFalse(journal.exists())
+
     def test_simultaneous_writers_are_serialized(self):
         self.seed()
         failures, barrier = [], threading.Barrier(4)

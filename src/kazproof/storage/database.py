@@ -133,13 +133,24 @@ CACHE = 128 * 1024  # KiB of the database that may stay in memory. IDs are sprea
 
 
 def connect(path: Path, *, readonly: bool = False, wait: float = 5.0) -> sqlite3.Connection:
-    mode = "ro" if readonly else "rw"
+    try:
+        return _connect(path, "ro" if readonly else "rw", wait)
+    except sqlite3.OperationalError as error:
+        if not readonly or error.sqlite_errorcode != sqlite3.SQLITE_READONLY_ROLLBACK:
+            raise
+    # A program ended while it saved. Half of its change is in the file, and only a connection that may write can undo it.
+    _connect(path, "rw", wait).close()
+    return _connect(path, "ro", wait)
+
+
+def _connect(path: Path, mode: str, wait: float) -> sqlite3.Connection:
     db = sqlite3.connect(f"{path.resolve().as_uri()}?mode={mode}", uri=True, timeout=wait, isolation_level=None)
     try:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute(f"PRAGMA synchronous={SYNCHRONOUS}")
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute(f"PRAGMA cache_size=-{CACHE}")
+        db.execute("PRAGMA user_version").fetchone()  # The first look at the file. It undoes what a program that was ended left behind.
     except sqlite3.Error:
         db.close()
         raise
