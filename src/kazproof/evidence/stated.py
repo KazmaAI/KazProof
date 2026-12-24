@@ -25,9 +25,10 @@ from ..extract.statements import Reading, Statement, extract, window
 from ..extract.text import squash
 from ..project import Term
 
-VERSION = f"1.{STATEMENTS}"
+VERSION = f"2.{STATEMENTS}"
 METHOD = "extracted"
 SIMILAR = 0.6
+_LATIN = re.compile("[A-Za-z\u00c0-\u024f]")
 NEEDS_EVIDENCE = ("checkable", "procedure", "unclassified")
 _SINCE = ("effective", "effective_date", "effective_from", "valid_from", "applies_from")
 _UNTIL = ("effective_to", "effective_until", "valid_until", "valid_to", "expires", "expires_on", "expiry", "expiry_date")
@@ -351,13 +352,19 @@ def align(olds: Sequence[tuple[r.Occurrence, r.Claim]], news: Sequence[Stated], 
     return result
 
 
-def other_script(reading: Reading, tag: str) -> str | None:
-    """Why a page cannot be in this language, if most of its letters belong to another script. Languages without a pack say nothing about it."""
+def other_script(reading: Reading, tag: str, *, assumed: bool = True) -> str | None:
+    """Why a page cannot be in this language, if most of its letters belong to another script. Languages without a pack say nothing about it.
+
+    Names in Latin letters stand in texts of every script, so a few of them tell nothing. Letters of another script do not stand alone on a page in this language, however short it is.
+    A language that somebody wrote down is only doubted in this certain case.
+    """
     own = re.compile(language(tag).letters)
     if own.pattern == GENERIC.letters:
         return None
-    letters = [bool(own.match(c)) for s in reading.statements for c in s.text if c.isalpha()]
-    if len(letters) < 20 or sum(letters) * 2 >= len(letters):
+    letters = [c for s in reading.statements for c in s.text if c.isalpha()]
+    mine = sum(bool(own.match(c)) for c in letters)
+    certain = bool(letters) and not mine and not any(_LATIN.match(c) for c in letters)
+    if not certain and (not assumed or len(letters) < 20 or mine * 2 >= len(letters)):
         return None
     return f"most of it is not written in the letters of {tag}, name its language in the project file with languages and locales"
 
