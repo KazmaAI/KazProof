@@ -288,6 +288,7 @@ class ActionTests(PageCase):
         for language, protect in (("en", "protect it"), ("ar", "احمِه")):
             texts = TEXTS[language]
             self.assertIn(protect, texts["start.place.text"])
+            self.assertIn("OneDrive", texts["start.place.hint"])  # The usual place for documents is often a folder of it. KazProof sends nothing, but that service does.
             for name in ("start.place.text", "start.documents.safe"):
                 self.assertNotRegex(texts[name], "none of your documents|never copies|ليس فيه أي من مستنداتك|لا ينسخها")
 

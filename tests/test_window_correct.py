@@ -592,7 +592,8 @@ class PageTests(CorrectCase):
         self.assertEqual([h["status"] for h in self.see("fix", fix=fix)["fix"]["history"]], ["proposed", "approved"])
         self.assertEqual(len([x for x in page.asked if x.endswith("/api/start/correct.approve")]), 1)  # The program would refuse the others. They were never sent.
         page.click("button.primary", "Read the documents again")
-        self.says("KazProof did not do that")
+        self.says("The old words are still in the documents")  # The usual mistake: nothing was changed or saved yet.
+        self.says("has changed since it was found wrong")
         self.change()
         page.click("button.primary", "Read the documents again")
         self.says("What KazProof found when it read again")

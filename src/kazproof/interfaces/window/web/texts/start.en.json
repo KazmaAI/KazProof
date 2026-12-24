@@ -73,7 +73,7 @@
  "start.place.name": "Name of the new folder",
  "start.place.default": "My check",
  "start.place.where": "Place of the new folder",
- "start.place.hint": "Choose a place outside of the folders with documents.",
+ "start.place.hint": "Choose a place outside of the folders with documents. A service such as OneDrive copies its folders to the internet, so take another place if nothing may leave this computer.",
  "start.place.made": "New folder:",
  "start.summary": "Summary",
  "start.summary.title": "Summary of your choice",

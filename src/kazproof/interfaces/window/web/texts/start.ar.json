@@ -73,7 +73,7 @@
  "start.place.name": "اسم المجلد الجديد",
  "start.place.default": "فحصي",
  "start.place.where": "مكان المجلد الجديد",
- "start.place.hint": "اختر مكانًا خارج مجلدات المستندات.",
+ "start.place.hint": "اختر مكانًا خارج مجلدات المستندات. تنسخ خدمة مثل OneDrive مجلداتها إلى الإنترنت، فاختر مكانًا آخر إذا كان يجب ألا يخرج شيء من هذا الجهاز.",
  "start.place.made": "المجلد الجديد:",
  "start.summary": "الملخص",
  "start.summary.title": "ملخص اختيارك",
