@@ -370,7 +370,7 @@ class NameTests(unittest.TestCase):
         found = {key for key, pair in said.items() for rule in (words, avoided, spelling, promise) if list(rule(key, *pair))}
         known = {
             "column.cause": "has a column for the reason beside it", "settles.evidence": "something is restored by hand there, not from a backup", "column.snapshot": "a technical column", "kind.version": "a translation is meant",
-            "complete": "a report calls the whole check an audit", "incomplete": "the same", "selected": "the same", "settles.duty": "the same", "approved clean": "the English sentence still says clean",
+            "complete": "a report calls the whole check an audit", "incomplete": "the same", "selected": "the same", "settles.duty": "the same",
             "revision": "a report names the state of a source this way", "column.revision": "the same", "hidden.revisions": "the same", "limit sources": "the same", "The program ignores one of the two texts.": "tells what a program does with a text",
         }
         self.assertEqual(found, set(known))
