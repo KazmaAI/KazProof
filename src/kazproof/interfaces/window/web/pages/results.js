@@ -234,8 +234,8 @@ const settled = (app, found) => [state("ok", app.t("results.doctor.read")), list
   app.t("results.doctor.languages", { languages: found.languages.map((x) => language(app, x)).join(app.language === "ar" ? "، " : ", ") }), counted(app, "results.doctor.sources", found.sources.length), counted(app, "results.doctor.rules", found.rules.length)])];
 
 async function overview(root, app) {
-  const project = app.project, left = note?.project === project ? note : null, given = () => (today ? { today } : {});
-  note = null;
+  const project = app.project, asked = app.begin === project, left = note?.project === project ? note : null, given = () => (today ? { today } : {});
+  note = app.begin = null;
   let seen, upper;
   const begin = (action, asked) => { const done = work(app, action, asked); upper.replaceChildren(answer(app, seen, act)); return done; };
   const act = { again: () => app.go(place.overview(app)), check: app.attempt(() => begin("check", given())), resume: app.attempt(() => begin("continue", {})) };
@@ -249,6 +249,7 @@ async function overview(root, app) {
   try { await looking(app, root, async (now) => (await app.ask("results.status", { project, now })).result, draw, { above, same: (found, first) => !sum(found.now.files) && !found.now.not_asked.length && found.next === first.next }); }
   catch (problem) { root.querySelector(".results-looking").remove(); root.append(broken(app, problem)); return; }
   root.append(checks(app, seen));
+  if (asked && running !== project && !seen.interrupted?.under_way) act.check(); // Somebody pressed “Check now” on another page.
 }
 
 // Documents and statements -------------------------------------------------------------------------------------------

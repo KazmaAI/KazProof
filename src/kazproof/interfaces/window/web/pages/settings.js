@@ -181,7 +181,7 @@ function told(app, part) { // what the last saving did, until another part is op
   if (!last || last.part !== part) { saved.delete(app.project); return null; }
   return el("section", { class: "card done", tabindex: "-1" }, el("p", {}, state("ok", app.t(last.kept ? "reports.set.saved" : "reports.set.same"))), last.kept ? el("p", {}, app.t("reports.set.keptin"), " ", el("code", { dir: "ltr" }, last.kept)) : null,
     last.effects.length ? [el("h2", {}, app.t("reports.set.next")), el("ul", {}, last.effects.map((x) => el("li", {}, app.t(`reports.effect.${x}`))))] : last.kept ? el("p", {}, app.t("reports.set.nochange")) : null,
-    last.kept && last.effects.length ? el("div", { class: "row" }, primary(app.t("reports.tocheck"), () => app.go(`/project/${app.project}`))) : null);
+    last.kept && last.effects.length ? el("div", { class: "row" }, primary(app.t("reports.tocheck"), () => app.check())) : null);
 }
 
 // Writes a change if the file is still the one that this page shows. Otherwise the page is shown again, and what was typed stays.

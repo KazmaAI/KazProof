@@ -108,6 +108,8 @@ export const app = {
   },
   // A report inside of the page. It runs no script and reaches nobody.
   async view(token, title) { const { address } = await call("POST", `/api/files/${token}/show`); return el("iframe", { class: "view", src: address, title }); },
+  // Opens the overview and begins the check there, for a button of another page. The address alone never begins anything.
+  check() { app.begin = app.project; app.go(`/project/${app.project}`); },
   go(path) { if (location.hash === `#${path}`) show(); else location.hash = path; },
   // A note at the lower edge. A good one leaves by itself, a failure stays until it is closed. Whoever had the time to read it and opens another page takes it away.
   say(message, tone = "ok") {

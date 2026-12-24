@@ -607,6 +607,22 @@ class SettingsPageTests(SettingsCase, WindowCase):
             page.wait(f"location.hash === '#/project/{self.ident}'")
             self.assertEqual(page.errors, [])
 
+    def test_check_now_begins_the_check_once(self):
+        checks = lambda: len([x for x in self.window.jobs.jobs.values() if x.title == "results.check"])
+        with Browser() as page:
+            self.go(page, "/words", first=True)
+            self.type(page, "document.querySelectorAll('fieldset.entry textarea[lang=en]')[1]", "refund\nmy money")
+            self.saved(page)
+            page.click(".card.done .primary", "Check now")
+            page.wait("document.querySelector('main').innerText.includes('The check has ended')", 60)
+            self.assertEqual((page.js("location.hash"), checks()), (f"#/project/{self.ident}", 1))
+            self.go(page, "/words")
+            page.js(f"delete document.body.dataset.ready; location.hash = '#/project/{self.ident}'; 1")
+            page.wait("document.body.dataset.ready")
+            page.wait("!!document.querySelector('.results-standing')")
+            self.assertEqual(checks(), 1)  # The address alone never begins anything.
+            self.assertEqual(page.errors, [])
+
     def test_an_entry_without_a_word_is_not_sent(self):
         with Browser() as page:
             self.go(page, "/words", first=True)
