@@ -57,6 +57,8 @@ A person can decide more about a finding. New evidence does not change these dec
 
 Whoever edits a correction can neither lower the severity of its findings nor accept, defer or withdraw them.
 
+`review search` finds one piece of work among many, by its kind, state, severity, document, language or words, also after somebody answered it. `review show` shows one piece with the words of both sides, the answers that are possible now, why the others are not, and its history. It also names what you looked at. With these names after `--seen`, an answer records nothing if somebody else changed the piece in the meantime.
+
 ## Causes
 
 A mistake in one place is often copied to many. `kazproof group list` proposes which findings one correction settles together. It never records anything on its own.

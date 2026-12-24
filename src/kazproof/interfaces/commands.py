@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, executing, extracting, fixing, grouping, importing, inbox, observing, reading, referencing, releasing, reporting, reviewing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, executing, extracting, fixing, grouping, importing, inbox, observing, reading, referencing, releasing, reporting, reviewing, searching, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -46,6 +46,10 @@ def _moment(cmd: argparse.ArgumentParser, *, actor: bool = True) -> None:
 def _decided(cmd: argparse.ArgumentParser) -> None:
     cmd.add_argument("--reason", required=True, metavar="TEXT", help="why, for the history")
     cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who decides")
+
+
+def _seen(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("--seen", action="append", default=[], metavar="ID@REVISION", help="what you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded")
 
 
 def _described(cmd: argparse.ArgumentParser) -> None:
@@ -110,6 +114,12 @@ def _typed(args: argparse.Namespace) -> str:
 def _most(value: str) -> int:
     if not value.isdecimal() or not 0 < int(value) <= 100_000:
         raise argparse.ArgumentTypeError("expected a number from 1 to 100000")
+    return int(value)
+
+
+def _number(value: str) -> int:
+    if not (value.isdecimal() and value.isascii()) or len(value) > 9:
+        raise argparse.ArgumentTypeError("expected a number")
     return int(value)
 
 
@@ -232,9 +242,27 @@ def register(commands) -> None:
     group = commands.add_parser("review", help="list open review work and record a person's decision",
                                 description="Decide what no rule can decide.").add_subparsers(dest="action", required=True)
     cmd = _add(group, "list", "show statements that wait for a person", lambda a: reviewing.queue(a.config, state_dir=a.state_dir), shared=True)
+    cmd = _add(group, "search", "find review work by its kind, state, document, language or words",
+               lambda a: searching.search(a.config, kinds=a.kind, severities=a.severity, states=searching.STATES if "all" in a.state else a.state, owners=a.owner, sources=a.source, documents=a.document, languages=a.language, text=a.text,
+                                          skip=a.skip, limit=a.limit, around=a.around, state_dir=a.state_dir), shared=True)
+    cmd.add_argument("--kind", action="append", default=[], choices=(*searching.KINDS, *comparing.WORK), help="only this kind, repeatable. A finding is a statement that its evidence contradicts")
+    cmd.add_argument("--state", action="append", default=[], choices=(*searching.STATES, "all"), help="only what is in this state, repeatable. Default is what waits")
+    cmd.add_argument("--severity", action="append", default=[], choices=r.SEVERITIES, help="only findings that are this grave, repeatable")
+    cmd.add_argument("--owner", action="append", default=[], choices=r.OWNERS, help="only findings on which this side has to act, repeatable")
+    cmd.add_argument("--source", action="append", default=[], metavar="ID", help="only what concerns this source, repeatable")
+    cmd.add_argument("--document", action="append", default=[], metavar="SOURCE/PATH", help="only what concerns this document, on either side, repeatable")
+    cmd.add_argument("--language", action="append", default=[], metavar="TAG", help="only statements in this language, repeatable")
+    cmd.add_argument("--text", default="", metavar="WORDS", help="only what holds all of these words, in the statements, the places or the reasons")
+    cmd.add_argument("--skip", type=_number, default=0, metavar="N", help="leave out the first ones")
+    cmd.add_argument("--limit", type=_number, default=searching.SHOWN, metavar="N", help=f"how many to show, at most {searching.MOST}")
+    cmd.add_argument("--around", metavar="ID", help="also tell where this one stands, and which ones are before and after it")
+    cmd = _add(group, "show", "show one piece of review work with both sides, the reason, the possible answers and its history", lambda a: showing.show(a.config, a.id, actor=a.actor, state_dir=a.state_dir), shared=True)
+    cmd.add_argument("id", help="finding, comparison, decision, statement or recheck, as review search and next name it")
+    cmd.add_argument("--actor", default="operator", metavar="NAME", help="who would answer. Some answers need another person than the one before")
     cmd = _add(group, "decide", "record a decision on the current evidence of a claim or one of its places",
                lambda a: reviewing.decide(a.config, a.id, verdict=a.verdict, reason=a.reason, question=a.question, as_of=a.as_of,
-                                          state_dir=a.state_dir, actor=a.actor))
+                                          seen=a.seen, state_dir=a.state_dir, actor=a.actor))
+    _seen(cmd)
     cmd.add_argument("id", help="claim, occurrence or decision")
     cmd.add_argument("--verdict", required=True, choices=["supported", "contradicted", "insufficient", "conflict"], help="what the evidence says about the statement")
     cmd.add_argument("--reason", required=True, metavar="TEXT", help="why, for the history")
@@ -244,7 +272,8 @@ def register(commands) -> None:
     for verb, text, accept in (("accept", "confirm that two statements are about the same subject, so that the governing one decides from then on", True),
                                ("dismiss", "set a difference between documents aside until one of its statements changes", False)):
         cmd = _add(group, verb, text, lambda a, accept=accept: comparing.answer(a.config, a.id, accept=accept, reason=a.reason, actor=a.actor, relations=a.relation, rule=a.rule,
-                                                                               state_dir=a.state_dir))
+                                                                               seen=a.seen, state_dir=a.state_dir))
+        _seen(cmd)
         rest = cmd.add_argument("id", nargs="*", help="comparison")
         cmd.set_defaults(rest=rest)
         cmd.add_argument("--relation", action="append", default=[], choices=comparing.PAIRED if accept else (*comparing.WORK, "agrees", "same"), help="all open comparisons of this kind, repeatable")
@@ -252,7 +281,8 @@ def register(commands) -> None:
         cmd.add_argument("--reason", required=True, metavar="TEXT", help="why, for the history")
         cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who decides")
     cmd = _add(group, "classify", "say whether a statement needs evidence, such as after a reading left it open",
-               lambda a: reviewing.classify(a.config, a.id, disposition=a.disposition, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+               lambda a: reviewing.classify(a.config, a.id, disposition=a.disposition, reason=a.reason, seen=a.seen, state_dir=a.state_dir, actor=a.actor))
+    _seen(cmd)
     cmd.add_argument("id", nargs="+", help="claim or occurrence")
     cmd.add_argument("--as", dest="disposition", required=True, choices=["checkable", "procedure", "narrative", "example"], help="checkable statements need evidence, the others do not")
     cmd.add_argument("--reason", required=True, metavar="TEXT", help="why, for the history")
@@ -283,12 +313,14 @@ def register(commands) -> None:
     cmd.add_argument("--reason", required=True, metavar="TEXT", help="why, for the history")
     cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who decides")
     cmd = _add(group, "remove", "confirm that a statement which is no longer found was removed on purpose",
-               lambda a: reviewing.remove(a.config, a.id, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+               lambda a: reviewing.remove(a.config, a.id, reason=a.reason, seen=a.seen, state_dir=a.state_dir, actor=a.actor))
+    _seen(cmd)
     cmd.add_argument("id", nargs="+", help="claim or occurrence")
     cmd.add_argument("--reason", required=True, metavar="TEXT", help="why, for the history")
     cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who confirms it")
     cmd = _add(group, "triage", "decide who acts on a finding, how grave it is or whether it can wait",
-               lambda a: reviewing.triage(a.config, a.id, status=a.status, owner=a.owner, severity=a.severity, impact=a.impact, until=a.until, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+               lambda a: reviewing.triage(a.config, a.id, status=a.status, owner=a.owner, severity=a.severity, impact=a.impact, until=a.until, reason=a.reason, seen=a.seen, state_dir=a.state_dir, actor=a.actor))
+    _seen(cmd)
     cmd.add_argument("id", nargs="+", help="finding, or a cause for all of its findings")
     cmd.add_argument("--status", choices=["open", "triaged", "deferred", "accepted"], help="deferred work stays open, an accepted finding is an exception")
     cmd.add_argument("--owner", choices=r.OWNERS, help="who has to act")
@@ -297,7 +329,8 @@ def register(commands) -> None:
     cmd.add_argument("--until", metavar="TIME", help="when an accepted or deferred finding opens again, needed for accepted ones")
     _decided(cmd)
     cmd = _add(group, "withdraw", "say that a finding was wrong, after another person looked at its evidence with review decide",
-               lambda a: reviewing.withdraw(a.config, a.id, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+               lambda a: reviewing.withdraw(a.config, a.id, reason=a.reason, seen=a.seen, state_dir=a.state_dir, actor=a.actor))
+    _seen(cmd)
     cmd.add_argument("id", nargs="+", help="finding, or a cause for all of its findings")
     _decided(cmd)
 
