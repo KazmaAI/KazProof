@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from importlib import metadata
 from pathlib import Path
 import sys
 
@@ -28,6 +29,18 @@ def show() -> Outcome:
     lines += [f"{'Yes' if there else 'No ':<3}  {NAMES[word]}" for word, there in parts.items()] if here.windows else ["Start it with: kazproof app --window"]
     lines += [f"Remove it with: {away}"] if away else ["Remove it in Installed apps of the Windows settings"] if found["way"] == setup.SETUP else []
     return Outcome("setup show", result, lines)
+
+
+def python() -> Path | None:
+    """The Python that runs an installed KazProof with `-m kazproof`, or None if this one runs from a folder. The one without a console would show nobody what a command says."""
+    try:
+        there = Path(str(metadata.distribution("kazproof").locate_file("kazproof"))).resolve()
+    except metadata.PackageNotFoundError:
+        return None
+    here = Path(sys.executable)
+    if there != Path(__file__).resolve().parents[2] or not here.is_file():
+        return None
+    return here.with_name("python.exe") if here.name.lower() == "pythonw.exe" else here
 
 
 def add(what: str) -> Outcome:

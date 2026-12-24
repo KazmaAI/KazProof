@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, executing, extracting, fixing, grouping, importing, inbox, keeping, listing, observing, overview, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, executing, extracting, fixing, grouping, importing, inbox, keeping, listing, observing, overview, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -667,6 +667,21 @@ def register(commands) -> None:
     _as(cmd)
     cmd = _add(group, "skill", "write a folder with instructions for agents that can use this console", lambda a: skills.write(a.output), config=False)
     cmd.add_argument("--output", type=Path, required=True, metavar="FOLDER", help="where the folder kazproof is put. An existing one is only replaced if nobody changed it")
+    group = group.add_parser("prompt", help="print a text that a person pastes into an agent of their choice",
+                             description="Print a text for an agent. It is sent to nobody, and no agent is started.").add_subparsers(dest="prompt", required=True)
+    cmd = _add(group, "install", "print the prompt with which an agent installs KazProof from the files of a release", lambda a: prompting.install(a.folder, language=a.words), config=False)
+    cmd.add_argument("folder", type=Path, nargs="?", help="folder with the files of a release on this computer. Without it the prompt has marked places to fill in")
+    _worded(cmd)
+    cmd = _add(group, "work", "print the prompt with which an agent checks documents and explains the result", _prompt_work, config=False)
+    cmd.add_argument("project", type=Path, nargs="?", help="project file. Leave it out and name folders with --documents for a new check")
+    cmd.add_argument("--task", choices=prompting.TASKS, default="first", help="first: a first check. explain: what the last check found and what waits for a person. earlier: take over an earlier audit, first as a trial run")
+    cmd.add_argument("--documents", type=Path, action="append", default=[], metavar="PATH", help="a folder with documents to check, repeatable")
+    cmd.add_argument("--decided-by", type=Path, action="append", default=[], metavar="PATH", help="a folder with documents that decide what is right, repeatable")
+    cmd.add_argument("--language", action="append", default=[], metavar="TAG", help="language of the documents such as en or ar, the main one first, repeatable")
+    cmd.add_argument("--place", type=Path, metavar="FOLDER", help="the new folder that the agent makes for the check of --documents")
+    cmd.add_argument("--earlier", type=Path, metavar="PATH", help="folder or ZIP file of the earlier audit, for --task earlier")
+    _permissions(cmd, "the permission file that the commands of the prompt name. Default is the one that the window uses for this project")
+    _worded(cmd)
     cmd = _add(commands, "access", "show who may read which sources, and the copies that were made for others", lambda a: viewing.access(a.config, a.who, clear=a.clear, state_dir=a.state_dir))
     rest = cmd.add_argument("who", nargs="*", metavar="NAME", help="show what these people or groups may read together")
     cmd.set_defaults(rest=rest)
@@ -687,6 +702,22 @@ def register(commands) -> None:
     for word, text in (("add", "put KazProof into the Start menu or on the desktop of Windows, or make the command kazproof work everywhere"), ("remove", "take one of these away again. KazProof itself stays")):
         cmd = _add(group, word, text, _setup, config=False)
         cmd.add_argument("what", choices=("start-menu", "desktop", "command"), help="what to change, for this account only")
+
+
+def _worded(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("--in", dest="words", choices=prompting.LANGUAGES, default="en", help="language of the prompt. The agent answers in the language of the person")
+
+
+def _prompt_work(args: argparse.Namespace) -> Outcome:
+    """The permission file lies where the window looks for it, so that the person can open the project there without being asked again."""
+    from .window import home, installed
+    own, allowed = home.Home(home.folder()), args.permissions
+    if allowed is None and args.project:
+        allowed = own.permissions(args.project)
+    elif allowed is None and args.place:
+        allowed = own.permissions_place(args.place.absolute() / starting.FILE)
+    return prompting.work(args.project, task=args.task, documents=args.documents, deciding=args.decided_by, languages=args.language, place=args.place, earlier=args.earlier,
+                          permissions=allowed, program=installed.python(), language=args.words)
 
 
 def _setup(args: argparse.Namespace) -> Outcome:
