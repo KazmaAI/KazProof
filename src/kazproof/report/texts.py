@@ -392,6 +392,8 @@ ARABIC_UNITS = {
     "centimeter": ("سنتيمتر", "سنتيمترات", "سنتيمترًا"), "millimeter": ("مليمتر", "مليمترات", "مليمترًا"), "kilometer": ("كيلومتر", "كيلومترات", "كيلومترًا"),
     "user": ("مستخدم", "مستخدمين", "مستخدمًا"), "seat": ("مقعد", "مقاعد", "مقعدًا"), "file": ("ملف", "ملفات", "ملفًا"), "page": ("صفحة", "صفحات", "صفحة"), "record": ("سجل", "سجلات", "سجلًا"),
 }
+# Two of them are one word, which ends in another way behind `more than`. Other units keep the figure.
+ARABIC_TWO = {"second": "ثانيت", "minute": "دقيقت", "hour": "ساعت", "day": "يوم", "workday": "يوم عمل", "week": "أسبوع", "month": "شهر", "year": "سنت", "meter": "متر", "file": "ملف", "page": "صفحت", "record": "سجل", "user": "مستخدم", "seat": "مقعد"}
 _FIELD = re.compile(r"\{(\w+)\}")
 
 
@@ -404,6 +406,18 @@ def fill(pattern: str, **values: Inline | Text | int) -> Text:
         elif piece:
             parts.append(piece)
     return tuple(parts)
+
+
+def amount(number: str, unit: str, *, after: bool = False) -> str:
+    """A figure with its unit as Arabic counts it: `يوم واحد`, `يومان`, `3 أيام`, `11 يومًا`. `after` stands behind a word such as `أقل من`."""
+    one, few, many = ARABIC_UNITS[unit]
+    if number == "1":
+        return f"{one} {'واحدة' if one.split()[0].endswith('ة') else 'واحد'}" if unit in ARABIC_TWO else f"{number} {one}"
+    if number == "2" and unit in ARABIC_TWO:
+        first, _, rest = ARABIC_TWO[unit].partition(" ")
+        return f"{first}{'ي' if after else 'ا'} {rest}" if rest else first + ("ين" if after else "ان")
+    count = int(number) % 100 if number.isdecimal() else 0
+    return f"{number} {few if 3 <= count <= 10 else many if count > 10 else one}"
 
 
 def shorten(text: str, size: int = 140) -> str:
@@ -443,6 +457,8 @@ class Words:
         if item.unit and self.language == "ar" and (forms := ARABIC_UNITS.get(item.unit)):
             count = int(item.value) % 100 if item.value.isdecimal() else 0
             said = (*said, " " + forms[1 if 3 <= count <= 10 else 2 if count > 10 else 0])
+            if item.value in ("1", "2") and item.unit in ARABIC_TWO:  # One word says both.
+                said = (amount(item.value, item.unit, after=item.relation in ("ne", "lt", "gt", "in")),)
         elif item.unit:
             said = (Name(show(Decimal(item.value) if item.form == "number" else item.value, item.unit)),)
         around = VALUES["relation"].get(item.relation)

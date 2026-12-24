@@ -134,7 +134,9 @@ async function piece(root, app, ident, chosen, kept = null) {
     if (problem.kind || problem.code === 4) throw problem;
     return root.replaceChildren(empty(t("review.gone"), t("review.gone.about"), back()));
   }
-  const now = answer.result, place = (await app.ask("review.list", { ...asked(app, chosen), limit: 0, around: now.id })).result, { at, before, after } = place.around;
+  const now = answer.result;
+  now.known = await app.known([...now.differences.filter((x) => FIXED.has(x.aspect)).flatMap((x) => [x.other, x.governing]), ...now.points.map((x) => x.told), now.reason, now.suggested_fix, now.cause?.title]);
+  const place = (await app.ask("review.list", { ...asked(app, chosen), limit: 0, around: now.id })).result, { at, before, after } = place.around;
   const again = (more = null) => piece(root, app, ident, chosen, more).then(() => root.querySelector("h1")?.focus({ preventScroll: true }));
   const others = now.kind === "finding" ? "finding" : now.kind === "comparison" ? "comparison" : "other", whole = now.sides[0]?.form === "page";
   const name = now.kind === "finding" && !whole && ["contradicted", "conflict"].includes(now.verdict) ? t(`review.type.${now.verdict}`) : called(app, { ...now, page: whole });
@@ -170,6 +172,7 @@ function why(app, now, whole) {
   return t(`review.why.${now.kind}`);
 }
 
+const FIXED = new Set(["value", "currency", "unit", "polarity", "quantifier", "strength", "date", "period", "clock", "rate"]); // The program puts these into words. Everything else is taken from the documents.
 const bare = (point) => point.kind === "unread"; // It tells what was not compared, and neither page says it.
 // Both sides, each with what gives it weight. They stand side by side as long as there is room.
 function sides(app, now, whole) {
@@ -195,8 +198,8 @@ function side(app, now, one) {
 function differences(app, now, whole) {
   const t = app.t;
   if (whole) {
-    if (now.points.length < 2) return now.points[0]?.told ? el("div", {}, noted(app, now.points[0])) : null;
-    const one = (x) => el("li", {}, row(grave(app, x.severity), tag(aspect(app, x.kind), "low"), x.open ? tag(t("review.notcompared"), "medium") : null), !bare(x) && (x.shown || x.written) ? el("div", { class: "review-pair" }, el("div", {}, el("span", { class: "muted" }, t("review.side.page"), x.shown_line ? [" · ", path(`:${x.shown_line}`)] : null), x.shown ? quote(gaps(x.shown)) : muted(t("review.notext"))), el("div", {}, el("span", { class: "muted" }, t("review.side.pair"), x.line ? [" · ", path(`:${x.line}`)] : null), x.written ? quote(gaps(x.written)) : muted(t("review.notext")))) : null, noted(app, x));
+    if (now.points.length < 2) return now.points[0]?.told ? el("div", {}, noted(app, now, now.points[0])) : null;
+    const one = (x) => el("li", {}, row(grave(app, x.severity), tag(aspect(app, x.kind), "low"), x.open ? tag(t("review.notcompared"), "medium") : null), !bare(x) && (x.shown || x.written) ? el("div", { class: "review-pair" }, el("div", {}, el("span", { class: "muted" }, t("review.side.page"), x.shown_line ? [" · ", path(`:${x.shown_line}`)] : null), x.shown ? quote(gaps(x.shown)) : muted(t("review.notext"))), el("div", {}, el("span", { class: "muted" }, t("review.side.pair"), x.line ? [" · ", path(`:${x.line}`)] : null), x.written ? quote(gaps(x.written)) : muted(t("review.notext")))) : null, noted(app, now, x));
     return el("section", {}, head(t("review.differences", { count: app.number(now.points.length) })), el("ul", { class: "rows" }, now.points.slice(0, 10).map(one)), now.points.length > 10 ? details(t("review.moredifferences", { count: app.number(now.points.length - 10) }), () => el("ul", { class: "rows" }, now.points.slice(10).map(one))) : null);
   }
   const all = now.differences.filter((x) => x.aspect !== "edition" && x.aspect !== "start");
@@ -204,11 +207,11 @@ function differences(app, now, whole) {
   if (now.relation === "basis") return el("section", {}, text(t("review.lacks")), el("ul", {}, all.map((x) => el("li", {}, aspect(app, x.aspect)))));
   if (["missing", "extra", "order", "stale"].includes(now.relation)) return el("section", {}, now.page ? text([t(now.relation === "missing" ? "review.notin" : "review.otherin"), " ", path(now.page)]) : null, now.relation === "extra" || now.relation === "order" ? all.map((x) => (x.other ? quote(x.other) : null)) : null, since);
   if (!all.length) return since;
-  const first = now.sides.find((x) => x.role !== "statement")?.role ?? "governing", cell = (x) => (x ? words(x) : el("span", { class: "muted" }, t("review.notstated")));
+  const first = now.sides.find((x) => x.role !== "statement")?.role ?? "governing", cell = (x, y) => (x ? words((FIXED.has(y) && now.known(x)) || x) : el("span", { class: "muted" }, t("review.notstated")));
   return el("section", {}, el("div", { class: "scroll" }, el("table", { class: "review-table" }, el("caption", {}, t("review.differs")), el("thead", {}, el("tr", {}, el("td"), el("th", { scope: "col" }, t("review.side.statement")), el("th", { scope: "col" }, t(`review.side.${first}`)))),
-    el("tbody", {}, all.map((x) => el("tr", {}, el("th", { scope: "row" }, aspect(app, x.aspect)), el("td", {}, cell(x.other)), el("td", {}, cell(x.governing))))))), since);
+    el("tbody", {}, all.map((x) => el("tr", {}, el("th", { scope: "row" }, aspect(app, x.aspect)), el("td", {}, cell(x.other, x.aspect)), el("td", {}, cell(x.governing, x.aspect))))))), since);
 }
-const noted = (app, point) => el("p", { class: "review-noted" }, el("span", { class: "muted" }, app.t("review.noted")), " ", words(point.told, { lang: "en" }));
+const noted = (app, now, point) => [now.known(point.told) ? el("p", {}, now.known(point.told)) : null, el("p", { class: "review-noted" }, el("span", { class: "muted" }, app.t("review.noted")), " ", words(point.told, { lang: "en" }))];
 
 function places(app, now, chosen) {
   if ((now.in_places ?? 1) < 2) return [];
@@ -364,8 +367,8 @@ const single = () => localStorage.getItem("review.keys") === "yes";
 function explained(app, now) {
   const t = app.t, stated = now.stated, aside = now.sides.filter((x) => x.role === "aside"), more = [...stated.conditions, ...stated.exceptions];
   return details(t("review.explain"), text(t(`review.sure.${now.sure}`)), facts([now.rule ? [t("review.rule"), words(now.rule)] : null, now.kind === "comparison" || now.sides[0]?.form === "page" ? null : [t("review.sort"), t(`review.sort.${stated.disposition}`)], more.length ? [t("review.onlyif"), words(more.join(" · "))] : null,
-    now.cause ? [t("review.cause"), words(now.cause.title)] : null, now.suggested_fix ? [t("review.fix"), words(now.suggested_fix)] : null, now.impact ? [t("review.impact"), words(now.impact)] : null, now.evaluated ? [t("review.checkedon"), now.evaluated.slice(0, 10)] : null]),
-  now.cause ? row(to(t("review.tocause"), `/project/${app.project}/correct`)) : null, now.reason && now.sure !== "person" ? (now.sure === "earlier" ? quote(now.reason) : [muted(t("review.words")), own(now.reason)]) : null, aside.length ? [head(t("review.aside")), text(t("review.aside.about")), aside.map((x) => el("div", {}, path(x.place), x.text ? quote(clip(x.text)) : null, x.set_aside ? own(x.set_aside) : null))] : null);
+    now.cause ? [t("review.cause"), words(now.known(now.cause.title) || now.cause.title)] : null, now.suggested_fix ? [t("review.fix"), words(now.known(now.suggested_fix) || now.suggested_fix)] : null, now.impact ? [t("review.impact"), words(now.impact)] : null, now.evaluated ? [t("review.checkedon"), now.evaluated.slice(0, 10)] : null]),
+  now.cause ? row(to(t("review.tocause"), `/project/${app.project}/correct`)) : null, now.reason && now.sure !== "person" ? (now.sure === "earlier" ? quote(now.reason) : [now.known(now.reason) ? text(now.known(now.reason)) : null, muted(t("review.words")), own(now.reason)]) : null, aside.length ? [head(t("review.aside")), text(t("review.aside.about")), aside.map((x) => el("div", {}, path(x.place), x.text ? quote(clip(x.text)) : null, x.set_aside ? own(x.set_aside) : null))] : null);
 }
 function past(app, now) {
   const t = app.t, what = (x) => Object.entries(x.now).filter(([, value]) => value).map(([name, value]) => (name === "impact" ? words(value) : t(name === "verdict" ? `review.verdict.${value}` : name === "severity" ? `review.severity.${value}` : name === "owner" ? `review.owner.${value}` : name === "disposition" ? `review.sort.${value}` : x.about === "comparison" ? `review.done.${value}` : x.about === "packet" ? "review.kind.recheck" : `review.status.${value}`)));
