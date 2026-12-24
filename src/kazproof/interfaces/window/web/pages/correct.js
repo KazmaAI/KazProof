@@ -1,5 +1,5 @@
 // Causes and corrections. The program decides who may do what, and the page says it before the click.
-import { el, button, primary, link, to, row, card, tag, state, quote, code, title, head, muted, text, field, input, area, select, details, empty, filters, copy, differ, lost, visible } from "../parts.js";
+import { el, button, icon, primary, link, to, row, card, tag, state, quote, code, title, head, muted, text, field, input, area, select, details, empty, filters, copy, differ, lost, visible } from "../parts.js";
 
 const STEPS = ["group", "words", "approve", "change", "check"];
 const OPEN = ["candidate", "confirmed", "disputed", "proposal"];
@@ -14,7 +14,7 @@ const chosen = { step: "", owner: "", mine: false };
 function standing(cause) {
   const now = cause.fix?.status;
   if (!OPEN.includes(cause.status)) return ["done", cause.status];
-  if (cause.status !== "confirmed") return ["group", cause.status === "disputed" ? "disputed" : cause.findings.length > 1 ? "proposal" : "one"];
+  if (cause.status !== "confirmed") return ["group", cause.status === "disputed" ? "disputed" : cause.findings.length > 1 ? "proposal" : Object.keys(cause.statuses).join() === "triaged" ? "known" : "one"];
   const step = { proposed: "approve", approved: "change", applied: "change", awaiting_verification: "check" }[now];
   return step ? [step, now] : ["words", ["rejected", "failed", "reopened"].includes(now) ? now : "none"];
 }
@@ -28,6 +28,10 @@ function mine(cause) {
 
 const front = (app) => `/project/${app.project}/correct`;
 const at = (app, kind, id) => `${front(app)}/${kind}/${id}`;
+// Words of the program are English. Where they have words in the language of the window, those stand first. Otherwise it is said who wrote them.
+const foreign = (app, value) => { const bare = value.replace(/“[^”]*”|\S*[/\\]\S*/g, ""), many = (x) => bare.match(x)?.length ?? 0; return app.language === "ar" && many(/[A-Za-z]{2,}/g) > many(/[\u0621-\u064a]{2,}/g); }; // Quotes and paths have words of their own.
+const said = (app, known, value) => el("div", {}, known(value) ? el("p", {}, known(value)) : null, foreign(app, value) ? [muted(app.t("correct.english")), own(value, { lang: "en", class: "muted" })] : own(value));
+const named = (app, known, value) => [el("h1", {}, el("bdi", {}, known(value) || value)), known(value) || !foreign(app, value) ? "" : muted(app.t("correct.english.title"))];
 const own = (value, given = {}) => el("p", { dir: "auto", ...given }, value);
 const sides = (app, values = SIDES) => values.map((x) => [x, app.t(`correct.owner.${x}`)]);
 const severity = (app, value) => tag(app.t(`correct.severity.${value}`), value.toLowerCase());
@@ -49,8 +53,8 @@ class Missing extends Error {} // Something is not chosen or written yet. Nothin
 // A refusal is shown in the words of the program, at the place of the click. What somebody typed stays.
 function refused(app, problem) {
   if (problem.kind === "gone" || problem.kind === "earlier") return state("error", problem.message); // Nobody can say whether it was done.
-  const kind = problem.code === 130 ? "stopped" : problem.code === 4 ? "broken" : "refused";
-  return el("div", { class: "refused" }, state(kind === "stopped" ? "warn" : "error", app.t(`correct.${kind}`)), quote(problem.message, { lang: "en", dir: "ltr" }), muted(app.t(`correct.${kind}.next`)), to(app.t("correct.overview"), `/project/${app.project}`));
+  const kind = problem.code === 130 ? "stopped" : problem.code === 4 ? "broken" : problem.message.includes("has changed since it was found wrong") ? "unchanged" : "refused";
+  return el("div", { class: "refused" }, state(kind === "stopped" || kind === "unchanged" ? "warn" : "error", app.t(`correct.${kind}`)), quote(problem.message, { lang: "en", dir: "ltr" }), muted(app.t(`correct.${kind}.next`)), to(app.t("correct.overview"), `/project/${app.project}`));
 }
 // Fields, one button, and the answer below it. The button stays off after a success, until the page shows the new state, so a second click does nothing.
 function decision(app, { fields = [], needs = [], label, act, main = true, off = false }) {
@@ -130,7 +134,7 @@ async function overview(root, app) {
     root.append(empty(app.t("correct.empty"), app.t("correct.empty.why"), primary(app.t("correct.overview"), () => app.go(`/project/${app.project}`))));
     return;
   }
-  const list = el("div", {}), top = el("div", { class: "stages", role: "group", "aria-label": app.t("correct.way") });
+  const known = await app.known(all.map((x) => x.title)), list = el("div", {}), top = el("div", { class: "stages", role: "group", "aria-label": app.t("correct.way") });
   const owners = [...new Set(all.map((x) => x.owner))];
   if (chosen.owner && !owners.includes(chosen.owner)) chosen.owner = "";
   const fill = () => {
@@ -142,42 +146,42 @@ async function overview(root, app) {
       el("span", { class: "dot", "aria-hidden": "true" }, STEPS.includes(x) ? String(n + 1) : x === "done" ? "✓" : "○"), el("span", {}, app.t(`correct.step.${x}`)), el("strong", {}, app.number(parts[x]?.length ?? 0)))));
     const shown = chosen.step ? [chosen.step] : [...STEPS, "later"];
     const found = shown.filter((x) => parts[x]);
-    list.replaceChildren(...(found.length ? found.map((x) => el("section", {}, head(app.t(`correct.step.${x}`)), muted(app.t(`correct.step.${x}.about`)), many(app, parts[x], (c) => short(app, c), 30))) : [card(text(app.t(chosen.step || chosen.owner || chosen.mine ? "correct.nothing" : "correct.nothing.open")), chosen.step || chosen.owner || chosen.mine ? row(button(app.t("correct.all"), () => { Object.assign(chosen, { step: "", owner: "", mine: false }); app.go(front(app)); })) : null)]));
+    list.replaceChildren(...(found.length ? found.map((x) => el("section", {}, head(app.t(`correct.step.${x}`)), muted(app.t(`correct.step.${x}.about`)), many(app, parts[x], (c) => short(app, c, known), 30))) : [card(text(app.t(chosen.step || chosen.owner || chosen.mine ? "correct.nothing" : "correct.nothing.open")), chosen.step || chosen.owner || chosen.mine ? row(button(app.t("correct.all"), () => { Object.assign(chosen, { step: "", owner: "", mine: false }); app.go(front(app)); })) : null)]));
   };
   const who = { name: "owner", label: app.t("correct.owner"), all: app.t("correct.owner.all"), choices: sides(app, owners) }, only = { name: "mine", label: app.t("correct.mine"), tick: true };
   root.append(top, filters([who, only], (now) => { Object.assign(chosen, now); fill(); }, chosen), list);
   fill();
 }
 
-function short(app, cause) {
+function short(app, cause, known) {
   const [step, key] = standing(cause), open = () => app.go(at(app, "cause", cause.id));
   const fix = cause.fix && !["group", "words"].includes(step);
   return el("div", { class: "card item" }, row(severity(app, cause.severity), el("span", { class: "muted" }, app.t("correct.counts", { findings: app.number(cause.findings.length), places: app.number(cause.places.length) })), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) }))),
-    el("h3", { dir: "auto" }, cause.title), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null,
+    el("h3", {}, el("bdi", {}, known(cause.title) || cause.title)), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null,
     text(app.t(`correct.next.${key}`)), ["approve", "check"].includes(step) && cause.fix.own ? state("off", app.t("correct.other")) : null,
     row(button(app.t(fix ? "correct.open.fix" : "correct.open.cause"), fix ? () => app.go(at(app, "fix", cause.fix.id)) : open), fix ? to(app.t("correct.open.cause"), at(app, "cause", cause.id)) : null));
 }
 
 // One cause -------------------------------------------------------------------------------------------------------
 
-const back = (app) => el("div", { class: "crumb" }, to(app.t("correct.back"), front(app)));
+const back = (app) => el("div", { class: "crumb k-back" }, to([icon("back", { turns: true }), app.t("correct.back")], front(app)));
 const past = (app, rows, kind) => details(app.t("correct.history"), el("ol", { class: "past" }, [...rows].reverse().map((x) => el("li", {}, el("strong", {}, app.t(`correct.${kind}.${x.status}`)), " · ", el("bdi", {}, x.actor), " · ", tail(app, x.at), x.reason ? own(x.reason, { class: "muted" }) : null))));
 
 async function oneCause(root, app, id) {
   const [{ cause }, { causes, proposals }] = await Promise.all([app.ask("correct.cause", { project: app.project, cause: id }), app.ask("correct.list", { project: app.project })]);
-  const [step, key] = standing(cause), here = at(app, "cause", cause.id);
+  const [step, key] = standing(cause), here = at(app, "cause", cause.id), known = await app.known([cause.title, cause.mechanism, cause.remedy, ...cause.members.map((x) => x.actual)]);
   const next = card(head(app.t("correct.next")), text(app.t(`correct.next.${key}`)));
-  root.append(back(app), el("h1", { dir: "auto" }, cause.title), row(severity(app, cause.severity), tag(app.t(`correct.cause.${cause.status}`), "info"), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) })), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null),
+  root.append(back(app), ...named(app, known, cause.title), row(severity(app, cause.severity), key === "known" ? null : tag(app.t(`correct.cause.${cause.status}`), "info"), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) })), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null),
     step === "done" && key !== "resolved" ? "" : way(app, step), next);
   if (step !== "done" && !app.person) next.append(unnamed(app));
-  else if (["proposal", "one"].includes(key)) next.append(agree(app, cause, here));
+  else if (["proposal", "one", "known"].includes(key)) next.append(agree(app, cause, here));
   else if (key === "disputed") next.append(settle(app, cause, here));
   else if (step === "words") next.append(prepare(app, cause));
   else if (cause.fix) next.append(row(primary(app.t("correct.open.fix"), () => app.go(at(app, "fix", cause.fix.id)))));
   if (step === "done" && cause.reason) next.append(own(cause.reason, { class: "muted" }));
-  root.append(card(head(app.t("correct.why")), own(cause.mechanism), head(app.t("correct.remedy")), own(cause.remedy)));
+  root.append(card(head(app.t("correct.why")), said(app, known, cause.mechanism), head(app.t("correct.remedy")), said(app, known, cause.remedy)));
   if (cause.same.length && OPEN.includes(cause.status)) root.append(card(state("warn", app.t("correct.same")), app.person ? joining(app, cause.id, cause.same, here, "correct.same.join") : null));
-  root.append(el("section", {}, head(app.t("correct.problems", { count: app.number(cause.members.length) })), many(app, cause.members, (x) => problem(app, x), 20)));
+  root.append(el("section", {}, head(app.t("correct.problems", { count: app.number(cause.members.length) })), many(app, cause.members, (x) => problem(app, x, known), 20)));
   if (cause.status !== "proposal") {
     if (step !== "done" && app.person) root.append(el("section", {}, head(app.t("correct.alter")), ...alterations(app, cause, causes, proposals, here)));
     root.append(past(app, cause.history, "cause"));
@@ -185,8 +189,8 @@ async function oneCause(root, app, id) {
 }
 
 const seeing = (app, finding) => to(app.t("correct.problem.open"), `/project/${app.project}/review/finding/${finding}`);
-const problem = (app, found) => el("div", { class: "card item" }, row(severity(app, found.severity), el("span", { class: "muted" }, app.t(`correct.finding.${found.status}`)), found.until ? el("span", { class: "muted" }, app.t("correct.until", { day: day(found.until) })) : null),
-  many(app, found.places, (p) => [code(p.place), p.text ? quote(p.text) : null], 5), found.places.every((p) => !p.text) && found.actual ? own(found.actual) : null, seeing(app, found.id));
+const problem = (app, found, known) => el("div", { class: "card item" }, row(severity(app, found.severity), el("span", { class: "muted" }, app.t(`correct.finding.${found.status}`)), found.until ? el("span", { class: "muted" }, app.t("correct.until", { day: day(found.until) })) : null),
+  many(app, found.places, (p) => [code(p.place), p.text ? quote(p.text) : null], 5), found.places.every((p) => !p.text) && found.actual ? said(app, known, found.actual) : null, seeing(app, found.id));
 
 const joining = (app, cause, findings, path, label) => { const [box, asked] = why(app); return decision(app, { fields: [asked], needs: [box], label: app.t(label), act: async () => { await run(app, "join", { cause, findings, reason: box.value }, "correct.doing.save"); after(app, path, "correct.done.join"); } }); };
 
@@ -210,7 +214,7 @@ function agree(app, cause, here) {
   if (cause.joins) return el("div", {}, text(app.t("correct.joins")), row(to(app.t("correct.joins.see"), at(app, "cause", cause.joins))), joining(app, cause.joins, [cause.id], at(app, "cause", cause.joins), "correct.joins.do"));
   const [box, asked] = why(app), told = described(app, cause), other = el("div", { hidden: true }, muted(app.t("correct.part.words")), told.fields);
   const [boxes, list] = choice(app, cause.members, () => { other.hidden = boxes.every((x) => x.checked); }, true);
-  return decision(app, { fields: [cause.status === "proposal" && cause.members.length > 1 ? el("fieldset", {}, el("legend", {}, app.t("correct.part")), list) : null, other, asked], needs: [box], label: app.t(cause.members.length > 1 ? "correct.agree" : "correct.agree.one"),
+  return decision(app, { fields: [cause.status === "proposal" && cause.members.length > 1 ? el("fieldset", {}, el("legend", {}, app.t("correct.part")), list) : null, other, asked], needs: [box], label: app.t(cause.members.length > 1 ? "correct.agree" : standing(cause)[1] === "known" ? "correct.agree.known" : "correct.agree.one"),
     act: async () => {
       const taken = some(app, boxes), whole = taken.length === boxes.length;
       const done = await run(app, "confirm", { ids: whole ? [cause.id] : taken, ...(whole ? {} : told.given()), reason: box.value }, "correct.doing.save");
@@ -279,10 +283,10 @@ function alterations(app, cause, causes, proposals, here) {
 async function oneFix(root, app, id) {
   const { fix } = await app.ask("correct.fix", { project: app.project, fix: id });
   const { cause } = await app.ask("correct.cause", { project: app.project, cause: fix.cause });
-  const [step] = standing({ ...cause, fix }), here = at(app, "fix", fix.id), seen = results.get(fix.id);
+  const [step] = standing({ ...cause, fix }), here = at(app, "fix", fix.id), seen = results.get(fix.id), known = await app.known([fix.title, fix.summary, ...fix.places.map((x) => x.note), ...cause.members.map((x) => x.actual)]);
   const found = seen?.revision === fix.revision ? seen : null;
   const next = card(head(app.t("correct.next")), text(app.t(`correct.next.${fix.status === "verified" ? "verified" : fix.status}`)));
-  root.append(back(app), el("h1", { dir: "auto" }, fix.title), row(severity(app, cause.severity), tag(app.t(`correct.fix.${fix.status}`), { verified: "good", failed: "high", reopened: "high" }[fix.status] ?? "info"), el("span", { class: "muted" }, app.t("correct.by"), " ", el("bdi", {}, fix.editor)),
+  root.append(back(app), ...named(app, known, fix.title), row(severity(app, cause.severity), tag(app.t(`correct.fix.${fix.status}`), { verified: "good", failed: "high", reopened: "high" }[fix.status] ?? "info"), el("span", { class: "muted" }, app.t("correct.by"), " ", el("bdi", {}, fix.editor)),
     fix.approved_by ? el("span", { class: "muted" }, app.t("correct.approved"), " ", el("bdi", {}, fix.approved_by)) : null, fix.verifier ? el("span", { class: "muted" }, app.t("correct.verified"), " ", el("bdi", {}, fix.verifier)) : null, to(app.t("correct.open.cause"), at(app, "cause", cause.id))),
     way(app, step), next);
   if (["rejected", "failed", "reopened"].includes(fix.status) && fix.reason) next.append(quote(fix.reason));
@@ -294,7 +298,7 @@ async function oneFix(root, app, id) {
   if (found) root.append(report(app, fix, cause, found, here));
   const texts = new Map(); // the words that this person writes for single places
   const trial = ["proposed", "approved", "rejected"].includes(fix.status), free = step !== "done" && app.person && ["proposed", "failed", "reopened", "rejected"].includes(fix.status);
-  root.append(el("section", {}, head(app.t("correct.change")), own(fix.summary), many(app, alike(fix.places), (x) => place(app, x, free ? texts : null, trial))));
+  root.append(el("section", {}, head(app.t("correct.change")), said(app, known, fix.summary), many(app, alike(fix.places), (x) => place(app, x, free ? texts : null, trial, cause.members, known))));
   if (free && fix.places.some((x) => x.passage)) root.append(card(muted(app.t("correct.own.duty", { person: app.person })), decision(app, { label: app.t("correct.own.do"), main: false, act: async () => {
     const written = [...texts].map(([ident, box]) => ({ place: ident, box })).filter((x) => x.box.value.trim() && x.box.value !== x.box.dataset.passage).map((x) => ({ place: x.place, text: x.box.value }));
     if (!written.length) throw new Missing(app.t("correct.own.none"));
@@ -320,10 +324,11 @@ function alike(places) {
   return [...groups.values()];
 }
 const TONES = { settled: "ok", changed: "ok", right: "ok", gone: "ok", wrong: "error", open: "off", publish: "off" };
-function place(app, group, texts, trial) {
+function place(app, group, texts, trial, members, known) {
   const one = group[0];
-  const box = el("div", { class: "card item" }, row(state(TONES[one.state] ?? "warn", app.t(`correct.place.${one.state}`))), many(app, group, (x) => code(x.place), 8), one.before || one.after ? change(app, one.before, one.after) : null, one.note ? own(one.note, { class: "muted" }) : null);
-  if (trial && !one.after) box.append(text(app.t(`correct.place.${one.state}.next`)));
+  const box = el("div", { class: "card item" }, row(state(TONES[one.state] ?? "warn", app.t(`correct.place.${one.state}`))), many(app, group, (x) => code(x.place), 8), one.before || one.after ? change(app, one.before, one.after) : null, one.note ? said(app, known, one.note) : null);
+  const lost = one.state === "unwritten" && !(texts && one.passage), about = lost ? members.find((x) => x.places.some((p) => p.occurrence === one.occurrence.split("@")[0])) : null; // There is no field, so the document itself is the place to write.
+  if (trial && !one.after) box.append(text(app.t(lost ? "correct.place.unwritten.direct" : `correct.place.${one.state}.next`)), ...(about ? [about.places.every((p) => !p.text) && about.actual ? said(app, known, about.actual) : "", seeing(app, about.id)] : []));
   if (one.after) box.append(row(copy(one.after, app.t("correct.copy"))));
   if (texts && one.passage) {
     const mine = words(one.words || one.passage, 3);

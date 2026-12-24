@@ -361,6 +361,15 @@ class HomeTests(WindowCase):
         self.assertEqual(self.ask("projects.list")["projects"], [])
         self.assertTrue((self.base / "gone.toml").is_file())
 
+    def test_a_folder_in_arabic_letters_gives_the_name(self):
+        """The console calls such a project `check`. The person called it something else."""
+        for folder, shown in (("فحصي", "فحصي"), ("Audit", "check")):
+            self.configure(source_toml("policy"))
+            text = (self.base / "project.toml").read_text(encoding="utf-8")
+            (self.base / folder).mkdir()
+            (self.base / folder / "project.toml").write_text(re.sub('(?m)^project = .*$', 'project = "check"', text), encoding="utf-8")
+            self.assertEqual(self.home.remember(self.base / folder / "project.toml")["name"], shown)
+
     def test_only_a_project_gets_into_the_list(self):
         self.write("other.toml", "a = 1")
         self.assertEqual(self.ask("projects.open", ok=False, path=str(self.base / "other.toml"))["code"], 2)

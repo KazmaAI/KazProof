@@ -147,6 +147,20 @@ class OverviewTests(ResultCase):
         audit = self.console("audit", "--no-snapshot")["result"]["state"]
         self.assertEqual((told["waiting"]["severity"], told["waiting"]["relations"]), (audit["severity"], audit["comparisons"]))
 
+    def test_a_statement_that_agrees_and_that_nobody_confirmed(self):
+        """It has no evidence yet, but it was compared. The page may not say that nothing fits it."""
+        for name in ("product/settings.toml", "help/en/account.md", "help/ar/account.md", "help/ar/loans.md"):
+            (self.base / name).unlink()
+        self.write("policy/lending.md", "# Lending\n\nA member can borrow at most 5 books at a time.\n")
+        self.write("help/en/loans.md", "# Loans\n\nYou can borrow at most 5 books at a time.\n")
+        self.check()
+        self.assertEqual(self.check("compare")["result"]["numbers"]["agrees"], 1)
+        self.assertEqual(self.status()["standing"]["unlinked"], 1)
+        for language in ("en", "ar"):
+            texts = json.loads((WEB / f"texts/results.{language}.json").read_text(encoding="utf-8"))
+            for name in ("results.incomplete.unlinked", "results.waits.scope"):
+                self.assertNotRegex(texts[name], "could be compared|ما تُقارن به")
+
     def test_what_was_not_read_is_named_with_its_reason(self):
         self.spoil()
         self.check()
@@ -301,6 +315,22 @@ class ElsewhereTests(WindowCase):
         self.job("results.check", project=self.id)
         told = self.ask("results.status", project=self.id)["result"]
         self.assertEqual((told["outdated"], told["next"], told["waiting"]["findings"]), ([], "review", 1))
+
+    def test_what_waits_for_a_decision_is_the_number_of_the_list(self):
+        """A finding that somebody confirmed waits in the corrections. Whoever is sent to the list for it finds nothing there."""
+        self.allow()
+        self.job("results.check", project=self.id)
+        listed = lambda: self.ask("core.waiting", project=self.id)["waiting"]
+        status = lambda: self.ask("results.status", project=self.id)["result"]
+        split = lambda told: (told["waiting"]["decide"], told["waiting"]["correct"])
+        self.assertGreater(listed(), 0)
+        self.assertEqual(split(status()), (listed(), 0))
+        self.cli("review", "accept", self.config, "--relation", "conflict", "--reason", "The same records", "--actor", "rana", code=None)
+        self.job("results.check", project=self.id)
+        self.assertEqual((split(status()), listed(), status()["next"]), ((1, 0), 1, "review"))
+        finding = next(x for x in self.ask("review.list", project=self.id, limit=200)["result"]["items"] if x["kind"] == "finding")
+        self.cli("review", "triage", self.config, finding["id"], "--status", "triaged", "--reason", "Seen", "--actor", "rana")
+        self.assertEqual((split(status()), listed(), status()["next"]), ((0, 1), 0, "correct"))
 
 
 class StopTests(ResultCase):
@@ -577,7 +607,7 @@ class TextTests(unittest.TestCase):
             self.assertEqual(missing, [], language)
 
     def test_every_reason_for_a_gap_has_a_sentence(self):
-        reasons = {x for folder in ("sources", "app/capture.py") for p in ([PACKAGE / folder] if folder.endswith(".py") else (PACKAGE / folder).glob("*.py")) for x in re.findall(r'Gap\([^\n]*reason="(\w+)"', p.read_text(encoding="utf-8"))}
+        reasons = {x for folder in ("sources", "app/capture.py", "app/extracting.py") for p in ([PACKAGE / folder] if folder.endswith(".py") else (PACKAGE / folder).glob("*.py")) for x in re.findall(r'Gap\([^\n]*reason="(\w+)"', p.read_text(encoding="utf-8"))}
         self.assertIn("too_many_files", reasons)
         reasons |= {INCOMPLETE, WITHHELD, UNRECOGNIZED, *get_args(get_type_hints(r.Artifact)["status"])} - {"captured", "binary"}
         reasons |= set(get_args(get_type_hints(r.Region)["status"])) - {"parsed"}
@@ -673,7 +703,7 @@ class PageTests(ResultCase):
         self.assertEqual(self.primaries(), ["Show what waits"])
         told = self.status()
         self.assertIn(f"Findings: {told['waiting']['findings']}", page.text("main"))
-        self.assertIn(f"Pieces of work that wait for a person: {told['waiting']['total']}", page.text("main"))
+        self.assertIn(f"Waiting for a decision: {told['waiting']['decide']}", page.text("main"))
         page.click("button.primary")
         page.wait(f"location.hash === '#/project/{self.id}/review'")
 
@@ -738,8 +768,46 @@ class PageTests(ResultCase):
                     # Whoever does not name the language of the page reads no word of the other one, except from documents and messages of the program.
                     if language == "ar":
                         self.assertEqual(self.page.js(FOREIGN), [])
+                    if not rest:  # The cards of a column follow each other without a hole, and no empty row stands above them.
+                        gaps = f"(() => {{ const by = {{}}; for (const x of document.querySelectorAll('{PAGE} .results-pair > .card')) {{ const r = x.getBoundingClientRect(); (by[Math.round(r.left)] ??= []).push(r); }} return Object.values(by).flatMap((all) => all.slice(1).map((r, n) => r.top - all[n].bottom)); }})()"
+                        self.assertEqual([x for x in self.page.js(gaps) if not 0 <= x < 20], [])
+                        self.assertTrue(self.page.js(f"(() => {{ const x = document.querySelector('{PAGE} .results-looking'); return x.innerText !== '' || x.offsetHeight === 0 || x.classList.contains('results-kept'); }})()"))
                     if rest == "/documents":  # Side by side if there is room, and one below the other if not.
                         self.assertEqual(self.page.js(f"getComputedStyle(document.querySelector('{PAGE} .results-files > li')).gridTemplateColumns.split(' ').length"), 1 if width == 400 else 3)
+
+    def test_a_statement_with_many_points_stays_short(self):
+        """The sentence that decides stands against every page that says something else."""
+        for n in range(9):
+            self.write(f"help/en/more-{n}.md", f"# Borrow a book\n\nReturn a book within {40 + n} days.\n")
+        self.check()
+        source, path = "policy", "lending.md"
+        open_ = max(len(x["open"]) for x in self.ask("results.statements", project=self.id, source=source, path=path)["result"]["statements"])
+        self.assertGreater(open_, 6)
+        self.visit(f"/documents/file/{source}/{path}/")
+        self.assertEqual(self.page.js(f"Math.max(...[...document.querySelectorAll('{PAGE} .results-points > li')].map((x) => x.querySelectorAll('a[aria-label]').length))"), 5)
+        self.assertIn(f"More: {open_ - 5}\n", self.page.text(PAGE))
+
+    def test_a_confirmed_finding_leads_to_the_corrections(self):
+        """The number of the overview, the number beside the list and the way that is offered say the same."""
+        self.check()
+        items = lambda: self.ask("review.list", project=self.id, limit=200)["result"]["items"]
+        found = [x["id"] for x in items() if x["kind"] == "finding"]
+        beside = "Number(document.querySelector('#side .count > span')?.innerText ?? 0)"
+        for ident in ("", *found):
+            if ident:
+                self.cli("review", "triage", self.config, ident, "--status", "triaged", "--reason", "Seen", "--actor", "rana")
+            self.visit(anew=True)
+            self.page.wait(f"{beside} === {len(items())}")
+            self.assertIn(f"Waiting for a decision: {len(items())}\n", self.page.text("main"))
+        self.assertIn(f"Confirmed, now in the corrections: {len(found)}\n", self.page.text("main"))
+        for item in items():
+            self.cli("review", "dismiss", self.config, item["id"], "--reason", "Both are right", "--actor", "rana", code=None)
+        self.visit(anew=True)
+        self.assertNotIn("Waiting for a decision", self.page.text("main"))
+        where = self.ask("results.documents", project=self.id, states=["open"])["result"]["documents"][0]
+        self.visit(f"/documents/file/{where['source']}/{where['path'].replace('/', '%2F')}/")
+        self.assertIn("Go to the corrections", self.page.text(PAGE))
+        self.assertNotIn("Show what waits", self.page.text(PAGE))
 
     def hurt(self) -> None:
         self.write("help/en/evil.md", f"# {HOSTILE}\n\nReturn a <b>book</b> within 45 days.\n\nThe {LONG} is \u202egnol\u202c for 3 days.\n")

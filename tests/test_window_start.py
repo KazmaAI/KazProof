@@ -322,6 +322,19 @@ class ActionTests(PageCase):
         self.assertEqual(text(self.mine / "My check/project.toml"), text(same / "project.toml"))
         self.assertEqual(Path(plan["permissions"]).read_text(encoding="utf-8"), (self.base / "allowed.toml").read_text(encoding="utf-8"))
 
+    def test_the_folder_keeps_what_was_read_and_the_page_says_so(self):
+        """Whoever takes the folder for harmless would hand the text of the documents to others."""
+        told = self.made()
+        self.job("projects.first", project=told["id"])
+        kept = [p.read_bytes() for p in (self.mine / "My check/.kazproof/blobs").rglob("*") if p.is_file()]
+        self.assertIn(PAGE.encode("utf-8"), kept)
+        for language, protect in (("en", "protect it"), ("ar", "احمِه")):
+            texts = TEXTS[language]
+            self.assertIn(protect, texts["start.place.text"])
+            self.assertIn("OneDrive", texts["start.place.hint"])  # The usual place for documents is often a folder of it. KazProof sends nothing, but that service does.
+            for name in ("start.place.text", "start.documents.safe"):
+                self.assertNotRegex(texts[name], "none of your documents|never copies|ليس فيه أي من مستنداتك|لا ينسخها")
+
     def test_the_first_run_is_compare_and_audit(self):
         self.ask("person.set", person="Rana")
         told = self.made()
@@ -569,6 +582,7 @@ class EarlierTests(PageCase):
 
 
 TEXTS = {k: json.loads((server.WEB / f"texts/start.{k}.json").read_text(encoding="utf-8")) for k in ("en", "ar")}
+OVERVIEW = {k: json.loads((server.WEB / f"texts/results.{k}.json").read_text(encoding="utf-8")) for k in ("en", "ar")}
 OVER = """[...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && !e.closest('ul, .skip, #skip') && (r.left < -1 || r.right > innerWidth + 1); }).map((e) => `${e.tagName} ${e.className} ${e.innerText}`)"""
 
 
@@ -669,6 +683,26 @@ class BrowserTests(PageCase):
         self.press("done.review")
         self.page.wait(f"location.hash === '#/project/{self.home.projects()[0]['id']}/review'")
 
+    def test_a_drive_keeps_its_letter_first(self):
+        """Between Arabic words `C:` would turn into `:C`."""
+        self.open("/new", language="ar")
+        self.press("documents.add")
+        self.page.wait("!!document.querySelector('dialog.picker bdi[dir=ltr]')")
+        self.assertRegex(self.page.js("document.querySelector('dialog.picker bdi[dir=ltr]').textContent"), "^([A-Z]:|/)")
+
+    def test_next_waits_for_a_folder_that_is_still_looked_at(self):
+        """A large folder takes a while. A click on Next in that time must not judge the list without it."""
+        self.open("/new")
+        self.press("documents.add")
+        self.choose(self.docs)
+        self.says("holds", count=1)
+        self.page.js("import('/app.js').then(({ app }) => { const ask = app.ask; app.ask = async (name, given) => { if (name === 'folders.look') await new Promise((r) => setTimeout(r, 700)); return ask(name, given); }; })")
+        self.press("documents.add")
+        self.choose(self.docs.parent)
+        self.press("next")
+        self.says("why.overlap")
+        self.at("/new")
+
     def test_each_step_says_what_is_missing(self):
         self.open("/new")
         self.press("next")
@@ -693,7 +727,7 @@ class BrowserTests(PageCase):
         self.page.js("document.querySelector('.choice input').click()")
         self.press("next")
         self.at("/new/languages")
-        self.page.js("document.querySelector('.choice input[value=en]').click()")
+        self.page.js("document.querySelector('.choice input[value=en]').click()")  # It is chosen at first.
         self.press("next")
         self.says("languages.missing")
         self.page.js("document.querySelector('.choice input[value=ar]').click()")
@@ -707,6 +741,13 @@ class BrowserTests(PageCase):
         self.says("why.network" if WINDOWS else "why.missing")
         self.assertEqual(tree(self.mine), {})
         self.fine()
+
+    def test_a_folder_and_its_button_stand_side_by_side_in_both_directions(self):
+        measure = "(() => { const [label, field, button] = ['.path input', '.path button'].reduce((all, x) => [...all, document.querySelector(x).getBoundingClientRect()], [document.querySelector('label').getBoundingClientRect()]); return document.dir === 'rtl' ? [label.right - field.right, field.left - button.right] : [field.left - label.left, button.left - field.right]; })()"
+        for language in ("en", "ar"):
+            self.open("/open", language=language)
+            self.assertEqual(self.page.js("document.dir"), "rtl" if language == "ar" else "ltr")
+            self.assertEqual([round(x) for x in self.page.js(measure)], [0, 8], language)
 
     def test_what_was_chosen_stays_while_somebody_goes_back(self):
         self.open()
@@ -768,6 +809,26 @@ class BrowserTests(PageCase):
         self.page.wait("document.querySelectorAll('#page .card').length === 1")
         self.assertIn(str(self.rules), self.page.text("#page .card"))
         self.fine()
+
+    def test_a_new_check_begins_with_the_language_of_the_window(self):
+        """Documents that are read in the wrong language give no statement, and whoever reads Arabic here mostly has Arabic documents."""
+        for language in ("ar", "en"):
+            self.open("/", language=language)
+            self.begin()
+            self.page.js("document.querySelector('.choice input').click()")
+            self.press("next")
+            self.at("/new/languages")
+            self.assertEqual(self.page.js("[...document.querySelectorAll('.choice input:checked')].map(x => x.value)"), [language])
+
+    def test_the_next_folder_is_looked_for_beside_the_last_one(self):
+        self.open("/new")
+        self.press("documents.add")
+        self.choose(self.docs)
+        self.says("holds", count=1)
+        self.press("documents.add")
+        self.page.wait("!!document.querySelector('dialog.picker ul button')")
+        self.assertEqual(Path(self.value("dialog.picker input")), self.docs.parent)
+        self.assertIn(self.docs.name, self.page.text("dialog.picker ul"))
 
     def test_a_folder_that_cannot_be_shown(self):
         self.write("Company/a.txt", "secret words")
@@ -832,6 +893,22 @@ class BrowserTests(PageCase):
         self.assertEqual({x.source: x.path for x in load_permissions(self.home.permissions(path), "my-check", path.parent).folders}, {"documents": self.base / "moved", "governing": self.rules})
         self.fine()
 
+    def test_folders_of_a_project_that_needs_no_choice(self):
+        """A project whose folders are inside of it asks for none, and one that is lost is only named."""
+        place = self.base / "inside"
+        (place / "docs").mkdir(parents=True)
+        (place / "project.toml").write_text('schema = 1\nproject = "inside"\nas_of = "2027-01-01T00:00:00Z"\nlanguages = ["en"]\n[[sources]]\nid = "docs"\nkind = "files"\nroot = "docs"\nrole = "publication"\n', encoding="utf-8")
+        ident = self.home.remember(place / "project.toml")["id"]
+        self.open(f"/folders/{ident}")
+        self.says("folders.none")
+        self.assertNotIn("so you choose them", self.page.text("main"))
+        (place / "docs").rmdir()
+        self.open("/")
+        self.open(f"/folders/{ident}")
+        self.says("folders.lost")
+        self.assertNotIn("so you choose them", self.page.text("main"))
+        self.assertEqual(self.page.js("[...document.querySelectorAll('main button')].map((x) => x.innerText)"), ["Go to the start"])
+
     def test_the_list_of_projects(self):
         fresh, gone = Path(self.made(name="Fresh")["path"]), Path(self.made(name="Gone")["path"])
         gone.unlink()
@@ -866,6 +943,22 @@ class BrowserTests(PageCase):
             self.assertEqual("no <b>room</b>" in self.page.text("#page"), name == "failed")
         self.press("done.again")
         self.says("done.look")
+        self.fine()
+
+    def test_documents_in_another_language_lead_to_the_languages(self):
+        """Nothing is wrong with the files, and what seems to differ in them is no result."""
+        for path in (*self.docs.glob("*.md"), *self.rules.glob("*.md")):
+            path.write_text(ARABIC, encoding="utf-8")
+        ident = self.made()["id"]
+        self.open()
+        self.press("state.run")
+        self.says("done.language")
+        self.assertNotIn(self.text("done.fix"), self.page.text("#page"))
+        self.assertEqual(self.page.js("document.querySelectorAll('.foot .primary').length"), 1)
+        self.press("done.languages", "#page .foot .primary")
+        self.page.wait(f"location.hash === '#/project/{ident}/settings/limits' && !!document.querySelector('#page textarea')")
+        self.open(f"/project/{ident}", language="ar")
+        self.page.wait("document.querySelector('#page .foot .primary')?.innerText === " + json.dumps(OVERVIEW["ar"]["results.languages"]))
         self.fine()
 
     def test_an_earlier_audit(self):

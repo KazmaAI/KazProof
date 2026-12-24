@@ -276,6 +276,16 @@ class StartingTests(ProjectCase):
         self.cli("compare", "both/project.toml", code=1)
         self.assertEqual(set(rows().values()), {"ar"})
 
+    def test_a_page_in_another_language_lacks_nothing(self):
+        """Read as English, a sentence with another figure finds no counterpart. That is no proof that the page does not speak of it."""
+        same = "# الإرجاع\n\nيمكنك إرجاع المنتج خلال 30 يومًا بعد التوصيل.\n\nيمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا بعد التوصيل.\n\n"
+        for language, kind in (("en", "uncovered"), ("ar", "conflict")):
+            self.cli("new", language, "--governing", "--language", language)
+            self.write(f"{language}/governing/rules.md", same + "تُدفع المبالغ المستردة خلال 8 أيام.\n")
+            self.write(f"{language}/documents/page.md", same + "تُدفع المبالغ المستردة خلال يومين.\n")
+            found = self.run_json("compare", f"{language}/project.toml", code=None)["result"]["totals"]["governing"]
+            self.assertEqual((found.get("missing", 0), found[kind]), (0, 1), language)
+
     def test_the_place_for_the_words_of_the_project(self):
         """The example is a comment. Without the signs it is right."""
         self.cli("new", "one")

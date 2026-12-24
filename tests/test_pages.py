@@ -212,6 +212,15 @@ class ToldTests(unittest.TestCase):
         self.assertEqual(told("Stated 30.", "Stated 30."), ["Stated 30."])
         self.assertEqual(told("Stated 30.", "Stated 31."), ["Stated 30.", "Stated 31."])
 
+    def test_a_cause_does_not_repeat_the_explanation(self):
+        for mechanism, told in (("Stated 30.", "A cause"), ("Something else.", "A cause. Something else.")):
+            alone = self.alike({"detail": "Stated 30."})
+            found = next(f for f in alone.findings if f.detail == "Stated 30.")
+            composer = Composer(alone, "en")
+            composer.causes = {"cause:1": view.Cause("cause:1", "A cause", mechanism, "Correct it", "docs", "confirmed", (found.id,), ("evidence:1",))}
+            card = composer.card(replace(composer._topics([replace(found, cause="cause:1")])[0]))
+            self.assertEqual([v for k, v in self.facts(card) if k == "Common cause"], [told])
+
     def test_an_imported_finding_keeps_its_title(self):
         for origin, expected in ((None, False), ("origin:1", True)):
             card = self.cards(self.alike({"type": "contradiction", "origin": origin, "title": "A title of its own"}))[0]
@@ -462,6 +471,17 @@ class WordTests(unittest.TestCase):
         composer = Composer(invented.report(1), "ar")
         self.assertEqual(composer.told("Readers meet two names for one thing."), ("يجد القرّاء اسمين لشيء واحد.",))
         self.assertEqual(composer.told("Something else."), (d.Quote("Something else.", "en"),))
+
+    def test_fixed_sentences_keep_the_words_of_documents_apart(self):
+        told = Composer(invented.report(1), "ar").told("The passage “Refunds take 2 days” says at most 2 days, the Arabic version says at most 8 days")
+        self.assertEqual(told, ("في الأصل «", d.Name("Refunds take 2 days"), "»: يومان كحد أقصى. وفي النسخة العربية: 8 أيام كحد أقصى"))
+        self.assertEqual(Composer(invented.report(1), "en").told("Decide which of the sources is right."), (d.Name("Decide which of the sources is right."),))
+
+    def test_arabic_passages_run_to_the_left(self):
+        """Code and tables do not, whatever words are in them."""
+        for text, side in (("تُعاد الكتب خلال 14 يومًا.\n\n- من تاريخ الاستعارة", "rtl"), ("name = 1\nسنة", "ltr"), ("| الاسم | 1 |", "ltr"), ('"اسم": {"a": 1}', "ltr"), ("Two days", "ltr"), ("14", "ltr")):
+            self.assertEqual(d.reading(text), side, text)
+            self.assertIn(f'<pre dir="{side}">', html.Writer(d.Document("ar", "T", False, ()), "", "").block(d.Excerpt(text)))
 
     def test_values_are_counted_as_the_language_does(self):
         for language, item, expected in (

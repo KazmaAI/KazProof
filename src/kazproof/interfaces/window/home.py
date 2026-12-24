@@ -4,10 +4,12 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import threading
 import time
 from typing import Any
 
+from ...app.starting import UNNAMED
 from ...domain.errors import InvalidInput, NotFound
 from ...domain.people import person as is_person
 from ...domain.wire import digest_bytes
@@ -82,6 +84,8 @@ class Home:
         told = {"id": self.ident(path), "path": path, "folder": place.parent.name, "name": place.parent.name, "problem": ""}
         try:
             told["name"] = load_project(place).project
+            if told["name"] == UNNAMED and not re.search("[A-Za-z0-9]", told["folder"]):  # The console has no name of its own for a folder in other letters.
+                told["name"] = told["folder"]
         except (OSError, ValueError) as error:
             told["problem"] = str(error) if place.is_file() else "the project file is not there any more"
         return told

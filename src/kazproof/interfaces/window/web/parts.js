@@ -51,6 +51,10 @@ export const link = (label, act, given = {}) => button(label, act, { class: "lin
 export const to = (label, path, given = {}) => el("a", { class: "link", href: `#${path}`, ...given }, label);
 // Whether nothing has the focus. A button that cannot be used any more loses it, and then somebody without a mouse would begin at the top.
 export const lost = () => document.activeElement === document.body || Boolean(document.activeElement?.disabled);
+// The way back to the list, above the title of a page.
+export const back = (label, path) => el("div", { class: "k-back" }, to([icon("back", { turns: true }), label], path));
+// The parts of one page: tabs("Parts of the settings", [["Rules", "/…/rules", true], …]). The last value marks the open one.
+export const tabs = (label, places) => el("nav", { class: "k-tabs", "aria-label": label }, places.map(([name, path, here]) => el("a", { href: `#${path}`, "aria-current": here ? "page" : undefined }, name)));
 export const row = (...children) => el("div", { class: "row" }, ...children);
 export const card = (...children) => el("section", { class: "card" }, ...children);
 export const tag = (label, kind) => el("span", { class: "tag", data: { kind } }, label);

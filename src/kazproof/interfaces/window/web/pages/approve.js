@@ -1,5 +1,5 @@
 // Two places of a project: states that somebody approved, and the care of everything that is stored.
-import { button, card, code, confirm, el, field, head, input, link, muted, primary, quote, row, select, state, tag, text, title } from "../parts.js";
+import { button, card, code, confirm, el, facts as pairs, field, head, input, link, muted, primary, quote, row, select, state, tabs, tag, text, title } from "../parts.js";
 
 // What the program says in a refusal, and the name of the text that explains it. The first one that fits counts.
 const SAID = [
@@ -19,7 +19,7 @@ const OPEN = {
   "public names that no document describes": "names", "programs or registries that were not read completely": "programs", "sources without a snapshot": "uncaptured", "sources that could not be read when they were last asked for": "unreachable", "sources with gaps": "gaps",
   "published sites whose last capture is too old": "old", "no statement was decided": "nothing"
 };
-const DID = ["init", "sources", "snapshot", "extract", "inventory", "link", "pair", "compare", "claims", "audit", "anchor", "watch", "lapse", "review", "classify", "evidence", "triage", "withdraw", "remove", "group", "fix", "verify", "control", "example", "assist", "trial", "import", "baseline", "promote", "rollback"];
+const DID = ["init", "sources", "snapshot", "extract", "inventory", "link", "pair", "compare", "claims", "audit", "anchor", "watch", "lapse", "review", "classify", "evidence", "accept", "dismiss", "triage", "withdraw", "remove", "group", "fix", "verify", "control", "example", "assist", "trial", "import", "baseline", "promote", "rollback"];
 const KINDS = ["source", "snapshot", "artifact", "region", "coverage", "claim", "occurrence", "selector", "binding", "evidence", "receipt", "decision", "finding", "comparison", "cause", "remediation", "baseline", "packet", "usage", "proposal"];
 const QUESTIONS = ["recheck", "undecided", "insufficient", "partial", "comparison", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty"];
 const RUNS = { completed: "ok", running: "warn", staged: "warn", failed: "error", cancelled: "off", abandoned: "off" };
@@ -37,17 +37,12 @@ const two = (x) => String(x).padStart(2, "0");
 const date = (now) => [now.getFullYear(), two(now.getMonth() + 1), two(now.getDate())].join("-");
 const when = (time) => { const now = new Date(time); return apart(`${date(now)} ${two(now.getHours())}:${two(now.getMinutes())}`); };
 const day = (time) => apart(time.slice(0, 10));
-function size(app, bytes) {
-  const locale = app.language === "ar" ? "ar-u-nu-latn" : "en", units = ["byte", "kilobyte", "megabyte", "gigabyte"];
-  let n = 0;
-  for (; bytes >= 1000 && n < 3; n += 1) bytes /= 1000;
-  return new Intl.NumberFormat(locale, { style: "unit", unit: units[n], unitDisplay: n ? "short" : "long", maximumFractionDigits: n && bytes < 10 ? 1 : 0 }).format(bytes);
-}
+const size = (app, bytes) => app.size(bytes);
 const from = (told) => el("bdi", {}, told);
 // The program writes this word if nobody gave a name.
 const who = (app, name) => (name === "operator" ? app.t("approve.noname") : from(name));
-const facts = (...rows) => el("dl", { class: "care-facts" }, rows.filter(Boolean).map(([name, value]) => el("div", {}, el("dt", {}, name), el("dd", {}, value))));
-const list = (tone, called, items) => el("div", { class: "care-list", data: { tone } }, el("h3", {}, called), el("ul", {}, items.filter(Boolean).map((x) => el("li", {}, x))));
+const facts = (...rows) => pairs(rows);
+const list = (tone, called, items) => el("div", { class: "care-list", data: { tone } }, el("h2", {}, called), el("ul", {}, items.filter(Boolean).map((x) => el("li", {}, x))));
 const foot = (...children) => el("div", { class: "foot care-foot" }, ...children);
 const answer = () => el("div", { class: "care-answer", role: "status", tabindex: "-1" });
 const words = (app, kind, known, name) => (known.includes(name) ? app.t(`approve.${kind}.${name}`) : name);
@@ -77,9 +72,9 @@ function folderField(app, label, hint, value = "") {
     const path = await app.pick({ show: "folders", title: label, path: node.value.trim() });
     if (path) { node.value = path; node.dispatchEvent(new Event("input")); }
     node.focus();
-  }), { class: "care-pick", "aria-label": `${app.t("approve.folder.pick")}: ${label}` }) : null;
+  }), { "aria-label": `${app.t("approve.folder.pick")}: ${label}` }) : null;
   const whole = field(label, node, hint);
-  if (pick) node.after(" ", pick);
+  if (pick) { const line = el("div", { class: "k-path" }); node.replaceWith(line); line.append(node, pick); }
   return { node: whole, value: () => node.value.trim(), input: node };
 }
 const parent = (path) => path.replace(/[\\/][^\\/]*[\\/]?$/, "") + (/^[A-Za-z]:[\\/][^\\/]*[\\/]?$/.test(path) ? "\\" : "");
@@ -410,11 +405,11 @@ function cleaning(root, app, about) {
 }
 
 // What happened ------------------------------------------------------------------------------------------------------
-const tabs = (app, here) => el("div", { class: "care-tabs" }, ["history", "runs"].map((x) => el("a", { href: `#${at(app, `care/${x}`)}`, "aria-current": x === here ? "page" : undefined }, app.t(`approve.${x}.tab`))));
+const parts = (app, here) => tabs(app.t("approve.history"), ["history", "runs"].map((x) => [app.t(`approve.${x}.tab`), at(app, `care/${x}`), x === here]));
 
 async function paged(root, app, here, about, ask, item) {
   const rows = el("ul", { class: "care-rows" }), end = el("div", { class: "row" });
-  put(root, title(app.t(`approve.${here}.title`)), tabs(app, here), text(app.t(about)), rows, end, foot(button(app.t("approve.goback"), () => app.go(at(app, "care")))));
+  put(root, title(app.t(`approve.${here}.title`)), parts(app, here), text(app.t(about)), rows, end, foot(button(app.t("approve.goback"), () => app.go(at(app, "care")))));
   const more = async (before) => {
     const { items, next } = await ask(before);
     const first = items.map(item);

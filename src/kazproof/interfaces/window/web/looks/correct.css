@@ -22,6 +22,6 @@
 .correct .group { border-block-start: 1px solid var(--line); padding-block: 10px; } .correct .group > .muted { margin-block: 4px 0; }
 .correct .past { padding-inline-start: 20px; } .correct .past li { margin-block: 6px; } .correct .past p { margin: 0; }
 .correct h3 { font-size: 13.5px; margin: 14px 0 4px; } .correct .pair { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 4px 12px; margin-block-start: 8px; } .correct .pair p { margin: 0; }
-.correct .crumb { margin-block-end: 10px; } .correct dl { margin: 0; } .correct dt { color: var(--muted); } .correct dd { margin: 0 0 8px; overflow-wrap: anywhere; } .correct h1[dir=auto] { overflow-wrap: anywhere; }
+.correct dl { margin: 0; } .correct dt { color: var(--muted); } .correct dd { margin: 0 0 8px; overflow-wrap: anywhere; } .correct h1[dir=auto] { overflow-wrap: anywhere; }
 @media (max-width: 720px) { .correct .side { grid-template-columns: 1.2em minmax(0, 1fr); } .correct .side .words { grid-column: 1 / -1; } .correct .way { flex-direction: column; gap: 6px; } .correct .pair { grid-template-columns: minmax(0, 1fr); } .correct .stages { grid-template-columns: 1fr; } .correct .stages button { grid-template-columns: auto 1fr auto; } .correct .stages button strong { order: 0; } .correct .stages button > span:nth-child(2) { grid-column: auto; order: 0; } }
 @media (forced-colors: active) { .correct .words del, .correct .words ins { forced-color-adjust: none; } .correct .way li[data-state=now] .dot { outline: 2px solid Highlight; } }

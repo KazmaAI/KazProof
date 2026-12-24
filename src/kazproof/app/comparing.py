@@ -173,6 +173,13 @@ def _silent(store: Store, name: str) -> str:
     return "no statement was found on its pages" if ident in extracting.extracted(store) else "its pages were not read yet, run kazproof extract"
 
 
+def _misread(store: Store, relation: Relation) -> bool:
+    """Whether one of the two pages is not written in the language that it was read in. Then nobody knows what it lacks."""
+    places = ((relation.governing.source, relation.governing.path), relation.page) if relation.governing and relation.page else ()
+    found = (store.find(r.make_id("coverage", extracting.METHOD_COVERAGE, r.named_id("source", name), path)) for name, path in places)
+    return any(g.reason == "language" for x in found if x is not None for g in x.inaccessible)
+
+
 def _apply(rule: Rule, pages: Collection, result: Compared, moment: str) -> tuple[list[Relation], set[str]]:
     """The relations under one rule, and the statements of its targets that no document covers."""
     sources = {s.id: s for s in pages.project.sources}
@@ -186,6 +193,8 @@ def _apply(rule: Rule, pages: Collection, result: Compared, moment: str) -> tupl
     mine, theirs = pages.of([n for n in rule.authority if n not in barred]), pages.of(rule.targets)
     covered = {p.id for p in (*mine, *theirs) if Authority.covers(rule, pages.claims[p.id])}
     found = match(mine, theirs, moment)
+    lost = [x for x in found.relations if x.kind == "missing" and _misread(pages.store, x)]
+    found = replace(found, relations=[x for x in found.relations if x not in lost], uncovered=[*found.uncovered, *(x.governing for x in lost if x.governing)])
     alike = [x for x in found.relations if x.kind == "similar"]  # Words in common are no counterpart, so both sides count as having none.
     paired = {x.governing.id for x in found.relations if x.kind != "similar" and x.governing}
     unmatched = sorted([*found.unmatched, *(x.other for x in alike if x.other)], key=lambda p: p.at)
