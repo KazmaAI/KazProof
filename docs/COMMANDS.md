@@ -15,7 +15,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 - Single commands: [doctor](#kazproof-doctor), [verify](#kazproof-verify), [gate](#kazproof-gate), [find](#kazproof-find), [focus](#kazproof-focus), [impact](#kazproof-impact), [compare](#kazproof-compare), [new](#kazproof-new), [permit](#kazproof-permit), [init](#kazproof-init), [snapshot](#kazproof-snapshot), [sources](#kazproof-sources), [extract](#kazproof-extract), [read](#kazproof-read), [statements](#kazproof-statements), [claims](#kazproof-claims), [inventory](#kazproof-inventory), [site](#kazproof-site), [translations](#kazproof-translations), [audit](#kazproof-audit), [watch](#kazproof-watch), [resume](#kazproof-resume), [reference](#kazproof-reference), [next](#kazproof-next), [inbox](#kazproof-inbox), [dashboard](#kazproof-dashboard), [explain](#kazproof-explain), [report](#kazproof-report), [uses](#kazproof-uses), [import](#kazproof-import), [export](#kazproof-export), [access](#kazproof-access), [runs](#kazproof-runs), [app](#kazproof-app)
 - `workspace`: [check](#kazproof-workspace-check), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore)
 - `connector`: [status](#kazproof-connector-status), [check](#kazproof-connector-check)
-- `review`: [list](#kazproof-review-list), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
+- `review`: [list](#kazproof-review-list), [search](#kazproof-review-search), [show](#kazproof-review-show), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
 - `assist`: [check](#kazproof-assist-check), [show](#kazproof-assist-show), [run](#kazproof-assist-run), [list](#kazproof-assist-list), [accept](#kazproof-assist-accept), [dismiss](#kazproof-assist-dismiss), [usage](#kazproof-assist-usage)
 - `trial`: [lock](#kazproof-trial-lock), [run](#kazproof-trial-run), [score](#kazproof-trial-score)
 - `example`: [list](#kazproof-example-list), [show](#kazproof-example-show), [run](#kazproof-example-run)
@@ -471,17 +471,57 @@ kazproof review list CONFIG [--as NAME…] [--state-dir PATH] [--json]
 | `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
 | `CONFIG` | Project configuration file | required |
 
+## kazproof review search
+
+Find review work by its kind, state, document, language or words
+
+```sh
+kazproof review search CONFIG [--as NAME…] [--state-dir PATH] [--json] [--kind VALUE…] [--state VALUE…] [--severity VALUE…] [--owner VALUE…] [--source ID…] [--document SOURCE/PATH…] [--language TAG…] [--text WORDS] [--skip N] [--limit N] [--around ID]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `--kind` | Only this kind, repeatable. A finding is a statement that its evidence contradicts. Allowed: `finding`, `recheck`, `undecided`, `comparison`, `uncertain`, `unclassified`, `decided`, `conflict`, `outdated`, `disagreement`, `stale`, `upcoming`, `unclear`, `qualifier`, `basis`, `missing`, `extra`, `order` | none |
+| `--state` | Only what is in this state, repeatable. Default is what waits. Allowed: `waiting`, `confirmed`, `corrected`, `deferred`, `accepted`, `answered`, `closed`, `all` |  |
+| `--severity` | Only findings that are this grave, repeatable. Allowed: `Critical`, `High`, `Medium`, `Low` | none |
+| `--owner` | Only findings on which this side has to act, repeatable. Allowed: `docs`, `product`, `publication`, `translation`, `policy`, `unassigned` | none |
+| `--source` | Only what concerns this source, repeatable | none |
+| `--document` | Only what concerns this document, on either side, repeatable | none |
+| `--language` | Only statements in this language, repeatable | none |
+| `--text` | Only what holds all of these words, in the statements, the places or the reasons | none |
+| `--skip` | Leave out the first ones | `0` |
+| `--limit` | How many to show, at most 200 | `20` |
+| `--around` | Also tell where this one stands, and which ones are before and after it | none |
+
+## kazproof review show
+
+Show one piece of review work with both sides, the reason, the possible answers and its history
+
+```sh
+kazproof review show CONFIG ID [--as NAME…] [--state-dir PATH] [--json] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Finding, comparison, decision, statement or recheck, as review search and next name it | required |
+| `--actor` | Who would answer. Some answers need another person than the one before | `operator` |
+
 ## kazproof review decide
 
 Record a decision on the current evidence of a claim or one of its places
 
 ```sh
-kazproof review decide CONFIG ID --verdict VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json] [--question VALUE] [--as-of TIME]
+kazproof review decide CONFIG ID --verdict VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--question VALUE] [--as-of TIME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Claim, occurrence or decision | required |
 | `--verdict` | What the evidence says about the statement. Allowed: `supported`, `contradicted`, `insufficient`, `conflict` | required |
 | `--reason` | Why, for the history | required |
@@ -494,12 +534,13 @@ kazproof review decide CONFIG ID --verdict VALUE --reason TEXT --actor NAME [--s
 Confirm that two statements are about the same subject, so that the governing one decides from then on
 
 ```sh
-kazproof review accept CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PATH] [--json] [--relation VALUE…] [--rule RULE]
+kazproof review accept CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--relation VALUE…] [--rule RULE]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Comparison | none |
 | `--relation` | All open comparisons of this kind, repeatable. Allowed: `same`, `agrees`, `conflict`, `outdated`, `upcoming`, `unclear`, `qualifier` | none |
 | `--rule` | With `--relation`, only comparisons under this rule | none |
@@ -511,12 +552,13 @@ kazproof review accept CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PA
 Set a difference between documents aside until one of its statements changes
 
 ```sh
-kazproof review dismiss CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PATH] [--json] [--relation VALUE…] [--rule RULE]
+kazproof review dismiss CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--relation VALUE…] [--rule RULE]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Comparison | none |
 | `--relation` | All open comparisons of this kind, repeatable. Allowed: `conflict`, `outdated`, `disagreement`, `stale`, `upcoming`, `unclear`, `qualifier`, `basis`, `missing`, `extra`, `order`, `agrees`, `same` | none |
 | `--rule` | With `--relation`, only comparisons under this rule | none |
@@ -528,12 +570,13 @@ kazproof review dismiss CONFIG [ID…] --reason TEXT --actor NAME [--state-dir P
 Say whether a statement needs evidence, such as after a reading left it open
 
 ```sh
-kazproof review classify CONFIG ID… --as VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json]
+kazproof review classify CONFIG ID… --as VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Claim or occurrence | required |
 | `--as` | Checkable statements need evidence, the others do not. Allowed: `checkable`, `procedure`, `narrative`, `example` | required |
 | `--reason` | Why, for the history | required |
@@ -587,12 +630,13 @@ kazproof review unlink CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [
 Confirm that a statement which is no longer found was removed on purpose
 
 ```sh
-kazproof review remove CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json]
+kazproof review remove CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Claim or occurrence | required |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who confirms it | required |
@@ -602,12 +646,13 @@ kazproof review remove CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH
 Decide who acts on a finding, how grave it is or whether it can wait
 
 ```sh
-kazproof review triage CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--status VALUE] [--owner VALUE] [--severity VALUE] [--impact TEXT] [--until TIME]
+kazproof review triage CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--status VALUE] [--owner VALUE] [--severity VALUE] [--impact TEXT] [--until TIME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Finding, or a cause for all of its findings | required |
 | `--status` | Deferred work stays open, an accepted finding is an exception. Allowed: `open`, `triaged`, `deferred`, `accepted` | none |
 | `--owner` | Who has to act. Allowed: `docs`, `product`, `publication`, `translation`, `policy`, `unassigned` | none |
@@ -622,12 +667,13 @@ kazproof review triage CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH
 Say that a finding was wrong, after another person looked at its evidence with review decide
 
 ```sh
-kazproof review withdraw CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json]
+kazproof review withdraw CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Finding, or a cause for all of its findings | required |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
