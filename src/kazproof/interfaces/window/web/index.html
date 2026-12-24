@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <title>KazProof</title>
+<script src="/early.js"></script>
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/look.css">
 <link rel="stylesheet" href="/looks/start.css">
@@ -14,13 +16,28 @@
 <link rel="stylesheet" href="/looks/approve.css">
 <link rel="stylesheet" href="/looks/reports.css">
 <link rel="stylesheet" href="/looks/windows.css">
+<link rel="modulepreload" href="/parts.js">
+<link rel="modulepreload" href="/icons.js">
+<link rel="modulepreload" href="/pages/start.js">
+<link rel="modulepreload" href="/pages/needs.js">
+<link rel="modulepreload" href="/pages/results.js">
+<link rel="modulepreload" href="/pages/review.js">
+<link rel="modulepreload" href="/pages/correct.js">
+<link rel="modulepreload" href="/pages/approve.js">
+<link rel="modulepreload" href="/pages/reports.js">
+<link rel="modulepreload" href="/pages/windows.js">
+<link rel="modulepreload" href="/pages/help.js">
 <script type="module" src="/app.js"></script>
 </head>
 <body>
 <a class="skip" href="#page" id="skip"></a>
+<div id="gone" role="alert"></div>
 <header id="top"></header>
-<div id="frame"><nav id="side"></nav><main id="page" tabindex="-1"></main></div>
-<div id="said" role="status" aria-live="polite"></div>
+<div id="frame"><nav id="side"></nav><main id="page" tabindex="-1" aria-busy="true"></main></div>
+<div id="work"></div>
+<div id="said"></div>
+<div id="told" class="unseen" role="status"></div>
+<div id="alarm" class="unseen" role="alert"></div>
 <noscript>KazProof needs JavaScript for this window. Every command also works in the terminal.</noscript>
 </body>
 </html>

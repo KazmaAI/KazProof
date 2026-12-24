@@ -233,7 +233,7 @@ def window(args: argparse.Namespace) -> int:
     try:
         own = home.Home(home.folder())
         page = f"/project/{own.remember(args.project.absolute())['id']}" if args.project else "/"
-        server.serve(server.Window(own, execute), port=args.port, page=page, show=show, idle=args.idle * 60 if args.idle else None)
+        server.serve(server.Window(own, execute), port=args.port, page=page, show=show, idle=args.idle * 60 if args.idle else None, tell=emit)
     except KazProofError as error:
         print(printable(f"kazproof: {error}"), file=sys.stderr)
         return error.exit_code
