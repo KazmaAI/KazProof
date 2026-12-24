@@ -6,6 +6,7 @@ from dataclasses import replace
 import json
 import os
 from pathlib import Path
+import random
 import socket
 import subprocess
 import sys
@@ -299,6 +300,11 @@ class MadeUpTests(WindowCase):
                     self.assertEqual(["it is asked, and it changed note.txt" in p for p in problems], [True], problems)
                     self.assertFalse((self.base / "note.txt").exists(), "the next try finds the project as it was")
 
+    def test_a_told_value_is_used_beside_others(self):
+        action, asker = Action("made.day", "x", {"day": words("x"), "text": words("x")}, lambda context, given: {}, ("day",)), Asker(self.base, {"day": ["2035-02-27"]})
+        days = [asker.request(random.Random(n), action, {})["day"] for n in range(40)]
+        self.assertTrue(5 < days.count("2035-02-27") < 35, days)
+
     def test_the_project_is_put_back(self):
         self.write("old/deep/a.txt", "a")
         self.write("old/b.txt", "b")
@@ -416,7 +422,7 @@ class MadeUpTests(WindowCase):
     def names(self, source: str, *, taken: bool = True) -> list[str]:
         """What is wrong with the names in the one page of a window that offers `made.look` and `made.work`."""
         actions = {n: Action(n, "x", {}, lambda c, g: {}, long=n == "made.work") for n in ("made.look", "made.work")}
-        return whole.names_wrong(Script({"app.js": 'import { pages as made } from "./pages/made.js";\nconst PAGES = [...made];\n' if taken else "const PAGES = [];\n", "pages/made.js": source + pages(page("/made", "show"))}), actions)
+        return whole.names_wrong(Script({"app.js": 'import { pages as made } from "./pages/made.js";\nconst PAGES = [...made];\n' if taken else 'import "./pages/made.js";\nconst PAGES = [];\n', "pages/made.js": source + pages(page("/made", "show"))}), actions)
 
     def test_names_in_the_pages(self):
         good = """
