@@ -168,7 +168,13 @@ class FrameTests(BrowserCase):
         self.sample(self.page, "/sample/bad")
         self.assertIn("The file is not there any more", self.page.text("main"))
         self.assertIn("Nothing was changed", self.page.text("main"))
+        self.assertNotIn("Check the stored data", self.page.text("main"))
         self.page.click("main button", "Try again")
+        self.page.js("app.pages.some((x) => x.path.endsWith('/care')) || app.pages.push({ path: '/project/:project/care', title: 'app.show', project: true, show(root) { root.append(app.parts.title('Care')); } }); app.pages.push({ path: '/project/:project/bad', title: 'app.show', hidden: true, project: true, show() { throw new Error('It cannot be read'); } }); 1")
+        self.page.js(f"app.go('/project/{self.project}/bad')")
+        self.page.wait("document.querySelector('main').innerText.includes('It cannot be read')")
+        self.page.click("main button", "Check the stored data")  # A project that cannot be read has a way out.
+        self.page.wait(f"location.hash === '#/project/{self.project}/care'")
 
     def test_nothing_flickers(self):
         """The former page stays for a moment, and then the bar at the upper edge says that something comes."""
@@ -453,6 +459,7 @@ class PartTests(BrowserCase):
                          ["1,234,567.5", "999 byte", "1.5 MB", "1 hr 2 mins", "0 secs", "1 min", "2026-12-25 01:05", "2026-12-25", "never"])
         self.assertRegex(self.page.js(f"app.time('{moment}').title"), r"^Friday,? 25 December 2026 at 01:05:09 .+ \(2026-12-24T22:05:09Z\)$")
         self.page.js("app.language = 'ar'")
+        self.assertEqual(self.page.js(f"[app.date('{moment}'), app.date('{moment}', true)]"), ["\u20662026-12-25 01:05\u2069", "2026-12-25"])  # The day stays before the time.
         told = self.page.js(f"[app.number(1234567.5), app.size(1530000), app.lasting(3725), app.time(Date.now() - 7200000, 'ago').innerText, app.time('{moment}').title]")
         self.assertEqual((told[0], told[3]), ("1,234,567.5", "قبل ساعتين"))
         self.assertIn("2026", told[4])  # The calendar of the reports, also where another one is usual.
