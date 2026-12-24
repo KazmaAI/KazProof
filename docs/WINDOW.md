@@ -22,10 +22,10 @@ You need a computer with Windows and the file `KazProof-Setup-VERSION.cmd`. A nu
 | --- | --- | --- |
 | Your browser asks whether to keep the file, or Windows does not know the publisher | The file has no signature, because a certificate costs money | Go on only if you know who gave you the file. To be sure, [compare its checksum](FIRST-STEPS.md#windows-with-the-setup-file) |
 | A black window for a moment | The file looks for Python, the program that runs KazProof | Wait. It closes by itself |
-| A box says that Python is missing | The box shows the command that downloads Python from python.org and installs it | Agree if you want that. Nothing is downloaded before |
+| A box says that Python is missing or does not fit | KazProof needs Python 3.11 or newer, and not the one from the Microsoft Store. The box shows the command that downloads it from python.org and installs it | Agree if you want that. Nothing is downloaded before. Then leave the black window open until KazProof goes on. An older Python can stay |
 | Smart App Control does not let the file start | It makes no exception for a single program | Leave this protection on. Ask somebody to [install KazProof with Python](FIRST-STEPS.md#with-python) |
 
-You need no administrator. Everything belongs to your own account. If a step does not work, the setup takes back what it added and gives the reason.
+You need no administrator. Do not start the file as one, because KazProof would then belong to that account and not to yours. If a step does not work, the setup takes back what it added and gives the reason. If something cannot be taken back, the page says what helps.
 
 A newer version has its own setup file. Choose **Quit KazProof** first, then open the new file. Your projects and settings stay.
 
@@ -207,6 +207,7 @@ Some steps need a second person. Whoever wrote a correction can neither approve 
 | A step is closed to you | You wrote a part of the correction or froze the state. [Another person](#6-two-people-and-one-project) does this step |
 | **Read the documents again** says **The old words are still in the documents** | Look whether you saved the document, and whether it is the one in the folder that you chose |
 | A long check has to stop | Choose **Stop**. Later **Continue** goes on with it |
+| A box with the title “Python venv launcher is sorry to say” appears | The Python that KazProof used was removed. Open the setup file again. Your projects stay |
 | The stored data cannot be read | Delete nothing. **Care of the project** shows **The safe way** |
 | KazProof does not start, and a box names a reason | Start it once more. If the box comes back, the file that it names says more. Installing KazProof again repairs the program and keeps your projects |
 
