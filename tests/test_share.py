@@ -359,3 +359,7 @@ class SourceTests(test_report.Origins):
             share(guarded, rule(["site"]))
         share(guarded, rule(["site"], audience="staff"))
         share(guarded, rule(["guide"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

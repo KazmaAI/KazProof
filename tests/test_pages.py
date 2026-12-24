@@ -544,3 +544,7 @@ class RealTests(Cases):
         for language, expected in (("en", "This is only a part of the audit: Responsible: Product; Language: English. Left out:"), ("ar", "هذا جزء من التدقيق فقط: الجهة المسؤولة: المنتج؛ اللغة: الإنجليزية.")):
             for document in (Composer(report, language).brief(), Composer(report, language).detailed()):
                 self.assertTrue(any(isinstance(b, d.Paragraph) and b.tone == "warning" and said(b.text).startswith(expected) for b in document.blocks))
+
+
+if __name__ == "__main__":
+    unittest.main()

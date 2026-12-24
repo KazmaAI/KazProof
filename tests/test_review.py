@@ -44,3 +44,7 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "conflict"):
             self.review.add(2, "New claim", ["commands.txt:1"])
         self.assertEqual(self.review.prepare()[0]["fix_in"], "product")
+
+
+if __name__ == "__main__":
+    unittest.main()

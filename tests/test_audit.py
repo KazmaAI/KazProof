@@ -152,3 +152,7 @@ class AuditTests(unittest.TestCase):
             ledger.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "revision"):
                 read_bundle(folder)
+
+
+if __name__ == "__main__":
+    unittest.main()

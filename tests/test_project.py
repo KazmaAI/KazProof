@@ -96,3 +96,7 @@ class ProjectTests(unittest.TestCase):
             self.skipTest("symlink creation unavailable")
         with self.assertRaises(ValueError):
             self.load(SAMPLE.replace("approved", "link/sub"))
+
+
+if __name__ == "__main__":
+    unittest.main()

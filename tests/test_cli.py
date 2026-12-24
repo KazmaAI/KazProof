@@ -141,3 +141,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(report["right_only"], {})
         self.assertTrue(report["edits"])
         self.assertNotIn("verdict", report)
+
+
+if __name__ == "__main__":
+    unittest.main()
