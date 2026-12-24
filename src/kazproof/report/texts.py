@@ -19,7 +19,7 @@ TEXTS = {
     "summary": ("Summary", "الملخص"),
     "state": ("State of {moment}", "الحالة في {moment}"),
     "kept": ("This is the state that {baseline} keeps. It was frozen on {date}.", "هذه هي الحالة التي يحفظها {baseline}. جُمِّدت بتاريخ {date}."),
-    "approved clean": ("It was approved as clean on {date}, with nothing left open.", "اعتُمدت بتاريخ {date} ولا شيء مفتوح فيها."),
+    "approved clean": ("It was approved on {date}, with nothing open at that time.", "اعتُمدت بتاريخ {date}، ولم يكن فيها حينها شيء مفتوح."),
     "approved exceptions": ("It was approved with exceptions on {date}. Only accepted findings were left, and the approval ends on {until}.",
                             "اعتُمدت مع استثناءات بتاريخ {date}. لم تبقَ فيها سوى ملاحظات مقبولة، وينتهي الاعتماد بتاريخ {until}."),
     "approved provisional": ("It was approved provisionally on {date}. Not everything was settled, and the approval ends on {until}.",

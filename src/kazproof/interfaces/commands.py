@@ -591,7 +591,7 @@ def register(commands) -> None:
     cmd.add_argument("--limit", type=int, metavar="NUMBER", help="show at most this many entries of each list, 1 to 100")
     _gate(cmd)
     _add(group, "list", "list baselines and approvals", lambda a: baselines.listing(a.config, state_dir=a.state_dir), shared=True)
-    cmd = _add(group, "promote", "approve a verified baseline as clean, with its exceptions, or for a limited time",
+    cmd = _add(group, "promote", "approve a verified baseline with nothing open, with its exceptions, or for a limited time",
                lambda a: approving.promote(a.config, a.id, approver=a.approver, label=a.label, until=a.until, reason=a.reason, state_dir=a.state_dir))
     rest = cmd.add_argument("id", nargs="?", help="baseline ID, default is the newest state")
     cmd.set_defaults(rest=rest)

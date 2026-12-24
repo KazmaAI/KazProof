@@ -458,8 +458,9 @@ class ReportTests(ApprovalCase):
         shown = self.view("--baseline", clean["id"]).baseline
         self.assertEqual((shown.created_at, shown.approval), ("2026-01-02T03:04:05Z", view.Approval(at=clean["created_at"], until=None, standing="current", by="rita", reason="All read")))
         page, day = self.page("--baseline", "approved"), clean["created_at"][:10]
-        for text in ("It was frozen on 2026-01-02.", f"It was approved as clean on {day}, with nothing left open. Approved by: rita. Reason given: All read", "جهة الاعتماد: "):
+        for text in ("It was frozen on 2026-01-02.", f"It was approved on {day}, with nothing open at that time. Approved by: rita. Reason given: All read", "جهة الاعتماد: ", "، ولم يكن فيها حينها شيء مفتوح."):
             self.assertIn(text, page)
+        self.assertNotIn("clean", page, "nobody knows that the documents are right")
         self.frozen(14, 5)
         self.accept("2090-01-01T00:00:00Z")
         self.frozen(14, 5)
