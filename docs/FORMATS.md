@@ -282,7 +282,7 @@ The marker of a filled table is `<!-- kazproof:reference ID from SOURCE/PATH sha
 
 ## Snapshot manifest, schema 1
 
-One capture of one source. `entries` lists every selected file with status, content digest, size, media type and language. `ignored` lists skipped paths with the responsible rule. `gaps` lists what was selected but not read: links, submodules, large file pointers, oversized, unreadable and unstable files, and unsafe paths. A capture with gaps is `partial`, and the command exits with 3 until you fix the cause or exclude the path on purpose. Links are never followed. A missing source is reported and never treated as deleted. The same content always produces the same snapshot.
+One capture of one source. `entries` lists every selected file with status, content digest, size, media type and language. `ignored` lists skipped paths with the responsible rule. `gaps` lists what was selected but not read: links, submodules, large file pointers, oversized, unreadable and unstable files, and unsafe paths. A capture with gaps is `partial`, and the command exits with 3 until you fix the cause or exclude the path on purpose. Links are never followed. A missing source is reported and never treated as deleted. A `coverage` record with the method `capture` keeps this until the source can be read again, with the `reason` `source_unavailable` or `missing_revision`. Until then no report, comparison or baseline is complete. The same content always produces the same snapshot.
 
 The capture of a published site has more. `policy` holds its limits and, if it was completed later, `since`, the time of its oldest page. `address` of an entry says where the site shows the page if its path does not. `absent` lists the paths that were asked for and do not exist, `redirects` those that lead elsewhere. A path in neither was not asked for, and nothing is known about it. A missing path only counts as removed if it is in one of them. A site that is read again without a change keeps its snapshot, and `retrieved_at` of the new revision tells the time.
 
@@ -538,6 +538,15 @@ A statement or piece of evidence has its `text` with at most 2,000 characters, `
 
 With `--state-dir` the statements, claims and decisions of that workspace count, and only `comment` has an effect.
 
+`[gate]` sets limits for `change check` and `baseline compare`. Without the table there are none. A table without any limit is refused, because everything would pass.
+
+| Key of `[gate]` | Meaning | Default |
+| --- | --- | --- |
+| `new` | A table with the most new findings that are allowed for `Critical`, `High`, `Medium` and `Low` | no limit for a severity that is not named |
+| `questions` | The most new open questions, without statements that only lack evidence | no limit |
+| `tables` | The most generated tables that a change makes outdated | no limit |
+| `enabled` | Whether the limits count | `true` |
+
 `change.json` has the usual envelope with `exit_code` and this `result`:
 
 | Field | Meaning |
@@ -551,12 +560,13 @@ With `--state-dir` the statements, claims and decisions of that workspace count,
 | `new`, `changed`, `settled` | Findings that are new or open again, that are wrong in another way than before, and that are no longer wrong |
 | `existing` | Outstanding findings that the change did not touch, by severity |
 | `unplaced` | Claims that the base itself does not fit, with `claims`, `place`, `status` and `reason`. They were not checked |
-| `questions` | Open rows of a [report](#reports) that were not open before |
+| `questions` | Open rows of a [report](#reports) that were not open before. `id` is a name that every workspace knows: the source of a `gap`, the place of a statement for `recheck`, and otherwise the record itself |
 | `tables` | Generated tables that the change makes outdated |
+| `gate` | `state` is `passed`, `failed`, `undecided` for an incomplete check, `off` or `not_configured`. `limits` has `what`, `allowed` and `found` for each. `without_limit` counts what is new and has no limit. `not_compared` names limits that cannot be checked here. For an audience there is only `state` |
 | `audience`, `comment` | For whom the result was made. Whether a comment is allowed, and which sources have `readers` that forbid it |
 | `effects` | What `watch` tells about the change. Left out for an audience |
 
-Each finding has its places, and `file` is the path in the repository. The status is `findings` if there is anything new or changed, a table to renew, or a new question other than a statement without evidence.
+Each finding has its places, and `file` is the path in the repository. Findings and places have the same IDs as in a workspace that recorded the same claims and saw the same content. If limits count, the status is `findings` if one is exceeded. Otherwise it is `findings` if there is anything new or changed, a table to renew, or a new question other than a statement without evidence, and with `--gate-only` it is `ok`. A finding counts for a limit if it is new, open again or graver than before.
 
 A note begins with `<!-- kazproof:change ID -->`. The ID is made from the name of the project and does not tell it. `manifest.json` lists the files with their digests, and `change comment` refuses files that do not fit.
 
@@ -803,5 +813,7 @@ The PDF files are of version 1.7 with embedded fonts and an outline. They have n
 | `left_open` | For `provisional`: each `reason` and `count` that would prevent a clean label |
 | `revoked_by`, `revoked_at` | Set by `baseline rollback`, whose reason replaces the former one. The earlier revision keeps that |
 | `standing` | Not stored: `current`, `superseded`, `expired` or `revoked`, and empty for a frozen state |
+
+`baseline compare CONFIG [ID] [--with BASELINE]` returns `new`, `changed`, `settled`, `existing`, `questions` and `gate` as a [check of a change](#checks-of-a-change) does. `later` is the frozen state `ID`, or the last evaluation with its `moment`. `earlier` is the state that it is compared with, and `complete` tells whether that one had no gaps. `accepted` counts accepted findings by severity. They are not new problems. A gap in the later state makes the result `partial` and the gate `undecided`. An approval that expired or was revoked is refused with exit code 2, and so is a later state that is older than the earlier one.
 
 `baseline rollback CONFIG [ID] --reason TEXT --actor NAME` returns `revoked`, the approval that counts now in `current`, and `problems` if its content is damaged. It exits with 0 when recorded, 1 if there are problems, and 2 if there is nothing to take back.

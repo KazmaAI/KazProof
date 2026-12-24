@@ -312,6 +312,20 @@ Applies to S08, S10 and S11.
 
 Applies to S03, S10 and S11.
 
+## D038 · Limits belong to the project, and only what is new counts · initial design
+
+24 December 2026. A result can stop a change or a release. That has to be a choice of the project, it must not come from an error, and it must be easy to end.
+
+- **No limits by default.** KazProof has no opinion about how many problems are too many. Without a `[gate]` table a job with `--gate-only` gives advice. A table without a limit is refused, because it would look like a gate and let everything pass.
+- **Limits count what is new.** A project with old problems can begin with strict limits, and nobody has to repair the past before a change goes on. A finding that is open again or graver than before is new as well.
+- **They change no result.** Every finding is told, whether the gate passed or not. Only the choice between exit codes 0 and 1 follows the limits.
+- **An incomplete check is never a pass and never a failure of the gate.** It has a state of its own and exit code 3, whatever was found so far. An error has no gate result at all.
+- **They come from the base**, like all rules for a change, see D037. `enabled = false` keeps the numbers visible, so that a gate that is off can be noticed.
+- **A release is measured by an approval that counts.** One that ended or was taken back is refused, and the state below it has to be named. Comparing approves nothing.
+- **A source that could not be read stays a gap** until somebody can read it again. Until now a failed reading was only told once. A later report, comparison or baseline looked complete, although it spoke about the older capture. The mark is a coverage record. It holds no message of the system, because that can name folders of a computer.
+
+Applies to S03, S08, S10 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

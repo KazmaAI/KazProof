@@ -49,8 +49,8 @@ The product shall keep more files. Somebody changes the product and the English 
 $ git commit -q -a -m "Keep more files"
 
 $ kazproof change check project.toml --base main
-Compared e14f15ce36e3 (main) with da5bfc7d98e4 (HEAD)
-The rules are those of project.toml in e14f15ce36e3
+Compared 960d6b979fe2 (main) with a7691ec99612 (HEAD)
+The rules are those of project.toml in 960d6b979fe2
 
 New problems: 2
   High  for translation  The passage “You can keep 50 files.” says 50 files, the Arabic version says 30 files
@@ -80,8 +80,8 @@ The project file and the files with claims come from the branch that the change 
 $ git commit -q -a -m "Do not look at Arabic"
 
 $ kazproof change check project.toml --base main --limit 1
-Compared e14f15ce36e3 (main) with a3250029eac0 (HEAD)
-The rules are those of project.toml in e14f15ce36e3
+Compared 960d6b979fe2 (main) with 20d20f54f668 (HEAD)
+The rules are those of project.toml in 960d6b979fe2
 The change also edits project.toml. That did not count for this check
 
 New problems: 2
@@ -116,8 +116,8 @@ What else is taken from the change? Only its content. Git delivers it from its o
 $ git add guide
 
 $ kazproof change check project.toml --staged
-Compared da5bfc7d98e4 (HEAD) with what is staged
-The rules are those of project.toml in da5bfc7d98e4
+Compared a7691ec99612 (HEAD) with what is staged
+The rules are those of project.toml in a7691ec99612
 
 New problems: 0
 No longer wrong: 2
@@ -147,8 +147,8 @@ With `--output FOLDER` a check writes its result as `change.json`, a short note 
 $ git commit -q -m "Arabic follows"
 
 $ kazproof change check project.toml --base main --output ../check --in en --in ar --format sarif --limit 1
-Compared e14f15ce36e3 (main) with 5c0efe3f38bd (HEAD)
-The rules are those of project.toml in e14f15ce36e3
+Compared 960d6b979fe2 (main) with d014997c7743 (HEAD)
+The rules are those of project.toml in 960d6b979fe2
 
 New problems: 0
 No longer wrong: 0
@@ -166,12 +166,12 @@ A repetition gives the same files, byte for byte. Everything in them speaks abou
 
 ## 6. In a pull request
 
-[This workflow for GitHub](../examples/change-checks/integrations/github-workflow.yml) checks each pull request and shows the note on the page of the job. It is a file to copy, and nothing in this repository uses it. It can only read, it gets no secrets, and it does not fail because of findings.
+[This workflow for GitHub](../examples/change-checks/integrations/github-workflow.yml) checks each pull request and shows the note on the page of the job. It is a file to copy, and nothing in this repository uses it. It can only read, and it gets no secrets. What it finds does not fail it, unless your project sets [limits](#8-limits-that-stop-a-change).
 
-| Exit code | Meaning | What the example does |
+| Exit code | Meaning with `--gate-only`, as in the example | The job |
 | --- | --- | --- |
-| 0 | Nothing new needs attention | success |
-| 1 | Something new needs attention | success, with the note |
+| 0 | No limit is exceeded, or there is none. Read the note | success |
+| 1 | A limit is exceeded | failure |
 | 2 | A wrong option, project file or folder | failure |
 | 3 | The check is not complete, or there is no result | failure |
 | 4 | KazProof itself failed | failure |
@@ -203,7 +203,94 @@ So a notification that arrives twice does not lead to a second comment. Only com
 - If a source has `readers`, the answer is `none`, unless the check was made with `--for` and a [permission file](REPORTS.md). `--for` leaves out what the audience may not see. The exit code still counts it.
 - Write comments only from a job that the change cannot edit, and make the check in that same job. A file that came out of a job of the change can say anything.
 
-## 8. What a check knows
+## 8. Limits that stop a change
+
+A check gives advice until your project says otherwise. A table in the project file does that.
+
+```diff
+--- project.toml
+-comment = true
++comment = true
++
++[gate]
++new = { Critical = 0, High = 0, Medium = 1 }
+```
+
+| Key of `[gate]` | Meaning |
+| --- | --- |
+| `new` | For each severity, how many new problems are allowed. One that is not named has no limit |
+| `questions` | How many new open questions are allowed. Statements without evidence do not count |
+| `tables` | How many generated tables the change may leave outdated |
+| `enabled` | `false` switches the limits off. They stay visible |
+
+The limits count as soon as they stand on the branch that changes are made for.
+
+```console
+$ git add -A
+
+$ git commit -q -m "Set limits"
+
+$ git branch -q -f main
+
+$ git checkout -q -b fewer-days
+```
+
+```diff
+--- product/limits.toml
+-days = 7
++days = 5
+```
+
+```console
+$ git commit -q -a -m "Empty the bin sooner"
+
+$ kazproof change check project.toml --base main --gate-only
+Compared 06bf65b70423 (main) with e2b66b79d9c9 (HEAD)
+The rules are those of project.toml in 06bf65b70423
+
+New problems: 2
+  Medium  for docs  Deleted files stay in the bin for 7 days.
+      guide/en/limits.md:5  en
+    days: stated 7 days, observed 5 days.
+  Medium  for docs  تبقى الملفات المحذوفة في السلة 7 أيام.
+      guide/ar/limits.md:5  ar
+    days: stated 7 days, observed 5 days.
+No longer wrong: 0
+Found before this change: 0
+Not checked, because the base itself does not fit its claims: 2
+  claims.toml  en/limits.md  the quoted text was not found
+  claims.toml  ar/limits.md  the quoted text was not found
+Gate: failed
+  Critical 0 (at most 0), High 0 (at most 0), Medium 2 (at most 1, too many)
+```
+
+This ends with exit code 1. With limits, they alone decide between 0 and 1. The result lists every problem in both cases.
+
+| | Exit code 1 without `--gate-only` | Exit code 1 with `--gate-only` |
+| --- | --- | --- |
+| No `[gate]` table, or `enabled = false` | Something new needs attention | never |
+| Limits | A limit is exceeded | A limit is exceeded |
+
+- **An error is never a pass.** If the check is not complete, the limits are not decided and the exit code is 3. If there is no result, nothing is said about limits.
+- **What was wrong before does not count**, so a project with old problems can start with strict limits today. A problem counts as new if it is new, open again, or graver than before.
+- **A change cannot move its own limits.** They come from the base, like all rules. A change that edits them says so in its result.
+- **The number of findings counts**, not the number of places or causes.
+
+To end it, set `enabled = false` or remove the table on the branch that changes are made for. For a single commit there is `git commit --no-verify`. What a service does with a failed job is a setting of that service.
+
+## 9. Before a release
+
+`kazproof baseline compare CONFIG` uses the same limits for a release. It compares the last evaluation with the state that somebody [approved](BACKLOG.md#7-something-changes-and-an-approval-is-taken-back), and tells what is new since then. Nothing is written, and it approves nothing.
+
+| Option | Meaning |
+| --- | --- |
+| `ID` | Judge this frozen state and not the last evaluation |
+| `--with BASELINE` | Compare with this state. The default is the approval that counts now |
+| `--gate-only` | As for a change |
+
+An approval that ended or was taken back is no measure, so the command refuses it. If a source could not be read or was not read completely, the exit code is 3. The limit for tables counts only where a change is checked.
+
+## 10. What a check knows
 
 Without a workspace, a check builds everything from the base: it captures the sources, reads the statements, records the claims and evaluates them. Decisions of people are not in the repository, so it does not know them. `--state-dir FOLDER` starts from a workspace that you keep elsewhere, with its decisions. It is only read.
 
@@ -217,7 +304,7 @@ A folder in the checkout is never used as a workspace by itself. A folder that t
 | `live` | The last capture of the given workspace. Nothing is asked over the network. Without one, the check is incomplete |
 | Files that Git does not hold, such as a built site | The last capture of the given workspace. Without one, the check is incomplete |
 
-## Limits
+## What it cannot do
 
 - Large files that Git stores elsewhere are only seen as pointers, and filters of the repository are not applied.
 - A merge is computed without the merge drivers of the repository. It needs Git 2.38 or later.

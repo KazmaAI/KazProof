@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, executing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, skills, surface, tracing, translations, trialing, upcoming, verifying, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, executing, extracting, fixing, grouping, importing, observing, referencing, releasing, reporting, reviewing, sites, skills, surface, tracing, translations, trialing, upcoming, verifying, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -23,6 +23,10 @@ def _add(group, name: str, text: str, handler, *, config: bool = True) -> argpar
     cmd = group.add_parser(name, help=text, description=text, allow_abbrev=False)
     cmd.set_defaults(handler=handler)
     return _common(cmd, config=config)
+
+
+def _gate(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("--gate-only", action="store_true", help="exit with 1 only if a limit in the [gate] table is exceeded. Without limits this only gives advice")
 
 
 def _moment(cmd: argparse.ArgumentParser, *, actor: bool = True) -> None:
@@ -431,6 +435,13 @@ def register(commands) -> None:
                lambda a: baselines.verify(a.config, a.id, state_dir=a.state_dir))
     rest = cmd.add_argument("id", nargs="?", help="baseline ID, or approved for the approval that counts now. Default is the newest state")
     cmd.set_defaults(rest=rest)
+    cmd = _add(group, "compare", "show what is new since an approved state, and compare it with the limits of the project",
+               lambda a: releasing.compare(a.config, a.id, earlier=a.earlier, gate_only=a.gate_only, limit=a.limit, state_dir=a.state_dir))
+    rest = cmd.add_argument("id", nargs="?", help="baseline ID, default is the last evaluation")
+    cmd.set_defaults(rest=rest)
+    cmd.add_argument("--with", dest="earlier", default="approved", metavar="BASELINE", help="the earlier state. Default is approved, which is the approval that counts now")
+    cmd.add_argument("--limit", type=int, metavar="NUMBER", help="show at most this many entries of each list, 1 to 100")
+    _gate(cmd)
     _add(group, "list", "list baselines and approvals", lambda a: baselines.listing(a.config, state_dir=a.state_dir))
     cmd = _add(group, "promote", "approve a verified baseline as clean, with its exceptions, or for a limited time",
                lambda a: approving.promote(a.config, a.id, approver=a.approver, label=a.label, until=a.until, reason=a.reason, state_dir=a.state_dir))
@@ -454,7 +465,7 @@ def register(commands) -> None:
                                 description="Commands for changes in a Git repository.").add_subparsers(dest="action", required=True)
     cmd = _add(group, "check", "compare a change, or what is staged, with its base by the rules of the base",
                lambda a: changing.check(a.file, base=a.base, head=a.head, staged=a.staged, policy=a.policy, repository=a.repository, state_dir=a.state_dir, output=a.output, formats=a.format, languages=a.words,
-                                        audience=a.audience, permissions=a.permissions, as_of=a.as_of, limit=a.limit), config=False)
+                                        audience=a.audience, permissions=a.permissions, as_of=a.as_of, limit=a.limit, gate_only=a.gate_only), config=False)
     cmd.add_argument("file", metavar="PROJECT", help="the project file by its path in the repository, such as docs/project.toml")
     cmd.add_argument("--base", metavar="REVISION", help="branch, tag or commit that the change is made for. Its project file and claims count. Default with --staged is HEAD")
     what = cmd.add_mutually_exclusive_group()
@@ -469,6 +480,7 @@ def register(commands) -> None:
     cmd.add_argument("--for", dest="audience", metavar="AUDIENCE", help="leave out what the permission file does not allow this audience to see")
     cmd.add_argument("--permissions", type=Path, metavar="FILE", help="permission file, outside of the repository")
     cmd.add_argument("--limit", type=int, metavar="NUMBER", help="show at most this many entries of each list, 1 to 100. Files hold all of them")
+    _gate(cmd)
     _moment(cmd, actor=False)
     cmd = _add(group, "comment", "say whether the note about a change belongs in a new comment, an earlier one or nowhere. Nothing is sent",
                lambda a: commenting.comment(a.folder, comments=a.comments, author=a.author, head=a.head, language=a.words), config=False)

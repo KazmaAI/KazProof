@@ -4,7 +4,7 @@ The change is data. Rules, claims and permissions come from its base, because a 
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import datetime
 import json
@@ -14,32 +14,30 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.errors import Cancelled, InvalidInput, NotPermitted
-from ..domain.wire import digest
+from ..domain.wire import digest, plain
 from ..evidence.authored import LIMIT as CLAIMS_LIMIT
 from ..permissions import load_permissions
 from ..project import LIMIT, Project, Source, parse_project
 from ..report import change as note, sarif, view
-from ..report.select import kept
 from ..report.share import share
 from ..report.texts import LANGUAGES
 from ..sources import git
 from ..sources.manifest import Manifest, Sink
 from ..storage.folder import replace_all
 from ..storage.store import Clock, Store, system_clock
-from . import authoring, comparing, extracting, referencing
+from . import authoring, comparing, differing, extracting, gating, referencing
 from .auditing import ENGINE
 from .baselines import keep
 from .capture import current_view, latest_snapshot, source_record, take
 from .observing import LISTS, Seen, effects
 from .outcome import Outcome, count
 from .policy import moment_of, policy_digest
-from .projecting import Projection
 from .reporting import WRITERS, newest, project_view
 from .workspace import open_store
 
 FILES, RESULT = "kazproof.change-files", "change.json"
 ACTOR = "kazproof-change"
-GAPS, SHOWN = 10, 20
+GAPS = 10
 PARTS = ("new", "changed", "settled", "questions", "tables")
 
 
@@ -152,19 +150,6 @@ def _learn(store: Store, change: Change, moment: str) -> list[dict[str, Any]]:
     return unplaced
 
 
-def _key(item: view.Open) -> tuple[Any, ...]:
-    """The same question at two times. A capture has a new name each time."""
-    return (item.kind, item.spot.source, item.spot.path, item.detail) if item.kind == "gap" else (item.kind, item.id, item.question, item.detail)
-
-
-def _different(shown: view.Report, revisions: Mapping[str, int], before: Iterable[tuple[Any, ...]]) -> view.Report:
-    """What the change made different. A statement that is gone waits for one answer and is told once."""
-    known = set(before)
-    fresh = kept(shown, finding=lambda f: f.since is not None or f.outstanding and f.revision != revisions.get(f.id), open_=lambda o: _key(o) not in known)
-    waiting = {o.place for o in fresh.open if o.kind == "recheck"}
-    return replace(fresh, open=tuple(o for o in fresh.open if o.kind != "place" or o.id not in waiting))
-
-
 def _tables(store: Store, project: Project) -> dict[tuple[str, str], dict[str, Any]]:
     """Generated tables that do not say what the product does, with their place in the order of the page."""
     views = {s.id: v for s in project.sources if (v := current_view(store, r.named_id("source", s.id)))}
@@ -174,61 +159,32 @@ def _tables(store: Store, project: Project) -> dict[tuple[str, str], dict[str, A
     return {(x["place"], x["reference"] or x["reason"]): x for x in rows if x["state"] != "current"}
 
 
-def _place(item: view.Place, roots: Mapping[str, str]) -> dict[str, Any]:
-    return {"id": item.id, "source": item.spot.source, "file": note.file_of(item.spot, roots), "line": item.spot.start_line, "language": item.language, "text": item.text}
+def _cut(result: dict[str, Any], limit: int | None) -> dict[str, Any]:
+    result = differing.cut(result, (*PARTS, "unplaced"), limit)
+    return {**result, "effects": differing.cut(result["effects"], LISTS, limit)} if limit and "effects" in result else result
 
 
-def _findings(shown: view.Report, since: Iterable[str | None], roots: Mapping[str, str]) -> list[dict[str, Any]]:
-    places = {p.id: p for p in shown.places}
-    return [{"finding": f.id, "since": f.since, "status": f.status, "severity": f.severity, "owner": f.owner, "type": f.type, "title": f.title, "detail": f.detail, "questions": list(f.questions), "cause": f.cause,
-             "places": [_place(places[p], roots) for p in f.places]} for f in shown.findings if f.since in since]
-
-
-def _cut(result: dict[str, Any], limit: int) -> dict[str, Any]:
-    lists = (*PARTS, "unplaced")
-    more = {k: len(result[k]) - limit for k in lists if len(result[k]) > limit}
-    result = {**result, **{k: result[k][:limit] for k in lists}, "more": more}
-    if seen := result.get("effects"):
-        result["effects"] = {**seen, **{k: seen[k][:limit] for k in LISTS}, "more": {k: len(seen[k]) - limit for k in LISTS if len(seen[k]) > limit}}
-    return result
-
-
-def _told(rows: list[dict[str, Any]], hidden: bool) -> Iterable[str]:
-    for row in rows[:SHOWN]:
-        yield f"  {row['severity']}  {'' if hidden else 'for ' + row['owner'] + '  '}{row['title'][:160]}"
-        yield from (f"      {p['file']}{':' + str(p['line']) if p['line'] else ''}  {p['language']}" for p in row["places"][:note.ROWS])
-        if len(row["places"]) > note.ROWS:
-            yield f"      {len(row['places']) - note.ROWS} more places"
-        if row["detail"] and row["detail"] != row["title"]:
-            yield f"    {row['detail'][:300]}"
-    if len(rows) > SHOWN:
-        yield f"  {len(rows) - SHOWN} more in --json"
-
-
-def _lines(result: dict[str, Any], change: Change, missing: list[dict[str, Any]], hides_owners: bool) -> list[str]:
+def _lines(result: dict[str, Any], change: Change, missing: list[dict[str, Any]], hides_owners: bool, only: bool) -> list[str]:
     where = lambda role: f"{result[role]['commit'][:12]}" + (f" ({result[role]['name']})" if result[role]["name"] != result[role]["commit"] else "")  # noqa: E731
     head = "what is staged" if change.head is None else f"{'the merge of ' if change.merged else ''}{where('head')}"
     lines = [f"Compared {where('base')} with {head}", f"The rules are those of {change.file} in {change.rules[:12]}" + ("" if change.rules == change.base else ", which is not the base")]
     if result["policy"]["changed"]:
         lines.append(f"The change also edits {', '.join(result['policy']['changed'])}. That did not count for this check")
-    counts = lambda name, more=result.get("more", {}): len(result[name]) + more.get(name, 0)  # noqa: E731
-    lines += ["", f"New problems: {counts('new')}", *_told(result["new"], hides_owners), *([f"Still wrong, in another way: {counts('changed')}", *_told(result["changed"], hides_owners)] if result["changed"] else []), f"No longer wrong: {counts('settled')}", *_told(result["settled"], hides_owners)]
-    if result["questions"]:
-        lines += [f"New open questions: {counts('questions')}", *(f"  {x['kind']}  {x['file']}{':' + str(x['line']) if x['line'] else ''}  {x['text'][:100]}  {x['reason'][:160]}".rstrip() for x in result["questions"][:SHOWN])]
+    lines += ["", *differing.lines(result, hides_owners)]
     if result["tables"]:
-        lines += [f"Generated tables to renew: {counts('tables')}", *(f"  {x['place']}:{x['line']}  {x['reference'] or 'a marker'} {referencing.TOLD[x['state']]}" for x in result["tables"][:SHOWN])]
-    lines.append("Found before this change: " + (", ".join(f"{k} {n}" for k, n in result["existing"].items()) or "0"))
+        lines += [f"Generated tables to renew: {differing.total(result, 'tables')}", *(f"  {x['place']}:{x['line']}  {x['reference'] or 'a marker'} {referencing.TOLD[x['state']]}" for x in result["tables"][:differing.SHOWN])]
+    lines.append(f"Found before this change: {differing.counts(result['existing'])}")
     if result["unplaced"]:
-        lines += [f"Not checked, because the base itself does not fit its claims: {counts('unplaced')}", *(f"  {x['claims']}  {x['place']}  {x['reason']}" for x in result["unplaced"][:GAPS])]
+        lines += [f"Not checked, because the base itself does not fit its claims: {differing.total(result, 'unplaced')}", *(f"  {x['claims']}  {x['place']}  {x['reason']}" for x in result["unplaced"][:GAPS])]
     if result["audience"] is not None:
         lines.append(f"Shown is only what {result['audience']} may see. The exit code also counts the rest")
-    if left := sum(result.get("more", {}).values()):
-        lines.append(f"{count(left, 'more entry', 'more entries')} with a higher --limit")
+    lines += [*differing.shortened(result), *gating.lines(result["gate"], change.file, only)]
     return lines + [f"Incomplete: {x['source']} {x['subject']} ({x['reason']}) {x['detail']}".replace("  ", " ") for x in missing[:GAPS]]
 
 
 def check(file: str, *, base: str | None = None, head: str = "HEAD", staged: bool = False, policy: str | None = None, repository: Path = Path(), state_dir: Path | None = None, output: Path | None = None,
-          formats: Iterable[str] = (), languages: Iterable[str] = (), audience: str | None = None, permissions: Path | None = None, as_of: str | None = None, limit: int | None = None, clock: Clock = system_clock) -> Outcome:
+          formats: Iterable[str] = (), languages: Iterable[str] = (), audience: str | None = None, permissions: Path | None = None, as_of: str | None = None, limit: int | None = None, gate_only: bool = False,
+          clock: Clock = system_clock) -> Outcome:
     """Everything happens in a temporary folder that is removed at the end, also after an interruption. The files of the result are written last and all at once."""
     if base is None and not staged:
         raise InvalidInput("name the branch or commit that the change is made for with --base, or use --staged")
@@ -239,16 +195,30 @@ def check(file: str, *, base: str | None = None, head: str = "HEAD", staged: boo
     chosen, tongues = tuple(dict.fromkeys(formats)), tuple(dict.fromkeys(languages)) or LANGUAGES[:1]
     if chosen and output is None:
         raise InvalidInput("name the folder for the files with --output")
+    aside = tempfile.TemporaryDirectory(prefix="kazproof-change-")
     try:
-        with tempfile.TemporaryDirectory(prefix="kazproof-change-") as name:
-            return _check(Path(name).resolve(), file, base=base, head=head, staged=staged, policy=policy, repository=repository, state_dir=state_dir, output=output, chosen=chosen, tongues=tongues,
-                          audience=audience, permissions=permissions, as_of=as_of, limit=limit, clock=clock)
+        done = _check(Path(aside.name).resolve(), file, base=base, head=head, staged=staged, policy=policy, repository=repository, state_dir=state_dir, output=output, chosen=chosen, tongues=tongues,
+                      audience=audience, permissions=permissions, as_of=as_of, limit=limit, only=gate_only, clock=clock)
     except KeyboardInterrupt:
         raise Cancelled("the check was stopped, nothing was written") from None
+    finally:
+        removed = _remove(aside)
+    if not removed:
+        done.lines += ["", f"The temporary folder {aside.name} is still in use by another program. Remove it later"]
+    return done
+
+
+def _remove(aside: tempfile.TemporaryDirectory[str]) -> bool:
+    """A folder that another program still holds must not take the place of the result or of the real error."""
+    try:
+        aside.cleanup()
+    except OSError:
+        return False
+    return True
 
 
 def _check(folder: Path, file: str, *, base: str | None, head: str, staged: bool, policy: str | None, repository: Path, state_dir: Path | None, output: Path | None, chosen: tuple[str, ...], tongues: tuple[str, ...],
-           audience: str | None, permissions: Path | None, as_of: str | None, limit: int | None, clock: Clock) -> Outcome:
+           audience: str | None, permissions: Path | None, as_of: str | None, limit: int | None, only: bool, clock: Clock) -> Outcome:
     change = Change(folder, file, repository=repository, base=base, head=head, staged=staged, policy=policy)
     project = change.project
     if output is not None:
@@ -268,21 +238,22 @@ def _check(folder: Path, file: str, *, base: str | None, head: str, staged: bool
         unplaced = [] if state_dir is not None else _learn(store, change, moment)
         effects(store, project, moment, [], actor=ACTOR)
         frozen = keep(store, project, moment, reason=f"The state of {change.base}", actor=ACTOR)[0]
-        revisions = {f.id: f.rev for f in store.heads("finding")}
-        asked, outdated = {_key(x) for x in Projection(newest(store, project)).open_rows()}, _tables(store, project)
+        earlier, outdated = differing.remembered(newest(store, project)), _tables(store, project)
         reports = take(store, project, project.sources, actor=ACTOR, read=change.reader(store, change.after, change.head if change.head and not change.merged else change.after))
         seen = effects(store, project, moment, reports, actor=ACTOR)
         whole = project_view(store, project, since=frozen.id)
         tables = [x for k, x in _tables(store, project).items() if k not in outdated]
     missing = [*seen.missing, *change.moved()]
-    fresh = _different(whole, revisions, asked)
-    worse = bool(tables or any(o.kind not in note.QUIET for o in fresh.open) or any(f.since not in note.SETTLED for f in fresh.findings))  # What an audience does not see counts as well.
+    fresh = differing.different(whole, earlier)
+    gate = gating.judge(project.gate, differing.introduced(fresh, earlier), fresh.open, len(tables), complete=seen.complete and not missing)
+    fails = gating.fails(gate, bool(tables) or differing.weighty(fresh), only)  # What an audience does not see counts as well.
     if rule is not None:
         readers = [(s.id, s.readers) for s in project.sources]
         whole, fresh = (share(x, rule, readers) for x in (whole, fresh))
-    result, about = _result(change, seen, whole, fresh, tables if rule is None else [], missing, unplaced, moment, given_at, rule is not None)
-    lines = _lines(_cut(result, limit) if limit else result, change, missing if rule is None else [], whole.hides("owners"))
-    done = Outcome("change check", _cut(result, limit) if limit else result, lines, "findings" if worse else "ok", completeness="complete" if about.complete else "partial",
+    result, about = _result(change, seen, whole, fresh, tables if rule is None else [], gate if rule is None else {"state": gate["state"]}, missing, unplaced, moment, given_at, rule is not None)
+    short = _cut(result, limit)
+    lines = _lines(short, change, missing if rule is None else [], whole.hides("owners"), only)
+    done = Outcome("change check", short, lines, "findings" if fails else "ok", completeness="complete" if about.complete else "partial",
                    revisions={"base": change.base, **({"head": change.head} if change.head else {})}, diagnostics=missing if rule is None else [])
     if output is None:
         return done
@@ -297,20 +268,18 @@ def _check(folder: Path, file: str, *, base: str | None, head: str, staged: bool
     return done
 
 
-def _result(change: Change, seen: Seen, whole: view.Report, fresh: view.Report, tables: list[dict[str, Any]], missing: list[dict[str, Any]], unplaced: list[dict[str, Any]], moment: str, state: str | None, shared: bool) -> tuple[dict[str, Any], note.Checked]:
+def _result(change: Change, seen: Seen, whole: view.Report, fresh: view.Report, tables: list[dict[str, Any]], gate: dict[str, Any], missing: list[dict[str, Any]], unplaced: list[dict[str, Any]], moment: str, state: str | None, shared: bool) -> tuple[dict[str, Any], note.Checked]:
     project, changed = change.project, change.edited()
     complete = seen.complete and not missing
     limited = sorted(s.id for s in project.sources if s.readers) if not shared else []
-    old = [f for f in whole.findings if f.outstanding and f.since is None]
-    existing = {s: n for s in r.SEVERITIES if (n := sum(f.severity == s for f in old))}
+    found = differing.wire(whole, fresh, change.roots)
     result = {
-        "id": "change:" + digest([ENGINE, project.project, policy_digest(project), change.base, change.head, change.after, change.rules, moment, state, whole.shared])[:24],
+        "id": "change:" + digest([ENGINE, project.project, policy_digest(project), plain(project.gate), change.base, change.head, change.after, change.rules, moment, state, whole.shared])[:24],
         "base": {"name": change.names["base"], "commit": change.base}, "head": {"name": change.names["head"], "commit": change.head}, "tree": change.after, "merged": change.merged,
         "policy": {"file": change.file, "commit": change.rules, "changed": list(changed)}, "state": "given" if state else "built from the base", "moment": moment,
-        "new": _findings(fresh, note.ADDED, change.roots), "changed": _findings(fresh, (None,), change.roots), "settled": _findings(fresh, note.SETTLED, change.roots), "existing": existing, "unplaced": [] if shared else unplaced,
-        "questions": [{"kind": x.kind, "id": x.id, "source": x.spot.source, "file": note.file_of(x.spot, change.roots), "line": x.spot.start_line, "text": x.text, "reason": x.reason, "question": x.question} for x in fresh.open],
-        "tables": tables, "audience": whole.shared.audience if whole.shared else None, "comment": {"allowed": project.change.comment, "limited": limited},
+        **found, "unplaced": [] if shared else unplaced,
+        "gate": gate, "tables": tables, "audience": whole.shared.audience if whole.shared else None, "comment": {"allowed": project.change.comment, "limited": limited},
         **({} if shared else {"effects": seen.result})}
     gaps = () if shared else tuple((f"{x['source']} {x['subject']}".strip(), x["detail"] or x["reason"]) for x in missing)
-    return result, note.Checked(base=change.base, head=change.head or "", merged=change.merged, policy=change.rules, changed=changed, complete=complete, gaps=gaps, existing=existing, unplaced=len(unplaced),
-                                tables=tuple(f"{x['place']}:{x['line']}" for x in tables), roots=change.roots)
+    return result, note.Checked(base=change.base, head=change.head or "", merged=change.merged, policy=change.rules, changed=changed, complete=complete, gaps=gaps, existing=found["existing"], unplaced=len(unplaced),
+                                tables=tuple(f"{x['place']}:{x['line']}" for x in tables), roots=change.roots, gate=gate["state"], limits=tuple((x["what"], x["found"], x["allowed"]) for x in gate.get("limits", ())))

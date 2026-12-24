@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from .compare.translated import KINDS as DIFFERENCES
 from .domain.errors import InvalidInput
+from .domain.records import SEVERITIES
 from .domain.scope import Scope
 from .extract.html import Page
 from .extract.structured import parse_key
@@ -142,6 +143,16 @@ class Internal:
 
 
 @dataclass(frozen=True)
+class Gate:
+    """How many new problems may pass. What has no limit is told and stops nothing."""
+
+    new: tuple[tuple[str, int], ...] = ()  # by severity
+    questions: int | None = None
+    tables: int | None = None  # generated ones that a change makes outdated
+    enabled: bool = True
+
+
+@dataclass(frozen=True)
 class Checks:
     """How a proposed change is checked where no workspace is at hand, and what may be done with the result."""
 
@@ -172,6 +183,7 @@ class Project:
     translations: tuple[Translation, ...] = ()
     permissions: Permissions | None = None  # what the operator allows this run, never from the project file
     change: Checks = field(default_factory=Checks)
+    gate: Gate | None = None
 
 
 QUESTIONS = {"behavior", "obligation", "publication", "measurement", "translation"}
@@ -690,9 +702,25 @@ def _change(data, ids):
     return Checks(claims, (_names(row["extract"], "change.extract", ids) if row["extract"] != [] else ()) if "extract" in row else None, row.get("compare", False), row.get("comment", False))
 
 
+def _gate(data):
+    if "gate" not in data:
+        return None
+    row = _table(data["gate"], "gate", (), ("new", "questions", "tables", "enabled"))
+    new = _table(row.get("new", {}), "gate.new", (), SEVERITIES)
+    limits = {f"new.{k}": v for k, v in new.items()} | {k: row[k] for k in ("questions", "tables") if k in row}
+    for name, value in limits.items():
+        if type(value) is not int or value < 0:
+            raise InvalidInput(f"gate.{name} expected a whole number of 0 or more")
+    if type(row.get("enabled", True)) is not bool:
+        raise InvalidInput("gate.enabled expected boolean")
+    if not limits:
+        raise InvalidInput("gate has no limit, so everything would pass. Name one, or remove the table")
+    return Gate(tuple((k, new[k]) for k in SEVERITIES if k in new), row.get("questions"), row.get("tables"), row.get("enabled", True))
+
+
 def _validate(data, base, state_dir):
     _table(data, "project", ("schema", "project", "languages", "as_of", "sources"),
-           ("rules", "terms", "figures", "registries", "internal", "references", "examples", "sites", "translations", "change", "access", "state", "reports"))
+           ("rules", "terms", "figures", "registries", "internal", "references", "examples", "sites", "translations", "change", "gate", "access", "state", "reports"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("unsupported schema, expected 1")
     name = _name(data["project"], "project")
@@ -767,7 +795,7 @@ def _validate(data, base, state_dir):
         raise InvalidInput("figures.max_age_days expected a number of days from 1 to 36500")
     terms = _terms(data, languages)
     return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports, terms, age,
-                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_references(data, ids)), tuple(_examples(data, ids)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)), change=_change(data, ids))
+                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_references(data, ids)), tuple(_examples(data, ids)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)), change=_change(data, ids), gate=_gate(data))
 
 
 def parse_project(raw: bytes, base: Path, *, state_dir: Path | None = None) -> Project:

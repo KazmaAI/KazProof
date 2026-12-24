@@ -51,7 +51,9 @@ class TextTests(unittest.TestCase):
 
 
 @unittest.skipUnless(GIT and shell(), "needs git and its shell")
-class RunningTests(ProjectCase):
+class JobCase(ProjectCase):
+    """A repository with a branch, and the job of the workflow."""
+
     def setUp(self):
         super().setUp()
         self.repo = reference.copy(self.base / "repo", "change-checks")
@@ -86,6 +88,8 @@ class RunningTests(ProjectCase):
         self.said = done.stdout + done.stderr
         return done.returncode, summary.read_text(encoding="utf-8")
 
+
+class RunningTests(JobCase):
     def test_the_job(self):
         self.edit("product/limits.toml", "# Limits of", "# All limits of")
         self.commit("repo")
@@ -98,6 +102,25 @@ class RunningTests(ProjectCase):
         self.assertEqual(code, 0, self.said)
         self.assertTrue(summary.startswith(changing.marker("change-checks")))
         self.assertIn("**New problems:** 2", summary)
+
+    def limits(self, table: str) -> None:
+        """They count as soon as they stand on the branch that the change is made for."""
+        with (self.repo / "project.toml").open("a", encoding="utf-8", newline="\n") as file:
+            file.write(f"\n[gate]\n{table}\n")
+        self.git("repo", "commit", "-q", "-a", "--no-verify", "-m", "limits")
+        self.git("repo", "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def test_the_job_with_limits(self):
+        for table, expected, words in (("new = { Medium = 1 }", 1, "Above the limits: Medium 2 (at most 1)"), ("enabled = false\nnew = { Medium = 1 }", 0, "Switched off"), ("new = { Medium = 2 }", 0, "Within the limits")):
+            with self.subTest(table):
+                self.git("repo", "checkout", "-q", "-B", "feature", "main")
+                self.limits(table)
+                self.edit("product/limits.toml", "kept = 30", "kept = 50")
+                self.commit("repo")
+                code, summary = self.job()
+                self.assertEqual(code, expected, self.said)
+                self.assertIn(words, summary)
+                self.assertIn("**New problems:** 2", summary)
 
     def test_a_check_that_did_not_work_is_no_success(self):
         code, summary = self.job("origin/gone")
@@ -143,6 +166,12 @@ class RunningTests(ProjectCase):
         self.assertEqual(code, 0, said)
         self.assertIn("New problems: 2", said)
         self.assertEqual(self.git("repo", "status", "--porcelain"), "")
+        self.limits("new = { Medium = 1 }")
+        self.edit("product/limits.toml", "days = 7", "days = 9")
+        code, said = commit("-a")
+        self.assertNotEqual(code, 0, said)
+        self.assertIn("Gate: failed\n  Medium 2 (at most 1, too many)", said)
+        self.git("repo", "reset", "-q", "--hard")
         shutil.rmtree(self.repo / "product")
         code, said = commit("-a")
         self.assertNotEqual(code, 0, said)

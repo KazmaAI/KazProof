@@ -166,6 +166,12 @@ TEXTS = {
     "no longer": ("No longer wrong", "لم تعد خاطئة"),
     "earlier": ("Found before this change", "موجودة قبل هذا التغيير"),
     "asks": ("New open questions", "أسئلة مفتوحة جديدة"),
+    "gate": ("Limits of the project", "حدود المشروع"),
+    "gate passed": ("Within the limits", "ضمن الحدود"),
+    "gate failed": ("Above the limits", "فوق الحدود"),
+    "gate undecided": ("Undecided, because the check is incomplete", "غير محسومة، لأن الفحص غير مكتمل"),
+    "gate off": ("Switched off", "متوقفة"),
+    "limit": ("{found} (at most {allowed})", "{found} (الحد الأقصى {allowed})"),
     "outdated tables": ("Generated tables to renew", "جداول مولَّدة يجب تجديدها"),
     "not checked": ("Not checked", "لم يُفحص"),
     "place more": ("{number} more", "{number} أخرى"),
@@ -176,6 +182,7 @@ TEXTS = {
     "rules of": ("The rules are those of {commit}.", "القواعد المعتمدة هي قواعد {commit}."),
     "rules changed": ("This change also edits {files}. That did not count for this check.", "يعدّل هذا التغيير أيضًا {files}، ولم يُحتسب ذلك في هذا الفحص."),
     "advice": ("KazProof only gives advice here. A person decides.", "نتيجة KazProof هنا استشارية فقط، والقرار لشخص."),
+    "gate advice": ("A job may stop at these limits. A person decides about the change.", "قد تتوقف مهمة عند هذه الحدود. والقرار بشأن التغيير لشخص."),
     "until": ("until {date}", "حتى {date}"),
 }
 

@@ -51,7 +51,7 @@ def newest(store: Store, project: Project) -> Frame:
 
 
 @contextmanager
-def _frozen(store: Store, item: r.Baseline) -> Iterator[Frame]:
+def frozen(store: Store, item: r.Baseline) -> Iterator[Frame]:
     frozen = baseline.open_manifest(store, item.manifest)
     if wrong := baseline.differences(store, frozen):
         raise Conflict(f"the baseline cannot be shown, {wrong[0]}")
@@ -80,7 +80,7 @@ def _earlier(store: Store, shown: r.Baseline | None, wanted: str | None) -> r.Ba
 def project_view(store: Store, project: Project, *, ident: str | None = None, since: str | None = None) -> view.Report:
     shown = pick(store, ident) if ident else None
     older = _earlier(store, shown, since)
-    with (_frozen(store, shown) if shown else nullcontext(newest(store, project))) as frame, (_frozen(store, older) if older else nullcontext(None)) as past:
+    with (frozen(store, shown) if shown else nullcontext(newest(store, project))) as frame, (frozen(store, older) if older else nullcontext(None)) as past:
         return Projection(frame, past).report()
 
 

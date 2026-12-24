@@ -1,8 +1,5 @@
 #!/bin/sh
 # An example. Copy it to .git/hooks/pre-commit and make it executable. Delete it there to end it.
-# It tells what the next commit does to the documents. What it finds stops nothing.
+# It tells what the next commit does to the documents. What it finds stops nothing, unless project.toml has a [gate] table and a limit in it is exceeded.
 # If the check itself does not work or is not complete, the commit waits for you. "git commit --no-verify" goes on without it.
-code=0
-kazproof change check project.toml --staged --limit 5 || code=$?
-if [ "$code" -eq 1 ]; then exit 0; fi
-exit "$code"
+exec kazproof change check project.toml --staged --limit 5 --gate-only

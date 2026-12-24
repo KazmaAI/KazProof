@@ -16,10 +16,11 @@ from ..permissions import origin_of
 from ..project import Project, Source, load_project
 from ..sources import files, git, routes, translations
 from ..sources.manifest import Manifest, Sink
-from ..storage.store import Clock, Store, system_clock
+from ..storage.store import Change, Clock, Store, system_clock
 from .outcome import Outcome
 from .workspace import open_store
 
+UNREAD = "capture"  # the method of a mark for a source that could not be read
 ADAPTERS = {"files": files.capture, "html": files.capture, "git": git.capture}
 
 
@@ -64,6 +65,21 @@ def _report(source: Source, snapshot: r.Snapshot | None, changed: bool, gaps: tu
     return {"source": source.id, "snapshot": snapshot.id if snapshot else None, "changed": changed,
             "revision": snapshot.revision if snapshot else None, "artifacts": snapshot.artifacts if snapshot else 0,
             "completeness": "partial" if snapshot and gaps else snapshot.completeness if snapshot else "unknown", "gaps": plain(gaps), **({"kept": kept} if kept else {}), **({"captured": captured} if captured else {})}
+
+
+def unread(store: Store, source_id: str) -> r.Gap | None:
+    """Why a source could not be read when somebody last tried. Its last capture then says nothing about today."""
+    mark = store.find(r.make_id("coverage", UNREAD, source_id))
+    return mark.inaccessible[0] if mark is not None and mark.status == "inaccessible" else None
+
+
+def _mark(change: Change, project: Project, record: r.SourceRecord, reason: str | None) -> None:
+    """The details of a failure can hold paths of this computer, so they are only told and not kept."""
+    ident = r.make_id("coverage", UNREAD, record.id)
+    if reason is None and change.store.find(ident) is None:
+        return
+    gap = (r.Gap(subject=record.name, reason=reason, detail="the source could not be read when it was last asked for"),) if reason else ()
+    change.save(r.Coverage(id=ident, rev=1, project=project.project, source=record.id, path=".", method=UNREAD, status="inaccessible" if gap else "checked", inaccessible=gap))
 
 
 def _expected(store: Store, project: Project, source: Source) -> Callable[[Collection[str]], dict[str, bool]]:
@@ -125,11 +141,13 @@ def _last(store: Store, project: Project, source: Source, why: str = "", asked: 
     """
     snapshot = latest_snapshot(store, r.named_id("source", source.id))
     if snapshot is None:
-        gap = r.Gap(subject=source.id, reason="not_permitted" if why else "no_snapshot", detail=why or "nothing was captured from it yet")
+        gap = unread(store, r.named_id("source", source.id)) or r.Gap(subject=source.id, reason="not_permitted" if why else "no_snapshot", detail=why or "nothing was captured from it yet")
         return _report(source, None, False, (gap,), why)
     gaps, captured = snapshot.gaps, read_at(store, snapshot) if source.kind == "live" else ""
     if captured and too_old(store, snapshot, source.max_age_days, store.clock()):
         gaps = (*gaps, r.Gap(subject=source.id, reason="too_old", detail=f"the last capture is of {captured[:10]}, and max_age_days is {source.max_age_days}"))
+    if gap := unread(store, r.named_id("source", source.id)):
+        gaps = (*gaps, gap)
     if why and (asked or project.permissions is not None):
         gaps = (*gaps, r.Gap(subject=source.id, reason="not_permitted", detail=why))
     return _report(source, snapshot, False, gaps, why, captured)
@@ -170,6 +188,11 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
             reason = "missing_revision" if isinstance(error, git.MissingRevision) else "source_unavailable"
             gap = r.Gap(subject=source.id, reason=reason, detail=str(error))
             reports.append(_report(source, None, False, (gap,)))
+            if source.kind != "live":  # The last capture of a site counts until it is too old, however often somebody tried since.
+                record = source_record(project, source)
+                with store.change("snapshot", actor=actor, reason=f"{source.id} could not be read") as change:
+                    change.save(record)
+                    _mark(change, project, record, reason)
             continue
         blob = store.blobs.put(manifest.encode())
         record = source_record(project, source)
@@ -178,6 +201,7 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
         reason = f"Captured {source.id}" + (f" with the permissions {project.permissions.digest[:16]}" if source.kind == "live" and project.permissions else "")
         with store.change("snapshot", actor=actor, reason=reason) as change:
             change.save(record)
+            _mark(change, project, record, None)
             if previous is not None and previous.id == ident:
                 # A site was seen once more, and what is known about it is as new as that. Files can be read again at any time.
                 snapshot = change.save(replace(previous, retrieved_at=utc_text(store.clock()))) if source.kind == "live" else previous

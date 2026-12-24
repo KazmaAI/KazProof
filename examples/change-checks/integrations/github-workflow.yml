@@ -33,9 +33,8 @@ jobs:
           FOLDER: ${{ runner.temp }}/kazproof
         run: |
           code=0
-          kazproof change check project.toml --base "$BASE" --head "$HEAD" --output "$FOLDER" || code=$?
+          kazproof change check project.toml --base "$BASE" --head "$HEAD" --output "$FOLDER" --gate-only || code=$?
           if [ -f "$FOLDER/comment.en.md" ]; then cat "$FOLDER/comment.en.md" >> "$GITHUB_STEP_SUMMARY"; fi
-          # 1 means that something was found. This job only gives advice, so that does not fail it.
-          # Any other code means that the check did not work or is not complete. That is never shown as a success.
-          if [ "$code" -eq 1 ]; then exit 0; fi
+          # Without a [gate] table in project.toml this job only gives advice, and what it finds does not fail it.
+          # 1 means that a limit in that table is exceeded. Any other code means that the check did not work or is not complete.
           exit "$code"

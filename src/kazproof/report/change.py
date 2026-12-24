@@ -14,6 +14,7 @@ from .view import HARMLESS, OPEN_KINDS, Open, Place, Report, Spot
 
 ADDED, SETTLED = ("new", "reopened"), ("corrected", "closed", "withdrawn", "accepted")
 QUIET = ("unlinked", "unclassified", *HARMLESS)  # Nobody has checked these yet, which says nothing against them.
+GATE = {"passed": "gate passed", "failed": "gate failed", "undecided": "gate undecided", "off": "gate off"}
 ROWS, PLACES, FEW, LONG = 10, 3, 5, 160
 SIZE = 60_000  # characters. Services that show such a note refuse a little more.
 
@@ -33,6 +34,8 @@ class Checked:
     unplaced: int = 0  # claims that the base itself does not fit
     tables: tuple[str, ...] = ()  # generated tables that no longer fit
     roots: Mapping[str, str] = field(default_factory=dict)  # folders of the sources in the repository
+    gate: str = "not_configured"  # what the limits of the project say
+    limits: tuple[tuple[str, int, int], ...] = ()  # what is counted, how much was found and how much may pass
 
 
 def file_of(spot: Spot, roots: Mapping[str, str]) -> str:
@@ -75,6 +78,13 @@ class Note:
         text = (Name(shorten(item.text, 100)),) if item.place is None else c.about(c.places[item.place], 100) if item.place in c.places else ()
         return (c.named("open", item.kind), ": ", *text, " ", Code(middle(label(item.spot, self.about.roots))))
 
+    def _gate(self) -> Text:
+        c, w, about = self.composer, self.words, self.about
+        shown = [x for x in about.limits if x[1] > x[2]] if about.gate == "failed" else about.limits  # What broke a limit is enough.
+        name = lambda x: w("asks") if x == "questions" else w("outdated tables") if x == "tables" else (c.named("severity", x),)  # noqa: E731
+        rows = joined(((*name(what), " ", *w("limit", found=found, allowed=allowed)) for what, found, allowed in shown), " · ")
+        return (*w(GATE[about.gate]), *((": ", *rows) if rows else ()))
+
     def blocks(self, rows: int) -> list[Block]:
         c, w, about, report = self.composer, self.words, self.about, self.report
         ranked = sorted(self.composer.topics, key=lambda t: (SEVERITIES.index(t.first.severity), -len(t.places), c._order(t.first)))
@@ -92,6 +102,8 @@ class Note:
                  *([(w("asks"), joined(((c.named("open", k), f" {asks[k]}") for k in OPEN_KINDS if k in asks), " · "))] if asks else []),
                  *([(w("outdated tables"), joined([*((Code(middle(x)),) for x in about.tables[:few]), *([w("place more", number=len(about.tables) - few)] if len(about.tables) > few else [])], c.comma))] if about.tables else []),
                  (w("earlier"), joined([*((c.named("severity", s), f" {about.existing[s]}") for s in SEVERITIES if about.existing.get(s)), *([(c.named("open", "place"), f" {about.unplaced}")] if about.unplaced else [])], " · ") or ("0",))]
+        if about.gate in GATE:
+            facts.append((w("gate"), self._gate()))
         blocks.append(Facts(tuple(facts)))
         if added:
             blocks += [Heading(2, w("added")), *self.problems(added, rows)]
@@ -108,7 +120,7 @@ class Note:
         said = w("compares staged", base=base) if not about.head else w("compares merge" if about.merged else "compares", base=base, head=head)
         if report.shared:
             blocks.append(c.audience())
-        blocks.append(Paragraph((*said, " ", *w("rules of", commit=Code(about.policy[:12])), " ", *w("advice")), "note"))
+        blocks.append(Paragraph((*said, " ", *w("rules of", commit=Code(about.policy[:12])), " ", *w("gate advice" if about.gate in ("passed", "failed", "undecided") else "advice")), "note"))
         if about.changed:
             files = joined([*((Code(middle(x)),) for x in about.changed[:few]), *([w("place more", number=len(about.changed) - few)] if len(about.changed) > few else [])], c.comma)
             blocks.append(Paragraph(w("rules changed", files=files), "warning"))

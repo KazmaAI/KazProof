@@ -427,6 +427,27 @@ class HistoryTests(ChangeCase):
         self.assertEqual([(x["kind"], x["file"]) for x in self.check(code=3)["result"]["questions"]], [("gap", "guide/en/longer.md")])
 
 
+class FolderTests(ChangeCase):
+    def test_a_folder_in_use_hides_neither_the_result_nor_the_error(self):
+        left, real = [], tempfile.TemporaryDirectory.cleanup
+
+        def held(folder):
+            left.append(folder)
+            raise PermissionError("in use")
+        self.edit("product/limits.toml", "files = 30", "files = 50")
+        self.keep()
+        with patch.object(tempfile.TemporaryDirectory, "cleanup", held):
+            told = self.cli("change", "check", "project.toml", "--repository", self.repo, "--base", "main", code=1)
+            answer = self.check(code=1)
+            self.assertIn("gone does not exist", self.refused(base="gone", code=3))
+        self.assertIn("New problems: 2", told)
+        self.assertIn(f"The temporary folder {left[0].name} is still in use", told)
+        self.assertNotIn(left[1].name, json.dumps(answer), "no path of this computer in the result")
+        self.assertEqual(len(left), 3)
+        for folder in left:
+            real(folder)
+
+
 class StagedTests(ChangeCase):
     def test_what_is_staged_and_nothing_else(self):
         self.edit("product/limits.toml", "files = 30", "files = 50")

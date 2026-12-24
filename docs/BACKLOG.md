@@ -391,6 +391,23 @@ cause:646211338bb2093b52bd0b2b  proposal  Medium  docs  1 finding in 1 place
 
 The cause from the winter is back, with the words of today. Its correction is open again, and what was verified before stays on record.
 
+What does that mean for the next release? This compares today with the state that Rita approved. A project can [set limits](CHECKS.md#8-limits-that-stop-a-change) for what may be new.
+
+```console
+$ kazproof baseline compare project.toml
+Compared the last evaluation with baseline:91c07d35be2246f8a03d61b2 (clean, current, approved by rita on 2027-07-01)
+
+New problems: 2
+  Medium  for docs  Size of an export
+      guide/en/export.md:5  en
+    product/settings.toml export.rows: stated at most 500 rows, observed at most 300 rows. The earlier audit said: The product stops after 400 rows.
+  Medium  for docs  يحتوي التصدير على 500 صف كحد أقصى.
+      guide/ar/export.md:5  ar
+    product/settings.toml export.rows: stated at most 500 rows, observed at most 300 rows.
+No longer outstanding: 0
+Outstanding in both: 0
+```
+
 ```console
 $ kazproof baseline freeze project.toml --actor finn
 Froze baseline:d84b20f6715a9cce3f0e7a18

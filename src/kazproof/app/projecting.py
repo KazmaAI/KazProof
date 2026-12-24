@@ -21,7 +21,7 @@ from ..review import causes
 from ..storage.store import Store
 from . import comparing, extracting, findings, surface
 from .auditing import exemption, incomplete, standing
-from .capture import manifest_of, read_at, too_old
+from .capture import UNREAD, manifest_of, read_at, too_old, unread
 
 
 @dataclass(frozen=True)
@@ -299,7 +299,7 @@ class Projection:
             for gap in item.inaccessible:
                 yield v.Open(kind="unread", id=f"{item.id} {gap.subject}", spot=v.Spot(source=source, path=item.path), text=gap.subject, reason=gap.detail or gap.reason, rests_on=(source,), detail=gap.reason)
         for item in self.store.heads("coverage"):
-            if item.method == surface.METHOD or item.status in ("checked", "not_inspected") and (item.method == extracting.METHOD_COVERAGE or item.status == "checked"):
+            if item.method in (surface.METHOD, UNREAD) or item.status in ("checked", "not_inspected") and (item.method == extracting.METHOD_COVERAGE or item.status == "checked"):
                 continue
             source = _name(item.source)
             for number, gap in enumerate(item.inaccessible or (r.Gap(subject=item.path, reason=item.status),), 1):
@@ -308,8 +308,11 @@ class Projection:
     def _captures(self) -> Iterator[v.Open]:
         ages = self.frame.basis.get("max_ages", {})
         for name, ident in sorted(self.frame.basis["snapshots"].items()):
-            if ident is None:
+            if gap := unread(self.store, r.named_id("source", name)):
+                yield v.Open(kind="gap", id=f"source:{name} unread", spot=v.Spot(source=name, path=""), text=name, reason="The source could not be read when it was last asked for. What is known about it is older.", rests_on=(name,), detail=gap.reason)
+            elif ident is None:
                 yield v.Open(kind="gap", id=f"source:{name}", spot=v.Spot(source=name, path=""), text=name, reason="The source was never captured.", rests_on=(name,), detail="no_snapshot")
+            if ident is None:
                 continue
             snapshot = self.store.get(ident)
             for number, gap in enumerate(snapshot.gaps, 1):

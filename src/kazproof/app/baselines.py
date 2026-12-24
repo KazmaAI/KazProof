@@ -19,7 +19,7 @@ from ..sources import select
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, surface
 from .auditing import ensure, exemption, inputs, moment_of, rule_wire, standing
-from .capture import current_view, too_old, view_of
+from .capture import UNREAD, current_view, too_old, unread, view_of
 from .outcome import Outcome, table
 from .pairing import examined
 from .workspace import open_store
@@ -116,12 +116,13 @@ def blockers(store: Store, basis: dict[str, Any], now: str, accepted: Iterable[r
     add((e.id for e in proofs(store) if e.status not in ("resolved", "moved")), "evidence that could not be located")
     add((p.id for p in store.heads("packet") if p.status in ("open", "claimed")), "changes that wait for a review")
     add((c.id for c in comparing.work(store)), "differences, figures or dates in documents that nobody reviewed")
-    pages = [c for c in store.heads("coverage") if c.status != "checked" and c.method != surface.METHOD and not (c.method == extracting.METHOD_COVERAGE and c.status == "not_inspected")]
+    pages = [c for c in store.heads("coverage") if c.status != "checked" and c.method not in (surface.METHOD, UNREAD) and not (c.method == extracting.METHOD_COVERAGE and c.status == "not_inspected")]
     add((c.path for c in pages), "pages with an incomplete review")
     add(unreviewed(store, store.heads("source"), basis.get("pairs", ())), "pages that nobody reviewed")
     add(surface.gaps(store), "public names that no document describes")
     add((c.extra["name"] for c in surface.recorded(store) if c.inaccessible), "programs or registries that were not read completely")
     add((name for name, ident in basis["snapshots"].items() if ident is None), "sources without a snapshot")
+    add((name for name in basis["snapshots"] if unread(store, r.named_id("source", name))), "sources that could not be read when they were last asked for")
     add((name for name, ident in basis["snapshots"].items() if ident and store.get(ident).completeness != "complete"), "sources with gaps")
     sites = {name: (store.get(ident), days) for name, days in basis.get("max_ages", {}).items() if (ident := basis["snapshots"].get(name))}
     add((name for name, (snapshot, days) in sites.items() if too_old(store, snapshot, days, datetime.fromisoformat(now))), "published sites whose last capture is too old")
