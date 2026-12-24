@@ -662,6 +662,7 @@ class PageTests(CorrectCase):
         self.ask("person.set", language="ar")
         self.open(f"/cause/{cause['id']}")
         self.says("يجب أن يُذكر في كل المواضع")
+        self.assertNotIn("كتب KazProof هذا العنوان", self.page.text("#page"))  # It can be a sentence of a document.
         self.assertIn(cause["remedy"], self.page.js("[...document.querySelectorAll('#page [lang=en]')].map(x => x.innerText)"))
         self.assertEqual(self.page.js("[...document.querySelectorAll('#page p:not([lang=en], [lang=en] *)')].map(x => x.innerText).filter(x => /^[A-Za-z]/.test(x) && !/[\\u0600-\\u06ff]/.test(x))"), [])
         self.calm()
@@ -842,6 +843,11 @@ class PageTests(CorrectCase):
         self.open(f"/cause/{cause}")
         self.says(changed)
         self.assertNotIn("Now a correction can be proposed", self.page.text("#page"))
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.way li')].map(x => x.dataset.state)"), ["past", "later", "later", "now", "later"])  # Nobody proposed or approved anything here.
+        self.open()
+        self.says("If the documents were changed already, KazProof reads them again.")
+        self.assertNotIn("The words are approved.", self.page.text("#page"))
+        self.open(f"/cause/{cause}")
         self.page.click("button.primary", "Read the documents again")
         self.says("What KazProof found when it read again")
         self.assertEqual(self.see("cause", cause=cause)["cause"]["fix"]["status"], "awaiting_verification")

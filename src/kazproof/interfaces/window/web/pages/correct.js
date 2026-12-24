@@ -119,11 +119,11 @@ function lines(app, patch) {
 // Overview --------------------------------------------------------------------------------------------------------
 
 const never = (app) => el("div", { class: "never" }, el("span", { class: "sign", "aria-hidden": "true" }, "i"), el("p", {}, el("strong", {}, app.t("correct.never")), " ", app.t("correct.never.how")));
-// The way of a correction. A finished step has a tick, and the present one a name for screen readers.
-function way(app, now) {
+// The way of a correction. A finished step has a tick, and the present one a name for screen readers. Steps that nobody took have none.
+function way(app, now, left = []) {
   const at = now === "done" ? STEPS.length : STEPS.indexOf(now);
-  return el("ol", { class: "way", "aria-label": app.t("correct.way") }, STEPS.map((x, n) => el("li", { data: { state: n < at ? "past" : n === at ? "now" : "later" }, "aria-current": n === at ? "step" : null },
-    el("span", { class: "dot", "aria-hidden": "true" }, n < at ? "✓" : String(n + 1)), el("span", {}, app.t(`correct.step.${x}`)))));
+  return el("ol", { class: "way", "aria-label": app.t("correct.way") }, STEPS.map((x, n) => el("li", { data: { state: left.includes(x) ? "later" : n < at ? "past" : n === at ? "now" : "later" }, "aria-current": n === at ? "step" : null },
+    el("span", { class: "dot", "aria-hidden": "true" }, n < at && !left.includes(x) ? "✓" : String(n + 1)), el("span", {}, app.t(`correct.step.${x}`)))));
 }
 
 async function overview(root, app) {
@@ -181,7 +181,7 @@ async function oneCause(root, app, id) {
   const [step, key] = standing(cause), here = at(app, "cause", cause.id), known = await app.known([cause.title, cause.mechanism, cause.remedy, ...cause.members.map((x) => x.actual)]);
   const next = card(head(app.t("correct.next")), text(app.t(`correct.next.${key}`)), half(app, cause)), active = ["proposed", "approved", "applied", "awaiting_verification"].includes(cause.fix?.status);
   root.append(back(app), ...named(app, known, cause.title), row(severity(app, cause.severity), ["known", "gone"].includes(key) ? null : tag(app.t(`correct.cause.${cause.status}`), "info"), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) })), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null),
-    step === "done" && key !== "resolved" ? "" : way(app, step), next);
+    step === "done" && key !== "resolved" ? "" : way(app, step, key === "changed" && !active ? ["words", "approve"] : []), next);
   if (step !== "done" && !app.person) next.append(unnamed(app));
   else if (["proposal", "one", "known", "gone"].includes(key)) next.append(agree(app, cause, here));
   else if (key === "disputed") next.append(settle(app, cause, here));
@@ -300,7 +300,7 @@ async function oneFix(root, app, id) {
   const next = card(head(app.t("correct.next")), text(app.t(`correct.next.${["ahead", "changed"].includes(key) ? key : fix.status}`)));
   root.append(back(app), ...named(app, known, fix.title), row(severity(app, cause.severity), tag(app.t(`correct.fix.${fix.status}`), { verified: "good", failed: "high", reopened: "high" }[fix.status] ?? "info"), el("span", { class: "muted" }, app.t("correct.by"), " ", el("bdi", {}, fix.editor)),
     fix.approved_by ? el("span", { class: "muted" }, app.t("correct.approved"), " ", el("bdi", {}, fix.approved_by)) : null, fix.verifier ? el("span", { class: "muted" }, app.t("correct.verified"), " ", el("bdi", {}, fix.verifier)) : null, to(app.t("correct.open.cause"), at(app, "cause", cause.id))),
-    way(app, step), next);
+    way(app, step, key === "changed" && !["approved", "applied"].includes(fix.status) ? ["words", "approve"] : []), next);
   if (["rejected", "failed", "reopened"].includes(fix.status) && fix.reason) next.append(quote(fix.reason));
   if (step !== "done" && !app.person) next.append(unnamed(app));
   else if (fix.status === "proposed") next.append(approval(app, fix, here, () => prepare(app, { ...cause, fix }, false)));
