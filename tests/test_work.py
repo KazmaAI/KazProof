@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -24,6 +25,7 @@ REGISTER = """# Tasks
 """
 
 
+@unittest.skipUnless(shutil.which("git"), "needs git")
 class WorkTest(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()

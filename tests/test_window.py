@@ -138,6 +138,15 @@ class DoorTests(WindowCase):
         self.clean(self.raw(self.head("GET", "/", *(f"X-{n}: 1" for n in range(200)))), 431)
         self.clean(self.raw(b"GET / HTTP/2.0\r\n\r\n"), 505)
 
+    def test_a_refusal_has_a_head_with_every_python(self):
+        """Some releases of Python refuse a request under the name of the oldest version, whose answers have no head."""
+        def refuse(handler):
+            handler.command, handler.request_version, handler.requestline = None, "HTTP/0.9", "GET / HTTP/2.0"
+            handler.send_error(505)
+            return False
+        with patch.object(server.BaseHTTPRequestHandler, "parse_request", refuse):
+            self.clean(self.raw(b"GET / HTTP/2.0\r\n\r\n"), 505)
+
     def test_other_methods(self):
         for method in ("OPTIONS", "PUT", "DELETE", "PATCH", "TRACE", "CONNECT", "BREW"):
             answer = self.raw(self.head(method, "/api/ask/projects.list", "Origin: http://evil.example", "Access-Control-Request-Method: POST"))

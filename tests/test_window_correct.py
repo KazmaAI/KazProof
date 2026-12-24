@@ -501,6 +501,7 @@ class AfterwardsTests(CorrectCase):
         self.assertFalse(self.do("verify", fix=fix["id"], reason="Read")["verified"])
 
 
+@unittest.skipUnless(CHROME, "needs Chrome or Edge")
 class ReadingTests(WindowCase, ReleaseCase):
     """The product breaks a promise of the policy, and somebody deletes the promise. No rule can say whether nobody promises it any more."""
 
