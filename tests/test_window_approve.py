@@ -707,6 +707,9 @@ class InTheBrowser(ApproveCase):
             page.click("button", self.t("trial.do"))
             page.wait("document.querySelectorAll('.care-step').length === 3", 60)
             self.fine(page)
+            later = self.t("use.later", time="|").split("|")  # Whoever restores has to know that the last work is gone.
+            for part in later:
+                self.assertIn(part, page.text())
             before = self.events()
             page.click("button", self.t("use.do"))
             page.wait("!!document.querySelector('dialog')")
@@ -717,6 +720,7 @@ class InTheBrowser(ApproveCase):
             self.assertEqual(self.events(), before)
             page.click("button", self.t("use.do"))
             self.turned(page, lambda: page.click("dialog button.primary", self.t("use.do")))
+            page.wait(f"document.body.innerText.includes({json.dumps(self.t('use.again'))})")
             self.assertEqual(self.events(), before[1:])
             self.go(page, "care/clean")
             page.click("button", self.t("swap"))  # What was replaced can come back.
