@@ -258,7 +258,7 @@ def _first(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     own = lambda x: any(x["source"] == f["source"] and (x["subject"] == f["path"] or x["subject"].startswith(f"{f['path']} ")) for f in files)  # noqa: E731
     gaps = [x for x in ({k: str(x.get(k, "")) for k in ("source", "subject", "reason", "detail")} for x in compared.diagnostics if x.get("reason")) if not own(x)]
     return {"points": waits["relations"], "repeated": len(compared.result["duplicates"]), "statements": sum(state["occurrences"].values()), "findings": waits["findings"], "differences": differences,
-            "questions": waits["decide"] - waits["findings"] - differences, "files": files[:GAPS], "unread": found["total"], "gaps": [] if found["left"] else gaps[:GAPS]}
+            "decide": waits["decide"], "questions": waits["decide"] - (waits["findings"] - waits["correct"] - waits["corrected"]) - differences, "files": files[:GAPS], "unread": found["total"], "gaps": [] if found["left"] else gaps[:GAPS]}
 
 
 def _permit(context: Context, given: Mapping[str, Any]) -> Outcome:

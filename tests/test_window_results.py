@@ -867,6 +867,11 @@ class PageTests(ResultCase):
         files = [(x["source"], x["path"]) for x in found["files"]]
         self.assertEqual((len(files), len(set(files))), (told["unread"],) * 2)
         self.assertEqual(found["gaps"], [])
+        for item in self.ask("review.list", project=self.id, limit=200)["result"]["items"]:
+            if item["kind"] == "finding":
+                self.cli("review", "triage", self.config, item["id"], "--status", "triaged", "--reason", "Seen", "--actor", "rana")
+        again, counts = self.job("projects.first", project=self.id)["result"], self.ask("review.list", project=self.id, limit=0)["result"]["counts"]  # “Check again” on the same page, after some decisions.
+        self.assertEqual((again["decide"], again["questions"], again["findings"]), (counts["state"]["waiting"], found["questions"], found["findings"]))
         for x in found["files"]:
             self.assertEqual([y for n, y in enumerate(x["why"]) if y in x["why"][:n]], [], x["path"])  # Two frames of one line are one reason.
 

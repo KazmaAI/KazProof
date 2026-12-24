@@ -179,7 +179,7 @@ function finished(root, app) {
   const { id, folder, found, failed } = done, again = button(app.t("start.done.again"), app.attempt(() => first(app)));
   put(root, title(app.t(failed ? `start.done.${failed}` : "start.done")), el("p", { class: "muted" }, el("bdi", {}, plain(folder))));
   if (failed) { put(root, text(app.t(failed === "stopped" ? "start.done.halted" : "start.done.kept")), failed === "failed" ? reason(done.why) : null, foot(button(app.t("start.done.overview"), () => app.go(`/project/${id}`)), primary(app.t("start.done.again"), app.attempt(() => first(app))))); return; }
-  const points = found.findings + found.differences + found.questions; // as many as Review lists
+  const points = found.decide; // as many as Review lists. After another check some findings can be in the corrections already
   const lines = [["start.done.statements", found.statements], ["start.done.points", found.differences], ...[["start.done.findings", found.findings], ["start.done.questions", found.questions]].filter(([, n]) => n), ["start.done.unread", found.unread]];
   put(root, card(el("dl", { class: "numbers" }, lines.map(([key, n]) => el("div", {}, el("dt", {}, app.t(key)), el("dd", {}, app.number(n)))))));
   put(root, found.statements ? (points ? text(app.t(found.differences ? "start.done.look" : "start.done.decide")) : text(app.t("start.done.nothing"))) : el("p", {}, state("warn", app.t("start.done.empty"))));
