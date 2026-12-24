@@ -9,7 +9,9 @@ import sys
 from typing import Any
 
 from ....app import comparing, starting
+from ....app.following import evaluated
 from ....app.outcome import Outcome
+from ....app.workspace import open_store
 from ....domain.errors import InvalidInput, KazProofError
 from ....permissions import Permissions, load_permissions
 from ....project import Project, load_project
@@ -64,15 +66,18 @@ def _settings(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _state(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Whether a project can be worked with, and where its folders lie. `problem` is gone, broken, permissions or folders."""
-    config, told = context.config, {"problem": "", "detail": "", "begun": False, "folders": []}
+    """Whether a project can be worked with, and where its folders lie. `problem` is gone, broken, permissions or folders. `made` means that it has a database, `begun` that everything was evaluated once."""
+    config, told = context.config, {"problem": "", "detail": "", "made": False, "begun": False, "folders": []}
     if not config.is_file():
         return {**told, "problem": "gone"}
     try:
         project = load_project(config)
+        told["made"] = (project.state / database.FILE).is_file()  # `kazproof new` does it, so it does not say that anything was read.
+        if told["made"]:
+            with open_store(project) as store:
+                told["begun"] = evaluated(store) is not None
     except KazProofError as error:
         return {**told, "problem": "broken", "detail": str(error)}
-    told["begun"] = (project.state / database.FILE).is_file()
     try:
         allowed = _allowed(context, project)
     except KazProofError as error:
@@ -90,7 +95,7 @@ def _row(project: Project, source: Any, allowed: Permissions | None) -> dict[str
     named = {x.source: x.path for x in allowed.folders} if allowed else {}
     path = named.get(source.id) if source.elsewhere else source.root
     problem = "unnamed" if path is None else found.kind if isinstance(found := starting.reached(path), starting.Obstacle) else ""
-    return {"source": source.id, "decides": source.role == "obligation", "elsewhere": source.elsewhere, "path": str(path or ""), "problem": problem}
+    return {"source": source.id, "decides": source.role not in ("publication", "translation"), "elsewhere": source.elsewhere, "path": str(path or ""), "problem": problem}
 
 
 # The folders of this computer ---------------------------------------------------------------

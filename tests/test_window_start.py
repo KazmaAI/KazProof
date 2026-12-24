@@ -1,12 +1,14 @@
 """The first pages of the window: projects, a new check, the folders of this computer, an earlier audit and the example."""
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 import unittest
 from unittest.mock import patch
@@ -15,14 +17,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app import sample, starting
-from kazproof.domain.errors import InvalidInput
+from kazproof.domain.errors import Cancelled, InvalidInput
 from kazproof.interfaces import cli
-from kazproof.interfaces.window import home
-from kazproof.interfaces.window.actions import PROJECT, option, start
+from kazproof.interfaces.window import home, server
+from kazproof.interfaces.window.actions import PROJECT, Context, option, start
 from kazproof.permissions import load_permissions
 from kazproof.project import load_project
 from kazproof.storage.store import Store
 from support import archive
+from support.browser import CHROME, Browser
 from support.project import ProjectCase
 from support.window import WindowCase
 
@@ -279,6 +282,7 @@ class ActionTests(PageCase):
     def test_the_first_run_is_compare_and_audit(self):
         self.ask("person.set", person="Rana")
         told = self.made()
+        self.assertEqual(self.ask("projects.state", project=told["id"])["begun"], False)  # Its database exists already, but nothing was read.
         found = self.job("projects.first", project=told["id"])["result"]
         self.assertEqual((found["points"], found["statements"], found["findings"], found["unread"]), ({"conflict": 1}, 2, 0, 0))
         same = self.base / "same"
@@ -377,6 +381,15 @@ class ActionTests(PageCase):
         self.assertEqual(self.ask("projects.state", project=told["id"])["problem"], "permissions")
         self.job("folders.permit", project=told["id"], folders=[{"source": "documents", "path": str(self.base / "moved")}, {"source": "governing", "path": str(self.rules)}])
         self.assertEqual(self.ask("projects.state", project=told["id"])["problem"], "")
+        kept = [p for p in (self.home.place / home.PERMISSIONS).iterdir() if ".earlier-" in p.name]
+        self.assertEqual([p.read_text(encoding="utf-8") for p in kept], ["schema = 1\nproject = 'other'\n"])  # Somebody wrote it, so it is not lost.
+        database = self.mine / "My check/.kazproof/kazproof.sqlite3"
+        kept = database.read_bytes()
+        database.write_bytes(b"no database")
+        self.assertEqual(self.ask("projects.state", project=told["id"])["problem"], "broken")
+        database.unlink()
+        self.assertEqual([self.ask("projects.state", project=told["id"])[k] for k in ("problem", "made", "begun")], ["", False, False])
+        database.write_bytes(kept)
         Path(told["path"]).write_text("schema = 1\n", encoding="utf-8")
         self.assertEqual(self.ask("projects.state", project=told["id"])["problem"], "broken")
         Path(told["path"]).unlink()
@@ -506,6 +519,359 @@ class EarlierTests(PageCase):
                            *(((({"archive": x}, "drive of this computer")) for x in NETWORK) if WINDOWS else ())):
             for action in ("import.try", "import.run"):
                 self.assertIn(said, self.job(action, state="failed", project=self.project, **more)["error"])
+
+
+TEXTS = {k: json.loads((server.WEB / f"texts/start.{k}.json").read_text(encoding="utf-8")) for k in ("en", "ar")}
+OVER = """[...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && !e.closest('ul, .skip, #skip') && (r.left < -1 || r.right > innerWidth + 1); }).map((e) => `${e.tagName} ${e.className} ${e.innerText}`)"""
+
+
+class TextTests(unittest.TestCase):
+    def test_everything_that_can_happen_has_words(self):
+        """These names are put together while the page runs, so no search finds them."""
+        kinds = {*(f"why.{x}" for x in (*starting.OBSTACLES, "none", "broken", "unnamed")), *(f"state.{x}" for x in ("gone", "broken", "permissions", "folders")),
+                 *(f"pick.{x}" for x in (*start.ENDINGS, "home", "desktop", "documents", "downloads")), *(f"import.{x}" for x in ("claims", "findings", "withdrawn", "pages", "groups")),
+                 *(x + more for x in ("documents", "decides", "languages", "place", "summary") for more in ("", ".title")), "done.failed", "done.stopped"}
+        for language, texts in TEXTS.items():
+            self.assertEqual({x for x in kinds if f"start.{x}" not in texts}, set(), language)
+
+
+@unittest.skipUnless(CHROME, "no Chromium browser")
+class BrowserTests(PageCase):
+    def setUp(self):
+        super().setUp()
+        self.page = Browser(width=1100)
+        self.addCleanup(self.page.__exit__)
+        self.language = "en"
+
+    def text(self, name: str, **values: object) -> str:
+        return TEXTS[self.language][f"start.{name}"].format(**values)
+
+    def open(self, path: str = "/", **settings: str) -> None:
+        self.ask("person.set", **{"person": "Rana", **settings})
+        self.language = settings.get("language", self.language)
+        self.page.open("about:blank")  # Another address of the same page would not load it anew.
+        self.page.open(self.address(path))
+        self.page.wait("document.body.dataset.ready")
+
+    def at(self, path: str) -> None:
+        self.page.wait(f"location.hash === {json.dumps('#' + path)} && !!document.querySelector('#page h1')")
+
+    def press(self, name: str, where: str = "#page button") -> None:
+        self.page.click(where, self.text(name))
+
+    def says(self, name: str, where: str = "#page", **values: object) -> None:
+        self.page.wait(f"document.querySelector({json.dumps(where)})?.innerText.includes({json.dumps(self.text(name, **values))})")
+
+    def value(self, where: str) -> str:
+        return self.page.js(f"document.querySelector({json.dumps(where)}).value")
+
+    def choose(self, path: object) -> None:
+        """Paste a path into the dialog and take it."""
+        self.page.wait("!!document.querySelector('dialog.picker ul button, dialog.picker [role=status] *')")
+        self.page.fill("dialog.picker input", str(path))
+        self.press("pick.take", "dialog.picker button")
+        self.page.wait("!document.querySelector('dialog.picker')")
+
+    def fine(self) -> None:
+        self.assertEqual(self.page.errors, [])
+        self.assertEqual(self.page.js(OVER), [])
+
+    def begin(self) -> None:
+        """A new check with both folders, up to the question what decides."""
+        self.press("new.go")
+        self.at("/new")
+        for n, path in enumerate((self.docs, self.rules), 1):
+            self.press("documents.add")
+            self.choose(path)
+            self.page.wait(f"document.querySelectorAll('#page .card').length === {n}")
+        self.press("next")
+        self.at("/new/decides")
+
+    def test_a_new_check_from_the_first_page_to_its_result(self):
+        before = tree(self.base / "Company")
+        self.open(person="")
+        self.page.fill("#page .card input", "Rana")
+        self.press("person.save")
+        self.page.wait("!document.querySelector('#page input')")
+        self.assertEqual(home.Home(self.home.place).person, "Rana")
+        self.begin()
+        self.page.js("document.querySelectorAll('.choice input')[1].click()")
+        self.press("next")
+        self.at("/new/languages")
+        self.press("next")
+        self.at("/new/place")
+        self.assertEqual(self.value(".path input"), str(self.base / "Company"))
+        self.page.fill(".path input", str(self.mine))
+        self.press("next")
+        self.at("/new/summary")
+        shown = self.page.text("#page")
+        for path in (self.docs, self.rules, self.mine / "My check", self.home.place / "permissions"):
+            self.assertIn(str(path), shown)
+        self.assertEqual((list(self.mine.iterdir()), (self.home.place / home.PERMISSIONS).exists()), ([], False))  # Until now it only asked.
+        self.press("summary.go")
+        self.at("/new/done")
+        self.says("done.look")
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.numbers dd')].map((x) => x.innerText)"), ["2", "1", "0"])
+        config = self.mine / "My check/project.toml"
+        self.assertEqual({x.id: x.role for x in load_project(config).sources}, {"documents": "publication", "governing": "obligation"})
+        self.assertEqual({x.source: x.path for x in load_permissions(self.home.permissions(config), "my-check", config.parent).folders}, {"documents": self.docs, "governing": self.rules})
+        with Store.open(load_project(config).state, readonly=True) as store:
+            self.assertEqual({x.actor for x in store.events()}, {"Rana"})
+        self.assertEqual(tree(self.base / "Company"), before)
+        self.fine()
+        self.press("done.review")
+        self.page.wait(f"location.hash === '#/project/{self.home.projects()[0]['id']}/review'")
+
+    def test_each_step_says_what_is_missing(self):
+        self.open("/new")
+        self.press("next")
+        self.says("documents.missing")
+        self.press("documents.add")
+        self.choose(self.docs)
+        self.says("holds", count=1)
+        self.press("documents.add")
+        self.choose(self.docs)
+        self.says("why.twice")
+        self.press("documents.add")
+        self.choose(self.docs.parent)
+        self.press("next")
+        self.says("why.overlap")
+        self.page.js("[...document.querySelectorAll('#page .card button')].at(-1).click()")
+        self.press("next")
+        self.at("/new/decides")
+        self.says("decides.one")
+        self.page.js("document.querySelector('.choice input').click()")
+        self.press("next")
+        self.says("decides.all")
+        self.page.js("document.querySelector('.choice input').click()")
+        self.press("next")
+        self.at("/new/languages")
+        self.page.js("document.querySelector('.choice input[value=en]').click()")
+        self.press("next")
+        self.says("languages.missing")
+        self.page.js("document.querySelector('.choice input[value=ar]').click()")
+        self.press("next")
+        self.at("/new/place")
+        self.page.fill(".path input", str(self.docs))
+        self.press("next")
+        self.says("why.around")
+        self.page.fill(".path input", "//server/share")
+        self.press("next")
+        self.says("why.network" if WINDOWS else "why.missing")
+        self.assertEqual(tree(self.mine), {})
+        self.fine()
+
+    def test_what_was_chosen_stays_while_somebody_goes_back(self):
+        self.open()
+        self.begin()
+        self.page.js("document.querySelectorAll('.choice input')[1].click()")
+        self.press("back")
+        self.at("/new")
+        self.assertEqual(self.page.js("document.querySelectorAll('#page .card').length"), 2)
+        self.press("next")
+        self.at("/new/decides")
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.choice input')].map((x) => x.checked)"), [False, True])
+        self.page.js("location.reload()")
+        self.at("/new")  # A page that was loaded anew knows nothing, so it begins at the first step.
+
+    def test_the_dialog_with_the_keyboard(self):
+        self.open("/open")
+        self.page.js("document.querySelector('.path button').focus()")
+        self.page.press("Enter")
+        self.page.wait("document.querySelectorAll('dialog.picker li button').length === 1 || !!document.querySelector('dialog.picker [role=status] *')")
+        self.assertEqual(self.page.js("document.querySelector('dialog.picker').contains(document.activeElement)"), True)
+        self.page.press("Escape")
+        self.page.wait("!document.querySelector('dialog')")
+        self.assertEqual((self.value(".path input"), self.page.js("document.activeElement === document.querySelector('.path input')")), ("", True))
+        self.page.js("location.hash = '#/new'")
+        self.at("/new")
+        self.page.js("[...document.querySelectorAll('#page button')].find((x) => !x.disabled).focus()")
+        self.page.press("Enter")
+        self.page.wait("!!document.querySelector('dialog.picker input')")
+        self.page.js("document.querySelector('dialog.picker input').focus()")
+        self.page.fill("dialog.picker input", f'"{self.base / "Company"}"')  # as Windows copies a path
+        self.page.press("Enter")
+        self.page.wait("document.querySelectorAll('dialog.picker li button').length === 2")
+        self.page.js("document.querySelector('dialog.picker li button').focus()")
+        self.page.press("ArrowDown")
+        self.assertEqual(self.page.js("document.activeElement.querySelector('bdi').innerText"), "Policy")
+        self.page.press("Enter")
+        self.page.wait(f"document.querySelector('dialog.picker input').value === {json.dumps(str(self.rules))}")
+        self.says("pick.empty", "dialog.picker")
+        self.press("pick.up", "dialog.picker button")
+        self.page.wait("document.querySelectorAll('dialog.picker li button').length === 2")
+        self.page.press("Escape")
+        self.page.wait("!document.querySelector('dialog')")
+        self.page.wait("document.activeElement?.matches('#page button')")
+        self.assertEqual(self.page.js("document.querySelectorAll('#page .card').length"), 0)
+        self.fine()
+
+    def test_a_path_that_is_pasted_before_the_list_is_there(self):
+        self.open("/new")
+        listed = start._listed
+        def slow(context: Context, given: dict[str, object]) -> object:
+            time.sleep(0.6)
+            return listed(context, given)
+        self.window.actions = {**self.window.actions, "folders.list": replace(self.window.actions["folders.list"], call=slow)}
+        self.press("documents.add")
+        self.page.fill("dialog.picker input", str(self.rules))
+        self.says("pick.empty", "dialog.picker")
+        self.assertEqual(self.value("dialog.picker input"), str(self.rules))
+        self.press("pick.take", "dialog.picker button")
+        self.page.wait("document.querySelectorAll('#page .card').length === 1")
+        self.assertIn(str(self.rules), self.page.text("#page .card"))
+        self.fine()
+
+    def test_a_folder_that_cannot_be_shown(self):
+        self.write("Company/a.txt", "secret words")
+        self.open("/new")
+        self.press("documents.add")
+        self.says("pick.empty", "dialog.picker")
+        for path, kind in ((self.base / "no", "missing"), (self.base / "Company/a.txt", "file"), ("Company", "relative"), *(((NETWORK[0], "network"),) if WINDOWS else ())):
+            self.page.fill("dialog.picker input", str(path))
+            self.press("pick.take", "dialog.picker button")
+            self.says(f"why.{kind}", "dialog.picker")
+        with patch.object(os, "scandir", side_effect=PermissionError(13, "no")):
+            self.page.fill("dialog.picker input", str(self.docs))
+            self.press("pick.go", "dialog.picker button")
+            self.says("why.closed", "dialog.picker")
+        self.assertNotIn("secret", self.page.text("dialog.picker"))
+        self.fine()
+
+    def test_names_that_try_to_be_something_else(self):
+        names = ["--help", "It's & old", "a\u202egpj.exe", *(() if WINDOWS else ("<img src=x onerror=alert(1)>", "two\nlines"))]
+        for n in (*names, "..x"):
+            self.write(f"odd/{n}/a.md", PAGE)
+        self.open("/new")
+        self.press("documents.add")
+        self.page.wait("!!document.querySelector('dialog.picker input')")
+        self.page.fill("dialog.picker input", str(self.base / "odd"))
+        self.press("pick.go", "dialog.picker button")
+        self.page.wait(f"document.querySelectorAll('dialog.picker li').length === {len(names)}")
+        shown = self.page.js("[...document.querySelectorAll('dialog.picker li bdi')].map((x) => x.textContent)")
+        self.assertEqual(sorted(shown), sorted(n.replace("\u202e", "\ufffd").replace("\n", "\ufffd") for n in names))
+        self.says("pick.hidden", "dialog.picker", count=1)
+        self.assertEqual(self.page.js("document.querySelectorAll('dialog.picker img').length"), 0)
+        self.page.press("Escape")
+        for path in (self.base / "odd/--help", self.base / "odd/a\u202egpj.exe"):
+            self.press("documents.add")
+            self.choose(path)
+        self.page.wait("document.querySelectorAll('#page .card').length === 2")
+        self.assertNotIn("\u202e", self.page.text("#page"))
+        self.press("next")
+        self.at("/new/decides")
+        self.fine()
+
+    def test_a_project_that_exists_and_its_folders(self):
+        path = Path(self.made()["path"])
+        self.ask("projects.forget", project=self.home.projects()[0]["id"])
+        self.docs.rename(self.base / "moved")
+        self.open("/open")
+        self.press("open.go")
+        self.says("open.missing")
+        self.page.fill(".path input", str(self.mine))
+        self.press("open.go")
+        self.says("why.none")
+        self.assertEqual(self.home.projects(), [])
+        self.page.fill(".path input", str(path.parent))
+        self.press("open.go")
+        ident = self.page.wait("location.hash.match(/^#.folders.(.+)$/)?.[1]")
+        self.says("why.missing")
+        self.says("folders.there")
+        self.page.fill(".path input", str(self.base / "moved"))
+        self.press("folders.save")
+        self.page.wait(f"location.hash === '#/project/{ident}'")
+        self.says("folders.saved", "#said")
+        self.assertEqual({x.source: x.path for x in load_permissions(self.home.permissions(path), "my-check", path.parent).folders}, {"documents": self.base / "moved", "governing": self.rules})
+        self.fine()
+
+    def test_the_list_of_projects(self):
+        fresh, gone = Path(self.made(name="Fresh")["path"]), Path(self.made(name="Gone")["path"])
+        gone.unlink()
+        self.open()
+        self.says("state.gone")
+        self.says("state.fresh")
+        self.press("forget")
+        self.says("forget.text", "dialog")
+        self.page.click("dialog button", self.text("cancel"))
+        self.page.wait("!document.querySelector('dialog')")
+        self.assertEqual(len(self.home.projects()), 2)
+        self.press("forget")
+        self.page.click("dialog button.primary")
+        self.says("forgotten", "#said")
+        self.assertEqual([x["folder"] for x in self.home.projects()], ["Fresh"])
+        self.assertTrue(gone.parent.is_dir())
+        self.page.wait("document.querySelectorAll('#page .card').length === 1")
+        self.press("state.run")
+        self.at("/new/done")
+        self.assertTrue(self.ask("projects.state", project=self.home.projects()[0]["id"])["begun"])
+        self.assertTrue(fresh.is_file())
+        self.fine()
+
+    def test_a_first_check_that_did_not_finish(self):
+        self.made()
+        self.open()
+        for problem, name in ((InvalidInput("no <b>room</b>"), "failed"), (Cancelled("stopped"), "stopped")):
+            with patch.object(Context, "run", side_effect=problem):
+                self.press("state.run" if name == "failed" else "done.again")
+                self.says(f"done.{name}")
+                self.says("done.kept" if name == "failed" else "done.halted")
+            self.assertEqual("no <b>room</b>" in self.page.text("#page"), name == "failed")
+        self.press("done.again")
+        self.says("done.look")
+        self.fine()
+
+    def test_an_earlier_audit(self):
+        self.write("nothing/a.txt", "x")
+        folder = archive.write_folder(self.base / "audit", archive.build())
+        config = Path(self.made()["path"])
+        self.open("/import")
+        self.press("import.look")
+        self.says("import.missing")
+        self.page.fill(".path input", str(self.base / "nothing"))
+        self.press("import.look")
+        self.says("import.refused")
+        self.page.fill(".path input", str(folder))
+        self.press("import.look")
+        self.says("import.would")
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.numbers dd')].map((x) => x.innerText)"), ["6", "4", "1", "3", "2"])
+        self.assertEqual(self.result("workspace", "check", config)["records"], {})
+        self.page.js("document.querySelector('details input').dispatchEvent(new Event('input'))")  # Something else was chosen, so the preview does not count any more.
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.foot .primary')].map((x) => x.innerText)"), [self.text("import.look")])
+        self.press("import.look")
+        self.press("import.run", "#page .primary")
+        self.says("import.done")
+        self.assertEqual(self.result("workspace", "check", config)["records"]["claim"], 6)
+        self.fine()
+
+    def test_the_example_in_arabic(self):
+        self.open("/example", language="ar")
+        self.page.fill(".path input", str(self.mine))
+        self.press("example.go")
+        self.at("/new/done")
+        self.says("done.look")
+        self.assertEqual({x.id for x in load_project(self.mine / self.text("example.name") / "project.toml").sources}, {"policy", "product", "help"})
+        self.press("done.again")
+        self.says("done.look")
+        self.fine()
+
+    def test_every_page_in_both_languages_and_narrow(self):
+        ident = self.made()["id"]
+        for language in ("en", "ar"):
+            self.open(language=language, look="light" if language == "ar" else "dark")
+            self.assertEqual(self.page.js("document.documentElement.dir"), "rtl" if language == "ar" else "ltr")
+            self.begin()
+            for width in (1100, 400):
+                self.page.size(width)
+                for path in ("/new", "/new/decides", "/new/languages", "/new/place", "/new/summary", "/open", f"/folders/{ident}", "/import", "/example", "/"):
+                    with self.subTest(path=path, language=language, width=width):
+                        self.page.js(f"delete document.body.dataset.ready, location.hash = {json.dumps('#' + path)}")
+                        self.page.wait("document.body.dataset.ready")
+                        self.fine()
+                        self.assertEqual(self.page.js("document.querySelectorAll('#page .primary').length"), 1)
+                        self.assertEqual(self.page.js("document.querySelectorAll('#page h1').length"), 1)
+                        self.assertNotIn("start.", self.page.text("#page"))
+                        self.assertEqual(self.page.js("[...document.querySelectorAll('#page input, #page select')].filter((x) => !x.labels?.length && !x.ariaLabel).length"), 0)
 
 
 if __name__ == "__main__":

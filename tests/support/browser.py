@@ -72,11 +72,12 @@ class Browser:
                                          "--disable-component-update", "--disable-sync", "--disable-extensions", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", *(["--no-sandbox"] if hasattr(os, "geteuid") and os.geteuid() == 0 else []), "about:blank"],
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         told = Path(self.profile, "DevToolsActivePort")
-        for _ in range(300):
-            if told.is_file() and told.read_text().count("\n"):
-                break
-            time.sleep(0.1)
-        port = told.read_text().split("\n")[0]
+        try:
+            port = self._port(told)
+        except BaseException:  # Nobody would end it later.
+            self.process.kill()
+            self.process.wait()
+            raise
         with urlopen(Request(f"http://127.0.0.1:{port}/json/new?about:blank", method="PUT"), timeout=30) as answer:
             self.line = Line(json.load(answer)["webSocketDebuggerUrl"])
         self.count, self.errors, self.asked = 0, [], []
@@ -84,6 +85,17 @@ class Browser:
             self.do(f"{name}.enable")
         self.size(width, height)
         self.dark(dark)
+
+    @staticmethod
+    def _port(told: Path) -> str:
+        for _ in range(300):
+            try:
+                if "\n" in (text := told.read_text()):
+                    return text.split("\n")[0]
+            except OSError:
+                pass  # It is not there yet, or the browser still writes it.
+            time.sleep(0.1)
+        raise AssertionError("the browser did not start")
 
     def do(self, method: str, **given: Any) -> Any:
         self.count += 1
