@@ -83,6 +83,7 @@ class SentenceTests(unittest.TestCase):
                 self.assertEqual(sorted(re.findall(r"`[^`]+`", english)), sorted(re.findall(r"`[^`]+`", arabic)))
                 for text in (english, arabic):
                     self.assertTrue(text.isprintable())
+                self.assertRegex(re.search(r"[A-Za-z\u0621-\u064a]", arabic)[0], "[\u0621-\u064a]")  # A line that begins with a Latin letter is shown from left to right.
 
     def test_every_sentence_is_used(self):
         code = Path(prompting.__file__).read_text(encoding="utf-8")

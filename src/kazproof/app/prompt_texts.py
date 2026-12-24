@@ -128,7 +128,7 @@ SENTENCES: dict[str, tuple[str, str]] = {
         "دقّق شخص هذه المستندات من قبل. انقل النتيجة إلى KazProof، على سبيل التجربة فقط في البداية، وأخبرني بما آلت إليه كل ملاحظة قديمة."),
     "work.about": (
         "KazProof is a program on this computer. It compares what documents say, shows the evidence and leaves every decision to a person.",
-        "KazProof برنامج على هذا الجهاز. يقارن ما تقوله المستندات ويعرض الأدلة ويترك كل قرار لشخص."),
+        "يعمل برنامج KazProof على هذا الجهاز. يقارن ما تقوله المستندات ويعرض الأدلة ويترك كل قرار لشخص."),
     "work.project": (
         "- Project file:",
         "- ملف المشروع:"),
