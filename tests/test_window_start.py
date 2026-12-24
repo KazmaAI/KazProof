@@ -522,6 +522,7 @@ class EarlierTests(PageCase):
 
 
 TEXTS = {k: json.loads((server.WEB / f"texts/start.{k}.json").read_text(encoding="utf-8")) for k in ("en", "ar")}
+OVERVIEW = {k: json.loads((server.WEB / f"texts/results.{k}.json").read_text(encoding="utf-8")) for k in ("en", "ar")}
 OVER = """[...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && !e.closest('ul, .skip, #skip') && (r.left < -1 || r.right > innerWidth + 1); }).map((e) => `${e.tagName} ${e.className} ${e.innerText}`)"""
 
 
@@ -598,6 +599,7 @@ class BrowserTests(PageCase):
         self.page.js("document.querySelectorAll('.choice input')[1].click()")
         self.press("next")
         self.at("/new/languages")
+        self.page.js("document.querySelector('.choice input[value=en]').click()")
         self.press("next")
         self.at("/new/place")
         self.assertEqual(self.value(".path input"), str(self.base / "Company"))
@@ -646,7 +648,7 @@ class BrowserTests(PageCase):
         self.page.js("document.querySelector('.choice input').click()")
         self.press("next")
         self.at("/new/languages")
-        self.page.js("document.querySelector('.choice input[value=en]').click()")
+        self.assertEqual(self.page.js("document.querySelectorAll('.choice input:checked').length"), 0)  # A guess would be read as an answer.
         self.press("next")
         self.says("languages.missing")
         self.page.js("document.querySelector('.choice input[value=ar]').click()")
@@ -821,6 +823,22 @@ class BrowserTests(PageCase):
         self.says("done.look")
         self.fine()
 
+    def test_documents_in_another_language_lead_to_the_languages(self):
+        """Nothing is wrong with the files, and what seems to differ in them is no result."""
+        for path in (*self.docs.glob("*.md"), *self.rules.glob("*.md")):
+            path.write_text(ARABIC, encoding="utf-8")
+        ident = self.made()["id"]
+        self.open()
+        self.press("state.run")
+        self.says("done.language")
+        self.assertNotIn(self.text("done.fix"), self.page.text("#page"))
+        self.assertEqual(self.page.js("document.querySelectorAll('.foot .primary').length"), 1)
+        self.press("done.languages", "#page .foot .primary")
+        self.page.wait(f"location.hash === '#/project/{ident}/settings/limits' && !!document.querySelector('#page textarea')")
+        self.open(f"/project/{ident}", language="ar")
+        self.page.wait("document.querySelector('#page .foot .primary')?.innerText === " + json.dumps(OVERVIEW["ar"]["results.languages"]))
+        self.fine()
+
     def test_an_earlier_audit(self):
         self.write("nothing/a.txt", "x")
         folder = archive.write_folder(self.base / "audit", archive.build())
@@ -867,6 +885,8 @@ class BrowserTests(PageCase):
                     with self.subTest(path=path, language=language, width=width):
                         self.page.js(f"delete document.body.dataset.ready, location.hash = {json.dumps('#' + path)}")
                         self.page.wait("document.body.dataset.ready")
+                        if path == "/new/languages" and width == 1100:
+                            self.page.js("document.querySelector('.choice input[value=en]').click()")
                         self.fine()
                         self.assertEqual(self.page.js("document.querySelectorAll('#page .primary').length"), 1)
                         self.assertEqual(self.page.js("document.querySelectorAll('#page h1').length"), 1)
