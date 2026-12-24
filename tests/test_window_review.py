@@ -21,12 +21,13 @@ from kazproof.project import load_project
 from kazproof.report.texts import VALUES
 from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
-from support.desk import AR, KEPT, MARKED, SCRIPT, DeskCase
+from support.desk import AR, EN, KEPT, MARKED, SCRIPT, DeskCase
 from support.models import AssistCase, Fake, quoting
+from support.project import ProjectCase, source_toml
 from support.window import WindowCase
 
 TEXTS = {x: json.loads((server.WEB / "texts" / f"review.{x}.json").read_text(encoding="utf-8")) for x in ("en", "ar")}
-PAGE = (server.WEB / "pages" / "review.js").read_text(encoding="utf-8")
+PAGE = "".join((server.WEB / "pages" / x).read_text(encoding="utf-8") for x in ("review.js", "evidence.js"))
 
 
 def say(name: str, language: str = "en", **values: object) -> str:
@@ -105,6 +106,80 @@ class ActionTests(ReviewCase):
         self.do("remove", "occ:letters-en")
         with Store.open(load_project(self.config).state, readonly=True) as store:
             self.assertEqual(store.get("occ:letters-en").state, "removed")
+
+    def without(self, text: str) -> str:
+        """The place of a statement that no evidence is named for."""
+        return next(x["occurrence"] for x in self.ask("review.lacking", project=self.project, what="evidence")["result"]["statements"] if text in x["text"])
+
+    def test_naming_evidence_gives_the_record_of_the_console(self):
+        whole = self.base.parent / f"{self.base.name}-whole"
+        self.addCleanup(shutil.rmtree, whole, True)
+        shutil.copytree(self.base, whole)
+        ident, other = self.without(EN), self.without("<script>")
+        policy = {"source": "policy", "path": "lending.md", "question": "obligation"}
+        product = {"source": "product", "path": "settings.toml"}
+        for place, given, words in (
+                (ident, {**product, "way": "key", "what": "retention.days", "limit": "maximum"}, ("--source", "product", "--path", "settings.toml", "--key", "retention.days", "--limit", "maximum")),
+                (ident, {**product, "way": "key", "what": "retention.days", "limit": "minimum"}, ("--source", "product", "--path", "settings.toml", "--key", "retention.days", "--limit", "minimum")),
+                (ident, {**policy, "way": "quote", "what": "A book is returned within 21 days."}, ("--source", "policy", "--path", "lending.md", "--quote", "A book is returned within 21 days.", "--question", "obligation")),
+                (ident, {**policy, "way": "lines", "what": "3-5", "context": True}, ("--source", "policy", "--path", "lending.md", "--lines", "3-5", "--question", "obligation", "--context")),
+                (other, {"source": "product", "path": "notes.md", "way": "file"}, ("--source", "product", "--path", "notes.md"))):
+            with self.subTest(given):
+                self.do("link", place, reason="Looked at -- both", **given)
+                self.cli("review", "link", whole / "project.toml", place, *words, "--reason", "Looked at -- both", "--actor", "Rana")
+                self.assertEqual(self.records(self.config), self.records(whole / "project.toml"))
+        first = self.looked(ident)["links"][0]
+        for given, words in (({"selector": first["selector"], "question": first["question"]}, ("--selector", first["selector"], "--question", first["question"])), ({}, ())):
+            with self.subTest(given):
+                self.do("unlink", ident, reason="Not this one", **given)
+                self.cli("review", "unlink", whole / "project.toml", ident, *words, "--reason", "Not this one", "--actor", "Rana")
+                self.assertEqual(self.records(self.config), self.records(whole / "project.toml"))
+        self.assertEqual(self.looked(ident)["links"], [])
+        self.assertEqual({x["about"] for x in self.looked(ident)["history"] if x["person"]}, {"binding"})
+
+    def test_evidence_that_cannot_be_named(self):
+        ident, before = self.without(EN), self.last()
+        key = {"source": "product", "path": "settings.toml", "way": "key", "what": "retention.days"}
+        for change, told in (({"what": "retention.weeks"}, "no key matches"), ({"path": "nowhere.toml"}, "nowhere.toml"), ({"source": "elsewhere"}, "elsewhere"), ({"what": " "}, "say what the evidence is"), ({"way": "lines", "what": "--key=x"}, "names no lines"),
+                             ({"way": "quote", "what": "--context"}, "no quote matches"), ({"path": ""}, "choose the file"), ({"path": "../project.toml"}, "project.toml")):
+            with self.subTest(change):
+                self.assertIn(told, self.do("link", ident, state="failed", **{**key, **change})["error"])
+        for change, told in (({"way": "actor"}, "way"), ({"limit": "most"}, "limit"), ({"question": "truth"}, "question"), ({"actor": "Kim"}, "actor")):
+            self.assertIn(told, self.call("/api/start/review.link", project=self.project, id=ident, reason="Read", **{**key, **change})["error"])
+        self.assertIn("reason", self.do("link", ident, state="failed", reason=" ", **key)["error"])
+        self.do("unlink", ident, state="failed")
+        self.home.set(person="")
+        for name, given in (("link", key), ("unlink", {})):
+            self.assertIn("say who you are first", self.do(name, ident, state="failed", **given)["error"])
+        self.assertEqual(self.last(), before)
+
+    def test_evidence_about_an_older_state(self):
+        ident, key = self.without(EN), {"source": "product", "path": "settings.toml", "way": "key", "what": "retention.days"}
+        self.do("link", ident, **key)
+        seen = self.looked(ident)["seen"]
+        self.do("unlink", ident)  # Somebody else was faster.
+        before = self.last()
+        for name, given in (("link", {**key, "limit": "minimum"}), ("unlink", {})):
+            self.assertIn("changed", self.do(name, ident, state="failed", seen=seen, **given)["error"])
+        self.assertEqual(self.last(), before)
+        self.do("link", ident, seen=self.looked(ident)["seen"], **key)
+
+    def test_the_page_says_what_the_next_check_does(self):
+        ident = self.without(EN)
+        for given in ({"limit": "maximum"}, {"limit": "minimum"}, {}):
+            with self.subTest(given):
+                self.do("link", ident, source="product", path="settings.toml", way="key", what="retention.days", **given)
+                told = self.looked(ident)["outlook"][0]
+                self.job("review.check", project=self.project)
+                with Store.open(load_project(self.config).state, readonly=True) as store:
+                    now = [x for x in store.heads("decision") if x.occurrence.startswith(ident) and x.question == "behavior"]
+                self.assertEqual([(x.verdict, x.reason) for x in now], [(told["verdict"], told["reason"])])
+                self.do("unlink", ident)
+
+    def test_statements_without_evidence_are_those_that_the_check_counts(self):
+        for what in ("evidence", "proof"):
+            self.assertEqual(self.ask("review.lacking", project=self.project, what=what)["result"], json.loads(self.cli("statements", self.config, "--lacking", what, "--limit", "50", "--json"))["result"])
+        self.assertEqual(self.ask("review.lacking", project=self.project, what="evidence")["result"]["total"], self.ask("results.status", project=self.project)["result"]["standing"]["unlinked"])
 
     def test_the_list_and_one_piece_are_those_of_the_console(self):
         for given, words in (({}, ()), ({"kind": ["comparison"], "language": ["ar"]}, ("--kind", "comparison", "--language", "ar")), ({"text": "--limit 3", "state": ["all"]}, ("--text=--limit 3", "--state", "all")),
@@ -346,6 +421,19 @@ class PageTests(ReviewCase):
         for name in ("none", "none.about", "open.confirmed", "open.unlinked"):
             self.assertIn(say(name), self.page.text("#page"))
 
+    def test_the_answers_are_in_sight(self):
+        """Whoever opens a piece sees at once what they can answer. Two buttons at the lower edge show the first answers, until the answers themselves are there."""
+        for language in ("en", "ar"):
+            for kind in ("conflict", "finding"):
+                with self.subTest(language, kind=kind):
+                    self.page.size(1280, 720)
+                    self.open(f"/{'finding' if kind == 'finding' else 'comparison'}/{self.of(kind)}", language)
+                    seen = "[...document.querySelectorAll('.review-answer, .review-quick')].some(x => { const b = x.getBoundingClientRect(); return b.height && b.top >= 0 && b.bottom <= innerHeight && x.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); })"
+                    self.page.wait(seen)
+        self.page.click(".review-quick", say("say.confirm", "ar"))
+        self.page.wait("document.activeElement?.matches('.review-form textarea')")
+        self.assertEqual(self.page.js("document.querySelectorAll('.review-quick:not([hidden])').length"), 0)
+
     def test_what_is_missing_is_said_and_nothing_is_sent(self):
         ident, before = self.of("finding"), self.last()
         self.open(f"/finding/{ident}")
@@ -525,6 +613,67 @@ class PageTests(ReviewCase):
         self.ready("location.hash.includes('page=2')")
         self.open("/list/kind=finding&page=9999")
         self.assertIn(say("page", page=121, pages=121), self.page.text(".pages"))
+
+
+@unittest.skipUnless(CHROME, "no browser")
+class WholeWayTests(WindowCase, ProjectCase):
+    """From statements without evidence to an approval that is not provisional, with the mouse alone."""
+
+    def test_a_check_becomes_complete_in_the_window(self):
+        text = {x: {y: json.loads((server.WEB / "texts" / f"{y}.{x}.json").read_text(encoding="utf-8")) for y in ("results", "approve", "review")} for x in ("en", "ar")}
+        for language in ("en", "ar"):
+            with self.subTest(language), Browser() as page:
+                shutil.rmtree(self.base / ".kazproof", ignore_errors=True)
+                t = text[language]
+                self.write("help/guide.md", "# Records\n\nRecords are kept for at most 14 days.\n\nYou can export 400 rows.\n")
+                self.write("product/settings.toml", "[retention]\ndays = 14\n[export]\nrows = 400\n")
+                self.configure(source_toml("help"), source_toml("product", role="behavior"))
+                self.cli("init", self.config)
+                self.home.set(person="Rana", language=language)
+                project = self.known()
+                overview = self.address(f"/project/{project}")
+
+                def shows(words: str) -> None:
+                    page.wait(f"!!document.body.dataset.ready && !document.querySelector('.coming') && document.querySelector('#page').innerText.includes({json.dumps(words)})", 60)
+
+                page.open(overview)
+                shows(t["results"]["results.now.never"])
+                page.click(".content button.primary", t["results"]["results.check"])
+                shows(t["results"]["results.incomplete.unlinked"].replace("{count}", "2"))
+                page.js("[...document.querySelectorAll('.content a')].find(x => x.hash.endsWith('/review/evidence/evidence')).click()")
+                shows(t["review"]["review.lack.evidence.about"])
+                page.click(".review-open")
+                for words, key in (("Records are kept for at most 14 days.", "retention.days"), ("You can export 400 rows.", "export.rows")):
+                    ident = next(x["occurrence"] for x in self.ask("review.lacking", project=project, what="evidence")["result"]["statements"] if x["text"] == words)
+                    page.wait(f"!!document.body.dataset.ready && document.querySelector('.content:not(.coming) .review-number code')?.innerText === '{ident}' && !!document.querySelector('.review-evidence')")
+                    page.click(".review-evidence button", t["review"]["review.link.add"])
+                    page.wait("[...document.querySelectorAll('.review-form button, .review-form a')].some(x => x.innerText.trim() === 'settings.toml')")
+                    page.js("[...document.querySelectorAll('.review-form button, .review-form a')].find(x => x.innerText.trim() === 'settings.toml').click()")
+                    page.wait(f"[...document.querySelectorAll('.review-parts label')].some(x => x.innerText.includes('{key}'))")
+                    page.js(f"[...document.querySelectorAll('.review-parts label')].find(x => x.innerText.includes('{key}')).click()")
+                    if key == "retention.days":
+                        page.click(".review-form label", t["review"]["review.limit.maximum"])
+                    page.fill(".review-form textarea", "Read it")
+                    page.click(".review-form button", t["review"]["review.link.save"])
+                    page.wait("!!document.querySelector('[data-outlook]')")
+                    self.assertIn(t["review"]["review.outlook.supported"], page.text("[data-outlook]"))
+                    page.click(".foot button", t["review"]["review.after"])
+                shows(t["review"]["review.lack.evidence.about"])  # Nothing is left to name, so it leads back to the list.
+                page.click(".content button", t["review"]["review.again"])
+                shows(t["review"]["review.lack.evidence.none"])
+                page.open(overview)
+                shows(t["results"]["results.now.complete"])
+                page.open(self.address(f"/project/{project}/approve/freeze"))
+                shows(t["approve"]["approve.freeze.do"])
+                page.click(".content button", t["approve"]["approve.freeze.do"])
+                shows(t["approve"]["approve.step.approve.do"])
+                page.click(".content button", t["approve"]["approve.step.approve.do"])
+                shows(t["approve"]["approve.approve.do"])
+                page.fill(".care-form input[type=text]", "Omar")
+                page.click(".content button.primary", t["approve"]["approve.approve.do"])
+                shows(t["approve"]["approve.standing.current"])
+                self.assertEqual([(x["label"], x["standing"], x["left_open"]) for x in self.ask("approve.list", project=project)["result"]["baselines"] if x["approved_by"]], [("clean", "current", [])])
+                self.assertEqual(page.errors, [])
 
 
 @unittest.skipUnless(CHROME, "no browser")
