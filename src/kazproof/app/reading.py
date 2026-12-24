@@ -51,10 +51,18 @@ def read(config: Path, source: str, path: str, *, limit: int = SHOWN, skip: int 
     return Outcome("read", result, lines, completeness="partial" if problems else "complete", suppressed=left)
 
 
+def _code(document: Any, block: Any) -> str:
+    """The line of a program that defines a name, without what decorates it."""
+    lines = [squash(x) for x in document.text.text[block.start:block.end].splitlines()]
+    return next((x for x in lines if x and not x.startswith("@")), "")
+
+
 def _part(document: Any, transcript: Any, block: Any) -> dict[str, Any]:
     attrs = block.attrs
-    row = {"at": document.where(block.start, block.end), "form": block.form, "text": squash(block.text) or ("" if block.form != "value" else str(attrs.get("value"))), "under": list(block.heading)}
-    row |= {k: attrs[k] for k in ("level", "row", "column", "key") if attrs.get(k) is not None}
+    row = {"at": document.where(block.start, block.end), "form": block.form, "text": squash(block.text) or (_code(document, block) if "symbol" in attrs else "" if block.form != "value" else str(attrs.get("value"))), "under": list(block.heading)}
+    row |= {k: attrs[k] for k in ("level", "row", "column", "key", "symbol") if attrs.get(k) is not None}
+    if document.place is None:
+        row["lines"] = [document.text.line_of(x) for x in (block.start, max(block.start, block.end - 1))]
     if transcript is not None and (sure := transcript.area(block.start, block.end).confidence) is not None:
         row["confidence"] = sure
     return row

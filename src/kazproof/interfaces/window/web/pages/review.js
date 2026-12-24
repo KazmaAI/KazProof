@@ -102,7 +102,7 @@ async function list(root, app, query) {
   function none(evaluated, waiting, counts, standing) {
     if (!evaluated) return empty(t("review.never"), t("review.never.about"), to(t("review.overview"), `/project/${app.project}`));
     if (waiting || FILTERS.some((x) => chosen[x])) return empty(t("review.nofit"), t("review.nofit.about"), button(t("review.clear"), () => clear.click()));
-    const later = counts.state?.confirmed ?? 0, open = [["unlinked", standing?.unlinked], ["unproven", standing?.verdicts?.insufficient], ["unread", (standing?.unread_pages ?? 0) + (standing?.partial_pages ?? 0)], ["confirmed", later]].filter(([, n]) => n);
+    const later = counts.state?.confirmed ?? 0, open = [["unlinked", standing?.unlinked], ["unproven", (standing?.verdicts?.insufficient ?? 0) + (standing?.verdicts?.partial ?? 0) - (standing?.undecided ?? 0)], ["unread", (standing?.unread_pages ?? 0) + (standing?.partial_pages ?? 0)], ["confirmed", later]].filter(([, n]) => n);
     const lead = { unlinked: "evidence", unproven: "proof" };
     return el("div", {}, empty(t("review.none"), t("review.none.about"), to(t("review.overview"), `/project/${app.project}`), later ? to(t("review.tocorrect"), `/project/${app.project}/correct`) : null),
       open.length ? [head(t("review.open")), facts(open.map(([name, n]) => [lead[name] ? to(t(`review.open.${name}`), lackAt(app, { lack: lead[name] })) : t(`review.open.${name}`), app.number(n)]))] : null);
@@ -157,7 +157,7 @@ async function piece(root, app, ident, chosen, kept = null) {
     now.owner ? el("span", { class: "muted" }, t("review.owner", { owner: t(`review.owner.${now.owner}`) })) : null, now.question ? el("span", { class: "muted" }, t("review.question", { question: t(`review.question.${now.question}`) })) : null);
 
   const { node: decide, ending, keys, take } = decision(root, app, now, { chosen, at, before, after, again, outdated: isOutdated(answer) });
-  root.replaceChildren(...[way, heading, tags, ...news(app, now, chosen, kept), ...stale(app, answer, again), text(why(app, now, whole)), sides(app, now, whole), differences(app, now, whole), ...places(app, now, chosen), stated ? evidence(app, now, { ...KIT, again, chosen }) : beside(app, now), ...suggestions(app, now),
+  root.replaceChildren(...[way, heading, tags, ...news(app, now, chosen, kept), ...stale(app, answer, again), text(why(app, now, whole)), sides(app, now, whole), differences(app, now, whole), ...places(app, now, chosen), stated ? evidence(app, now, { ...KIT, again, chosen, draft: kept?.draft ?? "" }) : beside(app, now), ...suggestions(app, now),
     decide, explained(app, now), past(app, now), numbers(app, now, others), keys, ending].filter(Boolean));
   if (now.answers.includes(kept?.name)) take(kept.name, kept.values);
 }
@@ -165,7 +165,7 @@ async function piece(root, app, ident, chosen, kept = null) {
 const isGoing = (now) => now.kind === "finding" && ["confirmed", "corrected"].includes(now.state); // It is decided, and what is left happens elsewhere.
 // What the person has to know before anything else: somebody was faster, it is over, or it was answered.
 function news(app, now, chosen, kept) {
-  const t = app.t, found = [], last = now.history.find((x) => x.person && x.about !== "binding"), said = (by, when, reason) => [text([person(app, by), " · ", when ? app.time(when) : ""]), reason ? quote(reason) : null];
+  const t = app.t, found = [], last = now.history.find((x) => x.person && (kept?.changed || x.about !== "binding")), said = (by, when, reason) => [text([person(app, by), " · ", when ? app.time(when) : ""]), reason ? quote(reason) : null];
   if (kept?.changed) found.push(el("div", { class: "card review-note", role: "alert" }, state("warn", t("review.changed")), text(t("review.changed.about")), ...(last ? said(last.actor, last.at, last.reason) : [])));
   if (now.state === "closed") found.push(el("div", { class: "card review-note" }, state("off", t(now.kind === "finding" ? "review.over" : "review.replaced")), now.status === "withdrawn" && now.note ? [text(t(now.earlier ? "review.over.earlier" : "review.over.why")), quote(now.note)] : null, now.newer.length ? row(now.newer.slice(0, 5).map((x) => to(t("review.newer"), pieceAt(app, x, chosen)))) : null));
   else if (now.kind === "recheck" && now.decided) found.push(el("div", { class: "card review-note" }, state("warn", t("review.earlier", { verdict: t(`review.verdict.${now.verdict}`) })), ...said(now.decided.by, now.decided.at, now.decided.reason)));

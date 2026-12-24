@@ -70,7 +70,15 @@ def _parts(context: Context, given: Mapping[str, Any]) -> Outcome:
     told = context.run("read", PROJECT, "--", name(given["source"]), given["path"])
     wanted, skip = sought(given.get("find", "")), max(0, given.get("skip", 0))
     parts = [x for x in told.result["parts"] if x["text"] and wanted in sought(f"{x.get('key', '')} {x['text']}")]
-    return replace(told, result={**told.result, "parts": parts[skip:skip + PAGE], "total": len(parts)})
+    shown = [{**x, "repeated": _repeated(x, told.result["parts"])} for x in parts[skip:skip + PAGE]]
+    return replace(told, result={**told.result, "parts": shown, "total": len(parts)})
+
+
+def _repeated(part: Mapping[str, Any], parts: list[dict[str, Any]]) -> bool:
+    """Whether its words or its name alone do not say which place is meant."""
+    if "symbol" in part:
+        return sum(x.get("symbol") == part["symbol"] for x in parts) > 1
+    return "key" not in part and sum(x["text"].count(part["text"]) for x in parts) > 1
 
 
 def _link(context: Context, given: Mapping[str, Any]) -> Outcome:

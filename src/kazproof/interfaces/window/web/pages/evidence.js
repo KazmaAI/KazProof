@@ -24,7 +24,7 @@ export async function lacking(root, app, chosen, kit) {
     el("p", { class: "muted" }, kit.path(`${x.source}/${x.path}${x.line ? `:${x.line}` : x.at ? ` ${x.at}` : ""}`)));
   const list = paged({ load, draw: one, size: SIZE, label: t("review.lack"), none: () => (words.value.trim() ? empty(t("review.nofit"), t("review.lack.nofit")) : empty(t(`review.lack.${what}.none`), t("review.lack.none.about"), to(t("review.overview"), `/project/${app.project}`))) });
   notes.replaceChildren(...kit.stale(app, answer, () => app.go(kit.lackAt(app, { lack: what }))));
-  root.append(el("nav", { class: "review-way" }, to([icon("back", { turns: true }), t("review.list")], `/project/${app.project}/review`)), title(t("review.lack")), notes,
+  root.append(el("nav", { class: "review-way" }, to([icon("back", { turns: true }), t("review.list")], `/project/${app.project}/review`)), title(t(what === "proof" ? "review.lack.proof" : "review.lack")), notes,
     tabs(t("review.lack"), LACKS.map((x, n) => [`${t(`review.lack.${x}`)} (${app.number(counts[n])})`, kit.lackAt(app, { lack: x }), x === what])), text(t(`review.lack.${what}.about`)),
     el("div", { role: "search", class: "filters" }, el("label", {}, el("span", {}, t("review.filter.text")), words)), list);
   await list.ready;
@@ -38,6 +38,15 @@ export async function onward(app, now, chosen, kit) {
     if (next >= 0) return app.go(kit.pieceAt(app, statements[next].occurrence, { ...chosen, at: String(from + next) }));
   }
   app.go(kit.lackAt(app, { lack: chosen.lack }));
+}
+
+// Somebody else was faster. The page then shows the new state and who made it, as after a decision, and keeps the reason that was written.
+async function overtaken(app, now, kit, draft = "") {
+  let fresh;
+  try { fresh = (await app.ask("review.show", { project: app.project, id: now.place })).result; } catch { return false; } // What was refused is said instead.
+  if (String(fresh.seen) === String(now.seen)) return false;
+  await kit.again({ changed: true, draft });
+  return true;
 }
 
 // What stands beside a statement: the evidence that is named for it, what the next check makes of it, and the way to name more.
@@ -58,7 +67,7 @@ export function evidence(app, now, kit) {
     if (!said || !(await kit.named(app))) return;
     missing.replaceChildren();
     try { await app.start("review.unlink", { project: app.project, id: now.place, selector: x.selector, question: x.question, reason: said.reason, seen: now.seen }, { title: t("review.saving"), quiet: true }); }
-    catch (problem) { return refuse("review.unlink.not", problem); }
+    catch (problem) { return !missing.isConnected ? app.say(t("review.unlink.not"), "error") : (await overtaken(app, now, kit)) || refuse("review.unlink.not", problem); }
     app.say(t("review.unlink.done"));
     await kit.again("evidence");
   }
@@ -115,13 +124,13 @@ async function naming(app, now, kit, close) {
     const find = input("", { type: "search", dir: "auto", maxlength: 200, on: { input: () => { clearTimeout(pause); pause = setTimeout(() => list.again(0), 250); } } }), group = `part-${Date.now()}`;
     const list = paged({ size: 50, label: t("review.link.part"), none: () => muted(t(find.value.trim() ? "review.link.part.nofit" : "review.link.part.none")),
       load: async (skip) => { const found = (await app.ask("review.parts", { project: app.project, source: file.source, path: file.path, find: find.value.trim(), skip })).result; return { rows: found.parts, total: found.total ?? 0 }; },
-      draw: (x) => el("label", { class: "tick" }, el("input", { type: "radio", name: group, checked: part?.at === x.at && part?.text === x.text && part?.key === x.key, on: { change: () => { part = x; limits.hidden = !x.key; } } }), el("span", {}, el("span", { class: "muted" }, spot(x.at)), " ", x.key ? [el("code", { dir: "ltr" }, x.key), " = ", el("code", { dir: "ltr" }, x.text)] : kit.words(x.text))) });
+      draw: (x) => el("label", { class: "tick" }, el("input", { type: "radio", name: group, checked: part?.at === x.at && part?.text === x.text && part?.key === x.key, on: { change: () => { part = x; limits.hidden = !given.valued(); } } }), el("span", {}, el("span", { class: "muted" }, spot(x.at)), " ", x.key ? [el("code", { dir: "ltr" }, x.key), " = ", el("code", { dir: "ltr" }, x.text)] : x.symbol ? el("code", { dir: "ltr" }, x.text) : kit.words(x.text))) });
     const exact = input("", { dir: "auto", maxlength: 3000 }), hint = muted("");
     const named = field(t("review.link.exact"), exact), limits = choose(t("review.limit"), ["", "maximum", "minimum"].map((x) => [x, t(`review.limit.${x || "name"}`), x ? undefined : t("review.limit.name.about")]), "", (x) => { given.limit = x; });
     limits.hidden = true;
     given.limit = "";
     given.exact = exact;
-    given.valued = () => (given.way ? VALUES.includes(given.way) : Boolean(part?.key));
+    given.valued = () => (given.way ? VALUES.includes(given.way) : Boolean(part?.key || (part?.symbol && part.form === "value")));
     const way = select([["", t("review.way.choose")], ...WAYS.map((x) => [x, t(`review.way.${x}`)])], "", { on: { change: () => {
       given.way = way.value;
       shown.hidden = Boolean(way.value);
@@ -133,7 +142,7 @@ async function naming(app, now, kit, close) {
     named.hidden = true;
     parts.replaceChildren(el("h4", {}, t("review.link.part")), shown, field(t("review.way.by"), way), hint, named, limits);
   }
-  const reason = area("", { rows: 3, maxlength: 3500, required: true }), context = el("input", { type: "checkbox" });
+  const reason = area(kit.draft, { rows: 3, maxlength: 3500, required: true }), context = el("input", { type: "checkbox" });
   const save = primary(t("review.link.save"), () => send(), { hidden: true }), cancel = button(t("review.cancel"), close);
   rest.append(parts, field(t("review.link.question"), ask, t("review.link.question.about")), field(t("review.reason"), reason, t("review.reason.about")), el("label", { class: "tick" }, context, el("span", {}, t("review.link.only"), el("span", { class: "muted" }, " ", t("review.link.only.about")))));
 
@@ -143,7 +152,8 @@ async function naming(app, now, kit, close) {
     if (saving) return;
     for (const x of [look, reason, given.exact]) x?.removeAttribute("aria-invalid");
     if (!file) return wrong(look, "review.link.file.missing");
-    const way = given.way || (part?.key ? "key" : "quote"), what = given.way ? given.exact.value.trim() : part?.key ?? part?.text ?? "";
+    // Words that stand in the file more than once do not say which place somebody chose. Its lines do.
+    const lined = part?.repeated && part.lines, way = given.way || (lined ? "lines" : part?.key ? "key" : part?.symbol ? "symbol" : "quote"), what = given.way ? given.exact.value.trim() : lined ? part.lines.join("-") : part?.key ?? part?.symbol ?? part?.text ?? "";
     if (!what && way !== "file") return given.way ? wrong(given.exact, "review.link.exact.missing") : wrong(parts.querySelector("input[type=search]"), "review.link.part.missing");
     if (!reason.value.trim()) return wrong(reason, "review.reason.missing");
     missing.replaceChildren();
@@ -154,7 +164,9 @@ async function naming(app, now, kit, close) {
       await app.start("review.link", { project: app.project, id: now.place, seen: now.seen, source: file.source, path: file.path, way, ...(way === "file" ? {} : { what }), ...(given.limit && given.valued() ? { limit: given.limit } : {}), question: ask.value, context: context.checked, reason: reason.value.trim() }, { title: t("review.saving"), quiet: true });
     } catch (problem) {
       console.warn(problem);
-      return void missing.replaceChildren(state("error", t("review.link.not")), muted(t("review.words")), kit.own(problem.message));
+      if (!missing.isConnected) return app.say(t("review.link.not"), "error"); // The person went to another page meanwhile.
+      if (await overtaken(app, now, kit, reason.value.trim())) return;
+      return void missing.replaceChildren(state("error", t(/ places match: /.test(problem.message) ? "review.link.twice" : "review.link.not")), muted(t("review.words")), kit.own(problem.message));
     } finally { saving = false; save.disabled = cancel.disabled = false; }
     app.say(t("review.link.done"));
     await kit.again("evidence");

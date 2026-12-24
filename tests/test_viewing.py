@@ -60,7 +60,7 @@ class ViewCase(WithheldCase):
     def shared(self, *names: str) -> dict[str, tuple]:
         """Every command that takes --as."""
         c, who = self.config, [x for n in names for x in ("--as", n)]
-        return {"sources": ("sources", c, *who), "entries": ("sources", c, "--entries", *who), "statements": ("statements", c, *who), "read": ("read", c, "wiki", "keep.md", *who), "review list": ("review", "list", c, *who), "review search": ("review", "search", c, "--state", "all", "--limit", "200", *who),
+        return {"sources": ("sources", c, *who), "entries": ("sources", c, "--entries", *who), "statements": ("statements", c, *who), "lacking evidence": ("statements", c, "--lacking", "evidence", *who), "lacking proof": ("statements", c, "--lacking", "proof", *who), "read": ("read", c, "wiki", "keep.md", *who), "review list": ("review", "list", c, *who), "review search": ("review", "search", c, "--state", "all", "--limit", "200", *who),
                 "group list": ("group", "list", c, "--all", *who), "fix list": ("fix", "list", c, "--all", *who), "next": ("next", c, "--limit", "10", *who), "inbox": ("inbox", c, *who), "dashboard": ("dashboard", c, "--output", self.base / f"page-{'-'.join(names)}", *who), "report": ("report", c, *who),
                 "baseline list": ("baseline", "list", c, *who), "uses": ("uses", c, "product/limits.json", "--related", *who)}
 

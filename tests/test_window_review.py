@@ -446,6 +446,67 @@ class PageTests(ReviewCase):
                 self.assertEqual(self.looked(ident)["links"], [])
                 self.assertIn(say("linked.none", language), self.page.text(".review-past"))
 
+    def test_the_chosen_place_counts_and_not_its_words(self):
+        """A person points at one row of the list. That its words stand somewhere else too must not turn the choice down."""
+        ident = self.without(EN)
+        self.write("product/rules.md", "# Rules\n\nKept for 14 days.\n\nReturned later.\n\nKept for 14 days.\n")
+        self.write("product/limits.py", "import functools\n\nDAYS = 14\n\n\n@functools.cache\ndef kept(days=DAYS):\n    return days\n")
+        self.cli("audit", self.config, code=None)
+        for language in ("en", "ar"):
+            for path, row, place in (("rules.md", 3, "product/rules.md:7"), ("rules.md", 2, "product/rules.md Returned later."), ("limits.py", 0, "product/limits.py DAYS"), ("limits.py", 1, "product/limits.py kept")):
+                with self.subTest(language, path=path, row=row):
+                    self.open(f"/statement/{ident}", language)
+                    self.page.click(".review-evidence button", say("link.add", language))
+                    self.page.click(".review-form a, .review-form button", path)
+                    self.page.wait("!!document.querySelector('.review-parts input[type=radio]')")
+                    self.assertNotIn("None", self.page.text(".review-parts"))
+                    self.page.js(f"document.querySelectorAll('.review-parts input[type=radio]')[{row}].click()")
+                    self.page.fill(".review-form textarea", "Read it")
+                    self.page.click(".review-form button", say("link.save", language))
+                    self.page.wait("!!document.querySelector('[data-outlook]')")
+                    self.assertEqual([x["place"] for x in self.looked(ident)["links"]], [place])
+                    self.do("unlink", ident)
+        self.open(f"/statement/{ident}", "ar")
+        self.page.click(".review-evidence button", say("link.add", "ar"))
+        self.page.click(".review-form a, .review-form button", "rules.md")
+        self.page.wait("!!document.querySelector('.review-parts input[type=radio]')")
+        self.page.js("(() => { const x = [...document.querySelectorAll('.review-form select')].find(x => [...x.options].some(y => y.value === 'quote')); x.value = 'quote'; x.dispatchEvent(new Event('change', { bubbles: true })); })()")
+        self.page.js("(() => { [...document.querySelectorAll('.review-form input[maxlength=\"3000\"]')][0].value = 'Kept for 14 days.'; })()")
+        self.page.fill(".review-form textarea", "Read it")
+        self.page.click(".review-form button", say("link.save", "ar"))
+        self.page.wait(f"document.querySelector('.review-form').innerText.includes({json.dumps(say('link.twice', 'ar'))})")  # Somebody who writes the words learns what to do instead.
+
+    def test_somebody_else_named_or_removed_evidence_first(self):
+        ident, key = self.without(EN), {"source": "product", "path": "settings.toml", "way": "key", "what": "retention.days"}
+        for language in ("en", "ar"):
+            with self.subTest(language):
+                self.do("link", ident, **key)
+                self.open(f"/statement/{ident}", language)
+                self.page.click(".review-evidence .row > button:not(.small)", say("link.add", language))
+                self.page.click(".review-form a, .review-form button", "notes.md")
+                self.page.wait("!!document.querySelector('.review-parts input[type=radio]')")
+                self.page.js("document.querySelector('.review-parts input[type=radio]').click()")
+                self.page.fill(".review-form textarea", "Long thoughts")
+                self.cli("review", "unlink", self.config, ident, "--reason", "Not this one", "--actor", "Kim")
+                self.page.click(".review-form button", say("link.save", language))
+                self.page.wait(f"document.querySelector('.review-note[role=alert]')?.innerText.includes({json.dumps(say('changed', language))})")
+                self.assertIn("Kim", self.page.text(".review-note[role=alert]"))
+                self.assertIn("Not this one", self.page.text(".review-note[role=alert]"))
+                self.assertEqual(self.looked(ident)["links"], [])
+                self.page.click(".review-evidence button", say("link.add", language))  # The page stands on the new state, so the second try counts.
+                self.page.click(".review-form a, .review-form button", "notes.md")
+                self.page.wait("!!document.querySelector('.review-parts input[type=radio]')")
+                self.assertEqual(self.page.js("document.querySelector('.review-form textarea').value"), "Long thoughts")
+                self.page.js("document.querySelector('.review-parts input[type=radio]').click()")
+                self.page.click(".review-form button", say("link.save", language))
+                self.page.wait("!!document.querySelector('[data-outlook]')")
+                self.assertEqual([x["place"] for x in self.looked(ident)["links"]], ["product/notes.md Notes"])
+                self.cli("review", "unlink", self.config, ident, "--reason", "Not this one either", "--actor", "Kim")
+                self.page.click(".review-evidence button.small", say("unlink", language))
+                self.page.fill("dialog textarea", "Another place")
+                self.page.click("dialog button.primary", say("unlink", language))
+                self.page.wait(f"document.querySelector('.review-note[role=alert]')?.innerText.includes('Not this one either')")
+
     def test_the_answers_are_in_sight(self):
         """Whoever opens a piece sees at once what they can answer. Two buttons at the lower edge show the first answers, until the answers themselves are there."""
         for language in ("en", "ar"):
