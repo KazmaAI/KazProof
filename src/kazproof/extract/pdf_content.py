@@ -210,9 +210,9 @@ class Painter:
                         value, go_on = literal(data, found.end())
                         push(value) if array is None else array.append(value)
                         break
-                    elif kind == TABLE:
+                    elif kind == TABLE or found[11] == b"<":  # Letters can be written as numbers with blanks between them.
                         value, go_on = parse(data, found.start())
-                        push(value)
+                        push(value) if array is None else array.append(value)
                         break
                     if len(args) > 200:
                         del args[:100]

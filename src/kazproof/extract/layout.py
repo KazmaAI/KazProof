@@ -1100,11 +1100,12 @@ def leans(lines: Sequence[Line], right: bool) -> bool:
 
 def leftward(lines: Sequence[Sequence[Word]]) -> bool:
     """Whether a page is read to the left. A manual can hold more foreign letters than its own, and then the side on which its lines begin tells it."""
-    text = "".join(w.text for line in lines for w in line if not w.code)
+    alike = all(w.code for line in lines for w in line)  # Then the kind of its letters tells nothing.
+    text = "".join(w.text for line in lines for w in line if alike or not w.code)
     own, letters = len(RIGHT.findall(text)), len(_LETTER.findall(text))
-    if 2 * own > letters or 8 * own < letters:
+    if not own or 2 * own > letters or 8 * own < letters:
         return 2 * own > letters
-    spans = [(line[0].box[0], line[-1].box[2], max(w.size for w in line)) for line in lines if line and not all(w.code for w in line)]
+    spans = [(line[0].box[0], line[-1].box[2], max(w.size for w in line)) for line in lines if line and (alike or not all(w.code for w in line))]
     left, right = min(x[0] for x in spans), max(x[1] for x in spans)
     ragged = [(a - left < 1.5 * size, right - b < 1.5 * size) for a, b, size in spans]
     return sum(b and not a for a, b in ragged) > sum(a and not b for a, b in ragged)

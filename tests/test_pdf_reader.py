@@ -1,0 +1,500 @@
+"""PDF files become text whose every word leads to its page and box, and what cannot be read is told and never guessed."""
+from __future__ import annotations
+
+import base64
+from collections import Counter
+from pathlib import Path
+import random
+import re
+import sys
+import time
+import unittest
+import zlib
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+
+from kazproof.extract import pdf
+from kazproof.extract.layout import Sheet, Word
+from kazproof.extract.pdf import read_pdf, scans
+from kazproof.extract.structured import Malformed
+from kazproof.extract.transcript import Transcript
+from support import typeface
+from support.paper import HIGH, WIDE, Paper, hexes, line, marked, simple, spoken, step, update
+
+SENTENCE = "Keep every copy for 30 days."
+
+
+def read(*contents: str, **more: str) -> Transcript:
+    return read_pdf(simple(*contents, **more))
+
+
+def said(found: Transcript | bytes) -> list[str]:
+    found = found if isinstance(found, Transcript) else read_pdf(found)
+    return [found.text[p.start:p.end] for p in found.parts]
+
+
+def forms(found: Transcript | bytes) -> list[tuple[str, str]]:
+    found = found if isinstance(found, Transcript) else read_pdf(found)
+    return [(p.form + str(p.attrs.get("level", "")), found.text[p.start:p.end]) for p in found.parts]
+
+
+def told(found: Transcript | bytes) -> list[tuple[int | None, str]]:
+    found = found if isinstance(found, Transcript) else read_pdf(found)
+    return [(p.place.page, p.detail) for p in found.problems]
+
+
+def boxes(found: Transcript) -> list[tuple[int | None, tuple[int, int, int, int] | None]]:
+    return [(place.page, place.box) for p in found.parts for place in found.within(p.start, p.end)]
+
+
+def left(found: Transcript) -> dict[str, int]:
+    return dict(found.left_out)
+
+
+class StructureTests(unittest.TestCase):
+    """Where the objects of a file stand."""
+
+    def test_a_simple_file(self):
+        found = read(line(SENTENCE, 20, 150), line("The second page.", 20, 150))
+        self.assertEqual(forms(found), [("paragraph", SENTENCE), ("paragraph", "The second page.")])
+        self.assertEqual((found.reader, found.unit, found.pages, found.problems), ("pdf", "page", 2, ()))
+        self.assertEqual([found.area(p.start, p.end).page for p in found.parts], [1, 2])
+
+    def test_the_header_can_stand_behind_other_bytes(self):
+        """Mail programs put lines before a file. The places in it count from its header, or from the first byte."""
+        for size in (1, 40, 1000):
+            paper = Paper(start=b"x" * size)
+            paper.page(line(SENTENCE, 20, 150))
+            self.assertEqual(said(paper.file()), [SENTENCE], size)
+        data = simple(line(SENTENCE, 20, 150))
+        moved = re.sub(rb"(?<=\n)(\d{10})(?= 00000 n)", lambda m: b"%010d" % (int(m[1]) + 7), data)
+        moved = re.sub(rb"startxref\n(\d+)", lambda m: b"startxref\n%d" % (int(m[1]) + 7), moved)
+        self.assertEqual(said(b"garbage" + moved), [SENTENCE])
+        with self.assertRaisesRegex(Malformed, "does not begin like a PDF file"):
+            read_pdf(b"x" * 1100 + data)
+
+    def test_packed_objects_and_lists(self):
+        paper = Paper()
+        paper.page(line(SENTENCE, 20, 150))
+        for filters in (None, lambda x: (x, ""), lambda x: (x.hex().encode() + b">", "/Filter/ASCIIHexDecode")):
+            self.assertEqual(said(paper.packed(filters)), [SENTENCE])
+
+    def test_a_packed_list_with_predictor(self):
+        """This is how nearly every program writes the list: each row as the difference to the one above."""
+        def up(data: bytes) -> tuple[bytes, str]:
+            if len(data) % 7:
+                return zlib.compress(data), "/Filter/FlateDecode"
+            rows, last = b"", bytes(7)
+            for n in range(0, len(data), 7):
+                rows += b"\2" + bytes((a - b) & 255 for a, b in zip(data[n:n + 7], last))
+                last = data[n:n + 7]
+            return zlib.compress(rows), "/Filter/FlateDecode/DecodeParms<</Predictor 12/Columns 7>>"
+        paper = Paper()
+        paper.page(line(SENTENCE, 20, 150))
+        self.assertIn(b"/Predictor", paper.packed(up))
+        found = pdf.File(paper.packed(up))
+        self.assertFalse(found.repaired)
+        self.assertEqual(said(paper.packed(up)), [SENTENCE])
+
+    def test_an_update_counts_more_than_what_was_there(self):
+        paper = Paper()
+        first = paper.stream(line("The old text.", 20, 150))
+        paper.page([first])
+        data = paper.file()
+        self.assertEqual(said(data), ["The old text."])
+        new = line("The new text.", 20, 150)
+        once = update(data, {first: f"<</Length {len(new)}>>\nstream\n{new}\nendstream"}, root=paper.root)
+        self.assertEqual(said(once), ["The new text."])
+        third = new.replace("new", "third")
+        self.assertEqual(said(update(once, {first: f"<</Length {len(third)}>>\nstream\n{third}\nendstream"}, root=paper.root)), ["The third text."])
+
+    def test_an_object_that_an_update_removed_is_gone(self):
+        paper = Paper()
+        first, second = paper.stream(line("One text.", 20, 150)), paper.stream(line("A removed text.", 20, 120))
+        paper.page([first, second])
+        found = read_pdf(update(paper.file(), {second: "free"}, root=paper.root))
+        self.assertEqual(said(found), ["One text."])
+        self.assertEqual(told(found), [(1, "a part of the page is missing in the file")])
+
+    def test_files_for_old_and_new_programs(self):
+        """The classic list calls an object free that only the packed list names."""
+        paper = Paper()
+        inner = paper.stream(line(SENTENCE, 20, 150))
+        paper.page([inner])
+        data = paper.file()
+        cut = data.rindex(b"xref\n0")
+        head, tail = data[:cut], data[cut:]
+        place = data.index(b"%d 0 obj" % inner)
+        row = bytes((1,)) + place.to_bytes(4, "big") + bytes(2)
+        hidden = len(head)
+        table = f"99 0 obj\n<</Type/XRef/Size 100/W[1 4 2]/Index[{inner} 1]/Length 7>>\nstream\n".encode() + row + b"\nendstream\nendobj\n"
+        tail = tail.replace(b"%010d 00000 n" % place, b"0000000000 65535 f").replace(b"trailer\n<<", b"trailer\n<</XRefStm %d" % hidden).replace(b"startxref\n%d" % cut, b"startxref\n%d" % (cut + len(table)))
+        self.assertFalse(pdf.File(head + table + tail).repaired)
+        self.assertEqual(said(head + table + tail), [SENTENCE])
+
+    def test_a_wrong_list_is_replaced_by_a_search(self):
+        data = simple(line(SENTENCE, 20, 150))
+        begin = data.rindex(b"startxref")
+        for broken in (data[:begin], data[:begin] + b"startxref\n7\n%%EOF", data[:begin] + b"startxref\n99999999\n%%EOF", re.sub(rb"(?<=\n)\d{10}(?= 00000 n)", b"0000000099", data),
+                       data[:data.rindex(b"trailer")], data.replace(b"xref\n0 ", b"xref\n3 "), data.replace(b"%PDF-1.7\n", b"%PDF-1.7\nA line that somebody added.\n")):
+            found = pdf.File(broken)
+            self.assertTrue(found.repaired)
+            self.assertEqual(said(broken), [SENTENCE], broken[-60:])
+        paper = Paper()
+        paper.page(line(SENTENCE, 20, 150))
+        packed = paper.packed()
+        self.assertEqual(said(packed[:packed.rindex(b"startxref")]), [SENTENCE])
+
+    def test_the_search_takes_the_last_of_two(self):
+        paper = Paper()
+        first = paper.stream(line("The old text.", 20, 150))
+        paper.page([first])
+        new = line("The new text.", 20, 150)
+        data = update(paper.file(), {first: f"<</Length {len(new)}>>\nstream\n{new}\nendstream"}, root=paper.root)
+        self.assertEqual(said(data[:data.rindex(b"startxref")]), ["The new text."])
+
+    def test_a_list_that_counts_from_one(self):
+        data = simple(line(SENTENCE, 20, 150))
+        self.assertEqual(said(data.replace(b"xref\n0 ", b"xref\n1 ")), [SENTENCE])
+        self.assertFalse(pdf.File(data.replace(b"xref\n0 ", b"xref\n1 ")).repaired)
+
+    def test_the_length_of_data_can_be_wrong(self):
+        content = line(SENTENCE, 20, 150)
+        for length in ("3", "99999", "-1", "(x)", "null", "77 0 R"):
+            paper = Paper()
+            paper.page([paper.add(f"<</Length {length}>>\nstream\n{content}\nendstream")])
+            self.assertEqual(said(paper.file()), [SENTENCE], length)
+        paper = Paper()
+        size = paper.add(str(len(content)))
+        paper.page([paper.add(f"<</Length {size} 0 R>>\r\nstream\r\n{content}\r\nendstream")])
+        self.assertEqual(said(paper.file()), [SENTENCE])
+
+    def test_pages_inherit_from_the_nodes_above(self):
+        paper = Paper()
+        paper.page(line(SENTENCE, 20, 150))
+        page = paper.pages[0]
+        body = paper.objects[page].decode()
+        resources = re.search(r"/Resources<<.*?>>>>", body)[0]
+        paper.put(page, body.replace(resources, "").replace(f"/MediaBox[0 0 {WIDE} {HIGH}]", ""))
+        inner = paper.add(f"<</Type/Pages/Parent {paper.tree} 0 R/Count 1/Kids[{page} 0 R]{resources}>>")
+        paper.put(paper.tree, f"<</Type/Pages/Count 1/Kids[{inner} 0 R]/MediaBox[0 0 200 400]/Rotate 90>>")
+        found = read_pdf(paper.file())
+        self.assertEqual(said(found), [SENTENCE])
+        self.assertEqual(boxes(found)[0], (1, (146, 20, 160, 40)))  # turned to the right, so its lines run down
+
+    def test_pages_whose_tree_is_gone(self):
+        data = simple(line("One.", 20, 150), line("Two.", 20, 150))
+        self.assertEqual(said(re.sub(rb"/Kids\[[^]]*\]", b"/Kids[88 0 R]", data)), ["One.", "Two."])
+        found = read_pdf(data.replace(b"/Count 2", b"/Count 5"))
+        self.assertEqual(told(found), [(None, "the file says that it has 5 pages, but 2 were found")])
+
+    def test_a_tree_of_pages_that_leads_back(self):
+        paper = Paper()
+        page = paper.page(line(SENTENCE, 20, 150))
+        paper.put(paper.tree, f"<</Type/Pages/Count 1/Kids[{paper.tree} 0 R {page} 0 R {page} 0 R]>>")
+        self.assertEqual(said(paper.file()), [SENTENCE])
+
+    def test_commands_can_be_divided_over_many_streams(self):
+        paper = Paper()
+        parts = ["BT /F1 10 Tf 20", "150 Td (Keep every", ") Tj (copy) Tj ET"]
+        paper.page([paper.stream(parts[0]), paper.stream(parts[1] + parts[2])])
+        self.assertEqual(said(paper.file()), ["Keep everycopy"])
+
+    def test_encrypted_files_are_refused(self):
+        """Also with an empty password, because its author did not want it to be read by every program."""
+        data = simple(line(SENTENCE, 20, 150)).replace(b"trailer\n<<", b"trailer\n<</Encrypt<</Filter/Standard/V 2/R 3/O(x)/U(y)/P -4>>")
+        with self.assertRaisesRegex(Malformed, "it is encrypted, so only a program with its password can read it"):
+            read_pdf(data)
+        with self.assertRaisesRegex(Malformed, "encrypted"):
+            read_pdf(data[:data.rindex(b"startxref")])
+
+    def test_files_without_a_page(self):
+        for data in (b"%PDF-1.7\n", b"%PDF-1.7\n1 0 obj\n<</Type/Catalog>>\nendobj\n", Paper().file()):
+            with self.assertRaisesRegex(Malformed, "it holds no page"):
+                read_pdf(data)
+        for data in (b"", b"Hello", b"PK\3\4"):
+            with self.assertRaisesRegex(Malformed, "does not begin like a PDF"):
+                read_pdf(data)
+
+    def test_names_and_strings_of_the_notation(self):
+        self.assertEqual(pdf.File.__name__, "File")
+        from kazproof.extract.pdf_objects import Ref, parse
+        for text, value in ((b"/A#42c", "ABc"), (b"(a\\(b\\)\\101\\n\\\r\nc)", b"a(b)A\nc"), (b"(a(b)c)", b"a(b)c"), (b"<41 4>", b"A@"), (b"[1 0 R 2.5 -.5 +3 --4]", [Ref(1, 0), 2.5, -0.5, 3, -4]),
+                            (b"<</A 1/B<</C[true null]>>>>", {"A": 1, "B": {"C": [True, None]}}), (b"% note\n 12", 12), (b"[1 2 R 3]", [Ref(1, 2), 3])):
+            self.assertEqual(parse(text)[0], value, text)
+
+
+class FilterTests(unittest.TestCase):
+    """Data comes back as it was, or it is told that it did not."""
+
+    def shown(self, data: bytes, about: str) -> Transcript:
+        paper = Paper()
+        paper.page([paper.stream(data, about)])
+        return read_pdf(paper.file())
+
+    def test_every_filter_and_chains_of_them(self):
+        plain = line(SENTENCE, 20, 150).encode()
+        eighty_five = base64.a85encode(plain, adobe=True)
+        runs = b"".join(bytes((len(plain[n:n + 100]) - 1,)) + plain[n:n + 100] for n in range(0, len(plain), 100)) + b"\x80"
+        for data, about in ((plain.hex().encode() + b">", "/Filter/ASCIIHexDecode"), (plain.hex().encode(), "/Filter[/AHx]"), (eighty_five[2:], "/Filter/ASCII85Decode"), (runs, "/Filter/RunLengthDecode"),
+                            (zlib.compress(plain), "/Filter/FlateDecode"), (lzw(plain), "/Filter/LZWDecode"), (zlib.compress(plain).hex().encode() + b">", "/Filter[/ASCIIHexDecode/FlateDecode]"),
+                            (base64.a85encode(lzw(plain)) + b"~>", "/Filter[/A85/LZW]"), (lzw(plain, 0), "/Filter/LZWDecode/DecodeParms<</EarlyChange 0>>")):
+            found = self.shown(data, about)
+            self.assertEqual((said(found), told(found)), ([SENTENCE], []), about)
+
+    def test_runs_repeat_a_byte(self):
+        self.assertEqual(said(self.shown(b"\x15BT /F1 10 Tf 20 150 Td" + b"\x01 (" + b"\xfda" + b"\x07) Tj ET " + b"\x80", "/Filter/RunLengthDecode")), ["aaaa"])
+
+    def test_predictors(self):
+        plain = (line(SENTENCE, 20, 150) + " " * 60).encode()
+        plain = plain[:len(plain) - len(plain) % 9]
+        for mode in range(5):
+            rows, last = b"", bytes(9)
+            for n in range(0, len(plain), 9):
+                row = plain[n:n + 9]
+                near = [(row[k - 1] if k else 0, last[k], last[k - 1] if k else 0) for k in range(9)]
+                guess = [(0, a, b, a + b >> 1, min((a, b, c), key=lambda x: abs(a + b - c - x)))[mode] for a, b, c in near]
+                rows += bytes((mode,)) + bytes((x - y) & 255 for x, y in zip(row, guess))
+                last = row
+            self.assertEqual(said(self.shown(zlib.compress(rows), "/Filter/FlateDecode/DecodeParms<</Predictor 15/Columns 9>>")), [SENTENCE], mode)
+        rows = b"".join(bytes((plain[n + k] - (plain[n + k - 3] if k > 2 else 0)) & 255 for k in range(9)) for n in range(0, len(plain), 9))
+        self.assertEqual(said(self.shown(zlib.compress(rows), "/Filter/FlateDecode/DecodeParms[<</Predictor 2/Colors 3/Columns 3>>]")), [SENTENCE])
+
+    def test_what_a_filter_cannot_read_is_told(self):
+        good = zlib.compress(line(SENTENCE, 20, 150).encode() + line("More text.", 20, 130).encode() * 50)
+        for data, about, detail in ((b"x", "/Filter/Invented", "it is packed with Invented, which is not known"), (b"\xff\xd8", "/Filter/DCTDecode", "it is packed like a picture"),
+                                    (b"no zlib", "/Filter/FlateDecode", "its packed data is damaged"), (b"x", "/F(other.bin)", "its data is in another file"), (b"zz", "/Filter/AHx", "its data is damaged"),
+                                    (b"x", "/Filter[" + "/AHx" * 11 + "]", "it is packed too many times"), (good[:len(good) // 2], "/Filter/FlateDecode", "its packed data ends too early")):
+            self.assertEqual(told(self.shown(data, about)), [(1, f"a part of the page could not be read, because {detail}")], about)
+
+    def test_the_readable_part_of_damaged_data_is_kept(self):
+        good = zlib.compress(line(SENTENCE, 20, 150).encode() + random.Random(1).randbytes(4000))
+        found = self.shown(good[:-500], "/Filter/FlateDecode")
+        self.assertIn(SENTENCE, said(found))
+        self.assertTrue(told(found))
+
+    def test_data_without_its_check_sum_is_whole(self):
+        found = self.shown(zlib.compress(line(SENTENCE, 20, 150).encode())[:-4], "/Filter/FlateDecode")
+        self.assertEqual((said(found), told(found)), ([SENTENCE], []))
+
+
+class LetterTests(unittest.TestCase):
+    """From codes to letters."""
+
+    def drawn(self, font: str, codes: str, paper: Paper | None = None) -> Transcript:
+        """`codes` with a font of its own."""
+        paper = paper or Paper()
+        paper.page(f"BT /X 10 Tf 20 150 Td {codes} Tj ET", fonts=f"/X {paper.add(font)} 0 R")
+        return read_pdf(paper.file())
+
+    def simple(self, encoding: str, codes: str, more: str = "", name: str = "Invented") -> Transcript:
+        return self.drawn(f"<</Type/Font/Subtype/Type1/BaseFont/{name}/FirstChar 0/LastChar 255/Widths[{'500 ' * 256}]{encoding}{more}>>", codes)
+
+    def test_usual_encodings(self):
+        for encoding, codes, text in (("/Encoding/WinAnsiEncoding", "<809395E9FC>", "€“•éü"), ("/Encoding/MacRomanEncoding", "<DBD2A58E9F>", "¤“•éü"), ("", "<27AAB7C1AE>", "’“•`fi"),
+                                      ("/Encoding/StandardEncoding", "<60A9>", "‘'"), ("/Encoding<</BaseEncoding/MacRomanEncoding/Differences[65/B]>>", "<41428E>", "BBé")):
+            self.assertEqual(said(self.simple(encoding, codes)), [text], encoding)
+
+    def test_names_of_glyphs(self):
+        names = "/Aacute/uni0628/u1F600/uni06270644/space/period.sc/a_b/Euro/afii57415/f_i/ffl/alef-ar"
+        found = self.simple(f"/Encoding<</Differences[1{names}]>>", "<0102030405060708090A0B>")
+        self.assertEqual(sorted("".join(said(found))), sorted("Áب😀لا .ab€اfiffl"))
+
+    def test_a_name_without_a_letter_is_told(self):
+        found = self.simple("/Encoding<</Differences[1/A/g12/B]>>", "<010203>")
+        self.assertEqual(said(found), ["A\ufffdB"])
+        self.assertEqual([(p.detail, p.place.page, p.place.box) for p in found.problems], [("the file does not say which letter a sign stands for", 1, (20, 40, 35, 54))])
+
+    def test_a_map_to_unicode_counts_more_than_names(self):
+        paper = Paper()
+        table = paper.stream("begincmap 1 begincodespacerange <00> <ff> endcodespacerange 2 beginbfchar <01> <00660069> <02> <0041> endbfchar\n"
+                             "2 beginbfrange <10> <12> <0061> <20> <21> [<0058> <00590059>] endbfrange endcmap")
+        found = self.drawn(f"<</Type/Font/Subtype/Type1/BaseFont/Own/FirstChar 0/LastChar 255/Widths[{'500 ' * 256}]/Encoding<</Differences[1/x/x/x]>>/ToUnicode {table} 0 R>>", "<01021011122021>", paper)
+        self.assertEqual(said(found), ["fiAabcXYY"])
+
+    def test_codes_of_different_length(self):
+        paper = Paper()
+        table = paper.stream("begincmap 2 begincodespacerange <00> <7f> <8000> <ffff> endcodespacerange 2 beginbfchar <41> <0041> <8141> <0062> endbfchar endcmap")
+        coding = paper.stream("begincmap 2 begincodespacerange <00> <7f> <8000> <ffff> endcodespacerange 1 begincidrange <8100> <81ff> 100 endcidrange 1 begincidrange <00> <7f> 1 endcidrange endcmap", "/Type/CMap")
+        inner = paper.add("<</Type/Font/Subtype/CIDFontType2/BaseFont/Two/DW 1000/W[66[500] 165[250]]>>")
+        found = self.drawn(f"<</Type/Font/Subtype/Type0/BaseFont/Two/Encoding {coding} 0 R/DescendantFonts[{inner} 0 R]/ToUnicode {table} 0 R>>", "<4181414181 41>", paper)
+        self.assertEqual(said(found), ["AbAb"])
+        self.assertEqual(boxes(found), [(1, (20, 40, 35, 54))])
+
+    def test_codes_without_a_map_are_told_and_never_guessed(self):
+        paper = Paper()
+        inner = paper.add("<</Type/Font/Subtype/CIDFontType2/BaseFont/Whole/DW 500>>")
+        found = self.drawn(f"<</Type/Font/Subtype/Type0/BaseFont/Whole/Encoding/Identity-H/DescendantFonts[{inner} 0 R]>>", "<00240025 0026>", paper)
+        self.assertEqual(said(found), ["\ufffd" * 3])
+        self.assertEqual([(p.detail, p.place.box) for p in found.problems], [("the file does not say which letters 3 signs stand for", (20, 40, 35, 54))])
+
+    def test_a_page_full_of_unknown_signs_is_told_once(self):
+        found = self.drawn("<</Type/Font/Subtype/Type3/Widths[500 500]/FirstChar 65/Encoding<</Differences[65/g1/g2]>>>>", " Tj ".join(["(AB) Tj 20 0 Td"] * 7).replace("Td Tj", "Td") + " (AB)")
+        self.assertEqual([(p.detail, p.place.box) for p in found.problems], [("the file does not say which letters 16 signs in 8 words stand for", (20, 40, 170, 54))])
+
+    def test_the_table_of_an_embedded_font_is_the_last_resort(self):
+        """Its letters are known by the glyphs that it draws for them."""
+        codes = [*map(ord, "Keep")]
+        data = typeface.font(codes)
+        glyphs = {code: n for n, code in enumerate(sorted(set(codes)), 1)}
+        paper = Paper()
+        program = paper.stream(data, packed=True)
+        look = paper.add(f"<</Type/FontDescriptor/Flags 4/FontFile2 {program} 0 R>>")
+        inner = paper.add(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/Small/CIDToGIDMap/Identity/DW 500/FontDescriptor {look} 0 R>>")
+        text = "".join(f"{glyphs[code]:04x}" for code in codes)
+        found = self.drawn(f"<</Type/Font/Subtype/Type0/BaseFont/Small/Encoding/Identity-H/DescendantFonts[{inner} 0 R]>>", f"<{text}>", paper)
+        self.assertEqual((said(found), told(found)), (["Keep"], []))
+        moved = paper.stream(b"".join(glyphs[code].to_bytes(2, "big") for code in codes))
+        inner = paper.add(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/Small/CIDToGIDMap {moved} 0 R/DW 500/FontDescriptor {look} 0 R>>")
+        paper.pages.clear()
+        self.assertEqual(said(self.drawn(f"<</Type/Font/Subtype/Type0/BaseFont/Small/Encoding/Identity-H/DescendantFonts[{inner} 0 R]>>", "<0000000100020003>", paper)), ["Keep"])
+
+    def test_ligatures_and_shapes_of_arabic_letters_become_usual_letters(self):
+        paper = Paper()
+        paper.page(paper.say("e\ufb03cient \ufb01le", 20, 150) + "BT /F0 10 Tf 20 100 Td <" + hexes("\ufe93\ufead\ufee3\ufefc\ufecb") + "> Tj ET")
+        paper.used.update("\ufe93\ufead\ufee3\ufefc\ufecb")
+        self.assertEqual(said(paper.file()), ["efficient file", "علامرة"])
+
+    def test_symbols(self):
+        self.assertEqual(said(self.drawn("<</Type/Font/Subtype/Type1/BaseFont/Symbol>>", "<61B3A3>")), ["α≥≤"])
+        self.assertEqual(said(self.drawn("<</Type/Font/Subtype/Type1/BaseFont/ZapfDingbats>>", "<33 34>")), ["✓✔"])
+
+    def test_a_text_that_the_file_says_counts_more_than_the_letters(self):
+        found = read("/Span<</ActualText " + spoken("Hello") + ">> BDC " + line("H3ll0", 20, 150) + "EMC " + line("there", 50, 150))
+        self.assertEqual(said(found), ["Hello there"])
+        found = read(line("sepa", 20, 150) + "/Span<</ActualText<feff00ad>>> BDC " + line("-", 40, 150) + "EMC " + line("rate words that go on in this line", 20, 138))
+        self.assertEqual(said(found), ["separate words that go on in this line"])
+        found = read(line("Text", 20, 150) + "/Span<</ActualText()>> BDC " + line("*", 80, 150) + "EMC")
+        self.assertEqual((said(found), left(found)), (["Text"], {"signs that have no text, as the file says": 1}))
+
+    def test_upright_lines(self):
+        """Letters below each other are read from top to bottom."""
+        paper = Paper()
+        table = paper.letters([(hexes(c), c) for c in "説明の文"])
+        inner = paper.add("<</Type/Font/Subtype/CIDFontType0/BaseFont/Tall/DW 1000>>")
+        found = self.drawn(f"<</Type/Font/Subtype/Type0/BaseFont/Tall/Encoding/Identity-V/DescendantFonts[{inner} 0 R]/ToUnicode {table} 0 R>>", f"<{hexes('説明の文')}>", paper)
+        self.assertEqual(said(found), ["説明の文"])
+        page, (a, b, c, d) = boxes(found)[0]
+        self.assertTrue(d - b == 40 and c - a < 16 and a < 20 < c, (a, b, c, d))
+
+
+class DrawingTests(unittest.TestCase):
+    """Where the commands of a page put its words."""
+
+    def test_all_commands_that_show_text(self):
+        found = read("BT /F1 10 Tf 14 TL 20 150 Td (One) Tj T* (Two) Tj (Three) ' 0 0 (Four) \" [(Fi) -20 (ve) -400 (words)] TJ ET")
+        self.assertEqual(said(found), ["One", "Two", "Three FourFive words"])
+        self.assertEqual([box[1] for _, box in boxes(found)][:3], [40, 54, 68])
+
+    def test_blanks_can_be_distances(self):
+        self.assertEqual(said(read("BT /F1 10 Tf 20 150 Td [(Keep) -300 (every) -300 (c) 20 (opy)] TJ ET")), ["Keep every copy"])
+        self.assertEqual(said(read("BT /F1 10 Tf 20 150 Td (Keep) Tj 23 0 Td (every) Tj 28 0 Td (copy) Tj ET")), ["Keep every copy"])
+
+    def test_letters_with_space_between_them_stay_one_word(self):
+        self.assertEqual(said(read("BT /F1 10 Tf 2 Tc 20 150 Td (Wide letters here) Tj ET")), ["Wide letters here"])
+        self.assertEqual(said(read("BT /F1 10 Tf 5 Tw 20 150 Td (Wide blanks here) Tj ET")), ["Wide blanks here"])
+
+    def test_the_place_of_a_word(self):
+        """Whole points from the upper left corner of the page."""
+        for more, box in (("", (20, 40, 45, 54)), ("50 Tz ", (20, 40, 32, 54)), ("5 Ts ", (20, 36, 45, 48)), ("2 Tc ", (20, 40, 53, 54))):
+            found = read(f"BT /F1 10 Tf {more}20 150 Td (Rules) Tj ET")
+            self.assertEqual((said(found), boxes(found)), (["Rules"], [(1, box)]), more)
+
+    def test_a_page_is_measured_as_it_is_shown(self):
+        content = line("Rules", 120, 150)
+        for more, box, shown in (("", None, (120, 40, 145, 54)), ("/CropBox[100 100 300 200]", None, (20, 40, 45, 54)), ("/Rotate 90", None, (146, 120, 160, 145)), ("/Rotate 180", None, (155, 146, 180, 160)),
+                                 ("/Rotate 270", None, (40, 155, 54, 180)), ("/Rotate 450", None, (146, 120, 160, 145)), ("/Rotate -90", None, (40, 155, 54, 180)), ("", "100 50 400 250", (20, 90, 45, 104)), ("", "300 200 0 0", (120, 40, 145, 54))):
+            paper = Paper()
+            paper.page(content, more, **({"box": box} if box else {}))
+            found = read_pdf(paper.file())
+            self.assertEqual((said(found), boxes(found)), (["Rules"], [(1, shown)]), (more, box))
+
+    def test_forms_inside_of_forms(self):
+        paper = Paper()
+        inner = paper.stream(line("inside", 0, 0), f"/Type/XObject/Subtype/Form/BBox[0 -5 100 20]/Matrix[1 0 0 1 10 0]/Resources<</Font<</F1 {paper.latin} 0 R>>>>")
+        outer = paper.stream("q 1 0 0 1 50 0 cm /In Do Q", f"/Type/XObject/Subtype/Form/BBox[0 -5 200 20]/Resources<</XObject<</In {inner} 0 R>>>>")
+        paper.page("q 1 0 0 1 20 150 cm /Out Do Q " + line("behind", 150, 150), resources=f"/XObject<</Out {outer} 0 R>>")
+        found = read_pdf(paper.file())
+        self.assertEqual(sorted(" ".join(said(found)).split()), ["behind", "inside"])
+        self.assertIn((1, (80, 40, 110, 54)), boxes(found))
+
+    def test_a_form_that_draws_itself_ends(self):
+        paper = Paper()
+        number = len(paper.objects) + 1
+        form = paper.stream(line("again", 20, 150) + " /Me Do", f"/Type/XObject/Subtype/Form/BBox[0 0 300 200]/Resources<</Font<</F1 {paper.latin} 0 R>>/XObject<</Me {number} 0 R>>>>")
+        paper.page("/Me Do", resources=f"/XObject<</Me {form} 0 R>>")
+        self.assertEqual(said(paper.file()), ["again"])
+
+    def test_forms_that_are_nested_too_deeply(self):
+        paper = Paper()
+        inner = paper.stream(line("deep", 20, 150), f"/Type/XObject/Subtype/Form/BBox[0 0 300 200]/Resources<</Font<</F1 {paper.latin} 0 R>>>>")
+        for depth in range(1, 14):
+            paper.pages.clear()
+            paper.page("/In Do " + line("Page", 20, 100), resources=f"/XObject<</In {inner} 0 R>>")
+            paper.put(paper.tree, "null")
+            found = read_pdf(paper.file())
+            self.assertEqual((said(found), told(found)), (["deep", "Page"], []) if depth <= 12 else (["Page"], [(1, "its forms are nested too deeply")]), depth)
+            inner = paper.stream("/In Do", f"/Type/XObject/Subtype/Form/BBox[0 0 300 200]/Resources<</XObject<</In {inner} 0 R>>>>")
+
+    def test_pictures_between_the_commands(self):
+        found = read(line("before", 20, 150) + " BI /W 2 /H 2 /BPC 8 /CS /G ID EI E EI " + line("behind", 70, 150))
+        self.assertEqual(said(found), ["before behind"])
+
+    def test_text_that_is_not_on_the_page_is_counted(self):
+        found = read(line("Seen", 20, 150) + line("Outside of it", 400, 150))
+        self.assertEqual((said(found), left(found)), (["Seen"], {"words outside of the visible page": 3}))
+        paper = Paper()
+        paper.page(line("Seen", 120, 150) + line("Cut", 20, 150), "/CropBox[100 100 300 200]")
+        found = read_pdf(paper.file())
+        self.assertEqual((said(found), left(found)), (["Seen"], {"words outside of the visible page": 1}))
+
+    def test_text_that_nobody_sees_is_counted(self):
+        found = read(line("Seen", 20, 150) + "3 Tr " + line("Hidden words", 20, 100))
+        self.assertEqual((said(found), left(found)), (["Seen"], {"words that are drawn without being seen": 2}))
+        found = read(line("Seen", 20, 150) + "1 g " + line("White words", 20, 100))
+        self.assertEqual((said(found), left(found)), (["Seen"], {"words in the colour of the paper": 2}))
+
+    def test_white_text_on_a_dark_area_is_text(self):
+        found = read("0 0 0.5 rg 10 90 200 30 re f 1 g " + line("White words", 20, 100))
+        self.assertEqual((said(found), left(found)), (["White words"], {}))
+
+    def test_layers_that_are_switched_off(self):
+        paper = Paper()
+        on, off = paper.add("<</Type/OCG/Name(On)>>"), paper.add("<</Type/OCG/Name(Off)>>")
+        paper.page("/OC /A BDC " + line("Shown", 20, 150) + "EMC /OC /B BDC " + line("Not shown", 20, 100) + "EMC", resources=f"/Properties<</A {on} 0 R/B {off} 0 R>>")
+        paper.catalog += f"/OCProperties<</OCGs[{on} 0 R {off} 0 R]/D<</OFF[{off} 0 R]>>>>"
+        found = read_pdf(paper.file())
+        self.assertEqual((said(found), left(found)), (["Shown"], {"words on layers that are switched off": 2}))
+
+    def test_damaged_commands_are_told_and_the_rest_stays(self):
+        found = read(line(SENTENCE, 20, 150) + " (never closed", line("Next page.", 20, 150))
+        self.assertEqual(said(found), [SENTENCE, "Next page."])
+        self.assertEqual(told(found), [(1, "a part of what it draws is damaged")])
+
+
+def lzw(data: bytes, early: int = 1) -> bytes:
+    """The other half of the reader's filter."""
+    codes, table, held, wide = [(256, 9)], {bytes((n,)): n for n in range(256)}, b"", 9
+    count = 258
+    for byte in data:
+        more = held + bytes((byte,))
+        if more in table:
+            held = more
+            continue
+        codes.append((table[held], wide))
+        table[more] = count
+        count += 1
+        size = count - 1 + early
+        wide = 9 if size < 512 else 10 if size < 1024 else 11 if size < 2048 else 12
+        held = bytes((byte,))
+        if count == 4095:
+            codes += [(table[held], wide), (256, wide)]
+            table, held, wide, count = {bytes((n,)): n for n in range(256)}, b"", 9, 258
+    codes += ([(table[held], wide)] if held else []) + [(257, wide)]
+    bits = "".join(f"{code:0{size}b}" for code, size in codes)
+    return bytes(int(bits[n:n + 8].ljust(8, "0"), 2) for n in range(0, len(bits), 8))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -403,6 +403,8 @@ class File:
         found = re.compile(rb"startxref" + SKIP + rb"(\d{1,15})").match(self.data, max(0, self.data.rfind(b"startxref")))
         if not found:
             raise Malformed("the place of its objects is missing")
+        if _ANY.search(self.data, found.end()):
+            raise Malformed("an update is not complete")  # The list would only tell what stood there before.
         waiting, seen = [int(found[1])], set()
         while waiting:
             start = waiting.pop(0)

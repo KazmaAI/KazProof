@@ -309,7 +309,6 @@ class Font:
             stream = file.at(look, key)
             if isinstance(stream, Stream):
                 self.embedded = True
-                self._program = file, stream
                 if key == "FontFile2" or key == "FontFile3" and file.at(stream, "Subtype") == "OpenType":
                     self.outlines = Outlines(file.unpack(stream)[0])
                 elif key == "FontFile":
@@ -329,7 +328,6 @@ class Font:
             table = file.table(coding) if not isinstance(coding, str) else {}
             base = coding if isinstance(coding, str) else file.at(table, "BaseEncoding")
             self.base = CODES.get(base) if isinstance(base, str) else None
-            self.plain = coding is None or not self.base and not table
             at = 0
             for item in file.list(table, "Differences")[:2000]:
                 item = file.resolve(item)
@@ -353,7 +351,6 @@ class Font:
             self.upright = coding.endswith("-V") or coding == "V"
             stem = re.sub("-[HV]$", "", coding)
             self.charset = CHARACTER_SETS.get(stem, "") or ("utf-16-be" if "UTF16" in stem or "UCS2" in stem else "")
-            self.unknown = not self.charset and stem != "Identity"
         glyphs = file.at(self.below_, "CIDToGIDMap")
         if isinstance(glyphs, Stream):
             self.glyphs = file.unpack(glyphs, 200_000)[0]

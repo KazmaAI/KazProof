@@ -8,10 +8,11 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
+import re
 from typing import Any
 
 from .direction import RIGHT
-from .layout import Block, Note, Sheet, Word, arrange, write, leftward, rows
+from .layout import Block, Note, Sheet, Word, arrange, leftward, rows, write
 from .pdf_content import ARTIFACT, Area, Drawn, Matrix, Painter, Picture, Run, around, spoken
 from .pdf_fonts import UNKNOWN
 from .pdf_objects import File, Ref, Stream
@@ -27,6 +28,7 @@ FEW = 12  # words beside the picture of a page, such as its number
 OUTLINES = 100  # shapes on a page without letters
 ONLY = "it holds only a picture, so its text has to be recognized first"
 UNDER = "its text lies invisibly over a picture. Another program recognized it, and nobody knows how sure it was"
+_BRACKET = re.compile(r"[()\[\]{}«»]")
 KINDS = {"Link": "links", "FileAttachment": "attached files", "Popup": "", "Widget": "", "Text": "comments", "Highlight": "comments", "Underline": "comments", "StrikeOut": "comments", "Squiggly": "comments",
          "Caret": "comments", "Ink": "comments", "FreeText": "comments", "Stamp": "comments", "Screen": "films and sounds", "Movie": "films and sounds", "Sound": "films and sounds", "RichMedia": "films and sounds"}
 
@@ -336,7 +338,21 @@ def _parts(leaves: Iterable[Leaf], skipped: set[int]) -> dict[Key, Part]:
     return found
 
 
-def _structure(file: File, leaves: list[Leaf], left: Counter[str]) -> tuple[list[Block], dict[Key, Part], set[int]]:
+def _shapes(leaves: Iterable[Leaf]) -> bool:
+    """Whether the brackets of this file are named by their shape. In a line to the left, the one that opens looks like the one that closes, and some programs write down what it looks like."""
+    shape = letter = 0
+    for leaf in leaves:
+        if any(RIGHT.search(w.text) and _BRACKET.search(w.text) for level in leaf.levels for w in level.words) and _leftward(leaf):
+            for drawn in ("".join(w.drawn) for level in leaf.levels for w in level.words):
+                for bracket in _BRACKET.finditer(drawn):
+                    before, after = RIGHT.match(drawn[bracket.start() - 1:bracket.start()]), RIGHT.match(drawn[bracket.end():bracket.end() + 1])
+                    if bool(before) != bool(after):
+                        shape += bool(after) == (bracket[0] in "([{«")
+                        letter += bool(after) != (bracket[0] in "([{«")
+    return shape > letter
+
+
+def _structure(file: File, leaves: list[Leaf], left: Counter[str], turned: bool) -> tuple[list[Block], dict[Key, Part], set[int]]:
     """What the file tells about its structure, the parts that this does not name, and the pages that it covers."""
     if not isinstance(file.at(file.trailer, "Root", "StructTreeRoot"), dict):
         return [], {}, set()
@@ -353,7 +369,7 @@ def _structure(file: File, leaves: list[Leaf], left: Counter[str]) -> tuple[list
             missed[leaf.number] = sum(mark is None for level in leaf.levels for mark in level.marks)
             counts[leaf.number] += missed[leaf.number]
         named = {key[0] for key in parts}
-        tree = Tree(file, numbers, parts, rights)
+        tree = Tree(file, numbers, parts, rights, turned)
         blocks = tree.walk()
         for key, part in parts.items():
             missed[key[0]] += len(part.words)
@@ -371,7 +387,7 @@ def _leftward(leaf: Leaf) -> bool:
     return any(RIGHT.search(w.text) for w in words) and leftward(rows(words))
 
 
-def _rest(leaf: Leaf, parts: dict[Key, Part], covered: bool, left: Counter[str]) -> list[Sheet]:
+def _rest(leaf: Leaf, parts: dict[Key, Part], covered: bool, left: Counter[str], turned: bool) -> list[Sheet]:
     """The page with everything that the structure does not name. Its first sheet carries what has to be told about the page."""
     def free(mark: Any) -> bool:
         return not covered or ((leaf.number, *mark) in parts if type(mark) is tuple else mark != ARTIFACT)
@@ -382,7 +398,7 @@ def _rest(leaf: Leaf, parts: dict[Key, Part], covered: bool, left: Counter[str])
             left["words that the file marks as decoration"] += sum(mark == ARTIFACT for mark in level.marks)
         if kept:
             rules = [level.turn(r) for r in leaf.rules] if level.angle % 90 == 0 else []
-            sheets.append(Sheet(level.width, level.height, kept, rules, number=leaf.number, aside=bool(sheets)))
+            sheets.append(Sheet(level.width, level.height, kept, rules, turned=turned, number=leaf.number, aside=bool(sheets)))
     if not sheets:
         sheets.append(Sheet(leaf.width, leaf.height, (), number=leaf.number))
     sheets[0].pictures = [p.box for p in leaf.pictures if free(p.mark)]
@@ -407,8 +423,9 @@ def read_pdf(data: bytes, recognize: Recognize | None = None) -> Transcript:
             for level in leaf.levels:
                 for word in level.words:
                     word.loose = True
-    blocks, parts, covered = _structure(file, leaves, left)
-    sheets = [sheet for leaf in leaves for sheet in _rest(leaf, parts, leaf.number in covered, left)]
+    turned = _shapes(leaves)
+    blocks, parts, covered = _structure(file, leaves, left, turned)
+    sheets = [sheet for leaf in leaves for sheet in _rest(leaf, parts, leaf.number in covered, left, turned)]
     for kind, count in left.items():
         if kind:
             scribe.leave(kind, count)

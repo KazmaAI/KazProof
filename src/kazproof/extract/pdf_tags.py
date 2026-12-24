@@ -55,7 +55,8 @@ class _Entry:
 class Tree:
     """Walks through the structure once. What it reached is gone from `parts` afterwards."""
 
-    def __init__(self, file: File, pages: dict[int, int], parts: dict[Key, Part], rights: dict[int, bool]):
+    def __init__(self, file: File, pages: dict[int, int], parts: dict[Key, Part], rights: dict[int, bool], turned: bool = False):
+        self.turned = turned
         self.file, self.pages, self.parts, self.rights = file, pages, parts, rights
         self.root = file.table(file.trailer, "Root", "StructTreeRoot")
         self.roles = file.table(self.root, "RoleMap")
@@ -272,7 +273,7 @@ class Tree:
         """Words that stand anywhere in a picture, line by line."""
         for line in _ordered(words, self.rights):
             self._close(False)
-            self.blocks.append(Block("paragraph", line.page or 1, [line], leans([line], self.rights.get(line.page or 1, False))))
+            self.blocks.append(Block("paragraph", line.page or 1, [line], leans([line], self.rights.get(line.page or 1, False)), self.turned))
 
     # Blocks ---------------------------------------------------------------------------------
 
@@ -282,7 +283,7 @@ class Tree:
         lines = _ordered(words, self.rights)
         if lines:
             page = lines[0].page or 1
-            block = Block(self.form, page, lines, leans(lines, right or self.rights.get(page, False)), level=self.level, attrs=self.attrs)
+            block = Block(self.form, page, lines, leans(lines, right or self.rights.get(page, False)), self.turned, level=self.level, attrs=self.attrs)
             self.attrs = {}
             if self.entry and self.form in ("paragraph", "code"):
                 block.form, block.number, block.nest = "list_item", self.entry.number, (self.entry.group, self.entry.depth)
@@ -304,7 +305,7 @@ class Tree:
         if not lines:
             return
         page = lines[0].page or page or 1
-        block = Block("table", page, lines, leans(lines, right or self.rights.get(page, False)), title=title, title_page=page, notes=notes)
+        block = Block("table", page, lines, leans(lines, right or self.rights.get(page, False)), self.turned, title=title, title_page=page, notes=notes)
         block.table, heads = _placed(rows)
         named = any(head for row in rows for head, _, _, _ in row)
         block.headers = heads if named else headers(block.table)
