@@ -25,6 +25,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app import settings
 from kazproof.assist import shape
 from kazproof.domain.errors import Conflict, InvalidInput, KazProofError
+from kazproof.extract import rewrite
 from kazproof.extract.rewrite import edited
 from kazproof.interfaces.window import server
 from kazproof.interfaces.window.actions import Action, reports
@@ -141,6 +142,12 @@ class RewriteTests(unittest.TestCase):
         with self.assertRaisesRegex(Conflict, "holds notes"):
             edited(FILE, [{"at": "sources[0].exclude", "to": ["x/**"]}])
 
+    def test_a_text_that_says_something_else_than_asked_never_leaves(self):
+        """The last net: whatever goes wrong while writing, the values are compared."""
+        for wrong in (lambda text, path, value: text, lambda text, path, value: text + "\nmore = 1", lambda text, path, value: text + "\n[["):
+            with patch.object(rewrite, "_put", wrong), self.assertRaisesRegex(Conflict, "a form cannot change"):
+                edited(FILE, [{"at": "as_of", "to": "2027-07-03T00:00:00Z"}])
+
     def test_what_is_no_change_is_refused(self):
         for change in ({}, {"at": "terms"}, {"at": "terms", "to": 1, "add": 2}, {"at": "terms[9]", "remove": True}, {"at": "terms[9].id", "to": "x"}, {"at": "nothing.here", "remove": True}, {"at": "terms[0]", "remove": 1}, {"at": "", "to": 1}, {"at": "schema", "to": 1.5}, {"at": "schema", "to": None}, 7):
             with self.subTest(change), self.assertRaises(InvalidInput):
@@ -235,6 +242,12 @@ class ConsoleTests(SettingsCase):
         self.assertIn("changed since you opened it", self.refused("--with", self.write("new.toml", FILE), "--was", was))
         self.change({"at": "terms[0]", "remove": True}, more=("--was", self.result("settings", "show", self.config)["digest"]))
 
+    @unittest.skipIf(os.name == "nt", "Windows has no such rights")
+    def test_the_rights_of_the_file_stay(self):
+        self.config.chmod(0o640)
+        self.change({"at": "terms[0]", "remove": True})
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o640)
+
     def test_of_two_at_once_one_wins_and_the_other_is_told(self):
         was, start, told = self.result("settings", "show", self.config)["digest"], threading.Barrier(6), []
 
@@ -271,6 +284,9 @@ class ConsoleTests(SettingsCase):
         typed = mixed.replace("\r\n", "\n").replace('id = "refund"\n', 'id = "refund"\n# new line\n')
         self.cli("settings", "change", self.config, "--with", self.write("new.toml", typed))
         self.assertEqual(self.text(), mixed.replace('id = "refund"\r\n', 'id = "refund"\r\n# new line\r\n'))
+        self.config.write_bytes(settings.BOM + FILE.encode("utf-8"))
+        self.cli("settings", "change", self.config, "--with", self.write("new.toml", FILE + "\n# x"))
+        self.assertEqual(self.config.read_bytes(), settings.BOM + FILE.encode("utf-8") + b"\n# x", "the sign at the front stays, although no editor shows it")
         self.save(FILE)
         self.cli("settings", "change", self.config, "--with", self.write("new.toml", FILE + "\n# x"))
         self.assertEqual(self.text(), FILE + "\n# x")

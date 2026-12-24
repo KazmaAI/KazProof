@@ -20,7 +20,7 @@ from ....domain.errors import KazProofError
 from ....project import LIMIT, load_project
 from ....report.view import SINCE
 from ....storage.folder import LIST
-from . import IDENT, PROJECT, Action, Context, name, option, words
+from . import IDENT, PROJECT, Action, Context, option, words
 
 PREFIX, KEPT, OLD = "kazproof-window-", 20, 7 * 86400  # Files that were made for a download, and seconds after which those of a killed window are removed.
 DASHBOARD = "dashboard"
@@ -78,7 +78,7 @@ def _make(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     asked += [option("--in", x) for x in given.get("languages", ())] + [option("--as", x) for x in given.get("readers", ())]
     if kind != DASHBOARD:
         asked += [option(f"--{k}", x) for k in (*CHOICES, "source", "language") for x in given.get(k, ())]
-        asked += [option(flag, name(given[k])) for flag, k in (("--baseline", "baseline"), ("--compared-with", "compared")) if given.get(k)]
+        asked += [option(flag, given[k]) for flag, k in (("--baseline", "baseline"), ("--compared-with", "compared")) if given.get(k)]
         if given.get("audience"):
             asked += [option("--for", given["audience"]), *(option("--permissions", x) for x in [context.home.permissions(context.config)] if x)]  # No report but this one takes it.
     made = SHELF.folder()
@@ -114,12 +114,12 @@ def _look(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _earlier(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
-    found = context.run("settings", "show", PROJECT, option("--earlier", name(given["name"]))).result
+    found = context.run("settings", "show", PROJECT, option("--earlier", given["name"])).result
     return {k: found[k] for k in ("text", "problem")}
 
 
 def _change(context: Context, given: Mapping[str, Any], *more: str) -> Outcome:
-    was = option("--was", name(given["was"]))
+    was = option("--was", given["was"])
     if "edits" in given:
         return context.run("settings", "change", PROJECT, option("--edit", given["edits"]), was, *more)
     new = SHELF.folder() / "project.toml"
