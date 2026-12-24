@@ -567,12 +567,18 @@ class HeadTests(unittest.TestCase):
 
 
 class CoreTests(WindowCase, CauseCase):
-    def test_how_much_waits_is_what_the_console_says(self):
+    def test_how_much_waits_is_the_number_of_the_list(self):
+        """The same as in the console and on the page that lists it, also after a decision."""
         self.evaluate()
         project = self.known()
-        told = self.run_json("inbox", self.config, code=(0, 1, 3))["result"]["waiting"]
+        listed = lambda *more: self.result("review", "search", self.config, *more)
+        told = listed("--limit", "0")["waiting"]
         self.assertGreater(told, 0)
         self.assertEqual(self.ask("core.waiting", project=project), {"waiting": told})
+        self.assertEqual(self.ask("review.list", project=project, limit=0)["result"]["waiting"], told)
+        finding = next(x for x in listed("--limit", "200")["items"] if x["kind"] == "finding")
+        self.cli("review", "triage", self.config, finding["id"], "--status", "triaged", "--reason", "Seen", "--actor", "sam")
+        self.assertEqual(self.ask("core.waiting", project=project), {"waiting": told - 1})
         self.assertEqual(self.ask("core.waiting", ok=False, project="0123456789abcdef")["code"], 2)
         self.assertEqual(self.ask("core.waiting", ok=False)["code"], 2)
 
