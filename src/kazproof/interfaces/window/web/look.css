@@ -1,15 +1,15 @@
 /* Navy and one blue, by night and by day. The same colors as the window of KazT3. */
 :root { color-scheme: dark;
-  --ink: #EEF3FB; --muted: #9FB0C9; --accent: #2563EB; --accent-dark: #1D4ED8; --brand: #8AB8FF; --page: #0E1626; --shell: #121B2E; --line: #1E2D4A; --soft: #1B2945; --field: #0A1120; --edge: #2B3D63; --faint: #5D6F8A; --off: #243456; --off-ink: #C5D0E0; --knob: #2B4068;
+  --ink: #EEF3FB; --muted: #9FB0C9; --accent: #2563EB; --accent-dark: #1D4ED8; --brand: #8AB8FF; --page: #0E1626; --shell: #121B2E; --line: #1E2D4A; --soft: #1B2945; --field: #0A1120; --edge: #2B3D63; --faint: #5D6F8A; --bound: #5A6F95; --off: #243456; --off-ink: #C5D0E0; --knob: #2B4068;
   --ok: #34D399; --warn: #FBBF24; --error: #F87171; --none: #8B9BB3; --danger: #B42318; --danger-dark: #912018;
   --critical: #44181A; --critical-ink: #FCA5A5; --high: #43240F; --high-ink: #FDBA74; --medium: #3A3210; --medium-ink: #FDE047; --low: #1B2945; --low-ink: #C5D0E0; --good: #0F3327; --good-ink: #6EE7B7; --decide: #421A31; --decide-ink: #F9A8D4; --info: #0C2F49; --info-ink: #7DD3FC;
   --sans: "IBM Plex Sans", "IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif; --mono: Consolas, "Cascadia Mono", ui-monospace, monospace; }
 @media (prefers-color-scheme: light) { :root[data-look="system"] { color-scheme: light;
-  --ink: #0C1526; --muted: #55687E; --brand: #1D4ED8; --page: #FFFFFF; --shell: #F6F7F9; --line: #D6DCE7; --soft: #DBEAFE; --field: #FFFFFF; --edge: #CBD5E1; --faint: #98A2B3; --off: #E2E8F0; --off-ink: #334155; --knob: #C4CCD8;
+  --ink: #0C1526; --muted: #55687E; --brand: #1D4ED8; --page: #FFFFFF; --shell: #F6F7F9; --line: #D6DCE7; --soft: #DBEAFE; --field: #FFFFFF; --edge: #CBD5E1; --faint: #98A2B3; --bound: #7F8DA4; --off: #E2E8F0; --off-ink: #334155; --knob: #C4CCD8;
   --ok: #157347; --warn: #9A5B00; --error: #B42318; --none: #5E6E86;
   --critical: #FEE4E2; --critical-ink: #B42318; --high: #FFEDD5; --high-ink: #C2410C; --medium: #FEF7C3; --medium-ink: #854D0E; --low: #F2F4F7; --low-ink: #475467; --good: #DCFCE7; --good-ink: #157347; --decide: #FCE7F3; --decide-ink: #9D174D; --info: #E0F2FE; --info-ink: #075985; } }
 :root[data-look="light"] { color-scheme: light;
-  --ink: #0C1526; --muted: #55687E; --brand: #1D4ED8; --page: #FFFFFF; --shell: #F6F7F9; --line: #D6DCE7; --soft: #DBEAFE; --field: #FFFFFF; --edge: #CBD5E1; --faint: #98A2B3; --off: #E2E8F0; --off-ink: #334155; --knob: #C4CCD8;
+  --ink: #0C1526; --muted: #55687E; --brand: #1D4ED8; --page: #FFFFFF; --shell: #F6F7F9; --line: #D6DCE7; --soft: #DBEAFE; --field: #FFFFFF; --edge: #CBD5E1; --faint: #98A2B3; --bound: #7F8DA4; --off: #E2E8F0; --off-ink: #334155; --knob: #C4CCD8;
   --ok: #157347; --warn: #9A5B00; --error: #B42318; --none: #5E6E86;
   --critical: #FEE4E2; --critical-ink: #B42318; --high: #FFEDD5; --high-ink: #C2410C; --medium: #FEF7C3; --medium-ink: #854D0E; --low: #F2F4F7; --low-ink: #475467; --good: #DCFCE7; --good-ink: #157347; --decide: #FCE7F3; --decide-ink: #9D174D; --info: #E0F2FE; --info-ink: #075985; }
 
@@ -51,7 +51,7 @@ button { min-height: 34px; font: inherit; color: var(--ink); background: var(--s
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; padding: 7px 20px; } button.primary:hover { background: var(--accent-dark); } button.primary.danger { background: var(--danger); border-color: var(--danger); } button.primary.danger:hover { background: var(--danger-dark); } button.primary:disabled { background: var(--off); border-color: var(--off); color: var(--off-ink); }
 .link { display: inline-flex; min-height: 26px; background: none; border: 0; padding: 2px 0; color: var(--brand); font-weight: 700; text-align: start; text-decoration: none; } .link:hover { background: none; color: var(--ink); text-decoration: underline; } button.link:disabled { background: none; }
 button.small { min-height: 28px; padding: 3px 10px; gap: 6px; } .k-sign { display: inline-flex; }
-input, select, textarea { font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--edge); border-radius: 6px; padding: 6px 9px; max-width: 100%; min-height: 34px; } input:focus, select:focus, textarea:focus { border-color: var(--accent); } [aria-invalid=true] { border-color: var(--error); } ::placeholder { color: var(--muted); opacity: 1; }
+input, select, textarea { font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--bound); border-radius: 6px; padding: 6px 9px; max-width: 100%; min-height: 34px; } input:focus, select:focus, textarea:focus { border-color: var(--accent); } [aria-invalid=true] { border-color: var(--error); } ::placeholder { color: var(--muted); opacity: 1; }
 input[type=checkbox], input[type=radio] { width: 17px; height: 17px; min-height: 0; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
 .field { margin: 0 0 16px; } .field label { display: block; font-weight: 700; margin-block-end: 4px; } .field input[type=text], .field textarea { width: min(100%, 560px); } .field .muted { margin-block: 4px 0; }
 .tick { display: flex; align-items: flex-start; gap: 9px; padding: 4px 0; cursor: pointer; } .below { display: block; } .choose { border: 0; margin: 0 0 16px; padding: 0; } .choose legend { padding: 0; font-weight: 700; margin-block-end: 2px; }
@@ -79,7 +79,7 @@ del, ins { border-radius: 3px; padding: 0 3px; } del { background: var(--critica
 /* Lists */
 .rows { list-style: none; margin: 0; padding: 0; border-block-start: 1px solid var(--line); } .rows > li { padding: 9px 4px; border-block-end: 1px solid var(--line); } .rows > li > .row { margin: 0; }
 .pages { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; margin-block: 12px; } .pages p { margin: 0; } .paged[aria-busy=true] > div { opacity: .6; }
-.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; margin-block: 12px; } .filters label:not(.tick) > span { display: block; color: var(--muted); margin-block-end: 3px; } .filters .tick, .filters .link { min-height: 34px; align-items: center; }
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; margin-block: 12px; } .filters > * { min-width: 0; max-width: 100%; } .filters label:not(.tick) > span { display: block; color: var(--muted); margin-block-end: 3px; } .filters .tick, .filters .link { min-height: 34px; align-items: center; }
 
 /* Steps, and the foot with one primary button */
 .k-steps { display: flex; gap: 28px; } .k-steps aside { width: 225px; flex: none; } .k-steps aside h2 { margin-block-start: 0; color: var(--muted); } .k-steps ol { list-style: none; margin: 0; padding: 0; } .k-steps .k-side { flex: 1; min-width: 0; } .k-step { min-height: 40vh; }
@@ -106,7 +106,7 @@ progress { appearance: none; display: block; width: 100%; height: 6px; border: 0
 @media (max-width: 480px) { #menu > span:not(.icon), .brand:has(~ .drop #projects) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .panel { position: fixed; inset-inline: 16px !important; top: 64px; min-width: 0; width: auto; max-width: none; } }
 @media (max-height: 520px) { header, nav#side, .foot.sticks { position: static; } nav#side { height: auto; } }
 @media (pointer: coarse) { button, select, input:not([type=checkbox], [type=radio]) { min-height: 42px; } #side a, #side button { min-height: 44px; } }
-@media (prefers-contrast: more) { :root[data-look] { --edge: var(--muted); --line: var(--faint); } }
+@media (prefers-contrast: more) { :root[data-look] { --edge: var(--muted); --bound: var(--muted); --line: var(--faint); } }
 @media (prefers-reduced-motion: reduce) { .bar, #page[aria-busy=true]::before { animation: none; } #page[aria-busy=true]::before { opacity: 1; background: var(--accent); } }
 @media (forced-colors: active) { #side a, #side button, .k-steps ol button { border-inline-start-color: Canvas; } #side a[aria-current], .k-steps ol button[aria-current] { border-inline-start-color: Highlight; } button.primary { border: 2px solid ButtonText; } .bar, progress { border: 1px solid CanvasText; } .count { border: 1px solid CanvasText; } }
 @media print { header, nav#side, #work, #said, .foot { display: none !important; } }

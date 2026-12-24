@@ -67,6 +67,8 @@ class LookTests(unittest.TestCase):
         for name, look in (("dark", dark), ("light", {**dark, **chosen})):
             for ink, back in PAIRS:
                 self.assertGreaterEqual(contrast(number(look.get(ink, ink)), number(look[back])), LEAST, f"{name}: {ink} on {back}")
+            for back in ("page", "shell", "field"):  # Without this line nobody with weak eyes sees where a field is.
+                self.assertGreaterEqual(contrast(number(look.get("bound", look["edge"])), number(look[back])), 3, f"{name}: the border of a field on {back}")
         self.assertLess(contrast(number(dark["faint"]), number(dark["shell"])), LEAST)  # The calculation finds what is too weak.
         self.assertAlmostEqual(contrast((0, 0, 0), (255, 255, 255)), 21)
 
@@ -467,6 +469,14 @@ class PartTests(BrowserCase):
         self.page.wait("document.getElementById('told').textContent === 'It is saved'")
         self.press("Say bad")
         self.page.wait("document.getElementById('alarm').textContent === 'It could not be saved' && document.querySelectorAll('.note').length === 1")
+
+    def test_a_filter_with_a_long_name_stays_in_the_window(self):
+        self.page.js("document.querySelector('.content').prepend(app.parts.el('div', { class: 'filters' }, app.parts.el('label', {}, app.parts.el('span', {}, 'Document'), app.parts.select([['a', 'documents/' + 'a rather long folder name '.repeat(6)]], 'a'))))")
+        for language in ("ltr", "rtl"):
+            self.page.js(f"document.documentElement.dir = '{language}'")
+            for width in (320, 480, 720):
+                self.page.size(width)
+                self.assertLessEqual(self.page.js("document.documentElement.scrollWidth"), width, language)
 
     def test_a_note_covers_no_button_and_stays_with_its_page(self):
         for width in (1280, 360):
