@@ -637,7 +637,7 @@ class Words(unittest.TestCase):
             told = texts(language)
             for ours, theirs in (("since", "since"), ("severity", "severity"), ("standing", "kept standing"), ("question", "open")):
                 for key, value in VALUES[theirs].items():  # The words of the window have one word for a document, the report has two.
-                    self.assertEqual(told[f"approve.{ours}.{key}"], value[n].replace("وثائق", "مستندات"))
+                    self.assertEqual(told[f"approve.{ours}.{key}"], value[n])
 
     def test_no_word_of_a_document_can_become_markup(self):
         self.assertNotRegex(PAGE, r"innerHTML|outerHTML|insertAdjacent|document\.write|\bstyle(=|: [^\"])")

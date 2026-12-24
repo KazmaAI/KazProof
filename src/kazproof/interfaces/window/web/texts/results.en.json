@@ -81,7 +81,7 @@
  "results.findings": "Findings: {count}",
  "results.causes": "Several findings can have one cause. Causes: {count}",
  "results.differences": "Differences between documents: {count}",
- "results.questions": "Open questions: {count}",
+ "results.questions": "Other questions that wait for a decision: {count}",
  "results.severity.Critical": "Critical",
  "results.severity.High": "High",
  "results.severity.Medium": "Medium",

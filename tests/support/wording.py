@@ -206,7 +206,7 @@ RELATIONS = {
     "missing": ("Not on the page", "غير موجودة في الصفحة"), "extra": ("Additional step", "خطوة زائدة"), "order": ("Other order of the steps", "ترتيب آخر للخطوات"),
 }
 KINDS = {"checkable": ("Can be checked", "يمكن فحصها"), "procedure": ("Instruction", "تعليمات"), "narrative": ("Explanation", "شرح"), "example": ("Example", "مثال"), "unclassified": ("Not classified", "غير مصنّفة")}
-# Kinds of approved states, as in the reports. Only the first kind has another name there, "clean", which sounds as if the documents were right.
+# Kinds of approved states, as in the reports. The first one was called "clean" there, which sounds as if the documents were right.
 APPROVALS = {"clean": ("Approved, nothing open", "معتمدة ولا شيء مفتوح"), **{kind: VALUES["kept"][kind] for kind in ("exceptions", "provisional", "audit")}}
 FIXED = {"label": ("kind of approval", APPROVALS), "state": ("kind of approval", APPROVALS), "relation": ("difference", RELATIONS), "sort": ("kind of statement", KINDS), "disposition": ("kind of statement", KINDS)}
 SAID: dict[str, set[str]] = {}

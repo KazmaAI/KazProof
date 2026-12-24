@@ -161,7 +161,7 @@
  "approve.standing.superseded": "حلّ محله اعتماد لاحق",
  "approve.standing.revoked": "سُحب",
  "approve.question.recheck": "إجابات تحتاج إلى تأكيد جديد",
- "approve.question.undecided": "عبارات لا تحسمها أي قاعدة",
+ "approve.question.undecided": "لا قاعدة تحسمها",
  "approve.question.insufficient": "غير مثبتة",
  "approve.question.partial": "قورنت جزئيًا فقط",
  "approve.question.comparison": "مستندات متعارضة",

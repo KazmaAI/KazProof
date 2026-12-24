@@ -81,7 +81,7 @@
  "results.findings": "الملاحظات: {count}",
  "results.causes": "قد يكون لعدة ملاحظات سبب واحد. الأسباب: {count}",
  "results.differences": "الاختلافات بين المستندات: {count}",
- "results.questions": "الأسئلة المفتوحة: {count}",
+ "results.questions": "أسئلة أخرى تنتظر قرارًا: {count}",
  "results.severity.Critical": "حرجة",
  "results.severity.High": "عالية",
  "results.severity.Medium": "متوسطة",
