@@ -31,7 +31,8 @@ const at = (app, kind, id) => `${front(app)}/${kind}/${id}`;
 const own = (value, given = {}) => el("p", { dir: "auto", ...given }, value);
 const sides = (app, values = SIDES) => values.map((x) => [x, app.t(`correct.owner.${x}`)]);
 const severity = (app, value) => tag(app.t(`correct.severity.${value}`), value.toLowerCase());
-const day = (value) => value.slice(0, 10); // The program ends a wait at the begin of this day in UTC.
+// The program ends a wait at the begin of this day in UTC. The two signs keep the order of its parts after Arabic letters.
+const day = (value) => `\u2066${value.slice(0, 10)}\u2069`;
 const tail = (app, value) => (value ? el("span", { class: "muted" }, app.time(value)) : null);
 
 // A long list begins with its first members. The rest is one click away and is never left out silently.

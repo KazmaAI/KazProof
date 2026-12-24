@@ -26,6 +26,7 @@ from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
 from support.project import CONFIG, source_toml
 from support.window import WindowCase
+from test_release import SCENARIOS, ReleaseCase
 
 LONG = "Every export holds the name, the address, the telephone number and the notes of each customer, " * 12
 FILES = {
@@ -482,18 +483,49 @@ class AfterwardsTests(CorrectCase):
         self.assertEqual([v["outcome"] for v in self.see("fix", fix=fix["id"])["fix"]["verifications"]], ["failed"])
 
     def test_a_place_that_somebody_has_to_read(self):
-        """No rule can judge the new words, and whoever verifies says for this place that they read it."""
+        """No rule can judge the new words, and a verification alone does not make them right."""
         fix = self.approved("MB")
         self.edit("help/en/export.html", "at most twenty-five MB", "at most twenty MB")
         found = self.do("applied", id=fix["id"])["fix"]
         self.person("Ann")
-        if found["places"][0]["state"] == "inspect":
-            self.assertFalse(self.do("verify", fix=fix["id"], reason="Read")["verified"])
-            done = self.do("verify", fix=fix["id"], reason="Read", inspected=[found["places"][0]["occurrence"]])
-            self.assertTrue(done["verified"])
-        else:
-            self.assertEqual(found["places"][0]["state"], "review")
-            self.assertFalse(self.do("verify", fix=fix["id"], reason="Read")["verified"])
+        self.assertEqual(found["places"][0]["state"], "review")
+        self.assertFalse(self.do("verify", fix=fix["id"], reason="Read")["verified"])
+
+
+class ReadingTests(WindowCase, ReleaseCase):
+    """The product breaks a promise of the policy, and somebody deletes the promise. No rule can say whether nobody promises it any more."""
+
+    def test_whoever_verifies_says_what_they_read(self):
+        self.prepare()
+        self.step(SCENARIOS["only the Regulated plan gets 14 days"])
+        project = self.known(self.config)
+        self.ask("person.set", person="Sam")
+        row = next(x for x in self.ask("correct.list", project=project)["proposals"] if x["places"] == ["policy/support.md:3"])
+        self.job("correct.confirm", project=project, ids=[row["id"]], reason="Read it")
+        policy, claims = self.root / "policy/support.md", self.root / "claims.toml"
+        policy.write_text(policy.read_text(encoding="utf-8").replace("Records on the Regulated plan are kept for 30 days.", "Ask us about the Regulated plan."), encoding="utf-8", newline="\n")
+        parts = claims.read_text(encoding="utf-8").split("\n[[claims]]\n")
+        claims.write_text("\n[[claims]]\n".join(p for p in parts if not p.startswith('id = "duty"')), encoding="utf-8", newline="\n")
+        self.cli("snapshot", self.config, code=None)
+        self.cli("claims", self.config, claims, code=None)
+        self.ask("person.set", person="Lee")
+        fix = self.job("correct.applied", project=project, id=row["id"])["outcome"]["result"]["fix"]
+        self.assertEqual(fix["states"], {"inspect": 1})
+        self.ask("person.set", person="Ann")
+        with Browser() as page:
+            page.open(self.address(f"/project/{project}/correct/fix/{fix['id']}"))
+            page.wait("document.querySelector('.decision > .field textarea')")
+            page.fill(".decision > .field textarea", "Read the policy")
+            page.click("button.primary", "Verify the correction")
+            page.wait("document.getElementById('page').innerText.includes('Places that only a person can check')")
+            self.assertNotEqual(self.ask("correct.fix", project=project, fix=fix["id"])["fix"]["status"], "verified")  # Nobody said yet that they read it.
+            page.fill(".decision > .field textarea", "Read the policy, nothing promises it")
+            page.click(".decision fieldset label")
+            page.click("button.primary", "Verify the correction")
+            page.wait("document.getElementById('page').innerText.includes('Places that no rule could check and a person read: 1')")
+            self.assertEqual(page.errors, [])
+        done = self.ask("correct.fix", project=project, fix=fix["id"])["fix"]
+        self.assertEqual((done["status"], done["verifier"], done["verifications"][-1]["places"][0]["verdict"]), ("verified", "Ann", "inspected"))
 
 
 class TextTests(unittest.TestCase):
@@ -553,11 +585,16 @@ class PageTests(CorrectCase):
         self.says("Now a person changes the documents.")
         self.says("KazProof never changes your documents.")
         self.assertEqual([h["status"] for h in self.see("fix", fix=fix)["fix"]["history"]], ["proposed", "approved"])
+        self.assertEqual(len([x for x in page.asked if x.endswith("/api/start/correct.approve")]), 1)  # The program would refuse the others. They were never sent.
         page.click("button.primary", "Read the documents again")
         self.says("KazProof did not do that")
         self.change()
         page.click("button.primary", "Read the documents again")
         self.says("What KazProof found when it read again")
+        self.person("Sam")
+        self.open(f"/fix/{fix}")
+        self.says("You wrote a part of this correction, so somebody else has to verify it.")
+        self.assertNotIn("Verify the correction", page.js("[...document.querySelectorAll('button')].map(b => b.innerText).join('|')"))
         self.person("Ann")
         self.open(f"/fix/{fix}")
         page.fill(".decision > .field textarea", "Read every page")
@@ -598,6 +635,7 @@ class PageTests(CorrectCase):
                     page.js("document.querySelectorAll('details').forEach(d => { d.open = true; })")
                     self.assertEqual(page.js("document.documentElement.dir"), "rtl" if language == "ar" else "ltr")
                     self.assertLessEqual(page.js("document.documentElement.scrollWidth"), width)
+                    self.assertEqual(page.js("[...document.querySelectorAll('.card, .change, .side, .words, .patch, .line, .stages button, .way li')].filter(x => x.scrollWidth > x.clientWidth + 1).map(x => x.className + ': ' + x.innerText.slice(0, 60))"), [])  # Nothing is cut off.
                     self.assertEqual(page.js("[...document.querySelectorAll('#page input, #page select, #page textarea')].filter(x => !x.labels.length).length"), 0)
                     self.assertEqual(page.js("[...document.querySelectorAll('#page button')].filter(x => !x.innerText.trim() && !x.ariaLabel && x.offsetParent).length"), 0)
                     self.assertEqual(page.js("document.querySelectorAll('#page img, #page b, #page script').length"), 0)
@@ -615,6 +653,36 @@ class PageTests(CorrectCase):
         lines = self.page.js("[...document.querySelectorAll('.patch .line')].map(l => [l.dataset.kind, l.children[0].innerText, l.children[1].textContent, getComputedStyle(l.children[1]).direction])")
         self.assertIn(["new", "+", "تُحفظ السجلات لمدة 14 يومًا.", "rtl"], lines)
         self.assertIn(["old", "−", "Records are kept for **30** days.", "ltr"], lines)
+
+    def test_words_of_a_person_run_in_their_own_direction(self):
+        """An Arabic reason in the English window, and an English one in the Arabic window."""
+        cause = self.cause()
+        self.do("owner", cause=cause, owner="product", dispute=False, reason="ننتظر الإصدار 5.")
+        for language in ("en", "ar"):
+            self.ask("person.set", language=language)
+            self.open(f"/cause/{cause}")
+            self.page.js("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+            seen = self.page.js("[...document.querySelectorAll('.past p')].map(p => [p.textContent, getComputedStyle(p).direction])")
+            self.assertEqual(seen, [["ننتظر الإصدار 5.", "rtl"], ["Read all of them", "ltr"]])
+
+    def test_dates_keep_their_order_in_arabic(self):
+        """After Arabic letters a browser would turn 2099-01-31 around and show 31-01-2099."""
+        cause = self.cause()
+        self.do("wait", cause=cause, until="2099-01-31", reason="Later")
+        self.ask("person.set", language="ar")
+        self.addCleanup(self.ask, "person.set", language="en")
+        self.open(f"/cause/{cause}")
+        self.page.js("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+        seen = self.page.js("""(() => {
+          const found = [], walk = document.createTreeWalker(document.getElementById('page'), NodeFilter.SHOW_TEXT);
+          for (let node = walk.nextNode(); node; node = walk.nextNode()) for (const x of node.data.matchAll(/\\d{4}-\\d\\d-\\d\\d/g)) {
+            const at = (from, to) => { const r = document.createRange(); r.setStart(node, x.index + from); r.setEnd(node, x.index + to); return r.getBoundingClientRect().left; };
+            found.push([x[0], at(0, 4) < at(5, 7) && at(5, 7) < at(8, 10)]);
+          }
+          return found; })()""")
+        self.assertGreater(len(seen), 4)  # the head, every finding, and the history
+        self.assertIn("2099-01-31", [x for x, _ in seen])
+        self.assertEqual([x for x, right in seen if not right], [])
 
     def test_what_a_verification_proves(self):
         """A check that finds the old mistake proves something. The page says so for the former state, and never the opposite."""
@@ -663,10 +731,12 @@ class PageTests(CorrectCase):
         self.page.click("button", "Download the change")
         self.page.wait("document.getElementById('said').innerText.includes('help.patch')")
         for _ in range(100):
-            if (folder / "help.patch").is_file():
+            try:
+                loaded = (folder / "help.patch").read_text(encoding="utf-8")
                 break
-            time.sleep(0.05)
-        self.assertEqual((folder / "help.patch").read_text(encoding="utf-8"), self.see("fix", fix=fix["id"])["fix"]["patches"]["help"])
+            except OSError:
+                time.sleep(0.05)  # The browser still writes it.
+        self.assertEqual(loaded, self.see("fix", fix=fix["id"])["fix"]["patches"]["help"])
         self.page.click("button", "Copy the new words")
         self.page.wait("[...document.querySelectorAll('.item button')].some(b => ['Copied', 'Not copied'].includes(b.innerText.trim()))")
         self.calm()
