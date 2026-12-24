@@ -77,4 +77,6 @@ def parse_xml(data: bytes) -> Xml:
         parser.Parse(data, True)
     except expat.ExpatError as error:
         raise Malformed(f"not well-formed XML: {expat.errors.messages[error.code]}, line {error.lineno}") from None
+    except (LookupError, ValueError):  # Python does not know the encoding, or not for XML.
+        raise Malformed("the XML has an unknown encoding") from None
     return result[0]

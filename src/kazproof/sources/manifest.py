@@ -24,9 +24,13 @@ _TYPES = {".md": "text/markdown", ".markdown": "text/markdown", ".mdx": "text/ma
           ".csv": "text/csv", ".tsv": "text/tab-separated-values", ".ini": "text/x-ini", ".cfg": "text/x-ini",
           ".properties": "text/x-java-properties", ".env": "text/x-env", ".py": "text/x-python", ".xml": "application/xml",
           ".pdf": "application/pdf", ".hocr": "text/vnd.hocr+html", ".sh": "text/x-shellscript",
-          ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"}
+          **{f".{end}": f"application/vnd.openxmlformats-officedocument.{kind}" for end, kind in (
+              ("docx", "wordprocessingml.document"), ("dotx", "wordprocessingml.template"), ("xlsx", "spreadsheetml.sheet"), ("xltx", "spreadsheetml.template"),
+              ("pptx", "presentationml.presentation"), ("potx", "presentationml.template"), ("ppsx", "presentationml.slideshow"))},
+          **{f".{end}": f"application/vnd.ms-{kind}.macroenabled.12" for end, kind in (
+              ("docm", "word.document"), ("dotm", "word.template"), ("xlsm", "excel.sheet"), ("xltm", "excel.template"), ("xlsb", "excel.sheet.binary"),
+              ("pptm", "powerpoint.presentation"), ("potm", "powerpoint.template"), ("ppsm", "powerpoint.slideshow"))},
+          ".doc": "application/msword", ".xls": "application/vnd.ms-excel", ".ppt": "application/vnd.ms-powerpoint"}
 
 
 def media_type(path: str) -> str:

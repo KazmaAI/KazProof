@@ -127,7 +127,7 @@ class StructuredTests(unittest.TestCase):
         for kind, text in [("application/json", f'{{"a": {many}}}'), ("application/json", f'{{"a": 1e{many}}}'), ("application/jsonl", f'{{"a": {many}}}\n'), ("application/toml", f"a = {many}\n"), ("application/yaml", f"a: {many}\n"), ("application/yaml", f"a: 1e{many}\n")]:
             with self.subTest(kind=kind, text=text[:12]), self.assertRaisesRegex(Malformed, "cannot be read"):
                 parse(text, kind)
-        for body in (b'<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>', b"<a><b></a>", b""):
+        for body in (b'<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>', b"<a><b></a>", b"", *(b'<?xml version="1.0" encoding="%s"?><a>b</a>' % x for x in (b"no-such-code", b"utf-7", b"shift_jis"))):
             with self.assertRaises(Malformed):
                 parse_xml(body)
 

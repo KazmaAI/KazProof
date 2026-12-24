@@ -16,9 +16,15 @@ from .python import Module
 from .regions import Block, Document, Outline
 from .scans import SCANS, Recognize, read_scan
 from .scans import VERSION as SCAN_VERSION
+from .sheets import VERSION as SHEET_VERSION
+from .sheets import read_sheets
+from .slides import VERSION as SLIDE_VERSION
+from .slides import read_slides
 from .structured import PARSERS, Malformed, parse
 from .text import Text
 from .transcript import TooMuch, Transcript
+from .word import VERSION as WORD_VERSION
+from .word import read_word
 
 VERSION = "4"  # Part of every cache key. Raise it when a reader interprets the same bytes differently.
 
@@ -99,7 +105,14 @@ class Transcriber:
     pictures: bool = False
 
 
-TRANSCRIBERS: dict[str, Transcriber] = {HOCR: Transcriber("hocr", HOCR_VERSION, read_hocr)}
+_OPEN, _MACROS = "application/vnd.openxmlformats-officedocument.", ".macroenabled.12"
+# With templates and files that hold macros. The readers of Office also know the older formats: they tell that such a file has to be saved in the current one.
+OFFICE = {
+    Transcriber("word", WORD_VERSION, read_word): (*(f"{_OPEN}wordprocessingml.{x}" for x in ("document", "template")), *(f"application/vnd.ms-word.{x}{_MACROS}" for x in ("document", "template")), "application/msword"),
+    Transcriber("excel", SHEET_VERSION, read_sheets): (*(f"{_OPEN}spreadsheetml.{x}" for x in ("sheet", "template")), *(f"application/vnd.ms-excel.{x}{_MACROS}" for x in ("sheet", "template", "sheet.binary")), "application/vnd.ms-excel"),
+    Transcriber("powerpoint", SLIDE_VERSION, read_slides): (*(f"{_OPEN}presentationml.{x}" for x in ("presentation", "template", "slideshow")), *(f"application/vnd.ms-powerpoint.{x}{_MACROS}" for x in ("presentation", "template", "slideshow")),
+                                                            "application/vnd.ms-powerpoint")}
+TRANSCRIBERS: dict[str, Transcriber] = {HOCR: Transcriber("hocr", HOCR_VERSION, read_hocr), **{kind: by for by, kinds in OFFICE.items() for kind in kinds}}
 SCAN = Transcriber("scan", SCAN_VERSION, read_scan, pictures=True)
 
 
