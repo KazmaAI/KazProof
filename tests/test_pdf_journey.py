@@ -12,6 +12,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.extract.pdf import read_pdf
 from kazproof.project import load_project
 from kazproof.storage.store import Store
+from support import placed
 from support.paper import WIDE, Paper, line, simple
 from support.project import ProjectCase, source_toml
 from test_live import LiveProjectCase, page
@@ -107,17 +108,7 @@ class JourneyTests(PdfCase):
 
     def test_every_report_names_the_place(self):
         self.judged()
-        self.cli("report", self.config, "--output", self.base / "out", *(x for f in ("html", "markdown", "json", "csv", "sarif") for x in ("--format", f)), code=None)
-        for name in ("report.en.md", "report.en.html", "report.json", "findings.csv", "report.sarif"):
-            [file] = (self.base / "out").rglob(name)
-            text = file.read_text(encoding="utf-8").replace("<wbr>", "")
-            self.assertIn("leaflet.pdf", text, name)
-            if name == "report.json":
-                [spot] = [x["spot"] for x in json.loads(text)["places"] if x["id"] == "occ:leaflet"]
-                self.assertEqual((spot["page"], spot["pointer"], spot["start_line"]), (2, "box 20 70 152 84", None))
-            else:
-                self.assertIn("box 20 70 152 84", text, name)
-                self.assertIn("page 2", text, name)
+        placed.check(self, "occ:leaflet", "help/leaflet.pdf", 2, "box 20 70 152 84", {"en": "page 2", "ar": "الصفحة 2"})
 
     def test_documents_are_compared_with_each_other(self):
         self.cli("snapshot", self.config)
