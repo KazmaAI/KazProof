@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -22,6 +23,7 @@ from kazproof.report.texts import VALUES
 from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
 from support.desk import AR, KEPT, MARKED, SCRIPT, DeskCase
+from support.office import docx, par, run
 from support.models import AssistCase, Fake, quoting
 from support.window import WindowCase
 
@@ -251,6 +253,24 @@ class PageTests(ReviewCase):
         self.page.click(".empty button")
         self.ready("document.querySelectorAll('.review-open').length === 7")
         self.assertEqual(self.at(), "")
+
+    def test_a_place_in_a_word_file(self):
+        """The file and the paragraph, as somebody finds them, and the exact place for whoever needs it."""
+        path = self.base / "help/en/seats.docx"
+        path.write_bytes(docx(par(run("Seats")) + par(run("A book is returned within 25 days."))))
+        for name in ("extract", "compare", "audit"):
+            self.cli(name, self.config, code=None)
+        found = [x["id"] for x in self.search("--state", "all", "--limit", "200")["items"] if "seats.docx" in x["place"]]
+        self.assertTrue(found)
+        for language, words, exact in (("en", "help/en/seats.docx, paragraph 2", "Exact place"), ("ar", "help/en/seats.docx، الفقرة 2", "الموضع الدقيق")):
+            with self.subTest(language):
+                self.open(f"/finding/{found[0]}", language)
+                self.assertIn(words, self.page.text(".review-side figcaption").replace("\u2068", "").replace("\u2069", ""))
+                self.assertEqual(self.page.js("document.querySelector('.review-side .review-place').title"), "help/en/seats.docx word/document.xml /body/p[2]")
+                self.assertIn(exact, self.page.text(".review-side"))
+                self.assertEqual(self.page.errors, [])
+                if out := os.environ.get("SHOTS"):
+                    self.page.picture(f"{out}/word-{language}.png")
 
     def test_what_an_earlier_audit_brought(self):
         """She found it, not this person and not this program, and she named what she found, where, and why one of them does not count."""
