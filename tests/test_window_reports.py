@@ -519,6 +519,15 @@ class FrameTests(WindowCase):
         for wrong in ({"a": "x" * 5001}, {"b": "x" * 4001}):
             self.assertIn("longer than", shape.problem(wrong, rule))
 
+    def test_a_pattern_keeps_its_order_inside_of_arabic_words(self):
+        """Without these marks `ar/**` is drawn from right to left, and somebody would type what they see."""
+        found = 0
+        for name, text in json.loads((WEB / "texts/reports.ar.json").read_text(encoding="utf-8")).items():
+            for pattern in re.findall(r"[\w.*/-]*[*/][\w.*/-]*[\w*]", re.sub("\u2066[^\u2066\u2069]*\u2069", lambda m: "" if "/" in m[0] else m[0], text)):
+                self.fail(f"{name}: {pattern}")
+            found += len(re.findall("\u2066[^\u2069]*/[^\u2069]*\u2069", text))
+        self.assertGreater(found, 4)
+
     def test_every_word_that_the_page_puts_together(self):
         known = json.loads((WEB / "texts/reports.en.json").read_text(encoding="utf-8")).keys()
         parts = {"reports.kind": reports.KINDS, "reports.for": reports.KINDS, "reports.effect": settings.EFFECTS, "reports.detail": DETAILS, "reports.table": ("findings", "statements", "evidence", "causes", "open", "sources", "totals"),
@@ -719,11 +728,15 @@ class SettingsPageTests(SettingsCase, WindowCase):
             page.open(self.address(f"/project/{self.ident}/settings/permissions"))
             page.wait("document.body.dataset.ready")
             page.js("import('/app.js').then(({ app }) => { app.pick = async (given) => { window.picked = given; return 'C:/nowhere/at all'; }; app.go(location.hash.slice(1)); })")
+            page.click(".name-folder button", "السماح بهذا المجلد")
+            page.wait("!!document.querySelector('.card [role=alert] p')")
+            self.assertIn("مجلد المصدر far", page.text(".card [role=alert]"))
+            self.assertFalse(page.js("!!document.querySelector('.card [role=alert] [lang=en]')"), "no words of the console for an empty field")
             page.click(".name-folder button", "اختيار مجلد…")
             page.wait("document.querySelector('.name-folder input').value === 'C:/nowhere/at all'")
             self.assertEqual(page.js("[picked.show, picked.title]"), ["folders", "مجلد المصدر far"])
             page.click(".name-folder button", "السماح بهذا المجلد")
-            page.wait("!!document.querySelector('.card [role=alert] p')")
+            page.wait("!!document.querySelector('.card [role=alert] [lang=en]')")
             self.assertIn("تعذّر السماح بهذا المجلد", page.text(".card [role=alert]"))
             self.assertEqual(page.js("(() => { const e = document.querySelector('.card [role=alert] [lang=en]'); return [e.dir, e.innerText.length > 10]; })()"), ["ltr", True])
             self.assertFalse(self.home.permissions_place(self.config).exists())

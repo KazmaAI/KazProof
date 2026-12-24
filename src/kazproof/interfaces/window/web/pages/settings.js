@@ -285,6 +285,7 @@ function permissions(root, app, file) {
       const box = input("", { dir: "ltr" }), why = el("div", { role: "alert", tabindex: "-1" });
       const go = button(may("folder.allow"), app.attempt(async () => {
         why.replaceChildren();
+        if (!box.value.trim()) { why.replaceChildren(el("p", {}, state("error", app.t("app.needed", { name: may("folder", { name: x }) })))); box.focus(); return; }
         try { await app.start("folders.permit", { project: app.project, folders: [{ source: x, path: box.value.trim() }] }, { title: may("folder.saving") }); }
         catch (problem) { if (elsewhere(problem)) throw problem; why.replaceChildren(el("p", {}, state("error", may("folder.failed"))), program(app, problem.message)); why.focus(); return; }
         app.say(may("folder.done"));
