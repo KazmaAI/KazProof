@@ -77,7 +77,7 @@ function folderField(app, label, hint, value = "") {
     const path = await app.pick({ show: "folders", title: label, path: node.value.trim() });
     if (path) { node.value = path; node.dispatchEvent(new Event("input")); }
     node.focus();
-  }), { "aria-label": `${app.t("approve.folder.pick")}: ${label}` }) : null;
+  }), { class: "care-pick", "aria-label": `${app.t("approve.folder.pick")}: ${label}` }) : null;
   const whole = field(label, node, hint);
   if (pick) node.after(" ", pick);
   return { node: whole, value: () => node.value.trim(), input: node };

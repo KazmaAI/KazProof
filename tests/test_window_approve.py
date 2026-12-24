@@ -653,7 +653,7 @@ class InTheBrowser(ApproveCase):
             self.assertIn(self.t("now.nothing"), page.text())
             self.audit(code=0)
             self.go(page, "approve/freeze")
-            page.fill("textarea", hostile)
+            page.fill(".content textarea", hostile)
             page.click("button", self.t("freeze.do"))
             page.wait("!!document.querySelector('.care-answer .card')")
             self.assertIn(self.t("open.none"), page.text())
@@ -671,7 +671,7 @@ class InTheBrowser(ApproveCase):
             page.wait(f"document.querySelector('.care-answer').innerText.includes({json.dumps(self.t('compare.same'))})")
             self.fine(page)
             self.go(page, "approve/back")
-            page.fill("textarea", "Too early")
+            page.fill(".content textarea", "Too early")
             before = self.events()
             page.click("button.primary", self.t("back.do"))
             page.wait("!!document.querySelector('dialog')")
@@ -688,10 +688,10 @@ class InTheBrowser(ApproveCase):
         self.audit(code=0)
         with Browser(width=400) as page:
             self.go(page, "care/backup")
-            page.fill(".field input", "saves")
+            page.fill(".content .field input", "saves")
             page.click("button.primary", self.t("backup.do"))
             page.wait(f"document.body.innerText.includes({json.dumps(self.t('said.path'))})")
-            page.fill(".field input", str(self.saves))
+            page.fill(".content .field input", str(self.saves))
             page.click("button.primary", self.t("backup.do"))
             page.wait(f"document.body.innerText.includes({json.dumps(self.t('backup.done'))})", 60)
             self.fine(page)
@@ -700,7 +700,7 @@ class InTheBrowser(ApproveCase):
             self.go(page, "care")
             self.assertIn(self.t("since.backup", count=1), page.text())
             self.go(page, "care/restore")
-            self.assertEqual(page.js("document.querySelector('.field input').value"), str(copy))
+            self.assertEqual(page.js("document.querySelector('.content .field input').value"), str(copy))
             page.click("button", self.t("look.do"))
             page.wait("document.querySelectorAll('.care-step').length === 2", 60)
             self.fine(page)
@@ -730,7 +730,7 @@ class InTheBrowser(ApproveCase):
             self.assertEqual(self.events(), before)
             self.go(page, "care/clean")
             replaced, = self.look("care.about")["needless"]
-            page.js("document.querySelector('input[type=checkbox]').click()")
+            page.js("document.querySelector('.content input[type=checkbox]').click()")
             page.click("button.primary", self.t("clean.do"))
             page.wait("!!document.querySelector('dialog')")
             self.assertIn(self.t("clean.undo"), page.text("dialog"))
@@ -747,7 +747,7 @@ class InTheBrowser(ApproveCase):
             self.assertEqual(page.js(button), (WEB / "picker.js").is_file())
             if not page.js(button):
                 return
-            page.fill(".field input", str(self.saves))
+            page.fill(".content .field input", str(self.saves))
             for answer, then in (("foot button:not(.primary)", str(self.saves)), ("foot button.primary", str(self.saves / "inner"))):
                 page.click(".content button", self.t("folder.pick"))
                 page.wait("!!document.querySelector('dialog.picker button.primary:not(:disabled)')")
@@ -755,7 +755,7 @@ class InTheBrowser(ApproveCase):
                 page.fill("dialog.picker input", str(self.saves / "inner"))
                 page.click(f"dialog.picker .{answer}")
                 page.wait("!document.querySelector('dialog')")
-                self.assertEqual(page.js("document.querySelector('.field input').value"), then)
+                self.assertEqual(page.js("document.querySelector('.content .field input').value"), then)
             self.fine(page)
 
     def test_a_person_with_a_damaged_project_lands_here(self):
