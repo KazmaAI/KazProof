@@ -159,26 +159,31 @@ class DoorTests(WindowCase):
                         time.sleep(0.05)
             self.assertLess(time.monotonic() - began, 15)
 
+    def until(self, true, seconds: float = 60) -> None:
+        end = time.monotonic() + seconds
+        while not true():
+            self.assertLess(time.monotonic(), end, "never true")
+            time.sleep(0.005)
+
+    @patch.object(server, "HEAD", 600.0)
     def test_many_connections(self):
-        lines = [socket.create_connection(("127.0.0.1", self.port), timeout=10) for _ in range(150)]
+        busy = lambda: sum(x.busy for x in list(self.server.lines.values()))  # noqa: E731
+        lines = [socket.create_connection(("127.0.0.1", self.port), timeout=60) for _ in range(150)]
         try:
             for _ in range(3):  # Connections that say nothing make room.
                 self.assertEqual(self.send("POST", "/api/ask/projects.list", b"{}")[0], 200)
             self.assertLessEqual(len(self.server.lines), server.LINES)
-            for _ in range(server.STRANGERS):  # And now all of them are in the middle of a request.
-                lines.append(socket.create_connection(("127.0.0.1", self.port), timeout=10))
+            for n in range(server.STRANGERS):  # And now all of them are in the middle of a request, and none of them runs out of time.
+                lines.append(socket.create_connection(("127.0.0.1", self.port), timeout=60))
                 lines[-1].sendall(b"GET / HTTP/1.1\r\n")
-            until = time.monotonic() + 10
-            while sum(x.busy for x in list(self.server.lines.values())) < server.STRANGERS and time.monotonic() < until:
-                time.sleep(0.01)
+                self.until(lambda n=n: busy() > n)
             answer = self.raw(self.head("GET", "/"))
+            self.assertEqual(busy(), server.STRANGERS)
             self.assertTrue(answer.startswith(b"HTTP/1.1 503 ") and b"try again" in answer, answer)
         finally:
             for line in lines:
                 line.close()
-        until = time.monotonic() + 10
-        while self.server.lines and time.monotonic() < until:
-            time.sleep(0.01)
+        self.until(lambda: not self.server.lines)
         self.assertEqual(self.send("GET", "/")[0], 200)
 
     def test_deep_and_strange_json(self):

@@ -283,7 +283,7 @@ function frame(path) {
     ...others.map((x) => el("a", { href: `#/project/${x.id}`, on: { click: close } }, el("span", { dir: "auto" }, x.name), el("span", { class: "muted", dir: "ltr" }, x.path))),
     el("a", { href: "#/", on: { click: close } }, app.t("app.allprojects")),
   ], { id: "projects", title: app.t("app.changeproject") });
-  const own = parts.drop([parts.icon("settings"), el("span", {}, app.t("app.settings"))], () => {
+  const own = parts.drop([parts.icon("language"), el("span", {}, app.t("app.settings"))], () => {
     const person = parts.input(app.person, { id: "person", dir: "auto", autocomplete: "name", maxlength: 200, on: { change: app.attempt(async () => { Object.assign(app, await app.ask("person.set", { person: person.value.trim() }), { language: app.language }); app.say(app.t("app.person.saved")); }) } });
     return [
       parts.field(app.t("app.language"), parts.select([["en", "English"], ["ar", "العربية"]], app.language, { id: "language", on: { change: app.attempt((e) => app.settings({ language: e.target.value })) } })),

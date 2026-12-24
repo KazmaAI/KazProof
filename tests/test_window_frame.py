@@ -242,6 +242,14 @@ class FrameTests(BrowserCase):
         self.page.click("#side a", "Help")
         self.page.wait("!document.querySelector('#side').innerText.includes('second-help')")
 
+    def test_no_two_places_have_one_name(self):
+        for language in ("en", "ar"):
+            self.home.set(language=language)
+            self.sample(self.page, f"/project/{self.project}")
+            names = self.page.js("[...document.querySelectorAll('#side a, #side button, header .drop > button, #menu')].map((x) => (x.querySelector('.count')?.remove(), x.textContent.trim()))")
+            self.assertGreater(len(names), 7)
+            self.assertEqual(sorted(names), sorted(set(names)), language)
+
     def test_how_much_waits(self):
         asked = []
         self.window.actions["core.waiting"] = Action("core.waiting", "", {"project": {"type": "string"}}, lambda context, given: asked.append(1) or {"waiting": 1234})
@@ -261,7 +269,7 @@ class FrameTests(BrowserCase):
         self.page.do("Input.insertText", text="Omar")
         self.page.press("Escape")  # Whatever closes the list, a name that was typed is kept.
         self.page.wait("document.querySelector('#said').innerText.includes('Your name is saved')")
-        self.assertEqual((home.Home(self.home.place).person, self.focus()), ("Omar", "Settings"))
+        self.assertEqual((home.Home(self.home.place).person, self.focus()), ("Omar", "Language and look"))
         self.assertEqual(self.page.js("document.querySelectorAll('header input, header select').length"), 0)  # A page never meets fields that nobody sees.
         self.page.click(".note button", "Close")
         self.page.click("#own")
@@ -296,7 +304,7 @@ class FrameTests(BrowserCase):
         self.page.size(400)
         self.sample(self.page, f"/project/{self.project}")
         self.assertLess(self.page.js("document.querySelector('header').offsetHeight"), 70)  # One row.
-        self.assertEqual(self.page.js("[...document.querySelectorAll('header > a, header .drop > button, #menu')].map((x) => x.innerText.trim())"), ["Menu", "KazProof", "sample-help", "Settings"])
+        self.assertEqual(self.page.js("[...document.querySelectorAll('header > a, header .drop > button, #menu')].map((x) => x.innerText.trim())"), ["Menu", "KazProof", "sample-help", "Language and look"])
         self.begin()
         self.page.wait("document.querySelector('.working')?.checkVisibility()")
         self.page.click("#menu")
