@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import lru_cache
 import re
 
 from .document import Inline, Name, Text, visible
+from .sentences import ALL
 from .texts import ARABIC_UNITS, SENTENCES, VALUES, amount
 
 _UNITS = {"business day": "workday", "°C": "celsius", "°F": "fahrenheit", "feet": "foot", "inches": "inch"}
@@ -98,7 +100,59 @@ _PATTERNS: tuple[tuple[str, str, tuple[Callable[[str], str | None], ...]], ...] 
 )
 _KNOWN = [(re.compile(pattern, re.S), said, blanks) for pattern, said, blanks in _PATTERNS]
 
+# Records and their states inside of a sentence. Nobody in front of the window knows their numbers.
+RECORDS = {"fix": "هذا التصحيح", "cause": "هذا السبب المشترك", "finding": "هذه الملاحظة", "occ": "هذه العبارة", "claim": "هذه العبارة", "decision": "هذه الإجابة", "baseline": "هذه الحالة", "comparison": "هذا الاختلاف", "evidence": "هذا الدليل", "selector": "هذا الدليل",
+           "proposal": "هذا الاقتراح", "packet": "هذا العمل"}
+KINDS = {"remediation": "تصحيح", "cause": "سبب مشترك", "finding": "ملاحظة", "occurrence": "عبارة", "claim": "عبارة", "decision": "إجابة", "baseline": "حالة مجمّدة", "comparison": "اختلاف", "evidence": "دليل", "selector": "دليل", "proposal": "اقتراح", "packet": "عمل ينتظر قرارًا"}
+STATES = {**{k: v[1] for name in ("cause", "status", "correction") for k, v in VALUES[name].items()}, "accepted": "مقبولة كما هي", "dismissed": "مستبعد", "unanswered": "بلا إجابة", "outdated": "قديم", "answered": "أُجيب عنه"}
+_ID = r"[a-z_]+:[A-Za-z0-9][\w.:#/+-]*(?:@\d+)?"
 
+
+def _kind(text: str) -> str:
+    return KINDS.get(text, "شيء آخر")
+
+
+def _record(text: str) -> str:
+    return RECORDS.get(text.partition(":")[0], "هذا")
+
+
+def _quoted(text: str) -> str:
+    return sentence(text) or f"\u2068{visible(text)}\u2069"
+
+
+BLANKS: dict[str, tuple[str, Callable[[str], str]]] = {
+    "id": (_ID, _record), "state": ("|".join(map(re.escape, sorted(STATES, key=len, reverse=True))), STATES.__getitem__), "kind": (r"[a-z_]+", _kind), "n": (r"-?\d[\d.,]*", str), "s": (r"[A-Za-z ]*", str),
+    "day": (r"\d{4}-\d\d-\d\d(?:[T ][\d:.]+Z?)?", _apart), "name": (r"[^\s]+(?:, [^\s]+)*", _quoted), "said": (r".+?", _quoted), "x": (r".*?", _quoted)}
+
+
+def _compiled(english: str) -> re.Pattern[str]:
+    parts = re.split(r"\{(\w+)\}", english)
+    return re.compile("".join(f"({BLANKS[x][0]})" if n % 2 else re.escape(x) for n, x in enumerate(parts)), re.S)
+
+
+# The longest first, so that a sentence with few words of its own never takes one that has more.
+_FIXED = [(_compiled(x), [BLANKS[k][1] for k in re.findall(r"\{(\w+)\}", x)], said) for x, said in sorted(ALL.items(), key=lambda x: -len(re.sub(r"\{\w+\}", "", x[0]))) if "{" in x]
+
+
+def _fixed(text: str) -> str | None:
+    if (said := ALL.get(text)) is not None:
+        return said
+    for pattern, blanks, said in _FIXED:
+        if match := pattern.fullmatch(text):
+            return said.format(*(read(x) for read, x in zip(blanks, match.groups(), strict=True)))
+    return None
+
+
+def _several(text: str) -> str | None:
+    """Fixed sentences that follow each other, such as why no rule could write a passage and what is wrong with it."""
+    parts = re.split(r"(?<=[.!?]) (?=[A-Z“])", text)
+    if len(parts) < 2:
+        return None
+    said = [sentence(x) for x in parts]
+    return None if None in said else " ".join(f"{x.rstrip('.')}." for x in said if x)
+
+
+@lru_cache(4096)
 def sentence(text: str) -> str | None:
     """A fixed sentence or a value of the program, or nothing if somebody else wrote it."""
     if (found := SENTENCES.get(text) or value(text)) is not None:
@@ -109,7 +163,11 @@ def sentence(text: str) -> str | None:
                 parts = [read(x) for read, x in zip(blanks, match.groups(), strict=True)]
                 if None not in parts:
                     return said.format(*parts) + ("" if one == text or said.endswith(".") else ".")
-    return None
+    lower = text[:1].lower() + text[1:]  # Some begin a line, and some stand behind a colon.
+    for one in dict.fromkeys((text, lower, text.removesuffix("."), lower.removesuffix("."))):
+        if (found := _fixed(one)) is not None:
+            return found
+    return _several(text)
 
 
 def pieces(text: str) -> Text | None:

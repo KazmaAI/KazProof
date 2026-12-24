@@ -1,6 +1,7 @@
 """Values and fixed sentences of the program in Arabic, with the forms that Arabic has for one, two, a few and many."""
 from __future__ import annotations
 
+import ast
 from decimal import Decimal
 from pathlib import Path
 import re
@@ -11,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.compare.values import _SIGN, show
-from kazproof.report.arabic import sentence, value
+from kazproof.report.arabic import BLANKS, KINDS, RECORDS, sentence, value
+from kazproof.report.sentences import ALL
 from kazproof.report.texts import ARABIC_TWO, ARABIC_UNITS, Words
 from kazproof.report.view import Value
 from kazproof.review.causes import _RULED
@@ -56,6 +58,91 @@ class SentenceTests(unittest.TestCase):
     def test_every_fixed_remedy_has_words(self):
         for text in _RULED.pattern.replace("\\.", ".").replace(".+", "at most 14 days").split("|"):
             self.assertRegex(sentence(text) or "", "[\u0600-\u06ff]", text)
+
+
+# Code whose sentences reach somebody in the window or a report: what is refused there, what is stored as a reason, and what is told about files that could not be read.
+REFUSING = [f"app/{x}.py" for x in "answering approving auditing baselines fixing grouping keeping linking listing proving reading reporting reviewing searching settings showing starting verifying workspace".split()] + ["review/edits.py", "review/recorded.py", "review/rewrite.py"] \
+    + [f"interfaces/window/{x}.py" for x in ("home", "jobs", "needs", "server", *(f"actions/{y}" for y in "__init__ approve correct needs reports results review start".split()))]
+STORING = [f"app/{x}.py" for x in "auditing authoring capture comparing extracting findings fixing grouping importing linking observing pairing projecting proving rehearsing reviewing surface verifying".split()] + ["evidence/assess.py", "evidence/authority.py", "storage/store.py"]
+READING = [f"extract/{x}.py" for x in "documents drawing layout markdown office pdf scans sheets slides transcript word".split()] + [f"sources/{x}.py" for x in "files live manifest transcripts".split()] + ["evidence/stated.py"]
+TOLD = ("problem", "Note", "Malformed", "Gap", "_Gap", "Entry", "Unwritable", "Problem")
+# Not for people in the window: requests that a page never sends, defects, and words that are no sentence.
+ELSEWHERE = {"there is no action {}", "{} takes long and has to be started", "the request is no JSON", "a name stands twice", "{} is no number", "two actions are called {}", "another form", "too slow", "this is no second start of KazProof", "looking never starts {} {}",
+             "explain expects a claim, occurrence, decision or finding ID", "remaining work", "commit {}", "{} {}", "{}: {}", "{}{}. {}", "{}. {}", "{}/{}: {}", "{}{}", "a layout", "the file", "the request", "described for {}", "the example brings its own documents and languages, name nothing else for it"}
+
+
+def shapes(node: ast.AST) -> list[str]:
+    """The sentences that an expression can give, with `{}` for each blank."""
+    if isinstance(node, ast.Constant):
+        return [node.value] if isinstance(node.value, str) else []
+    if isinstance(node, ast.JoinedStr):
+        return ["".join(x.value if isinstance(x, ast.Constant) else "{}" for x in node.values)]
+    if isinstance(node, ast.IfExp):
+        return shapes(node.body) + shapes(node.orelse)
+    if isinstance(node, ast.BoolOp):
+        return [y for x in node.values for y in shapes(x)]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return [f"{x}{y}" for x in shapes(node.left)[:1] or ["{}"] for y in ["{}"] if x != "{}"]
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "strip":
+        return shapes(node.func.value)
+    return []
+
+
+def written(path: str, code: str | None = None) -> set[str]:
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(code if code is not None else (ROOT / "src/kazproof" / path).read_text(encoding="utf-8"))):
+        given: list[ast.AST] = []
+        if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and path in REFUSING:
+            given = node.exc.args[:1]
+        elif isinstance(node, ast.Call):
+            name = getattr(node.func, "id", getattr(node.func, "attr", ""))
+            if name in TOLD and path not in STORING or name == "Unwritable":
+                given = [*node.args, *(k.value for k in node.keywords)]
+            elif path in STORING:
+                given = [k.value for k in node.keywords if k.arg in ("reason", "note")]
+        found.update(x for y in given for x in shapes(y))
+    return {x for x in found if " " in x.strip() and "--" not in x and x not in ELSEWHERE}
+
+
+KNOWN = {re.sub(r"\{\w+\}", "{}", x) for x in ALL}
+
+
+class FixedTests(unittest.TestCase):
+    def test_every_fixed_sentence_of_the_program_has_words(self):
+        lacking = {path: sorted(x for x in written(path) if x not in KNOWN and x.rstrip(".") not in KNOWN and x[:1].lower() + x[1:] not in KNOWN and sentence(x) is None) for path in dict.fromkeys((*REFUSING, *STORING, *READING))}
+        self.assertEqual({k: v for k, v in lacking.items() if v}, {})
+
+    def test_a_sentence_without_words_is_found(self):
+        self.assertEqual(written("app/fixing.py", 'raise Conflict(f"{a} is blue")\nraise Conflict("nobody knows this" if a else f"{b} was lost")\nraise Conflict("--limit is wrong")'), {"{} is blue", "nobody knows this", "{} was lost"})
+        self.assertGreater(sum(len(written(x)) for x in REFUSING), 100)
+        self.assertNotIn("{} is blue", KNOWN)
+
+    def test_each_pair_fits_together(self):
+        for english, arabic in ALL.items():
+            with self.subTest(english):
+                blanks = re.findall(r"\{(\w+)\}", english)
+                self.assertLessEqual(set(blanks), set(BLANKS))
+                self.assertRegex(arabic, "[\u0600-\u06ff]")
+                self.assertLessEqual({int(x) for x in re.findall(r"\{(\d+)\}", arabic)}, set(range(len(blanks))))
+                self.assertNotRegex(arabic, r"kazproof \w|[,;]|\?(?!\{)")
+                if set(blanks) & {"x", "said"} and not set(blanks) & {"id", "day", "n"}:  # Otherwise it would take what a person wrote for its own.
+                    self.assertGreaterEqual(len(re.sub(r"\{\w+\}|[^A-Za-z]", "", english)), 5)
+
+    def test_records_have_no_numbers(self):
+        self.assertEqual(sentence("fix:0a1b2c3d4e5f60718293a4b5 is proposed, only a proposal can be approved"), "حالة هذا التصحيح: مقترح. لا يمكن الموافقة إلا على تصحيح مقترح.")
+        self.assertEqual(sentence("finding:0a1b2c3d4e5f60718293a4b5 is closed"), "حالة هذه الملاحظة: مغلقة. لذلك لم يعد هذا ممكنًا.")
+        self.assertEqual(bare(sentence("Rana wrote a part of this correction, somebody else has to approve it")), "شارك «Rana» في كتابة هذا التصحيح. يجب أن يوافق عليه شخص آخر.")
+        self.assertEqual(sentence("The sentence states more than one value. The evidence contradicts the statement again."), "تذكر الجملة أكثر من قيمة واحدة. عادت الأدلة تخالف العبارة.")
+        self.assertIn("\u20662026-12-24", sentence("Evaluated at 2026-12-24T10:00:00Z"))
+
+    def test_what_a_person_wrote_stays(self):
+        for text in ("The page is wrong", "It is closed", "Rana is right, because the policy says so", "We agreed on this. The evidence contradicts the statement again.", "The office is open"):
+            self.assertIsNone(sentence(text), text)
+
+    def test_the_kinds_of_records_are_those_of_the_program(self):
+        from kazproof.domain import records
+        self.assertLessEqual(set(KINDS), {x.kind for x in vars(records).values() if isinstance(x, type) and getattr(x, "kind", "")})
+        self.assertEqual(set(RECORDS), {records.prefix(x) for x in KINDS})
 
 
 if __name__ == "__main__":
