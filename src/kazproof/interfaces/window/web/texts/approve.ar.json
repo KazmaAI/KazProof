@@ -420,6 +420,8 @@
  "approve.did.review": "أُجيب عن سؤال",
  "approve.did.classify": "صُنّفت عبارات",
  "approve.did.evidence": "اختير دليل",
+ "approve.did.accept": "قُبل اختلاف",
+ "approve.did.dismiss": "استُبعد اختلاف",
  "approve.did.triage": "قرار بشأن ملاحظة",
  "approve.did.withdraw": "سُحبت ملاحظة",
  "approve.did.remove": "أُزيل شيء",

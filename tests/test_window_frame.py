@@ -67,6 +67,8 @@ class LookTests(unittest.TestCase):
         for name, look in (("dark", dark), ("light", {**dark, **chosen})):
             for ink, back in PAIRS:
                 self.assertGreaterEqual(contrast(number(look.get(ink, ink)), number(look[back])), LEAST, f"{name}: {ink} on {back}")
+            for back in ("page", "shell", "field"):  # Without this line nobody with weak eyes sees where a field is.
+                self.assertGreaterEqual(contrast(number(look.get("bound", look["edge"])), number(look[back])), 3, f"{name}: the border of a field on {back}")
         self.assertLess(contrast(number(dark["faint"]), number(dark["shell"])), LEAST)  # The calculation finds what is too weak.
         self.assertAlmostEqual(contrast((0, 0, 0), (255, 255, 255)), 21)
 
@@ -76,6 +78,11 @@ class LookTests(unittest.TestCase):
                     "signs skip small state sticks tag tick turns unseen view waits working".split())
         named = {name for part in re.findall(r"([^{}]+)\{", re.sub(r"/\*.*?\*/", "", STYLE, flags=re.S)) for name in re.findall(r"\.([a-zA-Z][\w-]*)", part)}
         self.assertEqual({x for x in named if not x.startswith("k-")}, given)
+
+    def test_a_name_never_turns_a_title_to_the_other_edge(self):
+        """An English name in the Arabic window keeps its own order in `bdi`, and the title stays where every title begins."""
+        for path in server.WEB.rglob("*.js"):
+            self.assertEqual(re.findall(r'el\("h[1-6]", \{[^{}]*dir: "auto"', path.read_text(encoding="utf-8")), [], path.name)
 
     def test_no_side_is_named_and_nothing_comes_from_elsewhere(self):
         for path in server.WEB.rglob("*.css"):
@@ -159,6 +166,7 @@ class FrameTests(BrowserCase):
         for path, words in (("/nothing", "There is no such page"), ("/project/0123456789abcdef", "not in your list"), ("/help/more", "Help")):
             self.open(path)
             self.assertIn(words, self.page.text("main"), path)
+            self.assertEqual(self.page.js("document.querySelectorAll('main h1').length"), 1, path)  # what a screen reader looks for
         self.open("/nothing")
         self.page.click("main button", "Go to the start")
         self.page.wait("location.hash === '#/'")
@@ -484,11 +492,45 @@ class PartTests(BrowserCase):
         self.press("Say bad")
         self.page.wait("document.getElementById('alarm').textContent === 'It could not be saved' && document.querySelectorAll('.note').length === 1")
 
+    def test_parts_of_a_page_and_the_way_back(self):
+        self.page.js("document.querySelector('.content').prepend(app.parts.back('Back to the list', '/help'), app.parts.tabs('Parts of the sample', [['One', '/sample', true], ['Two', '/help', false]]))")
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.k-tabs a')].map((x) => [x.innerText, x.getAttribute('href'), x.getAttribute('aria-current')])"), [["One", "#/sample", "page"], ["Two", "#/help", None]])
+        self.assertEqual(self.page.js("[document.querySelector('nav.k-tabs').getAttribute('aria-label'), document.querySelectorAll('.k-back .icon').length]"), ["Parts of the sample", 1])
+        self.page.click(".k-tabs a", "Two")
+        self.page.wait("document.querySelector('h1').innerText === 'Help'")
+
+    def test_a_filter_with_a_long_name_stays_in_the_window(self):
+        self.page.js("document.querySelector('.content').prepend(app.parts.el('div', { class: 'filters' }, app.parts.el('label', {}, app.parts.el('span', {}, 'Document'), app.parts.select([['a', 'documents/' + 'a rather long folder name '.repeat(6)]], 'a'))))")
+        for language in ("ltr", "rtl"):
+            self.page.js(f"document.documentElement.dir = '{language}'")
+            for width in (320, 480, 720):
+                self.page.size(width)
+                self.assertLessEqual(self.page.js("document.documentElement.scrollWidth"), width, language)
+
+    def test_a_note_covers_no_button_and_stays_with_its_page(self):
+        for width in (1280, 360):
+            self.page.size(width, 700)
+            for sticks in ("foot sticks", "foot"):
+                self.page.js(f"document.getElementById('own-foot')?.remove(); document.querySelector('.content').append(app.parts.el('div', {{ id: 'own-foot', class: '{sticks}' }}, app.parts.button('Save it')))")
+                self.page.js("app.say('It could not be saved. '.repeat(6), 'error'); document.getElementById('work').replaceChildren(app.parts.el('section', { class: 'working' }, app.parts.button('Stop it')))")
+                time.sleep(0.1)  # the room for them comes with the next picture
+                self.page.js("window.scrollTo(0, document.body.scrollHeight)")
+                hit = "(() => { const all = [...document.querySelectorAll('#own-foot button, .note button, #work button')]; return all.map((x) => { const r = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }); })()"
+                self.assertEqual(self.page.js(hit), [True] * 3, (width, sticks))
+                self.page.js("document.getElementById('work').replaceChildren(); document.querySelector('.note button').click()")
+                time.sleep(0.1)
+        self.page.js("app.go('/help'); app.say('It is saved')")  # A page that opens because of it does not take it away.
+        self.page.wait("document.querySelector('h1').innerText === 'Help' && document.querySelector('.note')")
+        time.sleep(1.6)
+        self.assertTrue(self.page.js("Boolean(document.querySelector('.note'))"))
+        self.page.js("app.go('/')")
+        self.page.wait("!document.querySelector('.note')", 3)
+
     def test_numbers_and_times(self):
         self.page.do("Emulation.setTimezoneOverride", timezoneId="Asia/Riyadh")
         moment = "2026-12-24T22:05:09Z"
         self.assertEqual(self.page.js(f"[app.number(1234567.5), app.size(999), app.size(1530000), app.lasting(3725), app.lasting(0), app.lasting(59.6), app.time('{moment}').innerText, app.time('{moment}', 'day').innerText, app.time('never').innerText]"),
-                         ["1,234,567.5", "999 byte", "1.5 MB", "1 hr 2 mins", "0 secs", "1 min", "2026-12-25 01:05", "2026-12-25", "never"])
+                         ["1,234,567.5", "999 bytes", "1.5 MB", "1 hr 2 mins", "0 secs", "1 min", "2026-12-25 01:05", "2026-12-25", "never"])
         self.assertRegex(self.page.js(f"app.time('{moment}').title"), r"^Friday,? 25 December 2026 at 01:05:09 .+ \(2026-12-24T22:05:09Z\)$")
         self.page.js("app.language = 'ar'")
         self.assertEqual(self.page.js(f"[app.date('{moment}'), app.date('{moment}', true)]"), ["\u20662026-12-25 01:05\u2069", "\u20662026-12-25\u2069"])

@@ -172,7 +172,7 @@ const FORMS = { words, sources, rules, limits };
 
 function tabs(app, part) {
   const { el } = app.parts;
-  return el("div", { class: "tabs", role: "navigation", "aria-label": app.t("reports.set.parts") }, ["", ...TABS].map((x) => { const draft = drafts.get(`${app.project}/${x}`);
+  return el("div", { class: "tabs k-tabs", role: "navigation", "aria-label": app.t("reports.set.parts") }, ["", ...TABS].map((x) => { const draft = drafts.get(`${app.project}/${x}`);
     return el("a", { href: `#${place(app, x)}`, "aria-current": x === part ? "page" : undefined }, app.t(`reports.set.tab.${x || "overview"}`), draft && !same(draft.first, draft.values) ? el("span", { class: "unsaved" }, " ", app.t("reports.set.unsaved")) : null); }));
 }
 

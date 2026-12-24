@@ -715,6 +715,19 @@ class BrowserTests(PageCase):
         self.page.wait("location.hash.endsWith('/settings/sources')")
         self.assertEqual(self.page.errors, [])
 
+    def test_next_waits_for_a_folder_that_is_still_looked_at(self):
+        """A large folder takes a while. A click on Next in that time must not judge the list without it."""
+        self.open("/new")
+        self.press("documents.add")
+        self.choose(self.docs)
+        self.says("holds", count=1)
+        self.page.js("import('/app.js').then(({ app }) => { const ask = app.ask; app.ask = async (name, given) => { if (name === 'folders.look') await new Promise((r) => setTimeout(r, 700)); return ask(name, given); }; })")
+        self.press("documents.add")
+        self.choose(self.docs.parent)
+        self.press("next")
+        self.says("why.overlap")
+        self.at("/new")
+
     def test_each_step_says_what_is_missing(self):
         self.open("/new")
         self.press("next")
@@ -753,6 +766,13 @@ class BrowserTests(PageCase):
         self.says("why.network" if WINDOWS else "why.missing")
         self.assertEqual(tree(self.mine), {})
         self.fine()
+
+    def test_a_folder_and_its_button_stand_side_by_side_in_both_directions(self):
+        measure = "(() => { const [label, field, button] = ['.path input', '.path button'].reduce((all, x) => [...all, document.querySelector(x).getBoundingClientRect()], [document.querySelector('label').getBoundingClientRect()]); return document.dir === 'rtl' ? [label.right - field.right, field.left - button.right] : [field.left - label.left, button.left - field.right]; })()"
+        for language in ("en", "ar"):
+            self.open("/open", language=language)
+            self.assertEqual(self.page.js("document.dir"), "rtl" if language == "ar" else "ltr")
+            self.assertEqual([round(x) for x in self.page.js(measure)], [0, 8], language)
 
     def test_what_was_chosen_stays_while_somebody_goes_back(self):
         self.open()
@@ -897,6 +917,22 @@ class BrowserTests(PageCase):
         self.says("folders.saved", "#said")
         self.assertEqual({x.source: x.path for x in load_permissions(self.home.permissions(path), "my-check", path.parent).folders}, {"documents": self.base / "moved", "governing": self.rules})
         self.fine()
+
+    def test_folders_of_a_project_that_needs_no_choice(self):
+        """A project whose folders are inside of it asks for none, and one that is lost is only named."""
+        place = self.base / "inside"
+        (place / "docs").mkdir(parents=True)
+        (place / "project.toml").write_text('schema = 1\nproject = "inside"\nas_of = "2027-01-01T00:00:00Z"\nlanguages = ["en"]\n[[sources]]\nid = "docs"\nkind = "files"\nroot = "docs"\nrole = "publication"\n', encoding="utf-8")
+        ident = self.home.remember(place / "project.toml")["id"]
+        self.open(f"/folders/{ident}")
+        self.says("folders.none")
+        self.assertNotIn("so you choose them", self.page.text("main"))
+        (place / "docs").rmdir()
+        self.open("/")
+        self.open(f"/folders/{ident}")
+        self.says("folders.lost")
+        self.assertNotIn("so you choose them", self.page.text("main"))
+        self.assertEqual(self.page.js("[...document.querySelectorAll('main button')].map((x) => x.innerText)"), ["Go to the start"])
 
     def test_the_list_of_projects(self):
         fresh, gone = Path(self.made(name="Fresh")["path"]), Path(self.made(name="Gone")["path"])

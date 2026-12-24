@@ -420,6 +420,8 @@
  "approve.did.review": "A question was answered",
  "approve.did.classify": "Statements classified",
  "approve.did.evidence": "Evidence chosen",
+ "approve.did.accept": "A difference was accepted",
+ "approve.did.dismiss": "A difference was dismissed",
  "approve.did.triage": "A decision about a finding",
  "approve.did.withdraw": "A finding was withdrawn",
  "approve.did.remove": "Something was removed",
