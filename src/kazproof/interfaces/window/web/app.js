@@ -110,7 +110,12 @@ export const app = {
     for (const event of ["pointerleave", "focusout"]) note.addEventListener(event, () => { clearTimeout(wait); wait = setTimeout(close, 5000); });
   },
   // Runs what a button does. A failure is shown as a sentence and never lost.
-  attempt: (act) => async (event) => { const from = event?.currentTarget; if (from) from.disabled = true; try { await act(event); } catch (problem) { console.warn(problem); app.say(problem.message, "error"); } finally { if (from) from.disabled = false; } },
+  attempt: (act) => async (event) => {
+    const from = event?.currentTarget?.tagName === "BUTTON" ? event.currentTarget : null, had = from === document.activeElement;
+    if (from) from.disabled = true;
+    try { await act(event); } catch (problem) { console.warn(problem); app.say(problem.message, "error"); }
+    finally { if (from) { from.disabled = false; if (had && parts.lost()) from.focus({ preventScroll: true }); } }
+  },
   async settings(changed) { Object.assign(app, await app.ask("person.set", changed)); for (const name of ["look", "language"]) sessionStorage.setItem(name, app[name]); await dress(); await show(true); },
   async quit() {
     const { jobs } = await call("GET", "/api/jobs"), running = jobs.filter(active);
@@ -354,13 +359,15 @@ async function show(stay = false) {
     heading.focus({ preventScroll: true });
   }
   document.body.dataset.ready = String(turn);
+  if (!performance.getEntriesByName("shown").length) performance.mark("shown");
   waits();
 }
 
 history.scrollRestoration = "manual";
-window.addEventListener("hashchange", () => show());
+window.addEventListener("hashchange", () => (location.hash.startsWith("#key=") ? location.reload() : show())); // The address of a new start was pasted into this tab.
 document.addEventListener("visibilitychange", () => { if (!document.hidden) soon(0); });
 document.addEventListener("keydown", (event) => { if (event.key === "Escape" && at("side")?.dataset.open) { open(false); at("menu").focus(); } });
+at("skip").addEventListener("click", (event) => { event.preventDefault(); at("page").focus(); }); // What follows # names a page of the window and no part of it.
 app.project = sessionStorage.getItem("project") || "";
 try {
   app.language = document.documentElement.lang;
