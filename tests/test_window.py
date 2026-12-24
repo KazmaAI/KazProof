@@ -165,9 +165,11 @@ class DoorTests(WindowCase):
             self.assertLess(time.monotonic(), end, "never true")
             time.sleep(0.005)
 
+    @patch.object(server, "IDLE", 600.0)
     @patch.object(server, "HEAD", 600.0)
     def test_many_connections(self):
         busy = lambda: sum(x.busy for x in list(self.server.lines.values()))  # noqa: E731
+        before = threading.active_count()
         lines = [socket.create_connection(("127.0.0.1", self.port), timeout=60) for _ in range(150)]
         try:
             for _ in range(3):  # Connections that say nothing make room.
@@ -181,6 +183,7 @@ class DoorTests(WindowCase):
                 self.assertEqual(self.send("POST", "/api/ask/projects.list", b"{}")[0], 200)
             self.assertGreaterEqual(busy(), server.STRANGERS - 3)
             self.assertLessEqual(len(self.server.lines), server.LINES)
+            self.until(lambda: threading.active_count() - before <= server.LINES, 20)  # Whoever lost its place costs nothing any more, although it is still there.
         finally:
             for line in lines:
                 line.close()
