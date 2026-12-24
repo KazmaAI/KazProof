@@ -279,6 +279,18 @@ class ActionTests(PageCase):
         self.assertEqual(text(self.mine / "My check/project.toml"), text(same / "project.toml"))
         self.assertEqual(Path(plan["permissions"]).read_text(encoding="utf-8"), (self.base / "allowed.toml").read_text(encoding="utf-8"))
 
+    def test_the_folder_keeps_what_was_read_and_the_page_says_so(self):
+        """Whoever takes the folder for harmless would hand the text of the documents to others."""
+        told = self.made()
+        self.job("projects.first", project=told["id"])
+        kept = [p.read_bytes() for p in (self.mine / "My check/.kazproof/blobs").rglob("*") if p.is_file()]
+        self.assertIn(PAGE.encode("utf-8"), kept)
+        for language, protect in (("en", "protect it"), ("ar", "احمِه")):
+            texts = TEXTS[language]
+            self.assertIn(protect, texts["start.place.text"])
+            for name in ("start.place.text", "start.documents.safe"):
+                self.assertNotRegex(texts[name], "none of your documents|never copies|ليس فيه أي من مستنداتك|لا ينسخها")
+
     def test_the_first_run_is_compare_and_audit(self):
         self.ask("person.set", person="Rana")
         told = self.made()
