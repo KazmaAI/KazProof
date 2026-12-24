@@ -201,7 +201,7 @@ STATES = {"status": ("status", "correction", "cause"), "state": ("status", "corr
           "verdict": ("verdict",), "answer": ("verdict",), "correction": ("correction",), "cause": ("cause", "changed cause"), "standing": ("kept standing", "standing")}
 # Kinds of differences between documents and kinds of statements. The reports do not name them one by one.
 RELATIONS = {
-    "conflict": ("Contradiction", "تعارض"), "outdated": ("Repeats an earlier wording", "تكرار صياغة سابقة"), "disagreement": ("Two documents disagree", "مستندان غير متفقين"), "stale": ("Date or figure is too old", "تاريخ أو رقم قديم"),
+    "conflict": ("Contradiction", "تعارض"), "outdated": ("Repeats an earlier wording", "تكرار صياغة سابقة"), "disagreement": ("Two statements disagree", "عبارتان غير متفقتين"), "stale": ("Date or figure is too old", "تاريخ أو رقم قديم"),
     "upcoming": ("Changes on a known day", "تغيير في يوم معروف"), "unclear": ("Not clear whether they fit", "توافق غير واضح"), "qualifier": ("Other condition or limit", "شرط أو حد آخر"), "basis": ("No measurement is named", "قياس غير مذكور"),
     "missing": ("Not on the page", "غير موجودة في الصفحة"), "extra": ("Additional step", "خطوة زائدة"), "order": ("Other order of the steps", "ترتيب آخر للخطوات"),
 }

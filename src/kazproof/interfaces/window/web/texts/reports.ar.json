@@ -51,7 +51,7 @@
  "reports.state.audit": "مجمّدة",
  "reports.state.provisional": "معتمدة مؤقتًا",
  "reports.state.exceptions": "معتمدة مع استثناءات",
- "reports.state.clean": "معتمدة دون نقاط مفتوحة",
+ "reports.state.clean": "معتمدة ولا شيء مفتوح",
  "reports.compared": "مقارنةً بـ",
  "reports.compared.hint": "يميّز التقرير ما استجدّ منذ ذلك الحين.",
  "reports.compared.usual": "الحالة المجمّدة التي قبلها",

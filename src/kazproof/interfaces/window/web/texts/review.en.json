@@ -80,7 +80,7 @@
  "review.from": "Valid from",
  "review.to": "Valid until",
  "review.holdsfor": "Holds for",
- "review.read": "Read",
+ "review.read": "Read at",
  "review.differs": "What differs",
  "review.differences": "Differences: {count}",
  "review.moredifferences": "More differences: {count}",
