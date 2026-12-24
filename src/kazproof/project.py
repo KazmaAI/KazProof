@@ -50,6 +50,9 @@ class Source:
     start: tuple[str, ...] = ()  # paths below the address that are read first
     max_pages: int = 1000
     max_age_days: int = 7  # after which the last capture is no longer enough
+    scopes: tuple[str, ...] = ()  # parts of another system that a connector reads
+    accept_hidden: bool = False  # documents that the connector may not read are no gap
+    relist_days: int = 30  # after which everything is listed again
 
 
 @dataclass(frozen=True)

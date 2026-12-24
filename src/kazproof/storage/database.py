@@ -66,6 +66,16 @@ MIGRATIONS = {
     4: "",  # Only LOOKUPS changed. Every migration fills that table again.
     5: "",
     6: "",
+    7: """
+    CREATE TABLE feed_scope(
+        source TEXT NOT NULL, scope TEXT NOT NULL, position INTEGER NOT NULL, resume TEXT, at TEXT, whole_at TEXT, denied INTEGER NOT NULL,
+        phase TEXT, begun TEXT, next TEXT, "then" TEXT, first INTEGER NOT NULL, moved INTEGER NOT NULL, names_hidden INTEGER NOT NULL, stable INTEGER NOT NULL, number INTEGER NOT NULL,
+        not_before TEXT, trouble TEXT NOT NULL, PRIMARY KEY(source, scope)) WITHOUT ROWID;
+    CREATE TABLE feed_item(
+        source TEXT NOT NULL, scope TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, position INTEGER NOT NULL, state TEXT NOT NULL,
+        entry TEXT, path TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY(source, scope, id)) WITHOUT ROWID;
+    CREATE INDEX feed_item_state ON feed_item(source, state);
+    """,
 }
 VERSION = max(MIGRATIONS)
 

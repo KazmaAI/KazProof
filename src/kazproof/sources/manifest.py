@@ -47,6 +47,7 @@ class Entry(Structure):
     language: Text | None = None
     detail: str = ""
     address: Text | None = None  # where a site shows it, if the path does not say so
+    readers: tuple[Text, ...] | None = None  # who may read it, if the system that it comes from tells
     transcript: Blob | None = None  # the text that was read out of a file without lines, with its places
 
     def check(self) -> None:
@@ -89,7 +90,7 @@ class Manifest(Structure):
 
     def encode(self) -> bytes:
         """Fields that only some adapters use are left out if they are empty."""
-        rows = [{k: v for k, v in plain(e).items() if v is not None or k not in ("address", "transcript")} for e in self.entries]
+        rows = [{k: v for k, v in plain(e).items() if v is not None or k not in ("address", "readers", "transcript")} for e in self.entries]
         return canonical({"format": FORMAT, "schema": SCHEMA,
                           **{f.name: value for f in fields(self) if (value := getattr(self, f.name)) is not None}, "entries": rows}).encode("utf-8")
 
