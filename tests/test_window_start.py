@@ -735,6 +735,16 @@ class BrowserTests(PageCase):
         self.assertIn(str(self.rules), self.page.text("#page .card"))
         self.fine()
 
+    def test_a_new_check_begins_with_the_language_of_the_window(self):
+        """Documents that are read in the wrong language give no statement, and whoever reads Arabic here mostly has Arabic documents."""
+        for language in ("ar", "en"):
+            self.open("/", language=language)
+            self.begin()
+            self.page.js("document.querySelector('.choice input').click()")
+            self.press("next")
+            self.at("/new/languages")
+            self.assertEqual(self.page.js("[...document.querySelectorAll('.choice input:checked')].map(x => x.value)"), [language])
+
     def test_the_next_folder_is_looked_for_beside_the_last_one(self):
         self.open("/new")
         self.press("documents.add")

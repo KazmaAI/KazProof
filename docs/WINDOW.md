@@ -65,11 +65,11 @@ If you want to write nothing, choose **Try an example** on the page **Projects**
 1. On the page **Projects**, choose **Start a new check**.
 2. **Folders with documents**: choose **Add a folder…**. A list of the folders on your computer opens. Open `Library` and then `Rules`, and choose **Choose this folder**. Add the second folder in the same way. The list then opens in `Library`, so you only open `Help`. Then choose **Next**.
 3. **Documents that decide**: tick the folder `Rules`. What stands there counts, and the help is compared with it. Choose **Next**.
-4. **Languages of the documents**: English is ticked already. Choose **Next**.
+4. **Languages of the documents**: the language of the window is ticked already. This fits here, because both documents are in English. Choose **Next**.
 5. **Folder for the results**: give the new folder a name, such as `Library check`. Choose **Next**.
 6. **Summary of your choice**: read which folders KazProof may read and what it writes. Choose **Create and check**.
 
-Your two documents stay where they are. The new folder holds the results, your decisions and the text that was read. Protect it as you protect your documents.
+Your two documents stay where they are. The new folder holds the results, your decisions and the text that was read. Protect it as you protect your documents. A service such as OneDrive copies its folders to the internet. If nothing may leave your computer, choose a place outside of them.
 
 After a few seconds the page **First check finished** appears. KazProof read two statements and found one difference.
 
@@ -189,7 +189,7 @@ Some steps need a second person. Whoever wrote a correction can neither approve 
 
 ## 7. What the window never does
 
-- It sends nothing. The page comes from your own computer and answers only there. It loads nothing from the internet, and nobody counts what you do. KazProof uses the internet only for what you allowed: a site that a permission names, or a program that you install with a click.
+- It sends nothing. The page comes from your own computer and answers only there. It loads nothing from the internet, and nobody counts what you do. KazProof uses the internet only for what you allowed: a site that a permission names, or a program that you install with a click. A cloud service that copies a folder of yours is another program, and KazProof cannot stop it.
 - It changes no document. It reads your folders. You make each correction yourself.
 - It gives itself no permission. What a project may do stands in a file outside of the project. The window writes into it only when you choose a button that says so, and only for folders.
 - It decides nothing. It proposes, and a person answers with a name and a reason.
@@ -205,7 +205,7 @@ Some steps need a second person. Whoever wrote a correction can neither approve 
 | Documents were not read | Look at **What was not read** on the page **Overview**. The reason stands beside each file |
 | A folder was moved | Choose **Choose the folders** on the page **Projects** and show where it is now |
 | A step is closed to you | You wrote a part of the correction or froze the state. [Another person](#6-two-people-and-one-project) does this step |
-| **Read the documents again** says that no place has changed | Look whether you saved the document, and whether it is the one in the folder that you chose |
+| **Read the documents again** says **The old words are still in the documents** | Look whether you saved the document, and whether it is the one in the folder that you chose |
 | A long check has to stop | Choose **Stop**. Later **Continue** goes on with it |
 | The stored data cannot be read | Delete nothing. **Care of the project** shows **The safe way** |
 | KazProof does not start, and a box names a reason | Start it once more. If the box comes back, the file that it names says more. Installing KazProof again repairs the program and keeps your projects |

@@ -194,9 +194,6 @@ class PlayedTests(WindowCase):
             self.page.js("[...document.querySelectorAll('#page label')].find(x => x.innerText.trim().endsWith('Rules')).click()")
             self.press(text)
         elif kind == "speak":
-            if self.language == "ar":
-                for tag in ("ar", "en"):
-                    self.page.js(f"document.querySelector('#page input[value={tag}]').click()")
             self.assertEqual(self.page.js("[...document.querySelectorAll('#page input:checked')].map(x => x.value)"), [self.language])
             self.press(text)
         elif kind == "call":

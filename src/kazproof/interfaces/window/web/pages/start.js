@@ -5,7 +5,7 @@ import { plain, tidy, where, why } from "../picker.js";
 const STEPS = ["documents", "decides", "languages", "place", "summary"];
 const MORE = ["fr", "de", "es", "it", "pt", "nl", "tr", "ru", "uk", "pl", "fa", "ur", "he", "hi", "id", "zh", "ja", "ko"]; // KazProof compares only figures, code and links in them.
 const FEW = 8; // projects that are shown at first
-const fresh = () => ({ folders: [], languages: ["en"], main: "en", place: "", name: "" });
+const fresh = (own = document.documentElement.lang === "ar" ? "ar" : "en") => ({ folders: [], languages: [own], main: own, place: "", name: "" }); // Most people read the window in the language of their documents.
 let draft = fresh(); // stays while the person goes back and forth
 let done = null; // the check that was just made, and what its first run found
 
