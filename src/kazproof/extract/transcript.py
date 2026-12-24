@@ -145,6 +145,8 @@ class Transcript:
         """The same shape as every other page, so that later steps need not know the format."""
         outline, blocks = Outline(), []
         for part in self.parts:
+            if part.attrs.get("apart"):
+                outline = Outline()
             said = self.text[part.start:part.end]
             chain = outline.enter(part.attrs["level"], squash(said)) if part.form == "heading" else outline.chain
             page = next((p.page for p in self.within(part.start, part.end) if p.page), None)
@@ -233,6 +235,7 @@ class Scribe:
     def __init__(self, reader: str, version: str, *, unit: str = ""):
         self.reader, self.version, self.unit = reader, version, unit
         self.length, self.tables, self.lists = 0, 0, 0
+        self._apart = False
         self.lines: list[str] = []
         self.parts: list[Part] = []
         self.places: list[tuple[int, int, Place]] = []
@@ -281,18 +284,25 @@ class Scribe:
             return False
         if self.length + size > LONGEST or len(self.parts) >= MOST:
             raise TooMuch(f"it holds more than {LONGEST:,} characters or {MOST:,} parts")
+        if self._apart:
+            attrs, self._apart = {**attrs, "apart": True}, False
         self.parts.append(Part(form, begin, begin + size, {k: v for k, v in attrs.items() if v is not None}, tuple(codes)))
         self.lines.append(text)
         self.length += size + 1
         return True
 
-    def heading(self, level: int, pieces: Iterable[Piece]) -> bool:
-        return self.add("heading", pieces, level=max(1, min(level, 9)))
+    def apart(self) -> None:
+        """What follows stands under none of the headings so far, such as a slide without a title."""
+        self._apart = True
 
-    def item(self, pieces: Iterable[Piece], *, group: int, depth: int = 1, number: int | None = None, within: int | None = None) -> int:
-        """One entry of a list. `group` names the list, and `within` is what this returned for the entry around it."""
+    def heading(self, level: int, pieces: Iterable[Piece], *, label: str | None = None) -> bool:
+        """`label` is the number that a program shows in front and that the text does not hold, such as 2.1."""
+        return self.add("heading", pieces, level=max(1, min(level, 9)), label=label)
+
+    def item(self, pieces: Iterable[Piece], *, group: int, depth: int = 1, number: int | None = None, within: int | None = None, label: str | None = None) -> int:
+        """One entry of a list. `group` names the list, and `within` is what this returned for the entry around it. `label` is the whole number as shown, such as 2.1 or b)."""
         at = self.length
-        self.add("list_item", pieces, ordered=number is not None, ordinal=number, list=group, item=at, within=within, depth=depth)
+        self.add("list_item", pieces, ordered=number is not None, ordinal=number, list=group, item=at, within=within, depth=depth, label=label)
         return at
 
     def group(self) -> int:
