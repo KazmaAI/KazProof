@@ -863,6 +863,20 @@ class ReportPageTests(WindowCase):
             self.assertIn("Only the beginning", page.text(".shown"))
             self.assertEqual(page.js("document.querySelectorAll('main img').length"), 0)
 
+    def test_the_last_choice_is_shown(self):
+        """The first preview comes by itself. If it takes longer than the one that a person chose, it must not replace that one."""
+        with Browser() as page:
+            self.open(page)
+            page.js("import('/app.js').then(({ app }) => { const file = app.file; window.held = 0; app.file = async (token) => { const blob = await file(token); if (!window.go) { held++; await new Promise((r) => { window.go = r; }); held--; } return blob; }; })")
+            page.js("document.querySelector('.foot .primary, main button.primary').click()")
+            page.wait("window.held === 1")
+            page.js("[...document.querySelectorAll('.result tbody tr')].find(r => r.cells[0].innerText === 'The whole result').querySelector('button').click()")
+            page.wait("!!document.querySelector('.shown pre')")
+            page.js("window.go()")
+            page.wait("window.held === 0")
+            page.js("new Promise((r) => setTimeout(r, 200))")
+            self.assertTrue(page.js("!!document.querySelector('.shown pre') && !document.querySelector('.shown iframe')"))
+
     def test_what_was_chosen_is_what_is_made(self):
         with Browser() as page:
             self.open(page)

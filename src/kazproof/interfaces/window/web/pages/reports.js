@@ -68,7 +68,13 @@ function missing(app, about, made, wish) {
 async function result(root, app, about, made, wish) {
   const { el, head, link, muted, row, state, table } = app.parts;
   const place = el("div", { class: "shown" });
-  const show = (file) => app.attempt(async () => { for (const old of place.querySelectorAll("iframe")) URL.revokeObjectURL(old.src); const label = named(app, file); place.replaceChildren(el("h3", { tabindex: "-1" }, app.t("reports.previewof", { name: label })), ...(await preview(app, file, label)).filter(Boolean)); });
+  let asked = 0; // Only the last choice is shown, whichever file arrives first.
+  const show = (file) => app.attempt(async () => {
+    const turn = ++asked, label = named(app, file), seen = (await preview(app, file, label)).filter(Boolean);
+    const fresh = turn === asked;
+    for (const old of fresh ? place.querySelectorAll("iframe") : seen.filter((x) => x.tagName === "IFRAME")) URL.revokeObjectURL(old.src);
+    if (fresh) place.replaceChildren(el("h3", { tabindex: "-1" }, app.t("reports.previewof", { name: label })), ...seen);
+  });
   const get = (file) => app.attempt(() => app.save(file.token, file.name));
   const open = (file) => app.attempt(async () => { const url = URL.createObjectURL(await app.file(file.token)); if (!window.open(url, "_blank")) app.say(app.t("reports.blocked"), "warn"); setTimeout(() => URL.revokeObjectURL(url), 600000); });
   const ending = (file) => file.name.split(".").pop();
