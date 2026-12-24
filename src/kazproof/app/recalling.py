@@ -73,5 +73,5 @@ def runs(config: Path, ident: str | None = None, *, before: str | None = None, l
     if ident is not None:
         more = len(between) - len(changes)
         return Outcome("runs", {"run": r.to_wire(found[0]), "changes": changes, "more": more},
-                       [*lines, *(f"  Incomplete: {x.subject} ({x.reason}) {x.detail}".rstrip() for x in found[0].diagnostics), "Stored while it was under way:", *map(_line, changes), *([f"{more} more"] if more else [])], suppressed=more)
+                       [*lines, *(f"  Incomplete: {x.subject} ({x.reason}) {x.detail}".rstrip() for x in found[0].diagnostics), "Stored while it was under way:" if changes else "Nothing was stored while it was under way", *map(_line, changes), *([f"{more} more"] if more else [])], suppressed=more)
     return Outcome("runs", {"runs": [r.to_wire(x) for x in found], **({"next": found[0].id if earlier else None} if limit is not None else {})}, [*([f"More before them, go on with --before {found[0].id}"] if earlier else []), *lines] or ["No runs yet."])

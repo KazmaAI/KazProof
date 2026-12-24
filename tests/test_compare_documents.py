@@ -539,6 +539,20 @@ class GroupTests(unittest.TestCase):
             self.assertEqual(self.found(*arabic, line), 1, line)
         self.assertEqual(self.found(*arabic, "يحصل عملاء الشركات على فاتورة."), 0)
 
+    def test_another_document_or_language_with_the_same_exception(self):
+        def told(first: str, second: str, tag: str) -> list[tuple[int, int]]:
+            both = [*page(first, path="a.md"), *page(second, path="b.md", tag=tag)]
+            return sorted((both.index(x.governing), both.index(x.other)) for x in peers(both, NOW))
+        english = "# Returns\n\nCustomers can return a product within 30 days.\n\nBusiness customers can return a product within {} days.\n"
+        arabic = "# الإرجاع\n\nيمكن للعملاء إرجاع المنتج خلال 30 يومًا.\n\nيمكن لعملاء الشركات إرجاع المنتج خلال {} يومًا.\n"
+        same = english.replace("Business", "Corporate")
+        for second, tag in ((arabic, "ar"), (same, "en")):
+            with self.subTest(tag):
+                self.assertEqual(told(english.format(14), second.format(14), tag), [])
+                self.assertIn((1, 3), told(english.format(14), second.format(20), tag))  # The two rules for one group.
+                self.assertIn((0, 3), told(english.format(14).replace("Customers", "All customers"), second.format(14), tag))
+                self.assertIn((0, 2), told(english.format(14).partition("Business")[0], second.format(14), tag) if tag == "en" else [(0, 2)])
+
     def test_only_within_one_section(self):
         """Elsewhere the general sentence can be the older one that nobody corrected."""
         first, second = one("Customers can return a product within 30 days.", path="a.md"), one("Business customers can return a product within 14 days.", path="b.md")
