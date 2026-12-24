@@ -479,7 +479,8 @@ def _ladder(chain: Sequence[tuple[float, float, float]], parts: Sequence[list[Wo
         return {bisect_right(ends, (w.box[0] + w.box[2]) / 2) for w in line}
 
     def fits(line: Sequence[Word]) -> bool:
-        return len(cells(line)) > 1 and not any(w.box[0] < b - 0.01 and w.box[2] > a + 0.01 for w in line for a, b in gutters)
+        """Whether a line outside of the ruling lines has the same columns. The name of a column can be wider than what stands below it."""
+        return len(cells(line)) > 1 and len(_gutters([*lines, line], size)) == len(gutters)
 
     def top(line: Sequence[Word]) -> float:
         return min(w.box[1] for w in line)
@@ -1108,7 +1109,7 @@ def leans(lines: Sequence[Line], right: bool) -> bool:
     drawn = ["".join(w.drawn) or w.text for w in words]
     if begin and begin in _TERMINAL and not (end and end in _TERMINAL) or _crossed(["".join("".join(w.drawn) or w.text for w in x.words) for x in lines]):
         return True
-    if all(w.code for w in words) or end and end in _TERMINAL and last[-1].drawn or not leftward and len(words) > 1 and all(w.tied == 3 for x in lines for w in x.words[1:]):
+    if all(w.code for w in words) or end and end in _TERMINAL and last[-1].drawn or not leftward and len(words) > 1 and all(w.tied == 3 and not w.loose for x in lines for w in x.words[1:]):
         return False
     commas = sum(x[-1:] in _PAUSES for x in drawn) - sum(x[:1] in _PAUSES for x in drawn)
     if commas:  # They stand at the end of a word, and that is on its right only if the line runs to the right.
@@ -1149,14 +1150,10 @@ def _straight(lines: Sequence[Line]) -> bool | None:
     return right < left if min(left, right) < 0.2 * size and max(left, right) > size else None
 
 
-_ENDINGS = frozenset(".!?؟")
-
-
 def _open(lines: Sequence[Line]) -> list[Word]:
     """The two words where the direction changes, if neither a comma, an edge nor a bracket shows on which side a block begins."""
     pairs = [(a, b) for x in lines for a, b in zip(x.words, x.words[1:]) if a.drawn and b.drawn and (RIGHT.search(a.text) and _FOREIGN.search(b.text) or _FOREIGN.search(a.text) and RIGHT.search(b.text))]
-    asked = any(RIGHT.search(w.text) and w.drawn[0][:1] in _ENDINGS for pair in pairs for w in pair)  # The end of a quoted sentence tells nothing about the text around it.
-    if not pairs or _hugs(lines) is not None and not asked or _straight(lines) is not None or _crossed(["".join("".join(w.drawn) for w in x.words) for x in lines]):
+    if not pairs or _hugs(lines) is not None or _straight(lines) is not None or _crossed(["".join("".join(w.drawn) for w in x.words) for x in lines]):
         return []
     return list(pairs[0])
 
@@ -1183,6 +1180,8 @@ def leftward(lines: Sequence[Sequence[Word]]) -> bool | None:
 
 def _crossed(lines: Sequence[str]) -> bool:
     """Whether a pair of brackets is closed before it is opened, seen from the left. That happens only in a line to the left."""
+    if lines and lines[0][-1:] == "«" and lines[-1][:1] == "»":  # Marks around all of it say nothing about what they quote.
+        lines = [x[x.startswith("»") and n == len(lines) - 1:len(x) - (x.endswith("«") and not n)] for n, x in enumerate(lines)]
     for opening, closing in ("«»", "()", "[]"):
         for drawn in lines:
             at = drawn.find(closing)

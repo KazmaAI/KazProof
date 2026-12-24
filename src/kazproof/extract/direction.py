@@ -18,6 +18,7 @@ UNITS = frozenset("""b kb mb gb tb pb kib mib gib tib bit kbit mbit gbit bps kbp
 w kw mw kwh wh v mv a ma mah k c f °c °f px pt em rem dpi ppi fps rpm am pm usd eur gbp sar aed egp jod kwd qar omr bhd iqd lbp syp chf jpy cny inr try dollars euros days hours minutes seconds
 bytes requests users x""".split())
 _OPENING, _CLOSING = "([{<«‹⟨", ")]}>»›⟩"
+_NUMBERED = frozenset("version chapter figure phase build rfc iso".split())  # They stand before their number. A word that people also count, such as `page`, is not among them.
 TURNED = str.maketrans(_OPENING + _CLOSING, _CLOSING + _OPENING)
 _AFTER = "%٪‰"
 _QUOTED = "\"'"
@@ -293,7 +294,7 @@ class Reader:
     def _name(self, stop: int) -> bool:
         """Whether that word is a name, such as `Windows`. A number behind a name is its version, and nobody counts names."""
         word = self._word(stop)
-        return word[:1].isupper() and any(x.islower() for x in word) and len(word) > 2
+        return word.casefold() in _NUMBERED or word[:1].isupper() and any(x.islower() for x in word) and len(word) > 2
 
     def _number(self, start: int, stop: int, context: str) -> bool:
         """Whether the sign between two numbers belongs to them. Behind Arabic letters, a date is written from right to left."""

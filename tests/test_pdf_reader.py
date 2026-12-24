@@ -17,7 +17,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.extract import pdf, pdf_objects
+from kazproof.extract import pdf, pdf_fonts, pdf_objects
 from kazproof.extract.layout import Sheet, Word
 from kazproof.extract.pdf import read_pdf, scans
 from kazproof.extract.structured import Malformed
@@ -356,6 +356,25 @@ class LetterTests(unittest.TestCase):
         paper.pages.clear()
         self.assertEqual(said(self.drawn(f"<</Type/Font/Subtype/Type0/BaseFont/Small/Encoding/Identity-H/DescendantFonts[{inner} 0 R]>>", "<0000000100020003>", paper)), ["Keep"])
 
+    def test_a_map_that_counts_the_length_of_its_codes_wrongly(self):
+        paper = Paper()
+        table = paper.stream("begincmap 1 begincodespacerange <0000> <ffff> endcodespacerange 2 beginbfchar <41> <0058> <42> <0059> endbfchar endcmap")
+        inner = paper.add("<</Type/Font/Subtype/CIDFontType2/BaseFont/Two/DW 500>>")
+        found = self.drawn(f"<</Type/Font/Subtype/Type0/BaseFont/Two/Encoding/Identity-H/DescendantFonts[{inner} 0 R]/ToUnicode {table} 0 R>>", "<00410042>", paper)
+        self.assertEqual((said(found), told(found)), (["XY"], []))
+
+    def test_the_usual_letter_of_a_glyph_counts_more_than_its_shapes(self):
+        """A font can name one glyph three times: by a code of its own, by its shape at the end of a word and by its letter."""
+        for first in (0xE001, 0xFE8D):
+            font = pdf_fonts.Outlines(b"")
+            font.kinds = {(3, 10): {first: 5}, (3, 1): {0x627: 5}}
+            self.assertEqual(font.letter, {5: "\u0627"})
+
+    def test_accents_that_are_drawn_over_a_letter(self):
+        """Old programs have no letter for `é`, and draw the accent and the letter at one place."""
+        found = read(line("caf", 20, 150) + "BT /F1 10 Tf 35 150 Td <B4> Tj ET " + line("e", 35, 150) + line("opens", 45, 150))
+        self.assertEqual(said(found), ["caf\u00e9 opens"])
+
     def test_ligatures_and_shapes_of_arabic_letters_become_usual_letters(self):
         paper = Paper()
         paper.page(paper.say("e\ufb03cient \ufb01le", 20, 150) + "BT /F0 10 Tf 20 100 Td <" + hexes("\ufe93\ufead\ufee3\ufefc\ufecb") + "> Tj ET")
@@ -401,6 +420,29 @@ class DrawingTests(unittest.TestCase):
         self.assertEqual(said(read("BT /F1 10 Tf 2 Tc 20 150 Td (Wide letters here) Tj ET")), ["Wide letters here"])
         self.assertEqual(said(read("BT /F1 10 Tf 5 Tw 20 150 Td (Wide blanks here) Tj ET")), ["Wide blanks here"])
 
+    def test_letters_that_are_set_apart_are_one_word(self):
+        """Titles are often drawn letter by letter with room between them, and then only the wider gaps divide words."""
+        at, content = 20.0, ""
+        for word in ("KEEP", "EVERY", "COPY"):
+            for letter in word:
+                content += line(letter, at, 150)
+                at += 8
+            at += 9
+        self.assertEqual(said(read(content)), ["KEEP EVERY COPY"])
+
+    def test_small_gaps_are_blanks_only_if_the_line_draws_none(self):
+        """A program that draws its blanks says with them where a word ends."""
+        self.assertEqual(said(read(line("Over", 20, 150) + line("view", 42, 150))), ["Over view"])
+        self.assertEqual(said(read(line("An ", 20, 150) + line("over", 32.5, 150) + line("view", 54.5, 150) + line(" here", 74.5, 150))), ["An overview here"])
+
+    def test_words_that_are_drawn_twice_to_look_bold(self):
+        found = read(line("Keep", 20, 150) + line("Keep", 20.4, 150) + line("it", 45, 150))
+        self.assertEqual(said(found), ["Keep it"])
+        self.assertEqual(said(read(line("very", 20, 150) + line("very", 43, 150))), ["very very"])
+
+    def test_lowered_signs_belong_to_the_word_beside_them(self):
+        self.assertEqual(said(read(line("CO", 20, 150) + line("2", 30, 147, 6) + line("is counted here", 36, 150))), ["CO₂ is counted here"])
+
     def test_the_place_of_a_word(self):
         """Whole points from the upper left corner of the page."""
         for more, box in (("", (20, 40, 45, 54)), ("50 Tz ", (20, 40, 32, 54)), ("5 Ts ", (20, 36, 45, 48)), ("2 Tc ", (20, 40, 53, 54))):
@@ -430,7 +472,8 @@ class DrawingTests(unittest.TestCase):
         number = len(paper.objects) + 1
         form = paper.stream(line("again", 20, 150) + " /Me Do", f"/Type/XObject/Subtype/Form/BBox[0 0 300 200]/Resources<</Font<</F1 {paper.latin} 0 R>>/XObject<</Me {number} 0 R>>>>")
         paper.page("/Me Do", resources=f"/XObject<</Me {form} 0 R>>")
-        self.assertEqual(said(paper.file()), ["again"])
+        found = read_pdf(paper.file())
+        self.assertEqual((said(found), told(found)), (["again"], []))
 
     def test_forms_that_are_nested_too_deeply(self):
         paper = Paper()
@@ -446,6 +489,31 @@ class DrawingTests(unittest.TestCase):
     def test_pictures_between_the_commands(self):
         found = read(line("before", 20, 150) + " BI /W 2 /H 2 /BPC 8 /CS /G ID EI E EI " + line("behind", 70, 150))
         self.assertEqual(said(found), ["before behind"])
+
+    def test_the_data_of_a_picture_can_look_like_its_end(self):
+        """Its size says where it ends, whatever stands in it."""
+        data = b"xxxxxx\nEI " + line("Not text", 20, 100).encode()
+        content = line("before", 20, 150).encode() + b"BI /W %d /H 1 /BPC 8 /CS /G ID " % len(data) + data + b" EI " + line("behind", 70, 150).encode()
+        paper = Paper()
+        paper.page(content)
+        self.assertEqual(said(paper.file()), ["before behind"])
+
+    def test_a_form_shows_only_what_lies_in_its_box(self):
+        paper = Paper()
+        number = picture(paper, bytes(800), GRAY)
+        form = paper.stream("q 50 0 0 50 100 100 cm /Im Do Q", f"/Type/XObject/Subtype/Form/BBox[0 0 60 60]/Resources<</XObject<</Im {number} 0 R>>>>")
+        paper.page(line("Seen", 20, 150) + "/Fm Do", resources=f"/XObject<</Fm {form} 0 R>>")
+        self.assertEqual(left(read_pdf(paper.file())), {"pictures outside of the page": 1})
+
+    def test_groups_of_layers(self):
+        """Text can belong to more than one layer, and the group says how many of them have to be seen."""
+        for rule, seen in (("", True), ("/P/AnyOn", True), ("/P/AllOn", False), ("/P/AnyOff", True), ("/P/AllOff", False)):
+            paper = Paper()
+            on, off = paper.add("<</Type/OCG/Name(On)>>"), paper.add("<</Type/OCG/Name(Off)>>")
+            group = paper.add(f"<</Type/OCMD/OCGs[{on} 0 R {off} 0 R]{rule}>>")
+            paper.page(line("Always", 20, 150) + "/OC /A BDC " + line("Sometimes", 20, 100) + "EMC", resources=f"/Properties<</A {group} 0 R>>")
+            paper.catalog += f"/OCProperties<</OCGs[{on} 0 R {off} 0 R]/D<</OFF[{off} 0 R]>>>>"
+            self.assertEqual(said(paper.file()), ["Always", "Sometimes"] if seen else ["Always"], rule)
 
     def test_text_that_is_not_on_the_page_is_counted(self):
         found = read(line("Seen", 20, 150) + line("Outside of it", 400, 150))
@@ -584,6 +652,17 @@ class TagTests(unittest.TestCase):
         self.assertEqual(said(paper.file()), list(words))
 
 
+class RepeatedTagTests(unittest.TestCase):
+    def test_a_part_that_two_others_name_is_said_once(self):
+        paper = Paper()
+        paper.page(marked(0, line(SENTENCE, 20, 150)))
+        paper.tags([("Figure", [], "/Alt(A cloud)"), ("P", [0])])
+        data = paper.file()
+        kids = re.search(rb"/StructTreeRoot/K\[(\d+) 0 R", data)[1]
+        twice = data.replace(b"/StructTreeRoot/K[" + kids + b" 0 R", b"/StructTreeRoot/K[" + kids + b" 0 R " + kids + b" 0 R")
+        self.assertEqual(sorted(forms(twice)), [("alt", "A cloud"), ("paragraph", SENTENCE)])
+
+
 class RightToLeftTests(unittest.TestCase):
     """Words come in the order in which a person reads them."""
 
@@ -596,6 +675,57 @@ class RightToLeftTests(unittest.TestCase):
                 paper.page(paper.say("هذا سطر عربي يسبق ما يأتي بعده.", 280, 180, right=True) + paper.say(text, 280, 120, right=True, whole=whole))
                 found = read_pdf(paper.file())
                 self.assertEqual((said(found)[-1], told(found)), (text, []), (text, whole))
+
+    def test_a_line_drawn_in_one_go_does_not_show_its_order(self):
+        """`RS 232` and `232 RS` look the same on paper. The parts tell them apart if each was drawn on its own."""
+        for whole, problems in ((False, 0), (True, 1)):
+            paper = Paper()
+            paper.page(paper.say("هذا سطر عربي يسبق ما يأتي بعده.", 280, 180, right=True) + paper.say("يعمل البرنامج مع RS 232 فقط", 280, 120, right=True, whole=whole))
+            found = read_pdf(paper.file())
+            self.assertEqual((said(found)[-1], len(found.problems)), ("يعمل البرنامج مع RS 232 فقط", problems), whole)
+
+    def test_a_foreign_line_of_a_file_that_draws_whole_lines(self):
+        """`3 GB` stands in an Arabic cell as `GB 3`. That it was drawn in one go proves nothing if the file does so with every line."""
+        for whole in (False, True):
+            for text, certain in (("3 GB", True), ("99.5%", True), ("Windows 11, Linux", True), ("5 – Save", not whole)):
+                paper = Paper()
+                paper.page(paper.say("هذا سطر عربي مع API يسبق ما يأتي.", 280, 180, right=True, whole=whole) + paper.say(text, 280, 100, right=True, whole=whole))
+                found = read_pdf(paper.file())
+                self.assertEqual((said(found)[-1] == text, not found.problems), (certain, certain), (text, whole))
+
+    def test_signs_that_were_put_in_order_before_they_were_drawn(self):
+        """Nobody draws `.)10` in one go unless a program turned the line before. So the go tells nothing."""
+        paper = Paper()
+        paper.used.update(".)10سيلو(موي30")
+        def go(text: str, x: float) -> str:
+            return f"BT /F0 10 Tf {x} 120 Td <{hexes(text)}> Tj ET\n"
+        paper.page(paper.say("هذا سطر عربي يسبق ما يأتي بعده.", 280, 180, right=True) + go(".)10", 200) + go("سيلو(", 222.5) + go("موي", 250) + go("30", 267.5))
+        self.assertEqual(said(paper.file())[-1], "30 يوم (وليس 10).")
+
+    def test_a_word_with_letters_and_a_number_is_known_as_it_is_read(self):
+        """Its signs stand from left to right on the page, but repeated words and marks are compared as they are read."""
+        paper = Paper()
+        paper.page(paper.say("و30 نسخة", 280, 120, right=True))
+        with patch.object(pdf, "arrange", wraps=pdf.arrange) as spy:
+            read_pdf(paper.file())
+        self.assertEqual(sorted(w.text for w in spy.call_args[0][1][0].words), sorted(["و30", "نسخة"]))
+
+    def test_a_page_that_does_not_tell_its_direction_follows_the_others(self):
+        """The table of an Arabic manual can hold more foreign names than its own letters."""
+        def sides(told_: list[bool | None], language: str = "") -> list[bool]:
+            paper = Paper()
+            for _ in told_:
+                paper.page(paper.say("اسم Windows", 280, 120, right=True))
+            paper.page(line("No letter of the other kind.", 20, 150))
+            paper.catalog += language
+            with patch.object(pdf, "leftward", side_effect=told_), patch.object(pdf, "arrange", wraps=pdf.arrange) as spy:
+                read_pdf(paper.file())
+            return [x.around for x in spy.call_args[0][1]]
+        self.assertEqual(sides([None, True, None, False, None]), [True, True, True, False, False, False])
+        self.assertEqual(sides([None, False, None]), [False] * 4)
+        self.assertEqual(sides([None, None]), [False] * 3)
+        self.assertEqual(sides([None, None], "/Lang(ar-SA)"), [True, True, False])
+        self.assertEqual(sides([None, None], "/Lang(en)"), [False] * 3)
 
     def test_brackets_that_are_named_by_their_shape(self):
         paper = Paper()
@@ -668,6 +798,10 @@ class PictureTests(unittest.TestCase):
             area = [place for place in found.within(0, len(found.text)) if place.page == 1]
             self.assertEqual((min(p.box[0] for p in area), min(p.box[1] for p in area), max(p.box[2] for p in area), max(p.box[3] for p in area)), box, (matrix, more))
             self.assertEqual(sorted(p.confidence for p in area), [60, 97])
+
+    def test_recognized_words_whose_sureness_is_not_known_need_a_person(self):
+        found = read_pdf(self.scanned(), lambda scan: Sheet(scan.width, scan.height, [Word("Keep", (4, 2, 12, 4), 1.5)]))
+        self.assertEqual(found.within(0, 4)[0].confidence, 0)
 
     def test_a_program_that_finds_nothing(self):
         self.assertEqual(told(read_pdf(self.scanned(), lambda scan: None)), [(1, pdf.ONLY)])

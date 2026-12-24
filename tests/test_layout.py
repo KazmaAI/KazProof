@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.extract.direction import Reader, Sign, kind, nature
-from kazproof.extract.layout import REPEATED, Sheet, Word, compose
+from kazproof.extract.layout import REPEATED, Line, Sheet, Word, compose, leans, leftward, rows
 from kazproof.extract.transcript import Scribe, Transcript
 from support.setter import Page, scanned, visual, wide
 
@@ -342,6 +342,97 @@ class TableTests(Case):
             page.grid((50, 150, 400), (100, 120, 140, 160))
             self.assertEqual(cells(read(page))[0, 0], first)
 
+    def ladder(self, rows_, xs=(55, 200, 350), top=100, step=20, lines=None) -> Page:
+        """A table with lines between its rows only."""
+        page = Page()
+        page.table(rows_, xs, top + 14, step)
+        page.rules += [(50, y - 0.25, 500, y + 0.25) for y in (lines or [top + step * n for n in range(len(rows_) + 1)])]
+        return page
+
+    def test_lines_between_the_rows_are_enough(self):
+        rows_ = [*PLANS, ("Huge", "500", "80 USD")]
+        self.assertEqual(cells(read(self.ladder(rows_))), grid(rows_))
+
+    def test_the_first_and_the_last_row_can_stand_outside_of_the_lines(self):
+        """Some tables have a line below the head and between the rows, and none above and below."""
+        rows_ = [*PLANS, ("Huge", "500", "80 USD"), ("Most", "900", "95 USD")]
+        self.assertEqual(cells(read(self.ladder(rows_, lines=[120, 140, 160, 180]))), grid(rows_))
+
+    def test_text_between_lines_is_no_table(self):
+        """Its blanks can stand below each other by chance."""
+        page = Page()
+        for n, (a, b) in enumerate((("Keep every", "copy here"), ("Remove", "old ones"), ("Ask", "before you go"), ("Look at", "all of them"))):
+            page.line(a, 150 - wide(a, 10) - (n % 2) * 1.6, 114 + 20 * n)
+            page.line(b, 155.6 - (n % 2) * 1.6, 114 + 20 * n)
+        page.rules += [(50, y - 0.25, 500, y + 0.25) for y in range(100, 200, 20)]
+        self.assertEqual(cells(read(page)), {})
+
+    def test_a_sentence_above_the_lines_is_no_row(self):
+        rows_ = [*PLANS, ("Huge", "500", "80 USD")]
+        page = self.ladder(rows_)
+        page.line("These are the plans that everybody can choose at any time.", 55, 94)
+        found = read(page)
+        self.assertEqual((blocks(found)[0][0], cells(found)), ("paragraph", grid(rows_)))
+
+    def test_a_bold_head_without_a_line_below_it(self):
+        rows_ = [*PLANS, ("Huge", "500", "80 USD"), ("Most", "900", "95 USD")]
+        page = Page()
+        page.table(rows_[:1], (55, 200, 350), 112, bold=True)
+        page.table(rows_[1:], (55, 200, 350), 126, 20)
+        page.rules += [(50, y - 0.25, 500, y + 0.25) for y in (99, 132, 152, 172, 192)]
+        self.assertEqual(cells(read(page)), grid(rows_))
+
+    def test_a_heading_between_two_tables_divides_them(self):
+        """It has the same distance to the lines as a row, but larger letters."""
+        page = Page()
+        page.table(PLANS, (55, 200, 350), 114, 20)
+        page.line("Prices", 55, 174, 14)
+        page.table(PLANS, (55, 200, 350), 194, 20)
+        page.rules += [(50, y - 0.25, 500, y + 0.25) for y in range(100, 260, 20)]
+        found = read(page)
+        self.assertIn("Prices", [text for form, text in blocks(found) if form != "cell"])
+        self.assertEqual((cells(found), cells(found, 2)), (grid(PLANS), grid(PLANS)))
+
+    def test_a_table_inside_of_a_cell_is_told(self):
+        page = self.ruled()
+        page.grid((160, 200, 240), (125, 130, 135))
+        self.assertIn("do not make clear which cells belong together", " ".join(p.detail for p in read(page).problems))
+
+    def test_words_that_reach_over_a_line_are_told(self):
+        page = self.ruled()
+        page.line("A_name_that_is_much_too_long", 230, 154, whole=True)
+        self.assertEqual([p.detail for p in read(page).problems], ["1 word of a table reaches over the line between two cells"])
+
+    def test_a_drawing_with_a_few_words_is_no_table(self):
+        page = Page()
+        page.grid(tuple(range(50, 450, 40)), tuple(range(100, 300, 20)))
+        page.line("Start", 55, 114)
+        page.line("End", 255, 254)
+        self.assertEqual([form for form, _ in blocks(read(page))], ["paragraph"] * 2)
+
+    def test_a_cell_read_against_its_table_is_told(self):
+        """Nothing shows whether `Used by` or the name comes first."""
+        rows_ = [("Name", "Note"), ("Copies", "Used by مدير النظام العام"), ("Days", "Keep them")]
+        page = self.ruled(rows_, (50, 150, 500))
+        found = read(page)
+        self.assertEqual([p.detail for p in found.problems], ['the order of "by" and "العام" is not certain, because nothing shows on which side the text begins'])
+        page = self.ruled([("Name", "Note"), ("Copies", ""), ("Days", "Keep them")], (50, 150, 500))
+        page.line("Asked", 155, 134)
+        page.line("هل كل الملفات محفوظة؟", 155 + wide("Asked ", 10), 134, base=1)
+        self.assertIn("on which side the text begins", " ".join(p.detail for p in read(page).problems))
+        page = self.ruled([("Name", "Note"), ("Copies", "Used by user مدير"), ("Days", "Keep them")], (50, 150, 500))
+        self.assertEqual((read(page).problems, cells(read(page))[1, 1]), ((), "Used by user مدير"))
+
+    def test_a_table_against_its_page_tells_its_cells(self):
+        page = Page()
+        page.text(f"{KEEPS} {CHANGE} {KEEPS}", 50, 40, 480)
+        page.table([("النص", "الاسم"), ("مدير النظام admin", "المستخدم"), ("كل الملفات", "الصلاحيات")], (55, 305), 114, 20, base=1)
+        page.grid((50, 300, 500), (100, 120, 140, 160))
+        found = read(page)
+        self.assertEqual(cells(found)[1, 1], "مدير النظام admin")
+        self.assertEqual(len(found.problems), 1)
+        self.assertIn("on which side the text begins", found.problems[0].detail)
+
     def test_a_cell_can_hold_several_lines_and_nothing(self):
         page = Page()
         page.grid((50, 150, 350), (100, 120, 160, 180))
@@ -492,6 +583,25 @@ class PageTests(Case):
     def test_one_page_says_nothing_about_repetition(self):
         self.assertEqual(blocks(read(*self.pages(1))), [("paragraph", "Guide to backups"), ("paragraph", KEEPS), ("paragraph", "First"), ("paragraph", "Page 1 of 1")])
 
+    def test_the_edge_that_lines_share_tells_the_direction_of_a_page(self):
+        def lines(*spans, own="ملف", code=False):
+            return [[Word(own if n % 3 == 0 else "copy", (a, 10 * n, (a + b) / 2 - 2, 10 * n + 9), 9, base=10 * n), Word("backups", ((a + b) / 2, 10 * n, b, 10 * n + 9), 9, base=10 * n, code=code)] for n, (a, b) in enumerate(spans)]
+        begin, end, even = ((50, 400), (50, 300), (50, 350), (50, 420)), ((50, 400), (90, 400), (70, 400), (120, 400)), ((50, 400),) * 4
+        self.assertEqual([leftward(lines(*x)) for x in (begin, end, even)], [False, True, None])
+        many = [[Word("letters", (0, 0, 5, 5), 9, base=0) for _ in range(9)]]
+        self.assertEqual([leftward(lines(*x) + many) for x in (begin, end, even)], [False, None, None])  # Hardly any letter runs to the left.
+        self.assertEqual([leftward(lines(*x, own="كل الملفات المحفوظة في النظام")) for x in (begin, end, even)], [False, True, True])
+        self.assertTrue(leftward([[Word("نسخة", (50, 10 * n, 90 + 9 * n, 10 * n + 9), 9, base=10 * n)] for n in range(4)]))  # Every letter does.
+        self.assertTrue(leftward(lines(*begin, own="نسخة", code=True)[:1]))
+        self.assertFalse(leftward([[Word("copy", (0, 0, 5, 5), 9, base=0)]]))
+
+    def test_a_page_that_tells_no_direction_follows_what_is_around_it(self):
+        page = Page()
+        page.grid((50, 250, 450), (100, 120, 140, 160))
+        page.table([("Windows", "Linux"), ("Android", "Linux"), ("ملف", "Linux")], (55, 255), 114, 20)
+        for around, first in ((False, "Windows"), (True, "Linux")):
+            self.assertEqual(cells(read(replace(page.sheet(), around=around)))[0, 0], first)
+
     def test_lines_that_differ_in_more_than_the_page_stay(self):
         pages = self.pages(3)
         for page, amount in zip(pages, (17, 90, 41)):
@@ -599,6 +709,45 @@ class ArabicTests(Case):
         page.line("يعمل البرنامج مع RS 232 فقط", 545, 60)
         self.assertEqual((read(page).text, read(page).problems), (found.text, ()))
 
+    def side(self, text: str, base: int, right: bool, width: float = 480, **more) -> bool:
+        page = Page(right=bool(base))
+        page.text(text, 545 if base else 50, 60, width, **more)
+        return leans([Line(row) for row in rows(page.words)], right)
+
+    def test_a_comma_shows_to_which_side_a_mixed_line_runs(self):
+        """Where the direction changes, it hugs the word before it, whatever most letters are."""
+        self.assertTrue(self.side("افتح القائمة، Settings Backup Options Advanced Restore", 1, False))
+        self.assertFalse(self.side("مدير النظام, admin and مالك المنتج الرئيسي", 0, True))
+
+    def test_code_with_arabic_brackets_runs_to_the_left(self):
+        """Seen from the left, the pair is closed before it is opened."""
+        self.assertTrue(self.side("(ملف) backup.run", 1, True, code=True))
+        self.assertFalse(self.side("backup.run (ملف)", 0, True, code=True))
+
+    def test_commas_of_foreign_words(self):
+        """They stand at the end of a word, and this is its left end if every word was set on its own."""
+        def names(drawn: tuple[str, ...]) -> bool:
+            words = [Word(x.strip(","), (50 + 60 * n, 50, 100 + 60 * n, 62), 10, base=60, drawn=(x,)) for n, x in enumerate(drawn)]
+            return leans([Line(words)], True)
+        many = ("Alpha", "Bravo", "Delta", "Echo", "Golf", "Hotel", "India")
+        self.assertTrue(names((many[0], *("," + x for x in many[1:]))))
+        self.assertFalse(names(tuple(x + "," for x in many)))
+
+    def test_a_sign_alone_ends_no_sentence(self):
+        page = Page()
+        page.words = [Word(x[::-1], (50 + 60 * n, 50, 100 + 60 * n, 62), 10, base=60, drawn=(x,)) for n, x in enumerate(("ةمئاقلا", "حتفا", ":"))]
+        self.assertTrue(leans([Line(page.words)], False))
+
+    def test_the_marks_of_a_quotation_can_run_against_its_text(self):
+        page = Page(right=True)
+        y = page.text(f"{ARABIC} {MORE}", 545, 60, 480) + 10
+        at = 300.0
+        for text, drawn in (("«The", ("»The",)), ("word", ("word",)), ("ملف", ("فلم",)), ("means", ("means",)), ("one", ("one",)), ("file.»", ("file.", "«"))):
+            size = wide(text, 10)
+            page.words.append(Word(text, (at, y - 9.5, at + size, y + 2.5), 10, base=y, drawn=drawn))
+            at += size + 3
+        self.assertEqual(blocks(read(page))[-1][1], "«The word ملف means one file.»")
+
     def test_english_paragraphs_of_an_arabic_page_run_to_the_right(self):
         page = Page(right=True)
         y = page.text(f"{ARABIC} {MORE}", 545, 60, 480)
@@ -663,6 +812,71 @@ class DirectionTests(unittest.TestCase):
             self.assertEqual(self.read(text, 1, "nothing"), (text, []))
         self.assertEqual(self.read("مع Windows 11 فقط", 1, "nothing"), ("مع Windows 11 فقط", []))
         self.assertEqual(self.read("مع RS 232 فقط", 1, "nothing")[1] != [], True)
+
+    def line(self, drawn: str, right: bool, come: bool = False, onward: bool = False, go: int = 0) -> tuple[str, set[str]]:
+        """A line as it stands on paper from left to right, and the words whose order is told as not certain. Without a `go`, the way in which it was drawn is not known."""
+        words = drawn.split(" ")
+        signs = [Sign(x, kind(x), n, go) for n, word in enumerate(words) for x in (" " * bool(n) + word)]
+        reader = Reader(signs)
+        found, _ = reader.left(0, len(signs), "L" if come else "R", onward) if right else reader.right(0, len(signs), come, onward)
+        reader.unsure += reader.doubt(found, right, come, onward)
+        return "".join(s.text for s in found), {words[k] for k in reader.unsure}
+
+    def test_signs_that_belong_to_a_number_or_a_name(self):
+        for drawn, text in (("طقف %25 دحلا", "الحد 25% فقط"), ("99.5% فلملا", "الملف 99.5%"), ("مويلا -5 ةرارحلا", "الحرارة -5 اليوم"), ("طقف --force لمعتسا", "استعمل --force فقط"),
+                            ("Save )API صنلا( Open", "Open (النص API) Save"), ("»Open« »Save« رتخا", "اختر «Save» «Open»")):
+            self.assertEqual(self.line(drawn, True)[0], text)
+        self.assertEqual(self.line("»Save« ةحيحصلا ةميقلا", True, onward=True), ("القيمة الصحيحة «Save»", set()))
+
+    def test_a_word_that_stands_before_its_number_is_certain(self):
+        """`version 2` and `2 version` look the same in such a line, and nobody writes the second."""
+        self.assertEqual(self.line("version 2 لمعتسا", True), ("استعمل version 2", set()))
+        self.assertEqual(self.line("page 2 لمعتسا", True)[1], {"page", "2"})
+
+    def test_words_to_the_left_keep_their_signs_in_a_line_to_the_right(self):
+        for drawn, text in (("He said .معن Then", "He said نعم. Then"), ("See )مهم( صن now", "See نص (مهم) now")):
+            self.assertEqual(self.line(drawn, False)[0], text)
+
+    def test_a_passage_that_goes_on_keeps_the_signs_at_the_ends_of_its_lines(self):
+        self.assertEqual(self.line("(see page 3 :لاق", True, onward=True)[0], "قال: (see page 3")
+        self.assertEqual(self.line("(see page 3 :لاق", True)[0], "قال: see page 3(")
+        self.assertEqual(self.line("He said معن«", False, onward=True)[0], "He said «نعم")
+        self.assertEqual(self.line("He said معن 30", False, onward=True)[0], "He said 30 نعم")
+
+    def test_a_sign_at_the_wrong_word_is_told(self):
+        for drawn, right, word in (("Every copy (not فلملا يف", True, "(not"), ("Every copy فلملا يف", True, ""), ("Every copy is kept« ذنم", False, "kept«"), ("10 سيلو( :Note", False, "سيلو("), ("The copy 30 ةخسن", False, "")):
+            told = self.line(drawn, right)[1]
+            self.assertEqual(word in told if word else not told or drawn.startswith("The"), True, (drawn, told))
+
+    def test_two_passages_beside_each_other_are_told(self):
+        """An Arabic line with `Save : Open` can mean either order. Signs inside of a name and between numbers divide nothing."""
+        self.assertEqual(self.line("Save : Open فلملا يف", True)[1], {"Save", "Open"})
+        for drawn in ("Settings > Backups فلملا يف", "20 - 10 نيب", "a/b فلملا يف"):
+            self.assertEqual(self.line(drawn, True)[1], set(), drawn)
+        self.assertEqual(self.line("Open مسقلا : فلملا now", False)[1], {"مسقلا", "فلملا"})
+
+    def test_a_sign_alone_at_the_end_of_a_line_is_told(self):
+        """It can belong to the passage that goes on, or stand beside it."""
+        for drawn, right, come, onward in (("Settings > فلملا يف", True, False, True), ("- Open Settings", True, True, False), (": مسقلا عجار", False, True, False), ("مسقلا عجار :", False, True, False)):
+            self.assertTrue(self.line(drawn, right, come, onward)[1], drawn)
+            self.assertEqual(self.line(drawn.replace(" >", "").replace("- ", "").replace(": ", "").replace(" :", ""), right, come, onward)[1], set(), drawn)
+        self.assertEqual(self.line("Settings > فلملا يف", True)[1], set())
+        self.assertTrue(self.line("- Open Settings", True, come=True, go=1)[1])
+
+    def test_lines_whose_parts_were_drawn_apart_are_not_doubted(self):
+        chance = random.Random(13)
+        for _ in range(300):
+            text = " ".join(chance.choice(self.WORDS) for _ in range(chance.randint(2, 8)))
+            signs: list[Sign] = []
+            part, last = 0, None
+            for n, (i, level) in enumerate(visual(text, 1)):
+                part += level != last
+                last = level
+                signs.append(Sign(text[i], kind(text[i]), n, part))
+            reader = Reader(signs)
+            self.assertEqual(reader.doubt(reader.left(0, len(signs), "R")[0], True, False, False), [], text)
+        whole = [Sign("Save", "L", 0, 0, True), Sign(" ", "WS", 1), Sign(":", "CS", 1, 0, True), Sign(" ", "WS", 2), Sign("Open", "L", 2, 0, True)]
+        self.assertEqual(Reader(whole).doubt(whole, False, True, True), [])
 
     def test_brackets_that_only_show_their_shape_are_turned(self):
         text = "الحد (وليس 10) هنا"
