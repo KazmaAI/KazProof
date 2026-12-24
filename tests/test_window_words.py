@@ -14,6 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.app import comparing
 from kazproof.interfaces.window import server
 from kazproof.report.texts import SENTENCES, TEXTS, VALUES
 
@@ -132,7 +133,7 @@ SPELLING = {
     "إستعادة": "استعادة", "إستخدام": "استخدام", "إعتماد": "اعتماد", "إقتراح": "اقتراح", "الإختلاف": "الاختلاف", "الإعتماد": "الاعتماد",
 }
 BRITISH = r"colours?|behaviours?|centres?|catalogues?|licences?|\w+(?:ganis|gnis|alis|aris)(?:e|es|ed|ing)|analyse[ds]?|programmes?|grey|judgements?"
-NUMBERS = "count|number|total|places|findings|statements|documents|files|open|unknown|events|days|minutes|hours|steps|left|size"
+NUMBERS = "n|count|number|total|places|findings|statements|documents|files|open|unknown|events|days|minutes|hours|steps|left|size"
 NAMES = {"kazproof", "winget", "pip", "bubblewrap", "app", "ar", "en", "fr"}  # lower case, and not a word of a language
 SEVERAL = {"open", "approved", "approved by", "changed", "done", "finished", "ended", "evidence", "places"}  # one English text for two things, such as a button and a state
 SENTENCE, TEXT, LABEL = 28, 75, 14  # words
@@ -245,7 +246,7 @@ def numbers(key: str, english: str, arabic: str) -> Iterator[str]:
     """A noun after a number changes its form, so the noun stands first."""
     if hit := re.search(rf"\{{(?:{NUMBERS})\}} (?!(?:more|of|to|s|at|was|is|are)\b)[a-z]+", english):
         yield f"“{hit[0]}”, write the noun first and a colon"
-    if hit := re.search(rf"\{{(?:{NUMBERS})\}} (?!(?:من|أخرى|ث|إلى|على|في|و\S*|ال\S+)(?:\W|$)){LETTER}\S+", plain(arabic)):
+    if hit := re.search(rf"\{{(?:{NUMBERS})\}} (?!(?:من|أخرى|ث|إلى|على|في|\w*بايت|و\S*|ال\S+)(?:\W|$)){LETTER}\S+", plain(arabic)):
         yield f"“{hit[0]}”, write the noun first and a colon"
 
 
@@ -263,6 +264,12 @@ def orders(key: str, english: str, arabic: str) -> Iterator[str]:
 # Which names of the reports belong to which part of a key.
 STATES = {"status": ("status", "correction", "cause"), "state": ("status", "correction", "cause"), "finding": ("status",), "severity": ("severity",), "owner": ("owner",), "since": ("since", "changed cause"),
           "verdict": ("verdict",), "answer": ("verdict",), "correction": ("correction",), "cause": ("cause", "changed cause"), "standing": ("kept standing", "standing")}
+# Kinds of differences between documents. The reports do not name them one by one.
+RELATIONS = {
+    "conflict": ("Contradiction", "تعارض"), "outdated": ("Repeats an earlier wording", "تكرار صياغة سابقة"), "disagreement": ("Two documents disagree", "مستندان غير متفقين"), "stale": ("Date or figure is too old", "تاريخ أو رقم قديم"),
+    "upcoming": ("Changes on a known day", "تغيير في يوم معروف"), "unclear": ("Not clear whether they fit", "توافق غير واضح"), "qualifier": ("Other condition or limit", "شرط أو حد آخر"), "basis": ("No measurement is named", "قياس غير مذكور"),
+    "missing": ("Not on the page", "غير موجودة في الصفحة"), "extra": ("Additional step", "خطوة زائدة"), "order": ("Other order of the steps", "ترتيب آخر للخطوات"),
+}
 SAID: dict[str, set[str]] = {}
 for group in sorted({x for groups in STATES.values() for x in groups}):
     for name, name_arabic in VALUES[group].values():
@@ -283,6 +290,8 @@ def states(key: str, english: str, arabic: str) -> Iterator[str]:
         yield f"the reports call it “{' or '.join(sorted(names))}”"
     if name in SAID and name not in SEVERAL and alike(arabic).removesuffix(" بعد") not in {alike(x) for x in SAID[name]}:
         yield f"the reports say “{' or '.join(sorted(SAID[name]))}”"
+    if before and before[-1] == "relation" and last in RELATIONS and (english, arabic) != RELATIONS[last]:
+        yield f"this difference is “{RELATIONS[last][0]}”, “{RELATIONS[last][1]}”"
 
 
 RULES = (words, avoided, spelling, promise, signs, translated, length, developer, numbers, orders, states)
@@ -345,7 +354,7 @@ CONTROLS = {
     "developer": [("The token is missing.", "الرمز غير موجود."), ("Set max_size.", "حدّد الحجم."), ("Set maxSize.", "حدّد الحجم."), ("A <b>big</b> sign", "علامة كبيرة"), ("TODO", "لاحقًا"), ("Your ID", "رقمك"), ("It is undefined.", "هو غير معروف."), ("Use ${name}.", "استخدم الاسم.")],
     "numbers": [("{count} pages", "الصفحات: {count}"), ("Pages: {count}", "{count} صفحات")],
     "orders": [("Save", "احفظ"), ("Try again", "حاول مرة أخرى"), ("Change it", "غيّره"), ("Choose a folder…", "اختر مجلدًا…"), ("Close the page?", "هل تغلق الصفحة؟")],
-    "states": [("Important", "مهمة"), ("High", "كبيرة")],
+    "states": [("Important", "مهمة"), ("High", "كبيرة")],  # of x.severity.High
 }
 GOOD = [
     ("No finding is open in what was checked.", "لا توجد ملاحظات مفتوحة فيما فُحص."), ("This does not mean that your documents are right.", "لا يعني هذا أن مستنداتك صحيحة."), ("KazProof never calls a document free of errors.", "لا يصف KazProof أي مستند أبدًا بأنه خالٍ من الأخطاء."),
@@ -378,6 +387,12 @@ class RuleTests(unittest.TestCase):
                 self.assertIn(f"“{idea}” is “{example}”", list(words("x", f"The {idea}.", "نص آخر.")))
                 for form in example.split("، "):
                     self.assertNotIn(f"“{idea}” is “{example}”", list(words("x", f"The {idea}.", form)))
+
+    def test_the_kinds_of_differences_are_all_named(self):
+        self.assertEqual(tuple(RELATIONS), comparing.WORK)
+        for kind, pair in RELATIONS.items():
+            self.assertEqual(broken({f"x.relation.{kind}": pair}), {})
+            self.assertEqual(list(broken({f"x.relation.{kind}": ("Something else", "شيء آخر")})), [(f"x.relation.{kind}", "states")])
 
     def test_every_word_that_another_one_replaces(self):
         samples = ("governing", "claims", "snapshot", "workspace", "triaged", "promoted", "rolled back", "verdict", "deferred", "waived", "glossary", "root cause", "remediation", "directory", "actor", "invalid", "please", "easily")
