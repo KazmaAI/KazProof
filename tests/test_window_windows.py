@@ -1,6 +1,7 @@
 """KazProof as a program of this computer: the address that works once, one window at a time, the setup and its removal, and the setup file."""
 from __future__ import annotations
 
+import ast
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import http.server
@@ -28,6 +29,7 @@ import kazproof
 from kazproof.interfaces import cli
 from kazproof.interfaces.window import computer, home, program, server, setup
 from kazproof.interfaces.window.actions import Action
+from kazproof.sources import programs
 import release
 import setup_file
 from support import desktop
@@ -469,6 +471,106 @@ class SilentTests(Folder):
         self.assertEqual((done.stderr, done.stdout.splitlines()[-1]), ("", "4"))
         self.assertIn("kazproof.interfaces.cli", done.stdout)
         self.assertIn("Traceback", (self.base / program.LOG).read_text(encoding="utf-8"))
+
+
+# What the other programs report about their console. They start one more, as `git.exe` does. `window` is 0 if none can appear.
+TOLD = """import ctypes, json, subprocess, sys
+kernel = ctypes.windll.kernel32
+kernel.GetConsoleWindow.restype = ctypes.c_void_p
+others = (ctypes.c_uint * 100)()
+print(json.dumps({"window": kernel.GetConsoleWindow() or 0, "with": sorted(others[:kernel.GetConsoleProcessList(others, 100)])}), file=sys.stderr if "err" in sys.argv else sys.stdout, flush=True)
+if "last" not in sys.argv:
+    subprocess.run([sys.executable, "-I", "-c", sys.argv[1], sys.argv[1], *sys.argv[2:], "last"], stdin=subprocess.DEVNULL)
+"""
+ASKING = """import ctypes, json, os, subprocess, sys
+from pathlib import Path
+from unittest.mock import patch
+from kazproof.assist import process
+from kazproof.interfaces.window import computer
+from kazproof.sources import git, programs
+told, place = sys.argv[1], Path(sys.argv[2])
+python = str(Path(sys.executable).with_name("python.exe"))
+words = [python, "-I", "-c", told, told]
+rows = lambda data: [json.loads(x) for x in data.decode().splitlines()]
+answer = {"number": os.getpid(), "console": ctypes.windll.kernel32.GetConsoleCP() != 0, "flag": programs.unseen()}
+answer["program"] = rows(process.Program(words, seconds=60, limit=10_000, env=process.environment(), cwd=place).run().out)
+with patch.object(git, "_command", lambda root, *more: words):
+    answer["git"] = rows(git.call(place)[1])
+    real, begun = subprocess.Popen, []
+    with patch.object(subprocess, "Popen", lambda *a, **k: begun.append(k) or real(*a, **k)):
+        try:
+            list(git.read_objects(place, ["0" * 40]))
+        except Exception as problem:  # It is not Git, so its answer is none.
+            answer["objects"] = type(problem).__name__
+    answer["flags"] = [k["creationflags"] for k in begun]
+answer["setup"] = rows(computer.run(words)[1].encode())
+hide = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=0)
+answer["without"] = rows(subprocess.run(words, stdin=subprocess.DEVNULL, capture_output=True, startupinfo=hide).stdout)
+answer["found"] = git.call(place, "--version")[1].decode().strip() if programs.find("git") else ""
+(place / "new.json").write_text(json.dumps(answer))
+(place / "new.json").replace(place / "answer.json")
+"""
+
+
+class BlackWindowTests(Folder):
+    """A program from the Start menu has no console. Each console program that it starts would get a new one, which appears for a moment."""
+
+    def asked(self, name, **more):
+        words = [str(Path(sys.executable).with_name(name)), "-c", ASKING, TOLD, str(self.base)]
+        env = desktop.surroundings(PYTHONPATH=str(ROOT / "src"))
+        if more:
+            subprocess.run(words, env=env, timeout=120, check=True, **more)
+        else:
+            script = Unseen(words, env)
+            try:
+                self.assertEqual(script.ended(120), 0)
+            finally:
+                script.stop()
+        return json.loads((self.base / "answer.json").read_text(encoding="utf-8"))
+
+    @unittest.skipUnless(WINDOWS, "only Windows opens a window for each program")
+    def test_without_a_console_nothing_appears(self):
+        told = self.asked("pythonw.exe")
+        self.assertFalse(told["console"])
+        for way in ("program", "git", "setup"):
+            with self.subTest(way):
+                self.assertEqual([x["window"] for x in told[way]], [0, 0])
+        self.assertEqual((told["objects"], told["flags"]), ("Incomplete", [programs.HIDDEN]))
+        self.assertTrue(all(x["window"] for x in told["without"]), told["without"])  # The control: without the flag, a window comes.
+        self.assertEqual(told["found"].partition(" version")[0], "git" if programs.find("git") else "")
+
+    @unittest.skipUnless(WINDOWS, "only Windows opens a window for each program")
+    def test_with_a_console_nothing_changes(self):
+        """The programs share it, so that Ctrl+C reaches them as before."""
+        told = self.asked("python.exe", creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=0))
+        self.assertEqual((told["console"], told["flag"], told["flags"]), (True, 0, [0]))
+        for way in ("program", "git", "without"):
+            with self.subTest(way):
+                self.assertTrue(all(told["number"] in x["with"] for x in told[way]), told[way])
+
+    def test_every_place_that_starts_a_program(self):
+        """A new place without the flag would open a window that no other test sees."""
+        places, wrong = 0, []
+        for path in sorted((ROOT / "src/kazproof").rglob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+                    called = f"{node.func.value.id}.{node.func.attr}"
+                    if called in ("os.system", "os.popen") or called.startswith("os.spawn"):
+                        wrong.append(f"{path.name}:{node.lineno}")
+                    elif called in ("subprocess.run", "subprocess.Popen", "subprocess.call", "subprocess.check_call", "subprocess.check_output"):
+                        places += 1
+                        given = " ".join(ast.unparse(k.value) for k in node.keywords if k.arg == "creationflags" or k.arg is None)
+                        if given == "group":  # `process.py` has a second flag there.
+                            given = path.read_text(encoding="utf-8")
+                            given = given[given.index("group ="):].partition("\n")[0]
+                        if not re.search(r"unseen\(\)|\bHIDDEN\b|CREATE_NO_WINDOW", given):
+                            wrong.append(f"{path.name}:{node.lineno}")
+        self.assertEqual(wrong, [])
+        self.assertGreaterEqual(places, 7)
+
+    def test_other_systems_need_no_flag(self):
+        with patch.object(sys, "platform", "linux"):
+            self.assertEqual(programs.unseen(), 0)
 
 
 # The setup -----------------------------------------------------------------------------------------

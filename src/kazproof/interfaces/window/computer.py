@@ -15,10 +15,11 @@ import subprocess
 import sys
 from typing import Any
 
+from ...sources.programs import HIDDEN, unseen
+
 TEXT, EXPANDED, NUMBER = 1, 2, 4  # kinds of registry values, with the numbers of Windows
 SHELL = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
 APPS = r"Software\Microsoft\Windows\CurrentVersion\App Paths"
-HIDDEN = 0x08000000  # CREATE_NO_WINDOW: a console program shows no console
 Read = tuple[Any, int]
 
 
@@ -150,7 +151,7 @@ def surroundings(environ: Mapping[str, str] = os.environ) -> dict[str, str]:
 def run(words: Sequence[object], *, seconds: float = 900) -> tuple[int, str]:
     """The exit code and everything that was said. Without a console window, and without an input that it could wait for."""
     try:
-        done = subprocess.run([str(w) for w in words], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=seconds, env=surroundings(), creationflags=HIDDEN if os.name == "nt" else 0)
+        done = subprocess.run([str(w) for w in words], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=seconds, env=surroundings(), creationflags=HIDDEN)
         return done.returncode, done.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
     except subprocess.TimeoutExpired:
         return 1, f"no answer after {seconds:.0f} s"
@@ -160,7 +161,7 @@ def run(words: Sequence[object], *, seconds: float = 900) -> tuple[int, str]:
 
 def start(words: Sequence[object]) -> int:
     """Begin a program that goes on by itself, and return its number."""
-    return subprocess.Popen([str(w) for w in words], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, start_new_session=os.name != "nt").pid
+    return subprocess.Popen([str(w) for w in words], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, start_new_session=os.name != "nt", creationflags=unseen()).pid
 
 
 def announce() -> None:

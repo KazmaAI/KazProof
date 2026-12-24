@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "tools")]
 
 WINDOW = "kazproof/interfaces/window/"
-NEEDED = ("kazproof/__init__.py", "kazproof/interfaces/__init__.py", *(WINDOW + n for n in ("__init__.py", "computer.py", "program.py", "setup.py", "setup_window.py", "web/texts/windows.en.json", "web/texts/windows.ar.json")))
+NEEDED = ("kazproof/__init__.py", "kazproof/interfaces/__init__.py", "kazproof/sources/__init__.py", "kazproof/sources/programs.py", *(WINDOW + n for n in ("__init__.py", "computer.py", "program.py", "setup.py", "setup_window.py", "web/texts/windows.en.json", "web/texts/windows.ar.json")))
 ICON = WINDOW + "web/kazproof.ico"
 GET = "winget install --id Python.Python.3.14 --exact --source winget --scope user"
 
