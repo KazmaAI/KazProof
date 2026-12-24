@@ -681,6 +681,7 @@ class SettingsPageTests(SettingsCase, WindowCase):
         with Browser() as page:
             self.go(page, "/words", first=True)
             self.type(page, "document.querySelector('fieldset.entry textarea[lang=en]')", "parcel\nbox")
+            page.click("#own")
             page.fill("#language", "ar")
             page.wait("document.documentElement.dir === 'rtl'")
             page.wait("document.querySelector('fieldset.entry textarea[lang=en]')?.value === 'parcel\\nbox'")
@@ -731,7 +732,7 @@ class SettingsPageTests(SettingsCase, WindowCase):
             self.assertEqual(told.count("Not needed and not allowed"), 4)
             before = self.text()
             page.fill(".name-folder input", str(far))
-            page.click(".name-folder button")
+            page.click(".name-folder button", "Allow this folder")
             page.wait("document.querySelector('main').innerText.includes('A permission file counts')")
             self.assertNotIn("Needed and not allowed: far", page.text("main"))
             self.assertIn(str(far), page.text("main"))

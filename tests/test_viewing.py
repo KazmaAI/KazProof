@@ -97,6 +97,9 @@ class SightTests(ViewCase):
             answers = self.said(name)
             answers |= {f"explain {x}": self.cli("explain", self.config, x, "--json", "--as", name, code=None) for x in sorted(ids - gone) if x.partition(":")[0] in ("claim", "occ", "finding", "decision")}
             answers |= {f"review show {x}": self.cli("review", "show", self.config, x, "--json", "--as", name, code=(0, 2, 3)) for x in sorted(ids - gone) if x.partition(":")[0] in ("claim", "occ", "finding", "decision")}
+            listed = self.result("group", "list", self.config, "--all", "--as", name)
+            answers |= {f"group show {x['id']}": self.cli("group", "show", self.config, x["id"], *form, "--as", name) for x in (*listed["causes"], *listed["proposals"]) for form in ((), ("--json",))}
+            answers |= {f"fix show {x['id']}": self.cli("fix", "show", self.config, x["id"], "--json", "--as", name, code=None) for x in self.result("fix", "list", self.config, "--all", "--as", name)["fixes"]}
             folder = self.outside / name
             self.cli("report", self.config, "--as", name, "--output", folder, *(x for f in ("html", "markdown", "xlsx", "json", "jsonl", "csv", "sarif") for x in ("--format", f)), code=None)
             answers |= {f"file {p.name}": p.read_bytes() for p in folder.iterdir() if p.suffix != ".xlsx"}
@@ -110,6 +113,9 @@ class SightTests(ViewCase):
                 told = [(self.cli("explain", self.config, x, "--as", name, code=2), self.stderr.replace(x, "ID")) for x in (ident, f"{ident.partition(':')[0]}:{'0' * 24}")]
                 self.assertEqual(told[0], told[1])
                 told = [(self.cli("review", "show", self.config, x, "--as", name, code=2), self.stderr.replace(x, "ID")) for x in (ident, f"{ident.partition(':')[0]}:{'0' * 24}")]
+                self.assertEqual(told[0], told[1])
+            for ident in sorted(x for x in gone if x.startswith("cause:")):
+                told = [(self.cli("group", "show", self.config, x, "--as", name, code=2), self.stderr.replace(x, "ID")) for x in (ident, f"cause:{'0' * 24}")]
                 self.assertEqual(told[0], told[1])
             self.cli("report", self.config, "--as", name, "--baseline", baseline, code=2)
         self.assertIn("cuckoo", self.said("sales")["statements"].lower())
@@ -520,7 +526,7 @@ class AccessTests(ViewCase):
                 for word, child in group.choices.items():
                     yield from commands(child, f"{name} {word}".strip())
         found = {name for name, one in commands(parser()) if any("--as" in a.option_strings for a in one._actions if a.dest == "shown_to")}
-        self.assertEqual(found, set(self.shared("x")) - {"entries"} | {"explain", "review show", "fix show", "agent serve"})
+        self.assertEqual(found, set(self.shared("x")) - {"entries"} | {"explain", "review show", "group show", "fix show", "agent serve"})
 
 
 if __name__ == "__main__":

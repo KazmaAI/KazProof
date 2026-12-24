@@ -138,7 +138,7 @@ legal  1 waiting, the oldest since 2027-07-01, 0 days  (comparison 1)
 
 With `--as`, the audit is decided again without everything that these people may not read. The conflict in the draft is gone, together with every number that would tell of it. For these readers no page repeats the sentence about lost parcels, so it is listed as one that a page may lack. Asking for it by its ID gets the same answer as asking for something that never existed. Several names count together, for example a person and their groups: `--as kim --as writers`.
 
-These commands take `--as`: `sources`, `statements`, `read`, `uses`, `next`, `inbox`, `explain`, `report`, `dashboard`, `review list`, `review search`, `review show`, `group list`, `fix list`, `fix show`, `baseline list` and `agent serve`. All of them only read.
+These commands take `--as`: `sources`, `statements`, `read`, `uses`, `next`, `inbox`, `explain`, `report`, `dashboard`, `review list`, `review search`, `review show`, `group list`, `group show`, `fix list`, `fix show`, `baseline list` and `agent serve`. All of them only read.
 
 An answer can differ for somebody who may read less. If the only source that proves a mistake is closed, the page is an open question for them and no mistake. The first line always says for whom a result was made.
 

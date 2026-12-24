@@ -127,7 +127,8 @@ def _state(store: Store, place: Place) -> str:
         return "settled"
     if not place.edit.after:
         return "unwritten" if place.edit.way == "text" else place.edit.way
-    return "wrong" if decision.verdict in WRONG and store.get(decision.occurrence).claim == item.claim else "review"
+    # A sentence that is not there any more took its answer with it. What stands there now is another one, which nobody has judged.
+    return "wrong" if decision.verdict in WRONG and store.get(decision.occurrence).claim == item.claim and item.status != "missing" else "review"
 
 
 def _rests(store: Store, finding: r.Finding) -> list[str]:

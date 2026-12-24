@@ -15,14 +15,14 @@ from ..domain.wire import canonical, digest_bytes, loads
 from ..evidence.view import View
 from ..project import Project, load_project
 from ..review import causes, patch
-from ..review.edits import LOCAL, Place, plan, written
+from ..review.edits import LOCAL, Place, passage, plan, with_words, written
 from ..review.recorded import Restated, revise
 from ..review.rewrite import Unwritable
 from ..storage.folder import replace_all
 from ..storage.store import Change, Clock, Store, system_clock
 from .capture import current_view, latest_snapshot
 from .following import followed, last_evaluation
-from .grouping import active, agreed, editors, fixes, given
+from .grouping import active, agreed, editors, fixes, given, newest
 from .outcome import Outcome, count, shown_at
 from .rehearsing import Rehearsal, rehearse, successor
 from .workspace import open_store, outside
@@ -45,6 +45,7 @@ class Draft:
     patches: dict[str, str]
     trial: Rehearsal | None = None
     claims: list[dict[str, Any]] = field(default_factory=list)  # recorded statements that have to be changed in their file
+    words: Mapping[str, str] = field(default_factory=dict)  # what a person wrote for single places
 
 
 # Building --------------------------------------------------------------------------------------------------------
@@ -126,7 +127,7 @@ def _claims(store: Store, places: list[Place], file: Path | None) -> tuple[list[
     return rows, {"claims": patch.make(file.name, before, raw)} if patched else {}
 
 
-def draft(store: Store, project: Project, cause: r.Cause, *, by_hand: Mapping[str, Path], claims: Path | None, actor: str) -> Draft:
+def draft(store: Store, project: Project, cause: r.Cause, *, by_hand: Mapping[str, Path], words: Mapping[str, str], claims: Path | None, actor: str) -> Draft:
     moment = _current(store, project)["moment"]
     members = [f for f in map(store.get, cause.members) if f.status not in (*r.CLOSED, "awaiting_verification")]
     if not members:
@@ -138,13 +139,17 @@ def draft(store: Store, project: Project, cause: r.Cause, *, by_hand: Mapping[st
     files = _by_hand(store, project, by_hand, views)
     hands = set(files)
     places = [replace(p, swap=None, edit=replace(p.edit, after="", value=None, note=p.edit.note or "The patch does not change it.")) if p.swap and p.file in hands else p for p in places]
+    places = with_words(places, words, views)
+    if both := [p for p in places if p.occurrence.id in words and p.file in hands]:
+        raise InvalidInput(f"a patch changes {both[0].file[1]} already, write the words for {both[0].occurrence.id} there")
+    hands |= {p.file for p in places if p.occurrence.id in words}
     files |= {(source, path): (views[source].data(path), data) for (source, path), data in written(places, views)}
     trial = rehearse(store, project, moment, places, {k: new for k, (_, new) in files.items()}, by_hand=hands, actor=actor)
     changes: dict[str, dict[str, tuple[str | None, str | None]]] = defaultdict(dict)
     for (source, path), pair in files.items():
         changes[source.partition(":")[2]][path] = tuple(None if x is None else _text(x, path) for x in pair)
     rows, extra = _claims(store, trial.places, claims)
-    return Draft(trial.places, files, hands, {**{n: patch.make_all(x) for n, x in sorted(changes.items())}, **extra}, trial, rows)
+    return Draft(trial.places, files, hands, {**{n: patch.make_all(x) for n, x in sorted(changes.items())}, **extra}, trial, rows, words)
 
 
 # Telling ---------------------------------------------------------------------------------------------------------
@@ -152,13 +157,13 @@ def draft(store: Store, project: Project, cause: r.Cause, *, by_hand: Mapping[st
 def _bundle(found: Draft) -> dict[str, Any]:
     """What a reader and a verifier need later, kept with the proposal."""
     sha = lambda data: None if data is None else digest_bytes(data)  # noqa: E731
-    return {"format": FORMAT, "schema": 1, "patches": found.patches, "states": found.trial.states, "opened": found.trial.opened, "claims": found.claims,
+    return {"format": FORMAT, "schema": 1, "patches": found.patches, "states": found.trial.states, "opened": found.trial.opened, "claims": found.claims, "words": dict(found.words),
             "files": [{"source": s.partition(":")[2], "path": p, "before": sha(a), "after": sha(b), "by_hand": (s, p) in found.by_hand} for (s, p), (a, b) in sorted(found.files.items())]}
 
 
 def bundle_of(store: Store, item: r.Remediation) -> dict[str, Any]:
     if item.patch is None:
-        return {"patches": {}, "states": {}, "opened": [], "claims": [], "files": []}
+        return {"patches": {}, "states": {}, "opened": [], "claims": [], "files": [], "words": {}}
     data = loads(store.blobs.get(item.patch).decode("utf-8"), "correction")
     if data.get("format") != FORMAT or data.get("schema") != 1:
         raise InvalidInput(f"{item.id} has a patch that another program wrote")
@@ -181,8 +186,8 @@ def described(store: Store, item: r.Remediation, bundle: Mapping[str, Any]) -> d
     for ref, edit in zip(item.affected, item.places, strict=True):
         old = store.get(ref)
         places.append({"occurrence": ref, "place": f"{old.source.partition(':')[2]}/{old.locator.label() if old.locator.path else old.path}", "decision": edit.decision, "way": edit.way, "before": edit.before, "after": edit.after, "value": edit.value,
-                       "note": edit.note, "state": bundle["states"].get(edit.occurrence, "") if planned else "open" if edit.occurrence in item.outstanding else "changed"})
-    return {"id": item.id, "revision": item.rev, "status": item.status, "cause": cause.id, "title": cause.title, "editor": item.editor, "summary": item.summary, "approved_by": item.approved_by, "verifier": item.verifier, "reason": item.reason,
+                       "note": edit.note, "words": bundle.get("words", {}).get(edit.occurrence, ""), "state": bundle["states"].get(edit.occurrence, "") if planned else "open" if edit.occurrence in item.outstanding else "changed"})
+    return {"id": item.id, "revision": item.rev, "status": item.status, "cause": cause.id, "title": cause.title, "editor": item.editor, "editors": sorted(editors(store, item) | ({person(item.editor)} if item.status == "proposed" else set())), "summary": item.summary, "approved_by": item.approved_by, "verifier": item.verifier, "reason": item.reason,
             "before": list(item.before), "after": list(item.after), "outstanding": list(item.outstanding), "checks": list(item.checks), "places": places, "states": dict(sorted(Counter(p["state"] for p in places).items())),
             **{k: bundle[k] for k in ("files", "patches", "claims")}, "opened": [{k: v for k, v in x.items() if k != "rests"} for x in bundle["opened"]]}
 
@@ -266,9 +271,9 @@ def moved(store: Store, change: Change, item: r.Remediation, status: r.FindingSt
             change.save(replace(found, status=status))
 
 
-def propose(config: Path, ident: str, *, summary: str = "", patches: Mapping[str, Path] | None = None, claims: Path | None = None, output: Path | None = None, dry_run: bool = False, actor: str,
+def propose(config: Path, ident: str, *, summary: str = "", patches: Mapping[str, Path] | None = None, words: Mapping[str, str] | None = None, claims: Path | None = None, output: Path | None = None, dry_run: bool = False, actor: str,
             state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
-    """Write the correction that the evidence asks for, or take one that a person wrote, and try it before anybody uses it."""
+    """Write the correction that the evidence asks for, or take one that a person wrote, and try it before anybody uses it. `words` has the new words of a person for single places."""
     project = load_project(config, state_dir=state_dir)
     if output is not None:
         outside(project, output)
@@ -279,7 +284,7 @@ def propose(config: Path, ident: str, *, summary: str = "", patches: Mapping[str
         known = store.find(r.make_id("remediation", cause.id))
         if busy := [f for f in fixes(store, cause.id) if f.status in ("approved", "applied", "awaiting_verification") or f.status in OPEN and (known is None or f.id != known.id)]:
             raise Conflict(f"{busy[0].id} is {busy[0].status} for {cause.id}, reject or verify it first")
-        found = draft(store, project, cause, by_hand=patches or {}, claims=claims, actor=actor)
+        found = draft(store, project, cause, by_hand=patches or {}, words=words or {}, claims=claims, actor=actor)
         blob = canonical(_bundle(found)).encode("utf-8")
         snapshots = {p.occurrence.source for p in found.places} | {s for s, _ in found.files} | {store.get(store.get(e).selector).source for p in found.places for e in store.get(p.edit.decision).evidence}
         item = r.Remediation(id=r.make_id("remediation", cause.id), rev=known.rev + 1 if known else 1, project=store.project, cause=cause.id, status="proposed", editor=actor, summary=summary.strip() or cause.remedy, patch=digest_bytes(blob),
@@ -293,11 +298,39 @@ def propose(config: Path, ident: str, *, summary: str = "", patches: Mapping[str
     return _outcome("fix propose", project, row, output, recorded=not dry_run)
 
 
+def _passages(store: Store, item: r.Remediation) -> dict[str, str]:
+    """What stands in the files now at each place that a person could write. Whoever writes other words begins with this."""
+    if item.status not in (*OPEN, "rejected"):
+        return {}
+    wanted = [store.get(e.occurrence) for e in item.places if e.way == "text"]
+    views = {s: current_view(store, s) for s in {o.source for o in wanted}}
+    return {o.id: passage(views[o.source], o) for o in followed(store, wanted)}
+
+
+def _judged(store: Store, item: r.Remediation) -> list[dict[str, Any]]:
+    """Every verification with its receipts: what was looked at, how it ended there, and what the same check says about the former state."""
+    rows = []
+    for old in store.history(item.id):
+        if old.status not in ("verified", "failed") or not old.checks:
+            continue
+        receipts = [store.get(x) for x in old.checks]
+        row = {"revision": old.rev, "outcome": old.status, "verifier": old.verifier, "at": receipts[0].performed_at, "reason": old.reason, "receipts": [], "places": [], "withheld": store.withheld is not None}
+        if store.withheld is None:  # The file names documents that nobody can see in the records any more.
+            proof = loads(store.blobs.get(receipts[0].artifact).decode("utf-8"), "verification")
+            row |= {"places": proof["places"], "receipts": [{"id": x.id, "name": x.name, "outcome": x.outcome, "revision": x.revision, "environment": x.environment, "population": x.population, "limitations": list(x.limitations)} for x in receipts],
+                    "left": {k: len(proof[k]) for k in ("unpublished", "others", "brought", "disagreeing", "eased")}}
+        rows.append(row)
+    return rows
+
+
 def show(config: Path, ident: str, *, output: Path | None = None, state_dir: Path | None = None) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     with open_store(project) as store:
         item = _named(store, ident)
-        row = described(store, item, bundle_of(store, item))
+        row, passages = described(store, item, bundle_of(store, item)), _passages(store, item)
+        for place in row["places"]:
+            place["passage"] = passages.get(r.split_ref(place["occurrence"])[0], "")
+        row["verifications"] = _judged(store, item)
         row["history"] = [{"revision": x.rev, "status": x.status, "editor": x.editor, "reason": x.reason, "actor": who, "at": at} for x in store.history(item.id) for who, at in [store.written(x.ref)]]
     found = _outcome("fix show", project, row, output, recorded=True)
     found.lines += ["", *(f"{x['at']}  {x['status']} by {x['actor']}  {x['reason'][:200]}".rstrip() for x in row["history"])]
@@ -322,17 +355,20 @@ def listing(config: Path, *, old: bool = False, state_dir: Path | None = None) -
     return Outcome("fix list", {"fixes": rows, "without": waiting}, lines, suppressed=hidden + len(rows) - len(shown))
 
 
-def _decided(config: Path, ident: str, command: str, state_dir: Path | None, clock: Clock, act: Callable[[Store, r.Remediation, Change], r.Remediation], *, actor: str, reason: str) -> Outcome:
+def _decided(config: Path, ident: str, command: str, state_dir: Path | None, clock: Clock, act: Callable[[Store, r.Remediation, Change], r.Remediation], *, actor: str, reason: str, revision: int | None) -> Outcome:
+    """`revision` is the one that this person has read. Another one can have other words."""
     project = load_project(config, state_dir=state_dir)
     with open_store(project, readonly=False, clock=clock) as store:
-        item = _named(store, ident)
+        item = newest(store, _named(store, ident).ref)
+        if revision is not None and item.rev != revision:
+            raise Conflict(f"{item.id} has changed since revision {revision}, look at revision {item.rev} first")
         with store.change("fix", actor=actor, reason=reason) as change:
             item = act(store, item, change)
         row = described(store, item, bundle_of(store, item))
     return Outcome(command, {"fix": row}, [f"{row['id']} is {row['status']}. {row['reason']}".strip()])
 
 
-def approve(config: Path, ident: str, *, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+def approve(config: Path, ident: str, *, reason: str, actor: str, revision: int | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """Somebody else than the editor agrees with the words. Nothing is changed or verified by that."""
     why = given(reason, "an approval")
 
@@ -348,10 +384,10 @@ def approve(config: Path, ident: str, *, reason: str, actor: str, state_dir: Pat
             if (entry.blob if entry else None) != file["before"]:
                 raise Conflict(f"{file['source']}/{file['path']} changed after the proposal, propose the correction again")
         return change.save(replace(item, status="approved", approved_by=actor, reason=why))
-    return _decided(config, ident, "fix approve", state_dir, clock, act, actor=actor, reason=why)
+    return _decided(config, ident, "fix approve", state_dir, clock, act, actor=actor, reason=why, revision=revision)
 
 
-def reject(config: Path, ident: str, *, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+def reject(config: Path, ident: str, *, reason: str, actor: str, revision: int | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """Give a correction up. Its findings wait for another one."""
     why = given(reason, "a rejection")
 
@@ -360,4 +396,4 @@ def reject(config: Path, ident: str, *, reason: str, actor: str, state_dir: Path
             raise Conflict(f"{item.id} is {item.status}")
         moved(store, change, item, "triaged", among=("proposed", "applied"))
         return change.save(replace(item, status="rejected", reason=why))
-    return _decided(config, ident, "fix reject", state_dir, clock, act, actor=actor, reason=why)
+    return _decided(config, ident, "fix reject", state_dir, clock, act, actor=actor, reason=why, revision=revision)
