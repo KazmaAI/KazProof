@@ -670,7 +670,11 @@ class PageTests(CorrectCase):
     def test_a_finding_that_was_confirmed_is_not_asked_about_again(self):
         one = self.proposal("شهر")
         self.open(f"/cause/{one['id']}")
-        self.says("Read this finding and decide whether it has to be corrected.")
+        self.says("Read this finding. If it has to be corrected, confirm its cause.")
+        words = {x: {y: json.loads((server.WEB / "texts" / f"{y}.{x}.json").read_text(encoding="utf-8")) for y in ("correct", "review")} for x in ("en", "ar")}
+        self.assertEqual(self.page.text(".decision button.primary"), words["en"]["correct"]["correct.agree"])  # The finding is confirmed in Review. Two buttons with one name would be two answers to one question.
+        for x in words.values():
+            self.assertNotIn(x["review"]["review.say.confirm"], x["correct"].values())
         self.cli("review", "triage", self.config, one["findings"][0], "--status", "triaged", "--reason", "It is wrong", "--actor", "sam", code=None)
         self.open(f"/cause/{one['id']}")
         self.says("This finding is confirmed.")

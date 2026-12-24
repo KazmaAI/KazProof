@@ -304,7 +304,7 @@ def _within(selector: r.Selector, found: Resolution, other: r.Selector) -> bool:
 
 
 def link(config: Path, idents: list[str], *, source: str, path: str | None = None, key: str | None = None, lines: tuple[int, ...] = (), quote: str | None = None, option: str | None = None,
-         symbol: str | None = None, run: str | None = None, limit: str | None = None, question: str = "behavior", context: bool = False, reason: str, actor: str, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+         symbol: str | None = None, run: str | None = None, limit: str | None = None, question: str = "behavior", context: bool = False, reason: str, actor: str, seen: Iterable[str] = (), state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """Say which evidence answers a question about statements. It replaces links that kazproof found itself."""
     project = load_project(config, state_dir=state_dir)
     if not reason.strip():
@@ -312,7 +312,7 @@ def link(config: Path, idents: list[str], *, source: str, path: str | None = Non
     if source not in {s.id for s in project.sources}:
         raise InvalidInput(f"unknown source {source}, configured sources are {', '.join(s.id for s in project.sources)}")
     name = r.named_id("source", source)
-    with open_store(project, readonly=False, clock=clock) as store:
+    with open_store(project, readonly=False, clock=clock) as store, untouched(store, seen):
         claims = _statements(store, idents)
         view = current_view(store, name)
         if view is None:
@@ -355,13 +355,13 @@ def link(config: Path, idents: list[str], *, source: str, path: str | None = Non
                    [*told, f"  {question}: {source}/{place}{f', a {limit}' if limit else ''}", *([OPEN.format(key=key)] if unsaid else []), "The next audit or watch decides with it."], suppressed=max(0, len(claims) - SHOWN))
 
 
-def unlink(config: Path, ident: str, *, question: str | None = None, selector: str | None = None, reason: str, actor: str, state_dir: Path | None = None,
+def unlink(config: Path, ident: str, *, question: str | None = None, selector: str | None = None, reason: str, actor: str, seen: Iterable[str] = (), state_dir: Path | None = None,
            clock: Clock = system_clock) -> Outcome:
     """Say that evidence does not answer the question. The same link is not made again."""
     project = load_project(config, state_dir=state_dir)
     if not reason.strip():
         raise InvalidInput("removing a link needs a reason")
-    with open_store(project, readonly=False, clock=clock) as store:
+    with open_store(project, readonly=False, clock=clock) as store, untouched(store, seen):
         claim = _claim(store, ident)
         found = [b for b in linked(store, claim.id, question) if selector in (None, b.selector)]
         if not found:

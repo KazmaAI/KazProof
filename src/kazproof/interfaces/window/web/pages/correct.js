@@ -224,7 +224,7 @@ function agree(app, cause, here) {
   if (cause.joins) return el("div", {}, text(app.t("correct.joins")), row(to(app.t("correct.joins.see"), at(app, "cause", cause.joins))), joining(app, cause.joins, [cause.id], at(app, "cause", cause.joins), "correct.joins.do"));
   const [box, asked] = why(app), told = described(app, cause), other = el("div", { hidden: true }, muted(app.t("correct.part.words")), told.fields);
   const [boxes, list] = choice(app, cause.members, () => { other.hidden = boxes.every((x) => x.checked); }, true);
-  return decision(app, { fields: [cause.status === "proposal" && cause.members.length > 1 ? el("fieldset", {}, el("legend", {}, app.t("correct.part")), list) : null, other, asked], needs: [box], label: app.t(cause.members.length > 1 || standing(cause)[1] === "gone" ? "correct.agree" : standing(cause)[1] === "known" ? "correct.agree.known" : "correct.agree.one"),
+  return decision(app, { fields: [cause.status === "proposal" && cause.members.length > 1 ? el("fieldset", {}, el("legend", {}, app.t("correct.part")), list) : null, other, asked], needs: [box], label: app.t(standing(cause)[1] === "known" ? "correct.agree.known" : "correct.agree"),
     act: async () => {
       const taken = some(app, boxes), whole = taken.length === boxes.length;
       const done = await run(app, "confirm", { ids: whole ? [cause.id] : taken, ...(whole ? {} : told.given()), reason: box.value }, "correct.doing.save");

@@ -20,7 +20,7 @@ from ..sources import files, git
 from ..sources.manifest import READ, UNKNOWN, Entry, Manifest, diff
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, upcoming
-from .auditing import assessor
+from .auditing import assessor, lacks
 from .capture import current_view, latest_snapshot, pick, read_at, unread
 from .outcome import Outcome, count
 from .workspace import located, made, open_store
@@ -342,19 +342,20 @@ def _answers(store: Store, places: Collection[str]) -> dict[str, list[dict[str, 
     return found
 
 
-def statements(config: Path, *, source: str | None = None, path: str | None = None, disposition: str | None = None, find: str = "", limit: int | None = None, skip: int = 0, state_dir: Path | None = None) -> Outcome:
+def statements(config: Path, *, source: str | None = None, path: str | None = None, disposition: str | None = None, lacking: str | None = None, find: str = "", limit: int | None = None, skip: int = 0, state_dir: Path | None = None) -> Outcome:
     """What was recorded on the pages, in reading order. Everything, or one page of a long list."""
     _page(1 if limit is None else limit, skip)
     project, words = load_project(config, state_dir=state_dir), sought(find)
     names = {r.named_id("source", s.id): s.id for s in pick(project, [source] if source else [])}
     with open_store(project) as store:
         claims = {i: (kind, text) for i, kind, text in store.values("claim", "disposition", "text")} if disposition or words else {}
+        bare = lacks(store, lacking) if lacking else None
 
         def fits(claim: str) -> bool:
             return not claims or disposition in (None, claims[claim][0]) and words in sought(claims[claim][1])
         keys = sorted((names[at], place or page, -1 if byte is None else byte, ident)
                       for ident, claim, at, page, place, byte, state, method in store.values("occurrence", "claim", "source", "path", "locator.path", "locator.start_byte", "state", "method")
-                      if at in names and state != "removed" and method not in PAIRED and path in (None, place or page) and fits(r.split_ref(claim)[0]))
+                      if at in names and state != "removed" and method not in PAIRED and path in (None, place or page) and (bare is None or ident in bare) and fits(r.split_ref(claim)[0]))
         shown = [x[-1] for x in (keys[skip:] if limit is None else keys[skip:skip + limit])]
         answers, open_ = _answers(store, frozenset(shown)), defaultdict(list)
         for item in waiting(store, project).points:

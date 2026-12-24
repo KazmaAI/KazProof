@@ -452,7 +452,7 @@ Results that rest on an earlier capture of a site have `not_read` with its sourc
 
 ## Files without lines
 
-PDF files, Office files, answers of recognition programs (`.hocr`) and scans have no lines. They are read once, when they are captured, and their text is stored with the place of every part. [The guide](FILES.md) lists the formats and shows examples. `kazproof read CONFIG SOURCE PATH` prints what was read. It shows files with lines in the same way. It prints 200 parts. `--limit` changes that number, and `--skip` leaves out the parts before them. `--json` always holds all parts.
+PDF files, Office files, answers of recognition programs (`.hocr`) and scans have no lines. They are read once, when they are captured, and their text is stored with the place of every part. [The guide](FILES.md) lists the formats and shows examples. `kazproof read CONFIG SOURCE PATH` prints what was read. It shows files with lines in the same way. It prints 200 parts. `--limit` changes that number, and `--skip` leaves out the parts before them. `--json` always holds all parts. There, `lines` holds the first and the last line of a part, and `symbol` its name in a Python file.
 
 | Field of `read --json` | Meaning |
 | --- | --- |
@@ -510,7 +510,7 @@ The flat ledger from the [preview](PREVIEW.md) is accepted too. It has no pass d
 
 `kazproof extract CONFIG` reads every page of the publication, translation and obligation sources, or of the sources named with `--source`. `kazproof statements CONFIG` lists the result with its meaning, scope and place. From then on `audit` and `watch` read new and changed pages of these sources before they evaluate. Reading an unchanged page again writes nothing.
 
-`kazproof statements CONFIG --find TEXT` lists only statements with these words. Case, vowel marks and the forms of an Arabic letter do not matter. `--limit` shows at most 500 of them, and `--skip` leaves out the ones before. In `--json`, `total` counts all statements that fit. Each statement has `answers` with the last answer to each question, and `open` with what waits for a person there.
+`kazproof statements CONFIG --find TEXT` lists only statements with these words. Case, vowel marks and the forms of an Arabic letter do not matter. `--limit` shows at most 500 of them, and `--skip` leaves out the ones before. In `--json`, `total` counts all statements that fit. Each statement has `answers` with the last answer to each question, and `open` with what waits for a person there. `--lacking evidence` lists the statements that had no evidence in the last evaluation, and `--lacking proof` those whose evidence does not show enough.
 
 Every sentence, table cell, list item, caption and image text becomes a claim with a disposition: `checkable`, `procedure` (a step), `narrative`, `example` or `unclassified`. So does every command in a code sample, as an `example` with the form `command`. Text that no language pack describes is `unclassified`. The coverage record of a page counts all of them, together with the regions that hold no statement, such as code samples and comments. Regions that cannot be read are gaps, and the command returns 3, also when it is repeated. The same holds for [documents without a reader](FILES.md#5-what-is-read). `unknown` in the result lists files whose ending says nothing. They are no gap, but they prevent a clean label. A source without any page is named, and if no source has one, the command returns 3.
 

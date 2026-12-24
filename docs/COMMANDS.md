@@ -425,7 +425,7 @@ kazproof documents CONFIG [--state-dir PATH] [--json] [--state VALUE…] [--sour
 List the recorded statements of a page or source with their meaning, and what waits for a person there
 
 ```sh
-kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source ID] [--path PAGE] [--disposition VALUE] [--find TEXT] [--limit N] [--skip N]
+kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source ID] [--path PAGE] [--disposition VALUE] [--lacking VALUE] [--find TEXT] [--limit N] [--skip N]
 ```
 
 | Argument or option | Meaning | Default |
@@ -435,6 +435,7 @@ kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source 
 | `--source` | Only statements in this source | none |
 | `--path` | Only statements on this page | none |
 | `--disposition` | Only statements of this kind. Allowed: `checkable`, `procedure`, `narrative`, `example`, `unclassified` | none |
+| `--lacking` | Only statements that kept the last check incomplete. evidence: they need some and had none. proof: their evidence does not show enough. Allowed: `evidence`, `proof` | none |
 | `--find` | Only statements with these words. Case, vowel marks and the forms of a letter do not matter | none |
 | `--limit` | Show at most this many rows, 1 to 500. Default is all of them |  |
 | `--skip` | Number of rows to leave out before them | `0` |
@@ -693,12 +694,13 @@ kazproof review classify CONFIG ID… --as VALUE --reason TEXT --actor NAME [--s
 Say which evidence answers a question about statements
 
 ```sh
-kazproof review link CONFIG ID… --source ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--path PATH] [--key KEY | --symbol NAME | --run NAME | --lines FIRST-LAST | --quote TEXT | --option COMMAND] [--limit VALUE] [--question VALUE] [--context]
+kazproof review link CONFIG ID… --source ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--path PATH] [--key KEY | --symbol NAME | --run NAME | --lines FIRST-LAST | --quote TEXT | --option COMMAND] [--limit VALUE] [--question VALUE] [--context]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Claim or occurrence, or a finding or cause for all of its statements | required |
 | `--source` | Source that holds the evidence | required |
 | `--path` | File in that source | none |
@@ -719,12 +721,13 @@ kazproof review link CONFIG ID… --source ID --reason TEXT --actor NAME [--stat
 Say that linked evidence does not answer the question
 
 ```sh
-kazproof review unlink CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--question VALUE] [--selector ID]
+kazproof review unlink CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--question VALUE] [--selector ID]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Claim or occurrence | required |
 | `--question` | Only the evidence for this question. Allowed: `behavior`, `obligation`, `publication`, `measurement` | none |
 | `--selector` | Only this piece of evidence, as shown by kazproof explain | none |

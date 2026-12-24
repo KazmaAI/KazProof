@@ -95,6 +95,7 @@ class SightTests(ViewCase):
             gone = ids - {x.id for kind in store.kinds() for x in store.heads(kind)}
             self.assertGreater(len(gone), 15)
             answers = self.said(name)
+            answers |= {f"lacking {x}": self.cli("statements", self.config, "--lacking", x, "--json", "--as", name, code=None) for x in ("evidence", "proof")}
             answers |= {f"explain {x}": self.cli("explain", self.config, x, "--json", "--as", name, code=None) for x in sorted(ids - gone) if x.partition(":")[0] in ("claim", "occ", "finding", "decision")}
             answers |= {f"review show {x}": self.cli("review", "show", self.config, x, "--json", "--as", name, code=(0, 2, 3)) for x in sorted(ids - gone) if x.partition(":")[0] in ("claim", "occ", "finding", "decision")}
             listed = self.result("group", "list", self.config, "--all", "--as", name)
