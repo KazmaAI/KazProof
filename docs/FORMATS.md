@@ -440,7 +440,7 @@ Results that rest on an earlier capture of a site have `not_read` with its sourc
 | `check`, `before` | The last check that reached its end, and the one before it. `null` if there is none |
 | `interrupted` | Work that did not reach its end. `under_way` says that another program still does it |
 | `complete` | `true` only if everything was read and no question is open. It never says that the documents are right |
-| `waiting` | What waits for a person, counted by kind of work, severity and relation. `decide` counts what nobody has decided yet, `correct` the findings that somebody confirmed and that are in the corrections |
+| `waiting` | What waits for a person, counted by kind of work, severity and relation. `decide` counts what nobody has decided yet, `correct` the findings that somebody confirmed and that wait for their correction, `corrected` those that the last check found no more and that nobody has verified |
 | `since` | Files and points that came, changed or went between the two checks |
 | `files`, `unread`, `listed` | Files by state, how many were not read or only in part, and the first of them with the reason |
 | `never_read` | Sources from which no statement was taken |

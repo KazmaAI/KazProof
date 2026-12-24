@@ -370,14 +370,14 @@ function restoring(root, app, about) {
     }));
     trial.replaceChildren(step(2, "approve.trial", text(app.t("approve.trial.about")), to.node, field(app.t("approve.backup.name"), name), attempt, tried));
   }));
-  const using = (found) => step(3, "approve.use", text(app.t("approve.use.about")), el("div", { class: "care-two" }, list("ok", app.t("approve.happens"), [app.t("approve.use.yes.1"), about.condition === "missing" ? null : app.t("approve.use.yes.2")]),
+  const using = (found) => step(3, "approve.use", text(app.t("approve.use.about")), el("div", { class: "care-two" }, list("ok", app.t("approve.happens"), [app.t("approve.use.yes.1"), about.condition === "missing" ? null : app.t("approve.use.yes.2"), found.since === 0 ? null : app.t("approve.use.later", { time: when(found.created_at) })]),
     list("off", app.t("approve.happensnot"), [app.t("approve.use.no.1"), app.t("approve.use.no.2")])), primary(app.t("approve.use.do"), act(app, used, async () => {
     const missing = about.condition === "missing";
     if (!await confirm(app.t("approve.use.ask"), [facts([app.t("approve.saved.at"), when(found.created_at)], [app.t("approve.place"), code(place(about))]), text(app.t(missing ? "approve.use.none" : "approve.use.kept")), missing ? null : el("p", {}, code(`${about.folder}-before-restore-…`)),
       found.since ? text(app.t("approve.use.lost", { count: app.number(found.since) })) : null, muted(app.t(missing ? "approve.use.undo.none" : "approve.use.undo"))].flat().filter(Boolean), app.t("approve.use.do"), app.t("approve.cancel"))) return;
     const done = await run(app, "care.restore", { backup: source }, "approve.use.busy");
     app.go(at(app, "care"));
-    app.say(app.t(done.aside ? "approve.use.done.kept" : "approve.use.done", { name: apart(done.aside ?? "") }));
+    app.say([app.t(done.aside ? "approve.use.done.kept" : "approve.use.done", { name: apart(done.aside ?? "") }), found.since === 0 ? "" : app.t("approve.use.again")].filter(Boolean).join(" "));
   })), used);
   put(root, title(app.t("approve.restore")), text(app.t("approve.restore.lead")), step(1, "approve.look.title", folder.node, look, box), trial, use, foot(button(app.t("approve.goback"), () => app.go(at(app, "care")))));
 }

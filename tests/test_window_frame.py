@@ -516,6 +516,9 @@ class PartTests(BrowserCase):
                 time.sleep(0.1)  # the room for them comes with the next picture
                 self.page.js("window.scrollTo(0, document.body.scrollHeight)")
                 hit = "(() => { const all = [...document.querySelectorAll('#own-foot button, .note button, #work button')]; return all.map((x) => { const r = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }); })()"
+                until = time.monotonic() + 2  # The page can grow once more after it was scrolled. Whatever stays covered fails.
+                while self.page.js(hit) != [True] * 3 and time.monotonic() < until:
+                    time.sleep(0.05)
                 self.assertEqual(self.page.js(hit), [True] * 3, (width, sticks))
                 self.page.js("document.getElementById('work').replaceChildren(); document.querySelector('.note button').click()")
                 time.sleep(0.1)

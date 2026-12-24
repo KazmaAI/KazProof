@@ -598,7 +598,7 @@ class TextTests(unittest.TestCase):
     def test_every_value_of_the_commands_has_a_text(self):
         numbers = {*comparing.WORK, "agrees", "unmatched", "uncovered", "repeated", "changes", "direct", "comparisons", "ended", "translated", "different", "not proven", "as written", *surface.STATES}
         wanted = {
-            "state": listing.STATES, "filter": {listing.CHANGED, listing.OPEN}, "severity": r.SEVERITIES, "relation": comparing.WORK, "role": r.QUESTIONS, "question": r.QUESTIONS, "verdict": get_args(r.Verdict),
+            "state": listing.STATES, "filter": {listing.CHANGED, listing.OPEN}, "severity": r.SEVERITIES, "relation": (*comparing.WORK, "same", "agrees"), "role": r.QUESTIONS, "question": r.QUESTIONS, "verdict": get_args(r.Verdict),
             "sort": get_args(get_type_hints(r.Claim)["disposition"]), "change": listing.CHANGES, "run": listing.CHECKS, "number": {x.replace(" ", "_") for x in numbers}, "kind": {"finding", *reviewing.KINDS},
         }
         for language in ("en", "ar"):
@@ -608,7 +608,7 @@ class TextTests(unittest.TestCase):
 
     def test_every_reason_for_a_gap_has_a_sentence(self):
         reasons = {x for folder in ("sources", "app/capture.py", "app/extracting.py") for p in ([PACKAGE / folder] if folder.endswith(".py") else (PACKAGE / folder).glob("*.py")) for x in re.findall(r'Gap\([^\n]*reason="(\w+)"', p.read_text(encoding="utf-8"))}
-        self.assertIn("too_many_files", reasons)
+        self.assertLessEqual({"too_many_files", "language"}, reasons)
         reasons |= {INCOMPLETE, WITHHELD, UNRECOGNIZED, *get_args(get_type_hints(r.Artifact)["status"])} - {"captured", "binary"}
         reasons |= set(get_args(get_type_hints(r.Region)["status"])) - {"parsed"}
         known = re.findall(r'"([\w-]+)"', re.search(r"\bWHY = \[(.*?)\]", (WEB / "pages/results.js").read_text(encoding="utf-8"))[1])
@@ -683,6 +683,29 @@ class PageTests(ResultCase):
             time.sleep(seconds)
         stores.LISTENERS.insert(0, wait)
         self.addCleanup(stores.LISTENERS.remove, wait)
+
+    def test_what_is_better_than_before(self):
+        """Somebody corrected a page. The overview names what no longer waits, and it does not count the corrected finding like one that is still wrong."""
+        page, before = self.page, (self.base / "help/en/loans.md").read_text(encoding="utf-8")
+        self.write("help/en/loans.md", "# Borrow a book\n\nYou can borrow at most 9 books at a time.\n\nReturn a book within 21 days.\n")
+        self.check()
+        left = self.status()["waiting"]
+        self.assertEqual(left["corrected"], 0)
+        self.write("help/en/loans.md", before)
+        self.check()
+        told = self.status()
+        self.assertGreater(told["waiting"]["corrected"], 0)
+        over = [x for x in told["since"]["listed_points"] if x["change"] == "over"]
+        self.assertEqual(len(over), told["since"]["points"]["over"])
+        self.assertEqual((told["waiting"]["decide"], told["waiting"]["correct"]), tuple(self.ask("review.list", project=self.id, limit=0)["result"]["counts"]["state"].get(x, 0) for x in ("waiting", "confirmed")))  # One number means one thing on both pages.
+        for language, corrected in (("en", "Corrected, not verified: "), ("ar", "مصحَّحة ولم يُتحقق منها: ")):
+            self.home.set(language=language)
+            self.visit(anew=True)
+            self.assertIn(f"{corrected}{told['waiting']['corrected']}", page.text(PAGE))
+            page.js("document.querySelectorAll('.results-over').forEach((x) => { x.open = true; })")
+            self.assertEqual(page.js("document.querySelectorAll('.results-over li').length"), len(over))
+            for x in over:
+                self.assertIn(" ".join((x["text"] or x["path"]).split()), " ".join(page.text(".results-over").split()))
 
     def test_from_a_new_project_to_the_first_result(self):
         page = self.page
