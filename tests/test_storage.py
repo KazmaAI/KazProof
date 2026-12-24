@@ -18,9 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
+from kazproof.domain.wire import digest_bytes
 from kazproof.storage import database
 from kazproof.storage.blobs import BlobStore, write_atomic
-from kazproof.storage.recovery import backup, restore
+from kazproof.storage.recovery import backup, looked_at, restore
 from kazproof.storage.store import Store
 from support.records import PROJECT, Clock, claim, occurrence, source
 
@@ -584,6 +585,34 @@ class MigrationTests(Workspace):
         sqlite3.connect(other / "kazproof.sqlite3").execute("CREATE TABLE a(b)").connection.close()
         with self.assertRaises(InvalidInput):
             Store.open(other)
+
+    def test_a_database_that_would_do_more_than_it_is_told(self):
+        """The rules and the views in a database act inside of this program. It accepts only its own."""
+        self.seed()
+        good = self.base / "good"
+        backup(self.store, good)
+        for name, script in {
+            "trigger": "CREATE TRIGGER quiet AFTER INSERT ON run BEGIN DELETE FROM head; END",
+            "own name": "DROP TRIGGER event_update; CREATE TRIGGER event_update AFTER INSERT ON run BEGIN DELETE FROM head; END",
+            "view": "ALTER TABLE run RENAME TO other; CREATE VIEW run AS SELECT * FROM other",
+            "column": "ALTER TABLE head ADD COLUMN more TEXT",
+            "missing": "DROP TABLE lookup",
+        }.items():
+            with self.subTest(name=name):
+                copy = self.base / name
+                shutil.copytree(good, copy)
+                with closing(sqlite3.connect(copy / database.FILE)) as db:
+                    db.executescript(script)
+                meta = json.loads((copy / "backup.json").read_text(encoding="utf-8"))  # Whoever changes a copy can also write its digest.
+                meta["database"] = digest_bytes((copy / database.FILE).read_bytes())
+                (copy / "backup.json").write_text(json.dumps(meta), encoding="utf-8")
+                for readonly in (True, False):
+                    with self.assertRaisesRegex(IntegrityError, "not by this program"):
+                        Store.open(copy, readonly=readonly).close()
+                self.assertEqual(looked_at(copy)["problems"], ["backup database is damaged"])
+                with self.assertRaisesRegex(IntegrityError, "damaged"):
+                    restore(copy, self.base / f"{name}-state")
+                self.assertFalse((self.base / f"{name}-state").exists())
 
 
 class InitTests(unittest.TestCase):

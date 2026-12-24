@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
+from functools import lru_cache
 from pathlib import Path
 import sqlite3
 import time
@@ -126,6 +127,7 @@ def statements(script: str) -> Iterator[str]:
         yield pending
 
 
+FOREIGN = "the workspace database was changed, and not by this program. Restore a backup"
 DAMAGED = "the workspace database is damaged. Look with kazproof workspace check, or restore a backup"
 PATIENCE = 300  # Seconds that a change waits until others have read what they are reading.
 SYNCHRONOUS = "FULL"  # Every commit reaches the disk before it is reported.
@@ -215,11 +217,32 @@ def version(db: sqlite3.Connection) -> int:
     try:
         application = db.execute("PRAGMA application_id").fetchone()[0]
         number = db.execute("PRAGMA user_version").fetchone()[0]
+        parts = _parts(db)
     except sqlite3.DatabaseError:
         raise IntegrityError(DAMAGED) from None
     if application != APPLICATION:
         raise InvalidInput("the state directory holds a database that is not a KazProof workspace")
+    if 0 < number <= VERSION:
+        own = _own(tuple(MIGRATIONS[x] for x in range(1, number + 1)))
+        if parts - own or any(kind == "table" for kind, *_ in own - parts):
+            raise IntegrityError(FOREIGN)
     return number
+
+
+def _parts(db: sqlite3.Connection) -> frozenset[tuple[str, str, str, str]]:
+    """Tables, indexes, rules and views with their definitions. Spaces do not count, because releases of SQLite could set them differently."""
+    rows = db.execute("SELECT type, name, tbl_name, sql FROM main.sqlite_master WHERE sql IS NOT NULL AND (type IN ('trigger', 'view') OR name NOT LIKE 'sqlite~_%' ESCAPE '~')")
+    return frozenset((kind, name, table, "".join(str(sql).split())) for kind, name, table, sql in rows)
+
+
+@lru_cache(maxsize=16)
+def _own(scripts: tuple[str, ...]) -> frozenset[tuple[str, str, str, str]]:
+    """What this program itself puts into a database. A rule or a view of somebody else would act inside of it, for example change a result while it is stored."""
+    with closing(sqlite3.connect(":memory:")) as db:
+        for script in scripts:
+            for statement in statements(script):
+                db.execute(statement)
+        return _parts(db)
 
 
 def migrate(db: sqlite3.Connection, target: int) -> None:
