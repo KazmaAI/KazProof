@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import sys
+from typing import get_args, get_type_hints
 import unittest
 from unittest.mock import patch
 
@@ -11,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app import observing, upcoming
+from kazproof.domain import records as r
 from kazproof.interfaces.cli import parse, parser
 from support import reference
 from support.causes import DAYS, LIMIT, TRIAL, CauseCase
@@ -246,6 +248,48 @@ class QueueTests(ProjectCase):
         self.assertEqual(again["earlier"], {"verdict": "supported", "by": "kim"})
         self.assertIn("days - 1", again["evidence"][0]["text"])
         self.assertTrue(again["id"].startswith("packet:"))
+
+
+class PagesTests(ProjectCase):
+    """Findings about whole pages rest on a comparison and not on one passage."""
+
+    def begin(self, name: str, *claims: str) -> None:
+        self.config = reference.copy(self.base / name, name) / "project.toml"
+        for step in (("init", self.config), ("snapshot", self.config), *([("claims", self.config, self.config.parent / "claims.toml")] if claims else []), ("audit", self.config)):
+            self.cli(*step, code=None)
+
+    def swap(self, name: str, old: str, new: str) -> None:
+        path = self.config.parent / name
+        text = path.read_text(encoding="utf-8")
+        self.assertEqual(text.count(old), 1)
+        path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+
+    def pieces(self) -> list[dict]:
+        self.cli("watch", self.config, code=None)
+        return self.run_json("next", self.config, "--limit", "10", code=(0, 3))["result"]["items"]
+
+    def test_a_translation_shows_where_it_differs(self):
+        self.begin("change-checks", "claims.toml")
+        self.swap("guide/en/limits.md", "keep 30 files", "keep 50 files")
+        item = self.pieces()[0]
+        proof, = item["evidence"]
+        self.assertEqual((item["severity"], item["owner"], proof["at"], proof["is"]), ("High", "translation", "en/limits.md", upcoming.FORMS["counterpart"]))
+        self.assertEqual(proof["text"], "Line 3: The passage “You can keep 50 files.” says 50 files, the Arabic version says 30 files")
+        self.assertIn(f"E1  {proof['source']}/{proof['at']}  Line 3: The passage", self.cli("next", self.config, "--limit", "10"))
+
+    def test_a_site_and_a_language_without_a_vocabulary(self):
+        self.begin("one-release", "claims.toml")
+        waiting = [x for x in self.run_json("next", self.config, "--limit", "10", code=(0, 3))["result"]["items"] if x["kind"] == "uncertain"]
+        self.assertEqual(len(waiting), 2)
+        self.assertIn("There is no vocabulary for French", waiting[0]["evidence"][0]["text"])
+        self.swap("site/en/keep/index.html", "Records are kept for 30 days.", "Records are kept for 90 days.")
+        item = next(x for x in self.pieces() if x["kind"] == "correct" and x["owner"] == "publication")
+        self.assertEqual({p["question"] for p in item["places"]}, {"publication"})
+        self.assertIn("30", item["evidence"][0]["text"])
+        self.assertIn("90", item["evidence"][0]["text"])
+
+    def test_every_kind_of_evidence_has_words(self):
+        self.assertEqual(set(upcoming.FORMS), set(get_args(get_type_hints(r.Selector)["form"])))
 
 
 class BoundTests(CauseCase):

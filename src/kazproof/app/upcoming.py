@@ -1,7 +1,7 @@
 """The next pieces of work, each with everything that is needed to look at it. Looking changes nothing."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -11,6 +11,7 @@ from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import canonical, plain
 from ..evidence.assess import Assessment, Assessor
+from ..evidence.points import points_of
 from ..project import load_project
 from ..review import causes
 from ..storage.store import Clock, Store, system_clock
@@ -40,6 +41,7 @@ DOES = {
     "uncertain": "Rules could not compare this page completely. A person looks at it.",
     "unclassified": "Nobody knows yet whether this sentence needs evidence. A person says what it is.",
 }
+FORMS = {**tasks.KINDS, "counterpart": "what differs between this page and the one that the statement is about"}
 # What the person who decides would type. Words in capitals are theirs.
 COMMANDS = {
     "disputed": ("group assign {config} {id} --owner OWNER --reason REASON --actor NAME",),
@@ -76,14 +78,20 @@ def statement(store: Store, occurrence: r.Occurrence) -> dict[str, Any]:
     return {"claim": claim.id, "occurrence": occurrence.id, "place": title(store, occurrence.id), "language": occurrence.language, "under": list(claim.context or (occurrence.locator.heading if occurrence.locator else ())), "holds_for": scope, **quoted(claim.text)}
 
 
+def _differences(one: r.Evidence) -> tasks.Passage:
+    """Two whole pages are too much to read. What matters is where they differ, with the words of both."""
+    rows = [f"Line {p.line}: {p.told}" if p.line else p.told for p in points_of(one.observed)] if isinstance(one.observed, Mapping) else []
+    return tasks.Passage("counterpart", "\n".join(rows) or one.excerpt, True, one.ref)
+
+
 def evidence(store: Store, worker: Assessor, item: Assessment) -> tuple[list[dict[str, Any]], int]:
     """What was found about one question, and how many pieces are left out."""
     aside = {c.ref: why for c, why in item.ruling.set_aside} if item.ruling else {}
     found, rows = [x for x in item.records if x.kind == "evidence"], []
     for one in found[:PIECES]:
         selector = store.get(one.selector)
-        words = suggesting.passage(worker, selector, one) if one.status in ("resolved", "moved") else tasks.Passage(selector.form, "")
-        rows.append({"id": one.ref, "source": selector.source.partition(":")[2], "place": title(store, selector.id), "at": one.locator.label() if one.locator else None, "status": one.status, "is": tasks.KINDS[selector.form], **quoted(words.text, words.complete),
+        words = tasks.Passage(selector.form, "") if one.status not in ("resolved", "moved") else _differences(one) if selector.form == "counterpart" else suggesting.passage(worker, selector, one)
+        rows.append({"id": one.ref, "source": selector.source.partition(":")[2], "place": title(store, selector.id), "at": one.locator.label() if one.locator else None, "status": one.status, "is": FORMS[selector.form], **quoted(words.text, words.complete),
                      **({"set_aside": aside[one.ref]} if one.ref in aside else {})})
     return rows, len(found) - len(rows)
 

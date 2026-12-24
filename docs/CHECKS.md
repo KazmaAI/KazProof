@@ -162,6 +162,8 @@ Wrote 4 files to check
 
 The note holds at most ten problems and stays below the largest size that services accept. It says how many more there are. The SARIF file names each place by its path in the repository, so a service that knows this format can show the findings beside the lines.
 
+Findings and places have the same IDs as in your own workspace, if it has the same claims. `kazproof explain CONFIG finding:ID` shows there what a result only names, and agents get the same answer.
+
 A repetition gives the same files, byte for byte. Everything in them speaks about the moment `as_of` of the project file.
 
 ## 6. In a pull request
