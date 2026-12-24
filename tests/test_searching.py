@@ -82,6 +82,30 @@ class SearchTests(DeskCase):
         self.assertEqual([x["kind"] for x in self.search("--state", "confirmed")["items"]], ["finding"])
         self.assertEqual(self.search("--state", "all")["found"], 7)
 
+    def test_the_answers_of_one_second(self):
+        """Times are whole seconds, and the newest answer stands first all the same."""
+        waiting = sorted(x["id"] for x in self.search("--limit", "200", "--kind", "comparison")["items"])
+        self.assertEqual(len(waiting), 4)
+        with mock.patch("kazproof.storage.store.utc_text", lambda moment: "2027-07-02T00:00:00Z"):
+            for ident in waiting[::-1]:  # By their names alone it would come out the other way round.
+                self.say("dismiss", ident)
+        found = self.search("--state", "answered")["items"]
+        self.assertEqual({x["at"] for x in found}, {"2027-07-02T00:00:00Z"})
+        self.assertEqual([x["id"] for x in found], waiting)
+        self.say("dismiss", self.of("undecided"), code=2)
+        self.say("decide", self.of("undecided"), "--verdict", "supported")
+        self.assertEqual([x["kind"] for x in self.search("--state", "answered")["items"]], ["decided", *["comparison"] * 4])
+
+    def test_an_answer_that_is_written_once_more_keeps_its_place(self):
+        """Its evidence can move without a change. That is no new answer."""
+        self.say("decide", self.of("undecided"), "--verdict", "supported")
+        self.say("dismiss", self.of("conflict"))
+        before = [x["id"] for x in self.search("--state", "answered")["items"]]
+        with Store.open(load_project(self.config).state) as store, store.change("test", actor="test") as change:
+            answer = store.get(before[1])
+            change.save(replace(answer, extra={**(answer.extra or {}), "again": 1}))
+        self.assertEqual([x["id"] for x in self.search("--state", "answered")["items"]], before)
+
     def test_an_empty_list_tells_what_was_looked_at(self):
         self.assertIsNone(self.search()["standing"])
         for item in self.search("--limit", "200")["items"]:
