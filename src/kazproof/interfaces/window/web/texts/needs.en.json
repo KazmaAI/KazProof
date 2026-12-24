@@ -103,8 +103,6 @@
  "needs.end.limit": "winget did not finish within two hours, so KazProof ended it. If the installer of {name} had already begun, it goes on by itself. Check again in a few minutes.",
  "needs.end.stopped": "You stopped the installation of {name}. If its installer had already begun, it goes on by itself, because half an installation would do harm. Check again in a few minutes.",
  "needs.end.failed": "{name} was not installed, for a reason that KazProof does not know. What winget said stands below. Try again, or use the page of its publisher.",
- "needs.short.all": "Every part that KazProof can use is on this computer.",
- "needs.short.some": "KazProof works. Optional parts that are not set up: {count}",
  "needs.docker.right": "Your account also needs the right to use Docker.",
  "needs.there": "Every part is there, but not each of them can be used yet."
 }

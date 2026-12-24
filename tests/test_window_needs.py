@@ -247,14 +247,6 @@ class LookTests(NeedsCase):
         self.here.put("bwrap", BWRAP)
         self.assertEqual(self.ask("needs.list")["missing"], ["git", "tesseract"])
 
-    def test_one_sentence_for_other_pages(self):
-        self.assertEqual(self.ask("needs.short"), {"text": "needs.short.some", "values": {"count": 3}, "tone": "off", "missing": ["git", "tesseract", "docker"]})
-        self.whole()
-        with patch.object(needs, "Program", side_effect=AssertionError("started")):  # The start page asks at every visit.
-            self.assertEqual(self.ask("needs.short"), {"text": "needs.short.all", "values": {"count": 0}, "tone": "ok", "missing": []})
-        self.here.letters = False
-        self.assertEqual(self.ask("needs.short")["missing"], ["font"])
-
     def test_a_program_that_hangs_is_ended(self):
         beat = self.here.folder / "beat.txt"
         for name, question, answers in (("git", "--version", GIT), ("tesseract", "--list-langs", SCANS), ("docker", "context inspect --format {{.Endpoints.docker.Host}}", DOCKER)):
@@ -325,7 +317,6 @@ class GateTests(NeedsCase):
                 real = Real()
                 real.system = system
                 needs.look(real)
-                needs.glance(real)
         self.assertEqual({x for x, _ in seen}, {"git", "tesseract", "docker", "bwrap"})
         for name, words in seen:
             self.assertIn(words, needs.ASKS[name])
@@ -521,7 +512,7 @@ class SentenceTests(unittest.TestCase):
         whys = {"silent", "broken", *re.findall(r'why = "(\w+)"', source), "arabic", "english", "languages", "stopped"}
         ends = {*needs.ENDS.values(), *re.findall(r'end(?:, words)? = "(\w+)"', source), "installer", "failed", "limit", "unfound", "hidden", "stopped", "nevertheless"}
         used = {f"needs.why.{x}" for x in whys} | {f"needs.end.{x}" for x in ends} | {f"needs.{x}.{y}" for x in needs.PARTS for y in ("for", "without")} | {f"needs.{x}.note" for x in needs.PACKAGES} | {f"needs.{x}.line" for x in ("tesseract", "docker", "bwrap")}
-        used |= {f"needs.state.{x}" for x in (needs.READY, needs.NEEDS_YOU, needs.NOT_SET_UP)} | {f"needs.language.{x}" for x in needs.READS} | {"needs.short.all", "needs.short.some", "needs.browser.name", "needs.font.name"}
+        used |= {f"needs.state.{x}" for x in (needs.READY, needs.NEEDS_YOU, needs.NOT_SET_UP)} | {f"needs.language.{x}" for x in needs.READS} | {"needs.browser.name", "needs.font.name"}
         used |= {x for x in re.findall(r'"(needs\.[\w.]+)"', page) if x not in ("needs.list", "needs.now", "needs.install")} | {"needs.install"}
         self.assertEqual(used ^ texts, set())
 
