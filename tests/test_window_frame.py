@@ -468,6 +468,25 @@ class PartTests(BrowserCase):
         self.press("Say bad")
         self.page.wait("document.getElementById('alarm').textContent === 'It could not be saved' && document.querySelectorAll('.note').length === 1")
 
+    def test_a_note_covers_no_button_and_stays_with_its_page(self):
+        for width in (1280, 360):
+            self.page.size(width, 700)
+            for sticks in ("foot sticks", "foot"):
+                self.page.js(f"document.getElementById('own-foot')?.remove(); document.querySelector('.content').append(app.parts.el('div', {{ id: 'own-foot', class: '{sticks}' }}, app.parts.button('Save it')))")
+                self.page.js("app.say('It could not be saved. '.repeat(6), 'error'); document.getElementById('work').replaceChildren(app.parts.el('section', { class: 'working' }, app.parts.button('Stop it')))")
+                time.sleep(0.1)  # the room for them comes with the next picture
+                self.page.js("window.scrollTo(0, document.body.scrollHeight)")
+                hit = "(() => { const all = [...document.querySelectorAll('#own-foot button, .note button, #work button')]; return all.map((x) => { const r = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }); })()"
+                self.assertEqual(self.page.js(hit), [True] * 3, (width, sticks))
+                self.page.js("document.getElementById('work').replaceChildren(); document.querySelector('.note button').click()")
+                time.sleep(0.1)
+        self.page.js("app.go('/help'); app.say('It is saved')")  # A page that opens because of it does not take it away.
+        self.page.wait("document.querySelector('h1').innerText === 'Help' && document.querySelector('.note')")
+        time.sleep(1.6)
+        self.assertTrue(self.page.js("Boolean(document.querySelector('.note'))"))
+        self.page.js("app.go('/')")
+        self.page.wait("!document.querySelector('.note')", 3)
+
     def test_numbers_and_times(self):
         self.page.do("Emulation.setTimezoneOverride", timezoneId="Asia/Riyadh")
         moment = "2026-12-24T22:05:09Z"

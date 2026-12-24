@@ -102,11 +102,12 @@ export const app = {
   // A report inside of the page. It runs no script and reaches nobody.
   async view(token, title) { const { address } = await call("POST", `/api/files/${token}/show`); return el("iframe", { class: "view", src: address, title }); },
   go(path) { if (location.hash === `#${path}`) show(); else location.hash = path; },
-  // A note at the lower edge. A good one leaves by itself, a failure stays until it is closed.
+  // A note at the lower edge. A good one leaves by itself, a failure stays until it is closed. Whoever had the time to read it and opens another page takes it away.
   say(message, tone = "ok") {
     const close = () => note.remove();
     const note = el("div", { class: "note", data: { tone } }, parts.state(tone, message), parts.link(app.t("app.close"), close));
     at("said").replaceChildren(note);
+    read = Date.now() + (tone === "ok" ? 1500 : 5000);
     tell(message, tone === "error" ? "alarm" : "told");
     if (tone !== "ok") return;
     let wait = setTimeout(close, 10000);
@@ -217,7 +218,6 @@ function finished(told) {
 function draw() {
   const list = at("work"), all = [...work].filter(([, x]) => !x.quiet);
   for (const box of [...list.children]) if (!all.some(([id]) => box.dataset.job === id)) box.remove();
-  document.body.toggleAttribute("data-working", all.length > 0);
   for (const [id, x] of all) {
     let box = [...list.children].find((y) => y.dataset.job === id);
     if (!box) {
@@ -321,7 +321,10 @@ function open(yes) {
 
 // Pages -------------------------------------------------------------------------------------------------
 const heights = new Map();
-let last = null;
+let last = null, read = 0;
+// The boxes at the lower edge cover nothing for good. The page and the buttons that stay at the edge get as much room below them as the boxes take.
+const room = new ResizeObserver((all) => { for (const { target: x } of all) document.documentElement.style.setProperty(`--${x.id}`, x.offsetHeight ? `${x.offsetHeight + 24}px` : "0px"); });
+for (const x of ["said", "work"]) room.observe(at(x));
 async function show(stay = false, given) {
   const turn = ++shown, path = location.hash.slice(1) || "/", page = at("page");
   if (last !== null) heights.set(last, window.scrollY);
@@ -329,6 +332,7 @@ async function show(stay = false, given) {
   if (!again) history.replaceState({ entry: `${Date.now()}-${turn}` }, "");
   const same = last === history.state.entry;
   last = history.state.entry;
+  if (!stay && !same && Date.now() > read) at("said").replaceChildren();
   page.setAttribute("aria-busy", "true");
   for (const x of page.children) x.inert = true; // Nobody presses a button of a page that is leaving.
   let found, unknown = false;
