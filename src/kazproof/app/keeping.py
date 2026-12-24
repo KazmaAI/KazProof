@@ -13,6 +13,7 @@ from ..project import Project, load_project
 from ..storage import database
 from ..storage.recovery import condition, size
 from ..storage.store import Clock, Store, system_clock
+from .listing import moment_of
 from .outcome import Outcome, count, table
 from .viewing import FOLDER, remove_copies
 from .workspace import former
@@ -43,16 +44,6 @@ def _needless(project: Project, now: datetime) -> Iterator[dict[str, Any]]:
             yield {"name": path.name, "kind": "unfinished", "bytes": size(path), "made_at": _when(path)}
 
 
-def _evaluated(store: Store) -> str | None:
-    """The time that the last evaluation speaks about. Runs are read one by one, because their results can be large."""
-    before = None
-    while found := store.runs(before=before, limit=1):
-        if found[0].status == "completed" and found[0].operation in ("audit", "watch"):
-            return found[0].stats["moment"]
-        before = found[0].id
-    return None
-
-
 def status(config: Path, *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """A quick look. It answers for every state, also for one that no other command can open."""
     project = load_project(config, state_dir=state_dir)
@@ -67,7 +58,7 @@ def status(config: Path, *, state_dir: Path | None = None, clock: Clock = system
                 else:
                     event, = store.newest_events()
                     last = {"number": event.sequence, "time": event.time, "actor": event.actor, "operation": event.operation, "reason": event.reason}
-                    moment = _evaluated(store)
+                    moment = moment_of(store)
         except Conflict:  # Somebody else holds it. That says nothing about its form.
             raise
         except (ValueError, TypeError, KeyError) as error:

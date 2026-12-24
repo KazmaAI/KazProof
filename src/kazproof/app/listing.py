@@ -165,8 +165,13 @@ def _waiting(store: Store, project: Project) -> Open:
 
 
 def moment_of(store: Store) -> str | None:
-    """The time that the last whole check judged for."""
-    return next((x.stats["moment"] for x in reversed(store.runs()) if x.status == "completed" and x.operation in CHECKS), None)
+    """The time that the last whole check judged for. Runs are read one by one, because their results can be large."""
+    before = None
+    while found := store.runs(before=before, limit=1):
+        if found[0].status == "completed" and found[0].operation in CHECKS:
+            return found[0].stats["moment"]
+        before = found[0].id
+    return None
 
 
 def once(name: str, store: Store, count_: Callable[[], T]) -> T:
