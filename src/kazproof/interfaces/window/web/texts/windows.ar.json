@@ -79,6 +79,7 @@
  "windows.gone.settings": "اسمك ولغتك والمظهر وقائمة المشاريع وأذوناتها، وكل ما حفظته النافذة.",
  "windows.stays.projects": "مشاريعك ومستنداتك وتقاريرك مع سجلها.",
  "windows.stays.settings": "إعدادات النافذة. يستخدمها أي تثبيت لاحق من جديد.",
+ "windows.stays.python": "Python الذي استخدمه KazProof، فقد تحتاج إليه برامج أخرى أيضًا.",
  "windows.removing": "تجري إزالة KazProof",
  "windows.removed.title": "أُزيل KazProof",
  "windows.removed.about": "تبقى مشاريعك ومستنداتك وتقاريرك في مكانها.",

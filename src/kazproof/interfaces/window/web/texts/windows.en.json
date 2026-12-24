@@ -79,6 +79,7 @@
  "windows.gone.settings": "Your name, language and look, the list of projects, their permissions, and what else the window stored.",
  "windows.stays.projects": "Your projects, documents and reports, with their history.",
  "windows.stays.settings": "The settings of the window. A later installation uses them again.",
+ "windows.stays.python": "Python, which KazProof used. Other programs may need it, too.",
  "windows.removing": "KazProof is being removed",
  "windows.removed.title": "KazProof was removed",
  "windows.removed.about": "Your projects, documents and reports stay where they are.",

@@ -112,7 +112,7 @@ class Layout:
     def __init__(self, computer: Computer):
         self.root = root = computer.programs
         self.env, self.before, self.gone = root / "env", root / "env-before", root / "env-removed"
-        self.keep, self.icon, self.bin, self.list = root / "setup.pyzw", root / "KazProof.ico", root / "bin", root / LIST
+        self.keep, self.icon, self.bin, self.list = root / "setup.cmd", root / "KazProof.ico", root / "bin", root / LIST
         self.command = self.bin / "kazproof.exe"
         self.python, self.windowed = self.env / "Scripts/python.exe", self.env / "Scripts/pythonw.exe"
         self.links = {"menu": computer.menu / f"{NAME}.lnk", "desktop": computer.desktop / f"{NAME}.lnk"}
@@ -567,9 +567,11 @@ def _undo_command(computer: Computer, work: Work) -> None:
 
 
 def _entry(computer: Computer, work: Work, package: Package) -> None:
-    """KazProof in the list of installed apps of Windows, with the way to remove it."""
+    """KazProof in the list of installed apps of Windows, with the way to remove it.
+
+    It starts the kept file as a double click does, because the Python of today may be gone by then. The file looks for another one."""
     at, former = Layout(computer), computer.registry.values(KEY)
-    remove = f'"{computer.python.with_name("pythonw.exe")}" -I "{at.keep}"'
+    begin = f'"{os.environ.get("SYSTEMROOT", "C:/Windows")}\\System32\\cmd.exe" /d /c ""{at.keep}"'
     size = sum(f.stat().st_size for f in at.root.rglob("*") if f.is_file()) // 1024
 
     def back() -> None:
@@ -578,7 +580,7 @@ def _entry(computer: Computer, work: Work, package: Package) -> None:
             computer.registry.write(KEY, name, value, kind)
     work.back.append(("Installed apps", back))
     for name, value, kind in (("DisplayName", NAME, TEXT), ("DisplayVersion", package.version, TEXT), ("DisplayIcon", str(at.icon), TEXT), ("InstallLocation", str(at.root), TEXT), ("EstimatedSize", size, NUMBER),
-                              ("UninstallString", f"{remove} --remove", TEXT), ("ModifyPath", remove, TEXT), ("NoRepair", 1, NUMBER)):
+                              ("UninstallString", f'{begin} --remove"', TEXT), ("ModifyPath", f'{begin}"', TEXT), ("NoRepair", 1, NUMBER)):
         computer.registry.write(KEY, name, value, kind)
 
 
@@ -594,7 +596,7 @@ def removal(computer: Computer, settings: bool = False) -> dict[str, list[Line]]
     goes += [("windows.gone.command", str(at.bin))] if "command" in there else []
     goes += [("windows.gone.entry", "")] if "entry" in there else []
     goes += [("windows.gone.settings", str(computer.settings))] if settings else []
-    return {"goes": goes, "stays": [("windows.stays.projects", ""), *([] if settings else [("windows.stays.settings", str(computer.settings))])]}
+    return {"goes": goes, "stays": [("windows.stays.projects", ""), *([] if settings else [("windows.stays.settings", str(computer.settings))]), ("windows.stays.python", "")]}
 
 
 def remove(computer: Computer, settings: bool = False, tell: Tell = lambda step: None) -> list[str]:

@@ -622,7 +622,7 @@ class InstallTests(SetupCase):
         self.assertEqual([p.name for p in self.at.bin.iterdir()], ["kazproof.exe"])
         entry = {k: v for k, (v, _) in self.stand.registry.values(setup.KEY).items()}
         self.assertEqual((entry["DisplayName"], entry["DisplayVersion"], entry["InstallLocation"]), ("KazProof", VERSION, str(self.at.root)))
-        self.assertEqual(entry["UninstallString"], f'"{self.stand.computer.python.with_name("pythonw.exe")}" -I "{self.at.keep}" --remove')
+        self.assertTrue(entry["UninstallString"].endswith(f'\\System32\\cmd.exe" /d /c ""{self.at.keep}" --remove"'), entry["UninstallString"])
         self.assertEqual(self.at.keep.read_bytes(), PACK.whole)
         self.assertEqual(self.stand.told, 1)
         self.assertEqual([p.name for p in self.at.root.iterdir() if p.name.startswith("env-")], [])
@@ -714,7 +714,7 @@ class InstallTests(SetupCase):
                     self.assertEqual((self.at.env / "Scripts/kazproof.exe").read_bytes(), old.data[:40])
                 self.put()
                 self.assertEqual(setup.listing(self.stand.computer), setup.Listing("setup", VERSION, setup.PARTS, True))
-                self.assertEqual(sorted(p.name for p in self.at.root.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.pyzw"])
+                self.assertEqual(sorted(p.name for p in self.at.root.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.cmd"])
                 self.assertEqual(setup.remove(self.stand.computer), [])
 
     @unittest.skipUnless(WINDOWS, "elsewhere a file that is open can be deleted")
@@ -768,7 +768,7 @@ class InstallTests(SetupCase):
         self.assertEqual((self.at.env / "Scripts/kazproof.exe").read_bytes(), good["Programs/KazProof/env/Scripts/kazproof.exe"])
         self.put()
         self.assertTrue(setup.listing(self.stand.computer).done)
-        self.assertEqual(sorted(p.name for p in self.at.root.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.pyzw"])
+        self.assertEqual(sorted(p.name for p in self.at.root.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.cmd"])
 
     def test_the_power_goes_at_any_step(self):
         """Whatever is there then, the setup can begin again, and the removal finds everything."""
@@ -792,7 +792,7 @@ class InstallTests(SetupCase):
                     again, gone = kept
                     setup.install(again.computer, PACK, setup.Wish(True, True))
                     self.assertEqual(setup.listing(again.computer), setup.Listing("setup", VERSION, setup.PARTS, True))
-                    self.assertEqual(sorted(p.name for p in again.computer.programs.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.pyzw"])
+                    self.assertEqual(sorted(p.name for p in again.computer.programs.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.cmd"])
                     self.assertEqual(setup.remove(gone.computer), [])
                     self.assertEqual({k: v for k, v in gone.everything().items() if k not in ("Programs", "registry")}, {k: v for k, v in self.stand.everything().items() if not k.startswith(("Programs", "menu/", "desktop/", "registry")) and k != "settings/window.lock"})
                     self.assertEqual(gone.registry.held, {("Environment", "Path"): (PATH, computer.EXPANDED)})
@@ -1526,6 +1526,7 @@ class FileTests(Folder):
         text = script.decode("utf-8")
         self.assertEqual(text.count(setup_file.GET), 1)  # the command that is shown is the command that runs
         self.assertEqual(text.count("%GET%"), 4)
+        self.assertEqual(len(re.findall(r'^set "GET=', text, re.M)), 1)
         self.assertNotRegex(text, r"(?i)https?://|bitsadmin|curl|invoke-webrequest|downloadstring|encodedcommand|runas|executionpolicy")
         labels = set(re.findall(r"^:(\w+)", text, re.M))
         self.assertEqual({x for x in re.findall(r"(?:goto|call) :?(\w+)", text) if x not in ("powershell",)} - labels, set())
@@ -1558,14 +1559,20 @@ class ScriptTests(Folder):
     def link(self):
         return f'mklink /J "{self.python}" "{sys.base_prefix}" >nul'
 
+    def beginning(self):
+        """Writes down how it was started, instead of the window."""
+        return f"import sys, pathlib; new = pathlib.Path({ascii(str(self.began))} + '.new'); new.write_text(ascii([sys.argv, sys.executable, sys.flags.isolated]), encoding='utf-8'); new.replace({ascii(str(self.began))})"
+
+    def run_(self, line):
+        env = {**desktop.surroundings(), "PATH": f"{self.bin};{os.environ['SYSTEMROOT']}\\System32", "LOCALAPPDATA": str(self.local), "ProgramFiles": str(self.base / "none"), "PATHEXT": ".COM;.EXE;.BAT;.CMD"}
+        return subprocess.run(line, capture_output=True, env=env, stdin=subprocess.DEVNULL, creationflags=0x08000000, timeout=120)
+
     def start(self, *words, name="KazProof-Setup.cmd"):
         path = self.base / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        begin = f"import sys, pathlib; new = pathlib.Path({ascii(str(self.began))} + '.new'); new.write_text(ascii([sys.argv, sys.executable, sys.flags.isolated]), encoding='utf-8'); new.replace({ascii(str(self.began))})"
-        with patch.object(setup_file, "BEGIN", begin):
+        with patch.object(setup_file, "BEGIN", self.beginning()):
             path.write_bytes(setup_file.build(PACKAGE, desktop.wheel(), 1_700_000_000, "0" * 40))
-        env = {**desktop.surroundings(), "PATH": f"{self.bin};{os.environ['SYSTEMROOT']}\\System32", "LOCALAPPDATA": str(self.local), "ProgramFiles": str(self.base / "none"), "PATHEXT": ".COM;.EXE;.BAT;.CMD"}
-        done = subprocess.run(f'cmd /d /c ""{path}" {" ".join(words)}"', capture_output=True, env=env, stdin=subprocess.DEVNULL, creationflags=0x08000000, timeout=120)
+        done = self.run_(f'cmd /d /c ""{path}" {" ".join(words)}"')
         return path, done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
 
     def test_a_python_that_is_there(self):
@@ -1603,10 +1610,36 @@ class ScriptTests(Folder):
 
     def test_the_question_fits_a_python_that_cannot_be_used(self):
         """Somebody with an older Python, or one from the Store, must not read that there is none."""
+        said = self.said()
         for language, words in (("EN", ("An older Python, or one from the Microsoft Store, cannot be used", "Leave it open")), ("AR", ("إصدار أقدم", "Microsoft Store", "اتركها مفتوحة"))):
-            asks = re.search(rf'^set "{language}=(.*Python.*%GET%.*)"$', setup_file.SCRIPT, re.M)[1]
             for word in words:
-                self.assertIn(word, asks)
+                self.assertIn(word, said[language])
+
+    @staticmethod
+    def said():
+        """The first question, as the box gets it."""
+        held = {}
+        for name, text in re.findall(r'^set "(WHY|WHY_AR|EN|AR)=(.*)"$', setup_file.script(VERSION).decode("utf-8").replace("\r", ""), re.M):
+            held.setdefault(name, re.sub(r"%(\w+)%", lambda m: {**held, "GET": setup_file.GET}[m[1]], text) if len(held) < 4 else "")
+        return held
+
+    def test_a_removal_after_python_was_removed(self):
+        """Windows starts what the setup wrote into its list. The Python of that time is gone, and the file looks for another one, or says for what it needs one."""
+        stand = Stand(self.base / "100% A & B")
+        with patch.object(setup_file, "BEGIN", self.beginning()):
+            whole = setup_file.build(PACKAGE, desktop.wheel(), 1_700_000_000, "0" * 40)
+        setup.install(stand.computer, setup.Package(VERSION, PACKAGE, b"the package", b"the icon", whole))
+        self.assertFalse(stand.computer.python.exists())
+        line = stand.registry.read(setup.KEY, "UninstallString")[0]
+        self.answer(7)
+        self.winget()
+        self.assertEqual(self.run_(line).returncode, 1)
+        self.assertIn("The removal of KazProof needs Python", self.asked.read_text())
+        self.assertFalse(self.began.exists())
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(self.python), sys.base_prefix], check=True, capture_output=True)
+        self.assertEqual(self.run_(line).returncode, 0)
+        argv = eval(until(lambda: self.began.exists() and self.began.read_text(encoding="utf-8")))[0]
+        self.assertEqual((os.path.normcase(argv[0]), argv[1:]), (os.path.normcase(str(setup.Layout(stand.computer).keep)), ["--remove"]))
 
     def test_no_python_and_yes(self):
         self.answer(6)
@@ -1656,8 +1689,8 @@ class ScriptTests(Folder):
     def test_the_question_itself(self):
         """The real PowerShell with everything but the box, in both languages."""
         line = next(x for x in setup_file.SCRIPT.splitlines() if x.startswith("call powershell")).removeprefix("call powershell -NoProfile -Command ").strip('"').replace("%~1", "YesNo")
-        said = dict(re.findall(r'^set "(EN|AR)=(.*)"$', setup_file.SCRIPT, re.M)[:2])
-        env = desktop.surroundings(EN=said["EN"].replace("%GET%", setup_file.GET), AR=said["AR"].replace("%GET%", setup_file.GET))
+        said = self.said()
+        env = desktop.surroundings(EN=said["EN"], AR=said["AR"])
         for language, words in (("en", "Download and install Python now?"), ("ar", "هل تريد تنزيل Python وتثبيته الآن؟")):
             code = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; function Get-UICulture { [Globalization.CultureInfo]'%s' }; function Ask { $args -join '~' | Write-Host; 6 }; " % language
             code += line.replace("[System.Windows.Forms.MessageBox]::Show($text, 'KazProof Setup', 'YesNo', 'Information', 'Button1', $way)", "(Ask $text 'KazProof Setup' 'YesNo' 'Information' 'Button1' ([System.Windows.Forms.MessageBoxOptions]$way))")
