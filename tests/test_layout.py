@@ -332,6 +332,16 @@ class TableTests(Case):
         self.assertEqual(cells(found), grid(PLANS))
         self.assertEqual([p.attrs["header"] for p in found.parts[:6]], [True] * 3 + [False] * 3)
 
+    def test_the_head_of_a_table_shows_on_which_side_it_begins(self):
+        """Most letters of a list of translations can be Arabic, and it still runs to the right."""
+        rows = [("Name", "Arabic"), ("Copies", "عدد النسخ الاحتياطية المحفوظة"), ("Days", "مدة الاحتفاظ بكل نسخة")]
+        for head, first in ((rows[0], "Name"), (("الاسم", "النص"), "النص")):
+            page = Page()
+            page.text(f"{KEEPS} {CHANGE} {KEEPS}", 50, 40, 480)
+            page.table([head, *rows[1:]], (55, 155), 113, 20)
+            page.grid((50, 150, 400), (100, 120, 140, 160))
+            self.assertEqual(cells(read(page))[0, 0], first)
+
     def test_a_cell_can_hold_several_lines_and_nothing(self):
         page = Page()
         page.grid((50, 150, 350), (100, 120, 160, 180))

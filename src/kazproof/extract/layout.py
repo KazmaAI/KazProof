@@ -94,6 +94,7 @@ class Sheet:
     number: int | None = None  # of the page, if it is not one more than the one before
     notes: Sequence[Note] = ()  # what could not be read on it
     aside: bool = False  # whether its text runs in another direction than the rest of the page, so that no sentence goes on there
+    around: bool = False  # whether the pages around it are read to the left. It counts if nothing on the page tells its own direction
 
 
 class Line:
@@ -597,6 +598,7 @@ class Block:
     aside: bool = False
     nest: tuple[int, int] | None = None  # the list of an entry and its depth, if the file tells them
     attrs: dict[str, Any] = field(default_factory=dict)
+    around: bool | None = None  # whether the page of a table is read to the left, if the table was judged on its own
 
     @property
     def size(self) -> float:
@@ -645,7 +647,8 @@ class _Page:
     def blocks(self) -> list[Block]:
         lines_ = [x.words for x in self.lines] + [line for g in self.grids for line in rows(w for _, _, cell in g.cells.values() for w in cell)]
         self.mixed = any(RIGHT.search(w.text) for line in lines_ for w in line)
-        self.right = self.mixed and leftward(lines_)
+        side = leftward(lines_) if self.mixed else False
+        self.right = self.sheet.around if side is None else side
         lines = self.lines + [Line((), g) for g in self.grids]
         lines.sort(key=lambda x: x.base if not x.solid else x.top + 0.8 * x.size)
         found = self._flow(lines, 0)
@@ -894,11 +897,15 @@ class _Page:
         tall, wide = len(grid.rows) - 1, len(grid.columns) - 1
         words = [w for _, _, cell in grid.cells.values() for w in cell]
         text = "".join(w.text for w in words)
-        right = self.right or 2 * len(RIGHT.findall(text)) > len(_LETTER.findall(text)) > 0
+        head = "".join(w.text for (r, _), (_, _, cell) in grid.cells.items() if not r for w in cell)
+        foreign, letters = len(_FOREIGN.findall(text)), len(_LETTER.findall(text))
+        own, other = RIGHT.search(head) is not None, _FOREIGN.search(head) is not None
+        # A table can run to the left on a page that does not. Its head tells it, and if the head does not, it holds hardly any foreign letters.
+        right = self.right or (own and 2 * foreign < letters if own != other else letters > 8 * foreign)
         table: list[list[tuple[int, int, list[Line]] | None]] = [[None] * wide for _ in range(tall)]
         for (r, c), (down, across, cell) in grid.cells.items():
             table[r][wide - c - across if right else c] = (down, across, [Line(row) for row in rows(cell)])
-        block = Block("table", self.number, [Line(row) for row in rows(words)], right, self.sheet.turned, table=table, columns=tuple(grid.columns))
+        block = Block("table", self.number, [Line(row) for row in rows(words)], right, self.sheet.turned, table=table, columns=tuple(grid.columns), around=self.right)
         first = [cell for cell in table[0] if cell]
         if len(first) == 1 and first[0][1] == wide and first[0][0] == 1 and tall > 2 and first[0][2]:  # The name of the table stands in its first row.
             block.title, block.title_page = first[0][2], self.number
@@ -1087,18 +1094,17 @@ def leans(lines: Sequence[Line], right: bool) -> bool:
     words = [w for x in lines for w in x.words]
     text = "".join(w.text for w in words)
     leftward, letters = len(RIGHT.findall(text)), len(_LETTER.findall(text))
+    if 0 < leftward < letters and (side := _hugs(lines)) is not None:
+        return side
     if not words or not right and 2 * leftward <= letters:
         return False
-    if 0 < leftward < letters:
-        side = _hugs(lines)
-        side = _straight(lines) if side is None else side
-        if side is not None:
-            return side
+    if 0 < leftward < letters and (side := _straight(lines)) is not None:
+        return side
     # The full stop shows where the sentence ends. Foreign words can stand on a page that is read to the left, and a sentence can only quote such words.
     last = lines[-1].words
     begin, end = "".join(last[0].drawn).lstrip(_QUOTES)[:1], ("".join(last[-1].drawn) or last[-1].text).rstrip(_QUOTES)[-1:]
     if 2 * leftward > letters:
-        return not (end and end in _TERMINAL and last[-1].drawn and begin not in _TERMINAL and not _starts_mark(last[-1].text))
+        return not (end and end in _TERMINAL and len("".join(last[-1].drawn)) > 1 and begin not in _TERMINAL and not _starts_mark(last[-1].text))
     drawn = ["".join(w.drawn) or w.text for w in words]
     if begin and begin in _TERMINAL and not (end and end in _TERMINAL) or _crossed(["".join("".join(w.drawn) or w.text for w in x.words) for x in lines]):
         return True
@@ -1143,17 +1149,36 @@ def _straight(lines: Sequence[Line]) -> bool | None:
     return right < left if min(left, right) < 0.2 * size and max(left, right) > size else None
 
 
-def leftward(lines: Sequence[Sequence[Word]]) -> bool:
-    """Whether a page is read to the left. A manual can hold more foreign letters than its own, and then the side on which its lines begin tells it."""
+_ENDINGS = frozenset(".!?؟")
+
+
+def _open(lines: Sequence[Line]) -> list[Word]:
+    """The two words where the direction changes, if neither a comma, an edge nor a bracket shows on which side a block begins."""
+    pairs = [(a, b) for x in lines for a, b in zip(x.words, x.words[1:]) if a.drawn and b.drawn and (RIGHT.search(a.text) and _FOREIGN.search(b.text) or _FOREIGN.search(a.text) and RIGHT.search(b.text))]
+    asked = any(RIGHT.search(w.text) and w.drawn[0][:1] in _ENDINGS for pair in pairs for w in pair)  # The end of a quoted sentence tells nothing about the text around it.
+    if not pairs or _hugs(lines) is not None and not asked or _straight(lines) is not None or _crossed(["".join("".join(w.drawn) for w in x.words) for x in lines]):
+        return []
+    return list(pairs[0])
+
+
+def leftward(lines: Sequence[Sequence[Word]]) -> bool | None:
+    """Whether a page is read to the left. A manual can hold more foreign letters than its own, and then the side on which its lines begin tells it. Nothing if both sides are straight and most letters are foreign."""
     alike = all(w.code for line in lines for w in line)  # Then the kind of its letters tells nothing.
     text = "".join(w.text for line in lines for w in line if alike or not w.code)
     own, letters = len(RIGHT.findall(text)), len(_LETTER.findall(text))
-    if not own or 2 * own > letters or 8 * own < letters:
-        return 2 * own > letters
+    if not own or 8 * (letters - own) < letters:
+        return own > 0
     spans = [(line[0].box[0], line[-1].box[2], max(w.size for w in line)) for line in lines if line and (alike or not all(w.code for w in line))]
-    left, right = min(x[0] for x in spans), max(x[1] for x in spans)
-    ragged = [(a - left < 1.5 * size, right - b < 1.5 * size) for a, b, size in spans]
-    return sum(b and not a for a, b in ragged) > sum(a and not b for a, b in ragged)
+    begin = end = 0
+    for (left, right, size), (left_, right_, _) in zip(spans, spans[1:]):  # Neighbours share the edge at which reading begins, also inside of a narrow cell.
+        same = abs(left - left_) < 0.3 * size, abs(right - right_) < 0.3 * size
+        begin += same == (True, False)
+        end += same == (False, True)
+    if 8 * own < letters:  # So few letters show no page to the left. They can only leave it open.
+        return False if begin > end else None
+    if begin == end:
+        return True if 2 * own > letters else None
+    return end > begin
 
 
 def _crossed(lines: Sequence[str]) -> bool:
@@ -1270,8 +1295,9 @@ def ordered(words: Sequence[Word], right: bool, turned: bool, context: str, onwa
     signs = _signs(words)
     if len(signs) > SIGNS:
         return [(w.text if not n else " " + w.text, w) for n, w in enumerate(words[::-1] if right else words)], context, list(range(len(words)))
-    reader = Reader(signs, turned)
-    found, context = reader.left(0, len(signs), context, onward) if right else reader.right(0, len(signs), context != "L", onward)
+    reader, come = Reader(signs, turned), context == "L" if right else context != "L"
+    found, context = reader.left(0, len(signs), context, onward) if right else reader.right(0, len(signs), come, onward)
+    reader.unsure += reader.doubt(found, right, come, onward)
     pieces: list[tuple[str, Word]] = []
     held, at = "", -1
     for sign in found:
@@ -1305,9 +1331,11 @@ class Speaker:
                     divided = words[-1].endswith(_HYPHENS)
         return self._known
 
-    def say(self, lines: Sequence[Line], page: int, right: bool, turned: bool, before: list[Piece] | None = None) -> list[Piece]:
-        """The text of lines that belong together. `before` is what they go on from, on another page or in another column."""
+    def say(self, lines: Sequence[Line], page: int, right: bool, turned: bool, before: list[Piece] | None = None, guessed: bool = False) -> list[Piece]:
+        """The text of lines that belong together. `before` is what they go on from, on another page or in another column. `guessed` lines are read in another direction than what is around them."""
         found = before if before is not None else []
+        if guessed and (words := _open(lines)):
+            self._unsure(words, lines[0].page or page, right, "nothing shows on which side the text begins")
         context = "R" if right else "L"
         lines, opened, closed = _quoted(lines, right, turned)
         for n, line in enumerate(lines):
@@ -1336,9 +1364,9 @@ class Speaker:
             found[-1] = replace(found[-1], text=found[-1].text + closed)
         return found
 
-    def _unsure(self, words: Sequence[Word], page: int, right: bool) -> None:
+    def _unsure(self, words: Sequence[Word], page: int, right: bool, why: str = "") -> None:
         named = " and ".join('"' + w.text + '"' for w in words[:4])
-        why = "foreign words and numbers stand beside each other in a line that is read to the left" if right else "words that are read to the left stand beside a number"
+        why = why or "foreign words and numbers stand beside each other in a line that is read to the left" if right else "words that are read to the left stand beside a number"
         self.scribe.problem("unsupported", f"the order of {named} is not certain, because {why}", Place(page=page, box=_around([w.place or w.box for w in words])))
 
     def _join(self, found: list[Piece], at: int) -> None:
@@ -1759,7 +1787,11 @@ def write(scribe: Scribe, blocks: Sequence[Block]) -> None:
 
 
 def _write_table(scribe: Scribe, speaker: Speaker, block: Block) -> None:
-    rows_ = [[None if cell is None else Cell(tuple(speaker.say(cell[2], page, leans(cell[2], block.right), block.turned)), cell[1], cell[0]) for cell in row] for table, page in [(block.table, block.page), *block.later] for row in table]
+    def said(lines: list[Line], page: int) -> tuple[Piece, ...]:
+        right = leans(lines, block.right)
+        return tuple(speaker.say(lines, page, right, block.turned, guessed=right != block.right or block.around not in (None, right)))
+
+    rows_ = [[None if cell is None else Cell(said(cell[2], page), cell[1], cell[0]) for cell in row] for table, page in [(block.table, block.page), *block.later] for row in table]
     title = speaker.say(block.title, block.title_page, leans(block.title, block.right), block.turned) if block.title else ()
     if any(cell and cell.pieces for row in rows_ for cell in row):
         scribe.table(rows_, headers=block.headers, caption=title)

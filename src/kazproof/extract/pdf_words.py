@@ -68,10 +68,15 @@ def _visible(drawn: Drawn) -> list[Run]:
     return kept
 
 
+_ENDED = re.compile(r"[.,:;!?،؛؟…]?[)\]]\w|»[A-Za-z0-9]|\S*[A-Za-z0-9.!?]«$")  # `10).` and `«Yes»` in a line to the left, whose signs nobody would draw together otherwise
+
+
 def blind(drawn: Drawn) -> bool:
     """Whether one command draws letters of both directions. Then its program put whole lines in order before, and what it drew in one go says nothing about their order."""
     ways: dict[int, int] = defaultdict(int)
     for run in drawn.runs:
+        if _ENDED.match(run.text):
+            return True
         if RIGHT.search(run.text):
             ways[run.go] |= 1
         if not run.whole and any(x.isalnum() and not RIGHT.match(x) for x in run.text):

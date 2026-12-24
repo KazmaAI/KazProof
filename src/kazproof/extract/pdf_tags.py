@@ -305,7 +305,7 @@ class Tree:
         if not lines:
             return
         page = lines[0].page or page or 1
-        block = Block("table", page, lines, leans(lines, right or self.rights.get(page, False)), self.turned, title=title, title_page=page, notes=notes)
+        block = Block("table", page, lines, leans(lines, right or self.rights.get(page, False)), self.turned, title=title, title_page=page, notes=notes, around=self.rights.get(page))
         block.table, heads = _placed(rows)
         named = any(head for row in rows for head, _, _, _ in row)
         block.headers = heads if named else headers(block.table)

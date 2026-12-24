@@ -339,11 +339,11 @@ def _parts(leaves: Iterable[Leaf], skipped: set[int]) -> dict[Key, Part]:
     return found
 
 
-def _shapes(leaves: Iterable[Leaf]) -> bool:
+def _shapes(leaves: Iterable[Leaf], rights: dict[int, bool]) -> bool:
     """Whether the brackets of this file are named by their shape. In a line to the left, the one that opens looks like the one that closes, and some programs write down what it looks like."""
     shape = letter = 0
     for leaf in leaves:
-        if any(RIGHT.search(w.text) and _BRACKET.search(w.text) for level in leaf.levels for w in level.words) and _leftward(leaf):
+        if any(RIGHT.search(w.text) and _BRACKET.search(w.text) for level in leaf.levels for w in level.words) and rights[leaf.number]:
             for drawn in ("".join(w.drawn) for level in leaf.levels for w in level.words):
                 for bracket in _BRACKET.finditer(drawn):
                     before, after = RIGHT.match(drawn[bracket.start() - 1:bracket.start()]), RIGHT.match(drawn[bracket.end():bracket.end() + 1])
@@ -353,12 +353,11 @@ def _shapes(leaves: Iterable[Leaf]) -> bool:
     return shape > letter
 
 
-def _structure(file: File, leaves: list[Leaf], left: Counter[str], turned: bool) -> tuple[list[Block], dict[Key, Part], set[int]]:
+def _structure(file: File, leaves: list[Leaf], left: Counter[str], turned: bool, rights: dict[int, bool]) -> tuple[list[Block], dict[Key, Part], set[int]]:
     """What the file tells about its structure, the parts that this does not name, and the pages that it covers."""
     if not isinstance(file.at(file.trailer, "Root", "StructTreeRoot"), dict):
         return [], {}, set()
     numbers = {leaf.ref: leaf.number for leaf in leaves if leaf.ref}
-    rights = {leaf.number: _leftward(leaf) for leaf in leaves}
     skipped: set[int] = set()
     for _ in range(4):
         parts = _parts(leaves, skipped)
@@ -382,13 +381,25 @@ def _structure(file: File, leaves: list[Leaf], left: Counter[str], turned: bool)
     return [], {}, set()
 
 
-def _leftward(leaf: Leaf) -> bool:
-    """Whether the page is read to the left."""
-    words = [w for level in leaf.levels for w, mark in zip(level.words, level.marks) if mark != ARTIFACT]
-    return any(RIGHT.search(w.text) for w in words) and leftward(rows(words))
+def _sides(file: File, leaves: list[Leaf]) -> dict[int, bool]:
+    """Which pages are read to the left. A page that does not tell it follows the one before. The first ones follow the first that tells it, or the language of the file."""
+    told: dict[int, bool | None] = {}
+    for leaf in leaves:
+        words = [w for level in leaf.levels for w, mark in zip(level.words, level.marks) if mark != ARTIFACT]
+        if any(RIGHT.search(w.text) for w in words):
+            told[leaf.number] = leftward(rows(words))
+    language = file.at(file.trailer, "Root", "Lang")
+    before = isinstance(language, bytes) and spoken(language)[:2].casefold() in ("ar", "fa", "he", "ur")
+    before = next((side for side in told.values() if side is not None), before)
+    sides = {}
+    for leaf in leaves:
+        side = told.get(leaf.number)
+        before = before if side is None else side
+        sides[leaf.number] = before and leaf.number in told
+    return sides
 
 
-def _rest(leaf: Leaf, parts: dict[Key, Part], covered: bool, left: Counter[str], turned: bool) -> list[Sheet]:
+def _rest(leaf: Leaf, parts: dict[Key, Part], covered: bool, left: Counter[str], turned: bool, right: bool) -> list[Sheet]:
     """The page with everything that the structure does not name. Its first sheet carries what has to be told about the page."""
     def free(mark: Any) -> bool:
         return not covered or ((leaf.number, *mark) in parts if type(mark) is tuple else mark != ARTIFACT)
@@ -399,7 +410,7 @@ def _rest(leaf: Leaf, parts: dict[Key, Part], covered: bool, left: Counter[str],
             left["words that the file marks as decoration"] += sum(mark == ARTIFACT for mark in level.marks)
         if kept:
             rules = [level.turn(r) for r in leaf.rules] if level.angle % 90 == 0 else []
-            sheets.append(Sheet(level.width, level.height, kept, rules, turned=turned, number=leaf.number, aside=bool(sheets)))
+            sheets.append(Sheet(level.width, level.height, kept, rules, turned=turned, number=leaf.number, aside=bool(sheets), around=right))
     if not sheets:
         sheets.append(Sheet(leaf.width, leaf.height, (), number=leaf.number))
     sheets[0].pictures = [p.box for p in leaf.pictures if free(p.mark)]
@@ -424,9 +435,10 @@ def read_pdf(data: bytes, recognize: Recognize | None = None) -> Transcript:
             for level in leaf.levels:
                 for word in level.words:
                     word.loose = True
-    turned = _shapes(leaves)
-    blocks, parts, covered = _structure(file, leaves, left, turned)
-    sheets = [sheet for leaf in leaves for sheet in _rest(leaf, parts, leaf.number in covered, left, turned)]
+    rights = _sides(file, leaves)
+    turned = _shapes(leaves, rights)
+    blocks, parts, covered = _structure(file, leaves, left, turned, rights)
+    sheets = [sheet for leaf in leaves for sheet in _rest(leaf, parts, leaf.number in covered, left, turned, rights[leaf.number])]
     for kind, count in left.items():
         if kind:
             scribe.leave(kind, count)

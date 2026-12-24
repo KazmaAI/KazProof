@@ -26,6 +26,11 @@ _CLOSES = "…,;:!?"
 _STOPS = (",", ";", ":", "،", "؛", "؟")
 _DOTTED = re.compile("[A-Z]+|[a-z]{1,12}")  # .NET, .env
 _SIGNS = ("-", "\u2212", "+")
+_OPENS, _ENDS = "([{«“", ")]}»”"
+_ALONE = re.compile(" [·–—:;,،؛←→•-] ")  # what stands between two texts and belongs to none of them
+_SINGLE = re.compile(r" [«“]?[^\w\s][»”]? ")
+_NEUTRAL = ("ON", "ES", "CS")
+_STRONG = ("L", "R", "AL", "EN", "AN")
 _BRACKETS = frozenset(_OPENING + _CLOSING)
 _NUMBERS = ("EN", "AN")
 _LEFTWARD = ("R", "AL")
@@ -71,6 +76,45 @@ class Reader:
         parts = Counter(s.part for s in signs)
         self.single = {part for part, count in parts.items() if count == 1}  # Nor do signs that were all drawn one by one.
 
+    def _blind(self, sign: Sign) -> bool:
+        """Whether the drawing of a sign tells nothing about its order. A word that is known as a whole has no such signs."""
+        return not sign.whole and (sign.part == 0 or sign.part in self.mixed)
+
+    def doubt(self, found: Sequence[Sign], right: bool, come: bool, onward: bool) -> list[int]:
+        """The words of a finished reading that could stand in another order. Only lines whose drawing tells nothing need this look back.
+        A bracket that hugs the wrong word shows a wrong order. Between two passages against the line, nothing tells which one comes first.
+        A sign alone beside a passage that comes from the line before or goes on in the next one can belong to it."""
+        blind = [self._blind(s) for s in found]
+        if True not in blind:
+            return []
+        others = _RIGHTWARD if right else _BACKWARD
+        words: list[int] = []
+        strong = [n for n, s in enumerate(found) if s.kind in _STRONG]
+        for n, sign in enumerate(found):
+            before, after = found[n - 1].text if n else " ", found[n + 1].text if n + 1 < len(found) else " "
+            if blind[n] and (sign.text in _OPENS and before.isalnum() and after == " " or sign.text in _ENDS and (before == " " or before in _OPENS or after.isalnum())
+                             or sign.text in _STOPS and not before.isalnum() and before not in _ENDS and after.isalnum() or sign.text == "." and before in _OPENS and kind(after) in _LEFTWARD):
+                words += [sign.word, found[n - 1 if n and before != " " else min(n + 1, len(found) - 1)].word]
+        ways = [found[n].kind in others for n in strong]
+        first = next((k for k, way in enumerate(ways) if not way), len(ways))  # where the passage from the line before ends
+        last = next((k for k in range(len(ways) - 1, -1, -1) if not ways[k]), -1)
+        if (come or onward) and strong and len(found) > 2:
+            for end, near, way in ((0, 1, ways[0]), (-1, -2, ways[-1])):
+                if way and blind[end] and found[end].kind in _NEUTRAL and found[near].text == " ":
+                    words += [found[end].word, found[strong[end]].word]
+        for k, (a, b) in enumerate(zip(strong, strong[1:])):
+            if b - a < 2 or True not in blind[a:b + 1]:
+                continue
+            gap = "".join(s.text for s in found[a + 1:b])
+            if ways[k] and ways[k + 1]:
+                back = found[b].word < found[a].word if right else found[b].word > found[a].word
+                doubtful = found[a].kind != "EN" and back or not found[a].kind == found[b].kind == "EN" and _ALONE.search(gap)
+            else:
+                doubtful = (come and k + 1 == first or onward and k == last) and _SINGLE.search(gap)
+            if doubtful:
+                words += [found[a].word, found[b].word]
+        return words
+
     # Lines to the left -----------------------------------------------------------------------
 
     def left(self, low: int, high: int, context: str, onward: bool = False, inner: bool = False) -> tuple[list[Sign], str]:
@@ -81,6 +125,11 @@ class Reader:
         if (self.come >= 0 or onward) and not any(s.kind in _BACKWARD for s in signs[low:high]) and (any(s.kind == "L" for s in signs[low:high]) or self.come >= 0 and self._ended(high)) \
                 and not any(self._against(n) for n in range(low + 1, high - 1)):
             start, stop = low + self._loose(low, high, low), high - self._loose(low, high, high - 1)
+            # A sign alone at the end of such words, for example a dash, stands among them or beside them.
+            alone = low if self.come >= 0 and not onward else high - 1 if onward and self.come < 0 else -1
+            for end, step in ((low, 1), (high - 1, -1)) if high - low > 2 else ():
+                if signs[end].kind in _NEUTRAL and signs[end + step].text == " " and (end == alone or self._blind(signs[end])):
+                    self.unsure += [signs[end].word, signs[end + 2 * step].word]
             return [*map(self._turn, reversed(signs[stop:high])), *signs[start:stop], *map(self._turn, reversed(signs[low:start]))], "L"
         while at >= low:
             if signs[at].kind in _LEFTWARD:
@@ -114,8 +163,8 @@ class Reader:
                 first -= 1
             start, stop = self._edges(atoms[first - 1][1] if first else low, atoms[first][0], atoms[last][1], at, context, bool(first))
             if foreign[last] or any(foreign[first:last]):
-                stop = at - self._loose(low, high, at - 1) if at == self.come else stop
-                start = low + self._loose(low, high, low) if not first and low == self.go else start
+                stop = at - self._loose(low, high, at - 1) if at == self.come and not any(map(self._against, range(stop, at))) else stop
+                start = low + self._loose(low, high, low) if not first and low == self.go and not any(map(self._against, range(low, start))) else start
             found += [self._turn(s) for s in reversed(signs[stop:at])]
             found += signs[start:stop]
             if foreign[last] or any(foreign[first:last]):
@@ -126,6 +175,8 @@ class Reader:
     def _loose(self, low: int, high: int, at: int) -> bool:
         """Whether a bracket at the end of foreign words has no partner among them. Then it belongs to the text around them."""
         sign = self.signs[at].text
+        if self._against(at):
+            return True
         if self.signs[at].whole or sign not in _BRACKETS or sign in "<>" or not self.turned and sign in (_OPENING if at == low else _CLOSING):
             return False
         texts = [s.text for s in self.signs[low:high]]
@@ -201,7 +252,7 @@ class Reader:
     def _against(self, n: int) -> bool:
         """Whether a quotation mark hugs the words that a line to the right would have on its other side."""
         opening, closing = "»«" if self.turned else "«»"
-        sign, before, after = self.signs[n].text, self.signs[n - 1].text, self.signs[n + 1].text if n + 1 < len(self.signs) else " "
+        sign, before, after = self.signs[n].text, self.signs[n - 1].text if n else " ", self.signs[n + 1].text if n + 1 < len(self.signs) else " "
         return sign == opening and before != " " and after == " " or sign == closing and before == " " and after != " "
 
     def _together(self, a: int, b: int) -> bool:
@@ -400,6 +451,9 @@ class Reader:
     def _inside(self, low: int, at: int, high: int) -> bool:
         """Whether a bracket among words to the left was drawn with them. Its pair would be behind it, seen from the left."""
         signs, sign = self.signs, self.signs[at]
+        if not self.turned and not sign.whole and sign.text in _CLOSING:
+            stop = next((n for n in range(at + 1, high) if signs[n].kind == "L"), high)
+            return any(s.text == _OPENING[_CLOSING.index(sign.text)] for s in signs[at + 1:stop])
         if sign.part:
             return any(n in range(low, high) and signs[n].part == sign.part and signs[n].kind in _BACKWARD for n in (*range(at - 1, max(low, at - 40) - 1, -1), *range(at + 1, min(high, at + 40))))
-        return self.turned or not (sign.text in _CLOSING and any(s.text == _OPENING[_CLOSING.index(sign.text)] for s in signs[max(0, low - 1):at]))
+        return True

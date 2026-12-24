@@ -22,8 +22,9 @@ from kazproof.extract.layout import Sheet, Word
 from kazproof.extract.pdf import read_pdf, scans
 from kazproof.extract.structured import Malformed
 from kazproof.extract.transcript import Transcript
-from kazproof.report import document as d, fonts, pages
+from kazproof.report import document as d, fonts, pages, pdf as writer
 from kazproof.report.compose import Composer
+from kazproof.report.texts import Words
 from support import invented, typeface
 from support.paper import HIGH, WIDE, Paper, hexes, line, marked, simple, spoken, update
 
@@ -821,7 +822,48 @@ class ReportTests(unittest.TestCase):
     def test_order_that_paper_does_not_tell_is_a_problem(self):
         found = read_pdf(self.files["report.ar.pdf"])
         self.assertTrue(any("is not certain" in p.detail for p in found.problems))
-        self.assertLess(len(found.problems), 40)
+        self.assertLess(len(found.problems), 60)
+
+    def test_cells_that_mix_two_directions_are_right_or_told(self):
+        """The report draws whole lines, so its paper does not show how a mixed line came about. Any mix of names, quotations and code has to be read as it was written, or its place is named."""
+        own = {"ar": ("كتبه", "في الملف", "هي القيمة الصحيحة", "بحسب", "منذ"), "en": ("written by", "in the file", "is the right value", "according to", "since")}
+        marks = {"ar": ("", "، ثم ", "– ", "· ", ": "), "en": ("", ", then ", "– ", "· ", ": ")}
+        names = {"ar": ("يحفظ النظام النسخة 41 لمدة 30 يومًا (وليس 10).", "الحد الأقصى هو 1,000 طلب في الساعة", "مدير النظام", "بعد 7 أيام، أو عند الطلب؟", "النسبة 99.5% لكل شهر"),
+                 "en": ("Ask the owner of server 48 before you start.", "Open Settings > Backups", "Every copy is kept for 30 days (not 10).", "99.5% of all requests, each month", "version 2.1 (beta)")}
+        code = ("KEEP_DAYS=30", "config/app.yaml", "--force", "GET /v1/users")
+        chance = random.Random(17)
+        with tempfile.TemporaryDirectory() as folder:
+            shelf = fonts.Shelf(typeface.save(Path(folder)), [])
+            for language, other in (("ar", "en"), ("en", "ar")):
+                rows, right, told, wrong = [], 0, 0, []
+                for _ in range(150):
+                    text: list = []
+                    for k in range(chance.randint(1, 3)):
+                        text.append((" " + chance.choice(marks[language]) if k else "") + chance.choice(own[language]) + " ")
+                        where = chance.choice((language, other, other))
+                        text.append(chance.choice((d.Name(chance.choice(names[where])), d.Quote(chance.choice(names[where]), where), d.Code(chance.choice(code)))))
+                    rows.append(tuple(text))
+                around = d.Paragraph((" ".join((*names[language], *own[language])) * 2,))
+                for wide in (5, 11):
+                    table = d.Table((("1",), ("2",)), tuple(d.Row(((str(n + 100),), row)) for n, row in enumerate(rows)), widths=(24 - wide, wide))
+                    found = read_pdf(writer.write(d.Document(language, "T", False, (around, table)), words=Words(language), shelf=shelf, moment=invented.MOMENT))
+                    cells = {found.text[a.start:a.end]: b for a, b in zip(found.parts, found.parts[1:]) if a.form == b.form == "cell"}
+                    for n, row in enumerate(rows):
+                        part = cells[str(n + 100)]
+                        if self.bare(found.text[part.start:part.end]) == self.bare(self.texts([d.Paragraph(row)])[0]):
+                            right += 1
+                        elif self.told(found, part):
+                            told += 1
+                        else:
+                            wrong.append((found.text[part.start:part.end], self.texts([d.Paragraph(row)])[0], wide, found.within(part.start, part.end)[0].page))
+                self.assertLessEqual(len(wrong), 3, wrong)
+                self.assertGreater(right, 200, (language, right, told))
+
+    @staticmethod
+    def told(found: Transcript, part) -> bool:
+        """Whether a problem names a place inside of this part."""
+        places = [x for x in found.within(part.start, part.end) if x.box]
+        return any(p.place.box and x.page == p.place.page and x.box[0] < p.place.box[2] and p.place.box[0] < x.box[2] and x.box[1] < p.place.box[3] and p.place.box[1] < x.box[3] for p in found.problems for x in places)
 
     def test_text_that_tries_to_be_more_than_text(self):
         for name, data in self.strange.items():
