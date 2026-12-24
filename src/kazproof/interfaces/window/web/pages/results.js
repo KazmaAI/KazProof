@@ -1,5 +1,5 @@
 // Overview, checks, documents and what was read from them. What a result means is decided by the commands and only put into words here.
-import { back, button, card, check, details, el, empty, facts, field, head, input, link, muted, primary, quote, row, select, state, tabs, tag, text, to } from "../parts.js";
+import { back, button, card, check, details, el, empty, facts, field, head, input, link, muted, primary, program, quote, row, select, sentence, spot as stands, state, tabs, tag, text, to } from "../parts.js";
 
 const ROWS = 50, PARTS = 100;
 const POINTS = 5; // of one statement. The one that decides can stand against hundreds of pages
@@ -26,13 +26,13 @@ const file = (x) => named(`${x.source}/${x.path}`);
 // The day in the project, which is the same everywhere on earth.
 const day = (iso) => el("time", { datetime: iso, dir: "ltr" }, iso.slice(0, 10));
 // A sentence of the program itself. It is always English and never stands alone.
-const told = (message) => el("p", { class: "muted results-detail", lang: "en", dir: "ltr" }, message);
+const told = (message) => program(message, { class: "muted results-detail" });
 const ends = (main, ...others) => el("div", { class: "foot" }, others, main);
 const counted = (app, key, count) => app.t(key, { count: app.number(count) });
 const list = (rows, kind = "") => el("ul", { class: `results-plain ${kind && `results-${kind}`}` }, rows.map((x) => el("li", {}, x)));
 const sum = (found) => Object.values(found ?? {}).reduce((a, b) => a + b, 0);
 const misfit = (x) => x.reason === "language"; // It is written in another language than the project says, so nothing in it was understood.
-export const cause = (app, x) => [app.t(`results.why.${WHY.includes(x.reason) ? x.reason : "other"}`), x.at && x.at !== "page" ? [" ", named(x.at)] : null, misfit(x) ? null : x.detail && x.reason !== "left_out" ? el("span", { class: "muted results-detail", lang: "en", dir: "ltr" }, x.detail) : x.detail ? [" ", named(x.detail)] : null];
+export const cause = (app, x) => [app.t(`results.why.${WHY.includes(x.reason) ? x.reason : "other"}`), x.at && x.at !== "page" ? [" ", stands(x.at)] : null, misfit(x) ? null : x.detail && x.reason !== "left_out" ? el("span", { class: "muted results-detail", ...(sentence(x.detail) === x.detail ? { lang: "en", dir: "ltr" } : {}) }, sentence(x.detail)) : x.detail ? [" ", named(x.detail)] : null];
 const why = (app, x) => [...cause(app, x), misfit(x) ? [" ", to(app.t("results.languages"), place.languages(app))] : null];
 const grade = (app, x) => x.kind === "finding" ? tag(app.t(`results.severity.${x.grade}`), GRADES[x.grade]) : x.kind === "comparison" ? tag(app.t(`results.relation.${x.grade}`), "info") : tag(app.t(`results.kind.${x.kind}`), "decide");
 const language = (app, tag_) => { try { return new Intl.DisplayNames(app.language, { type: "language" }).of(tag_); } catch { return tag_; } };
@@ -306,7 +306,7 @@ async function documents(root, app, asked) {
 
 // One statement with its place, what was answered and what waits there.
 function statement(app, x, where) {
-  return el("li", {}, row(where ? to(file(x), place.file(app, x)) : null, el("span", { class: "muted" }, x.line ? app.t("results.line", { line: app.number(x.line) }) : x.at ? named(x.at) : null, x.context.at(-1)?.trim() ? [" · ", el("bdi", { dir: "auto" }, x.context.at(-1))] : null), el("span", { class: "gap" }), tag(app.t(`results.sort.${x.disposition}`))),
+  return el("li", {}, row(where ? to(file(x), place.file(app, x)) : null, el("span", { class: "muted" }, x.line ? app.t("results.line", { line: app.number(x.line) }) : x.at ? stands(x.at) : null, x.context.at(-1)?.trim() ? [" · ", el("bdi", { dir: "auto" }, x.context.at(-1))] : null), el("span", { class: "gap" }), tag(app.t(`results.sort.${x.disposition}`))),
     quote(x.text, { lang: x.language }), x.answers.map((a) => el("p", { class: "muted" }, `${app.t(`results.question.${a.question}`)}: ${verdict(app, a.verdict)}`)),
     x.open.slice(0, POINTS).map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p), { "aria-label": `${app.t("results.show")}: ${x.text}` }))), x.open.length > POINTS ? muted(counted(app, "results.more", x.open.length - POINTS)) : null);
 }
@@ -360,7 +360,7 @@ function parts(app, about) {
   const next = async () => {
     const found = (await app.ask("results.read", { ...about, limit: PARTS, skip })).result;
     skip += found.parts.length;
-    rows.append(...found.parts.map((p) => el("li", {}, el("span", { class: "muted" }, named(p.at)), " ", el("span", { dir: "auto", class: "results-said" }, p.text), p.confidence !== undefined ? el("span", { class: "muted" }, " ", app.t("results.read.sure", { part: app.number(p.confidence) })) : null)));
+    rows.append(...found.parts.map((p) => el("li", {}, el("span", { class: "muted" }, stands(p.at)), " ", el("span", { dir: "auto", class: "results-said" }, p.text), p.confidence !== undefined ? el("span", { class: "muted" }, " ", app.t("results.read.sure", { part: app.number(p.confidence) })) : null)));
     count.textContent = app.t("app.part", { from: app.number(skip ? 1 : 0), to: app.number(skip), total: app.number(found.total) });
     more.hidden = skip >= found.total;
   };

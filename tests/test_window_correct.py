@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -630,6 +631,23 @@ class PageTests(CorrectCase):
         self.says("Nothing was changed.")
         self.assertEqual(self.page.js("document.querySelector('.decision > .field textarea').value"), "Good words")
         self.assertFalse(self.page.js("document.querySelector('.decision button.primary').disabled"))
+        self.calm()
+
+    def test_a_refusal_in_arabic(self):
+        """The reason itself has words of the window, and no number of a record stands in them."""
+        fix = self.fix()
+        self.home.set(language="ar", person="Kim")
+        self.open(f"/fix/{fix['id']}")
+        self.do("reject", fix=fix["id"], revision=1, reason="Not now")
+        self.page.fill(".decision > .field textarea", "صحيح")
+        self.page.click(".decision button.primary")
+        self.page.wait("document.querySelector('.refused .k-program')")
+        if out := os.environ.get("SHOTS"):
+            self.page.picture(f"{out}/refused-ar.png")
+        shown = self.page.text(".refused .k-program p")
+        self.assertRegex(shown, "[\u0600-\u06ff]{3}")
+        self.assertNotRegex(self.page.text(".refused"), "fix:[0-9a-f]{8}")
+        self.assertEqual(self.page.js("document.querySelector('.refused .k-program p:last-child').lang"), "en")
         self.calm()
 
     def test_both_languages_narrow_and_wide(self):

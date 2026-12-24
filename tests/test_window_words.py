@@ -473,6 +473,18 @@ class WindowTextTests(unittest.TestCase):
         found = {at: told for at, told in broken(texts).items() if at not in wording.EXCEPTIONS}
         self.assertEqual(found, {}, "\n" + "\n".join(wording.lines(found, texts)))
 
+    def test_two_names_that_newcomers_did_not_understand(self):
+        """The window and the reports name them alike, in words that say what is asked."""
+        texts = {(name, language): text for name, pair in read(FOLDER).items() for language, text in zip(("en", "ar"), pair)}
+        said = {name: value for name, value in texts.items() if name[0].endswith(("question.obligation", "role.obligation"))}
+        self.assertGreater(len(said), 4)
+        self.assertEqual(set(said.values()), {"What was promised", "ما وُعد به"})
+        self.assertEqual({VALUES["question"]["obligation"], VALUES["role"]["obligation"]}, {("What was promised", "ما وُعد به")})
+        self.assertEqual(VALUES["open"]["unclassified"], (texts["approve.open.unclassified", "en"], texts["approve.open.unclassified", "ar"]))
+        for name in ("approve.open.unclassified", "approve.question.unclassified", "review.kind.unclassified"):
+            self.assertIn("may need evidence", texts[name, "en"])
+            self.assertIn("قد تحتاج إلى", texts[name, "ar"])
+
     def test_no_exception_is_left_over(self):
         texts = read(FOLDER)
         there, found = set(texts) | {path.name for path in server.WEB.rglob("*.js")}, set(broken(texts)) | self.pages()

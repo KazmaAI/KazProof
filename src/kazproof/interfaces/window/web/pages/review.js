@@ -1,5 +1,5 @@
 // The area `review`: what waits for a person, one piece of it with both sides, and the decisions that are possible. The program says what is allowed, and this page only shows it.
-import { area, button, copy, details, el, empty, facts, field, foot, head, icon, input, link, muted, primary, prompt, quote, row, select, state, tag, text, title, to } from "../parts.js";
+import { area, button, copy, details, el, empty, facts, field, foot, head, icon, input, known, link, muted, primary, program, prompt, quote, row, select, sentence, spot, state, tag, text, title, to } from "../parts.js";
 import { LACKS, evidence, lacking, onward as further } from "./evidence.js";
 
 const FILTERS = ["text", "kind", "state", "severity", "owner", "language", "source", "document"], MORE = ["owner", "language", "source", "document"], SIZE = 25;
@@ -28,8 +28,9 @@ const asked = (app, chosen) => ({ project: app.project, ...Object.fromEntries(FI
 const clip = (value, size = LONG) => { const one = value.replace(/\s+/g, " ").trim(); return one.length > size ? `${one.slice(0, size)}…` : one; };
 const gaps = (value) => (value ?? "").replaceAll("\uFFFC", "[…]"); // what a program puts into a sentence
 const words = (value, given = {}) => el("span", { dir: "auto", ...given }, gaps(value));
-const own = (value) => quote(value, { lang: "en", dir: "ltr" }); // The sentences of the program are in English. Words of this page always stand before them.
-const path = (value) => el("bdi", { dir: "ltr", class: "review-place" }, value);
+const ours = (app, value) => app.language === "ar" && /[\u0621-\u064a]/.test(sentence(value)); // It has words of this window, which stand before the English ones.
+const own = (value) => program(value); // The sentences of the program are in English. Words of this page always stand before them.
+const path = (value, line) => spot(value, { class: "review-place" }, line);
 const aspect = (app, name) => app.t(`review.aspect.${ASPECTS.has(name) ? name : "other"}`);
 const tongue = (app, name) => { try { return new Intl.DisplayNames([app.language], { type: "language" }).of(name) ?? name; } catch { return name; } };
 const called = (app, item) => (item.relation && RELATIONS.includes(item.relation) ? app.t(`review.relation.${item.relation}`) : item.page && item.kind === "finding" ? app.t("review.pages") : app.t(`review.kind.${item.kind}`));
@@ -93,7 +94,7 @@ async function list(root, app, query) {
     notes.replaceChildren(...stale(app, answer, () => load()));
     first = items[0]?.id;
     end.hidden = !items.length;
-    told.textContent = evaluated ? [t("review.found", { count: app.number(found) }), t("review.waiting", { count: app.number(waiting) }), t("review.checked", { date: evaluated.slice(0, 10) })].join(" · ") : "";
+    told.replaceChildren(evaluated ? el("span", {}, [t("review.found", { count: app.number(found) }), t("review.waiting", { count: app.number(waiting) }), t("review.checked", { date: evaluated.slice(0, 10) })].join(" · ")) : "");
     lines.replaceChildren(items.length ? el("ul", { class: "rows", "aria-label": t("review.title") }, items.map((x) => el("li", {}, line(app, x, chosen)))) : none(evaluated, waiting, counts, standing));
     const step = (label, name, number, off) => (off ? el("span", { class: "muted" }, label) : to(name === "back" ? [icon(name, { turns: true }), label] : [label, icon(name, { turns: true })], listAt(app, { ...chosen, page: number > 1 ? String(number) : "" })));
     pages.hidden = last < 2;
@@ -196,8 +197,9 @@ const bare = (point) => point.kind === "unread"; // It tells what was not compar
 // Both sides, each with what gives it weight. They stand side by side as long as there is room.
 function sides(app, now, whole) {
   const point = whole && now.points.length === 1 && !bare(now.points[0]) ? now.points[0] : null, shown = now.sides.filter((x) => x.role !== "aside");
-  return el("div", { class: "review-sides" }, shown.map((x, n) => side(app, now, point && n < 2 ? { ...x, form: "statement", text: n ? point.written : point.shown, place: `${x.place}${(n ? point.line : point.shown_line) ? `:${n ? point.line : point.shown_line}` : ""}`, pieces: null } : x)), alone(now) ? before(app, now) : shown.length < 2 && now.kind !== "comparison" && now.kind !== "unclassified" ? el("p", { class: "muted" }, app.t("review.noevidence")) : null);
+  return el("div", { class: "review-sides" }, shown.map((x, n) => side(app, now, point && n < 2 ? { ...x, form: "statement", text: n ? point.written : point.shown, line: n ? point.line : point.shown_line, pieces: null } : x)), alone(now) ? before(app, now) : shown.length < 2 && now.kind !== "comparison" && now.kind !== "unclassified" ? el("p", { class: "muted" }, app.t("review.noevidence")) : null);
 }
+const exact = (place) => known(place) && / (?:page|slide) \d+ \S|\.xml|; /.test(place); // The words leave a part of it out.
 const part = (now, role) => (now.sides[0].form !== "page" ? role : { statement: "page", evidence: "pair" }[role] ?? role); // A page is no statement.
 function side(app, now, one) {
   const t = app.t, much = one.strength, marks = (one.pieces ?? []).filter((x) => x.marked).map((x) => gaps(x.text));
@@ -205,10 +207,10 @@ function side(app, now, one) {
   const body = one.form === "page" ? null : one.text || one.value !== undefined && one.value !== null
     ? el("blockquote", one.language ? { lang: one.language } : {}, around(one.before), one.text ? el("p", { class: one.form === "value" ? "review-said review-code" : "review-said", dir: one.form === "value" ? "ltr" : "auto" }, one.pieces?.length ? one.pieces.map((x) => (x.marked ? el("mark", {}, gaps(x.text)) : gaps(x.text))) : gaps(one.text)) : null, around(one.after))
     : muted(t(one.read && !["resolved", "moved"].includes(one.read) ? "review.lost" : "review.notext"));
-  return el("figure", { class: "review-side", data: { role: one.role } }, el("figcaption", {}, el("strong", {}, t(`review.side.${part(now, one.role)}`)), " ", path(one.place)),
+  return el("figure", { class: "review-side", data: { role: one.role } }, el("figcaption", {}, el("strong", {}, t(`review.side.${part(now, one.role)}`)), " ", path(one.place, one.line ? t("review.line", { line: app.number(one.line) }) : null)),
     row(much.approval === "unstated" ? null : tag(t(`review.approval.${much.approval}`), much.approval === "approved" ? "good" : "medium"), ["archived", "draft"].includes(one.state) ? tag(t(`review.paper.${one.state}`), "medium") : null, one.found === "missing" ? tag(t("review.notfound"), "high") : null, one.ended ? tag(t(one.ended > now.evaluated ? "review.ends" : "review.ended", { date: one.ended.slice(0, 10) }), "medium") : null),
     body, one.complete === false ? muted(t("review.shortened")) : null, marks.length ? el("p", { class: "review-marked" }, t("review.marked"), " ", marks.slice(0, 8).map((x, n) => [n ? " · " : "", words(x)])) : null,
-    facts([one.key ? [t("review.setting"), el("span", {}, el("code", { dir: "ltr" }, one.key), one.value === null || one.value === undefined ? null : [" = ", el("code", { dir: "ltr" }, one.value)])] : null, one.heading?.length ? [t("review.section"), words(one.heading.join(" › "))] : null, one.language ? [t("review.language"), tongue(app, one.language)] : null, much.owner ? [t("review.ownedby"), words(much.owner)] : null,
+    facts([exact(one.place) ? [t("review.exact"), el("code", { dir: "ltr", class: "review-place" }, one.place)] : null, one.key ? [t("review.setting"), el("span", {}, el("code", { dir: "ltr" }, one.key), one.value === null || one.value === undefined ? null : [" = ", el("code", { dir: "ltr" }, one.value)])] : null, one.heading?.length ? [t("review.section"), words(one.heading.join(" › "))] : null, one.language ? [t("review.language"), tongue(app, one.language)] : null, much.owner ? [t("review.ownedby"), words(much.owner)] : null,
       much.from ? [t("review.from"), much.from.slice(0, 10)] : null, much.until ? [t("review.to"), much.until.slice(0, 10)] : null, Object.keys(much.holds_for ?? {}).length ? [t("review.holdsfor"), words(Object.entries(much.holds_for).map(([k, v]) => `${k}: ${[v].flat().join(", ")}`).join(" · "))] : null,
       much.captured ? [t("review.read"), app.time(much.captured)] : null, much.revision ? [t("review.version"), el("code", { dir: "ltr", title: much.revision }, much.revision.replace(/^content:/, "").slice(0, 12))] : null]));
 }
@@ -218,7 +220,7 @@ function differences(app, now, whole) {
   const t = app.t;
   if (whole) {
     if (now.points.length < 2) return now.points[0]?.told ? el("div", {}, noted(app, now, now.points[0])) : null;
-    const one = (x) => el("li", {}, row(grave(app, x.severity), tag(aspect(app, x.kind), "low"), x.open ? tag(t("review.notcompared"), "medium") : null), !bare(x) && (x.shown || x.written) ? el("div", { class: "review-pair" }, el("div", {}, el("span", { class: "muted" }, t("review.side.page"), x.shown_line ? [" · ", path(`:${x.shown_line}`)] : null), x.shown ? quote(gaps(x.shown)) : muted(t("review.notext"))), el("div", {}, el("span", { class: "muted" }, t("review.side.pair"), x.line ? [" · ", path(`:${x.line}`)] : null), x.written ? quote(gaps(x.written)) : muted(t("review.notext")))) : null, noted(app, now, x));
+    const one = (x) => el("li", {}, row(grave(app, x.severity), tag(aspect(app, x.kind), "low"), x.open ? tag(t("review.notcompared"), "medium") : null), !bare(x) && (x.shown || x.written) ? el("div", { class: "review-pair" }, el("div", {}, el("span", { class: "muted" }, t("review.side.page"), x.shown_line ? [" · ", t("review.line", { line: app.number(x.shown_line) })] : null), x.shown ? quote(gaps(x.shown)) : muted(t("review.notext"))), el("div", {}, el("span", { class: "muted" }, t("review.side.pair"), x.line ? [" · ", t("review.line", { line: app.number(x.line) })] : null), x.written ? quote(gaps(x.written)) : muted(t("review.notext")))) : null, noted(app, now, x));
     return el("section", {}, head(t("review.differences", { count: app.number(now.points.length) })), el("ul", { class: "rows" }, now.points.slice(0, 10).map(one)), now.points.length > 10 ? details(t("review.moredifferences", { count: app.number(now.points.length - 10) }), () => el("ul", { class: "rows" }, now.points.slice(10).map(one))) : null);
   }
   const all = now.differences.filter((x) => x.aspect !== "edition" && x.aspect !== "start");
@@ -278,7 +280,7 @@ function decision(root, app, now, { chosen, at, before, after, again, outdated }
   for (const [x, reason] of Object.entries(now.refused).sort(([x], [y]) => ORDER.indexOf(x) - ORDER.indexOf(y))) refused.set(reason, [...(refused.get(reason) ?? []), t(`review.say.${x}`)]);
   const node = el("section", { class: "review-decide", "aria-label": t("review.decision") }, head(t("review.decision")), all.length ? [text(t(`review.settles.${now.kind === "unclassified" && all.includes("narrative") && now.state !== "waiting" ? "said" : over || isGoing(now) ? "decided" : now.kind === "comparison" && !now.answers.includes("accept") && now.state === "waiting" ? "alone" : now.kind}`)), el("div", { class: "review-answers" }, main.map((x, n) => one(x, n + 1))),
     apart.length ? details(t("review.otheranswers"), el("div", { class: "review-answers" }, apart.map((x, n) => one(x, main.length + n + 1)))) : null] : text(t(now.state === "closed" || !refused.size ? "review.noanswers" : outdated ? "review.blocked" : "review.barred")), form,
-    refused.size ? details(t("review.refused"), muted(t("review.words")), el("ul", {}, [...refused].map(([reason, names]) => el("li", {}, el("strong", {}, names.join(app.language === "ar" ? "، " : ", ")), own(reason))))) : null);
+    refused.size ? details(t("review.refused"), [...refused.keys()].every((x) => ours(app, x)) ? null : muted(t("review.words")), el("ul", {}, [...refused].map(([reason, names]) => el("li", {}, el("strong", {}, names.join(app.language === "ar" ? "، " : ", ")), own(reason))))) : null);
 
   const quick = (now.kind === "unclassified" && now.state !== "waiting" ? [] : main.slice(0, 2)).map((x) => button(t(`review.say.${x}`), () => take(x), { class: "review-quick", hidden: true }));
   const next = primary(t("review.save.next"), () => save(false)), stay = button(t("review.save.stay"), () => save(true)), cancel = button(t("review.cancel"), () => drop());
@@ -394,14 +396,14 @@ const single = () => localStorage.getItem("review.keys") === "yes";
 function explained(app, now) {
   const t = app.t, stated = now.stated, aside = now.sides.filter((x) => x.role === "aside"), more = [...stated.conditions, ...stated.exceptions];
   return details(t("review.explain"), text(t(`review.sure.${now.sure}`)), facts([now.rule ? [t("review.rule"), words(now.rule)] : null, now.kind === "comparison" || now.sides[0]?.form === "page" ? null : [t("review.sort"), t(`review.sort.${stated.disposition}`)], more.length ? [t("review.onlyif"), words(more.join(" · "))] : null,
-    now.cause ? [t("review.cause"), words(now.known(now.cause.title) || now.cause.title)] : null, now.suggested_fix ? [t("review.fix"), words(now.known(now.suggested_fix) || now.suggested_fix)] : null, now.impact ? [t("review.impact"), words(now.impact)] : null, now.evaluated ? [t("review.checkedon"), now.evaluated.slice(0, 10)] : null]),
-  now.cause ? row(to(t("review.tocause"), `/project/${app.project}/correct`)) : null, now.reason && now.sure !== "person" ? (now.sure === "earlier" ? quote(now.reason) : [now.known(now.reason) ? text(now.known(now.reason)) : null, muted(t("review.words")), own(now.reason)]) : null, aside.length ? [head(t("review.aside")), text(t("review.aside.about")), aside.map((x) => el("div", {}, path(x.place), x.text ? quote(clip(x.text)) : null, x.set_aside ? own(x.set_aside) : null))] : null);
+    now.cause ? [t("review.cause"), words(now.known(now.cause.title) || now.cause.title)] : null, now.suggested_fix ? [t("review.fix"), words(now.known(now.suggested_fix) || now.suggested_fix)] : null, now.impact ? [t("review.impact"), words(sentence(now.impact))] : null, now.evaluated ? [t("review.checkedon"), now.evaluated.slice(0, 10)] : null]),
+  now.cause ? row(to(t("review.tocause"), `/project/${app.project}/correct`)) : null, now.reason && now.sure !== "person" ? (now.sure === "earlier" ? quote(now.reason) : [ours(app, now.reason) ? null : muted(t("review.words")), own(now.reason)]) : null, aside.length ? [head(t("review.aside")), text(t("review.aside.about")), aside.map((x) => el("div", {}, path(x.place), x.text ? quote(clip(x.text)) : null, x.set_aside ? own(x.set_aside) : null))] : null);
 }
 function past(app, now) {
   const t = app.t, what = (x) => x.about === "binding" ? [t(`review.linked.${x.now.role ?? "none"}`), path(x.place)] : Object.entries(x.now).filter(([, value]) => value).map(([name, value]) => (name === "impact" ? words(value) : t(name === "verdict" ? `review.verdict.${value}` : name === "severity" ? `review.severity.${value}` : name === "owner" ? `review.owner.${value}` : name === "disposition" ? `review.sort.${value}` : x.about === "comparison" ? `review.done.${value}` : x.about === "packet" ? "review.kind.recheck" : `review.status.${value}`)));
   // Whoever brought in an earlier audit did not decide what it says.
   const by = (x) => (x.operation === "import" ? (now.earlier ? t("review.past.earlier", { audit: now.earlier.audit }) : t("review.earlieraudit")) : x.person ? person(app, x.actor) : "KazProof");
-  const one = (x) => { const said = what(x), brought = x.operation === "import"; return el("li", {}, el("p", {}, app.time(x.at), " · ", el("strong", {}, by(x)), " · ", said.length ? said.map((y, n) => [n ? " · " : "", y]) : t("review.kept"), brought ? el("span", { class: "muted" }, " · ", t("review.past.brought", { person: x.actor })) : null), x.person && x.reason && !brought ? quote(x.reason) : null); };
+  const one = (x) => { const said = what(x), brought = x.operation === "import"; return el("li", {}, el("p", {}, app.time(x.at), " · ", el("strong", {}, by(x)), " · ", said.length ? said.map((y, n) => [n ? " · " : "", y]) : t("review.kept"), brought ? el("span", { class: "muted" }, " · ", t("review.past.brought", { person: x.actor })) : null), x.person && x.reason && !brought ? quote(sentence(x.reason)) : null); };
   const node = details(t("review.history", { count: app.number(now.history.length) }), now.history.length ? el("ol", { class: "rows review-past" }, now.history.map(one)) : muted(t("review.history.none")));
   node.open = now.history.some((x) => x.person);
   return node;

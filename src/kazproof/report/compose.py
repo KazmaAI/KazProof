@@ -11,8 +11,9 @@ from ..domain.records import OWNERS, SEVERITIES
 from ..domain.scope import Scope
 from .arabic import pieces
 from .document import Block, Card, Choice, Code, Document, Excerpt, Facts, Heading, Inline, Items, Link, Mark, Name, Paragraph, Quote, Row, Strong, Table, Text, drop
+from .places import inside
 from .texts import VALUES, Words, shorten
-from .view import DECISIONS, HARMLESS, LIVE, NONE, OPEN_KINDS, PARTS, SINCE, Answer, Difference, Finding, Place, Proof, Report, State, decisions, explained
+from .view import DECISIONS, HARMLESS, LIVE, NONE, OPEN_KINDS, PARTS, SINCE, Answer, Difference, Finding, Place, Proof, Report, Spot, State, decisions, explained
 
 URGENT, FEW_SOURCES, FEW = 5, 6, 12  # problems and sources that a page of paper has room for, and lines that a card repeats from its evidence
 VERDICTS = ("contradicted", "conflict", "partial", "insufficient", "out_of_scope", "supported")
@@ -116,7 +117,14 @@ class Composer:
         return joined(parts, self.comma)
 
     def where(self, item: Place) -> Text:
-        return (Code(item.spot.label()),)
+        return self.spot(item.spot)
+
+    def spot(self, item: Spot, exact: bool = False) -> Text:
+        """The document, and the place in it in words. The exact place stands behind them where somebody looks it up."""
+        file = f"{item.source}/{item.path}" if item.path else item.source
+        stored = item.label().removeprefix(file)
+        said = inside(stored.strip(), self.language) if stored else None
+        return (Code(item.label()),) if said is None else (Code(file), self.comma, said, *((" (", Code(item.inside), ")") if exact and item.inside else ()))
 
     def about(self, item: Place, size: int = 140) -> Text:
         """The statement itself, or the two pages that belong together."""
@@ -156,9 +164,9 @@ class Composer:
         """What the evidence shows, with the way to it."""
         rows = []
         for item in self.cited(answers)[:FEW]:
-            place: Inline = Code(item.spot.label())
-            place = Link((place,), anchor("e", item.id)) if links else place
-            rows.append((*self.words.value(item.observed), " ", place) if item.observed and item.observed.form != "nothing" else (place,))
+            place: Text = self.spot(item.spot)
+            place = (Link(place, anchor("e", item.id)),) if links else place
+            rows.append((*self.words.value(item.observed), " ", *place) if item.observed and item.observed.form != "nothing" else place)
         return joined(rows, self.semicolon)
 
     def tags(self, findings: Iterable[Finding] = (), answer: Answer | None = None, places: Iterable[str] = ()) -> Mapping[str, tuple[str, ...]]:
@@ -460,7 +468,7 @@ class Composer:
 
     def _evidence(self, topic: Topic) -> list[Block]:
         shown = [p for p in self.cited(self.answers[a] for f in topic.findings if not f.differences for a in f.answers) if p.excerpt.strip()]
-        return [x for p in shown[:FEW] for x in (Paragraph((*self.words("excerpt"), ": ", Link((Code(p.spot.label()),), anchor("e", p.id))), "note"), Excerpt(p.excerpt))]
+        return [x for p in shown[:FEW] for x in (Paragraph((*self.words("excerpt"), ": ", Link(self.spot(p.spot), anchor("e", p.id))), "note"), Excerpt(p.excerpt))]
 
     def _history(self, topic: Topic) -> list[Block]:
         w = self.words
@@ -485,7 +493,7 @@ class Composer:
             for item in chosen:
                 place = self.places.get(item.place or "")
                 what: Text = self.about(place, 160) if place else (Quote(shorten(item.text, 160)),) if item.text else ("–",)
-                rows.append(Row((what, (Code(item.spot.label()),), (self.named("question", item.question),) if item.question else ("–",), self.told(item.reason) if item.reason else ("–",)),
+                rows.append(Row((what, self.spot(item.spot), (self.named("question", item.question),) if item.question else ("–",), self.told(item.reason) if item.reason else ("–",)),
                                 tags={**(self.tags(places=[place.id]) if place else {"source": (item.spot.source,)}), **({"question": (item.question,)} if item.question else {})}, ident=item.id))
             blocks.append(Table((w("statement"), w("place"), w("question"), w("why open")), tuple(rows), widths=(32, 22, 14, 32)))
         return blocks
@@ -532,7 +540,7 @@ class Composer:
             shown = w.value(item.observed) if item.observed else ()
             excerpt: Text = (Code(shorten(item.excerpt, 300)),) if item.excerpt.strip() else ("–",)
             limits = joined((self.told(x) for x in item.limitations), " ") or ("–",)
-            rows.append(Row(((Code(item.spot.label()),), shown or ("–",), excerpt, limits, (Code(shorten(capture.revision, 24)),) if capture and capture.revision else (Code(item.snapshot),)), (anchor("e", item.id),),
+            rows.append(Row((self.spot(item.spot, exact=True), shown or ("–",), excerpt, limits, (Code(shorten(capture.revision, 24)),) if capture and capture.revision else (Code(item.snapshot),)), (anchor("e", item.id),),
                             {"source": (item.spot.source,)}, item.id))
         return [Heading(2, w("evidence"), "evidence"), Paragraph(w("evidence intro"), "note"), Table((w("place"), w("observed"), w("excerpt"), w("limitations"), w("capture")), tuple(rows), widths=(22, 16, 30, 16, 16))]
 

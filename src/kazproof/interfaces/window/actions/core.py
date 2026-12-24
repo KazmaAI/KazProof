@@ -23,7 +23,7 @@ def _waiting(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _arabic(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
-    return {"found": {x: said for x in given["texts"] if (said := sentence(x)) is not None}}
+    return {"found": {x: said for x in given["texts"] if (said := sentence(x, True)) is not None}}
 
 
 ACTIONS = (

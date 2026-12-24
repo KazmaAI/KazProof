@@ -1,5 +1,5 @@
 // The first pages: projects, a new check in steps, a project that exists, an earlier audit, the example.
-import { button, card, confirm, el, field, head, input, link, muted, primary, row, select, state, tag, text, title } from "../parts.js";
+import { button, card, confirm, el, field, head, input, link, muted, primary, program, row, select, state, tag, text, title } from "../parts.js";
 import { plain, tidy, where, why } from "../picker.js";
 import { cause } from "./results.js";
 
@@ -15,7 +15,7 @@ const named = (app, tagOf) => new Intl.DisplayNames([app.language], { type: "lan
 const put = (node, ...children) => node.append(...children.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false && x !== ""));
 const foot = (...buttons) => el("div", { class: "foot" }, ...buttons);
 const said = () => el("div", { role: "alert", class: "alert" });
-const reason = (problem) => el("p", { class: "muted" }, el("bdi", { lang: "en", dir: "ltr" }, plain(problem))); // words of the program itself
+const reason = (problem) => program(plain(problem)); // words of the program itself
 const field_ = (value, given = {}) => input(value, { dir: "ltr", spellcheck: "false", autocomplete: "off", ...given });
 const usual = async (app) => { const { places } = await app.ask("folders.list"); return (places.find((x) => x.kind === "documents") ?? places[0]).path; };
 const inside = (place, name) => (place ? `${place.replace(/[\\/]+$/, "")}${place.includes("\\") ? "\\" : "/"}${name}` : name);

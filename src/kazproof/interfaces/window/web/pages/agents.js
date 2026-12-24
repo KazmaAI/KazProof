@@ -1,5 +1,5 @@
 // The two texts for an agent: one to install KazProof, one to work with it. This page only shows them. It sends them nowhere and starts no agent.
-import { busy, button, card, check, choose, copy, details, el, field, head, input, muted, row, select, state, text, title, words } from "../parts.js";
+import { busy, button, card, check, choose, copy, details, el, field, head, input, muted, program, row, select, state, text, title, words } from "../parts.js";
 import { plain, tidy, where } from "../picker.js";
 
 const TASKS = ["first", "explain", "earlier"], FOLDERS = "folders"; // What stands in the list of projects for documents without one.
@@ -14,7 +14,7 @@ const both = (app, area, does, never) => el("div", { class: "cards" }, list(app,
 function shown(app, name, area, ask) {
   const node = el("div", { class: "told" });
   let turn = 0;
-  const refused = (why, problem) => { node.replaceChildren(state("error", app.t(why)), el("p", { class: "muted" }, el("bdi", { lang: "en", dir: "ltr" }, plain(problem)))); words.tell(app.t(why)); };
+  const refused = (why, problem) => { node.replaceChildren(state("error", app.t(why)), program(plain(problem))); words.tell(app.t(why)); };
   function wait() { turn += 1; node.setAttribute("aria-busy", "true"); node.replaceChildren(busy(app.t("agents.making"))); return turn; }
   async function again() {
     const first = !turn, mine = wait(), given = ask();

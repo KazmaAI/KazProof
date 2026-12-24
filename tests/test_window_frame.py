@@ -72,6 +72,13 @@ class LookTests(unittest.TestCase):
         self.assertLess(contrast(number(dark["faint"]), number(dark["shell"])), LEAST)  # The calculation finds what is too weak.
         self.assertAlmostEqual(contrast((0, 0, 0), (255, 255, 255)), 21)
 
+    def test_the_border_of_a_button_can_be_seen(self):
+        """Without it a button looks like a line of text. The color is the one of a field, and the thinner lines of cards stay calm."""
+        self.assertTrue(re.search(r"(?m)^button \{[^}]*border: 1px solid var\(--bound\)", STYLE))
+        dark, _, chosen = colors()
+        for look in (dark, {**dark, **chosen}):
+            self.assertLess(contrast(number(look["edge"]), number(look["shell"])), 3)  # So the border was before.
+
     def test_the_names_that_areas_use_stay(self):
         """Pages of all areas use these classes. A new one of the frame begins with k-, so that it never meets one of an area, as `steps` once did."""
         given = set("bar below brand busy card cards choose coming command content count danger drop empty end facts field filters foot gap icon link mark more muted note over paged pages panel passages primary row rows scroll "
@@ -117,7 +124,7 @@ class BrowserCase(WindowCase):
     def focus(self) -> str:
         return self.page.js("document.activeElement.innerText || document.activeElement.id || document.activeElement.tagName")
 
-    def work(self, name: str = "slow"):
+    def work(self, name: str = "slow", told: str = "Read 5 pages"):
         """An action that waits. Each `step()` stores one step, and `end()` lets it finish."""
         steps, ready = threading.Semaphore(0), threading.Event()
         over = []
@@ -130,7 +137,7 @@ class BrowserCase(WindowCase):
                 if over:
                     return {"found": 3}
                 for listen in list(store.LISTENERS):
-                    listen("Read 5 pages")
+                    listen(told)
         self.window.actions[name] = Action(name, "", {}, call, long=True)
 
         def end():
@@ -550,6 +557,26 @@ class PartTests(BrowserCase):
         self.assertIn("2026", told[4])  # The calendar of the reports, also where another one is usual.
         self.assertNotRegex("".join(told), "[٠-٩]")
 
+    def test_a_date_inside_of_a_sentence_stays_on_one_line(self):
+        self.sample(self.page)
+        self.page.js('''globalThis.broken = (own) => {
+          let found = 0;
+          for (let width = 60; width < 400; width += 7) {
+            const p = document.createElement("p"), text = "Accepted until 2099-01-23 by the library, and looked at on 2099-01-24 17:05 again.";
+            if (own) p.append(app.parts.el("span", {}, text)); else p.append(text);
+            p.style.width = `${width}px`; document.querySelector(".content").prepend(p);
+            const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+            for (let n; (n = walk.nextNode());) for (const x of n.data.matchAll(/\\d{4}-\\d\\d-\\d\\d/g)) { const r = document.createRange(); r.setStart(n, x.index); r.setEnd(n, x.index + 10); if (new Set([...r.getClientRects()].map((y) => y.top)).size > 1) found++; }
+            if (p.textContent !== text) throw new Error("the text is another one");
+            p.remove();
+          }
+          return found;
+        }; 1''')
+        self.assertGreater(self.page.js("broken(false)"), 0)  # So the browser breaks it by itself.
+        self.assertEqual(self.page.js("broken(true)"), 0)
+        self.assertEqual(self.page.js("[app.parts.el('option', {}, 'until 2099-01-23'), app.parts.el('button', {}, '2099-01-23')].map((x) => x.childElementCount)"), [0, 0])
+        self.assertEqual(self.page.js("app.parts.el('li', {}, 'a ', '2099-01-23', ' b').childNodes.length"), 3)  # What is one piece stays one piece, or a row would tear it apart.
+
     def test_dates_do_not_turn_around_between_arabic_words(self):
         """Measured where the browser really puts the first and the last sign."""
         self.home.set(language="ar")
@@ -632,6 +659,19 @@ class WorkTests(BrowserCase):
         step()
         self.page.wait("seen.length && !document.querySelector('.working')")
         self.assertEqual(self.seen()[0][1], 130)
+        self.quiet()
+
+    def test_the_last_step_is_told_in_arabic(self):
+        self.home.set(language="ar")
+        ready, step, end = self.work(told="Read 5 pages of help")
+        self.sample(self.page)
+        self.begin()
+        self.assertTrue(ready.wait(10))
+        step()
+        self.page.wait("document.querySelector('.working').innerText.includes('آخر خطوة محفوظة')")
+        self.assertIn("قُرئت صفحات من المصدر", self.page.text(".working"))
+        end()
+        self.page.wait("seen.length")
         self.quiet()
 
     def test_the_result_reaches_who_began_it(self):

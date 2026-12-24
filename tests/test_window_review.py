@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -22,6 +23,7 @@ from kazproof.report.texts import VALUES
 from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
 from support.desk import AR, EN, KEPT, MARKED, SCRIPT, DeskCase
+from support.office import docx, par, run
 from support.models import AssistCase, Fake, quoting
 from support.project import ProjectCase, source_toml
 from support.window import WindowCase
@@ -329,6 +331,39 @@ class PageTests(ReviewCase):
         self.ready("document.querySelectorAll('.review-open').length === 7")
         self.assertEqual(self.at(), "")
 
+    def test_a_place_in_a_word_file(self):
+        """The file and the paragraph, as somebody finds them, and the exact place for whoever needs it."""
+        path = self.base / "help/en/seats.docx"
+        path.write_bytes(docx(par(run("Seats")) + par(run("A book is returned within 25 days."))))
+        for name in ("extract", "compare", "audit"):
+            self.cli(name, self.config, code=None)
+        found = [x["id"] for x in self.search("--state", "all", "--limit", "200")["items"] if "seats.docx" in x["place"]]
+        self.assertTrue(found)
+        for language, words, exact in (("en", "help/en/seats.docx, paragraph 2", "Exact place"), ("ar", "help/en/seats.docx، الفقرة 2", "الموضع الدقيق")):
+            with self.subTest(language):
+                self.open(f"/finding/{found[0]}", language)
+                self.assertIn(words, self.page.text(".review-side figcaption").replace("\u2068", "").replace("\u2069", ""))
+                self.assertEqual(self.page.js("document.querySelector('.review-side .review-place').title"), "help/en/seats.docx word/document.xml /body/p[2]")
+                self.assertIn(exact, self.page.text(".review-side"))
+                self.assertEqual(self.page.errors, [])
+                if out := os.environ.get("SHOTS"):
+                    self.page.picture(f"{out}/word-{language}.png")
+
+    def test_the_program_speaks_arabic_there(self):
+        """Why a decision is not possible, once in Arabic and then in English, what the program wrote into the history, and a day that stays whole on a narrow screen."""
+        self.open(f"/finding/{self.of('finding').partition(':')[2]}", "ar")
+        self.page.js("document.querySelectorAll('.content details').forEach(x => x.open = true)")
+        told = self.page.js("[...document.querySelectorAll('.review-decide li')].map(x => x.innerText)")
+        (barred,) = [x for x in told if "found that" in x]
+        self.assertIn("لم يقارن أحد", barred)
+        self.assertNotRegex(self.page.text(".review-decide"), r"occ:[\w-]+")
+        self.assertNotIn(say("words", "ar"), self.page.text(".review-decide"))  # That only English words follow would be wrong here.
+        self.assertIn("سُجّلت محتويات", self.page.text(".review-past"))
+        self.assertNotIn("Recorded claims.toml", self.page.text(".review-past"))
+        self.open("", "ar")
+        self.page.size(400)
+        self.assertEqual(self.page.js("document.querySelector('.content [role=status] .k-whole').innerText"), "2027-07-02")
+
     def test_what_an_earlier_audit_brought(self):
         """She found it, not this person and not this program, and she named what she found, where, and why one of them does not count."""
         rows = {"claims": [{"id": f"W-{n}", "doc": "en/shelves.md", "lang": "en", "line": 5, "claim": said, "verdict": "FALSE", "evidence": [f"policy:lending.md:{n}"]} for n, said in ((3, "A chair costs 9 EUR."), (5, "A lamp costs 4 EUR."))],
@@ -347,7 +382,7 @@ class PageTests(ReviewCase):
                 self.assertIn({"en": "Judged for the day 2", "ar": "التقييم على أساس يوم "}[language], self.page.text("#page"))  # Not the day on which somebody checked.
                 self.open(f"/finding/{found[name]}", language)
                 told = self.page.text(".content")
-                for part in ("A chair costs 9 EUR.", "A chair costs 7 EUR.", "policy:lending.md:3", say("side.earlier", language), say("earlier.unverified", language), say("why.earlier", language)):
+                for part in ("A chair costs 9 EUR.", "A chair costs 7 EUR.", {"en": "policy:lending.md, line 3", "ar": "policy:lending.md، السطر 3"}[language], say("side.earlier", language), say("earlier.unverified", language), say("why.earlier", language)):
                     self.assertIn(part, told)
                 for part in (say("noevidence", language), say("type.contradicted", language), say("why.contradicted", language)):
                     self.assertNotIn(part, told.partition(say("history", language, count=3))[0])
@@ -369,7 +404,7 @@ class PageTests(ReviewCase):
         one, other = self.page.js("[...document.querySelectorAll('.review-side')].map(x => { const b = x.getBoundingClientRect(); return [b.x, b.y, b.width] })")
         self.assertEqual(one[1], other[1])
         self.assertLess(one[0], other[0])
-        for word in ("policy/lending.md:3", "approved", "Board", say("side.governing"), say("why.unclear"), "at most 21 days"):
+        for word in ("policy/lending.md, line 3", "approved", "Board", say("side.governing"), say("why.unclear"), "at most 21 days"):
             self.assertIn(word, self.page.text("#page"))
         self.page.size(400)
         one, other = self.page.js("[...document.querySelectorAll('.review-side')].map(x => { const b = x.getBoundingClientRect(); return [b.x, b.y, b.width] })")

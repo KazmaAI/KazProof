@@ -7,6 +7,10 @@ const t = (name, values) => words.t(name, values);
 let count = 0;
 const fresh = (name) => `${name}-${++count}`;
 
+// A browser breaks 2026-12-24 behind a sign. A text with a date stays one piece of its line, and the date one piece of the text.
+const DAY = /(\d{4}-\d\d-\d\d(?: \d\d:\d\d)?)/, BARE = ["button", "option", "textarea", "title"];
+const whole = (value) => el("span", {}, ...value.split(DAY).map((x, n) => (n % 2 ? Object.assign(document.createElement("span"), { className: "k-whole", textContent: x }) : document.createTextNode(x))));
+
 export function el(tag, given = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(given)) {
@@ -18,8 +22,23 @@ export function el(tag, given = {}, ...children) {
     else if (key in node && !["list", "form", "role"].includes(key) && typeof value !== "string") node[key] = value;
     else node.setAttribute(key, value === true ? "" : value);
   }
-  node.append(...children.flat(Infinity).filter((x) => x !== undefined && x !== null && x !== false));
+  node.append(...children.flat(Infinity).filter((x) => x !== undefined && x !== null && x !== false).map((x) => (typeof x === "string" && DAY.test(x) && !BARE.includes(tag) ? whole(x) : x)));
   return node;
+}
+// What the program says beside its answers: words for places in documents, and for its own fixed sentences. See plain.py.
+const learnt = { places: new Map(), said: new Map() };
+export function learn(told) { for (const [kind, all] of Object.entries(learnt)) { if (all.size > 5000) all.clear(); for (const [name, value] of Object.entries(told?.[kind] ?? {})) all.set(name, value); } }
+const arabic = () => document.documentElement.lang === "ar";
+// A sentence of the program in the language of the window, as far as it has words there.
+export const sentence = (value) => { const known = learnt.said.get(value); return (arabic() && known?.[1]) || known?.[0] || value; };
+// The same with the English words below, for whoever has to help.
+export const program = (value, given = {}) => { const known = learnt.said.get(value); return el("div", { class: "k-program" }, arabic() && known?.[1] ? el("p", {}, known[1]) : null, el("p", { class: "muted", lang: "en", dir: "ltr", ...given }, known?.[0] ?? value)); };
+// Where something stands: the document and "page 3" or "paragraph 6". The exact place is its title. `line` is a line that the page knows by itself.
+export const known = (value) => learnt.places.has(value);
+export function spot(value, given = {}, line = null) {
+  const [file, ...said] = learnt.places.get(value) ?? [value], where = said[Number(arabic())], comma = arabic() ? "، " : ", ";
+  const plain = (x) => x.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u061c\u2028-\u202e]/g, "\ufffd"); // A name with a hidden sign must not turn the rest around.
+  return el("span", { ...given, title: where ? value : undefined }, file ? el("bdi", { dir: "ltr" }, plain(file)) : null, where ? [file ? comma : "", el("bdi", {}, plain(where))] : null, line ? [comma, line] : null);
 }
 export const text = (value, given = {}) => el("p", given, value);
 export const title = (value) => el("h1", {}, value);
