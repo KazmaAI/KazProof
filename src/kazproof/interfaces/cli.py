@@ -15,7 +15,7 @@ from ..app import find, focus, summary
 from ..app.outcome import Outcome, printable
 from ..app.workspace import open_store
 from ..compare.pages import compare
-from ..domain.errors import KazProofError
+from ..domain.errors import InvalidInput, KazProofError
 from ..domain.ledger import Row
 from ..observe.impact import Hunk, impact
 from ..project import doctor, load_project
@@ -68,6 +68,12 @@ def parser() -> argparse.ArgumentParser:
             cmd.add_argument("--full", action="store_true", help="project: recheck everything")
             cmd.add_argument("--state-dir", type=Path, metavar="PATH", help="project: absolute local state override")
     workspace_commands.register(commands)
+    text = "open the window of KazProof in the browser, only for this computer"
+    cmd = commands.add_parser("app", help=text, description=text, allow_abbrev=False)
+    cmd.add_argument("project", type=Path, nargs="?", help="project file to open first. Default is the list of projects")
+    cmd.add_argument("--port", type=int, default=0, metavar="N", help="port on this computer. Default is a free one")
+    cmd.add_argument("--no-browser", action="store_true", help="only print the address")
+    cmd.add_argument("--idle", type=float, metavar="MINUTES", help="end by itself if the page was closed for so long and no work is left. Without it the window stays until Ctrl+C")
     return root
 
 
@@ -159,9 +165,13 @@ def workspace_main(args: argparse.Namespace) -> int:
 
 def show(path: Path) -> None:
     """Open a file that was just written, in the browser of this person. Only because they asked with --open."""
+    show_address(path.resolve().as_uri(), path.name)
+
+
+def show_address(address: str, told: str = "the address") -> None:
     import webbrowser
-    if not webbrowser.open(path.resolve().as_uri()):
-        print(printable(f"kazproof: no browser could be started, open {path.name} yourself"), file=sys.stderr)
+    if not webbrowser.open(address):
+        print(printable(f"kazproof: no browser could be started, open {told} yourself"), file=sys.stderr)
 
 
 def parse(root: argparse.ArgumentParser, argv: list[str] | None) -> argparse.Namespace:
@@ -206,6 +216,35 @@ def serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def window(args: argparse.Namespace) -> int:
+    """Every button is a command for a project, with the same words as in the console."""
+    from .window import home, server
+    from .window.actions import PROJECT
+
+    def execute(project: Path | None, words: list[str]) -> Outcome:
+        if PROJECT in words and project is None:
+            raise InvalidInput("open a project first")
+        return workspace_commands.execute(resolve([str(project) if w == PROJECT else w for w in words]))
+
+    def show(address: str) -> None:
+        emit(f"KazProof is open at {address}\nThis address works only on this computer and until the window ends. Press Ctrl+C here to end it.")
+        if not args.no_browser:
+            show_address(address)
+    try:
+        own = home.Home(home.folder())
+        page = f"/project/{own.remember(args.project.absolute())['id']}" if args.project else "/"
+        server.serve(server.Window(own, execute), port=args.port, page=page, show=show, idle=args.idle * 60 if args.idle else None)
+    except KazProofError as error:
+        print(printable(f"kazproof: {error}"), file=sys.stderr)
+        return error.exit_code
+    except OSError as error:
+        print(printable(f"kazproof: the window could not be opened ({error.strerror or error})"), file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 0  # This is how a person closes it.
+    return 0
+
+
 def _stop_in_order() -> None:
     """A service that cancels a job sends a signal that would end the program at once. It then ends as it does after Ctrl+C, so that temporary folders are removed."""
     if threading.current_thread() is threading.main_thread():
@@ -219,6 +258,8 @@ def main(argv: list[str] | None = None) -> int:
     args = resolve(argv)
     if args.command == "agent" and args.action == "serve":
         return serve(args)
+    if args.command == "app":
+        return window(args)
     if hasattr(args, "handler"):
         return workspace_main(args)
     try:

@@ -12,7 +12,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 
 ## Contents
 
-- Single commands: [doctor](#kazproof-doctor), [verify](#kazproof-verify), [gate](#kazproof-gate), [find](#kazproof-find), [focus](#kazproof-focus), [impact](#kazproof-impact), [compare](#kazproof-compare), [new](#kazproof-new), [init](#kazproof-init), [snapshot](#kazproof-snapshot), [sources](#kazproof-sources), [extract](#kazproof-extract), [read](#kazproof-read), [statements](#kazproof-statements), [claims](#kazproof-claims), [inventory](#kazproof-inventory), [site](#kazproof-site), [translations](#kazproof-translations), [audit](#kazproof-audit), [watch](#kazproof-watch), [resume](#kazproof-resume), [reference](#kazproof-reference), [next](#kazproof-next), [inbox](#kazproof-inbox), [dashboard](#kazproof-dashboard), [explain](#kazproof-explain), [report](#kazproof-report), [uses](#kazproof-uses), [import](#kazproof-import), [export](#kazproof-export), [access](#kazproof-access), [runs](#kazproof-runs)
+- Single commands: [doctor](#kazproof-doctor), [verify](#kazproof-verify), [gate](#kazproof-gate), [find](#kazproof-find), [focus](#kazproof-focus), [impact](#kazproof-impact), [compare](#kazproof-compare), [new](#kazproof-new), [init](#kazproof-init), [snapshot](#kazproof-snapshot), [sources](#kazproof-sources), [extract](#kazproof-extract), [read](#kazproof-read), [statements](#kazproof-statements), [claims](#kazproof-claims), [inventory](#kazproof-inventory), [site](#kazproof-site), [translations](#kazproof-translations), [audit](#kazproof-audit), [watch](#kazproof-watch), [resume](#kazproof-resume), [reference](#kazproof-reference), [next](#kazproof-next), [inbox](#kazproof-inbox), [dashboard](#kazproof-dashboard), [explain](#kazproof-explain), [report](#kazproof-report), [uses](#kazproof-uses), [import](#kazproof-import), [export](#kazproof-export), [access](#kazproof-access), [runs](#kazproof-runs), [app](#kazproof-app)
 - `workspace`: [check](#kazproof-workspace-check), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore)
 - `connector`: [status](#kazproof-connector-status), [check](#kazproof-connector-check)
 - `review`: [list](#kazproof-review-list), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
@@ -1396,3 +1396,18 @@ kazproof runs CONFIG [--state-dir PATH] [--json]
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+
+## kazproof app
+
+Open the window of KazProof in the browser, only for this computer
+
+```sh
+kazproof app [PROJECT] [--port N] [--no-browser] [--idle MINUTES]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `PROJECT` | Project file to open first. Default is the list of projects |  |
+| `--port` | Port on this computer. Default is a free one | `0` |
+| `--no-browser` | Only print the address | off |
+| `--idle` | End by itself if the page was closed for so long and no work is left. Without it the window stays until Ctrl+C | none |

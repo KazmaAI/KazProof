@@ -1,0 +1,81 @@
+"""A window with its own settings folder and a project, for tests of actions and pages."""
+from __future__ import annotations
+
+import http.client
+import json
+from pathlib import Path
+import threading
+import time
+from typing import Any
+
+from kazproof.app.outcome import Outcome
+from kazproof.interfaces import cli, commands
+from kazproof.interfaces.window import home, server
+from kazproof.interfaces.window.actions import PROJECT
+from support.project import ProjectCase
+
+
+def execute(project: Path | None, words: list[str]) -> Outcome:
+    return commands.execute(cli.resolve([str(project) if w == PROJECT else w for w in words]))
+
+
+class WindowCase(ProjectCase):
+    """`self.ask("projects.list")`, `self.job("audit.run", project=…)`, `self.address("/")` for a browser."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = home.Home(self.base / "home")
+        self.window = server.Window(self.home, execute)
+        self.server = server.listen(self.window)
+        self.port = self.server.server_port
+        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+
+        def end():
+            self.server.shutdown()
+            self.server.server_close()
+            self.window.close()
+            thread.join(10)
+        self.addCleanup(end)
+
+    def address(self, page: str = "/") -> str:
+        return server.address(self.server, page)
+
+    def send(self, method: str, path: str, body: bytes | None = None, **headers: str | None) -> tuple[int, dict[str, str], bytes]:
+        """One raw request. A header with None is left out."""
+        given = {"X-KazProof-Key": self.window.key, "Host": f"127.0.0.1:{self.port}", **{k.replace("_", "-"): v for k, v in headers.items()}}
+        line = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        try:
+            line.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+            if body is not None and "Content-Length" not in given:
+                given["Content-Length"] = str(len(body))
+            for name, value in given.items():
+                if value is not None:
+                    line.putheader(name, value)
+            line.endheaders(body)
+            answer = line.getresponse()
+            return answer.status, dict(answer.getheaders()), answer.read()
+        finally:
+            line.close()
+
+    def call(self, address: str, /, **given: Any) -> dict[str, Any]:
+        return json.loads(self.send("POST", address, json.dumps(given).encode("utf-8"))[2])
+
+    def ask(self, name: str, /, *, ok: bool = True, **given: Any) -> Any:
+        told = self.call(f"/api/ask/{name}", **given)
+        self.assertEqual(told["ok"], ok, told)
+        return told.get("outcome", told.get("result")) if ok else told
+
+    def job(self, name: str, /, *, state: str = "done", **given: Any) -> dict[str, Any]:
+        told = self.call(f"/api/start/{name}", **given)
+        self.assertTrue(told["ok"], told)
+        until = time.monotonic() + 60
+        while (now := json.loads(self.send("GET", f"/api/jobs/{told['job']}")[2]))["state"] in ("waiting", "running"):
+            self.assertLess(time.monotonic(), until, now)
+            time.sleep(0.02)
+        self.assertEqual(now["state"], state, now)
+        return now
+
+    def known(self, path: Path | None = None) -> str:
+        """The ID of a project that the window knows."""
+        return self.ask("projects.open", path=str(path or self.base / "project.toml"))["id"]

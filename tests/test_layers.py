@@ -15,6 +15,7 @@ RANK = {name: rank for rank, names in enumerate(ORDER) for name in names}
 READER = "sources/fetch.py"  # reads published sites
 MODEL = "assist/remote.py"  # asks a permitted model, over the connection of the reader
 CONSOLE = "interfaces/cli.py"  # shows a file that was just written in the browser of the person who asked for it
+WINDOW = "interfaces/window/server.py"  # listens on this computer only, for the page of this person
 NETWORK = {"socket", "ssl", "http", "urllib.request", "ftplib", "smtplib", "asyncio", "webbrowser", "xmlrpc"}
 
 
@@ -49,12 +50,13 @@ class LayerTests(unittest.TestCase):
         self.assertEqual(wrong, [])
 
     def test_two_modules_open_a_connection(self):
-        """Any import of a network module counts, also of a part such as `http.client`. Each of the two is imported in one place, behind the check of the permission."""
+        """Any import of a network module counts, also of a part such as `http.client`. Each of the two is imported in one place, behind the check of the permission. The window opens none, it only listens."""
         found = [(p.relative_to(PACKAGE).as_posix(), name) for p in PACKAGE.rglob("*.py") for name, _ in imports(p)]
-        self.assertEqual({p for p, name in found if name in NETWORK or name.partition(".")[0] in NETWORK if name != "webbrowser"}, {READER, MODEL})
+        self.assertEqual({p for p, name in found if name in NETWORK or name.partition(".")[0] in NETWORK if name != "webbrowser"}, {READER, MODEL, WINDOW})
         self.assertEqual({p for p, name in found if name == "webbrowser"}, {CONSOLE})
         self.assertEqual({p for p, name in found if name == "kazproof.sources.fetch"}, {"app/capture.py", MODEL})
         self.assertEqual({p for p, name in found if name == "kazproof.assist.remote"}, {"app/asking.py"})
+        self.assertEqual({p for p, name in found if name == "kazproof.interfaces.window.server"}, {CONSOLE})
 
     def test_reading_local_files_loads_no_network_module(self):
         code = "import sys, kazproof.interfaces.cli, kazproof.app.capture, kazproof.app.asking; print(sorted({'socket', 'ssl', 'http.client', 'kazproof.sources.fetch', 'kazproof.assist.remote'} & sys.modules.keys()))"

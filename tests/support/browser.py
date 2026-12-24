@@ -1,0 +1,176 @@
+"""A real browser without a window, driven over its debugging port with the standard library. For tests of pages only."""
+from __future__ import annotations
+
+import base64
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import struct
+import subprocess
+import tempfile
+import time
+from typing import Any
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+
+PLACES = ("C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+          "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+CHROME = next((p for p in (*PLACES, *(shutil.which(n) or "" for n in ("google-chrome", "chromium", "chromium-browser"))) if p and Path(p).is_file()), None)
+
+
+class Line:
+    """Just enough of a web socket to talk to the browser on this computer."""
+
+    def __init__(self, url: str):
+        at = urlsplit(url)
+        self.socket = socket.create_connection((at.hostname, at.port), timeout=30)
+        key = base64.b64encode(secrets.token_bytes(16)).decode()
+        self.socket.sendall(f"GET {at.path} HTTP/1.1\r\nHost: {at.netloc}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+        self.data = b""
+        while b"\r\n\r\n" not in self.data:
+            self.data += self.socket.recv(65536)
+        self.data = self.data.partition(b"\r\n\r\n")[2]
+
+    def _take(self, count: int) -> bytes:
+        while len(self.data) < count:
+            more = self.socket.recv(1 << 20)
+            if not more:
+                raise ConnectionError("the browser is gone")
+            self.data += more
+        taken, self.data = self.data[:count], self.data[count:]
+        return taken
+
+    def send(self, text: str) -> None:
+        data, mask = text.encode(), secrets.token_bytes(4)
+        size = len(data)
+        head = bytes([0x81]) + (bytes([0x80 | size]) if size < 126 else bytes([0xFE]) + struct.pack(">H", size) if size < 65536 else bytes([0xFF]) + struct.pack(">Q", size))
+        self.socket.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def receive(self) -> str:
+        whole = b""
+        while True:
+            first, second = self._take(2)
+            size = second & 0x7F
+            size = struct.unpack(">H", self._take(2))[0] if size == 126 else struct.unpack(">Q", self._take(8))[0] if size == 127 else size
+            data = self._take(size)
+            if first & 0x0F in (0, 1, 2):
+                whole += data
+                if first & 0x80:
+                    return whole.decode()
+
+
+class Browser:
+    """`with Browser() as b: b.open(url); b.wait("document.body.dataset.ready"); b.click("button.primary")`"""
+
+    def __init__(self, *, width: int = 1280, height: int = 900, dark: bool = True):
+        assert CHROME, "no browser"
+        self.profile = tempfile.mkdtemp(prefix="kp-browser-")
+        self.process = subprocess.Popen([CHROME, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={self.profile}", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
+                                         "--disable-component-update", "--disable-sync", "--disable-extensions", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", *(["--no-sandbox"] if hasattr(os, "geteuid") and os.geteuid() == 0 else []), "about:blank"],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        told = Path(self.profile, "DevToolsActivePort")
+        for _ in range(300):
+            if told.is_file() and told.read_text().count("\n"):
+                break
+            time.sleep(0.1)
+        port = told.read_text().split("\n")[0]
+        with urlopen(Request(f"http://127.0.0.1:{port}/json/new?about:blank", method="PUT"), timeout=30) as answer:
+            self.line = Line(json.load(answer)["webSocketDebuggerUrl"])
+        self.count, self.errors, self.asked = 0, [], []
+        for name in ("Page", "Runtime", "Network", "Log"):
+            self.do(f"{name}.enable")
+        self.size(width, height)
+        self.dark(dark)
+
+    def do(self, method: str, **given: Any) -> Any:
+        self.count += 1
+        self.line.send(json.dumps({"id": self.count, "method": method, "params": given}))
+        while True:
+            told = json.loads(self.line.receive())
+            if told.get("id") == self.count:
+                if "error" in told:
+                    raise RuntimeError(told["error"]["message"])
+                return told["result"]
+            self._hear(told)
+
+    def _hear(self, told: dict[str, Any]) -> None:
+        method, given = told.get("method"), told.get("params", {})
+        if method == "Runtime.exceptionThrown":
+            self.errors.append(given["exceptionDetails"].get("exception", {}).get("description") or given["exceptionDetails"]["text"])
+        elif method == "Runtime.consoleAPICalled" and given["type"] == "error":
+            self.errors.append(" ".join(str(a.get("value", a.get("description"))) for a in given["args"]))
+        elif method == "Log.entryAdded" and given["entry"]["level"] == "error":
+            self.errors.append(given["entry"]["text"])
+        elif method == "Network.requestWillBeSent":
+            self.asked.append(given["request"]["url"])
+
+    def size(self, width: int, height: int = 900) -> None:
+        self.do("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
+
+    def dark(self, yes: bool) -> None:
+        self.do("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark" if yes else "light"}])
+
+    def open(self, url: str) -> None:
+        self.do("Page.navigate", url=url)
+
+    def js(self, code: str) -> Any:
+        told = self.do("Runtime.evaluate", expression=code, awaitPromise=True, returnByValue=True, userGesture=True)
+        if "exceptionDetails" in told:
+            raise RuntimeError(told["exceptionDetails"].get("exception", {}).get("description", "failed"))
+        return told["result"].get("value")
+
+    def wait(self, code: str, seconds: float = 20) -> Any:
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            try:
+                if found := self.js(code):
+                    return found
+            except RuntimeError:
+                pass  # The page is changing.
+            time.sleep(0.05)
+        raise AssertionError(f"never true: {code}\n{self.errors}\n{self.text()[:1500]}")
+
+    def text(self, where: str = "body") -> str:
+        return self.js(f"document.querySelector({json.dumps(where)})?.innerText ?? ''")
+
+    def click(self, where: str = "button", text: str | None = None) -> None:
+        """The first visible element that fits, with this text if one is named."""
+        find = f"[...document.querySelectorAll({json.dumps(where)})].find(e => e.offsetParent !== null || e.closest('dialog') ? {'true' if text is None else f'e.innerText.trim() === {json.dumps(text)}'} : false)"
+        self.wait(f"!!({find}) && !({find}).disabled")
+        self.js(f"({find}).click()")
+
+    def fill(self, where: str, value: str) -> None:
+        self.wait(f"!!document.querySelector({json.dumps(where)})")
+        self.js(f"(() => {{ const e = document.querySelector({json.dumps(where)}); e.focus(); e.value = {json.dumps(value)}; e.dispatchEvent(new Event('input', {{bubbles: true}})); e.dispatchEvent(new Event('change', {{bubbles: true}})); }})()")
+
+    def press(self, key: str) -> None:
+        code = {"Tab": 9, "Enter": 13, "Escape": 27, "ArrowDown": 40, "ArrowUp": 38, " ": 32}.get(key, 0)
+        for kind in ("keyDown", "keyUp"):
+            self.do("Input.dispatchKeyEvent", type=kind, key=key, code=key, windowsVirtualKeyCode=code, **({"text": "\r"} if key == "Enter" and kind == "keyDown" else {}))
+
+    def picture(self, path: Path | str, *, whole: bool = True) -> None:
+        told = self.do("Page.captureScreenshot", format="png", captureBeyondViewport=whole)
+        Path(path).write_bytes(base64.b64decode(told["data"]))
+
+    def __enter__(self) -> Browser:
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        try:
+            self.do("Browser.close")
+        except (OSError, RuntimeError):
+            pass
+        self.line.socket.close()
+        try:
+            self.process.wait(10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        for _ in range(20):  # Its helpers let go of the folder a moment later.
+            shutil.rmtree(self.profile, ignore_errors=True)
+            if not Path(self.profile).exists():
+                break
+            time.sleep(0.2)

@@ -1,0 +1,19 @@
+{
+ "app.working": "Working…",
+ "app.stop": "Stop",
+ "app.seconds": "{seconds} s",
+ "app.laststep": "Last stored step: {step}",
+ "app.gone": "KazProof was ended. Start it again, everything that was stored is still there.",
+ "app.close": "Close",
+ "app.skip": "Go to the page",
+ "app.language": "Language",
+ "app.look": "Look",
+ "app.look.system": "Follow the system",
+ "app.look.dark": "Dark",
+ "app.look.light": "Light",
+ "app.places": "Places",
+ "app.nopage": "There is no such page",
+ "app.home": "Go to the start",
+ "app.failed": "This could not be shown",
+ "app.again": "Try again"
+}

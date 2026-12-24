@@ -1,0 +1,19 @@
+{
+ "app.working": "جارٍ العمل…",
+ "app.stop": "إيقاف",
+ "app.seconds": "{seconds} ث",
+ "app.laststep": "آخر خطوة محفوظة: {step}",
+ "app.gone": "أُغلق KazProof. شغّله من جديد، فكل ما حُفظ ما زال موجودًا.",
+ "app.close": "إغلاق",
+ "app.skip": "انتقل إلى الصفحة",
+ "app.language": "اللغة",
+ "app.look": "المظهر",
+ "app.look.system": "مثل النظام",
+ "app.look.dark": "داكن",
+ "app.look.light": "فاتح",
+ "app.places": "الأقسام",
+ "app.nopage": "لا توجد صفحة كهذه",
+ "app.home": "اذهب إلى البداية",
+ "app.failed": "تعذّر عرض هذا",
+ "app.again": "حاول مرة أخرى"
+}

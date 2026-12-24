@@ -38,3 +38,4 @@ namespaces = false
 
 [tool.setuptools.package-data]
 "kazproof.app" = ["skill/*.md", "skill/references/*.md"]
+"kazproof.interfaces.window" = ["web/*", "web/pages/*.js", "web/texts/*.json"]
