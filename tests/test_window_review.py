@@ -252,6 +252,35 @@ class PageTests(ReviewCase):
         self.ready("document.querySelectorAll('.review-open').length === 7")
         self.assertEqual(self.at(), "")
 
+    def test_what_an_earlier_audit_brought(self):
+        """She found it, not this person and not this program, and she named what she found, where, and why one of them does not count."""
+        rows = {"claims": [{"id": f"W-{n}", "doc": "en/shelves.md", "lang": "en", "line": 5, "claim": said, "verdict": "FALSE", "evidence": [f"policy:lending.md:{n}"]} for n, said in ((3, "A chair costs 9 EUR."), (5, "A lamp costs 4 EUR."))],
+                "findings": [{"id": f"X-{n}", "claim_id": f"W-{n}", "severity": "Medium", "fix_in": "docs", "topic": topic, "actual": found} for n, topic, found in ((3, "What a chair costs", "A chair costs 7 EUR."), (5, "What a lamp costs", "A lamp costs 3 EUR."))],
+                "withdrawn": [{"id": "X-5", "reason": "The lamp was on sale that day."}]}
+        for name, found in rows.items():
+            self.write(f"earlier/{name}.jsonl", "".join(json.dumps(x) + "\n" for x in found))
+        self.write("earlier/coverage.csv", "doc,lang,status,review_range\nen/shelves.md,en,CHECKED,1-9\n")
+        self.cli("import", self.config, self.base / "earlier", "--name", "winter", "--actor", "Rana")
+        found = {x["text"]: x["id"] for x in self.search("--state", "all", "--kind", "finding", "--limit", "50")["items"] if x["earlier"]}
+        self.assertEqual(sorted(found), ["What a chair costs", "What a lamp costs"])
+        for language, name in (("en", "What a chair costs"), ("ar", "What a chair costs")):
+            with self.subTest(language):
+                self.open("/list/text=chair", language)
+                self.assertIn(say("earlieraudit", language), self.page.text(".review-line"))
+                self.open(f"/finding/{found[name]}", language)
+                told = self.page.text(".content")
+                for part in ("A chair costs 9 EUR.", "A chair costs 7 EUR.", "policy:lending.md:3", say("side.earlier", language), say("earlier.unverified", language), say("why.earlier", language)):
+                    self.assertIn(part, told)
+                for part in (say("noevidence", language), say("type.contradicted", language), say("why.contradicted", language)):
+                    self.assertNotIn(part, told.partition(say("history", language, count=3))[0])
+                self.assertNotIn("Not stated", told)
+                self.assertIn(say("past.earlier", language, audit="winter"), self.page.text(".review-past"))
+                self.assertIn(say("past.brought", language, person="Rana"), self.page.text(".review-past"))
+        self.open(f"/finding/{found['What a lamp costs']}")
+        self.assertIn("The lamp was on sale that day.", self.page.text(".review-note"))
+        self.assertIn(say("why.takenback"), self.page.text(".content"))
+        self.assertIn("A lamp costs 3 EUR.", self.page.text(".review-sides"))
+
     def test_one_piece_with_both_sides_in_two_languages(self):
         self.open(f"/comparison/{self.of('unclear', '--language', 'ar')}")
         self.assertEqual(self.heading(), say("relation.unclear"))
