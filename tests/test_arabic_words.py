@@ -12,8 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.compare.values import _SIGN, show
-from kazproof.report.arabic import BLANKS, KINDS, RECORDS, sentence, value
-from kazproof.report.sentences import ALL
+from kazproof.interfaces.window.plain import words
+from kazproof.report.arabic import BLANKS, KINDS, RECORDS, loses, pieces, sentence, value
+from kazproof.report.sentences import ALL, NOTES, REASONS
 from kazproof.report.texts import ARABIC_TWO, ARABIC_UNITS, Words
 from kazproof.report.view import Value
 from kazproof.review.causes import _RULED
@@ -146,6 +147,30 @@ class FixedTests(unittest.TestCase):
     def test_what_a_person_wrote_stays(self):
         for text in ("The page is wrong", "It is closed", "Rana is right, because the policy says so", "We agreed on this. The evidence contradicts the statement again.", "The office is open"):
             self.assertIsNone(sentence(text), text)
+
+    def test_the_reason_of_a_person_never_becomes_another_one(self):
+        """It can begin like a sentence of the program and go on in another way. Its Arabic words said the opposite once."""
+        for text in ("The evidence is clear, the product gives 14 days.", "The place of the statement is a footnote.", "All findings are settled: I asked Kim.", "This rule was not tested by the linked evidence", "Our lawyer agrees. A policy asked for what the statement said, so a person has to confirm that this is settled.",
+                     "The capture of the price page is older than 30 days.", "The duty was moved to the policy, the product is the same. A person has to confirm that the duty was lifted."):
+            with self.subTest(text):
+                self.assertIsNone(sentence(text))
+                self.assertIsNone(pieces(text))
+                self.assertEqual(words({"reason": text}), {})
+        self.assertIn("«I read it»", bare(sentence("Recorded as I read it by the earlier audit.")))
+        self.assertIn("Kim read it.", sentence("Changed evidence. Kim read it."))
+        for text in ("A lawyer needs a reason", "the file has a mistake: 14 is right"):  # A refusal can leave something out, because its English words stand below it.
+            self.assertRegex(words({"error": text})["said"][text][1], "[\u0600-\u06ff]")
+            self.assertEqual((words({"reason": text}), pieces(text)), ({}, None))
+
+    def test_reasons_and_notes_leave_nothing_out(self):
+        self.assertEqual([x for x, said in {**REASONS, **NOTES}.items() if loses(x, said)], [])
+        self.assertTrue(loses("The evidence is {x}.", "لا يكفي الدليل للإجابة."))
+
+    def test_words_that_the_program_chooses(self):
+        for text, said in (("The evidence is ambiguous.", "حالة الدليل: محتمل في أكثر من مكان."), ("The duty was removed from the policy, the product is the same. A person has to confirm that the duty was lifted.", "أُزيل الالتزام من السياسة، ولم يتغير المنتج. يجب أن يؤكد شخص أن الالتزام لم يعد ساريًا."),
+                           ("a footer cannot be read, the part word/footer1.xml is missing", "تعذّرت قراءة تذييل الصفحة: الجزء «word/footer1.xml» من الملف مفقود."), ("the text of this picture was not recognized", "لم يُتعرَّف على النص في هذه الصورة."),
+                           ("All findings are settled: 2 closed, 1 withdrawn.", "حُسمت جميع الملاحظات."), ("Evaluated at 2026-12-24T00:00:00Z", "قُيّمت المستندات على أساس 2026-12-24"), ("Compared at 2026-12-24T10:05:00Z", "قورنت المستندات على أساس 2026-12-24 10:05 UTC")):
+            self.assertEqual(bare(sentence(text, True)), said)
 
     def test_the_kinds_of_records_are_those_of_the_program(self):
         from kazproof.domain import records

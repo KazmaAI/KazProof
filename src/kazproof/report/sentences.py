@@ -1,7 +1,7 @@
 """Sentences of the program that are fixed except for some blanks, in Arabic: refusals, reasons that it stores, and notes about what it could not read.
 
 A blank is written with its kind, `{id}` for a record, `{state}` for its state, `{kind}` for a kind of record, `{n}` for a number, `{day}` for a day or moment, `{name}` for a name without a space, `{s}` for the end of an English word that Arabic does not need, `{said}` for another sentence of the program, and `{x}` for
-anything else. The Arabic text names the blanks by their number. Commands of the console become the words of the window, because nobody types them there.
+anything else. The others, such as `{lost}`, take only the words that `BLANKS` in `arabic.py` names. A person can write a reason that begins like one of the program ("The evidence is clear, …"), so a reason or note never leaves out what stood in `{x}`, `{said}` or `{name}`. The Arabic text names the blanks by their number. Commands of the console become the words of the window, because nobody types them there.
 `tests/test_arabic_words.py` reads the code and finds a sentence that is missing here. Sentences about options such as `--limit` are only for the console, and nobody gets them in the window.
 """
 from __future__ import annotations
@@ -65,7 +65,7 @@ REFUSALS = {
     "the evidence disagrees, so somebody has to decide what is right": "الأدلة متعارضة، ويجب أن يقرر شخص أيها الصحيح",
     "the evidence shows several numbers": "يذكر الدليل عدة أرقام",
     "nothing shows the right number": "لا يذكر أي دليل الرقم الصحيح",
-    "the statement is {x}, its place is not known exactly": "موضع العبارة غير معروف بدقة",
+    "the statement is {lost}, its place is not known exactly": "موضع العبارة غير معروف بدقة",
     "the file has no lines that a patch could change, so it has to be corrected with the program that wrote it": "لا يستطيع KazProof كتابة تغيير لهذا النوع من الملفات. صحّحه بالبرنامج الذي كُتب به",
     "it stands in the generated table {x}, so kazproof reference writes it": "تقع العبارة في جدول «{0}» الذي يُكتب آليًا، فلا تصححه يدويًا",
     "the number is right, something else is wrong": "الرقم صحيح، والخطأ في شيء آخر",
@@ -255,22 +255,22 @@ REASONS = {
     "Recorded {name}": "سُجّلت محتويات «{0}»", "Imported {name}": "استُورد «{0}»", "Executed {name}": "شُغّل المثال «{0}»", "Created by {x}": "أنشأه {0}", "The state of {name}": "حالة {0}",
     "Requests that were interrupted": "طلبات انقطعت", "Suggestions about a former state": "اقتراحات تخص نصًا سابقًا", "Asks {name}": "سُئل «{0}»", "Not shown to {name}": "لم يُعرض على «{0}»",
     "The evidence contradicts the statement again.": "عادت الأدلة تخالف العبارة.", "The newest evidence no longer contradicts the statement.": "لم تعد أحدث الأدلة تخالف العبارة.",
-    "It was {state} until {day}. {said}": "كانت حالتها حتى {1}: {0}. {2}", "All findings are settled: {x}.": "حُسمت جميع الملاحظات.", "Split. {said}": "قُسّم السبب المشترك. {0}", "Merged into {id}. {said}": "دُمج في سبب مشترك آخر. {1}",
+    "It was {state} until {day}. {said}": "كانت حالتها حتى {1}: {0}. {2}", "All findings are settled: {counts}.": "حُسمت جميع الملاحظات.", "Split. {said}": "قُسّم السبب المشترك. {0}", "Merged into {id}. {said}": "دُمج في سبب مشترك آخر. {1}",
     "A person decided that the page is right.": "قرر شخص أن الصفحة صحيحة.", "The page no longer has this difference.": "لم يعد هذا الاختلاف موجودًا في الصفحة.",
     "The statement was removed from its page and from the record.": "أُزيلت العبارة من صفحتها ومن السجل.", "The statement was removed. {said}": "أُزيلت العبارة. {0}",
-    "The duty was {x} the policy, the product is the same. A person has to confirm that the duty was lifted.": "تغيّر الالتزام في السياسة أو أُزيل منها، ولم يتغير المنتج. يجب أن يؤكد شخص أن الالتزام لم يعد ساريًا.",
-    "{x}. A policy asked for what the statement said, so a person has to confirm that this is settled.": "لم يتغير المنتج. كانت السياسة تطلب ما قالته العبارة، لذلك يجب أن يؤكد شخص أن الأمر حُسم.",
-    "Recorded as {x} by the earlier audit.": "وردت هذه الإجابة في تدقيق سابق.", "The evidence is {x}.": "لا يكفي الدليل للإجابة.", "The place of the statement is {x}.": "موضع العبارة غير مؤكد.",
-    "Changed evidence. {x}": "تغيّر الدليل.", "Lost statement. {x}": "لم يُعثر على العبارة.", "{x} dismissed an earlier version: {said}": "استبعد «{0}» نسخة سابقة: {1}",
-    "Pass {x} records the claim as {x}. Not verified here.": "وردت هذه الإجابة في تدقيق سابق، ولم يتحقق منها KazProof.", "Pass {x} lists findings of this group in another one.": "ترد ملاحظات من هذه المجموعة في مجموعة أخرى من التدقيق السابق.",
-    "This {x} was not tested by the linked evidence": "لا يختبر الدليل المرتبط هذا الشرط أو الاستثناء", "No linked evidence is about this version": "لا دليل مرتبط يخص هذا الإصدار",
+    "The duty was {duty} the policy, the product is the same. A person has to confirm that the duty was lifted.": "{0} السياسة، ولم يتغير المنتج. يجب أن يؤكد شخص أن الالتزام لم يعد ساريًا.",
+    "{same}. A policy asked for what the statement said, so a person has to confirm that this is settled.": "{0}. كانت السياسة تطلب ما قالته العبارة، لذلك يجب أن يؤكد شخص أن الأمر حُسم.",
+    "Recorded as {x} by the earlier audit.": "وردت هذه الإجابة في تدقيق سابق: «{0}».", "The evidence is {lost}.": "حالة الدليل: {0}.", "The place of the statement is {lost}.": "حالة موضع العبارة: {0}.",
+    "Changed evidence. {said}": "تغيّر الدليل. {0}", "Lost statement. {said}": "لم يُعثر على العبارة. {0}", "{x} dismissed an earlier version: {said}": "استبعد «{0}» نسخة سابقة: {1}",
+    "Pass {x} records the claim as {x}. Not verified here.": "وردت هذه الإجابة في التدقيق السابق «{0}»: «{1}». ولم يتحقق منها KazProof.", "Pass {x} lists findings of this group in another one.": "ترد ملاحظات من هذه المجموعة في مجموعة أخرى من التدقيق السابق «{0}».",
+    "This {part} was not tested by the linked evidence": "لا يختبر الدليل المرتبط هذا {0}", "No linked evidence is about this version": "لا دليل مرتبط يخص هذا الإصدار",
     "The statement was reworded after the earlier audit. {said}": "تغيّرت صياغة العبارة بعد التدقيق السابق. {0}", "The statement has no value that can be checked by rule. A reviewer has to decide.": "لا توجد في العبارة قيمة يمكن فحصها بقاعدة. يجب أن يقرر شخص.",
     "Not stated. Severity is the default until a reviewer sets it.": "لم يُذكر الأثر. تبقى الخطورة على قيمتها الأولى حتى يحددها شخص.", "Not stated by the earlier audit.": "لم يذكره التدقيق السابق.",
     "the governing page is a draft": "المستند المرجعي مسودة.", "a later edition replaced it": "حلّت محله نسخة أحدث.", "the statement was removed": "أُزيلت العبارة.",
     "a program recognized these characters in a picture, with a confidence of {n} percent": "تعرّف برنامج على هذه الأحرف في صورة، وثقته: \u2066{0}%\u2069",
-    "the observed value is too large to keep, its digest is recorded": "القيمة أكبر من أن تُحفظ، وحُفظت بصمتها فقط.", "the observed value cannot be stored: {x}": "تعذّر حفظ القيمة.",
+    "the observed value is too large to keep, its digest is recorded": "القيمة أكبر من أن تُحفظ، وحُفظت بصمتها فقط.", "the observed value cannot be stored: {said}": "تعذّر حفظ القيمة: {0}",
     "The source was never captured.": "لم يُقرأ هذا المصدر قط.", "The source could not be read when it was last asked for. What is known about it is older.": "تعذّرت قراءة المصدر في المرة الأخيرة. ما يُعرف عنه أقدم من ذلك.",
-    "The capture of {x} is older than {n} days.": "مضى على آخر قراءة أكثر من الحد المسموح بالأيام، وهو {1}.", "No statement of this source is known, so nothing was examined.": "لا توجد عبارات معروفة من هذا المصدر، فلم يُفحص شيء.",
+    "The capture of {day} is older than {n} days.": "مضى على القراءة بتاريخ {0} أكثر من الحد المسموح بالأيام، وهو {1}.", "No statement of this source is known, so nothing was examined.": "لا توجد عبارات معروفة من هذا المصدر، فلم يُفحص شيء.",
 }
 
 # What could not be read, and why ---------------------------------------------------------------------------------------
@@ -283,12 +283,12 @@ NOTES = {
     "the file has the binary format of Excel, save it as .xlsx": "الملف بصيغة Excel الثنائية. احفظه بصيغة ‎.xlsx.", "the main part of the file has the wrong type of content": "محتوى الجزء الرئيسي من الملف من نوع آخر.", "the part {x} is missing": "الجزء «{0}» من الملف مفقود.",
     "the part {x} is compressed in an unknown way": "ضُغط الجزء «{0}» من الملف بطريقة غير معروفة.", "the part {x} declares a document type or entities": "في الجزء «{0}» من الملف تعريفات لا يقبلها KazProof.", "the part {x} holds something else": "يحتوي الجزء «{0}» من الملف على شيء آخر.",
     "it uses too many different names": "في الملف أسماء مختلفة أكثر مما يمكن قراءته.", "the file is damaged or not a file of Office": "الملف تالف أو ليس من ملفات Office.", "a part of the file has an unsafe name": "لأحد أجزاء الملف اسم غير آمن.", "the file holds the part {x} twice": "يرد الجزء «{0}» في الملف مرتين.",
-    "the part {x} is damaged": "الجزء «{0}» من الملف تالف.", "the part {x} is damaged: {x}, line {n}": "الجزء «{0}» من الملف تالف عند السطر {2}.", "the part {x} has an unknown encoding": "ترميز الجزء «{0}» من الملف غير معروف.",
+    "the part {x} is damaged": "الجزء «{0}» من الملف تالف.", "the part {x} is damaged: {x}, line {n}": "الجزء «{0}» من الملف تالف عند السطر {2}: {1}", "the part {x} has an unknown encoding": "ترميز الجزء «{0}» من الملف غير معروف.",
     "the part {x} is too large or nested too deeply": "الجزء «{0}» من الملف أكبر أو أعمق مما يمكن قراءته.", "the part {x} has too many elements": "في الجزء «{0}» من الملف عناصر أكثر مما يمكن قراءته.", "the part {x} is too large": "الجزء «{0}» من الملف أكبر مما يمكن قراءته.",
     # Word
     "a paragraph names a style that the file does not define": "تذكر إحدى الفقرات نمطًا غير معرّف في الملف.", "a field has no beginning or no end": "لأحد الحقول بداية بلا نهاية أو نهاية بلا بداية.", "the document has no text": "لا يوجد نص في المستند.",
-    "the document holds only pictures": "لا يحتوي المستند إلا على صور.", "the text of a {x} is missing": "نص إحدى الحواشي مفقود.", "a table is too large and is read as text": "أحد الجداول كبير جدًا، فقُرئ كنص.", "a field has no stored result": "لا توجد نتيجة محفوظة لأحد الحقول.",
-    "a {x} cannot be read, {said}": "تعذّرت قراءة رأس الصفحة أو تذييلها: {1}", "{x} cannot be read, {said}": "تعذّرت قراءة جزء من الملف: {1}", "a part in another format is not read": "لم يُقرأ جزء بصيغة أخرى.", "a number or date that a program fills in is not read": "لا يُقرأ رقم أو تاريخ يملؤه البرنامج.",
+    "the document holds only pictures": "لا يحتوي المستند إلا على صور.", "the text of a {note} is missing": "نص إحدى الحواشي مفقود.", "a table is too large and is read as text": "أحد الجداول كبير جدًا، فقُرئ كنص.", "a field has no stored result": "لا توجد نتيجة محفوظة لأحد الحقول.",
+    "a {edge} cannot be read, {said}": "تعذّرت قراءة {0}: {1}", "{piece} cannot be read, {said}": "تعذّرت قراءة {0}: {1}", "a part in another format is not read": "لم يُقرأ جزء بصيغة أخرى.", "a number or date that a program fills in is not read": "لا يُقرأ رقم أو تاريخ يملؤه البرنامج.",
     # Excel
     "the file has no sheets": "لا توجد أوراق عمل في الملف.", "cells stand too far apart for a table, they are read one by one": "الخلايا متباعدة ولا تكوّن جدولًا، فقُرئت واحدة واحدة.", "a sheet is missing": "إحدى أوراق العمل مفقودة.", "a chart is not read": "لا تُقرأ المخططات البيانية.",
     "a sheet has too many merged cells, not all of them are joined": "في ورقة العمل خلايا مدمجة كثيرة، ولم تُجمع كلها.", "a sheet of an old kind is not read": "لا تُقرأ أوراق العمل من النوع القديم.", "a table is not known, {said}": "أحد الجداول غير معروف: {0}", "the comments of a sheet cannot be read, {said}": "تعذّرت قراءة تعليقات ورقة العمل: {0}",
@@ -302,10 +302,10 @@ NOTES = {
     "a table is too large and is not read": "أحد الجداول كبير جدًا ولم يُقرأ.", "a slide is missing": "إحدى الشرائح مفقودة.", "a slide cannot be read, {said}": "تعذّرت قراءة شريحة: {0}", "a layout cannot be read, so titles and lists can be missing, {said}": "تعذّرت قراءة أحد التخطيطات، فقد تنقص عناوين وقوائم: {0}",
     "what belongs to a slide cannot be read, {said}": "تعذّرت قراءة ما يتبع إحدى الشرائح: {0}", "a video or a sound is not read": "لا يُقرأ الفيديو والصوت.", "handwriting is not read": "لا يُقرأ خط اليد.", "an object on a slide is not read": "لم يُقرأ كائن في الشريحة.",
     # PDF and scanned pages
-    "the text of this picture was not recognized{x}": "لم يُتعرَّف على النص في هذه الصورة.", "{n} picture{s} of text in it {s} not recognized": "في الملف صور فيها نص لم يُتعرَّف عليه، وعددها: {0}.", "it holds no page": "لا توجد فيه صفحات.", "the file says that it has {n} pages, but {n} were found": "يذكر الملف أن عدد صفحاته {0}، ولكن وُجد منها {1}.",
-    "the file does not say which letters {n} signs{x} stand for": "لا يذكر الملف حروف بعض الرموز، وعددها: {0}.", "the file does not say which letter a sign stands for": "لا يذكر الملف حرف أحد الرموز.", "it holds {n} drawn shapes and no letters, so its text may be drawn as shapes": "في الصفحة أشكال مرسومة ولا حروف، فقد يكون نصها مرسومًا.",
+    "the text of this picture was not recognized{because}": "لم يُتعرَّف على النص في هذه الصورة{0}.", "{n} picture{s} of text in it {s} not recognized": "في الملف صور فيها نص لم يُتعرَّف عليه، وعددها: {0}.", "it holds no page": "لا توجد فيه صفحات.", "the file says that it has {n} pages, but {n} were found": "يذكر الملف أن عدد صفحاته {0}، ولكن وُجد منها {1}.",
+    "the file does not say which letters {n} signs{words} stand for": "لا يذكر الملف حروف بعض الرموز، وعددها: {0}.", "the file does not say which letter a sign stands for": "لا يذكر الملف حرف أحد الرموز.", "it holds {n} drawn shapes and no letters, so its text may be drawn as shapes": "في الصفحة أشكال مرسومة ولا حروف، فقد يكون نصها مرسومًا.",
     "this picture is stored turned by {n} degrees and its words were hardly recognized. The program has to find the direction of a text by itself": "حُفظت هذه الصورة مائلة بمقدار {0} درجة، ولم تُعرف كلماتها إلا بصعوبة.",
-    "a part of the page could not be read, because {x}": "تعذّرت قراءة جزء من الصفحة.", "a part of the page is missing in the file": "جزء من الصفحة مفقود في الملف.",
+    "a part of the page could not be read, because {said}": "تعذّرت قراءة جزء من الصفحة: {0}", "a part of the page is missing in the file": "جزء من الصفحة مفقود في الملف.",
     "the page has {n} words, and only the first {n} were read": "عدد كلمات الصفحة {0}، ولم يُقرأ منها إلا {1}.", "the page has too many lines to find its tables, so all words were read as text": "في الصفحة خطوط كثيرة، فتعذّر تمييز الجداول وقُرئت كل الكلمات كنص.",
     "the lines of a table do not make clear which cells belong together": "لا توضح خطوط الجدول أي الخلايا تنتمي معًا.", "{n} word{s} of a table reach{s} over the line between two cells": "تتجاوز كلمات في الجدول الخط بين خليتين، وعددها: {0}.",
     "the table seems to go on on the next page, but its head is not repeated there and does not stand out": "يبدو أن الجدول يستمر في الصفحة التالية، ولكن رأسه لا يتكرر هناك.",
@@ -313,13 +313,13 @@ NOTES = {
     "the program that recognizes characters took this for a picture, so a text in it is missing": "عدّ برنامج التعرّف على الأحرف هذا صورة، فالنص فيها مفقود.", "the words here were hardly recognized, so what they say is not known": "لم تُعرف الكلمات هنا إلا بصعوبة، فلا يُعرف ما تقوله.",
     "a program recognized the text of this page and does not say how sure it is, so a person has to compare it": "تعرّف برنامج على نص هذه الصفحة ولم يذكر درجة ثقته. يجب أن يقارنه شخص بالصورة.",
     "the first cell of {n} row{s} of this table is empty, and the program that recognizes characters may have missed its words": "الخلية الأولى فارغة في صفوف من هذا الجدول، وعددها: {0}. ربما فاتت برنامجَ التعرّف كلماتُها.",
-    "the order of {x} is not certain, because {x}": "ترتيب هذه الكلمات غير مؤكد: {0}", '"{x}-{x}" is divided at the end of a line, and nothing shows whether it has a hyphen of its own': "قُسمت الكلمة «{0}-{1}» في آخر السطر، ولا يُعرف هل فيها شرطة.",
+    "the order of {x} is not certain, because {said}": "ترتيب هذه الكلمات غير مؤكد: {0}. السبب: {1}", '"{x}-{x}" is divided at the end of a line, and nothing shows whether it has a hyphen of its own': "قُسمت الكلمة «{0}-{1}» في آخر السطر، ولا يُعرف هل فيها شرطة.",
     "a table inside of a cell was read as text of the cell": "قُرئ جدول داخل خلية كنص للخلية.", "{n} merged cell{s} in table {x} {s} named by the first row and column only": "في الجدول {2} خلايا مدمجة، وعددها: {0}. سُمّيت بصفها الأول وعمودها الأول فقط.",
     # Text files
     "the code fence is never closed": "لا نهاية لأحد مقاطع الأوامر.", "the comment is never closed": "لا نهاية لأحد التعليقات.", "this block marker is never closed": "لا نهاية لهذا الجزء.", "a row has {n} cells, the header has {n}": "عدد خلايا أحد الصفوف {0}، وعددها في رأس الجدول {1}.",
     "this template expression was not expanded": "لم يُملأ هذا التعبير.", "this component or script line was not expanded": "لم يُنفَّذ هذا السطر البرمجي.", "this template instruction was not expanded": "لم تُنفَّذ هذه التعليمة.",
     "there is no reader for {x}, save the file in another format or leave it out with exclude": "لا يستطيع KazProof قراءة ملفات {0}. احفظ الملف بصيغة أخرى أو استثنه في الإعدادات.", "no reader for {x}": "لا يستطيع KazProof قراءة ملفات {0}.",
-    "most of it is not written in the letters of {x}, name its language in the project file with languages and locales": "معظم النص ليس بحروف اللغة المحددة له. حدد لغته في الإعدادات.",
+    "most of it is not written in the letters of {x}, name its language in the project file with languages and locales": "معظم النص ليس بحروف اللغة المحددة له، وهي {0}. حدد لغته في الإعدادات.",
     # Why a sentence is or is not held against evidence
     "a question": "سؤال.", "a greeting, a reference or a description of the page": "تحية أو إحالة أو وصف للصفحة.", "an instruction": "تعليمات.", "a value or rule in interface text": "قيمة أو قاعدة في نص الواجهة.",
     "interface or image text": "نص واجهة أو صورة.", "a numbered step": "خطوة مرقّمة.", "a value, rule, condition or setting": "قيمة أو قاعدة أو شرط أو إعداد.", "a statement of fact": "عبارة عن واقع.", "a table entry": "خلية في جدول.",
@@ -329,8 +329,8 @@ NOTES = {
     # Files and sites
     "changed during two reads": "تغيّر الملف أثناء القراءة.", "limit {n} bytes": "الملف أكبر من الحد المسموح بالبايت، وهو {0}.", "stopped after {n}": "توقفت القراءة عند هذا العدد من الملفات: {0}.", "not a regular file": "ليس ملفًا عاديًا.", "not followed": "لم يُتَّبع هذا الرابط.",
     "large file pointer without its content": "لا يوجد هنا إلا مؤشر إلى ملف كبير دون محتواه.", "the capture should begin at this page, and the site does not have it": "يجب أن تبدأ القراءة من هذه الصفحة، وهي غير موجودة في الموقع.",
-    "the address answers readers in {x} differently, only {x} was captured": "يعرض هذا العنوان نصًا آخر بلغات أخرى: {0}. قُرئ منه فقط: {1}.", "stopped after {n} lists of pages": "توقفت القراءة بعد هذا العدد من قوائم الصفحات: {0}.", "{n} known addresses were not asked: {x}": "عناوين معروفة لم تُقرأ، وعددها: {0}.",
-    "shows no text without its scripts, which are never run": "لا تعرض الصفحة نصًا دون برامجها، وKazProof لا يشغّلها.", "the list of pages could not be read: {x}": "تعذّرت قراءة قائمة الصفحات.", "addresses with ?{x} show something else and were not captured": "تعرض العناوين التي فيها «\u2066?{0}\u2069» شيئًا آخر، ولم تُقرأ.",
+    "the address answers readers in {x} differently, only {x} was captured": "يعرض هذا العنوان نصًا آخر بلغات أخرى: {0}. قُرئ منه فقط: {1}.", "stopped after {n} lists of pages": "توقفت القراءة بعد هذا العدد من قوائم الصفحات: {0}.", "{n} known addresses were not asked: {said}": "عناوين معروفة لم تُقرأ، وعددها: {0}. السبب: {1}",
+    "shows no text without its scripts, which are never run": "لا تعرض الصفحة نصًا دون برامجها، وKazProof لا يشغّلها.", "the list of pages could not be read: {said}": "تعذّرت قراءة قائمة الصفحات: {0}", "addresses with ?{x} show something else and were not captured": "تعرض العناوين التي فيها «\u2066?{0}\u2069» شيئًا آخر، ولم تُقرأ.",
     "the page showed another text at the end of the capture": "عرضت الصفحة نصًا آخر في نهاية القراءة.", "the source could not be read when it was last asked for": "تعذّرت قراءة المصدر في المرة الأخيرة.",
 }
 ALL = {**REFUSALS, **REASONS, **NOTES}

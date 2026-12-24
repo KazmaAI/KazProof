@@ -6,7 +6,7 @@ from functools import lru_cache
 import re
 
 from .document import Inline, Name, Text, visible
-from .sentences import ALL
+from .sentences import ALL, REFUSALS
 from .texts import ARABIC_UNITS, SENTENCES, VALUES, amount
 
 _UNITS = {"business day": "workday", "°C": "celsius", "°F": "fahrenheit", "feet": "foot", "inches": "inch"}
@@ -129,13 +129,34 @@ def _record(text: str) -> str:
     return RECORDS.get(text.partition(":")[0], "هذا")
 
 
+def _day(text: str) -> str:
+    """As the reports write it: the day, and the minute if it is not the beginning of the day."""
+    day, _, hour = text.rstrip("Z").replace("T", " ").partition(" ")
+    return _apart(day if hour[:8] in ("", "00:00", "00:00:00") else f"{day} {hour[:5]} UTC")
+
+
 def _quoted(text: str) -> str:
     return sentence(text) or f"\u2068{visible(text)}\u2069"
 
 
 BLANKS: dict[str, tuple[str, Callable[[str], str]]] = {
     "id": (_ID, _record), "state": ("|".join(map(re.escape, sorted(STATES, key=len, reverse=True))), STATES.__getitem__), "kind": (r"[a-z_]+", _kind), "n": (r"-?\d[\d.,]*", str), "s": (r"[A-Za-z ]*", str),
-    "day": (r"\d{4}-\d\d-\d\d(?:[T ][\d:.]+Z?)?", _apart), "name": (r"[^\s]+(?:, [^\s]+)*", _quoted), "said": (r".+?", _quoted), "x": (r".*?", _quoted)}
+    "day": (r"\d{4}-\d\d-\d\d(?:[T ][\d:.]+Z?)?", _day), "name": (r"[^\s]+(?:, [^\s]+)*", _quoted), "said": (r".+?", _quoted), "x": (r".*?", _quoted),
+    "counts": (r"\d+ [a-z]+(?:, \d+ [a-z]+)*", str), "words": (r"(?: in [\d,]+ words)?", str), "because": (r"(?:, because .+)?", lambda x: x and f"، والسبب: {_quoted(x.removeprefix(', because '))}")}
+# What a blank can say if the program chooses from a few words. Anything else was written by a person.
+CHOICES = {
+    "lost": {"resolved": "موجود", "moved": "انتقل إلى مكان آخر", "missing": "لم يُعثر عليه", "ambiguous": "محتمل في أكثر من مكان", "unresolved": "لم يُحدَّد", "inaccessible": "تعذّر الوصول إليه"},
+    "part": {"condition": "الشرط", "exception": "الاستثناء"}, "note": {"footnote": "حاشية سفلية", "endnote": "حاشية ختامية"}, "edge": {"header": "رأس الصفحة", "footer": "تذييل الصفحة"},
+    "duty": {"removed from": "أُزيل الالتزام من", "changed in": "تغيّر الالتزام في"}, "same": {"The statement was removed, the product is the same": "أُزيلت العبارة ولم يتغير المنتج", "The product is the same as before": "لم يتغير المنتج"},
+    "piece": {"the styles, which say how numbers look,": "تنسيقات الأرقام", "the texts of the cells": "نصوص الخلايا", "the numbers of lists": "أرقام القوائم", "the styles, which say what is a heading,": "الأنماط التي تحدد العناوين", "the comments": "التعليقات", "footnotes": "الحواشي السفلية", "endnotes": "الحواشي الختامية"},
+}
+BLANKS.update({name: ("|".join(map(re.escape, words)), words.__getitem__) for name, words in CHOICES.items()})
+OPEN = {"x", "said", "name"}  # What stands there can be anything, also the words of a person.
+
+
+def loses(english: str, arabic: str) -> bool:
+    """Whether the Arabic words leave out something that only this sentence says."""
+    return any(kind in OPEN and f"{{{n}}}" not in arabic for n, kind in enumerate(re.findall(r"\{(\w+)\}", english)))
 
 
 NAMES = {"fix": "correction", "occ": "statement", "claim": "statement", "decision": "answer", "comparison": "difference", "selector": "evidence", "proposal": "suggestion", "packet": "piece of work"}
@@ -155,31 +176,31 @@ def _compiled(english: str) -> re.Pattern[str]:
 
 # The longest first, so that a sentence with few words of its own never takes one that has more.
 @lru_cache(1)
-def _all() -> list[tuple[re.Pattern[str], list[Callable[[str], str]], str]]:
-    return [(_compiled(x), [BLANKS[k][1] for k in re.findall(r"\{(\w+)\}", x)], said) for x, said in sorted(ALL.items(), key=lambda x: -len(re.sub(r"\{\w+\}", "", x[0]))) if "{" in x]
+def _all() -> list[tuple[re.Pattern[str], list[Callable[[str], str]], str, bool]]:
+    return [(_compiled(x), [BLANKS[k][1] for k in re.findall(r"\{(\w+)\}", x)], said, x in REFUSALS and loses(x, said)) for x, said in sorted(ALL.items(), key=lambda x: -len(re.sub(r"\{\w+\}", "", x[0]))) if "{" in x]
 
 
-def _fixed(text: str) -> str | None:
+def _fixed(text: str, stored: bool) -> str | None:
     if (said := ALL.get(text)) is not None:
         return said
-    for pattern, blanks, said in _all():
-        if match := pattern.fullmatch(text):
+    for pattern, blanks, said, lossy in _all():
+        if not (stored and lossy) and (match := pattern.fullmatch(text)):
             return said.format(*(read(x) for read, x in zip(blanks, match.groups(), strict=True)))
     return None
 
 
-def _several(text: str) -> str | None:
+def _several(text: str, stored: bool) -> str | None:
     """Fixed sentences that follow each other, such as why no rule could write a passage and what is wrong with it."""
     parts = re.split(r"(?<=[.!?]) (?=[A-Z“])", text)
     if len(parts) < 2:
         return None
-    said = [sentence(x) for x in parts]
+    said = [sentence(x, stored) for x in parts]
     return None if None in said else " ".join(f"{x.rstrip('.')}." for x in said if x)
 
 
 @lru_cache(4096)
-def sentence(text: str) -> str | None:
-    """A fixed sentence or a value of the program, or nothing if somebody else wrote it."""
+def sentence(text: str, stored: bool = False) -> str | None:
+    """A fixed sentence or a value of the program, or nothing if somebody else wrote it. What is `stored` can be the reason of a person, so it is never read as a refusal that would leave out a part of it."""
     if (found := SENTENCES.get(text) or value(text)) is not None:
         return found
     for pattern, said, blanks in _KNOWN:
@@ -190,14 +211,14 @@ def sentence(text: str) -> str | None:
                     return said.format(*parts) + ("" if one == text or said.endswith(".") else ".")
     lower = text[:1].lower() + text[1:]  # Some begin a line, and some stand behind a colon.
     for one in dict.fromkeys((text, lower, text.removesuffix("."), lower.removesuffix("."))):
-        if (found := _fixed(one)) is not None:
+        if (found := _fixed(one, stored)) is not None:
             return found
-    return _contrasts(text) or _several(text)
+    return _contrasts(text) or _several(text, stored)
 
 
 def pieces(text: str) -> Text | None:
     """The same for a report, where words of a document are a `Name` and never plain text."""
-    said = sentence(text)
+    said = sentence(text, True)
     if said is None:
         return None
     parts = re.split("[\u2066\u2068]([^\u2069]*)\u2069", said)

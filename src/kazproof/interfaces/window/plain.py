@@ -34,7 +34,7 @@ def words(answer: Mapping[str, Any]) -> dict[str, Any]:
         if key in PLACES and text not in places and (found := split(text, "en")):
             places[text] = [*found, (split(text, "ar") or found)[1]]
         elif key in SENTENCES and text not in said and " " in text:
-            bare, arabic = nameless(text), sentence(text) or ""
+            bare, arabic = nameless(text), sentence(text, key != "error") or ""
             if arabic or bare != text:
                 said[text] = [bare, arabic]
     return {k: v for k, v in (("places", places), ("said", said)) if v}
