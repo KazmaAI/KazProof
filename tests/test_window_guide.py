@@ -25,6 +25,7 @@ from support.window import WindowCase
 PAGES = {"en": ROOT / "docs/WINDOW.md", "ar": ROOT / "docs/WINDOW.ar.md"}
 GUIDES = {language: path.read_text(encoding="utf-8") for language, path in PAGES.items()}
 TEXTS = {language: {k: v for path in sorted(server.WEB.glob(f"texts/*.{language}.json")) for k, v in json.loads(path.read_text(encoding="utf-8")).items()} for language in PAGES}
+READ = {language: [(k, re.compile(re.sub(r"\\\{\w+\\\}", r"[\\w ]+", re.escape(text)))) for k, text in texts.items()] for language, texts in TEXTS.items()}
 MARKED = re.compile(r"\*\*(.+?)\*\*")
 EXPLAINED = {"en": "bold", "ar": "عريض"}  # The guide says with this word how it marks a name.
 
@@ -35,7 +36,7 @@ def named(guide: str, language: str) -> list[str]:
 
 def keys(name: str, language: str) -> set[str]:
     """Which texts of the window read like this. `Use {name} in a project` also fits with the name of a program in it."""
-    return {k for k, text in TEXTS[language].items() if re.fullmatch(re.sub(r"\\\{\w+\\\}", r"[\\w ]+", re.escape(text)), name)}
+    return {k for k, text in READ[language] if text.fullmatch(name)}
 
 
 def steps(guide: str) -> list[list[str]]:
