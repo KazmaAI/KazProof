@@ -34,6 +34,7 @@ export const ICONS = {
   stop: "M6 6h12v12H6z",
   warning: "M12 4l9 16H3zM12 10v4M12 17v.01",
   info: `${ROUND}M12 11v5M12 8v.01`,
+  agent: "M12 3v4M5 7h14v11H5zM9 11v2M15 11v2M9.5 15.500h5M2.500 11v3M21.500 11v3",
   person: "M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21c.5-4 4-6 8-6s7.5 2 8 6",
   language: `${ROUND}M3 12h18M12 3c3.4 3 3.4 15 0 18M12 3c-3.4 3-3.4 15 0 18`,
   look: `${ROUND}M12 3v18M15 5v14M18 7.500v9`,
