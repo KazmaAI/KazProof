@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -301,6 +302,14 @@ class ReleaseTests(PromptCase):
         self.prompt("install", self.release, code=2)
         self.assertNotIn(ORDER, self.stderr)
 
+    def test_a_python_without_its_installer_is_found_before_anything_is_made(self):
+        """Debian and Ubuntu keep it in a package of its own. Without it, the folder would be there and hold no pip."""
+        for windows in (True, False):
+            found = prompts.lines(prompting.install(self.release, windows=windows).result["text"])
+            asks = [n for n, x in enumerate(found) if "import ensurepip" in x]
+            self.assertEqual(len(asks), not windows)
+            self.assertTrue(all(n < next(m for m, x in enumerate(found) if "-m venv" in x) for n in asks))
+
     @unittest.skipUnless(shutil.which("powershell" if WINDOWS else "sh"), "needs PowerShell or a shell")
     def test_an_agent_that_does_what_the_prompt_says(self):
         """The commands of the prompt, one after the other, with a home folder of its own."""
@@ -323,11 +332,15 @@ class ReleaseTests(PromptCase):
             else:
                 words = ["sh", "-c", line if shutil.which("sha256sum") else line.replace("sha256sum", "shasum -a 256")]
             done = subprocess.run(words, env=env, cwd=self.base, stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
+            if "import ensurepip" in line and importlib.util.find_spec("ensurepip") is None:
+                self.assertNotEqual(done.returncode, 0)
+                self.assertEqual([*person.iterdir()], [])  # The agent stops here, and nothing has to be taken away again.
+                self.skipTest("this Python has no ensurepip, so it cannot make an environment with pip")
             self.assertEqual(done.returncode, 0, (line, done.stdout, done.stderr))
             told.append(done.stdout.decode("utf-8", "replace"))
         self.assertNotIn("PLANTED", "".join(told))
-        self.assertIn(hashlib.sha256(next(self.release.glob("*.whl")).read_bytes()).hexdigest(), told[1].lower())
-        self.assertEqual(told[2].strip(), "False")
+        self.assertIn(hashlib.sha256(next(self.release.glob("*.whl")).read_bytes()).hexdigest(), told[-7].lower())
+        self.assertEqual(told[-6].strip(), "False")
         self.assertIn(f"kazproof {kazproof.__version__}", told[-3])
         self.assertIs(json.loads(told[-1])["access"]["network"], False)
         self.assertEqual([p.name for p in person.iterdir()], ["kazproof-env"])  # So this is all that has to be removed.
@@ -385,7 +398,7 @@ class FlowTests(PromptCase):
         config = self.base / "journey/project.toml"
         self.assertIn("comparison:", self.play("work", config)["review search"])
         self.assertNotIn("differ from", self.play("work", config, "--task", "explain")["status"])
-        page = next(p for p in (self.base / "journey").rglob("*.md") if ".kazproof" not in p.parts)
+        page = self.base / "journey/help/en/loans.md"
         page.write_text(page.read_text(encoding="utf-8") + "\nMore.\n", encoding="utf-8")
         before = self.cli("history", config)
         told = self.play("work", config, "--task", "explain")

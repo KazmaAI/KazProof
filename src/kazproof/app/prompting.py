@@ -131,7 +131,7 @@ def _steps(say, file: str, package: str, windows: bool) -> list[str]:
     program, python = _program(windows), f"{'& ' if windows else ''}{_python(windows)}"
     system = "windows" if windows else "posix"
     return [
-        say(f"install.look.{system}"), *_fenced(["py -0p", "py -3 --version"] if windows else ["python3 --version"], 3), say(f"install.python.{system}"),
+        say(f"install.look.{system}"), *_fenced(["py -0p", "py -3 --version"] if windows else ["python3 --version"], 3), say(f"install.python.{system}"), *([] if windows else [say("install.parts"), *_fenced(['python3 -P -c "import ensurepip"'], 3)]),
         say("install.compare"), *_fenced([f"(Get-FileHash -Algorithm SHA256 -LiteralPath {file}).Hash" if windows else f"sha256sum {file}"], 3), *([] if windows else [say("install.compare.posix")]),
         say("install.there"), *_fenced([f'Test-Path -LiteralPath "{ENV}"' if windows else f'test -e "{ENV}" && echo True || echo False'], 3),
         say("install.make"), *_fenced([f'{"py -3" if windows else "python3"} -P -m venv "{ENV}"', f"{python} -P -m pip install --isolated --no-index --no-deps {package}"], 3),
