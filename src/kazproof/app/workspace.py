@@ -26,7 +26,7 @@ def open_store(project: Project, *, readonly: bool = True, clock: Clock = system
     return store
 
 
-def _overlap(one: Path, other: Path) -> bool:
+def overlap(one: Path, other: Path) -> bool:
     return one == other or one.is_relative_to(other) or other.is_relative_to(one)
 
 
@@ -49,7 +49,7 @@ def located(project: Project, source: Source, now: datetime) -> Source:
     if source.kind != "git":
         real = path.resolve()
         for what, other in (("the state", project.state.resolve()), ("the reports", project.reports.resolve()), *((f"the source {name}", root) for name, root in _read_places(project) if name != source.id)):
-            if _overlap(real, other):
+            if overlap(real, other):
                 raise InvalidInput(f"the folder of {source.id} overlaps with {what}. Name a folder that holds only the documents")
     return replace(source, root=path)
 
@@ -60,7 +60,7 @@ def outside(project: Project, folder: Path) -> Path:
     if folder.is_file():
         raise InvalidInput(f"{folder.name} is a file, name a folder")
     for name, root in [("the state", project.state.resolve()), *((f"the source {name}", root) for name, root in _read_places(project))]:
-        if _overlap(folder, root):
+        if overlap(folder, root):
             raise InvalidInput(f"nothing can be written there, the folder overlaps with {name}")
     return folder
 

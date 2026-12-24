@@ -15,6 +15,7 @@ from ...storage.blobs import write_atomic
 from . import computer
 
 FILE, VERSION, MOST = "window.json", 1, 50
+PERMISSIONS = "permissions"  # the folder with a permission file for each project that has one
 DEFAULTS = {"person": "", "language": "", "look": "system"}
 folder = computer.settings  # The setup removes this folder if the person wants that, so both have to know the same place.
 
@@ -22,7 +23,7 @@ folder = computer.settings  # The setup removes this folder if the person wants 
 class Home:
     def __init__(self, place: Path):
         self.place, self.lock = place, threading.RLock()
-        self.problem = ""
+        self.problem, self.unread = "", False  # A file that could not be read is kept before a new one takes its name.
         self.data = self._read()
 
     def _read(self) -> dict[str, Any]:
@@ -36,11 +37,14 @@ class Home:
         except FileNotFoundError:
             return empty
         except (OSError, ValueError, RecursionError):
-            self.problem = "the list of projects could not be read and begins anew"
+            self.problem, self.unread = "the list of projects could not be read and begins anew", True
             return empty
 
     def _write(self) -> None:
         self.place.mkdir(parents=True, exist_ok=True)
+        if self.unread:
+            os.replace(self.place / FILE, self.place / f"{FILE}.unread")
+            self.unread = False
         write_atomic(self.place / FILE, json.dumps(self.data, ensure_ascii=False, indent=1).encode("utf-8"))
 
     person = property(lambda self: self.data["person"])
@@ -72,13 +76,35 @@ class Home:
 
     def remember(self, path: Path) -> dict[str, Any]:
         """The newest stands first. Only a file that reads as a project gets into the list."""
-        text = str(path.resolve() if path.exists() else path)
+        text = str(self.settled(path) if path.exists() else path)
         load_project(Path(text))
         with self.lock:
             others = [x for x in self.data["projects"] if self.ident(x) != self.ident(text)]
             self.data["projects"] = [text, *others][:MOST]
             self._write()
         return self._told(text)
+
+    @staticmethod
+    def settled(path: Path) -> Path:
+        """One spelling for one place, whichever way leads to it. The letter of a network drive stays, because no project is opened under the address behind it."""
+        real = path.resolve()
+        return path.absolute() if real.drive.startswith("\\") else real
+
+    def permissions_place(self, project: Path) -> Path:
+        """Where the permission file of this project belongs, whether it exists or not. It lies here because nothing that comes with a project may allow anything."""
+        return self.place / PERMISSIONS / f"{self.ident(str(self.settled(project)))}.toml"
+
+    def permissions(self, project: Path) -> Path | None:
+        """The permission file of this project, or None. Every command of the window that takes `--permissions` gets it by itself, see `cli.pressed`. To read it use this, and to change it write to `permissions_place`."""
+        place = self.permissions_place(project)
+        return place if place.is_file() else None
+
+    def set_aside(self, project: Path) -> Path | None:
+        """Make room for a new permission file. The present one keeps its content under another name and counts no more."""
+        if (place := self.permissions(project)) is None:
+            return None
+        aside = next(p for n in range(1, 10_000) if not (p := place.with_name(f"{place.stem}.earlier-{n}.toml")).exists())
+        return place.rename(aside)
 
     def forget(self, ident: str) -> None:
         self.path(ident)

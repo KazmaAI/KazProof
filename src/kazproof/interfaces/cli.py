@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import signal
 import sys
 import threading
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .. import __version__
 from ..app import find, focus, summary
@@ -24,6 +25,9 @@ from ..project import doctor, load_project
 from . import agent, commands as workspace_commands
 from .progress import Progress
 from ..sources.bundle import read_bundle
+
+if TYPE_CHECKING:
+    from .window.home import Home
 
 LATE = 25.0  # seconds until a window that did not come is replaced by the usual browser
 
@@ -224,16 +228,23 @@ def serve(args: argparse.Namespace) -> int:
     return 0
 
 
-def window(args: argparse.Namespace) -> int:
-    """Every button is a command for a project, with the same words as in the console."""
-    from .window import home, program, server
+def pressed(own: Home, project: Path | None, words: list[str]) -> Outcome:
+    """What a button does: a command with the same words as in the console. What this person allowed the project is added to a command that asks for it and was given nothing else."""
     from .window.actions import PROJECT
-    from .window.computer import here
+    if PROJECT not in words:
+        return workspace_commands.execute(resolve(words))
+    if project is None:
+        raise InvalidInput("open a project first")
+    args = resolve([str(project) if w == PROJECT else w for w in words])
+    if getattr(args, "permissions", "") is None:
+        args.permissions = own.permissions(project)
+    return workspace_commands.execute(args)
 
-    def execute(project: Path | None, words: list[str]) -> Outcome:
-        if PROJECT in words and project is None:
-            raise InvalidInput("open a project first")
-        return workspace_commands.execute(resolve([str(project) if w == PROJECT else w for w in words]))
+
+def window(args: argparse.Namespace) -> int:
+    """Every button is a command for a project, see `pressed`."""
+    from .window import home, program, server
+    from .window.computer import here
 
     place, computer = home.folder(), here()
 
@@ -274,7 +285,7 @@ def window(args: argparse.Namespace) -> int:
             return again(project)
         own = home.Home(place)
         page = f"/project/{own.remember(project)['id']}" if project else "/"
-        served = server.Window(own, execute)
+        served = server.Window(own, partial(pressed, own))
         server.serve(served, port=args.port, page=page, show=show, idle=args.idle * 60 if args.idle else None, tell=emit)
     except KazProofError as error:
         print(printable(f"kazproof: {error}"), file=sys.stderr)

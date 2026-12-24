@@ -27,6 +27,7 @@ from kazproof.interfaces.window.actions import Action, name, option
 from kazproof.interfaces.window.jobs import Jobs
 from kazproof.storage import store
 from support.browser import CHROME, Browser
+from support.causes import CauseCase
 from support.project import source_toml
 from support.window import WindowCase
 
@@ -51,7 +52,9 @@ class DoorTests(WindowCase):
             self.assertEqual(status, 200)
             self.assertNotIn(self.window.key.encode(), data)
             self.assertIn("default-src 'none'", heads["Content-Security-Policy"])
-        self.assertNotEqual(self.window.key, server.Window(self.home, None).key)
+        other = server.Window(self.home, None)
+        self.addCleanup(other.close)
+        self.assertNotEqual(self.window.key, other.key)
         self.assertIn("/#key=", self.address())
 
     def test_no_other_file_is_served(self):
@@ -313,6 +316,12 @@ class HomeTests(WindowCase):
             self.write("home/window.json", text)
             found = home.Home(self.home.place)
             self.assertEqual((found.projects(), found.look, bool(found.problem)), ([], "system", True))
+        self.write("home/window.json", '{"version": 2, "projects": ["of a newer program"]}')
+        found = home.Home(self.home.place)
+        found.set(look="dark")
+        found.set(look="light")  # What could not be read stays beside the new file.
+        self.assertIn("of a newer program", (self.base / "home/window.json.unread").read_text(encoding="utf-8"))
+        self.assertEqual(home.Home(self.home.place).look, "light")
         self.write("home/window.json", '{"version": 1, "projects": [], "look": 5, "person": "Rana"}')
         self.assertEqual((home.Home(self.home.place).look, home.Home(self.home.place).person), ("system", "Rana"))
 
@@ -329,6 +338,13 @@ class JobTests(unittest.TestCase):
     def setUp(self):
         self.jobs = Jobs()
         self.addCleanup(self.jobs.close)
+
+    def test_a_window_that_nobody_closed_hears_nothing_of_others(self):
+        self.assertNotIn(self.jobs._step, store.LISTENERS)
+        heard = []
+        self.end(self.jobs.start("a", lambda: heard.append(self.jobs._step in store.LISTENERS)))
+        self.end(self.jobs.start("b", lambda: 1 / 0))
+        self.assertEqual((heard, self.jobs._step in store.LISTENERS), ([True], False))
 
     def end(self, job):
         with self.jobs.change:
@@ -542,6 +558,30 @@ class TextTests(unittest.TestCase):
                 self.assertNotIn(word, code.replace('["innerHTML", "outerHTML", "srcdoc"]', ""), path.name)
 
 
+class HeadTests(unittest.TestCase):
+    def test_the_first_answer_names_all_parts(self):
+        """A module that another one names first is asked for late, so the head names each of them."""
+        head = (WEB / "index.html").read_text(encoding="utf-8")
+        self.assertEqual({x.relative_to(WEB).as_posix() for x in WEB.rglob("*.js")}, {*re.findall(r'(?:modulepreload" href|script[^>]* src)="/([^"]+)"', head)})
+        self.assertEqual({x.relative_to(WEB).as_posix() for x in WEB.rglob("*.css")}, {*re.findall(r'stylesheet" href="/([^"]+)"', head)})
+
+
+class CoreTests(WindowCase, CauseCase):
+    def test_how_much_waits_is_what_the_console_says(self):
+        self.evaluate()
+        project = self.known()
+        told = self.run_json("inbox", self.config, code=(0, 1, 3))["result"]["waiting"]
+        self.assertGreater(told, 0)
+        self.assertEqual(self.ask("core.waiting", project=project), {"waiting": told})
+        self.assertEqual(self.ask("core.waiting", ok=False, project="0123456789abcdef")["code"], 2)
+        self.assertEqual(self.ask("core.waiting", ok=False)["code"], 2)
+
+    def test_what_this_program_is(self):
+        found = self.ask("core.about")
+        self.assertIn(found["version"], self.cli("--version"))
+        self.assertEqual((Path(found["settings"]), found["problem"]), (self.home.place / home.FILE, ""))
+
+
 @unittest.skipUnless(CHROME, "needs Chrome or Edge")
 class PageTests(WindowCase):
     def test_the_frame_in_a_browser(self):
@@ -554,6 +594,7 @@ class PageTests(WindowCase):
             self.assertEqual(page.js("getComputedStyle(document.body).backgroundColor"), "rgb(14, 22, 38)")
             page.dark(False)
             self.assertEqual(page.js("getComputedStyle(document.body).backgroundColor"), "rgb(255, 255, 255)")
+            page.click("#own")
             page.fill("header select", "ar")
             page.wait("document.documentElement.dir === 'rtl'")
             self.assertIn("المشاريع", page.wait("document.querySelector('h1')?.innerText.includes('المشاريع') && document.body.innerText"))

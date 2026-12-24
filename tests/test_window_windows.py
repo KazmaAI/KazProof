@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import http.server
+import importlib
 import io
 import json
 import os
@@ -25,12 +26,12 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests"), str(ROOT / "tools")]
 import icon
 import kazproof
 from kazproof.interfaces import cli
-from kazproof.interfaces.window import computer, program, server, setup
+from kazproof.interfaces.window import computer, home, program, server, setup
 from kazproof.interfaces.window.actions import Action
 import release
 import setup_file
 from support import desktop
-from support.project import source_toml
+from support.project import CONFIG, source_toml
 from support.browser import CHROME, Browser
 from support.desktop import PACKAGE, PATH, Registry, Stand, Unseen, until
 from support.window import WindowCase
@@ -752,6 +753,32 @@ class RemovalTests(SetupCase):
         self.assertEqual(setup.remove(self.stand.computer, True), [])
         self.assertFalse(place.exists())
         self.assertEqual((self.base / "documents/project.toml").read_bytes(), b"a project")
+
+    def test_the_settings_go_as_a_whole(self):
+        """The window itself writes them here, and all have to go. A permission that stayed would count again after a new installation."""
+        self.put()
+        place, project = self.stand.computer.settings, self.base / "documents/real.toml"
+        project.write_text(CONFIG.format(sources=source_toml("docs"), rules=""), encoding="utf-8")
+        desktop.put(place / home.FILE, b"{")
+        own = home.Home(place)
+        own.remember(project)
+        desktop.put(own.permissions_place(project), b"version = 1")
+        own.set_aside(project)
+        desktop.put(own.permissions_place(project), b"version = 1")
+        self.assertEqual(sorted(p.name for p in place.iterdir()), ["permissions", "window.json", "window.json.unread"])
+        self.assertEqual(setup.remove(self.stand.computer, True), [])
+        self.assertFalse(place.exists())
+        self.assertTrue(project.is_file())
+
+    def test_every_file_of_the_settings_is_known(self):
+        """An area that keeps one more file in the folder of the settings has to name it in `program.FILES`."""
+        found = {}
+        for path in sorted(Path(program.__file__).parent.rglob("*.py")):
+            for name in re.findall(r"""(?<![\w.])(?:[\w.]+\.)?place / (f?"[^"]+"|[A-Z_]+\b)""", path.read_text(encoding="utf-8")):
+                module = importlib.import_module(".".join(("kazproof", *path.relative_to(Path(kazproof.__file__).parent).with_suffix("").parts)))
+                found[eval(name, vars(module))] = path.name
+        self.assertLessEqual({home.FILE, f"{home.FILE}.unread", home.PERMISSIONS, program.LOCK, program.NOTE}, found.keys())  # The search works.
+        self.assertEqual({n: p for n, p in found.items() if n not in program.FILES}, {})
 
     def test_other_files_stay_and_are_named(self):
         self.put()

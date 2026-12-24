@@ -71,7 +71,7 @@
  "windows.gone.desktop": "KazProof on the desktop",
  "windows.gone.command": "The command kazproof",
  "windows.gone.entry": "KazProof in the list “Installed apps”",
- "windows.gone.settings": "Your name, language, look and list of projects, and what the window stored.",
+ "windows.gone.settings": "Your name, language and look, the list of projects, their permissions, and what else the window stored.",
  "windows.stays.projects": "Your projects, documents and reports, with their history.",
  "windows.stays.settings": "The settings of the window. A later installation uses them again.",
  "windows.removing": "KazProof is being removed",

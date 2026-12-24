@@ -38,7 +38,7 @@ from typing import Any
 import zipfile
 
 from .computer import EXPANDED, NUMBER, TEXT, Computer
-from .program import FILES, MODULE, PROFILE, STARTED, Only
+from .program import FILES, MODULE, STARTED, Only
 
 NAME, LIST, VERSION = "KazProof", "installed.json", 1
 KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\KazProof"
@@ -602,7 +602,7 @@ def _remove(computer: Computer, found: Listing, settings: bool, tell: Tell, only
         only.give_back()  # It holds one of these files.
         for name in FILES:
             path = computer.settings / name
-            attempt(path, lambda path=path, name=name: away(path) if name == PROFILE else patiently(lambda: path.unlink(missing_ok=True)))
+            attempt(path, lambda path=path: away(path) if path.is_dir() else patiently(lambda: path.unlink(missing_ok=True)))
         attempt(computer.settings, lambda: _empty(computer.settings))
     if left:
         put(at.list, _written(replace(found, done=False)))

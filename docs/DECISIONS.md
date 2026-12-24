@@ -524,6 +524,20 @@ Applies to S05-03, S05-04, S06-04 and S12-03.
 
 Applies to S02-03, S04-02, S08-04, S11-01, S11-03, S11-05, S12-01 and S12-03.
 
+## D054 · A window that presses the same buttons as the console · initial design
+
+24 December 2026. The owner asked for a full graphical interface that also finds and installs missing parts, in the look of another program of theirs. It is a page in the browser that `kazproof app` serves on this computer.
+
+- **No second product.** Each button builds the words of a console command and runs it in the same way. The window cannot do what the console refuses, and it holds no rule about verdicts.
+- **Only this person gets an answer.** The server listens on 127.0.0.1. Each start makes a new key, which stands in the part of the address that a browser sends to nobody. Requests with the name of another host or from another page are refused before they are read.
+- **Text of documents stays text.** The page has no function that turns text into markup, its rules forbid scripts and styles from elsewhere, and a report is only shown in a frame that may do nothing.
+- **Looking for missing parts changes nothing.** An installation needs a click after the exact command was shown. The page sends the name of a part from a fixed list and never a command.
+- **The person at the window is the operator.** So the window may write a permission file, after it said which folders will be read. It lies in the settings of the person and not in the project, because D009 still holds: a project never gives itself a right.
+- **One piece of work at a time.** A workspace has one writer. Reading goes on beside it, and stopping keeps what was stored.
+- **Standard library and plain modules.** No framework, no build step and nothing from the internet, so the package stays as small to review as before.
+
+Applies to S13.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

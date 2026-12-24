@@ -12,7 +12,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 
 ## Contents
 
-- Single commands: [doctor](#kazproof-doctor), [verify](#kazproof-verify), [gate](#kazproof-gate), [find](#kazproof-find), [focus](#kazproof-focus), [impact](#kazproof-impact), [compare](#kazproof-compare), [new](#kazproof-new), [init](#kazproof-init), [snapshot](#kazproof-snapshot), [sources](#kazproof-sources), [extract](#kazproof-extract), [read](#kazproof-read), [statements](#kazproof-statements), [claims](#kazproof-claims), [inventory](#kazproof-inventory), [site](#kazproof-site), [translations](#kazproof-translations), [audit](#kazproof-audit), [watch](#kazproof-watch), [resume](#kazproof-resume), [reference](#kazproof-reference), [next](#kazproof-next), [inbox](#kazproof-inbox), [dashboard](#kazproof-dashboard), [explain](#kazproof-explain), [report](#kazproof-report), [uses](#kazproof-uses), [import](#kazproof-import), [export](#kazproof-export), [access](#kazproof-access), [runs](#kazproof-runs), [app](#kazproof-app)
+- Single commands: [doctor](#kazproof-doctor), [verify](#kazproof-verify), [gate](#kazproof-gate), [find](#kazproof-find), [focus](#kazproof-focus), [impact](#kazproof-impact), [compare](#kazproof-compare), [new](#kazproof-new), [permit](#kazproof-permit), [init](#kazproof-init), [snapshot](#kazproof-snapshot), [sources](#kazproof-sources), [extract](#kazproof-extract), [read](#kazproof-read), [statements](#kazproof-statements), [claims](#kazproof-claims), [inventory](#kazproof-inventory), [site](#kazproof-site), [translations](#kazproof-translations), [audit](#kazproof-audit), [watch](#kazproof-watch), [resume](#kazproof-resume), [reference](#kazproof-reference), [next](#kazproof-next), [inbox](#kazproof-inbox), [dashboard](#kazproof-dashboard), [explain](#kazproof-explain), [report](#kazproof-report), [uses](#kazproof-uses), [import](#kazproof-import), [export](#kazproof-export), [access](#kazproof-access), [runs](#kazproof-runs), [app](#kazproof-app)
 - `workspace`: [check](#kazproof-workspace-check), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore)
 - `connector`: [status](#kazproof-connector-status), [check](#kazproof-connector-check)
 - `review`: [list](#kazproof-review-list), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
@@ -134,16 +134,35 @@ kazproof compare LEFT [RIGHT] [--json] [--rule RULE] [--relation VALUE…] [--no
 Make a folder with a project file for a first check
 
 ```sh
-kazproof new FOLDER [--json] [--governing] [--language TAG…] [--name NAME] [--actor NAME]
+kazproof new FOLDER [--json] [--governing] [--documents PATH…] [--decided-by PATH…] [--permissions FILE] [--language TAG…] [--name NAME] [--example] [--dry-run] [--actor NAME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `FOLDER` | A folder that does not exist yet | required |
 | `--governing` | Also a folder for documents that decide what is right, such as a policy | off |
+| `--documents` | A folder with documents to check that stays where it is, repeatable. Write ar=PATH if everything in it is in this language | none |
+| `--decided-by` | The same for a folder with documents that decide what is right, such as a policy, repeatable | none |
+| `--permissions` | A new permission file outside of the project, which says where `--documents` and `--decided-by` lie. Later commands need it | none |
 | `--language` | Language of the documents such as en or ar, the main one first, repeatable | none |
 | `--name` | Name of the project, otherwise made from the name of the folder | none |
+| `--example` | Fill the folder with an invented library, to try everything without documents of your own | off |
+| `--dry-run` | Check everything and say what would be made, without writing | off |
 | `--actor` | Name recorded in the event history | `operator` |
+
+## kazproof permit
+
+Say in a permission file where the sources outside of the project lie
+
+```sh
+kazproof permit CONFIG --permissions FILE [--state-dir PATH] [--json] [--folder SOURCE=PATH…]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--folder` | The folder of a source with elsewhere = true, repeatable | none |
+| `--permissions` | The permission file. A new one is made, and in an existing one everything else stays as it is. The file lies outside of the project | required |
 
 ## kazproof init
 

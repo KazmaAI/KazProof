@@ -9,6 +9,8 @@
  "app.now": "Now: {step}",
  "app.waiting": "This begins when the work before it has ended.",
  "app.stopping": "Stopping. The current step ends first.",
+ "app.care": "Check the stored data",
+ "app.unread": "The settings of KazProof could not be read. The list of projects is empty now. Your projects are unchanged, and you can open them again.",
  "app.goon": "You can go on using this window.",
  "app.ended": "Finished: {name}",
  "app.show": "Show",
