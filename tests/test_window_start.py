@@ -678,6 +678,19 @@ class BrowserTests(PageCase):
         self.press("done.review")
         self.page.wait(f"location.hash === '#/project/{self.home.projects()[0]['id']}/review'")
 
+    def test_next_waits_for_a_folder_that_is_still_looked_at(self):
+        """A large folder takes a while. A click on Next in that time must not judge the list without it."""
+        self.open("/new")
+        self.press("documents.add")
+        self.choose(self.docs)
+        self.says("holds", count=1)
+        self.page.js("import('/app.js').then(({ app }) => { const ask = app.ask; app.ask = async (name, given) => { if (name === 'folders.look') await new Promise((r) => setTimeout(r, 700)); return ask(name, given); }; })")
+        self.press("documents.add")
+        self.choose(self.docs.parent)
+        self.press("next")
+        self.says("why.overlap")
+        self.at("/new")
+
     def test_each_step_says_what_is_missing(self):
         self.open("/new")
         self.press("next")
