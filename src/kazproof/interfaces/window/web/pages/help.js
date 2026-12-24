@@ -15,7 +15,7 @@ export const pages = [
       head(t("help.program")),
       facts([[t("help.version"), el("span", { dir: "ltr" }, about.version)], [t("help.python"), el("span", { dir: "ltr" }, about.python)], [t("help.system"), el("span", { dir: "ltr" }, about.system)]]),
       head(t("help.place")), text(t("help.place.about")), command(about.settings),
-      head(t("help.quit")), text(t("help.quit.about")), el("p", { class: "muted" }, t("help.quit.keys")), row(button([icon("quit"), t("app.quit")], app.attempt(() => app.quit()))),
+      head(t("help.quit")), text(t("help.quit.alone")), text(t("help.quit.about")), el("p", { class: "muted" }, t("help.quit.keys")), row(button([icon("quit"), t("app.quit")], app.attempt(() => app.quit()))),
     );
   } },
 ];

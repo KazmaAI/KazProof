@@ -314,6 +314,14 @@ class FrameTests(BrowserCase):
         self.assertEqual(self.page.js("[document.documentElement.dataset.look, document.documentElement.dir, location.hash]"), ["light", "rtl", "#/help"])
         self.quiet()
 
+    def test_help_says_how_kazproof_ends(self):
+        for language, told in (("en", ("A few minutes later KazProof ends by itself.", "it does not end by itself")), ("ar", ("ينتهي KazProof من تلقاء نفسه.", "فلا ينتهي من تلقاء نفسه"))):
+            self.home.set(language=language)
+            self.open("/help")
+            for x in told:
+                self.assertIn(x, self.page.text("#page"))
+        self.quiet()
+
     def test_settings_that_cannot_be_read(self):
         self.home.problem = "the list of projects could not be read and begins anew"
         self.open()
