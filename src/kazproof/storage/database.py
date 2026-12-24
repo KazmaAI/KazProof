@@ -66,6 +66,19 @@ MIGRATIONS = {
     4: "",  # Only LOOKUPS changed. Every migration fills that table again.
     5: "",
     6: "",
+    7: """
+    CREATE TABLE feed_scope(
+        source TEXT NOT NULL, scope TEXT NOT NULL, position INTEGER NOT NULL, resume TEXT, at TEXT, whole_at TEXT, denied INTEGER NOT NULL,
+        phase TEXT, begun TEXT, next TEXT, "then" TEXT, first INTEGER NOT NULL, moved INTEGER NOT NULL, names_hidden INTEGER NOT NULL, stable INTEGER NOT NULL, number INTEGER NOT NULL,
+        not_before TEXT, trouble TEXT NOT NULL, PRIMARY KEY(source, scope)) WITHOUT ROWID;
+    CREATE TABLE feed_item(
+        source TEXT NOT NULL, scope TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, position INTEGER NOT NULL, state TEXT NOT NULL,
+        entry TEXT, path TEXT NOT NULL, seen INTEGER NOT NULL, unread INTEGER NOT NULL, PRIMARY KEY(source, scope, id)) WITHOUT ROWID;
+    CREATE INDEX feed_item_state ON feed_item(state, source);
+    CREATE INDEX feed_item_id ON feed_item(source, id);
+    CREATE TABLE feed_path(source TEXT NOT NULL, id TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY(source, id, path)) WITHOUT ROWID;
+    CREATE TABLE withholding(source TEXT PRIMARY KEY, event INTEGER NOT NULL, run INTEGER NOT NULL) WITHOUT ROWID;
+    """,
 }
 VERSION = max(MIGRATIONS)
 
@@ -74,6 +87,7 @@ _AT = "json_extract(v.body, '$.{}')".format
 LOOKUPS = (
     ("path", ("selector", "occurrence"), f"{_AT('source')} || ' ' || {_AT('path')}"),
     ("place", ("evidence", "occurrence"), _AT("locator.path")),
+    ("covers", ("coverage",), f"{_AT('source')} || ' ' || {_AT('path')}"),
     ("tree", ("selector",), f"CASE WHEN {_AT('form')} IN ('inventory', 'absence', 'interface', 'invocation', 'counterpart') THEN {_AT('source')} END"),
     ("unsettled", ("evidence",), f"CASE WHEN {_AT('status')} NOT IN ('resolved', 'moved') THEN {_AT('status')} END"),
     ("unsettled", ("occurrence",), f"CASE WHEN {_AT('status')} <> 'resolved' THEN {_AT('status')} END"),
@@ -88,10 +102,10 @@ LOOKUPS = (
 
 def lookup_rows(*, event: bool) -> str:
     """One statement for a single event and for the whole history, so both always agree."""
-    parts = [f"SELECT v.id, v.rev, '{name}' AS field, {value} AS value FROM revision v JOIN identity i ON i.id=v.id"
+    parts = [f"SELECT v.id, v.rev, '{name}' AS field, {value} AS value FROM main.revision v JOIN main.identity i ON i.id=v.id"
              f" WHERE i.kind IN ({', '.join(repr(k) for k in kinds)})" + (" AND v.event=?1" if event else "") for name, kinds, value in LOOKUPS]
     # Evidence that rests on several files names each of them as a dependency, `file:SOURCE PATH`.
-    parts.append("SELECT v.id, v.rev, 'reads' AS field, substr(j.key, 6) AS value FROM revision v JOIN identity i ON i.id=v.id, json_each(v.body, '$.dependencies') j"
+    parts.append("SELECT v.id, v.rev, 'reads' AS field, substr(j.key, 6) AS value FROM main.revision v JOIN main.identity i ON i.id=v.id, json_each(v.body, '$.dependencies') j"
                  " WHERE i.kind='evidence' AND substr(j.key, 1, 5)='file:'" + (" AND v.event=?1" if event else ""))
     return "SELECT id, rev, field, value FROM (" + " UNION ALL ".join(parts) + ") WHERE value IS NOT NULL"
 

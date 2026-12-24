@@ -1,0 +1,26 @@
+schema = 1
+project = "connected-help"
+as_of = "2027-07-02T00:00:00Z"
+languages = ["en"]
+
+# The help lies in a wiki. A connector hands its pages over, see docs/CONNECTORS.md.
+[[sources]]
+id = "wiki"
+kind = "feed"
+scopes = ["help"]
+role = "publication"
+owner = "Docs"
+
+[[sources]]
+id = "product"
+kind = "files"
+root = "product"
+role = "behavior"
+
+[[rules]]
+id = "limits"
+question = "behavior"
+within = "help"
+authority = ["product"]
+targets = ["wiki"]
+require_approval = false

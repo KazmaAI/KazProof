@@ -17,7 +17,8 @@ from .. import __version__
 from ..domain import records as r
 from ..domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
 from ..domain.wire import canonical, digest, digest_bytes, loads, utc_text
-from . import database
+from ..sources.manifest import Manifest
+from . import database, withheld
 from .blobs import BlobStore, Layered, write_atomic
 
 Clock = Callable[[], datetime]
@@ -100,36 +101,74 @@ class Change:
             raise InvalidInput(f"{record.ref} belongs to project {record.project}, workspace is {store.project}")
         if type(record) in (r.Run, r.Event):
             raise InvalidInput("runs and events are written by the store itself")
+        record = self._following(record)
         body = r.dump(record)
         checksum = digest_bytes(body.encode("utf-8"))
         db = store.db
-        row = db.execute("SELECT rev FROM head WHERE id=?", (record.id,)).fetchone()
+        row = db.execute("SELECT rev FROM main.head WHERE id=?", (record.id,)).fetchone()
         current = row[0] if row else 0
+        if current and record.rev == 1 and store.withheld and not db.execute("SELECT 1 FROM head WHERE id=?", (record.id,)).fetchone():
+            record = replace(record, rev=current + 1)  # Whoever wrote it could not see that there were earlier ones.
+            store.renumbered[record.id, 1] = record.rev
+            body = r.dump(record)
+            checksum = digest_bytes(body.encode("utf-8"))
         if record.rev != current + 1:
             raise Conflict(f"{record.id} is at revision {current}, cannot write revision {record.rev}")
         if not current:
             db.execute("INSERT INTO identity VALUES(?,?,?)", (record.id, record.kind, self.sequence))
-        db.execute("INSERT INTO revision(id, rev, event, digest, body) VALUES(?,?,?,?,?)",
+        db.execute("INSERT INTO main.revision(id, rev, event, digest, body) VALUES(?,?,?,?,?)",
                    (record.id, record.rev, self.sequence, checksum, body))
-        db.execute("INSERT INTO head VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET rev=excluded.rev",
+        db.execute("INSERT INTO main.head VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET rev=excluded.rev",
                    (record.id, record.kind, record.rev))
         for role, target, rev, _ in r.references(record):
-            db.execute("INSERT INTO reference VALUES(?,?,?,?,?)", (record.id, record.rev, role, target, rev))
+            db.execute("INSERT INTO main.reference VALUES(?,?,?,?,?)", (record.id, record.rev, role, target, rev))
             self._targets.setdefault((target, rev), f"{record.ref} {role}")
         self.written.append((record.ref, checksum))
         return record
 
     def save(self, record: r.Record, *, again: bool = False) -> r.Record:
         """Append a revision unless the newest one already says the same. `again` records a repeated observation of its own."""
+        record = self._following(record)
         row = self.store.db.execute(
             "SELECT h.rev, v.body FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev WHERE h.id=?",
             (record.id,)).fetchone()
         if row is None:
-            return self.put(replace(record, rev=1) if record.rev != 1 else record)
+            return self._again(record) or self.put(replace(record, rev=1) if record.rev != 1 else record)
         candidate = replace(record, rev=row[0]) if record.rev != row[0] else record
+        if self.store.withheld:
+            candidate = self._kept(candidate, row[1])
         if r.dump(candidate) == row[1] and not again:
             return candidate
-        return self.put(replace(record, rev=row[0] + 1))
+        return self.put(replace(candidate, rev=row[0] + 1))
+
+    def _again(self, record: r.Record) -> r.Record | None:
+        """The same words about a hidden document that somebody wrote before, for example in a file with claims. They are not stored again and again."""
+        if self.store.withheld is None or record.kind not in withheld.STATED:
+            return None
+        row = self.store.db.execute("SELECT v.rev, v.body FROM temp.withheld w JOIN main.head h ON h.id=w.id AND h.rev=w.rev JOIN main.revision v ON v.id=h.id AND v.rev=h.rev"
+                                    " WHERE w.id=?", (record.id,)).fetchone()
+        if row is None or r.dump(candidate := replace(record, rev=row[0])) != row[1]:
+            return None
+        self.store.db.execute("DELETE FROM temp.withheld WHERE id=? AND rev=?", (record.id, row[0]))
+        self.store.renumbered[record.id, 1] = candidate.rev
+        return candidate
+
+    def _following(self, record: r.Record) -> r.Record:
+        """With the numbers that hidden records really got, because whoever wrote this counted them from 1."""
+        fields: dict[str, Any] = {}
+        for role, target, rev, _ in r.references(record) if self.store.renumbered else ():
+            if rev is not None and (number := self.store.renumbered.get((target, rev), rev)) != rev:
+                value, old, new = fields.get(role, getattr(record, role)), f"{target}@{rev}", f"{target}@{number}"
+                fields[role] = tuple(new if x == old else x for x in value) if isinstance(value, tuple) else new
+        return replace(record, **fields) if fields else record
+
+    def _kept(self, record: r.Record, body: str) -> r.Record:
+        """Whoever wrote this revision could not see that it names a hidden record. The name stays, so that nothing is lost."""
+        old = r.load(body)
+        lost = {k for k, v in self.store.loose(old).items() if getattr(record, k) == v}
+        if "cause" not in lost:
+            lost.discard("status")  # Somebody found another cause for it.
+        return replace(record, **{k: getattr(old, k) for k in lost}) if lost else record
 
     def adopt(self, run: str, *, keep_local: bool = False) -> dict[str, Any]:
         """Activate staged revisions. Existing history must be a prefix of the staged history."""
@@ -137,7 +176,7 @@ class Change:
             raise InvalidInput("this change already ended, start a new one")
         db = self.store.db
         diverged = db.execute(
-            "SELECT DISTINCT s.id, coalesce(s.origin, s.id) FROM stage s JOIN revision v ON v.id=s.id AND v.rev=s.rev"
+            "SELECT DISTINCT s.id, coalesce(s.origin, s.id) FROM stage s JOIN main.revision v ON v.id=s.id AND v.rev=s.rev"
             " WHERE s.run=? AND v.digest<>s.digest ORDER BY s.id", (run,)).fetchall()
         if diverged and not keep_local:
             names = ", ".join(name for _, name in diverged[:10])
@@ -146,24 +185,24 @@ class Change:
         db.execute("CREATE TEMP TABLE IF NOT EXISTS adopted(id TEXT, rev INTEGER, PRIMARY KEY(id, rev)) WITHOUT ROWID")
         db.execute("DELETE FROM adopted")
         kept = [ident for ident, _ in diverged]
-        db.execute("INSERT INTO adopted SELECT s.id, s.rev FROM stage s LEFT JOIN head h ON h.id=s.id"
+        db.execute("INSERT INTO adopted SELECT s.id, s.rev FROM stage s LEFT JOIN main.head h ON h.id=s.id"
                    " WHERE s.run=?1 AND s.rev > coalesce(h.rev, 0) AND s.id NOT IN (SELECT value FROM json_each(?2))",
                    (run, json.dumps(kept)))
-        gap = db.execute("SELECT a.id FROM adopted a LEFT JOIN head h ON h.id=a.id GROUP BY a.id"
+        gap = db.execute("SELECT a.id FROM adopted a LEFT JOIN main.head h ON h.id=a.id GROUP BY a.id"
                          " HAVING min(a.rev)<>coalesce(max(h.rev), 0)+1 OR max(a.rev)-min(a.rev)+1<>count(*) LIMIT 1").fetchone()
         if gap:
             raise InvalidInput(f"{gap[0]} has a gap in its staged revisions")
         db.execute("INSERT INTO identity SELECT DISTINCT s.id, s.kind, ?2 FROM stage s JOIN adopted a ON a.id=s.id AND a.rev=s.rev"
                    " WHERE s.run=?1 AND NOT EXISTS (SELECT 1 FROM identity i WHERE i.id=s.id)", (run, self.sequence))
-        db.execute("INSERT INTO revision(id, rev, event, digest, body) SELECT s.id, s.rev, ?2, s.digest, s.body FROM stage s"
+        db.execute("INSERT INTO main.revision(id, rev, event, digest, body) SELECT s.id, s.rev, ?2, s.digest, s.body FROM stage s"
                    " JOIN adopted a ON a.id=s.id AND a.rev=s.rev WHERE s.run=?1 ORDER BY s.ordinal", (run, self.sequence))
-        db.execute("INSERT INTO reference SELECT s.id, s.rev, s.role, s.target, s.target_rev FROM stage_reference s"
+        db.execute("INSERT INTO main.reference SELECT s.id, s.rev, s.role, s.target, s.target_rev FROM stage_reference s"
                    " JOIN adopted a ON a.id=s.id AND a.rev=s.rev WHERE s.run=?", (run,))
-        db.execute("INSERT INTO head SELECT s.id, max(s.kind), max(s.rev) FROM stage s JOIN adopted a ON a.id=s.id AND a.rev=s.rev"
+        db.execute("INSERT INTO main.head SELECT s.id, max(s.kind), max(s.rev) FROM stage s JOIN adopted a ON a.id=s.id AND a.rev=s.rev"
                    " WHERE s.run=? GROUP BY s.id ON CONFLICT(id) DO UPDATE SET rev=excluded.rev", (run,))
         broken = db.execute(
             "SELECT f.id, f.rev, f.role, f.target, f.target_rev FROM stage_reference f JOIN adopted a ON a.id=f.id AND a.rev=f.rev"
-            " WHERE f.run=?1 AND NOT EXISTS (SELECT 1 FROM revision v WHERE v.id=f.target"
+            " WHERE f.run=?1 AND NOT EXISTS (SELECT 1 FROM main.revision v WHERE v.id=f.target"
             " AND (f.target_rev IS NULL OR v.rev=f.target_rev)) AND NOT EXISTS (SELECT 1 FROM run WHERE id=f.target) LIMIT 1",
             (run,)).fetchone()
         if broken:
@@ -184,7 +223,7 @@ class Change:
             if target.startswith("run:"):  # Runs live in their own table because their progress changes.
                 self.store.run(target)
                 continue
-            query = "SELECT 1 FROM revision WHERE id=? AND (? IS NULL OR rev=?) LIMIT 1"
+            query = "SELECT 1 FROM main.revision WHERE id=? AND (? IS NULL OR rev=?) LIMIT 1" if owner.rpartition(" ")[2] in withheld.LOOSE else "SELECT 1 FROM revision WHERE id=? AND (? IS NULL OR rev=?) LIMIT 1"
             if not self.store.db.execute(query, (target, rev, rev)).fetchone():
                 raise InvalidInput(f"{owner} points to missing {target}{'' if rev is None else f'@{rev}'}")
 
@@ -201,6 +240,10 @@ class Store:
         self._depth = 0
         self._outer = False  # Changes are parts of a longer transaction.
         self._within = False  # A trial is under way.
+        self.withheld: withheld.Withheld | None = None
+        self._held: dict[str, int] = {}  # Files of captures from before, by manifest.
+        self.renumbered: dict[tuple[str, int], int] = {}  # Revisions that were written as the first one of a hidden record.
+        self.look_again()
         row = db.execute("SELECT value FROM meta WHERE key='project'").fetchone()
         if row is None:
             raise IntegrityError("the workspace has no project name, restore a backup")
@@ -308,6 +351,16 @@ class Store:
             db.close()
             raise
 
+    def look_again(self) -> None:
+        """Hide what rests on documents that may not be read now. This is needed whenever another system was asked."""
+        self.withheld, self._held, self._seen, self.renumbered = withheld.find(self.db), {}, withheld.transitions(self.db), {}
+        withheld.apply(self.db, self.withheld)
+
+    @property
+    def mark(self) -> dict[str, str]:
+        """A part of everything that a result depends on."""
+        return {"withheld": self.withheld.mark} if self.withheld else {}
+
     def close(self) -> None:
         self.db.close()
 
@@ -398,6 +451,8 @@ class Store:
         if not actor.strip():
             raise InvalidInput("name the actor responsible for this change")
         with self.writing():
+            if withheld.transitions(self.db) != self._seen:
+                raise Conflict("some documents may not be read any more since this began, so its results are not kept. Start it again")
             row = self.db.execute("SELECT seq, digest FROM event ORDER BY seq DESC LIMIT 1").fetchone()
             sequence, previous = (row[0] + 1, row[1]) if row else (1, None)
             change = Change(self, sequence)
@@ -416,10 +471,53 @@ class Store:
 
     # Reading -------------------------------------------------------------------------------
 
-    def _decode(self, body: str, checksum: str, ref: str) -> r.Record:
+    @staticmethod
+    def _checked(body: str, checksum: str, ref: str) -> r.Record:
         if digest_bytes(body.encode("utf-8")) != checksum:
             raise IntegrityError(f"{ref} was altered after it was written")
         return r.load(body, ref)
+
+    def _decode(self, body: str, checksum: str, ref: str) -> r.Record:
+        record = self._checked(body, checksum, ref)
+        if self.withheld is None:
+            return record
+        if record.kind == "snapshot" and self._from_before(record):
+            if record.manifest not in self._held:
+                self._held[record.manifest] = len(self.manifest(record).entries)
+            record = replace(record, artifacts=self._held[record.manifest], completeness="partial", gaps=self.withheld.gaps(record.gaps, record.source))
+        return replace(record, **lost) if (lost := self.loose(record)) else record
+
+    def _from_before(self, snapshot: r.Snapshot) -> bool:
+        """Whether a capture was written while documents could be read that are hidden now."""
+        if self.withheld is None or not self.withheld.of(snapshot.source):
+            return False
+        written = self.db.execute("SELECT event FROM main.revision WHERE id=? AND rev=?", (snapshot.id, snapshot.rev)).fetchone()
+        return written is not None and written[0] <= self.withheld.events[snapshot.source]
+
+    def from_before(self, ref: str) -> bool:
+        """Whether figures in this record can count documents that are hidden now."""
+        return self.withheld is not None and self.order(ref) <= max(self.withheld.events.values())
+
+    def loose(self, record: r.Record) -> dict[str, Any]:
+        """Fields that name a hidden record, without that name. A finding whose correction is hidden waits for one."""
+        found: dict[str, Any] = {}
+        for role, target, rev, _ in r.references(record):
+            if role in withheld.LOOSE and not self.db.execute("SELECT 1 FROM revision WHERE id=?1 AND (?2 IS NULL OR rev=?2) LIMIT 1", (target, rev)).fetchone():
+                value = getattr(record, role)
+                found[role] = tuple(x for x in found.get(role, value) if r.split_ref(x)[0] != target) if isinstance(value, tuple) else None
+        if record.kind == "finding" and "cause" in found and record.status in ("proposed", "applied"):
+            found["status"] = "triaged"
+        if record.kind == "usage" and any(map(self._unseen, record.items)):
+            found["items"] = tuple(x for x in record.items if not self._unseen(x))
+        return found
+
+    def _unseen(self, ident: str) -> bool:
+        return self.db.execute("SELECT 1 FROM main.identity i WHERE i.id=? AND NOT EXISTS (SELECT 1 FROM head h WHERE h.id=i.id)", (ident,)).fetchone() is not None
+
+    def manifest(self, snapshot: r.Snapshot) -> Manifest:
+        """What a capture held, without documents that may not be read any more."""
+        manifest = Manifest.decode(self.blobs.get(snapshot.manifest))
+        return self.withheld.without(manifest, snapshot.source) if self._from_before(snapshot) else manifest
 
     def find(self, ref: str) -> r.Record | None:
         ident, rev = r.split_ref(ref)
@@ -508,8 +606,11 @@ class Store:
             "SELECT DISTINCT f.target FROM reference f JOIN head h ON h.id=f.id AND f.rev<=h.rev WHERE f.role=?", (role,))}
 
     def body(self, ident: str, rev: int) -> tuple[str, str] | None:
-        """Stored text and digest without interpretation."""
-        return self.db.execute("SELECT body, digest FROM revision WHERE id=? AND rev=?", (ident, rev)).fetchone()
+        """Stored text and digest without interpretation, to prove that nothing was changed. It also finds what is hidden, see `hides`."""
+        return self.db.execute("SELECT body, digest FROM main.revision WHERE id=? AND rev=?", (ident, rev)).fetchone()
+
+    def hides(self, ident: str, rev: int) -> bool:
+        return self.withheld is not None and self.db.execute("SELECT 1 FROM temp.withheld WHERE id=? AND rev=?", (ident, rev)).fetchone() is not None
 
     def bodies(self, kind: str) -> Iterator[str]:
         """Every revision of a kind as stored, in the order it was written."""
@@ -563,12 +664,12 @@ class Store:
         now = utc_text(self.clock())
         until = utc_text(self.clock() + LEASE)
         with self.writing():
-            for ident, found, attempt, cursor, holder, lease in self.db.execute(
-                    "SELECT id, input_digest, attempt, cursor, owner, lease_until FROM run"
+            for ident, found, attempt, cursor, holder, lease, count in self.db.execute(
+                    "SELECT id, input_digest, attempt, cursor, owner, lease_until, number FROM run"
                     " WHERE operation=? AND status IN ('running','staged') ORDER BY number", (operation,)).fetchall():
                 if lease and lease > now and holder != owner:
                     raise Conflict(f"{operation} is already running for {holder} until {lease}")
-                if found == input_digest:
+                if found == input_digest and not self._before(count):
                     self.db.execute("UPDATE run SET attempt=attempt+1, owner=?, lease_until=? WHERE id=?",
                                     (owner, until, ident))
                     return RunHandle(self, ident, attempt + 1, cursor)
@@ -585,19 +686,24 @@ class Store:
 
     def run(self, ident: str) -> r.Run:
         row = self.db.execute("SELECT operation, input_digest, engine, status, attempt, cursor, predecessor, started_at,"
-                              " finished_at, stats, diagnostics FROM run WHERE id=?", (ident,)).fetchone()
+                              " finished_at, stats, diagnostics, number FROM run WHERE id=?", (ident,)).fetchone()
         if row is None:
             raise NotFound(f"{ident} does not exist in this workspace")
-        operation, source, engine, status, attempt, cursor, predecessor, started, finished, stats, diagnostics = row
+        operation, source, engine, status, attempt, cursor, predecessor, started, finished, stats, diagnostics, number = row
+        if self._before(number):  # What it counted and noted can speak about documents that are hidden now.
+            stats, diagnostics = "{}", "[]"
         return r.Run(id=ident, rev=1, project=self.project, operation=operation, input_digest=source, engine=engine,
                      status=status, started_at=started, attempt=attempt, cursor=cursor, finished_at=finished,
                      predecessor=predecessor, stats=loads(stats),
                      diagnostics=tuple(r.Gap(**d) for d in json.loads(diagnostics)))
 
+    def _before(self, number: int) -> bool:
+        return self.withheld is not None and number <= self.withheld.run
+
     def adopt_runs(self, items: Iterable[r.Run]) -> None:
         """Keep the finished runs of an imported workspace, because its records name them."""
         with self.writing():
-            known = {x.id for x in self.runs()}
+            known = {row[0] for row in self.db.execute("SELECT id FROM run")}
             number = len(known)
             for item in items:
                 if item.status in ACTIVE:
@@ -609,12 +715,13 @@ class Store:
                         item.started_at, item.finished_at, canonical(item.stats), canonical(list(item.diagnostics)), number))
 
     def completed_run(self, operation: str, input_digest: str) -> r.Run | None:
-        row = self.db.execute("SELECT id FROM run WHERE operation=? AND input_digest=? AND status='completed'"
-                              " ORDER BY number DESC LIMIT 1", (operation, input_digest)).fetchone()
+        row = self.db.execute("SELECT id FROM run WHERE operation=? AND input_digest=? AND status='completed' AND number>?"
+                              " ORDER BY number DESC LIMIT 1", (operation, input_digest, self.withheld.run if self.withheld else -1)).fetchone()
         return self.run(row[0]) if row else None
 
     def runs(self, operation: str | None = None) -> list[r.Run]:
-        rows = self.db.execute("SELECT id FROM run WHERE ?1 IS NULL OR operation=?1 ORDER BY number", (operation,))
+        """Oldest first. Runs from the time when hidden documents could still be read are left out, so that nobody goes on from their results."""
+        rows = self.db.execute("SELECT id FROM run WHERE (?1 IS NULL OR operation=?1) AND number>?2 ORDER BY number", (operation, self.withheld.run if self.withheld else -1))
         return [self.run(row[0]) for row in rows.fetchall()]
 
     # Integrity -----------------------------------------------------------------------------
@@ -624,9 +731,9 @@ class Store:
         links: set[tuple[Any, ...]] = set()
         damaged = []
         for ident, rev, checksum, body, kind in self.db.execute(
-                "SELECT v.id, v.rev, v.digest, v.body, i.kind FROM revision v JOIN identity i ON i.id=v.id ORDER BY v.id, v.rev"):
+                "SELECT v.id, v.rev, v.digest, v.body, i.kind FROM main.revision v JOIN identity i ON i.id=v.id ORDER BY v.id, v.rev"):
             try:
-                record = self._decode(body, checksum, f"{ident}@{rev}")
+                record = self._checked(body, checksum, f"{ident}@{rev}")
             except (IntegrityError, InvalidInput) as error:
                 damaged.append(str(error))
                 heads[ident] = (kind, rev)
@@ -645,9 +752,9 @@ class Store:
         found += [f"broken reference in {row[0]}" for row in self.db.execute("PRAGMA foreign_key_check")]
         heads, links, damaged = self._derived()
         found += damaged
-        if heads != {i: (k, v) for i, k, v in self.db.execute("SELECT id, kind, rev FROM head")}:
+        if heads != {i: (k, v) for i, k, v in self.db.execute("SELECT id, kind, rev FROM main.head")}:
             found.append("the head index differs from history, run rebuild")
-        if links != set(self.db.execute("SELECT id, rev, role, target, target_rev FROM reference")):
+        if links != set(self.db.execute("SELECT id, rev, role, target, target_rev FROM main.reference")):
             found.append("the reference index differs from history, run rebuild")
         columns = "SELECT id, rev, field, value FROM"
         derived = f"{columns} ({database.lookup_rows(event=False)})"
@@ -665,7 +772,7 @@ class Store:
         for seq, (number, time, actor, operation, reason, subjects, body, prior, checksum) in enumerate(
                 self.db.execute("SELECT * FROM event ORDER BY seq").fetchall(), 1):
             written = [(f"{i}@{v}", d) for i, v, d in self.db.execute(
-                "SELECT id, rev, digest FROM revision WHERE event=?", (number,))]
+                "SELECT id, rev, digest FROM main.revision WHERE event=?", (number,))]
             if (number != seq or prior != previous or subjects != len(written) or body != digest(sorted(written))
                     or checksum != _event_digest(number, time, actor, operation, reason, subjects, body, prior)):
                 found.append(f"event {number} does not match its content or predecessor")
@@ -673,6 +780,9 @@ class Store:
         if content:
             found += [f"missing content {d}" for d in sorted(self.referenced_blobs()) if not self.blobs.has(d)]
             found += self.blobs.problems()
+        if self.withheld:
+            unseen = "a record that may not be shown any more is damaged"
+            found = list(dict.fromkeys(unseen if any(self._unseen(x.partition("@")[0].rstrip(":")) for x in told.split()) else told for told in found))
         return found
 
     def rebuild(self) -> None:
@@ -681,24 +791,24 @@ class Store:
             heads, links, damaged = self._derived()
             if damaged:
                 raise IntegrityError("history is damaged, restore a backup: " + damaged[0])
-            self.db.execute("DELETE FROM head")
-            self.db.execute("DELETE FROM reference")
+            self.db.execute("DELETE FROM main.head")
+            self.db.execute("DELETE FROM main.reference")
             self.db.execute("DELETE FROM lookup")
             self.db.execute("INSERT INTO lookup " + database.lookup_rows(event=False))
-            self.db.executemany("INSERT INTO head VALUES(?,?,?)", [(i, k, v) for i, (k, v) in sorted(heads.items())])
-            self.db.executemany("INSERT INTO reference VALUES(?,?,?,?,?)", sorted(links, key=str))
+            self.db.executemany("INSERT INTO main.head VALUES(?,?,?)", [(i, k, v) for i, (k, v) in sorted(heads.items())])
+            self.db.executemany("INSERT INTO main.reference VALUES(?,?,?,?,?)", sorted(links, key=str))
 
     def referenced_blobs(self) -> set[str]:
         """Content that history needs, including the members listed in snapshot and baseline manifests."""
         needed: set[str] = set()
-        for (body,) in self.db.execute("SELECT body FROM revision"):
+        for (body,) in self.db.execute("SELECT body FROM main.revision"):
             needed.update(r.blobs(r.load(body)))
-        for (body,) in self.db.execute("SELECT v.body FROM revision v JOIN identity i ON i.id=v.id WHERE i.kind='snapshot'"):
+        for (body,) in self.db.execute("SELECT v.body FROM main.revision v JOIN identity i ON i.id=v.id WHERE i.kind='snapshot'"):
             manifest = r.load(body).manifest
             if self.blobs.has(manifest):
                 members = loads(self.blobs.get(manifest).decode("utf-8"), "snapshot manifest")
                 needed.update(e[k] for e in members.get("entries", ()) for k in ("blob", "transcript") if e.get(k))
-        for (body,) in self.db.execute("SELECT v.body FROM revision v JOIN identity i ON i.id=v.id WHERE i.kind='baseline'"):
+        for (body,) in self.db.execute("SELECT v.body FROM main.revision v JOIN identity i ON i.id=v.id WHERE i.kind='baseline'"):
             manifest = r.load(body).manifest
             if self.blobs.has(manifest):
                 needed.update(m["blob"] for m in loads(self.blobs.get(manifest).decode("utf-8"), "baseline manifest")["members"].values())

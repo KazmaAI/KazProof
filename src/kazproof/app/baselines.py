@@ -132,7 +132,10 @@ def blockers(store: Store, basis: dict[str, Any], now: str, accepted: Iterable[r
 
 
 def describe(store: Store, item: r.Baseline) -> dict[str, Any]:
-    return {**plain(item), "ref": item.ref, "standing": rank(store, item, utc_text(store.clock()))}
+    rows = {**plain(item), "ref": item.ref, "standing": rank(store, item, utc_text(store.clock()))}
+    if store.from_before(f"{item.id}@1"):  # They would tell how much rests on documents that may not be read any more.
+        return {**{k: v for k, v in rows.items() if k not in ("open_findings", "unknowns", "left_open")}, "withheld": True}
+    return rows
 
 
 def told(store: Store, item: r.Baseline) -> str:
@@ -151,7 +154,7 @@ def keep(store: Store, project: Project, moment: str, *, reason: str = "", actor
     basis = inputs(store, project, moment)
     # The event number of the statements is a local detail. The members already name every statement.
     basis.pop("statements")
-    if ages := {s.id: s.max_age_days for s in project.sources if s.kind == "live"}:
+    if ages := {s.id: s.max_age_days for s in project.sources if s.ages}:
         basis["max_ages"] = ages
     manifest = baseline.freeze(store, basis, [rule_wire(x) for x in project.rules])
     ident = r.make_id("baseline", "audit", manifest)
@@ -175,7 +178,7 @@ def freeze(config: Path, *, as_of: str | None = None, reason: str = "", state_di
     with open_store(project, readonly=False, clock=clock) as store:
         found, basis, created = keep(store, project, moment, reason=reason, actor=actor)
         open_items = blockers(store, basis, utc_text(store.clock()))
-        members = {k: v["count"] for k, v in baseline.open_manifest(store, found.manifest).members.items() if v["count"]}
+        members = baseline.counts(store, baseline.open_manifest(store, found.manifest))
     lines = [f"{'Froze' if created else 'Unchanged,'} {found.id}", *table([("label", found.label), ("manifest", found.manifest), *members.items()]),
              f"{len(open_items)} reasons prevent a clean label. Run kazproof baseline verify to see them." if open_items else "Nothing prevents a clean label."]
     return Outcome("baseline freeze", {"baseline": describe(store, found), "created": created, "members": members, "blockers": open_items}, lines)
@@ -195,8 +198,8 @@ def replay(store: Store, frozen: baseline.Frozen) -> list[str]:
                           pairs=[spec_from(x) for x in frozen.basis.get("pairs", ())])
         for occurrence in past.heads("occurrence"):
             for item in worker.assess(occurrence.id):
-                if item.decision is None:
-                    continue
+                if item.decision is None or past.withheld and past.find(item.decision.id) is None:
+                    continue  # An answer that rests on something that may not be read any more cannot be repeated.
                 if item.state in ("stale", "gone") and item.decision.ref in waiting:
                     continue  # The baseline already says that this decision lost its evidence.
                 if frozen.engine == ENGINE and item.state != "fresh":
@@ -219,14 +222,16 @@ def verify(config: Path, ident: str | None = None, *, state_dir: Path | None = N
         if not problems:
             with baseline.reopen(store, frozen) as past:
                 open_items = blockers(past, frozen.basis, utc_text(store.clock()))
-        members, about, words = sum(m["count"] for m in frozen.members.values()), describe(store, item), told(store, item)
+        members, about, words, partly = sum(baseline.counts(store, frozen).values()), describe(store, item), told(store, item), store.from_before(f"{item.id}@1")
     sound = not problems and not changed
     lines = [f"{item.id}  {item.label}  {'verified' if sound else 'FAILED'}", *([words] if words else []), *table([("members", members), ("modified", len(problems)),
                                                                                    ("decided differently", len(changed))])]
     lines += [f"  {x}" for x in (problems + changed)[:SHOWN]]
     lines += [f"open: {b['count']} {b['reason']}" for b in open_items]
+    if partly:
+        lines.append("A part of it rests on documents that may not be read any more. Nothing in it was modified, but that part was not decided again" if sound else "A part of it rests on documents that may not be read any more")
     return Outcome("baseline verify", {"baseline": about, "verified": sound, "problems": problems, "changed": changed,
-                                       "blockers": open_items}, lines, "ok" if sound else "findings",
+                                       "blockers": open_items}, lines, "ok" if sound else "findings", "partial" if partly else "complete",
                    suppressed=max(0, len(problems) + len(changed) - SHOWN))
 
 
@@ -236,7 +241,8 @@ def listing(config: Path, *, state_dir: Path | None = None, clock: Clock = syste
         items = [store.get(ident) for ident in store.recorded("baseline")]
         lines = []
         for b in items:
-            lines.append(f"{b.created_at}  {b.label:11} {b.id}  {b.open_findings} open  {b.unknowns} unknown" + (f"  {len(b.exceptions)} accepted" if b.exceptions else ""))
+            figures = "numbers are not shown, because some documents may not be read any more" if store.from_before(f"{b.id}@1") else f"{b.open_findings} open  {b.unknowns} unknown" + (f"  {len(b.exceptions)} accepted" if b.exceptions else "")
+            lines.append(f"{b.created_at}  {b.label:11} {b.id}  {figures}")
             lines += [f"  {told(store, b)}"] if b.label != AUDIT else []
         rows = [describe(store, b) for b in items]
     return Outcome("baseline list", {"baselines": rows}, lines or ["No baseline yet"])

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..domain import records as r
-from ..domain.wire import digest
+from ..domain.wire import digest, plain
 from ..evidence.interface import VERSION, Link
 from ..evidence.links import DERIVED
 from ..evidence.stated import METHOD
@@ -95,9 +95,9 @@ def refresh(store: Store, project: Project, *, actor: str) -> Linked:
     if not pages or not code:
         return result
     changes = lambda: store.last_change(("claim", "occurrence", "binding"), ignoring=(*affected.EVALUATION, "link"))  # noqa: E731
-    basis = {"version": VERSION, "snapshots": {s: latest_snapshot(store, s).id for s in code}, "pages": pages, "statements": changes()}
+    basis = {"version": VERSION, "snapshots": {s: latest_snapshot(store, s).id for s in code}, "pages": pages, "statements": changes(), "withheld": store.mark}
     last = newest(store)
-    before: dict[str, Any] = dict(last.stats) if last is not None else {}
+    before: dict[str, Any] = dict(last.stats) if last is not None and plain(last.stats.get("withheld", {})) == store.mark else {}
     if all(before.get(k) == v or isinstance(v, list) and list(before.get(k, ())) == v for k, v in basis.items()):
         result.programs = {k: list(v) for k, v in before["programs"].items()}
         return result

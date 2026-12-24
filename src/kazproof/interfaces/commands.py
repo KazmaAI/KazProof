@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, executing, extracting, fixing, grouping, importing, observing, reading, referencing, releasing, reporting, reviewing, sites, skills, surface, tracing, translations, trialing, upcoming, verifying, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, executing, extracting, fixing, grouping, importing, observing, reading, referencing, releasing, reporting, reviewing, sites, skills, surface, tracing, translations, trialing, upcoming, verifying, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -136,8 +136,9 @@ def register(commands) -> None:
     cmd.add_argument("source", type=Path)
 
     cmd = _add(commands, "snapshot", "capture configured sources as immutable revisions",
-               lambda a: capture.snapshot(a.config, a.source, state_dir=a.state_dir, actor=a.actor, permissions=a.permissions, retry=a.retry))
+               lambda a: capture.snapshot(a.config, a.source, state_dir=a.state_dir, actor=a.actor, permissions=a.permissions, retry=a.retry, full=a.full))
     cmd.add_argument("--source", action="append", default=[], metavar="ID", help="limit to a source, repeatable")
+    cmd.add_argument("--full", action="store_true", help="other systems: list every document again, although the changes would be enough")
     cmd.add_argument("--retry", action="store_true", help="published sites: only ask for pages that the last capture did not get, and keep the others")
     _permissions(cmd)
     cmd.add_argument("--actor", default="operator")
@@ -145,6 +146,18 @@ def register(commands) -> None:
                lambda a: capture.list_sources(a.config, a.source, entries=a.entries, state_dir=a.state_dir))
     cmd.add_argument("--source", action="append", default=[], metavar="ID")
     cmd.add_argument("--entries", action="store_true", help="include every file, ignored path and gap in the JSON result")
+
+    group = commands.add_parser("connector", help="look after sources that lie in another system",
+                                description="Sources of the kind feed. The documents themselves come in with kazproof snapshot.").add_subparsers(dest="action", required=True)
+    cmd = _add(group, "status", "show how far each scope is known, without asking the other system", lambda a: connectors.status(a.config, a.source, state_dir=a.state_dir))
+    cmd.add_argument("--source", action="append", default=[], metavar="ID")
+    cmd = _add(group, "check", "try with real requests whether a connector keeps the rules that a capture relies on. Nothing is recorded",
+               lambda a: connectors.check(a.config, a.source, permissions=a.permissions, scopes=a.scope, limit=a.limit, pages=a.pages, state_dir=a.state_dir))
+    cmd.add_argument("source", help="configured source of the kind feed")
+    _permissions(cmd, "names the program that may be asked")
+    cmd.add_argument("--scope", action="append", default=[], metavar="NAME", help="try only this scope, repeatable")
+    cmd.add_argument("--limit", type=int, default=500, metavar="N", help="documents to ask for in one page")
+    cmd.add_argument("--pages", type=int, default=200, metavar="N", help="most pages of one list, a longer one is not tried to its end")
 
     cmd = _add(commands, "extract", "read pages into statements and keep earlier evidence and decisions",
                lambda a: extracting.extract(a.config, a.source, state_dir=a.state_dir, actor=a.actor))

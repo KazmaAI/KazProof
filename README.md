@@ -4,7 +4,7 @@
 
 A limit changes from 30 to 14 days. Which support answers, command examples, translations and live pages still say 30? Which statements describe older releases and should stay unchanged? KazProof traces each answer to its governing source and shows reviewers the evidence.
 
-**Local development preview.** KazProof captures local files, Git revisions and saved web pages, and published sites if you permit it. It checks recorded statements against them and reports what a change affects. It reads the statements of your pages itself, and can also start from your own list or from an existing audit. It uses Python 3.11+ with no runtime packages, opens no connection unless a [permission file](docs/LIVE.md) names the site, and asks no AI model and executes no example unless such a file [names it](docs/ASSISTANCE.md). Distribution and licensing await the owner's decision.
+**Local development preview.** KazProof captures local files, Git revisions and saved web pages, and published sites and other systems if you permit it. It checks recorded statements against them and reports what a change affects. It reads the statements of your pages itself, and can also start from your own list or from an existing audit. It uses Python 3.11+ with no runtime packages, opens no connection unless a [permission file](docs/LIVE.md) names the site, starts no [connector](docs/CONNECTORS.md) that such a file does not name, and asks no AI model and executes no example unless such a file [names it](docs/ASSISTANCE.md). Distribution and licensing await the owner's decision.
 
 ## See it work
 
@@ -28,7 +28,7 @@ The fictional ledger has two open findings and one withdrawn finding. The change
 
 | If you want to… | Open |
 | --- | --- |
-| Learn by example | [A product changes](docs/WALKTHROUGH.md), [a policy changes](docs/POLICY-CHANGE.md), [a site is built](docs/SITES.md), [a site is published](docs/LIVE.md), [a help is translated](docs/TRANSLATIONS.md), [one release on all its surfaces](docs/RELEASE.md), [a report is written](docs/REPORTS.md) |
+| Learn by example | [A product changes](docs/WALKTHROUGH.md), [a policy changes](docs/POLICY-CHANGE.md), [a site is built](docs/SITES.md), [a site is published](docs/LIVE.md), [a help is translated](docs/TRANSLATIONS.md), [the documents lie in another system](docs/CONNECTORS.md), [one release on all its surfaces](docs/RELEASE.md), [a report is written](docs/REPORTS.md) |
 | Know how a verdict is reached | [Audit reference](docs/AUDIT.md) |
 | Correct what was found, or let a table follow the code | [Corrections](docs/REMEDIATION.md) |
 | Let an agent ask what its change does | [Agent access](docs/AGENT-ACCESS.md) |

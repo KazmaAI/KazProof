@@ -34,7 +34,7 @@ class Access:
 class Source:
     id: str
     kind: str
-    root: Path
+    root: Path | None  # None for a folder outside of the project, which only a permission file can name
     role: str
     include: tuple[str, ...] = ("**",)
     exclude: tuple[str, ...] = ()
@@ -51,6 +51,16 @@ class Source:
     start: tuple[str, ...] = ()  # paths below the address that are read first
     max_pages: int = 1000
     max_age_days: int = 7  # after which the last capture is no longer enough
+    elsewhere: bool = False  # its folder lies outside of the project
+    by_program: bool = False  # a program hands over the documents of another system, and not a folder of pages
+    scopes: tuple[str, ...] = ()  # parts of the other system that are read
+    accept_hidden: bool = False  # documents that the connector may not read are no gap
+    relist_days: int = 30  # after which everything is listed again
+
+    @property
+    def ages(self) -> bool:
+        """It can change without anybody here noticing it. Files can be read again at any time."""
+        return self.kind in ("live", "feed") or self.elsewhere
 
 
 @dataclass(frozen=True)
@@ -188,18 +198,21 @@ class Project:
 
 
 QUESTIONS = {"behavior", "obligation", "publication", "measurement", "translation"}
-KINDS = ("files", "html", "git", "live")
+KINDS = ("files", "html", "git", "live", "feed")
 LIVE_OPTIONS = ("address", "start", "max_pages", "max_age_days")
+FEED_OPTIONS = ("scopes", "accept_hidden", "relist_days", "max_age_days")
+FOLDER_OPTIONS = ("elsewhere", "max_age_days")
 APPROVALS = ("approved", "draft", "unstated")
 COLUMNS = {"options": ("name", "takes", "default", "allowed", "meaning"), "commands": ("name", "meaning"), "values": ("name", "value")}  # rows have those of their file
 TABLES = {"options": ("name", "default", "meaning"), "commands": ("name", "meaning"), "values": ("name", "value"), "rows": ("name",)}
 LISTS = ("keys", "symbols", "headings", "files", "operations")  # what a registry can list
 LIMIT = 256 * 1024
+ELSEWHERE = ". For a folder anywhere else write elsewhere = true instead, and name the folder in a permission file"
 CONDITIONS = ("screens", "paper", "setting")  # under which a style sheet can hide a part of a page
 SITE_OPTIONS = ("base", "content", "languages", "views", "strings", "generated", "own", "variables", "includes", "outside", "omissions")
 TRANSLATION_OPTIONS = ("versions", "original", "languages", "pages", "catalogs", "names", "fallback", "labels", "variables", "base", "content", "exceptions", "review")
 SOURCE_OPTIONS = ("include", "exclude", "revision", "max_file_bytes", "language", "locales", "owner", "approval",
-                  "scope", "effective_from", "effective_to", "readers", "root", "scans", *LIVE_OPTIONS)
+                  "scope", "effective_from", "effective_to", "readers", "root", "elsewhere", "scans", *LIVE_OPTIONS, *(x for x in FEED_OPTIONS if x not in LIVE_OPTIONS))
 
 
 def _table(value, location, required, optional=()):
@@ -259,12 +272,31 @@ def _live(row, loc):
         if None in found or any("?" in x or "#" in x for x in starts):
             raise InvalidInput(f"{loc}.start expected paths below the address, such as en/ or guide/start.html")
         result["start"] = tuple(dict.fromkeys(found))
-    for key, top in (("max_pages", 50000), ("max_age_days", 3650)):
-        if key in row:
-            if type(row[key]) is not int or not 1 <= row[key] <= top:
-                raise InvalidInput(f"{loc}.{key} expected a number from 1 to {top}")
-            result[key] = row[key]
-    return result
+    return result | _numbers(row, loc, max_pages=50000, max_age_days=3650)
+
+
+def _numbers(row, loc, **tops):
+    for key, top in tops.items():
+        if key in row and (type(row[key]) is not int or not 1 <= row[key] <= top):
+            raise InvalidInput(f"{loc}.{key} expected a number from 1 to {top}")
+    return {key: row[key] for key in tops if key in row}
+
+
+def _feed(row, loc):
+    """Documents of another system. Without a folder of pages a program hands them over, and which one it is only the permission file tells."""
+    result = {"scopes": _texts(row["scopes"], f"{loc}.scopes"), "by_program": "root" not in row}
+    if "accept_hidden" in row:
+        if type(row["accept_hidden"]) is not bool:
+            raise InvalidInput(f"{loc}.accept_hidden expected boolean")
+        result["accept_hidden"] = row["accept_hidden"]
+    return result | _numbers(row, loc, relist_days=3650, max_age_days=3650)
+
+
+def _elsewhere(row, loc):
+    """A project can come from anybody, so it never names a folder of this computer itself."""
+    if row["elsewhere"] is not True:
+        raise InvalidInput(f"{loc}.elsewhere expected true, or root instead")
+    return {"elsewhere": True} | _numbers(row, loc, max_age_days=3650)
 
 
 def _options(row, loc, languages):
@@ -335,7 +367,7 @@ def _root(base, value, location):
         if (not part or part.endswith((" ", ".")) or re.search(r'[\\:*?"<>|]', part)
                 or re.fullmatch(r"(?i:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)",
                                 part.split(".")[0].rstrip())):
-            raise InvalidInput(f"{location} invalid relative directory")
+            raise InvalidInput(f"{location} invalid relative directory, expected a folder below the project file such as docs/help" + ELSEWHERE * location.startswith("sources"))
     return base.joinpath(*parts)
 
 
@@ -751,18 +783,27 @@ def _validate(data, base, state_dir):
     committed = []
     for loc, row in _records(data, "sources", ("id", "kind", "role"), SOURCE_OPTIONS):
         if row["kind"] not in KINDS:
-            raise InvalidInput(f"{loc}.kind expected files, html, git or live")
-        live = row["kind"] == "live"
-        _table({k: v for k, v in row.items() if k in ("root", *LIVE_OPTIONS)}, loc, ("address",) if live else ("root",), LIVE_OPTIONS if live else ())
+            raise InvalidInput(f"{loc}.kind expected files, html, git, live or feed")
+        live, feed = row["kind"] == "live", row["kind"] == "feed"
+        elsewhere = "elsewhere" in row
+        _table({k: v for k, v in row.items() if k in ("root", *FOLDER_OPTIONS, *LIVE_OPTIONS, *FEED_OPTIONS)}, loc, ("address",) if live else ("scopes",) if feed else ("elsewhere",) if elsewhere else ("root",),
+               LIVE_OPTIONS if live else ("root", *FEED_OPTIONS) if feed else FOLDER_OPTIONS if elsewhere else ())
         if _name(row["role"], loc + ".role") not in QUESTIONS:
             raise InvalidInput(f"{loc}.role unsupported role")
         if live:
             sources.append(Source(row["id"], "live", base, row["role"], **_options(row, loc, languages), **_live(row, loc)))
             continue
+        if elsewhere:
+            sources.append(Source(row["id"], row["kind"], None, row["role"], **_options(row, loc, languages), **_elsewhere(row, loc)))
+            continue
+        more = _feed(row, loc) if feed else {}
+        if feed and "root" not in row:
+            sources.append(Source(row["id"], "feed", base, row["role"], **_options(row, loc, languages), **more))
+            continue
         whole = row["kind"] == "git" and row["root"] == "."
         root = base if whole else _root(base, row["root"], loc + ".root")
         (committed if row["kind"] == "git" else roots).append((loc + ".root", root))
-        sources.append(Source(row["id"], row["kind"], root, row["role"], **_options(row, loc, languages)))
+        sources.append(Source(row["id"], row["kind"], root, row["role"], **_options(row, loc, languages), **more))
 
     ids = {source.id for source in sources}
     rules = []

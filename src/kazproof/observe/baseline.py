@@ -69,16 +69,17 @@ def differences(store: Store, frozen: Frozen) -> list[str]:
     needed: dict[str, str] = {}
     for ident, kind, rev, checksum in members:
         row = store.body(ident, rev)
+        name = "a record that may not be shown any more" if store.hides(ident, rev) else f"{ident}@{rev}"
         if row is None:
-            found.append(f"{ident}@{rev} is missing")
+            found.append(f"{name} is missing")
         elif digest_bytes(row[0].encode("utf-8")) != checksum or row[1] != checksum:
-            found.append(f"{ident}@{rev} was modified")
+            found.append(f"{name} was modified")
         elif kind == "snapshot":
             manifest = r.load(row[0]).manifest
             needed[manifest] = f"{ident} manifest"
             try:
-                entries = loads(store.blobs.get(manifest).decode("utf-8"), "snapshot manifest").get("entries", ())
-                needed.update({e["blob"]: f"{ident} {e['path']}" for e in entries if e.get("blob")})
+                entries, hidden = loads(store.blobs.get(manifest).decode("utf-8"), "snapshot manifest").get("entries", ()), store.withheld.of(r.load(row[0]).source) if store.withheld else ()
+                needed.update({e["blob"]: f"{ident} {'a document that may not be shown any more' if e['path'] in hidden else e['path']}" for e in entries if e.get("blob")})
             except (NotFound, IntegrityError) as error:
                 found.append(f"{ident}: {error}")
     for blob, name in needed.items():
@@ -87,6 +88,17 @@ def differences(store: Store, frozen: Frozen) -> list[str]:
         except (NotFound, IntegrityError) as error:
             found.append(f"{name}: {error}")
     return sorted(set(found))
+
+
+def counts(store: Store, frozen: Frozen) -> dict[str, int]:
+    """Members by kind. What may not be shown any more is not counted."""
+    if store.withheld is None:
+        return {k: v["count"] for k, v in frozen.members.items() if v["count"]}
+    found: dict[str, int] = {}
+    for ident, kind, rev, _ in frozen.listed(store):
+        if not store.hides(ident, rev):
+            found[kind] = found.get(kind, 0) + 1
+    return found
 
 
 def reopen(store: Store, frozen: Frozen) -> Store:

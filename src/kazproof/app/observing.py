@@ -220,7 +220,7 @@ def _direct_lines(rows: list[dict[str, Any]]) -> list[str]:
         if question in ("publication", "translation") and was == after and members[0]["changes"]:  # The other differences of the page are known.
             lines += [f"  {question}: still {after}", *(f"    {x[:300]}" for x in members[0]["changes"][:5])]
         else:
-            lines.append(f"  {question}: {'was ' + was if level in (1, 2) else was + ' → ' + after}. {reason[:300]}")
+            lines.append(f"  {question}: {'was ' + was if level in (1, 2) else was + ' → ' + after}. {reason[:300]}".rstrip())
         origin = members[0]["path"][0]["origin"] if members[0]["path"] else ""
         if origin.startswith("path:"):
             lines.append(f"  because of {origin[5:].replace(' ', '/', 1)}")

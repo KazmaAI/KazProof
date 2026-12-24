@@ -1,10 +1,13 @@
 """Workspace lifecycle use cases."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
-from ..domain.errors import Conflict, InvalidInput
-from ..project import Project, load_project
+from ..domain.errors import Conflict, InvalidInput, NotPermitted
+from ..project import Project, Source, load_project
 from ..review import causes
 from ..storage import database
 from ..storage.recovery import backup, restore
@@ -21,14 +24,41 @@ def open_store(project: Project, *, readonly: bool = True, clock: Clock = system
     return store
 
 
+def _overlap(one: Path, other: Path) -> bool:
+    return one == other or one.is_relative_to(other) or other.is_relative_to(one)
+
+
+def _read_places(project: Project) -> Iterator[tuple[str, Path]]:
+    """Folders whose files are read as they are. A Git repository is read from its objects, so it may contain other folders."""
+    folders = {x.source: x.path for x in project.permissions.folders} if project.permissions else {}
+    for source in project.sources:
+        if source.kind in ("files", "html") or source.kind == "feed" and not source.by_program:
+            if (root := folders.get(source.id) if source.elsewhere else source.root) is not None:
+                yield source.id, root.resolve()
+
+
+def located(project: Project, source: Source, now: datetime) -> Source:
+    """A source with its folder. One that lies outside of the project is only opened if the operator names it."""
+    if not source.elsewhere:
+        return source
+    if project.permissions is None:
+        raise NotPermitted("reading a folder outside of the project needs a permission file, name it with --permissions")
+    path = project.permissions.to_open(source.id, now)
+    if source.kind != "git":
+        real = path.resolve()
+        for what, other in (("the state", project.state.resolve()), ("the reports", project.reports.resolve()), *((f"the source {name}", root) for name, root in _read_places(project) if name != source.id)):
+            if _overlap(real, other):
+                raise InvalidInput(f"the folder of {source.id} overlaps with {what}. Name a folder that holds only the documents")
+    return replace(source, root=path)
+
+
 def outside(project: Project, folder: Path) -> Path:
     """A folder for results, outside of everything that is read or that holds the state."""
     folder = folder.absolute().resolve()
     if folder.is_file():
         raise InvalidInput(f"{folder.name} is a file, name a folder")
-    for name, root in [("the state", project.state), *((f"the source {s.id}", s.root) for s in project.sources if s.kind in ("files", "html"))]:
-        root = root.resolve()
-        if folder == root or folder.is_relative_to(root) or root.is_relative_to(folder):
+    for name, root in [("the state", project.state.resolve()), *((f"the source {name}", root) for name, root in _read_places(project))]:
+        if _overlap(folder, root):
             raise InvalidInput(f"nothing can be written there, the folder overlaps with {name}")
     return folder
 

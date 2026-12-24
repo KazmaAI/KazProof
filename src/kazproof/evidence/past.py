@@ -9,7 +9,7 @@ from ..sources.manifest import Entry, Manifest
 from ..storage.store import Store
 from .view import View
 
-FORMAT, SCHEMA = "kazproof-past", 4
+FORMAT, SCHEMA = "kazproof-past", 5
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,7 @@ class Past:
 
     contents: dict[str, list[Content]] = field(default_factory=dict)
     captures: list[tuple[str, int]] = field(default_factory=list)
+    mark: str = ""  # which documents were left out, because they may not be read any more
 
     def add(self, snapshot: str, at: int, manifest: Manifest) -> None:
         for entry in manifest.entries:
@@ -45,7 +46,7 @@ class Past:
 
     def encode(self) -> bytes:
         rows = {p: [[(e := c.entry).blob, e.status, e.size, e.media_type, e.language, e.transcript, c.revision, c.starts] for c in known] for p, known in sorted(self.contents.items())}
-        return canonical({"format": FORMAT, "schema": SCHEMA, "captures": self.captures, "contents": rows}).encode("utf-8")
+        return canonical({"format": FORMAT, "schema": SCHEMA, "captures": self.captures, "mark": self.mark, "contents": rows}).encode("utf-8")
 
     @classmethod
     def decode(cls, data: bytes) -> Past | None:
@@ -54,7 +55,7 @@ class Past:
         if value.get("schema") != SCHEMA:
             return None
         return cls({p: [Content(Entry(path=p, blob=b, status=s, size=n, media_type=m, language=x, transcript=t), when, tuple(starts)) for b, s, n, m, x, t, when, starts in rows] for p, rows in value["contents"].items()},
-                   [(ident, at) for ident, at in value["captures"]])
+                   [(ident, at) for ident, at in value["captures"]], value["mark"])
 
 
 class Earlier:
@@ -97,8 +98,9 @@ def past_of(store: Store, source: str, stored: Mapping[str, str] | None = None) 
     """Built from all captures of a source. A stored summary only saves reading the older ones again."""
     captures: Sequence[tuple[str, int]] = store.captures(source)
     found = Past.decode(store.blobs.get(stored[source])) if stored and store.blobs.has(stored.get(source, "")) else None
-    if found is None or found.captures != list(captures[:len(found.captures)]):
-        found = Past()
+    mark = store.withheld.mark if store.withheld and store.withheld.of(source) else ""
+    if found is None or found.mark != mark or found.captures != list(captures[:len(found.captures)]):
+        found = Past(mark=mark)
     for ident, at in captures[len(found.captures):]:
-        found.add(ident, at, Manifest.decode(store.blobs.get(store.get(ident).manifest)))
+        found.add(ident, at, store.manifest(store.get(ident)))
     return found

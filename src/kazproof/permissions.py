@@ -36,6 +36,15 @@ class Network:
 
 
 @dataclass(frozen=True)
+class Folder:
+    """This source lies in this folder of the computer. Nothing is ever written there."""
+
+    source: str
+    path: Path
+    until: datetime | None = None
+
+
+@dataclass(frozen=True)
 class Sharing:
     """One audience may see statements of these sources until then, and of the details only those in `show`."""
 
@@ -108,6 +117,22 @@ class Recognition:
 
 
 @dataclass(frozen=True)
+class Connection:
+    """This program may hand over the documents of these parts of another system until then. It gets a request as its input and answers with a page."""
+
+    name: str
+    command: tuple[str, ...]
+    source: str
+    scopes: tuple[str, ...]
+    until: datetime
+    keys: tuple[str, ...] = ()  # names of environment variables that the program gets, never the keys
+    seconds: int = 60  # for one request
+    requests: int = 1000  # in one capture
+    minutes: int = 30  # for one capture
+    rate: int = 0  # requests in a minute, 0 for as many as there can be
+
+
+@dataclass(frozen=True)
 class Permissions:
     project: str
     digest: str
@@ -116,6 +141,26 @@ class Permissions:
     assistance: tuple[Assistance, ...] = ()
     execution: tuple[Execution, ...] = ()
     recognition: tuple[Recognition, ...] = ()
+    connections: tuple[Connection, ...] = ()
+    folders: tuple[Folder, ...] = ()
+
+    def to_open(self, source: str, now: datetime) -> Path:
+        rule = next((x for x in self.folders if x.source == source), None)
+        if rule is None:
+            raise NotPermitted(f"the permission file names no folder for {source}")
+        if rule.until is not None and now >= rule.until:
+            raise NotPermitted(f"the permission for the folder of {source} ended on {ending(rule.until)}")
+        return rule.path
+
+    def to_connect(self, source: str, scopes: Iterable[str], now: datetime) -> Connection:
+        rule = next((x for x in self.connections if x.source == source), None)
+        if rule is None:
+            raise NotPermitted(f"the permission file allows no program to read {source}")
+        if more := [x for x in scopes if x not in rule.scopes]:
+            raise NotPermitted(f"the permission file does not allow {rule.name} to read {', '.join(more)} for {source}")
+        if now >= rule.until:
+            raise NotPermitted(f"the permission of {rule.name} ended on {ending(rule.until)}")
+        return rule
 
     def to_recognize(self, source: str, now: datetime) -> Recognition:
         rule = next((x for x in self.recognition if source in x.sources), None)
@@ -216,6 +261,23 @@ def _until(value: object, where: str) -> datetime:
         except (ValueError, OverflowError):
             pass
     raise InvalidInput(f"permissions: {where}.until expected a day such as \"2027-08-31\" or a UTC time ending in Z")
+
+
+def _folders(rows: object) -> Iterable[Folder]:
+    if not isinstance(rows, list) or len(rows) > 256:
+        raise InvalidInput("permissions: folder expected at most 256 tables")
+    seen: set[str] = set()
+    for index, row in enumerate(rows):
+        where = f"folder[{index}]"
+        _table(row, where, ("source", "path"), ("until",))
+        source, given = _text(row, "source", where), _text(row, "path", where)
+        path = Path(given)
+        if source in seen:
+            raise InvalidInput(f"permissions: {where}.source repeats {ascii(source)[1:-1]}")
+        if not path.is_absolute() or path.drive.startswith("\\") or ".." in path.parts:
+            raise InvalidInput(f"permissions: {where}.path expected the whole path of a folder on a drive of this computer, such as {'C:/work/docs' if os.name == 'nt' else '/home/kim/docs'}")
+        seen.add(source)
+        yield Folder(source, path, _until(row["until"], where) if "until" in row else None)
 
 
 def _network(rows: object) -> Iterable[Network]:
@@ -366,6 +428,28 @@ def _recognition(rows: object) -> Iterable[Recognition]:
         yield Recognition(name, _command(row["command"], where), sources, _until(row["until"], where), _count(row, "seconds", where, 1, 540, 60), _count(row, "pictures", where, 1, 100_000, 100))
 
 
+def _connections(rows: object) -> Iterable[Connection]:
+    if not isinstance(rows, list) or len(rows) > 64:
+        raise InvalidInput("permissions: connection expected at most 64 tables")
+    names: set[str] = set()
+    served: set[str] = set()
+    for index, row in enumerate(rows):
+        where = f"connection[{index}]"
+        _table(row, where, ("name", "command", "source", "scopes", "until"), ("keys", "seconds", "requests", "minutes", "rate"))
+        name, source = _text(row, "name", where, r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"), _text(row, "source", where)
+        if name in names:
+            raise InvalidInput(f"permissions: {where} repeats the name {name}")
+        if source in served:
+            raise InvalidInput(f"permissions: {where}.source repeats {ascii(source)[1:-1]}, and one program has to be responsible for a source")
+        names.add(name)
+        served.add(source)
+        keys = _names(row["keys"], f"{where}.keys") if row.get("keys", []) != [] else ()
+        if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,99}", x) for x in keys):
+            raise InvalidInput(f"permissions: {where}.keys expected names of environment variables, never a key itself")
+        yield Connection(name, _command(row["command"], where), source, _names(row["scopes"], f"{where}.scopes"), _until(row["until"], where), keys, _count(row, "seconds", where, 1, 540, 60),
+                         _count(row, "requests", where, 1, 1_000_000, 1000), _count(row, "minutes", where, 1, 1440, 30), _count(row, "rate", where, 0, 6000, 0))
+
+
 def _program(value: object, where: str) -> str:
     if not isinstance(value, str) or "\0" in value or not Path(value).is_absolute():
         raise InvalidInput(f"permissions: {where}.program expected the whole path of a program")
@@ -445,18 +529,19 @@ def load_permissions(path: Path, project: str, base: Path) -> Permissions:
     try:
         data = tomllib.loads(raw.decode("utf-8-sig"))
     except (ValueError, RecursionError):
-        raise InvalidInput("the permission file is no valid UTF-8 TOML") from None
-    _table(data, "file", ("schema", "project"), ("network", "sharing", "assistance", "execution", "recognition"))
+        raise InvalidInput("the permission file is no valid UTF-8 TOML" + (". Write / instead of \\ in paths" if b"\\" in raw else "")) from None
+    _table(data, "file", ("schema", "project"), ("network", "sharing", "assistance", "execution", "recognition", "connection", "folder"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("permissions: unsupported schema, expected 1")
     if data["project"] != project:
         raise NotPermitted(f"the permission file belongs to another project, this one is {project}")
     models = tuple(_assistance(data.get("assistance", [])))
     readers = tuple(_recognition(data.get("recognition", [])))
-    for part, what in ((x, what) for what, rules in (("asks a model", models), ("recognizes text", readers)) for m in rules for x in m.command):
+    connections = tuple(_connections(data.get("connection", [])))
+    for part, what in ((x, what) for what, rules in (("asks a model", models), ("recognizes text", readers), ("reads another system", connections)) for m in rules for x in m.command):
         if _named(part, base):
             raise InvalidInput(f"a program that {what} must lie on a drive of this computer, outside of the project folder and its Git repository, because a change to the project could change it")
     places = tuple(_execution(data.get("execution", [])))
     if any(_named(x.program, base) for x in places):
         raise InvalidInput("the program that isolates must lie on a drive of this computer, outside of the project folder and its Git repository, because a change to the project could change it")
-    return Permissions(project, digest_bytes(raw), tuple(_network(data.get("network", []))), tuple(_sharing(data.get("sharing", []))), models, places, readers)
+    return Permissions(project, digest_bytes(raw), tuple(_network(data.get("network", []))), tuple(_sharing(data.get("sharing", []))), models, places, readers, connections, tuple(_folders(data.get("folder", []))))

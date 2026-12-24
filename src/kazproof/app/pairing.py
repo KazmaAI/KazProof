@@ -102,7 +102,7 @@ def refresh(store: Store, project: Project, *, actor: str) -> Paired:
     names = dict.fromkeys(x for s in wanted_specs for x in comparisons.sources(s))
     basis = {"version": comparisons.VERSION, "snapshots": {n: v.id if (v := latest_snapshot(store, r.named_id("source", n))) else None for n in names},
              "captured": captured(store, project), "pairs": digest([[comparisons.method(s), plain(s)] for s in wanted_specs]),
-             "languages": {n: list(source_record(project, s).languages) for s in project.sources if (n := s.id) in names}}
+             "languages": {n: list(source_record(project, s).languages) for s in project.sources if (n := s.id) in names}, "withheld": store.mark}
     if last is not None and all(plain(last.stats.get(k)) == v for k, v in basis.items()):
         return Paired(last.stats["pages"], [dict(x) for x in last.stats["notes"]])
     run = store.start_run(OPERATION, digest(basis), owner=actor)
