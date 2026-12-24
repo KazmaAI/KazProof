@@ -2,11 +2,11 @@
 .results-plain { list-style: none; margin: 0 0 10px; padding: 0; }
 .results-plain > li { padding: 8px 0; border-block-end: 1px solid var(--line); }
 .results-plain > li:last-child { border-block-end: 0; }
-.results-looking { min-height: 1.5rem; }
+.results-kept { min-height: calc(1.5rem + 6px); }
 .results-looking > * { margin-block: 0 6px; }
 .results-standing { margin-block: 0 6px; font-size: 1.2rem; }
-.results-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 12px; align-items: start; }
-.results-pair > .card { margin: 0; min-width: 0; }
+.results-pair { columns: 2 400px; column-gap: 12px; }
+.results-pair > .card { break-inside: avoid; margin-block: 0 12px; }
 .results-part { margin-block-end: 14px; }
 .results-pair h3 { margin-block: 12px 4px; }
 .results-numbers { margin: 0 0 8px; }

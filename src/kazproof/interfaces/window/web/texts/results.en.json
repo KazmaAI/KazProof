@@ -260,7 +260,7 @@
  "results.language": "Language",
  "results.size": "Size",
  "results.here": "Waiting here: {count}",
- "results.here.about": "Each of these points needs the answer of a person.",
+ "results.here.about": "Each of these points needs a person: for a decision, or for the correction.",
  "results.statements": "Statements",
  "results.statements.about": "Sentences that say something about a value, a rule or a step, in the order of the documents.",
  "results.statements.count": "Statements: {count}",

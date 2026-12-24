@@ -56,13 +56,15 @@ function broken(app, problem, key = "results.broken") {
 // `enough` tells whether what is stored can stand alone, and `same` whether the look brought something new. Nobody loses the row where the keyboard is.
 async function looking(app, root, ask, draw, { enough = () => true, same, above }) {
   const line = el("div", { role: "status", class: "results-looking" }, muted(app.t("results.looking"))), box = el("div");
-  const show = (found) => { line.replaceChildren(); box.replaceChildren(...draw(found).flat().filter(Boolean)); };
+  // The row keeps its height only if somebody has seen the sentence in it. Otherwise it would be a hole, or the page would jump.
+  const quiet = () => { line.replaceChildren(); line.classList.toggle("results-kept", !line.closest(".coming")); };
+  const show = (found) => { quiet(); box.replaceChildren(...draw(found).flat().filter(Boolean)); };
   root.append(line, box);
   above?.before(line);
   const first = await ask(false), whole = enough(first);
   if (whole) { show(first); line.append(muted(app.t("results.looking"))); }
   const late = ask(true).then((found) => {
-    if (whole && same(found, first)) line.replaceChildren();
+    if (whole && same(found, first)) quiet();
     else if (whole && box.contains(document.activeElement)) line.replaceChildren(row(state("warn", app.t("results.looked.changed")), button(app.t("results.look"), () => show(found))));
     else show(found);
   });
@@ -316,7 +318,8 @@ async function one(root, app, source, path, asked) {
         x.change ? el("p", {}, el("strong", {}, app.t(`results.change.${x.change}`)), " ", app.t("results.change.about")) : null, x.before ? el("p", { class: "muted" }, app.t("results.before"), " ", named(x.before)) : null,
         facts([[app.t("results.source"), named(x.source)], x.language ? [app.t("results.language"), language(app, x.language)] : null, x.size === null ? null : [app.t("results.size"), app.size(x.size)]]),
         x.change || ["waiting", "refused"].includes(x.state) ? ends(primary(app.t("results.overview"), () => app.go(place.overview(app)))) : null),
-      x.open ? card(head(counted(app, "results.here", x.open)), text(app.t("results.here.about")), other.length ? list(other.map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p))))) : null, row(to(app.t("results.review"), place.review(app)))) : null,
+      x.open ? card(head(counted(app, "results.here", x.open)), text(app.t("results.here.about")), other.length ? list(other.map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p))))) : null,
+        row(x.points.some((p) => p.status === "open") ? to(app.t("results.review"), place.review(app)) : null, x.points.some((p) => p.status !== "open") ? to(app.t("results.correct"), place.correct(app)) : null)) : null,
       ...(said && ["read", "partly"].includes(x.state) ? [head(counted(app, "results.statements.count", said.total)), said.total ? el("ul", { class: "results-plain results-points" }, said.statements.map((s) => statement(app, s, false))) : text(app.t("results.statements.nothere")),
         pager(app, said.statements.length, skip, said.total, (to_) => app.go(place.file(app, x, tidy({ skip: to_ })))), whole] : [])];
   };

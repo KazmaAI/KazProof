@@ -684,8 +684,34 @@ class PageTests(ResultCase):
                     # Whoever does not name the language of the page reads no word of the other one, except from documents and messages of the program.
                     if language == "ar":
                         self.assertEqual(self.page.js(FOREIGN), [])
+                    if not rest:  # The cards of a column follow each other without a hole, and no empty row stands above them.
+                        gaps = f"(() => {{ const by = {{}}; for (const x of document.querySelectorAll('{PAGE} .results-pair > .card')) {{ const r = x.getBoundingClientRect(); (by[Math.round(r.left)] ??= []).push(r); }} return Object.values(by).flatMap((all) => all.slice(1).map((r, n) => r.top - all[n].bottom)); }})()"
+                        self.assertEqual([x for x in self.page.js(gaps) if not 0 <= x < 20], [])
+                        self.assertTrue(self.page.js(f"(() => {{ const x = document.querySelector('{PAGE} .results-looking'); return x.innerText !== '' || x.offsetHeight === 0 || x.classList.contains('results-kept'); }})()"))
                     if rest == "/documents":  # Side by side if there is room, and one below the other if not.
                         self.assertEqual(self.page.js(f"getComputedStyle(document.querySelector('{PAGE} .results-files > li')).gridTemplateColumns.split(' ').length"), 1 if width == 400 else 3)
+
+    def test_a_confirmed_finding_leads_to_the_corrections(self):
+        """The number of the overview, the number beside the list and the way that is offered say the same."""
+        self.check()
+        items = lambda: self.ask("review.list", project=self.id, limit=200)["result"]["items"]
+        found = [x["id"] for x in items() if x["kind"] == "finding"]
+        beside = "Number(document.querySelector('#side .count > span')?.innerText ?? 0)"
+        for ident in ("", *found):
+            if ident:
+                self.cli("review", "triage", self.config, ident, "--status", "triaged", "--reason", "Seen", "--actor", "rana")
+            self.visit(anew=True)
+            self.page.wait(f"{beside} === {len(items())}")
+            self.assertIn(f"Waiting for a decision: {len(items())}\n", self.page.text("main"))
+        self.assertIn(f"Confirmed, now in the corrections: {len(found)}\n", self.page.text("main"))
+        for item in items():
+            self.cli("review", "dismiss", self.config, item["id"], "--reason", "Both are right", "--actor", "rana", code=None)
+        self.visit(anew=True)
+        self.assertNotIn("Waiting for a decision", self.page.text("main"))
+        where = self.ask("results.documents", project=self.id, states=["open"])["result"]["documents"][0]
+        self.visit(f"/documents/file/{where['source']}/{where['path'].replace('/', '%2F')}/")
+        self.assertIn("Go to the corrections", self.page.text(PAGE))
+        self.assertNotIn("Show what waits", self.page.text(PAGE))
 
     def hurt(self) -> None:
         self.write("help/en/evil.md", f"# {HOSTILE}\n\nReturn a <b>book</b> within 45 days.\n\nThe {LONG} is \u202egnol\u202c for 3 days.\n")

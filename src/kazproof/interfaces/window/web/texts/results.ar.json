@@ -260,7 +260,7 @@
  "results.language": "اللغة",
  "results.size": "الحجم",
  "results.here": "ما ينتظر هنا: {count}",
- "results.here.about": "تحتاج كل نقطة من هذه إلى إجابة شخص.",
+ "results.here.about": "تحتاج كل نقطة من هذه إلى شخص: لاتخاذ قرار، أو للتصحيح.",
  "results.statements": "العبارات",
  "results.statements.about": "جمل تقول شيئًا عن قيمة أو قاعدة أو خطوة، بترتيب المستندات.",
  "results.statements.count": "العبارات: {count}",
