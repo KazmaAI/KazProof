@@ -153,7 +153,7 @@ class ElsewhereTests(ProjectCase):
 
     def test_paths_that_name_no_folder_of_this_computer(self):
         self.cli("init", self.config)
-        for given in ("company/help", "../company/help", "//server/share", (self.docs / ".." / "help").as_posix(), *(["C:docs", "//?/C:/docs"] if os.name == "nt" else [])):
+        for given in ("company/help", "../company/help", (self.docs / ".." / "help").as_posix(), *(["C:docs", "//?/C:/docs", "//server/share"] if os.name == "nt" else [])):
             with self.subTest(given):
                 self.allow(given)
                 self.cli("snapshot", self.config, "--permissions", self.allowed, code=2)

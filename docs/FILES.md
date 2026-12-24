@@ -29,9 +29,9 @@ $ kazproof init project.toml
 Created workspace for sample-library. No source was read. Continue with kazproof snapshot.
 
 $ kazproof snapshot project.toml
-product  changed  1 file  complete  content:efaa0f4b36a09550
+product  changed  1 file  complete  content:308ba5461451519c
 api  changed  1 file  complete  content:414c2a3aaadf560d
-help  changed  3 files  partial  content:d07f5d55caf6dc84
+help  changed  3 files  partial  content:757f1657f25f41fd
   not inspected: handbook.pdf (unrecognized) 1 picture of text in it was not recognized
   not inspected: help (recognition) recognizing text in pictures needs a permission file with a table [[recognition]], name it with --permissions
 
@@ -208,7 +208,7 @@ cause:52614d54ad96c3086d0c0b76  record  Medium  for docs
   kazproof group confirm project.toml cause:52614d54ad96c3086d0c0b76 --reason REASON --actor NAME
   kazproof fix applied project.toml cause:52614d54ad96c3086d0c0b76 --actor NAME
 
-packet:cda1ccd87177d96972e0e388  recheck  help/welcome.docx word/document.xml /body/p[3]
+packet:ed8918e00f502282f69b2f0b  recheck  help/welcome.docx word/document.xml /body/p[3]
   The branch at the harbour has 60 seats.
   Lost statement. the statement is no longer in welcome.docx
     E1  product/branches.xlsx Branches!B2  40

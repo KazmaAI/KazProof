@@ -66,9 +66,11 @@ def pack(path: Path, main: str, kinds: dict[str, str], parts: dict[str, str], li
              + "".join(f'<Override PartName="/{part}" ContentType="{KINDS}{kind}+xml"/>' for part, kind in kinds.items()) + "</Types>",
              "_rels/.rels": f'<Relationships {relations}><Relationship Id="r1" Type="{LINKS}officeDocument" Target="{main}"/></Relationships>',
              f"{folder}/_rels/{name}.rels": f"<Relationships {relations}>{links}</Relationships>", **parts}
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(path, "w") as archive:
         for part, text in files.items():
-            archive.writestr(zipfile.ZipInfo(part, (2027, 1, 1, 0, 0, 0)), head + text)
+            entry = zipfile.ZipInfo(part, (2027, 1, 1, 0, 0, 0))
+            entry.create_system = 3  # The same bytes on every system.
+            archive.writestr(entry, head + text)
 
 
 def word(path: Path, title: str, *lines: str, right: bool = False) -> None:
