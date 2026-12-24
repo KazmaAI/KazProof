@@ -26,7 +26,8 @@ from kazproof.app.auditing import evaluated
 from kazproof.domain import records as r
 from kazproof.domain.errors import InvalidInput, KazProofError, UnsupportedSchema
 from kazproof.project import load_project
-from kazproof.report import machine, view
+from kazproof.report import compose, machine, view
+from kazproof.report.document import Code
 from kazproof.report.select import select
 from kazproof.storage import folder
 from kazproof.storage.store import Store
@@ -593,6 +594,17 @@ class SelectionTests(Cases):
         self.cli("report", self.config, "--compared-with", "none", "--since", "new", code=2)
         self.assertIn("no earlier state", self.stderr)
         self.assertEqual(select(whole, {"owner": []}), whole)
+
+
+class PlaceTests(unittest.TestCase):
+    def test_a_place_is_said_in_words_and_the_exact_one_can_be_looked_up(self):
+        spot = view.Spot(source="help", path="seats.docx", pointer="word/document.xml /body/p[2]")
+        for language, words in (("en", "paragraph 2"), ("ar", "الفقرة 2")):
+            writer = compose.Composer.__new__(compose.Composer)  # Only its words, without a report.
+            writer.language, writer.comma = language, ", "
+            self.assertEqual(writer.spot(spot), (Code("help/seats.docx"), ", ", words))
+            self.assertIn(Code("word/document.xml /body/p[2]"), writer.spot(spot, exact=True))
+            self.assertEqual(writer.spot(replace(spot, pointer="some/other.part")), (Code("help/seats.docx some/other.part"),))
 
 
 class MachineTests(Cases):
