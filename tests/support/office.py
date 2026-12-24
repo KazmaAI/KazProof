@@ -187,6 +187,53 @@ def xlsx(*sheets: str, names: Sequence[str] = (), states: Mapping[int, str] = {}
     return pack({"[Content_Types].xml": types(overrides), "_rels/.rels": relations(("rId1", "officeDocument", "xl/workbook.xml")), "xl/_rels/workbook.xml.rels": relations(*rows), **files, **extra})
 
 
+# PowerPoint ---------------------------------------------------------------------------------
+
+def text(*content: str, props: str = "", level: int = 0, look: str = "") -> str:
+    """A paragraph of a slide. Content without markup is a run."""
+    about = f'<a:pPr{f" lvl={chr(34)}{level}{chr(34)}" if level else ""}>{props}</a:pPr>' if props or level else ""
+    return f'<a:p>{about}{"".join(x if x.startswith("<") else f"<a:r>{look}<a:t>{escape(x, False)}</a:t></a:r>" for x in content)}</a:p>'
+
+
+def body(*paragraphs: str, rules: str = "") -> str:
+    return f'<p:txBody><a:bodyPr/><a:lstStyle>{rules}</a:lstStyle>{"".join(x if x.startswith("<") else text(x) for x in paragraphs) or "<a:p/>"}</p:txBody>'
+
+
+def item(*paragraphs: str, kind: str | None = None, idx: int | None = None, about: str = "", at: Sequence[int] = (), rules: str = "", tag: str = "sp") -> str:
+    """A shape. With a kind or a number it is a placeholder, `at` is left, top, width and height."""
+    held = f'<p:ph{f" type={chr(34)}{kind}{chr(34)}" if kind else ""}{f" idx={chr(34)}{idx}{chr(34)}" if idx is not None else ""}/>' if kind is not None or idx is not None else ""
+    place = '<a:xfrm><a:off x="{}" y="{}"/><a:ext cx="{}" cy="{}"/></a:xfrm>'.format(*at) if at else ""
+    return f'<p:{tag}><p:nvSpPr><p:cNvPr id="2" name="Shape 1"{about}/><p:cNvSpPr/><p:nvPr>{held}</p:nvPr></p:nvSpPr><p:spPr>{place}</p:spPr>{body(*paragraphs, rules=rules)}</p:{tag}>'
+
+
+def page(*shapes: str, root: str = "sld", more: str = "", after: str = "") -> str:
+    return f'{HEAD}<p:{root} {XMLNS}{more}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{"".join(shapes)}</p:spTree></p:cSld>{after}</p:{root}>'
+
+
+BULLET = '<a:buFont typeface="Arial"/><a:buChar char="&#8226;"/>'
+MASTER = page(item("Title", kind="title"), item("Text", kind="body", idx=1), item("1", kind="sldNum", idx=4), root="sldMaster",
+              after=f'<p:txStyles><p:titleStyle><a:lvl1pPr><a:buNone/></a:lvl1pPr></p:titleStyle><p:bodyStyle>{"".join(f"<a:lvl{n}pPr>{BULLET}</a:lvl{n}pPr>" for n in range(1, 6))}</p:bodyStyle><p:otherStyle/></p:txStyles>')
+LAYOUT = page(item("Title", kind="title"), item("Text", idx=1), root="sldLayout")
+
+
+def pptx(*slides: str, layout: str = LAYOUT, master: str = MASTER, links: Mapping[int, Sequence[Sequence[str]]] = {}, about: str = "", rules: str = "", extra: Mapping[str, str | bytes] = {}) -> bytes:
+    """A presentation. Slides are the shapes on them or whole parts, `links` are more relations of a slide by its number, which starts at 0."""
+    kinds = TYPE + "presentationml."
+    files: dict[str, str | bytes] = {"ppt/slideLayouts/slideLayout1.xml": layout, "ppt/slideMasters/slideMaster1.xml": master, "ppt/slideLayouts/_rels/slideLayout1.xml.rels": relations(("rId1", "slideMaster", "../slideMasters/slideMaster1.xml")),
+                                     "ppt/slideMasters/_rels/slideMaster1.xml.rels": relations(("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"))}
+    overrides = {"ppt/presentation.xml": f"{kinds}presentation.main+xml", "ppt/slideLayouts/slideLayout1.xml": f"{kinds}slideLayout+xml", "ppt/slideMasters/slideMaster1.xml": f"{kinds}slideMaster+xml"}
+    rows, listed = [("rId1", "slideMaster", "slideMasters/slideMaster1.xml")], ""
+    for n, content in enumerate(slides):
+        files[f"ppt/slides/slide{n + 1}.xml"] = content if content.startswith("<?xml") else page(content)
+        files[f"ppt/slides/_rels/slide{n + 1}.xml.rels"] = relations(("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"), *links.get(n, ()))
+        overrides[f"ppt/slides/slide{n + 1}.xml"] = f"{kinds}slide+xml"
+        rows.append((f"rId{n + 2}", "slide", f"slides/slide{n + 1}.xml"))
+        listed += f'<p:sldId id="{256 + n}" r:id="rId{n + 2}"/>'
+    files["ppt/presentation.xml"] = (f'{HEAD}<p:presentation {XMLNS}{about}><p:sldMasterIdLst><p:sldMasterId r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>{listed}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/>'
+                                     f'{f"<p:defaultTextStyle>{rules}</p:defaultTextStyle>" if rules else ""}</p:presentation>')
+    return pack({"[Content_Types].xml": types(overrides), "_rels/.rels": relations(("rId1", "officeDocument", "ppt/presentation.xml")), "ppt/_rels/presentation.xml.rels": relations(*rows), **files, **extra})
+
+
 # Places -------------------------------------------------------------------------------------
 
 def found(data: bytes, where: str) -> ET.Element:

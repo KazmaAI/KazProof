@@ -14,6 +14,7 @@ STRUCK = "texts that are crossed out"
 UNSEEN = "hidden pictures and shapes"
 PLAIN = "pictures without an alternative text"
 ADORNING = "pictures that only decorate"
+FOOTERS = "dates, footers and numbers of slides"
 POINTS = 100_000
 
 
@@ -49,10 +50,10 @@ def formula(node: Node, place: Place, report: Report) -> str:
     return "\ufffc"
 
 
-def line(node: Node, place: Place, report: Report, *, moving: bool = False) -> list[Piece]:
-    """The text of one paragraph. `moving` leaves out the numbers and dates that a program fills in, if nothing else stands there."""
+def line(node: Node, place: Place, report: Report, *, moving: bool = False, usual: str = "") -> list[Piece]:
+    """The text of one paragraph. `usual` is the font of what names none. `moving` leaves out the numbers and dates that a program fills in, if nothing else stands there."""
     pieces: list[Piece] = []
-    filled = other = False
+    filled = dated = other = False
     for item in node.nodes:
         if item.tag == "mc:AlternateContent":
             option = chosen(item)
@@ -70,14 +71,13 @@ def line(node: Node, place: Place, report: Report, *, moving: bool = False) -> l
                 continue
             if item.tag == "a:fld":
                 kind = item.attrs.get("type", "").casefold()
-                if kind.startswith("datetime") and not moving:
-                    report.problem("unsupported", "a date that a program fills in anew each time is not read", place)
+                if kind.startswith("datetime"):
+                    dated = True
                     continue
-                filled = filled or kind == "slidenum" or kind.startswith("datetime")
-                other = other or not (kind == "slidenum" or kind.startswith("datetime"))
+                filled, other = filled or kind == "slidenum", other or kind != "slidenum"
             elif text.strip():
                 other = True
-            font = _font(look, text)
+            font = _font(look, text) or usual
             text, lost = signs(text, font)
             if lost:
                 report.problem("unsupported", "a sign has no known letter", place)
@@ -89,9 +89,11 @@ def line(node: Node, place: Place, report: Report, *, moving: bool = False) -> l
             other = True
         elif item.tag not in ("a:pPr", "a:endParaRPr") and any(x.name == "t" and x.text.strip() for x in item.walk()):
             report.problem("unsupported", f"text in an element {item.name} is not read", place)
-    if filled and not other and moving:
-        report.leave("dates, footers and numbers of slides")
+    if moving and not other and (filled or dated):
+        report.leave(FOOTERS)
         return []
+    if dated:
+        report.problem("unsupported", "a date that a program fills in anew each time is not read", place)
     return pieces
 
 
