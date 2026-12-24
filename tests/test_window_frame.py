@@ -257,8 +257,15 @@ class FrameTests(BrowserCase):
     def test_settings(self):
         self.open("/help")
         self.page.click("#own")
-        self.page.fill("#person", "Rana")
+        self.page.js("document.getElementById('person').focus()")
+        self.page.do("Input.insertText", text="Omar")
+        self.page.press("Escape")  # Whatever closes the list, a name that was typed is kept.
         self.page.wait("document.querySelector('#said').innerText.includes('Your name is saved')")
+        self.assertEqual((home.Home(self.home.place).person, self.focus()), ("Omar", "Settings"))
+        self.assertEqual(self.page.js("document.querySelectorAll('header input, header select').length"), 0)  # A page never meets fields that nobody sees.
+        self.page.click("#own")
+        self.page.fill("#person", "Rana")
+        self.page.wait("document.getElementById('person').value === 'Rana' && document.querySelector('#said').innerText.includes('Your name is saved')")
         self.assertEqual(home.Home(self.home.place).person, "Rana")
         self.page.fill("#person", "a\u0001b")
         self.page.wait("document.querySelector('#said [data-tone=error]')")
