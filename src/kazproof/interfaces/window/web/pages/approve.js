@@ -391,7 +391,7 @@ function cleaning(root, app, about) {
     if (!chosen.size) throw new Need(app.t("approve.clean.choose"));
     const items = about.needless.filter((x) => chosen.has(x.name));
     if (!await confirm(app.t("approve.clean.ask"), [el("ul", {}, items.map((x) => el("li", {}, code(x.name), " ", size(app, x.bytes), el("div", { class: "muted" }, app.t(`approve.needless.${x.kind}.cost`))))), el("p", {}, state("warn", app.t("approve.clean.undo")))], app.t("approve.clean.do"), app.t("approve.cancel"))) return;
-    const done = await run(app, "care.clean", { names: [...chosen] }, "approve.clean.busy");
+    const done = await run(app, "care.tidy", { names: [...chosen] }, "approve.clean.busy");
     app.go(at(app, "care"));
     app.say(app.t(done.left.length ? "approve.clean.left" : "approve.clean.done", { size: size(app, done.bytes), count: app.number(done.left.length) }), done.left.length ? "warn" : "ok");
   }));

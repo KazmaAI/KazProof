@@ -140,7 +140,7 @@ These commands help before and after such a day:
 | `kazproof workspace status project.toml` | Whether the state can be used, its format and size, the last change, and what can be removed. It answers for a damaged or older state too |
 | `kazproof workspace saved project.toml ../saved` | What a saved copy holds, whether it is complete, and how much came later here |
 | `kazproof workspace swap project.toml .kazproof-before-restore-1` | Puts a state back that made room for another one. The present one is kept in the same way |
-| `kazproof workspace clean project.toml NAME` | Removes what `status` names: former states, old databases from before an upgrade, copies for others, and folders that a stopped computer left half finished. Nothing else has a name there. This cannot be undone |
+| `kazproof workspace tidy project.toml NAME` | Removes what `status` names: former states, old databases from before an upgrade, copies for others, and folders that a stopped computer left half finished. Nothing else has a name there. This cannot be undone |
 | `kazproof init project.toml --aside` | Begins with an empty state if there is no saved copy. The damaged one is kept |
 | `kazproof history project.toml` | Every stored change with its person, time and reason, the newest first. With a number it shows what one change wrote. `kazproof runs project.toml ID` does this for a run |
 

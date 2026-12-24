@@ -13,7 +13,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 ## Contents
 
 - Single commands: [doctor](#kazproof-doctor), [verify](#kazproof-verify), [gate](#kazproof-gate), [find](#kazproof-find), [focus](#kazproof-focus), [impact](#kazproof-impact), [compare](#kazproof-compare), [new](#kazproof-new), [init](#kazproof-init), [snapshot](#kazproof-snapshot), [sources](#kazproof-sources), [extract](#kazproof-extract), [read](#kazproof-read), [statements](#kazproof-statements), [claims](#kazproof-claims), [inventory](#kazproof-inventory), [site](#kazproof-site), [translations](#kazproof-translations), [audit](#kazproof-audit), [watch](#kazproof-watch), [resume](#kazproof-resume), [reference](#kazproof-reference), [next](#kazproof-next), [inbox](#kazproof-inbox), [dashboard](#kazproof-dashboard), [explain](#kazproof-explain), [report](#kazproof-report), [uses](#kazproof-uses), [import](#kazproof-import), [export](#kazproof-export), [access](#kazproof-access), [runs](#kazproof-runs), [history](#kazproof-history), [app](#kazproof-app)
-- `workspace`: [check](#kazproof-workspace-check), [status](#kazproof-workspace-status), [clean](#kazproof-workspace-clean), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore), [saved](#kazproof-workspace-saved), [repair](#kazproof-workspace-repair), [swap](#kazproof-workspace-swap)
+- `workspace`: [check](#kazproof-workspace-check), [status](#kazproof-workspace-status), [tidy](#kazproof-workspace-tidy), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore), [saved](#kazproof-workspace-saved), [repair](#kazproof-workspace-repair), [swap](#kazproof-workspace-swap)
 - `connector`: [status](#kazproof-connector-status), [check](#kazproof-connector-check)
 - `review`: [list](#kazproof-review-list), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
 - `assist`: [check](#kazproof-assist-check), [show](#kazproof-assist-show), [run](#kazproof-assist-run), [list](#kazproof-assist-list), [accept](#kazproof-assist-accept), [dismiss](#kazproof-assist-dismiss), [usage](#kazproof-assist-usage)
@@ -183,12 +183,12 @@ kazproof workspace status CONFIG [--state-dir PATH] [--json]
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 
-## kazproof workspace clean
+## kazproof workspace tidy
 
 Remove former states, old databases, copies for others or half finished folders, by the names that status tells
 
 ```sh
-kazproof workspace clean CONFIG [NAME…] [--state-dir PATH] [--json]
+kazproof workspace tidy CONFIG [NAME…] [--state-dir PATH] [--json]
 ```
 
 | Argument or option | Meaning | Default |

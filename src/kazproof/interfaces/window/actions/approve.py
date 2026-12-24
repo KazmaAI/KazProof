@@ -153,7 +153,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("care.rebuild", "Write the indexes again", IDENT, _plain("workspace", "rebuild", PROJECT), long=True),
     Action("care.repair", "Bring missing or altered content back from a backup", {**IDENT, "backup": BACKUP}, _with("workspace", "repair"), ("backup",), long=True),
     Action("care.upgrade", "Convert the state to the format of this version", IDENT, _plain("workspace", "upgrade", PROJECT), long=True),
-    Action("care.clean", "Remove what can be removed, by its names", {**IDENT, "names": {"type": "array", "items": words("a name that care.about told")}}, lambda c, g: c.run("workspace", "clean", PROJECT, *map(name, g["names"])), ("names",), long=True),
+    Action("care.tidy", "Remove what can be removed, by its names", {**IDENT, "names": {"type": "array", "items": words("a name that care.about told")}}, lambda c, g: c.run("workspace", "tidy", PROJECT, *map(name, g["names"])), ("names",), long=True),
     Action("care.history", "Stored changes, the newest first", {**IDENT, "limit": LIMIT, "before": {"type": "integer", "description": "only changes before this number"}}, _paged("history")),
     Action("care.change", "One change with what it wrote", {**IDENT, "number": {"type": "integer", "description": "its number"}}, lambda c, g: c.run("history", PROJECT, name(str(g["number"]))), ("number",)),
     Action("care.runs", "Runs, the newest first", {**IDENT, "limit": LIMIT, "before": words("ID of a run, only what began before it")}, _runs),

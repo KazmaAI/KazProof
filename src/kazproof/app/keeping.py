@@ -81,7 +81,7 @@ def status(config: Path, *, state_dir: Path | None = None, clock: Clock = system
     return Outcome("workspace status", result, lines, "ok" if form == "ready" else "findings")
 
 
-def clean(config: Path, names: Iterable[str], *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+def tidy(config: Path, names: Iterable[str], *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """Remove what somebody names out of the list of `status`. Nothing else has a name here."""
     project, wanted = load_project(config, state_dir=state_dir), list(dict.fromkeys(names))
     known = {x["name"]: x for x in _needless(project, clock())}
@@ -100,4 +100,4 @@ def clean(config: Path, names: Iterable[str], *, state_dir: Path | None = None, 
             left.append(name)
     gone = [x for x in wanted if x not in left]
     freed = sum(known[x]["bytes"] for x in gone)
-    return Outcome("workspace clean", {"removed": gone, "left": left, "bytes": freed}, [f"Removed {count(len(gone), 'thing')}, {freed} bytes", *(f"{x} is in use, try again later" for x in left)], "findings" if left else "ok")
+    return Outcome("workspace tidy", {"removed": gone, "left": left, "bytes": freed}, [f"Removed {count(len(gone), 'thing')}, {freed} bytes", *(f"{x} is in use, try again later" for x in left)], "findings" if left else "ok")

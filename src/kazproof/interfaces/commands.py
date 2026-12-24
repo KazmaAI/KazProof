@@ -149,7 +149,7 @@ def register(commands) -> None:
     cmd = _add(group, "check", "verify history, references and content", lambda a: workspace.check(a.config, saved=a.saved, state_dir=a.state_dir))
     cmd.add_argument("--saved", type=Path, metavar="COPY", help="an earlier backup. The history has to go on from where it ends")
     _add(group, "status", "tell quickly in which form the state is, how large, and what can be removed", lambda a: keeping.status(a.config, state_dir=a.state_dir))
-    cmd = _add(group, "clean", "remove former states, old databases, copies for others or half finished folders, by the names that status tells", lambda a: keeping.clean(a.config, a.names, state_dir=a.state_dir))
+    cmd = _add(group, "tidy", "remove former states, old databases, copies for others or half finished folders, by the names that status tells", lambda a: keeping.tidy(a.config, a.names, state_dir=a.state_dir))
     rest = cmd.add_argument("names", nargs="*", metavar="NAME", help="what to remove, at least one")
     cmd.set_defaults(rest=rest)
     _add(group, "rebuild", "write the indexes again from the history", lambda a: workspace.rebuild(a.config, state_dir=a.state_dir))

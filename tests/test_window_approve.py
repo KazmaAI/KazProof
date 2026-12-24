@@ -138,9 +138,10 @@ class ApprovedStates(ApproveCase):
         self.refused("approve.freeze", "nothing was checked yet")
         self.audit("--as-of", "2027-09-01T00:00:00Z", code=None)
         self.assertEqual(self.look("care.about")["evaluated"], "2027-09-01T00:00:00Z")
-        before = len(self.events())
+        events, runs = len(self.events()), self.look("care.runs")
         self.told("approve.freeze")
-        self.assertEqual([x[2] for x in self.events()][:len(self.events()) - before], ["baseline"], "nothing was evaluated again for another day")
+        self.assertEqual([x[2] for x in self.events()][:len(self.events()) - events], ["baseline"])
+        self.assertEqual((self.look("care.runs"), self.look("care.about")["evaluated"]), (runs, "2027-09-01T00:00:00Z"), "nothing was evaluated again for another day")
 
     def test_only_somebody_else_approves(self):
         self.audit(code=0)
@@ -206,9 +207,12 @@ class Backups(ApproveCase):
             with self.subTest(folder=folder, name=name):
                 self.refused("care.backup", words or "whole path|no such folder", folder=folder, name=name)
         there = str(self.saves)
-        for folder in ("", " ", ".", "saves", "../saves", "~", "--help", "-", there + "\0", there + "\nx", f"{there}{os.sep}..{os.sep}{self.saves.name}", "\\\\server\\share", "//server/share", "\\\\?\\" + there, "\\\\.\\C:\\", "file:///" + there, "\u202e" + there,
-                       str(self.saves / "missing"), str(self.config)):
+        for folder in ("", " ", ".", "saves", "../saves", "~", "--help", "-", f"{there}{os.sep}..{os.sep}{self.saves.name}", "\\\\server\\share", "//server/share", "\\\\?\\" + there, "\\\\.\\C:\\", "file:///" + there):
             refused(folder)
+        for folder in (there + "\0", there + "\nx", "\u202e" + there, there + "\u202e"):
+            refused(folder, words="whole path")
+        for folder in (str(self.saves / "missing"), str(self.config)):
+            refused(folder, words="no such folder")
         if os.name == "nt":
             for folder in ("C:", "C:x", "\\", "/"):
                 refused(folder)
@@ -329,12 +333,12 @@ class Restores(ApproveCase):
         """Another program works with it, for example a check in a terminal."""
         with closing(sqlite3.connect(self.state / database.FILE, isolation_level=None)) as db:
             db.execute("BEGIN IMMEDIATE")
-            before = self.events
-            told = self.told("care.restore", "failed", backup=str(self.copy))
+            with patch.object(recovery, "_patient_move", side_effect=AssertionError("moved")):  # Other systems than Windows would let it go.
+                told = self.told("care.restore", "failed", backup=str(self.copy))
             self.assertIn("another program is using this workspace", told["error"])
             db.execute("ROLLBACK")
         self.assertEqual(self.leftovers(self.base), [".kazproof"])
-        self.assertEqual(len(before()), len(self.then) + 1)
+        self.assertEqual(len(self.events()), len(self.then) + 1)
 
     def test_only_what_is_named_goes(self):
         self.told("care.restore", backup=str(self.copy))
@@ -350,12 +354,12 @@ class Restores(ApproveCase):
         self.assertEqual(known[old.name]["bytes"], 5)
         for names in ([], [""], [".."], ["."], [".kazproof"], ["blobs"], ["help"], [str(self.base / "help")], ["../" + self.base.name], ["backups/../blobs"], [young.name], [".kazproof-before-restore-1x"], [".kazproof-before-restore-7"], [old.name, "help"]):
             with self.subTest(names=names):
-                self.refused("care.clean", "nothing that can be removed|name what to remove|is no name", names=names)
+                self.refused("care.tidy", "nothing that can be removed|name what to remove|is no name", names=names)
         twin = self.twin()
         os.utime(twin.parent / old.name, (1, 1))
         rest = {k: v for k, v in content(self.base).items() if not k.startswith((".kazproof-before-restore-1/", old.name + "/", "home/"))}
-        done = self.told("care.clean", names=[".kazproof-before-restore-1", old.name])
-        self.assertEqual(done, self.result("workspace", "clean", twin, ".kazproof-before-restore-1", old.name))
+        done = self.told("care.tidy", names=[".kazproof-before-restore-1", old.name])
+        self.assertEqual(done, self.result("workspace", "tidy", twin, ".kazproof-before-restore-1", old.name))
         self.assertEqual({k: v for k, v in content(self.base).items() if not k.startswith("home/")}, rest)
         self.assertEqual(self.look("care.about")["needless"], [])
 
@@ -369,7 +373,7 @@ class Restores(ApproveCase):
         former.unlink()
         former.mkdir()
         os.symlink(self.base / "help", former / "blobs", target_is_directory=True)
-        self.told("care.clean", names=[former.name])
+        self.told("care.tidy", names=[former.name])
         self.assertTrue((self.base / "help/guide.md").is_file())
 
 
@@ -485,7 +489,7 @@ class Formats(ApproveCase):
                 about = self.look("care.about")
                 self.assertEqual((about["condition"], [(x["name"], x["kind"]) for x in about["needless"]]), ("ready", [(done["backup"], "database")]))
                 self.assertEqual(self.events(), self.events(twin))
-                self.told("care.clean", names=[done["backup"]])
+                self.told("care.tidy", names=[done["backup"]])
                 self.assertFalse((self.state / done["backup"]).exists())
 
     def test_a_backup_of_an_older_state_can_be_restored(self):
@@ -542,8 +546,13 @@ class History(ApproveCase):
         self.assertGreaterEqual(len(whole), 5)
         told = self.look("care.run", id=whole[0])
         self.assertEqual((told["run"]["status"], told["run"]["moment"]), ("completed", "2027-08-05T00:00:00Z"))
-        self.assertIn("audit", [x["operation"] for x in told["changes"]])
-        self.assertEqual(told["changes"], self.result("runs", self.config, whole[0])["changes"])
+        changes, wrote = self.result("history", self.config, "--limit", 200)["changes"][::-1], set()
+        for ident in whole:
+            told = self.look("care.run", id=ident)
+            self.assertEqual(told["changes"], [x for x in changes if told["run"]["started_at"] <= x["time"] <= told["run"]["finished_at"]])
+            self.assertEqual(told["changes"], self.result("runs", self.config, ident)["changes"])
+            wrote |= {x["operation"] for x in told["changes"]}
+        self.assertIn("audit", wrote)
         self.assertFalse(self.ask("care.run", ok=False, project=self.project, id="run:none")["ok"])
         self.assertFalse(self.ask("care.runs", ok=False, project=self.project, before="--help")["ok"])
 
@@ -707,13 +716,24 @@ class InTheBrowser(ApproveCase):
             self.turned(page, lambda: page.click("dialog button.primary", self.t("use.do")))
             self.assertEqual(self.events(), before[1:])
             self.go(page, "care/clean")
+            page.click("button", self.t("swap"))  # What was replaced can come back.
+            page.wait("!!document.querySelector('dialog')")
+            self.assertIn(self.t("swap.undo"), page.text("dialog"))
+            page.click("dialog button", self.t("cancel"))
+            page.wait("!document.querySelector('dialog')")
+            self.assertEqual(self.events(), before[1:])
+            page.click("button", self.t("swap"))
+            self.turned(page, lambda: page.click("dialog button.primary", self.t("swap.do")))
+            self.assertEqual(self.events(), before)
+            self.go(page, "care/clean")
+            replaced, = self.look("care.about")["needless"]
             page.js("document.querySelector('input[type=checkbox]').click()")
             page.click("button.primary", self.t("clean.do"))
             page.wait("!!document.querySelector('dialog')")
             self.assertIn(self.t("clean.undo"), page.text("dialog"))
-            self.assertTrue((self.base / ".kazproof-before-restore-1").is_dir())
+            self.assertTrue((self.base / replaced["name"]).is_dir())
             self.turned(page, lambda: page.click("dialog button.primary", self.t("clean.do")))
-            self.assertFalse((self.base / ".kazproof-before-restore-1").exists())
+            self.assertFalse((self.base / replaced["name"]).exists())
             self.fine(page)
 
     def test_a_person_with_a_damaged_project_lands_here(self):
@@ -764,12 +784,18 @@ class InTheBrowser(ApproveCase):
                         self.assertEqual(page.js("document.documentElement.dir"), "rtl" if language == "ar" else "ltr")
                         if language == "ar":
                             self.assertRegex(page.text("h1"), "[\u0600-\u06ff]")
+                        if place in ("approve", "care/history", "care/runs"):  # A date keeps its order between Arabic words.
+                            self.assertRegex(page.text(".content"), "\u2066\\d{4}-\\d\\d-\\d\\d")
+                        if place in ("approve", "care/runs"):  # The history quotes reasons, which can name a day of their own.
+                            self.assertNotRegex(page.text(".content"), "(?<![\u2066\\d-])\\d{4}-\\d\\d-\\d\\d")
 
     def test_the_way_on_from_other_pages(self):
         """A page that cannot be shown names the place that helps."""
         self.config.unlink()
         with Browser() as page:
-            self.go(page, "care")
+            self.go(page, "approve")
+            self.assertIn("project.toml", page.text())
+            self.turned(page, lambda: page.click("button", self.t("care.look")))
             self.assertIn(self.t("file"), page.text())
             self.assertIn("project.toml", page.text())
 
