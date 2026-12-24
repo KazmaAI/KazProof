@@ -1,10 +1,12 @@
 """Parse data files into values with exact positions. Unsupported syntax is an error, never a guess."""
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
+import json
 from json.decoder import scanstring
 import re
 import tomllib
@@ -33,6 +35,11 @@ class Node:
     value: Any = None
     members: dict[str, Node] = field(default_factory=dict)
     items: list[Node] = field(default_factory=list)
+    begin: int = -1  # where the value itself starts, without its key
+
+    def __post_init__(self) -> None:
+        if self.begin < 0:
+            self.begin = self.start
 
     def plain(self) -> Any:
         if self.kind == "map":
@@ -420,15 +427,20 @@ def parse_table(text: str, delimiter: str) -> Node:
 
 _YAML_KEY = re.compile(r"""("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#&*!|>%@`"'\[\]{},?:-](?:[^:#]|:(?=\S)|(?<=\S)#)*?|-(?=\S)(?:[^:#]|:(?=\S))*?)\s*:(?=\s|$)""")
 _YAML_COMMENT = re.compile(r"(?:^|\s)#.*$")
+_YAML_QUOTED = re.compile(r""""(?:[^"\\]|\\.)*"|'(?:[^']|'')*'(?!')""")
+_YAML_ESCAPE = re.compile(r"\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}|\\x[0-9a-fA-F]{2}|\\U[0-9a-fA-F]{8}|\\.", re.S)
+_YAML_ESCAPES = {"0": "\0", "a": "\a", "b": "\b", "t": "\t", "\t": "\t", "n": "\n", "v": "\v", "f": "\f", "r": "\r", "e": "\x1b", " ": " ", '"': '"', "/": "/", "\\": "\\", "N": "\x85", "_": "\xa0", "L": "\u2028", "P": "\u2029"}
+_YAML_ENDS = {'"': re.compile(r"""(?:[^"\\]|\\.)*\""""), "'": re.compile(r"(?:[^']|'')*'(?!')")}  # a line in which quoted text ends
 
 
 class _Yaml:
-    """Block mappings, sequences, scalars and one-line flow values. Anchors, tags and merges are refused."""
+    """Block mappings, sequences, scalars, text that goes on in the next lines, and one-line flow values. Anchors, tags and merges are refused."""
 
     def __init__(self, text: str):
         self.text = text
         self.rows: list[tuple[int, int, str]] = []  # indent, start of content, content
         self.raw = list(_all_lines(text))
+        self.begins = [start for start, _ in self.raw]
         for start, line in self.raw:
             body = line.strip(" ")
             if body.startswith("\t"):
@@ -509,13 +521,56 @@ class _Yaml:
     def scalar(self, body: str, start: int, indent: int) -> Node:
         if found := re.fullmatch(r"([|>])([+-]?)\s*(#.*)?", body):
             return self.literal(found[1], found[2], start, indent)
-        node = self.value(body, start)
+        deeper = self.at < len(self.rows) and self.rows[self.at][0] > indent
+        if not _YAML_QUOTED.match(body) if body[0] in "\"'" else deeper and body[0] not in "[{":
+            return self.continued(body, start, indent)
+        return self.value(body, start)
+
+    def continued(self, body: str, start: int, indent: int) -> Node:
+        """Text that goes on in the lines below. A line break becomes a space, and empty lines stay as line breaks."""
+        mark = body[0] if body[0] in "\"'" else ""
+        if not mark and (": " in body or body.endswith(":")):
+            raise Malformed("a nested key needs its own line", start)
+        parts, empty, end, last = [body], 0, start, start
+        index = bisect_right(self.begins, start)
+        while index < len(self.raw):
+            at, line = self.raw[index]
+            said = line.strip(" \t")
+            if not said:
+                empty += 1
+            elif len(line) - len(line.lstrip(" ")) <= indent:
+                break
+            elif not mark and (parts[-1] != _YAML_COMMENT.sub("", parts[-1]).rstrip() or said.startswith("#")):
+                raise Malformed("a comment inside of text that goes on in the next line", at)
+            elif not mark and (": " in said or said.endswith(":")):
+                raise Malformed("a nested key needs its own line", at)
+            else:
+                parts += ["\\n" * empty if empty and mark == '"' else "\n" * empty if empty else "" if mark == '"' and _odd(parts[-1]) else " ", said]
+                if mark == '"' and parts[-2] == "":
+                    parts[-3] = parts[-3][:-1]  # The break was escaped, so it does not count.
+                closed = _YAML_ENDS[mark].match(said) if mark else None
+                empty, last = 0, at + len(line)
+                end = at + line.index(said) + len(closed[0] if closed else said if mark else _YAML_COMMENT.sub("", said).rstrip())
+                if closed:
+                    break
+            index += 1
+        while self.at < len(self.rows) and self.rows[self.at][1] < last:
+            self.at += 1
         if self.at < len(self.rows) and self.rows[self.at][0] > indent:
-            raise Malformed("text that continues on the next line is not supported, quote it on one line", self.rows[self.at][1])
-        return node
+            raise Malformed("inconsistent indentation", self.rows[self.at][1])
+        whole = "".join(parts)
+        if mark and not _YAML_QUOTED.match(whole):
+            raise Malformed("quoted text does not end", start)
+        if mark:
+            node = self.value(whole, start)
+            return Node("scalar", start, end, node.value)
+        whole = _YAML_COMMENT.sub("", whole).rstrip()
+        if whole[:1] in ("&", "*", "!", "@", "`", "%", "|", ">"):
+            self.plain(whole, start)
+        return Node("scalar", start, end, whole)
 
     def literal(self, style: str, chomp: str, start: int, indent: int) -> Node:
-        index = next(i for i, (s, line) in enumerate(self.raw) if s <= start <= s + len(line)) + 1
+        index = bisect_right(self.begins, start)
         lines, width, end = [], None, start + 1
         while index < len(self.raw):
             at, line = self.raw[index]
@@ -550,12 +605,13 @@ class _Yaml:
         return Node("scalar", start, start + len(body), self.plain(body, start))
 
     def quoted(self, body: str, at: int, start: int) -> tuple[str, int]:
-        if body[at] == '"':
-            return _json_string(body, at) if "\\x" not in body else self.fail(start, "this escape is not supported")
-        found = re.compile(r"'((?:[^']|'')*)'").match(body, at)
+        found = _YAML_QUOTED.match(body, at)
         if not found:
-            raise Malformed("quoted text does not end on its line", start + at)
-        return found[1].replace("''", "'"), found.end()
+            raise Malformed("quoted text does not end", start + at)
+        inner = found[0][1:-1]
+        if body[at] == "'":
+            return inner.replace("''", "'"), found.end()
+        return _YAML_ESCAPE.sub(lambda x: yaml_escape(x[0]) or self.fail(start + at, "this escape is not supported"), inner), found.end()
 
     @staticmethod
     def fail(start: int, message: str) -> Any:
@@ -623,6 +679,31 @@ class _Yaml:
                 raise Malformed("expected a comma", start + at)
 
 
+def yaml_escape(text: str) -> str:
+    """The character behind an escape in double quotes, or nothing if there is none. JSON knows some of them."""
+    if len(text) == 12:
+        return json.loads(f'"{text}"')
+    if len(text) > 2:
+        code = int(text[2:], 16)
+        return chr(code) if code <= 0x10FFFF else ""
+    return _YAML_ESCAPES.get(text[1:], "")
+
+
+def spelled(raw: str) -> Iterator[tuple[str, int, int]]:
+    """Each character of a text in double quotes, with the start and the end of its notation."""
+    at = 1
+    for found in _YAML_ESCAPE.finditer(raw, 1, len(raw) - 1):
+        yield from ((raw[i], i, i + 1) for i in range(at, found.start()))
+        yield yaml_escape(found[0]), found.start(), found.end()
+        at = found.end()
+    yield from ((raw[i], i, i + 1) for i in range(at, len(raw) - 1))
+
+
+def _odd(text: str) -> bool:
+    """Whether a line of quoted text ends with a mark that escapes the line break."""
+    return (len(text) - len(text.rstrip("\\"))) % 2 == 1
+
+
 def _all_lines(text: str) -> Iterator[tuple[int, str]]:
     at = 0
     for line in re.split(r"(\r\n|\r|\n)", text):
@@ -636,6 +717,7 @@ def parse_yaml(text: str) -> Node:
 
 
 PARSERS: dict[str, Callable[[str], Node]] = {
+    "application/vnd.oai.openapi+json": parse_json, "application/vnd.oai.openapi+yaml": parse_yaml,
     "application/json": parse_json, "application/jsonl": parse_jsonl, "application/toml": parse_toml,
     "application/yaml": parse_yaml, "text/x-ini": parse_ini, "text/x-env": parse_env, "text/x-java-properties": parse_properties,
     "text/csv": lambda t: parse_table(t, ","), "text/tab-separated-values": lambda t: parse_table(t, "\t"),

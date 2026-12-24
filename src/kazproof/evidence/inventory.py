@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 import re
 
 from ..domain.errors import InvalidInput
+from ..extract.api import bases, call_pattern, operations
 from ..extract.structured import Node, lookup
 from ..project import Internal, Registry
 from ..sources import select
@@ -13,7 +14,7 @@ from .interface import ANY, Interface, label
 from .resolve import INVENTORIES
 from .view import View
 
-VERSION = "1"
+VERSION = "2"
 _NAMED = ("name", "id", "key")  # how a row of a registry calls itself
 _TOKEN = re.compile(r"[^\s`\"'“”«»(),;:!?=<>{}|\[\]،؛؟]+")
 
@@ -38,6 +39,8 @@ class Catalog:
     path: str
     items: list[Public] = field(default_factory=list)
     unread: list[tuple[str, str]] = field(default_factory=list)
+    calls: bool = False  # its names are operations such as `GET /records/{id}`
+    bases: tuple[str, ...] = ()  # what pages can write in front of their paths
 
 
 def programs(face: Interface) -> list[Catalog]:
@@ -85,7 +88,7 @@ def shy(node: Node) -> str:
 
 
 def registry(view: View, spec: Registry) -> Catalog:
-    catalog = Catalog(spec.id, "registry", spec.path)
+    catalog = Catalog(spec.id, "registry", spec.path, calls=spec.names == "operations")
     paths = [p for p in view.entries if select.matches(spec.path, p)]
     if blocked := view.hidden(spec.path.partition("*")[0]):
         catalog.unread.append((spec.path, blocked))
@@ -94,7 +97,11 @@ def registry(view: View, spec: Registry) -> Catalog:
     known: dict[str, Public] = {}
     for path in sorted(paths):
         try:
-            if spec.names != "keys":
+            if catalog.calls:
+                root, line = view.node(path), view.text(path).line_of
+                rows = [(name, line(node.start), "the description says x-internal = true" if (x := node.members.get("x-internal")) is not None and x.value is True else "") for name, node in operations(root)]
+                catalog.bases = tuple(dict.fromkeys((*catalog.bases, *bases(root))))
+            elif spec.names != "keys":
                 rows = [(name, 1, "") for name in INVENTORIES[spec.names](view, path)]
                 if spec.names == "symbols":
                     lines = {s.name: view.text(path).line_of(s.start) for s in view.module(path).symbols}
@@ -135,7 +142,8 @@ class Mentions:
 
     def __init__(self, catalog: Catalog):
         self.words = {x.name.removeprefix(catalog.name + " "): x.name for x in catalog.items}
-        self.phrases = {w: n for w, n in self.words.items() if not _TOKEN.fullmatch(w)}
+        self.phrases = {} if catalog.calls else {w: n for w, n in self.words.items() if not _TOKEN.fullmatch(w)}
+        self.calls = [(w.partition(" ")[0], call_pattern(w, catalog.bases), n) for w, n in self.words.items()] if catalog.calls else []
 
     def of(self, *texts: str) -> set[str]:
         found = set()
@@ -143,4 +151,5 @@ class Mentions:
             for token in _TOKEN.findall(text):
                 found.update(self.words[w] for w in (token, token.rstrip(".")) if w in self.words)
             found.update(n for w, n in self.phrases.items() if w in text)
+            found.update(n for method, pattern, n in self.calls if method in text and pattern.search(text))
         return found

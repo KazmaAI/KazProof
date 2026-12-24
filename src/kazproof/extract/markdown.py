@@ -38,7 +38,7 @@ _TARGET = re.compile(r"""\(\s*(<[^>]*>|[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+(
 
 
 class _Reader:
-    def __init__(self, text: Text, *, components: bool):
+    def __init__(self, text: Text, *, components: bool, front: bool = True):
         self.text, self.components = text, components
         self.source = text.text
         self.outline = Outline()
@@ -49,7 +49,7 @@ class _Reader:
         self.tables = 0
         self.data: Node | None = None
         lines = [(s, e) for s, e in zip(text.starts, text.ends)]
-        lines = self.front(lines)
+        lines = self.front(lines) if front else lines
         for start, end in lines:
             if found := _DEFINITION.match(self.source, start, end):
                 self.references.setdefault(squash(found[1]).casefold(), found[2])
@@ -503,6 +503,7 @@ class _Reader:
         return stop
 
 
-def parse_markdown(text: Text, *, components: bool = False) -> Document:
-    reader = _Reader(text, components=components)
+def parse_markdown(text: Text, *, components: bool = False, front: bool = True) -> Document:
+    """`front` allows page settings at the top, which only a file has and not a text inside of another one."""
+    reader = _Reader(text, components=components, front=front)
     return Document("markdown", text, reader.blocks, reader.data, reader.problems, reader.markup)

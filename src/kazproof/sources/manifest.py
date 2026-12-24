@@ -10,6 +10,7 @@ from typing import Any, Literal
 from ..domain.errors import InvalidInput, UnsupportedSchema
 from ..domain.records import Blob, Gap, RelativePath
 from ..domain.wire import Count, Structure, Text, build, canonical, digest_bytes, loads, plain
+from ..extract.api import api_type
 
 FORMAT = "kazproof.snapshot-manifest"
 SCHEMA = 1
@@ -119,7 +120,7 @@ def content_entry(path: str, data: bytes, language: str, sink: Sink, media: str 
         return Entry(path=path, status="pointer", size=len(data), detail="large file pointer without its content")
     wide = data.startswith((b"\xff\xfe", b"\xfe\xff"))
     status = "binary" if b"\0" in data[:8192] and not wide else "captured"
-    return Entry(path=path, status=status, blob=sink(data), size=len(data), media_type=media or media_type(path), language=language)
+    return Entry(path=path, status=status, blob=sink(data), size=len(data), media_type=api_type(data, media or media_type(path)), language=language)
 
 
 def entry_gaps(entries: list[Entry]) -> list[Gap]:

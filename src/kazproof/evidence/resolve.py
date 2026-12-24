@@ -9,6 +9,7 @@ from ..domain.errors import InvalidInput
 from ..domain.records import Evidence, Locator, Selector
 from ..domain.wire import digest, digest_bytes, plain
 from ..extract.align import align, carry
+from ..extract.api import operations
 from ..extract.regions import Document
 from ..extract.structured import lookup
 from ..extract.text import Text, find, fold, squash, text_digest
@@ -298,7 +299,8 @@ def _headings(view: View, path: str) -> Iterator[str]:
 
 
 INVENTORIES: dict[str, Callable[[View, str], Iterator[str]]] = {
-    "files": lambda view, path: iter((path,)), "keys": _keys, "symbols": _symbols, "headings": _headings}
+    "files": lambda view, path: iter((path,)), "keys": _keys, "symbols": _symbols, "headings": _headings,
+    "operations": lambda view, path: (name for name, _ in operations(view.node(path)))}
 
 
 def _chosen(selector: Selector, view: View) -> list[str]:

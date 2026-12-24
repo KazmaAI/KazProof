@@ -4,6 +4,8 @@ from __future__ import annotations
 from collections.abc import Callable
 import re
 
+from .api import TYPES as APIS
+from .api import parse_api
 from .html import parse_html
 from .markdown import parse_markdown
 from .python import Module
@@ -12,7 +14,7 @@ from .structured import PARSERS, Malformed, parse
 from .text import Text
 from .transcript import TooMuch, Transcript
 
-VERSION = "3"  # Part of every cache key. Raise it when a reader interprets the same bytes differently.
+VERSION = "4"  # Part of every cache key. Raise it when a reader interprets the same bytes differently.
 
 
 def parse_plain(text: Text) -> Document:
@@ -75,7 +77,10 @@ READERS: dict[str, Reader] = {
     "text/markdown": parse_markdown, "text/html": parse_html, "text/plain": parse_plain, "text/x-rst": parse_plain,
     "text/x-python": parse_code,
     **{kind: (lambda text, kind=kind: parse_data(text, kind)) for kind in PARSERS},
+    **{kind: (lambda text, kind=kind: parse_api(text, kind)) for kind in APIS.values()},
 }
+PAGES = ("text/markdown", "text/html", "text/plain", "text/x-rst")  # written for readers, and shown on a site as they are
+DOCUMENTS = (*PAGES, *APIS.values())  # with sentences for readers
 
 
 # Files without lines of their own. Their text is read once, when they are captured, and stored with its places: name and version of the reader, and the reader.

@@ -89,7 +89,7 @@ def _expected(store: Store, project: Project, source: Source) -> Callable[[Colle
     """
     def written(name: str) -> Iterable[tuple[str, str]]:
         view = current_view(store, r.named_id("source", name))
-        return [(p, e.language or project.languages[0]) for p, e in view.entries.items() if view.is_document(p)] if view else []
+        return [(p, e.language or project.languages[0]) for p, e in view.entries.items() if view.is_page(p)] if view else []
 
     def pages(found: Collection[str]) -> dict[str, bool]:
         result: dict[str, bool] = {}

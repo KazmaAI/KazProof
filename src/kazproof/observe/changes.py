@@ -127,7 +127,7 @@ def _within(old: View, new: View, before: str, after: str) -> Iterator[Change]:
     kind = new.media_type(after)
     if kind == "text/x-python":
         found = list(_code(old, new, before, after))
-    elif new.is_document(after):
+    elif new.is_document(after) and new.document(after).form != "api":
         found = list(_text(old, new, before, after))
         if kind == "text/markdown" and old.document(before).data is not None and new.document(after).data is not None:
             found += _data(old, new, before, after)
