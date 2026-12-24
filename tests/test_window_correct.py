@@ -737,6 +737,8 @@ class PageTests(CorrectCase):
             except OSError:
                 time.sleep(0.05)  # The browser still writes it.
         self.assertEqual(loaded, self.see("fix", fix=fix["id"])["fix"]["patches"]["help"])
+        gap = "(() => { const b = [...document.querySelectorAll('.item button')].find(x => x.innerText.includes('Copy the new words')), [sign, words] = b.children; return words.getBoundingClientRect().left - sign.getBoundingClientRect().right; })()"
+        self.assertGreater(self.page.js(gap), 4)  # The sign does not touch the words.
         self.page.click("button", "Copy the new words")
         self.page.wait("[...document.querySelectorAll('.item button')].some(b => ['Copied', 'Not copied'].includes(b.innerText.trim()))")
         self.calm()
