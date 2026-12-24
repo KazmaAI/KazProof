@@ -1,11 +1,9 @@
 """What the window remembers about this person: projects, name, language and look. It belongs to the account and to no project."""
 from __future__ import annotations
 
-from collections.abc import Mapping
 import json
 import os
 from pathlib import Path
-import sys
 import threading
 from typing import Any
 
@@ -14,20 +12,11 @@ from ...domain.people import person as is_person
 from ...domain.wire import digest_bytes
 from ...project import load_project
 from ...storage.blobs import write_atomic
+from . import computer
 
 FILE, VERSION, MOST = "window.json", 1, 50
 DEFAULTS = {"person": "", "language": "", "look": "system"}
-
-
-def folder(environ: Mapping[str, str] = os.environ, platform: str = sys.platform) -> Path:
-    """The usual place of the system for settings, or the one that KAZPROOF_HOME names."""
-    if named := environ.get("KAZPROOF_HOME"):
-        return Path(named)
-    if platform == "win32":
-        return Path(environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local") / "KazProof"
-    if platform == "darwin":
-        return Path.home() / "Library/Application Support/KazProof"
-    return Path(environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kazproof"
+folder = computer.settings  # The setup removes this folder if the person wants that, so both have to know the same place.
 
 
 class Home:

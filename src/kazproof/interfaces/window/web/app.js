@@ -1,4 +1,5 @@
 // The frame of the window: calls, texts, pages. It knows nothing about verdicts.
+import "./enter.js";
 import * as parts from "./parts.js";
 import { ICONS } from "./icons.js";
 import { pages as start } from "./pages/start.js";

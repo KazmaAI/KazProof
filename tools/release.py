@@ -36,12 +36,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tools")]
 
 import guide
+import setup_file
 from kazproof.assist.redact import PATTERNS
 
 PREVIOUS = "a02db72"  # The last state with an older format of the stored data. An upgrade starts there.
 ABOUT, SUMS = "release.json", "SHA256SUMS"
 FOR_BUILDERS = ("PLAN.md", "QUALITY.md", "DECISIONS.md", "DESIGN.md")  # They speak to those who build KazProof, and link to the register.
 SAMPLES = (".md", ".html", ".css", ".toml", ".json", ".jsonl", ".csv", ".txt", ".py", ".po", ".docx", ".xlsx", ".pptx", ".pdf", ".png", ".patch", ".yml", ".yaml")
+PAGE = (".html", ".css", ".js", ".json", ".svg", ".ico")  # the files of the window
 PARTS = ("METADATA", "RECORD", "WHEEL", "entry_points.txt", "top_level.txt")
 INVENTED = re.compile(r"/home/kim/|(?:[\w.-]+\.)?(?:example|invalid|test)\b|(?:[\w.-]+\.)?example\.(?:com|org|net)\b")  # people and places of the guides
 HARMLESS = ("project.internal", "token = found[0]")  # Looked at: words of the program that only look like a host or a key.
@@ -83,9 +85,10 @@ def git(*arguments: str) -> bytes:
 
 # Building ------------------------------------------------------------------------------------
 
-def archive(members: dict[str, bytes], moment: int) -> bytes:
-    """The same bytes on every computer: sorted, with one time and one mode, and not compressed, because that differs between versions of zlib."""
+def archive(members: dict[str, bytes], moment: int, before: bytes = b"") -> bytes:
+    """The same bytes on every computer: sorted, with one time and one mode, and not compressed, because that differs between versions of zlib. `before` is what stands in the file before the archive."""
     buffer = io.BytesIO()
+    buffer.write(before)
     date = datetime.fromtimestamp(moment, timezone.utc).timetuple()[:6]
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as target:
         for name in sorted(members, key=lambda n: (".dist-info/" in n, n)):  # The description of a package comes last.
@@ -96,9 +99,13 @@ def archive(members: dict[str, bytes], moment: int) -> bytes:
 
 
 def opened(path: Path) -> dict[str, bytes]:
-    with zipfile.ZipFile(path) as source:
+    return held(path.read_bytes(), path.name)
+
+
+def held(data: bytes, called: str = "the archive") -> dict[str, bytes]:
+    with zipfile.ZipFile(io.BytesIO(data)) as source:
         names = source.namelist()
-        need(len(names) == len(set(names)), f"{path.name} holds a name twice")
+        need(len(names) == len(set(names)), f"{called} holds a name twice")
         return {name: source.read(name) for name in names if not name.endswith("/")}
 
 
@@ -120,6 +127,8 @@ def build(revision: str, output: Path) -> dict:
         made, = wheels.glob("kazproof-*.whl")
         version = made.name.split("-")[1]
         files = {made.name: archive(opened(made), moment), f"kazproof-{version}-guides.zip": archive(guides, moment)}
+        if (source / "src/kazproof/interfaces/window/setup.py").is_file():  # An older state has no setup for Windows.
+            files[setup_file.name(version)] = setup_file.build(made.name, files[made.name], moment, commit)
     about = {
         "schema": 1, "name": "kazproof", "version": version, "commit": commit, "tree": git("rev-parse", f"{commit}^{{tree}}").decode().strip(),
         "committed": datetime.fromtimestamp(moment, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "requires": [], "published": False,
@@ -152,7 +161,7 @@ def package(release: Path, about: dict) -> str:
     """Only our own files, nothing that has to be installed as well, and a record that fits."""
     wheel = opened(release / f"kazproof-{about['version']}-py3-none-any.whl")
     info = f"kazproof-{about['version']}.dist-info/"
-    code = {n: d for n, d in wheel.items() if n.startswith("kazproof/") and (n.endswith(".py") or n.startswith("kazproof/app/skill/") and n.endswith(".md"))}
+    code = {n: d for n, d in wheel.items() if n.startswith("kazproof/") and (n.endswith(".py") or n.startswith("kazproof/app/skill/") and n.endswith(".md") or n.startswith(setup_file.WINDOW + "web/") and n.endswith(PAGE))}
     need(not (other := set(wheel) - set(code) - {info + part for part in PARTS}), f"the package holds {sorted(other)}")
     recorded = {row.split(",")[0]: row.split(",")[1] for row in wheel[info + "RECORD"].decode().splitlines()}
     need(set(recorded) == set(wheel), "the RECORD names other files than the package holds")
@@ -167,6 +176,22 @@ def package(release: Path, about: dict) -> str:
             wanted = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module] if isinstance(node, ast.ImportFrom) and not node.level else []
             need(all(x.split(".")[0] in {*sys.stdlib_module_names, "kazproof"} for x in wanted), f"{name} imports {wanted}")
     return f"{len(code)} files of its own, no other packages"
+
+
+def setup(release: Path, about: dict) -> str:
+    """The setup for Windows holds the package of this release and nothing else that runs, and a person can read its script."""
+    name = setup_file.name(about["version"])
+    if name not in about["files"]:
+        return "none, this state is older than it"
+    data = (release / name).read_bytes()
+    inside, wheel = held(data, name), f"kazproof-{about['version']}-py3-none-any.whl"
+    package = opened(release / wheel)
+    need(data.startswith(setup_file.script(about["version"]) + b"PK\x03\x04"), f"{name} begins with another script")
+    need(inside.pop(f"package/{wheel}") == (release / wheel).read_bytes(), f"{name} holds another package")
+    need(inside.pop("__main__.py") == setup_file.BEGIN.encode("ascii"), f"{name} begins in another way")
+    need(json.loads(inside.pop("package/about.json")) == {"version": about["version"], "wheel": wheel, "commit": about["commit"]}, f"{name} describes another package")
+    need(inside == {"package/KazProof.ico": package[setup_file.ICON], **{n: package[n] for n in setup_file.NEEDED}}, f"{name} holds other files than the package")
+    return f"the package of this release, and {len(inside)} files of it for the setup itself"
 
 
 def guides(release: Path, about: dict) -> str:
@@ -227,7 +252,9 @@ def private(release: Path, about: dict) -> str:
     def look(name: str, data: bytes) -> None:
         nonlocal read
         read += 1
-        if data[:4] == b"PK\x03\x04":
+        if data[:4] == b"PK\x03\x04" or name.endswith(".cmd"):
+            if name.endswith(".cmd"):
+                found.extend(disclosures(name, data.partition(b"PK\x03\x04")[0].decode("utf-8"), names))
             with zipfile.ZipFile(io.BytesIO(data)) as inner:
                 for part in inner.namelist():
                     look(f"{name}/{part}", inner.read(part))
@@ -420,7 +447,7 @@ def check(release: Path, previous: Path | None, checks: Checks) -> None:
     about = checks("checksums", lambda: sums(release))
     if not about:
         return
-    for title, action in (("package", package), ("guides", guides), ("private texts", private), ("origin", origin)):
+    for title, action in (("package", package), ("setup for Windows", setup), ("guides", guides), ("private texts", private), ("origin", origin)):
         checks(title, lambda: action(release, about))
     with scratch() as place:
         samples, played = place / "guides", place / "played"

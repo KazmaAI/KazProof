@@ -1,0 +1,178 @@
+"""Build the one file that puts KazProof on a computer with Windows: KazProof-Setup-VERSION.cmd and its checksum.
+
+    python tools/setup_file.py --output FOLDER                 from the last commit
+    python tools/setup_file.py --output FOLDER --commit NAME   from another one
+
+It is a start script with a ZIP archive behind it. `src/kazproof/interfaces/window/setup.py` says why. The archive holds the package,
+the icon, and those modules of the package that the setup itself needs, so everything comes from the same commit. The same commit
+gives the same bytes on every system, with the same versions of pip and setuptools. Nothing is downloaded and nothing is installed.
+`tools/release.py` puts the same file into a release.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "tools")]
+
+WINDOW = "kazproof/interfaces/window/"
+NEEDED = ("kazproof/__init__.py", "kazproof/interfaces/__init__.py", *(WINDOW + n for n in ("__init__.py", "computer.py", "program.py", "setup.py", "setup_window.py", "web/texts/windows.en.json", "web/texts/windows.ar.json")))
+ICON = WINDOW + "web/kazproof.ico"
+GET = "winget install --id Python.Python.3.14 --exact --source winget --scope user"
+
+SCRIPT = r"""@echo off
+rem KazProof Setup @VERSION@
+rem You can read this script. A ZIP archive with the program comes after its last line, and any ZIP program opens it.
+rem The script looks for Python 3.11 or newer, and that Python opens the window of the setup out of this same file.
+rem Nothing is downloaded before you agree to the command that is shown to you.
+setlocal DisableDelayedExpansion
+title KazProof Setup
+echo.
+echo   KazProof Setup is starting. This window closes by itself.
+rem The newer launcher of Python would otherwise download one without a question.
+set "PYTHON_MANAGER_AUTOMATIC_INSTALL=false"
+set "SELF=%~f0"
+set "TEST=import sys, tkinter, venv, ensurepip; sys.exit(sys.version_info < (3, 11) or 'windowsapps' in sys.base_prefix.lower())"
+set "FOUND="
+call :find
+if "%FOUND%"=="launcher" goto launcher
+if defined FOUND goto direct
+
+set "GET=@GET@"
+for /f "tokens=2 delims=:." %%C in ('chcp') do set "PAGE=%%C"
+chcp 65001 >nul
+where winget >nul 2>nul
+if errorlevel 1 goto by_hand
+set "EN=KazProof needs Python 3.11 or newer, and it is not on this computer.||Windows can download and install it for you, from python.org. This uses the internet and needs no administrator. This command does it:||%GET%||Download and install Python now?"
+set "AR=يحتاج KazProof إلى Python 3.11 أو أحدث، وهو غير موجود على هذا الجهاز.||يستطيع Windows تنزيله وتثبيته من python.org. يستخدم ذلك الإنترنت ولا يحتاج إلى مسؤول النظام. هذا هو الأمر:||%GET%||هل تريد تنزيل Python وتثبيته الآن؟"
+call :box YesNo
+if "%ERRORLEVEL%"=="6" goto get
+echo   Nothing was installed and nothing was changed.
+goto leave
+
+:get
+echo.
+echo   %GET%
+echo.
+call %GET%
+call :find
+if "%FOUND%"=="launcher" goto launcher
+if defined FOUND goto direct
+set "EN=Python could not be installed, so KazProof was not installed.||Install Python 3.11 or newer from python.org yourself, then start this file again."
+set "AR=تعذّر تثبيت Python، ولم يُثبَّت KazProof.||ثبّت Python 3.11 أو أحدث من python.org بنفسك، ثم شغّل هذا الملف من جديد."
+call :box OK
+goto leave
+
+:by_hand
+set "EN=KazProof needs Python 3.11 or newer, and it is not on this computer. Nothing was changed.||Install Python from python.org, then start this file again."
+set "AR=يحتاج KazProof إلى Python 3.11 أو أحدث، وهو غير موجود على هذا الجهاز. لم يتغير شيء.||ثبّت Python من python.org ثم شغّل هذا الملف من جديد."
+call :box OK
+goto leave
+
+:launcher
+if defined PAGE chcp %PAGE% >nul
+start "" pyw -3 -I "%SELF%" %*
+exit /b 0
+
+:direct
+if defined PAGE chcp %PAGE% >nul
+start "" "%FOUND%" -I "%SELF%" %*
+exit /b 0
+
+:leave
+if defined PAGE chcp %PAGE% >nul
+exit /b 1
+
+:find
+py -3 -I -c "%TEST%" >nul 2>nul && set "FOUND=launcher" && exit /b
+for %%P in (python.exe) do call :try "%%~dp$PATH:P"
+for %%R in (HKCU HKLM) do for /f "tokens=2,*" %%A in ('reg query "%%R\Software\Python\PythonCore" /s /v ExecutablePath 2^>nul ^| find "REG_SZ"') do call :try "%%~dpB"
+for /d %%D in ("%LOCALAPPDATA%\Programs\Python\Python3*" "%LOCALAPPDATA%\Python\pythoncore-3*" "%ProgramFiles%\Python3*") do call :try "%%~D\"
+exit /b
+
+:try
+if defined FOUND exit /b
+if "%~1"=="" exit /b
+if not exist "%~1pythonw.exe" exit /b
+"%~1python.exe" -I -c "%TEST%" >nul 2>nul && set "FOUND=%~1pythonw.exe"
+exit /b
+
+:box
+call powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $ar = (Get-UICulture).TwoLetterISOLanguageName -eq 'ar'; $text = $(if ($ar) { $env:AR } else { $env:EN }).Replace('|', [Environment]::NewLine); $way = $(if ($ar) { 'RtlReading, RightAlign' } else { 0 }); exit [int][System.Windows.Forms.MessageBox]::Show($text, 'KazProof Setup', '%~1', 'Information', 'Button1', $way)"
+exit /b %ERRORLEVEL%
+"""
+
+BEGIN = '''"""The beginning of the setup of KazProof. An old Python can read this file as well, so that it can say what is missing."""
+import os
+import sys
+
+
+def stop(text):
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, text, u"KazProof Setup", 0x10 | 0x10000)
+    else:
+        sys.stderr.write(text + u"\\n")
+    sys.exit(1)
+
+
+if sys.version_info < (3, 11):
+    stop(u"KazProof needs Python 3.11 or newer, and this is Python %d.%d. Install a newer one from python.org, then start this file again." % sys.version_info[:2])
+try:
+    import tkinter
+except ImportError:
+    stop(u"This Python cannot open windows, because its part tcl/tk is missing. Start the installer of Python again, choose Modify, tick tcl/tk, then start this file again.")
+from kazproof.interfaces.window.setup_window import main
+
+sys.exit(main(__import__("pathlib").Path(__file__).resolve().parent))
+'''
+
+
+def name(version: str) -> str:
+    return f"KazProof-Setup-{version}.cmd"
+
+
+def script(version: str) -> bytes:
+    """Windows reads a script with its own line ends only, or it does not find every label."""
+    return SCRIPT.replace("@VERSION@", version).replace("@GET@", GET).replace("\n", "\r\n").encode("utf-8")
+
+
+def build(wheel: str, data: bytes, moment: int, commit: str) -> bytes:
+    """The setup file for a package of this name."""
+    from release import archive, held
+    package, version = held(data), wheel.split("-")[1]
+    about = {"version": version, "wheel": wheel, "commit": commit}
+    members = {"__main__.py": BEGIN.encode("ascii"), "package/about.json": json.dumps(about, sort_keys=True).encode("ascii"), f"package/{wheel}": data, "package/KazProof.ico": package[ICON], **{n: package[n] for n in NEEDED}}
+    return archive(members, moment, before=script(version))
+
+
+def main() -> int:
+    import release
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--output", type=Path, required=True, help="folder for the file")
+    parser.add_argument("--commit", default="HEAD", help="what it is built from. Changes that are not committed are not in it")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="kazproof-setup-") as place:
+        try:
+            about = release.build(args.commit, Path(place) / "release")
+        except release.Failure as problem:
+            print(problem, file=sys.stderr)
+            return 1
+        made = name(about["version"])
+        if made not in about["files"]:
+            print("this commit has no setup yet", file=sys.stderr)
+            return 1
+        data = (Path(place) / "release" / made).read_bytes()
+    args.output.mkdir(parents=True, exist_ok=True)
+    (args.output / made).write_bytes(data)
+    (args.output / f"{made}.sha256").write_bytes(f"{release.sha256(data)}  {made}\n".encode("ascii"))
+    print(f"{release.sha256(data)}  {made}  {len(data):,} bytes, from {about['commit'][:12]}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

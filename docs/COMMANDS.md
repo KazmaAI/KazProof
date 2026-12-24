@@ -24,6 +24,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 - `baseline`: [freeze](#kazproof-baseline-freeze), [verify](#kazproof-baseline-verify), [compare](#kazproof-baseline-compare), [list](#kazproof-baseline-list), [promote](#kazproof-baseline-promote), [rollback](#kazproof-baseline-rollback)
 - `change`: [check](#kazproof-change-check), [comment](#kazproof-change-comment)
 - `agent`: [serve](#kazproof-agent-serve), [skill](#kazproof-agent-skill)
+- `setup`: [show](#kazproof-setup-show), [add](#kazproof-setup-add), [remove](#kazproof-setup-remove)
 
 ## kazproof doctor
 
@@ -1397,17 +1398,50 @@ kazproof runs CONFIG [--state-dir PATH] [--json]
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 
+## kazproof setup show
+
+Show how KazProof was installed here, where it lies and what starts it
+
+```sh
+kazproof setup show [--json]
+```
+
+## kazproof setup add
+
+Put KazProof into the Start menu or on the desktop of Windows, or make the command kazproof work everywhere
+
+```sh
+kazproof setup add VALUE [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `VALUE` | What to change, for this account only. Allowed: `start-menu`, `desktop`, `command` | required |
+
+## kazproof setup remove
+
+Take one of these away again. KazProof itself stays
+
+```sh
+kazproof setup remove VALUE [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `VALUE` | What to change, for this account only. Allowed: `start-menu`, `desktop`, `command` | required |
+
 ## kazproof app
 
 Open the window of KazProof in the browser, only for this computer
 
 ```sh
-kazproof app [PROJECT] [--port N] [--no-browser] [--idle MINUTES]
+kazproof app [PROJECT] [--port N] [--window | --no-browser] [--idle MINUTES]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `PROJECT` | Project file to open first. Default is the list of projects |  |
 | `--port` | Port on this computer. Default is a free one | `0` |
+| `--window` | Open it as a window of its own, with an installed Chrome or Edge. Without one of them it opens in the usual browser | off |
 | `--no-browser` | Only print the address | off |
 | `--idle` | End by itself if the page was closed for so long and no work is left. Without it the window stays until Ctrl+C | none |

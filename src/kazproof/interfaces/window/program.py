@@ -1,0 +1,225 @@
+"""KazProof as a program of this computer: a window of its own, one at a time, and no failure that nobody sees.
+
+The Start menu runs this module with `pythonw`, which has no console. So a failure goes into a file of the settings folder and
+into a box on the screen.
+
+What others on this computer can see: the address of the page stands on the command line of the browser. Windows shows the command
+line of a program only to the same account and to administrators, Linux shows it to everybody. For this reason no address that is
+given to a browser holds the key. It holds a word that works once and for two minutes, and the page exchanges it for the key at
+once (`Window.address` in `server.py`). Who reads it later has nothing, and who is faster than the page is noticed, because
+the page then says that its address was used already.
+
+The key itself is in the memory of the server, in the page, and in the folder `browser` of the settings, where the browser keeps
+what a page stores. That folder belongs to this account. The key ends with the server.
+"""
+from __future__ import annotations
+
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import time
+import traceback
+from typing import Any
+
+from .computer import APPS, Computer, settings
+
+LOCK, NOTE, LOG, PROFILE = "window.lock", "running.json", "window.log", "browser"
+FILES = ("window.json", LOCK, NOTE, LOG, PROFILE)  # everything that the window keeps in its settings folder
+IDLE = "5"  # minutes that the server waits for a page after the window was closed
+LARGE = 200_000  # bytes of the log, then it begins anew
+MODULE = "kazproof.interfaces.window.program"
+STARTED = ("-E", "-P", "-m", MODULE)  # neither variables of the computer nor files of the folder it was started in change what is loaded
+CHOSEN = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice"
+BROWSERS = {"chrome.exe": "Google/Chrome/Application/chrome.exe", "msedge.exe": "Microsoft/Edge/Application/msedge.exe"}
+ELSEWHERE = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")
+QUIET = ("--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-networking", "--disable-component-update", "--disable-background-mode")
+
+
+# Its own window ------------------------------------------------------------------------------
+
+def browser(computer: Computer) -> Path | None:
+    """An installed Chrome or Edge, first the one that this person uses. Other browsers cannot open a page as a window of its own."""
+    if not computer.windows:
+        found = [shutil.which(n) for n in ("google-chrome", "microsoft-edge", "chromium", "chromium-browser")]
+        return next((Path(p) for p in (*found, *ELSEWHERE) if p and Path(p).is_file()), None)
+    chosen = computer.registry.read(CHOSEN, "ProgId")
+    names = sorted(BROWSERS, key=lambda n: n != ("chrome.exe" if chosen and "chrome" in str(chosen[0]).lower() else "msedge.exe"))
+    for name in names:
+        listed = [computer.registry.read(rf"{APPS}\{name}", "", everyone=e) for e in (False, True)]
+        usual = [Path(root, BROWSERS[name]) for v in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)") if (root := computer.environ.get(v))]
+        for path in (*(Path(str(x[0]).strip('"')) for x in listed if x), *usual):
+            if path.name.lower() == name and path.is_file():
+                return path
+    return None
+
+
+def own_window(computer: Computer, address: str) -> int | None:
+    """Open the address as a window without tabs, and return the number of the program. None if no browser here can do that."""
+    found = browser(computer)
+    if found is None:
+        return None
+    try:
+        return computer.start([found, f"--app={address}", f"--user-data-dir={computer.settings / PROFILE}", "--window-size=1280,860", *QUIET])
+    except OSError:
+        return None
+
+
+def bring_forward(number: int) -> bool:
+    """Show the open window of the browser with this number. Its title has to be ours as well, because the number can belong to another program by now."""
+    if os.name != "nt" or not number:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    user, found = ctypes.windll.user32, []
+
+    def look(window: int, _: int) -> bool:
+        owner, title = wintypes.DWORD(), ctypes.create_unicode_buffer(512)
+        user.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(owner))
+        if owner.value == number and user.IsWindowVisible(wintypes.HWND(window)):
+            user.GetWindowTextW(wintypes.HWND(window), title, 512)
+            if "KazProof" in title.value:
+                found.append(window)
+        return not found
+    user.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(look), 0)
+    if not found:
+        return False
+    window = wintypes.HWND(found[0])
+    if user.IsIconic(window):
+        user.ShowWindow(window, 9)
+    return bool(user.SetForegroundWindow(window))
+
+
+# One at a time -------------------------------------------------------------------------------
+
+class Only:
+    """Held by the one window of a settings folder. The system lets go of it when the program ends in any way, so an old one can never be in the way."""
+
+    def __init__(self, place: Path):
+        self.path, self.handle = place / LOCK, -1
+
+    def take(self) -> bool:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        handle = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(handle)
+            return False
+        self.handle = handle
+        return True
+
+    def give_back(self) -> None:
+        if self.handle >= 0:
+            (self.path.parent / NOTE).unlink(missing_ok=True)
+            os.close(self.handle)
+            self.handle = -1
+
+
+def note(place: Path, **facts: Any) -> None:
+    """Where the window can be found, for a second start. Only this account can read it, and whoever answers at the port has to prove that it knows the secret."""
+    from ...storage.blobs import write_atomic
+    write_atomic(place / NOTE, json.dumps(facts).encode("utf-8"))
+
+
+def noted(place: Path) -> dict[str, Any]:
+    try:
+        found = json.loads((place / NOTE).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    fits = isinstance(found, dict) and type(found.get("port")) is int and 0 < found["port"] < 65536 and isinstance(found.get("secret"), str) and type(found.get("browser", 0)) is int
+    return found if fits else {}
+
+
+def running(place: Path, ask: Any, project: str = "", *, seconds: float = 10.0) -> tuple[str, dict[str, Any]] | None:
+    """The address of the window that is open already, and its note. The other one may still be starting, so this waits a little."""
+    until = time.monotonic() + seconds
+    while True:
+        if (found := noted(place)) and (address := ask(found["port"], found["secret"], project)):
+            return address, found
+        if time.monotonic() > until:
+            return None
+        time.sleep(0.2)
+
+
+# Without a console ---------------------------------------------------------------------------
+
+BOX = {"en": ("KazProof had to end", "{reason}\n\nYour projects and everything that was stored are kept. Start KazProof again. If this happens again, this file says more:\n{file}"),
+       "ar": ("توقف KazProof", "{reason}\n\nتبقى مشاريعك وكل ما حُفظ. شغّل KazProof من جديد. إذا تكرر ذلك فتجد التفاصيل في هذا الملف:\n{file}")}
+
+
+def box(title: str, text: str) -> None:
+    if os.name != "nt":
+        return
+    import ctypes
+    ctypes.windll.user32.MessageBoxW(None, text, title, 0x10 | 0x10000 | (0x180000 if title == BOX["ar"][0] else 0))  # an error, in front, and from right to left
+
+
+class Log(io.TextIOBase):
+    """The error output of a program without a console. A disk that is full must not end it."""
+
+    def __init__(self, path: Path):
+        self.path, self.said = path, ""
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.is_file() and path.stat().st_size > LARGE:
+                path.unlink()
+        except OSError:
+            pass
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, text: str) -> int:
+        self.said = (self.said + text)[-4000:]
+        try:
+            with open(self.path, "a", encoding="utf-8", errors="replace") as file:
+                file.write(text)
+        except OSError:
+            pass
+        return len(text)
+
+
+def language(place: Path) -> str:
+    """The language of the window, read without the rest of the program because that may be what is broken."""
+    try:
+        chosen = json.loads((place / "window.json").read_text(encoding="utf-8"))["language"]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        chosen = ""
+    if chosen in BOX:
+        return chosen
+    try:
+        import ctypes
+        return "ar" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 1 else "en"
+    except (AttributeError, OSError):
+        return "en"
+
+
+def main(argv: list[str] | None = None, *, tell: Any = box) -> int:
+    """What the Start menu starts. The same as `kazproof app --window`, for somebody who sees no console."""
+    place, log = settings(), Log(settings() / LOG)
+    with open(os.devnull, "w", encoding="utf-8") as nowhere, redirect_stdout(nowhere), redirect_stderr(log):  # The address on the usual output holds the key. It gets into no file.
+        try:
+            from .. import cli
+            code = cli.main(["app", "--window", "--idle", IDLE, *(sys.argv[1:] if argv is None else argv)])
+            reason = log.said.strip().removeprefix("kazproof: ")
+        except (Exception, SystemExit) as problem:  # A part of the program is missing, or it has a defect. Nobody would ever know.
+            code, reason = 4, f"{type(problem).__name__}: {problem}"
+            log.write(traceback.format_exc())
+        if code:
+            log.write(f"ended with {code} at {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+            title, text = BOX[language(place)]
+            tell(title, text.format(reason=reason[-600:], file=log.path))
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

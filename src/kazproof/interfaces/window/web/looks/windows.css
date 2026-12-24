@@ -1,1 +1,2 @@
 /* What only the pages of the area windows need. Colors come from look.css. */
+.starts > .card { display: flex; flex-direction: column; } .starts > .card > .row { margin-block-start: auto; padding-block-start: 8px; } .starts h3 .icon { color: var(--brand); margin-inline-end: 4px; }
