@@ -4,7 +4,9 @@ from __future__ import annotations
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+import hashlib
 import hmac
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
@@ -21,7 +23,7 @@ from typing import Any
 from urllib.parse import quote, unquote
 
 from ...app.outcome import Outcome
-from ...domain.errors import Conflict, InvalidInput, KazProofError, NotFound
+from ...domain.errors import Conflict, InvalidInput, KazProofError, NotFound, NotPermitted
 from .actions import Action, Context, every
 from .home import Home
 from .jobs import Jobs, failure, shown
@@ -36,6 +38,9 @@ LINES, STRANGERS = 64, 48  # connections at a time, and how many of them may bel
 OFFERED, OFFERED_FOR = 200, 8 * 3600.0  # files that the page may fetch, and for how many seconds
 SHOWN, SHOWN_FOR = 20, 600.0  # the same for reports that a frame of the page shows
 SLEEPY = 150.0  # A browser lets a hidden page speak only about once a minute.
+LEFT = 90.0  # after a page said that it closes. Another one that is still open speaks within this time
+FRESH = 120.0  # seconds in which an address that works once has to be opened
+DOOR, NOTE = ("enter", "knock"), 100_000  # what somebody may ask who does not have the key yet, and the bytes for it
 ONCE = ("Host", "Origin", "Content-Length", "Content-Type", "Expect", "X-KazProof-Key", "X-KazProof-Title", "X-KazProof-Place", "Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest")
 POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 REPORT = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"  # A report runs no script and reaches nobody.
@@ -91,6 +96,9 @@ class Window:
         self.seen = time.monotonic()
         self.beats = False  # whether a page says from time to time that it is still open
         self.over = threading.Event()
+        self.secret = secrets.token_urlsafe(32)  # proves to a second start that this is the window it looks for
+        self.words: OrderedDict[str, float] = OrderedDict()  # each one opens the page one time
+        self.port, self.entered, self.left = 0, 0, 0.0
         self.web = {f"/{p.relative_to(WEB).as_posix()}": p for p in sorted(WEB.rglob("*")) if p.suffix in KINDS}
 
     def offer(self, path: Path, name: str) -> str:
@@ -137,8 +145,57 @@ class Window:
         file = self.web.get("/index.html" if path == "/" else path)
         return (KINDS[file.suffix], file.read_bytes()) if file else None
 
+    def fragment(self, first: str, page: str) -> str:
+        """Look and language stand in it only if they were chosen, so that the first picture is right."""
+        chosen = "".join(f"&{k}={quote(v, safe='')}" for k, v in (("look", self.home.look), ("language", self.home.language)) if v and v != "system")
+        return f"http://{HOST}:{self.port}/#{first}&page={quote(page, safe='')}{chosen}"
+
+    def address(self, page: str = "/") -> str:
+        """An address for a browser that is started here. Its word works once and for a short time, because the command line of a program and the history of a browser keep it."""
+        word = secrets.token_urlsafe(32)
+        self.words[word] = time.monotonic()
+        while len(self.words) > OFFERED:
+            self.words.popitem(last=False)
+        return self.fragment(f"once={word}", page)
+
+    def enter(self, given: Any) -> dict[str, Any]:
+        """The key of this start for a word that works once."""
+        made = self.words.pop(given["once"], None) if isinstance(given, dict) and isinstance(given.get("once"), str) else None
+        if made is None or time.monotonic() - made > FRESH:
+            raise NotPermitted("this address was used already or is too old, open KazProof again")
+        self.entered += 1
+        return {"key": self.key}
+
+    def knock(self, given: Any) -> dict[str, Any]:
+        """A second start asks for an address. Both sides prove that they know the secret of the note, and neither one says it."""
+        nonce, project, proof = (given.get(k) if isinstance(given, dict) else None for k in ("nonce", "project", "proof"))
+        if not (isinstance(nonce, str) and isinstance(project, str) and isinstance(proof, str) and proof.isascii()) or not hmac.compare_digest(proof, proven(self.secret, "ask", nonce, project)):
+            raise NotPermitted("this is no second start of KazProof")
+        found = self.address(f"/project/{self.home.remember(Path(project))['id']}" if project else "/")
+        return {"address": found, "proof": proven(self.secret, "answer", nonce, found)}
+
     def close(self, wait: float = 5.0) -> bool:
         return self.jobs.close(wait)
+
+
+def proven(secret: str, *words: str) -> str:
+    return hmac.new(secret.encode("utf-8"), json.dumps(words).encode("ascii"), hashlib.sha256).hexdigest()
+
+
+def knock(port: int, secret: str, project: str = "", *, wait: float = 5.0) -> str | None:
+    """The address that the open window gives to a second start, or None if nobody answers who knows the secret. Another program can have the port by now, and it learns nothing that it could use."""
+    nonce = secrets.token_urlsafe(16)
+    line = HTTPConnection(HOST, port, timeout=wait)
+    try:
+        line.request("POST", "/api/knock", json.dumps({"nonce": nonce, "project": project, "proof": proven(secret, "ask", nonce, project)}))
+        told = json.loads(line.getresponse().read(NOTE))
+        address, proof = (told.get(k) if isinstance(told, dict) else None for k in ("address", "proof"))
+        fits = isinstance(address, str) and isinstance(proof, str) and proof.isascii() and hmac.compare_digest(proof, proven(secret, "answer", nonce, address))
+        return address if fits and address.startswith(f"http://{HOST}:{port}/#") else None
+    except (OSError, HTTPException, ValueError, RecursionError):
+        return None
+    finally:
+        line.close()
 
 
 class Patient(io.RawIOBase):
@@ -341,12 +398,13 @@ class Handler(BaseHTTPRequestHandler):
         self._refuse(404, "there is no such address")
 
     def _post(self) -> None:
-        if not self._own() or not self._known():
-            return self._refuse(403, "open KazProof again, this page belongs to an earlier start")
-        length = self.headers.get("Content-Length", "")
-        if not length.isdecimal() or not length.isascii() or len(length) > 12 or int(length) > BODY:
-            return self._refuse(413, f"a request has at most {BODY} bytes and says how many")
         parts = self.path.split("/")[2:] if self.path.startswith("/api/") else []
+        door = len(parts) == 1 and parts[0] in DOOR
+        if not self._own() or not self._known() and not door:
+            return self._refuse(403, "open KazProof again, this page belongs to an earlier start")
+        length, most = self.headers.get("Content-Length", ""), NOTE if door else BODY
+        if not length.isdecimal() or not length.isascii() or len(length) > 12 or int(length) > most:
+            return self._refuse(413, f"a request has at most {most} bytes and says how many")
         if len(parts) not in (1, 2, 3):
             return self._refuse(404, "there is no such address")
         if self.expects:
@@ -361,6 +419,14 @@ class Handler(BaseHTTPRequestHandler):
         if len(data) != int(length):
             return self._refuse(400, "this request was cut off")  # What came could mean something else than the whole.
         given = _read(data)
+        if door:
+            try:
+                return self._json({"ok": True, **getattr(self.window, parts[0])(given)})
+            except KazProofError as problem:  # They cannot have the key yet, and this sentence is for them.
+                return self._refuse(403, str(problem))
+        if parts == ["bye"]:
+            self.window.left = self.window.seen
+            return self._json({"ok": True})
         if parts == ["quit"]:
             self.close_connection = True
             self._json({"ok": True, **self.window.quit(isinstance(given, dict) and given.get("anyway") is True)})
@@ -465,18 +531,19 @@ class Local(ThreadingHTTPServer):
 
 
 def listen(window: Window, port: int = 0) -> Local:
-    return Local((HOST, port), type("Bound", (Handler,), {"window": window}))
+    server = Local((HOST, port), type("Bound", (Handler,), {"window": window}))
+    window.port = server.server_port
+    return server
 
 
 def address(server: Local, page: str = "/") -> str:
-    """The key stands in the fragment, which a browser sends to nobody. The page takes it out of the address at once. Look and language stand there only if they were chosen, so that the first picture is right."""
+    """For the terminal of this person, and good until the window ends. The key stands in the fragment, which a browser sends to nobody. The page takes it out of the address at once. A browser that is started here gets `Window.address` instead."""
     window = server.RequestHandlerClass.window
-    chosen = "".join(f"&{k}={quote(v, safe='')}" for k, v in (("look", window.home.look), ("language", window.home.language)) if v and v != "system")
-    return f"http://{HOST}:{server.server_port}/#key={window.key}&page={quote(page, safe='')}{chosen}"
+    return window.fragment(f"key={window.key}", page)
 
 
 def serve(window: Window, *, port: int = 0, page: str = "/", show: Callable[[str], None], idle: float | None = None, tell: Callable[[str], Any] = lambda text: None, wait: float = 15.0) -> None:
-    """Until the person quits, presses Ctrl+C, or closed the page `idle` seconds ago and no work is left."""
+    """Until the person quits, presses Ctrl+C, or closed the page `idle` seconds ago and no work is left. It ends sooner if the page could say that it closes."""
     server = listen(window, port)
     thread = threading.Thread(target=server.serve_forever, args=(0.1,), name="kazproof-window", daemon=True)
     thread.start()
@@ -488,7 +555,8 @@ def serve(window: Window, *, port: int = 0, page: str = "/", show: Callable[[str
             if now - before > 10:
                 window.seen = now  # The computer slept, and the page could not speak.
             before = now
-            if idle is not None and now - window.seen > (max(idle, SLEEPY) if window.beats else idle) and not window.jobs.busy():
+            closed = window.left == window.seen and now - window.left > LEFT  # Nobody has asked for anything since the page went.
+            if idle is not None and (closed or now - window.seen > (max(idle, SLEEPY) if window.beats else idle)) and not window.jobs.busy():
                 break
     finally:
         try:

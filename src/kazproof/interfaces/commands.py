@@ -681,6 +681,17 @@ def register(commands) -> None:
     cmd.set_defaults(rest=rest)
     cmd.add_argument("--limit", type=int, default=recalling.SHOWN, metavar="N", help=f"at most N changes, 1 to {recalling.MOST}. Default is {recalling.SHOWN}")
     cmd.add_argument("--before", type=int, metavar="NUMBER", help="only changes before this one")
+    group = commands.add_parser("setup", help="show how KazProof was installed on this computer, and add or remove what starts it",
+                                description="What starts KazProof on this computer.").add_subparsers(dest="action", required=True)
+    _add(group, "show", "show how KazProof was installed here, where it lies and what starts it", _setup, config=False)
+    for word, text in (("add", "put KazProof into the Start menu or on the desktop of Windows, or make the command kazproof work everywhere"), ("remove", "take one of these away again. KazProof itself stays")):
+        cmd = _add(group, word, text, _setup, config=False)
+        cmd.add_argument("what", choices=("start-menu", "desktop", "command"), help="what to change, for this account only")
+
+
+def _setup(args: argparse.Namespace) -> Outcome:
+    from .window import installed
+    return installed.show() if args.action == "show" else getattr(installed, args.action)(args.what)
 
 
 def execute(args: argparse.Namespace) -> Outcome:

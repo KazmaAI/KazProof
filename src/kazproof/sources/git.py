@@ -45,7 +45,7 @@ def call(root: Path, *args: str, answers: Collection[int] = (0,), **environment:
     """Exit code and output. `answers` are the codes that are an answer and not a failure."""
     try:
         done = subprocess.run(_command(root, *args), env=_environment(**environment), stdin=subprocess.DEVNULL, capture_output=True,
-                              timeout=TIMEOUT, check=False)
+                              timeout=TIMEOUT, check=False, creationflags=programs.unseen())
     except subprocess.TimeoutExpired:
         raise Incomplete(f"git {args[0]} did not finish in {TIMEOUT} seconds") from None
     if done.returncode not in answers:
@@ -88,7 +88,7 @@ def read_objects(root: Path, names: list[str]) -> Iterator[bytes]:
     if not names:
         return
     with subprocess.Popen(_command(root, "cat-file", "--batch"), env=_environment(), stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=programs.unseen()) as process:
         assert process.stdin and process.stdout
         try:
             for name in names:

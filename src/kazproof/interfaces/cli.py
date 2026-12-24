@@ -10,14 +10,15 @@ from pathlib import Path
 import signal
 import sys
 import threading
-from typing import TYPE_CHECKING
+import time
+from typing import TYPE_CHECKING, Any
 
 from .. import __version__
 from ..app import find, focus, summary
 from ..app.outcome import Outcome, printable
 from ..app.workspace import open_store
 from ..compare.pages import compare
-from ..domain.errors import InvalidInput, KazProofError
+from ..domain.errors import Conflict, InvalidInput, KazProofError
 from ..domain.ledger import Row
 from ..observe.impact import Hunk, impact
 from ..project import doctor, load_project
@@ -27,6 +28,8 @@ from ..sources.bundle import read_bundle
 
 if TYPE_CHECKING:
     from .window.home import Home
+
+LATE = 25.0  # seconds until a window that did not come is replaced by the usual browser
 
 
 def parser() -> argparse.ArgumentParser:
@@ -77,7 +80,9 @@ def parser() -> argparse.ArgumentParser:
     cmd = commands.add_parser("app", help=text, description=text, allow_abbrev=False)
     cmd.add_argument("project", type=Path, nargs="?", help="project file to open first. Default is the list of projects")
     cmd.add_argument("--port", type=int, default=0, metavar="N", help="port on this computer. Default is a free one")
-    cmd.add_argument("--no-browser", action="store_true", help="only print the address")
+    either = cmd.add_mutually_exclusive_group()
+    either.add_argument("--window", action="store_true", help="open it as a window of its own, with an installed Chrome or Edge. Without one of them it opens in the usual browser")
+    either.add_argument("--no-browser", action="store_true", help="only print the address")
     cmd.add_argument("--idle", type=float, metavar="MINUTES", help="end by itself if the page was closed for so long and no work is left. Without it the window stays until Ctrl+C")
     return root
 
@@ -173,10 +178,12 @@ def show(path: Path) -> None:
     show_address(path.resolve().as_uri(), path.name)
 
 
-def show_address(address: str, told: str = "the address") -> None:
+def show_address(address: str, told: str = "the address") -> bool:
     import webbrowser
-    if not webbrowser.open(address):
-        print(printable(f"kazproof: no browser could be started, open {told} yourself"), file=sys.stderr)
+    if done := webbrowser.open(address):
+        return done
+    print(printable(f"kazproof: no browser could be started, open {told} yourself"), file=sys.stderr)
+    return False
 
 
 def parse(root: argparse.ArgumentParser, argv: list[str] | None) -> argparse.Namespace:
@@ -236,16 +243,50 @@ def pressed(own: Home, project: Path | None, words: list[str]) -> Outcome:
 
 def window(args: argparse.Namespace) -> int:
     """Every button is a command for a project, see `pressed`."""
-    from .window import home, server
+    from .window import home, program, server
+    from .window.computer import here
+
+    place, computer = home.folder(), here()
+
+    def bring(address: str, facts: dict[str, Any]) -> bool:
+        """Open the window of its own or the usual browser, and note which program shows it."""
+        if args.window and (number := program.own_window(computer, address)):
+            program.note(place, **{**facts, "opened": time.time(), "browsers": [*facts.get("browsers", []), number][-9:]})  # A browser that runs already takes the page over, and the new number is gone.
+            return True
+        if not show_address(address) and args.window:
+            raise InvalidInput("no browser could be started")  # Whoever asked for a window may see no console.
+        return False
 
     def show(address: str) -> None:
         emit(f"KazProof is open at {address}\nThis address works only on this computer and until the window ends. Press Ctrl+C here to end it.")
-        if not args.no_browser:
-            show_address(address)
+        facts = {"port": served.port, "secret": served.secret}
+        program.note(place, **facts, opened=time.time() if args.window else 0)
+        if not args.no_browser and bring(served.address(page), facts):
+            late = threading.Timer(LATE, lambda: served.entered or show_address(served.address(page)))  # An installed browser can still refuse to open a window.
+            late.daemon = True
+            late.start()
+
+    def again(project: Path | None) -> int:
+        """KazProof runs already. This start only brings its window, and ends."""
+        found = program.running(place, server.knock, str(project) if project else "")
+        if found is None:
+            raise Conflict("KazProof runs already and gives no answer. Wait two minutes and start it again. If that does not help, sign out of the computer and in again")
+        address, facts = found
+        emit(f"KazProof is open already{f' at {address}' if args.no_browser else ', its window comes up'}")
+        if not args.no_browser and not (args.window and not project and program.forward(place)):
+            bring(address, program.noted(place) or facts)
+        return 0
+    only = program.Only(place)
     try:
-        own = home.Home(home.folder())
-        page = f"/project/{own.remember(args.project.absolute())['id']}" if args.project else "/"
-        server.serve(server.Window(own, partial(pressed, own)), port=args.port, page=page, show=show, idle=args.idle * 60 if args.idle else None, tell=emit)
+        project = args.project.absolute() if args.project else None
+        if project:
+            load_project(project)
+        if not only.take():
+            return again(project)
+        own = home.Home(place)
+        page = f"/project/{own.remember(project)['id']}" if project else "/"
+        served = server.Window(own, partial(pressed, own))
+        server.serve(served, port=args.port, page=page, show=show, idle=args.idle * 60 if args.idle else None, tell=emit)
     except KazProofError as error:
         print(printable(f"kazproof: {error}"), file=sys.stderr)
         return error.exit_code
@@ -254,6 +295,8 @@ def window(args: argparse.Namespace) -> int:
         return 2
     except KeyboardInterrupt:
         return 0  # This is how a person closes it.
+    finally:
+        only.give_back()
     return 0
 
 
