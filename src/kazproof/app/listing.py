@@ -20,7 +20,7 @@ from ..sources import files, git
 from ..sources.manifest import READ, UNKNOWN, Entry, Manifest, diff
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, upcoming
-from .auditing import LACKING, assessor, lacks
+from .auditing import assessor, lacks
 from .capture import current_view, latest_snapshot, pick, read_at, unread
 from .outcome import Outcome, count
 from .workspace import located, made, open_store

@@ -51,6 +51,10 @@ class ReviewCase(WindowCase, DeskCase):
     def do(self, name: str, ident: str, *, state: str = "done", reason: str = "Read both", **given) -> dict:
         return self.job(f"review.{name}", project=self.project, id=ident, reason=reason, state=state, **given)
 
+    def without(self, text: str) -> str:
+        """The place of a statement that no evidence is named for."""
+        return next(x["occurrence"] for x in self.ask("review.lacking", project=self.project, what="evidence")["result"]["statements"] if text in x["text"])
+
     def last(self) -> int:
         with Store.open(load_project(self.config).state, readonly=True) as store:
             return store.last_event()
@@ -106,10 +110,6 @@ class ActionTests(ReviewCase):
         self.do("remove", "occ:letters-en")
         with Store.open(load_project(self.config).state, readonly=True) as store:
             self.assertEqual(store.get("occ:letters-en").state, "removed")
-
-    def without(self, text: str) -> str:
-        """The place of a statement that no evidence is named for."""
-        return next(x["occurrence"] for x in self.ask("review.lacking", project=self.project, what="evidence")["result"]["statements"] if text in x["text"])
 
     def test_naming_evidence_gives_the_record_of_the_console(self):
         whole = self.base.parent / f"{self.base.name}-whole"
@@ -174,6 +174,8 @@ class ActionTests(ReviewCase):
                 with Store.open(load_project(self.config).state, readonly=True) as store:
                     now = [x for x in store.heads("decision") if x.occurrence.startswith(ident) and x.question == "behavior"]
                 self.assertEqual([(x.verdict, x.reason) for x in now], [(told["verdict"], told["reason"])])
+                weak = [x["occurrence"] for x in self.ask("review.lacking", project=self.project, what="proof")["result"]["statements"]]
+                self.assertEqual(ident in weak, told["verdict"] == "insufficient")  # It is in no other list, and still keeps the check incomplete.
                 self.do("unlink", ident)
 
     def test_statements_without_evidence_are_those_that_the_check_counts(self):
@@ -420,6 +422,29 @@ class PageTests(ReviewCase):
         self.ready("document.querySelector('.empty')")
         for name in ("none", "none.about", "open.confirmed", "open.unlinked"):
             self.assertIn(say(name), self.page.text("#page"))
+
+    def test_evidence_is_named_and_removed_with_the_mouse(self):
+        ident = self.without(EN)
+        for language in ("en", "ar"):
+            with self.subTest(language):
+                self.open(f"/statement/{ident}", language)
+                self.page.click(".review-evidence button", say("link.add", language))
+                self.page.click(".review-form a, .review-form button", "settings.toml")
+                self.page.wait("!!document.querySelector('.review-parts input[type=radio]')")
+                self.page.fill(".review-form textarea", "Read it")
+                self.page.click(".review-form button", say("link.save", language))
+                self.page.wait(f"document.querySelector('.content').innerText.includes({json.dumps(say('link.part.missing', language))})")  # No place is chosen, so nothing was sent.
+                self.assertEqual(self.looked(ident)["links"], [])
+                self.page.js("document.querySelector('.review-parts input[type=radio]').click()")
+                self.page.click(".review-form button", say("link.save", language))
+                self.page.wait("!!document.querySelector('[data-outlook]')")
+                self.assertIn(say("link.unsaid", language), self.page.text(".review-evidence"))  # The name of this setting does not say whether 14 is the most.
+                self.page.click(".review-evidence button", say("unlink", language))
+                self.page.fill("dialog textarea", "Another place")
+                self.page.click("dialog button.primary", say("unlink", language))
+                self.page.wait("!document.querySelector('dialog') && !document.querySelector('.review-links') && !!document.querySelector('.review-evidence')")
+                self.assertEqual(self.looked(ident)["links"], [])
+                self.assertIn(say("linked.none", language), self.page.text(".review-past"))
 
     def test_the_answers_are_in_sight(self):
         """Whoever opens a piece sees at once what they can answer. Two buttons at the lower edge show the first answers, until the answers themselves are there."""

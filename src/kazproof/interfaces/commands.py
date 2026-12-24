@@ -263,7 +263,7 @@ def register(commands) -> None:
     cmd.add_argument("--source", metavar="ID", help="only statements in this source")
     cmd.add_argument("--path", metavar="PAGE", help="only statements on this page")
     cmd.add_argument("--disposition", choices=["checkable", "procedure", "narrative", "example", "unclassified"], help="only statements of this kind")
-    cmd.add_argument("--lacking", choices=listing.LACKING, help="only statements that kept the last check incomplete. evidence: they need some and had none. proof: their evidence does not show enough")
+    cmd.add_argument("--lacking", choices=auditing.LACKING, help="only statements that kept the last check incomplete. evidence: they need some and had none. proof: their evidence does not show enough")
     _paged(cmd, "only statements with these words", None)
     cmd = _add(commands, "claims", "record hand-written claims, evidence selectors and their locations",
                lambda a: authoring.record_claims(a.config, a.claims, name=a.name, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))

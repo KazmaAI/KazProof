@@ -6,7 +6,7 @@ from dataclasses import replace
 import re
 from typing import Any
 
-from ....app import listing
+from ....app import auditing
 from ....app.outcome import Outcome
 from ....app.searching import KINDS, STATES
 from ....app.showing import SORTS, VERDICTS
@@ -106,7 +106,7 @@ ACTIONS: tuple[Action, ...] = (
            "impact": words("What the mistake does to readers"), "until": words("Day on which it opens again")}, _triage, NEEDS, long=True),
     Action("review.withdraw", "The finding was wrong, as another person said before", WHY, lambda c, g: _answer(c, g, "withdraw"), NEEDS, long=True),
     Action("review.remove", "A statement that is no longer found was removed on purpose", WHY, lambda c, g: _answer(c, g, "remove"), NEEDS, long=True),
-    Action("review.lacking", "Statements that kept the last check incomplete: without evidence, or with evidence that does not show enough", {**IDENT, **PAGED, "what": {"type": "string", "enum": list(listing.LACKING)}}, _lacking, ("project", "what")),
+    Action("review.lacking", "Statements that kept the last check incomplete: without evidence, or with evidence that does not show enough", {**IDENT, **PAGED, "what": {"type": "string", "enum": list(auditing.LACKING)}}, _lacking, ("project", "what")),
     Action("review.files", "Files in which the evidence can stand, and the sources that hold them", {**IDENT, **PAGED, "source": words("Only this source")}, _files, ("project",)),
     Action("review.parts", "What was read from one file, part by part", {**IDENT, "source": words("Its source"), "path": words("Its path in the source"), "find": PAGED["find"], "skip": PAGED["skip"]}, _parts, ("project", "source", "path")),
     Action("review.link", "Say which evidence answers a question about a statement", {**WHY, "source": words("Source that holds the evidence"), "path": words("File in that source"), "way": {"type": "string", "enum": list(WAYS)}, "what": words("The key, the exact words, the lines or the name"),
