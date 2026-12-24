@@ -64,11 +64,11 @@ class SentenceTests(unittest.TestCase):
 REFUSING = [f"app/{x}.py" for x in "answering approving auditing baselines fixing grouping keeping linking listing proving reading reporting reviewing searching settings showing starting verifying workspace".split()] + ["review/edits.py", "review/recorded.py", "review/rewrite.py", "interfaces/cli.py"] \
     + [f"interfaces/window/{x}.py" for x in ("home", "jobs", "needs", "server", *(f"actions/{y}" for y in "__init__ approve correct needs reports results review start".split()))]
 STORING = [f"app/{x}.py" for x in "auditing authoring capture comparing extracting findings fixing grouping importing linking observing pairing projecting proving rehearsing reviewing surface verifying".split()] + ["evidence/assess.py", "evidence/authority.py", "storage/store.py"]
-READING = [f"extract/{x}.py" for x in "documents drawing layout markdown office pdf scans sheets slides transcript word".split()] + [f"sources/{x}.py" for x in "files live manifest transcripts".split()] + ["evidence/stated.py"]
-TOLD = ("problem", "Note", "Malformed", "Gap", "_Gap", "Entry", "Unwritable", "Problem")
+READING = [f"extract/{x}.py" for x in "documents drawing layout markdown office pdf scans sheets slides transcript word".split()] + [f"sources/{x}.py" for x in "files live manifest transcripts".split()] + ["evidence/stated.py", "extract/statements.py"]
+TOLD = ("problem", "Note", "Malformed", "Gap", "_Gap", "Entry", "Unwritable", "Problem", "_tell", "Region", "Statement", "replace")
 # Not for people in the window: requests that a page never sends, defects, and words that are no sentence.
 ELSEWHERE = {"related limit must be non-negative", "there is no action {}", "{} takes long and has to be started", "the request is no JSON", "a name stands twice", "{} is no number", "two actions are called {}", "another form", "too slow", "this is no second start of KazProof", "looking never starts {} {}",
-             "explain expects a claim, occurrence, decision or finding ID", "remaining work", "commit {}", "{} {}", "{}: {}", "{}{}. {}", "{}. {}", "{}/{}: {}", "{}{}", "a layout", "the file", "the request", "described for {}", "the example brings its own documents and languages, name nothing else for it"}
+             "explain expects a claim, occurrence, decision or finding ID", "remaining work", "commit {}", "{} {}", "{}: {}", "{}{}. {}", "page {}", "{}. {}", "{}/{}: {}", "{}{}", "a layout", "the file", "the request", "described for {}", "the example brings its own documents and languages, name nothing else for it"}
 
 
 def shapes(node: ast.AST) -> list[str]:
@@ -94,14 +94,18 @@ def written(path: str, code: str | None = None) -> set[str]:
         given: list[ast.AST] = []
         if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and path in REFUSING:
             given = node.exc.args[:1]
+        elif isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "GAPS" and isinstance(node.value, ast.Dict):
+            given = node.value.values
+        elif isinstance(node, ast.Return) and isinstance(node.value, (ast.Tuple, ast.IfExp)) and path == "extract/statements.py":
+            given = [z for x in ast.walk(node.value) if isinstance(x, ast.Tuple) for z in x.elts[1:]]
         elif isinstance(node, ast.Call):
             name = getattr(node.func, "id", getattr(node.func, "attr", ""))
-            if name in TOLD and path not in STORING or name == "Unwritable":
+            if name in TOLD and (name != "replace" or path == "extract/statements.py") and path not in STORING or name == "Unwritable":
                 given = [*node.args, *(k.value for k in node.keywords)]
             elif path in STORING:
                 given = [k.value for k in node.keywords if k.arg in ("reason", "note")]
         found.update(x for y in given for x in shapes(y))
-    return {x for x in found if " " in x.strip() and "--" not in x and x not in ELSEWHERE}
+    return {x for x in (re.sub(r"\{\w+\}", "{}", y) for y in found) if " " in x.strip() and "--" not in x and x not in ELSEWHERE}
 
 
 KNOWN = {re.sub(r"\{\w+\}", "{}", x) for x in ALL}
@@ -134,6 +138,10 @@ class FixedTests(unittest.TestCase):
         self.assertEqual(bare(sentence("Rana wrote a part of this correction, somebody else has to approve it")), "شارك «Rana» في كتابة هذا التصحيح. يجب أن يوافق عليه شخص آخر.")
         self.assertEqual(sentence("The sentence states more than one value. The evidence contradicts the statement again."), "تذكر الجملة أكثر من قيمة واحدة. عادت الأدلة تخالف العبارة.")
         self.assertIn("\u20662026-12-24", sentence("Evaluated at 2026-12-24T10:00:00Z"))
+
+    def test_two_documents_that_disagree(self):
+        self.assertEqual(sentence("value: at most 21 days / at most 25 days"), f"القيمة: {value('at most 21 days')} / {value('at most 25 days')}")
+        self.assertEqual(bare(sentence("statement: Only librarians. / not on help/en/loans.md")), "العبارة: Only librarians. / غير موجودة في help/en/loans.md")
 
     def test_what_a_person_wrote_stays(self):
         for text in ("The page is wrong", "It is closed", "Rana is right, because the policy says so", "We agreed on this. The evidence contradicts the statement again.", "The office is open"):

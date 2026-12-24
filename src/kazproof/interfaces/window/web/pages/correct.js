@@ -409,7 +409,7 @@ function report(app, fix, cause, found, here) {
 function proof(app, x) {
   const good = x.outcome === "verified", rows = x.places, notes = x.receipts.flatMap((y) => y.limitations), read = rows.filter((y) => y.verdict === "inspected").length;
   const former = (y) => state(y.control === "contradicted" ? "ok" : "warn", app.t(y.witness ? "correct.proof.witness" : y.control === "contradicted" ? "correct.proof.finds" : "correct.proof.blind"));
-  const show = (y) => el("div", { class: "group" }, code(y.place), el("dl", { class: "pair" }, el("dt", {}, app.t("correct.proof.now")), el("dd", {}, state(TONES[y.state] ?? "warn", app.t(`correct.found.${y.state}`)), y.after ? own(y.after) : null, y.note ? own(y.note, { class: "muted" }) : null),
+  const show = (y) => el("div", { class: "group" }, spot(y.place), el("dl", { class: "pair" }, el("dt", {}, app.t("correct.proof.now")), el("dd", {}, state(TONES[y.state] ?? "warn", app.t(`correct.found.${y.state}`)), y.after ? own(y.after) : null, y.note ? own(y.note, { class: "muted" }) : null),
     el("dt", {}, app.t("correct.proof.former")), el("dd", {}, former(y), y.before ? own(y.before) : null)));
   return card(head(app.t("correct.proof")), row(state(good ? "ok" : "error", app.t(`correct.fix.${x.outcome}`)), el("span", { class: "muted" }, el("bdi", {}, x.verifier ?? ""), " · ", tail(app, x.at))), own(x.reason),
     x.withheld ? state("warn", app.t("correct.proof.withheld")) : [

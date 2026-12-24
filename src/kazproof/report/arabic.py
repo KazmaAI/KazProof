@@ -17,7 +17,8 @@ _WORDS = {"unlimited": "بلا حد", "not stated": "غير مذكور", "nothin
           "Monday": "الاثنين", "Tuesday": "الثلاثاء", "Wednesday": "الأربعاء", "Thursday": "الخميس", "Friday": "الجمعة", "Saturday": "السبت", "Sunday": "الأحد", "January": "يناير", "February": "فبراير", "March": "مارس", "April": "أبريل", "May": "مايو", "June": "يونيو",
           "July": "يوليو", "August": "أغسطس", "September": "سبتمبر", "October": "أكتوبر", "November": "نوفمبر", "December": "ديسمبر"}
 _ASPECTS = {"value": "القيمة", "currency": "العملة", "polarity": "الإثبات أو النفي", "unit": "الوحدة", "plan": "الباقة", "version": "الإصدار", "quantifier": "الكل أو البعض فقط", "strength": "الوجوب أو الجواز", "condition": "الشرط", "exception": "الاستثناء", "date": "التاريخ",
-            "period": "الشهر أو السنة", "clock": "وقت اليوم", "wording": "الصياغة", "rate": "المعدل", "scope": "النطاق", "code": "الأمر أو الاسم"}
+            "period": "الشهر أو السنة", "clock": "وقت اليوم", "wording": "الصياغة", "rate": "المعدل", "scope": "النطاق", "code": "الأمر أو الاسم",
+            "step": "الخطوة", "edition": "الطبعة", "start": "يبدأ في", "statement": "العبارة", "population": "عدد ما جرى إحصاؤه", "reference": "ما يُقارن به", "revision": "الإصدار الذي جرى قياسه", "ended": "آخر يوم", "age": "عمر الرقم"}
 
 
 def _apart(text: str) -> str:
@@ -66,6 +67,18 @@ def _differs(told: str) -> str | None:
         if not found or found[1] not in _ASPECTS or (mine := value(found[2])) is None or (theirs := value(found[3])) is None:
             return None
         parts.append(f"{_ASPECTS[found[1]]}: {mine} بدل {theirs}")
+    return "؛ ".join(parts)
+
+
+def _contrasts(told: str) -> str | None:
+    """What two documents say about one thing, such as `value: at most 21 days / at most 25 days`."""
+    parts = []
+    for piece in told.split("; "):
+        found = re.fullmatch(r"(\w+): (.+) / (.+)", piece, re.S)
+        if not found or found[1] not in _ASPECTS:
+            return None
+        absent = found[3].removeprefix("not on ")
+        parts.append(f"{_ASPECTS[found[1]]}: {value(found[2]) or _same(found[2])} / {value(found[3]) or (_same(absent) if absent == found[3] else f'غير موجودة في {_same(absent)}')}")
     return "؛ ".join(parts)
 
 
@@ -179,7 +192,7 @@ def sentence(text: str) -> str | None:
     for one in dict.fromkeys((text, lower, text.removesuffix("."), lower.removesuffix("."))):
         if (found := _fixed(one)) is not None:
             return found
-    return _several(text)
+    return _contrasts(text) or _several(text)
 
 
 def pieces(text: str) -> Text | None:
