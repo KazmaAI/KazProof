@@ -1,0 +1,1 @@
+{"action": "start", "actor": "claude-opus-5-6", "branch": "claude/s13-window", "commit": "ad7c8121d0aea065c5b4e4bb82b7d06e61fceb15", "evidence": "Implementation is at ee15feffafcb on claude/s13-window", "next": "Record the outcome", "seq": 1, "state": "active", "summary": "Begin reports and settings of a project", "task": "S13-05", "time": "2026-12-24T22:57:52+00:00"}
