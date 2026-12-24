@@ -98,7 +98,7 @@ class MatrixTests(unittest.TestCase):
                       f"{part} are done in part, {blocked} are blocked and one is left out on purpose.", report)
 
     def test_nothing_that_needs_another_person_counts_as_done(self):
-        for ident in ("S01-06", "S02-06", "S03-06", "S04-06", "S05-06", "S06-07", "S07-05", "S08-06", "S09-06", "S09-07", "S10-05", "S11-06", "S12-03", "S12-04"):
+        for ident in ("S01-06", "S02-06", "S03-06", "S04-06", "S05-06", "S06-07", "S07-05", "S08-06", "S09-06", "S09-07", "S10-05", "S11-06", "S12-03", "S12-04", "S13-08"):
             self.assertEqual(self.rows[ident]["Status"], "`BLOCKED`", ident)
 
     def test_a_row_that_cannot_be_read_is_refused(self):

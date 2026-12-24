@@ -19,12 +19,12 @@ import io
 import json
 import os
 from pathlib import Path
-import shutil
 import sys
 import time
 import traceback
 from typing import Any
 
+from ...sources.programs import find
 from .computer import APPS, Computer, settings
 
 LOCK, NOTE, LOG, PROFILE = "window.lock", "running.json", "window.log", "browser"
@@ -46,7 +46,7 @@ QUIET = ("--no-first-run", "--no-default-browser-check", "--disable-sync", "--di
 def browser(computer: Computer) -> Path | None:
     """An installed Chrome or Edge, first the one that this person uses. Other browsers cannot open a page as a window of its own."""
     if not computer.windows:
-        found = [shutil.which(n) for n in ("google-chrome", "microsoft-edge", "chromium", "chromium-browser")]
+        found = [find(n) for n in ("google-chrome", "microsoft-edge", "chromium", "chromium-browser")]
         return next((Path(p) for p in (*found, *ELSEWHERE) if p and Path(p).is_file()), None)
     chosen = computer.registry.read(CHOSEN, "ProgId")
     names = sorted(BROWSERS, key=lambda n: n != ("chrome.exe" if chosen and "chrome" in str(chosen[0]).lower() else "msedge.exe"))

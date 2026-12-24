@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -10,7 +11,6 @@ from ..domain import records as r
 from ..domain.wire import utc_text
 from ..project import Project, load_project
 from ..sources.manifest import Manifest
-from ..storage import database
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, linking, listing, observing, upcoming
 from .auditing import incomplete, never_read, standing
@@ -18,7 +18,7 @@ from .capture import completeness, manifest_of, take
 from .following import last_evaluation
 from .listing import CHANGES, CHECKS, NOT_ASKED, SHOWN, STATES, TOLD, File, Open, counts_line
 from .outcome import Outcome, table
-from .workspace import open_store
+from .workspace import made, open_store
 
 RUNS = 5
 TROUBLE = ("refused", "partly", "unknown")  # states of a file that somebody has to know about
@@ -50,6 +50,7 @@ def _described(store: Store, item: Any, change: str) -> dict[str, Any]:
 def _since(store: Store, before: r.Run, last: r.Run) -> dict[str, Any]:
     """Files that differ between two checks, and what waits now and did not then, or the other way round."""
     old, new, same = _manifests(store, before), _manifests(store, last), {k for k, v in before.stats["snapshots"].items() if v == last.stats["snapshots"].get(k)}
+    new |= {name: replace(old[name], entries=()) for name in old if name not in last.stats["snapshots"]}  # The project names it no more.
     changed = [{"source": name, "path": path, "change": change, "before": earlier or None} for name in new if name not in same for path, (change, earlier) in sorted(listing.apart(old.get(name), new[name]).items())]
     event = before.stats.get("event") or store.event_at(before.finished_at or before.started_at)
     found = []
@@ -132,7 +133,7 @@ def status(config: Path, *, compare: bool = False, state_dir: Path | None = None
     """`compare` also holds the files as they are now against the last capture."""
     project = load_project(config, state_dir=state_dir, permissions=permissions)
     result: dict[str, Any] = {"project": project.project, "seen_at": utc_text(clock()), "as_of": utc_text(project.as_of), "checks": _fitting(project)}
-    if (project.state / database.FILE).is_file():
+    if made(project):
         with open_store(project, clock=clock) as store:
             result |= _seen(store, project, clock() if compare else None)
     else:

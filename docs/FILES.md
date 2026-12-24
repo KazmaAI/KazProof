@@ -148,7 +148,7 @@ Standing: 1 contradicted, 8 without evidence, 0 statements waiting for a person,
 
 ## 3. Let a program read the scans
 
-KazProof does not recognize characters in pictures, and it starts no program that you did not name. If you have such a program, a permission file outside of the project names it. This one names Tesseract with the languages English and Arabic.
+KazProof does not recognize characters in pictures, and it gives them to no program that you did not name. If you have such a program, a permission file outside of the project names it. This one names Tesseract with the languages English and Arabic.
 
 ```toml
 schema = 1

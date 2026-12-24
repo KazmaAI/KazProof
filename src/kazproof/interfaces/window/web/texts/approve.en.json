@@ -482,6 +482,7 @@
  "approve.said.damaged": "The stored data is damaged. Nothing was changed. “Care of the project” shows the safe way.",
  "approve.said.missing": "Nothing is stored for this project yet. “Care of the project” shows how to start.",
  "approve.said.noformer": "This is not there any more. Nothing was changed. Go back and open the list again.",
+ "approve.said.needed": "The present data cannot be opened, so former data is not removed. Nothing was changed. Use the former data again, or restore a backup.",
  "approve.said.full": "The disk is full. Nothing half finished was left behind. Make room, or choose another disk.",
  "approve.said.noapproval": "No state is approved now, so there is nothing to take back. Nothing was changed.",
  "approve.said.ended": "The earlier approval has ended, so it cannot count again. Nothing was changed. Choose another one, or approve a state again.",
