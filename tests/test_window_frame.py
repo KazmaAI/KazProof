@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
@@ -16,7 +17,7 @@ from kazproof import __version__
 from kazproof.interfaces.window import home, server
 from kazproof.interfaces.window.actions import Action
 from kazproof.storage import store
-from support.browser import CHROME, Browser
+from support.browser import CHROME, Browser, loaded
 from support.project import source_toml
 from support.window import WindowCase
 
@@ -221,7 +222,7 @@ class FrameTests(BrowserCase):
             self.assertEqual(self.page.js("[...document.querySelectorAll('h1, #side [aria-current]')].map((x) => x.innerText.trim())"), ["Help", "Help"], first)
             self.assertEqual(self.page.js("app.project + sessionStorage.getItem('project')"), "")
         self.sample(self.page, "/sample/steps")
-        self.page.js(slow % "[0, 1700]")
+        self.page.js(slow % "[0, 4000]")  # long enough for both looks below, also on a busy computer
         self.page.js("app.go('/sample/slow')")
         self.page.wait("document.querySelector('.coming')", early=True)
         self.page.js("app.go('/help')")
@@ -523,12 +524,13 @@ class PartTests(BrowserCase):
                 self.assertLessEqual(self.page.js("document.documentElement.scrollWidth"), width, language)
 
     def test_a_note_covers_no_button_and_stays_with_its_page(self):
+        room = "['said', 'work'].every((x) => { const high = document.getElementById(x).offsetHeight; return (document.documentElement.style.getPropertyValue(`--${x}`) || '0px') === (high ? `${high + 24}px` : '0px'); })"  # It comes with the next picture. Whoever scrolls down before is not at the end.
         for width in (1280, 360):
             self.page.size(width, 700)
             for sticks in ("foot sticks", "foot"):
                 self.page.js(f"document.getElementById('own-foot')?.remove(); document.querySelector('.content').append(app.parts.el('div', {{ id: 'own-foot', class: '{sticks}' }}, app.parts.button('Save it')))")
                 self.page.js("app.say('It could not be saved. '.repeat(6), 'error'); document.getElementById('work').replaceChildren(app.parts.el('section', { class: 'working' }, app.parts.button('Stop it')))")
-                time.sleep(0.1)  # the room for them comes with the next picture
+                self.page.wait(room)
                 self.page.js("window.scrollTo(0, document.body.scrollHeight)")
                 hit = "(() => { const all = [...document.querySelectorAll('#own-foot button, .note button, #work button')]; return all.map((x) => { const r = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }); })()"
                 until = time.monotonic() + 2  # The page can grow once more after it was scrolled. Whatever stays covered fails.
@@ -536,7 +538,7 @@ class PartTests(BrowserCase):
                     time.sleep(0.05)
                 self.assertEqual(self.page.js(hit), [True] * 3, (width, sticks))
                 self.page.js("document.getElementById('work').replaceChildren(); document.querySelector('.note button').click()")
-                time.sleep(0.1)
+                self.page.wait(room)
         self.page.js("app.go('/help'); app.say('It is saved')")  # A page that opens because of it does not take it away.
         self.page.wait("document.querySelector('h1').innerText === 'Help' && document.querySelector('.note')")
         time.sleep(1.6)
@@ -699,6 +701,34 @@ class WorkTests(BrowserCase):
         self.page.click(".note button", "Show")
         self.page.wait("location.hash === '#/help' && !document.querySelector('.note')")
 
+    def test_an_old_list_does_not_lose_new_work(self):
+        """The page asks for all work, and before the answer is there somebody presses a button. The list does not know that work yet, and this does not mean that it is gone."""
+        ready, step, end = self.work()
+        self.sample(self.page)
+        every, asked, go, late = self.window.jobs.every, threading.Event(), threading.Event(), []
+
+        def slowly():
+            found = every()
+            if not late:
+                late.append(found)
+                asked.set()
+                go.wait(20)
+            return found
+        self.addCleanup(go.set)
+        with patch.object(self.window.jobs, "every", slowly):
+            self.page.js("document.dispatchEvent(new Event('visibilitychange'))")  # Whoever comes back to the page lets it ask at once.
+            self.assertTrue(asked.wait(20))
+            self.begin()
+            self.page.wait("document.querySelector('#work .working')")
+            self.assertEqual(late, [[]])
+            go.set()
+            self.page.wait("document.querySelector('#work').innerText.includes('Reading b.md')")  # What the next list says.
+            self.assertEqual(self.seen(), [])
+            end()
+            self.page.wait("seen.length")
+        self.assertEqual(self.seen(), [{"found": 3}])
+        self.quiet()
+
     def test_work_that_ends_while_the_page_is_away(self):
         ready, step, end = self.work()
         self.sample(self.page, "/help")
@@ -794,10 +824,7 @@ class WorkTests(BrowserCase):
         self.page.do("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(self.base / "got"))
         self.page.js(f"app.save('{token}', 'report-1.html')")
         got = self.base / "got/report-1.html"
-        until = time.monotonic() + 10
-        while not got.is_file() and time.monotonic() < until:
-            time.sleep(0.05)
-        self.assertEqual(got.read_bytes(), (self.base / "report.html").read_bytes())
+        self.assertEqual(loaded(got), (self.base / "report.html").read_bytes())
         with self.assertRaisesRegex(RuntimeError, "not offered any more"):
             self.page.js("app.file('nothing')")
 

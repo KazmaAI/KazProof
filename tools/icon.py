@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import argparse
-from math import hypot
+from math import sqrt
 from pathlib import Path
 import re
 import struct
@@ -15,6 +15,7 @@ import zlib
 WEB = Path(__file__).resolve().parents[1] / "src/kazproof/interfaces/window/web"
 FILE, SIZES = WEB / "kazproof.ico", (16, 24, 32, 48, 64, 256)
 Point = tuple[float, float]
+FAR, LONG = 32768, 258  # how far back a repeated piece may lie, and how long it may be
 
 
 def shapes() -> tuple[tuple[int, ...], float, list[tuple[tuple[int, ...], float, list[tuple[Point, Point]]]]]:
@@ -44,7 +45,7 @@ def drawn(size: int) -> bytes:
         for column in range(size):
             x, y = (column + 0.5) * unit, (row + 0.5) * unit
             dx, dy = abs(x - 16) - 16 + radius, abs(y - 16) - 16 + radius
-            edge = hypot(max(dx, 0), max(dy, 0)) + min(max(dx, dy), 0) - radius
+            edge = _long(max(dx, 0), max(dy, 0)) + min(max(dx, dy), 0) - radius
             color = [float(c) for c in ground]
             for ink, width, pieces in lines:
                 away = min(_distance(x, y, a, b) for a, b in pieces) - max(width, 1.6 * unit) / 2  # On a small picture a line keeps a width that can be seen.
@@ -57,14 +58,68 @@ def drawn(size: int) -> bytes:
 def _distance(x: float, y: float, a: Point, b: Point) -> float:
     dx, dy = b[0] - a[0], b[1] - a[1]
     along = min(max(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy), 0), 1)
-    return hypot(x - a[0] - along * dx, y - a[1] - along * dy)
+    return _long(x - a[0] - along * dx, y - a[1] - along * dy)
+
+
+def _long(x: float, y: float) -> float:
+    """A root is rounded in the same way everywhere, `hypot` is not."""
+    return sqrt(x * x + y * y)
+
+
+def packed(data: bytes) -> bytes:
+    """The stream of a picture (RFC 1950 and 1951), written here, because every version of zlib packs in its own way and a release has the same bytes everywhere. One block with the fixed codes."""
+    bits = count = 0
+    done, seen, at = bytearray(b"\x78\x01"), {}, 0
+
+    def put(value: int, size: int) -> None:
+        nonlocal bits, count
+        bits |= value << count
+        count += size
+        while count >= 8:
+            done.append(bits & 255)
+            bits >>= 8
+            count -= 8
+
+    def code(value: int, size: int) -> None:
+        put(int(f"{value:0{size}b}"[::-1], 2), size)  # A code begins with its highest bit, a number with its lowest one.
+
+    def symbol(n: int) -> None:
+        code(*((48 + n, 8) if n < 144 else (400 + n - 144, 9) if n < 256 else (n - 256, 7) if n < 280 else (192 + n - 280, 8)))
+
+    def step(n: int, first: int) -> tuple[int, int, int]:
+        """Lengths and distances share one pattern: which group, how many bits more, and their value."""
+        more = max(n.bit_length() - first, 0)
+        return (more << first - 1) + (n >> more), more, n & (1 << more) - 1
+
+    put(3, 3)  # the last block, with the fixed codes
+    while at < len(data):
+        found, size = seen.get(data[at:at + 4], -FAR), 0
+        if at - found < FAR:
+            while size < LONG and at + size < len(data) and data[found + size] == data[at + size]:
+                size += 1
+        if size >= 4:
+            group, more, rest = step(size - 3, 3) if size < LONG else (28, 0, 0)
+            symbol(257 + group)
+            put(rest, more)
+            group, more, rest = step(at - found - 1, 2)
+            code(group, 5)
+            put(rest, more)
+        else:
+            size = 1
+            symbol(data[at])
+        for n in range(at, at + size):
+            seen[data[n:n + 4]] = n
+        at += size
+    symbol(256)
+    put(0, -count % 8)
+    return bytes(done) + struct.pack(">I", zlib.adler32(data))
 
 
 def png(size: int, pixels: bytes) -> bytes:
     def part(name: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
     rows = b"".join(b"\0" + pixels[n * size * 4:(n + 1) * size * 4] for n in range(size))
-    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows, 9)) + part(b"IEND", b"")
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)) + part(b"IDAT", packed(rows)) + part(b"IEND", b"")
 
 
 def icon() -> bytes:
@@ -77,7 +132,7 @@ def icon() -> bytes:
 
 
 def held(data: bytes) -> dict[int, bytes]:
-    """The pixels of each picture in an icon file. The packing differs between versions of zlib, the pixels do not."""
+    """The pixels of each picture in an icon file."""
     found = {}
     for n in range(struct.unpack_from("<H", data, 4)[0]):
         width, *_, length, offset = struct.unpack_from("<BBBBHHII", data, 6 + 16 * n)

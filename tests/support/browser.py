@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import base64
+import errno
+from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
+import random
 import secrets
 import shutil
 import socket
@@ -14,7 +17,6 @@ import tempfile
 import time
 from typing import Any
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
 
 PLACES = ("C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
           "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
@@ -29,12 +31,52 @@ def understood(data: str | bytes, asked: str) -> Any:
         raise AssertionError(f"no JSON ({problem}) but {data[:500]!r}, {len(data)} long, as the answer to {asked}") from problem
 
 
+def free() -> int:
+    """A port for the server of a test, below those that a system gives to whoever connects. Such a number can have belonged to a caller a moment ago, and if the server of that connection ended it first, Windows keeps the pair for two minutes and refuses it to the next caller (error 10048)."""
+    for _ in range(200):
+        with socket.socket() as line:
+            if exclusive := getattr(socket, "SO_EXCLUSIVEADDRUSE", None):
+                line.setsockopt(socket.SOL_SOCKET, exclusive, 1)
+            try:
+                line.bind(("127.0.0.1", port := random.SystemRandom().randrange(20_000, 32_000)))
+                return port
+            except OSError:
+                pass  # Somebody else has it, or the system keeps it.
+    raise AssertionError("no free port")
+
+
+def connected(port: int, seconds: float = 30) -> socket.socket:
+    """A connection to a server that chose its port itself. The server never hears of a try that the system refuses with "in use", see `free`, so the next try hides nothing."""
+    for left in reversed(range(20)):
+        try:
+            line = socket.create_connection(("127.0.0.1", port), timeout=seconds)
+            line.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            return line
+        except OSError as problem:
+            if problem.errno != errno.EADDRINUSE or not left:
+                raise
+    raise AssertionError
+
+
+def loaded(path: Path, seconds: float = 30) -> bytes:
+    """What a browser stored. The name can be there before the content is, and while the browser writes, nobody else may open the file."""
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        try:
+            if data := path.read_bytes():
+                return data
+        except OSError:
+            pass
+        time.sleep(0.05)
+    raise AssertionError(f"{path.name} never came")
+
+
 class Line:
     """Just enough of a web socket to talk to the browser on this computer."""
 
     def __init__(self, url: str):
         at = urlsplit(url)
-        self.socket = socket.create_connection((at.hostname, at.port), timeout=30)
+        self.socket = connected(at.port)
         key = base64.b64encode(secrets.token_bytes(16)).decode()
         self.socket.sendall(f"GET {at.path} HTTP/1.1\r\nHost: {at.netloc}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
         self.data = b""
@@ -89,8 +131,12 @@ class Browser:
             raise
 
     def _begin(self, width: int, height: int, dark: bool) -> None:
-        with urlopen(Request(f"http://127.0.0.1:{self.port}/json/new?about:blank", method="PUT"), timeout=30) as answer:
+        asking = HTTPConnection("127.0.0.1", int(self.port), timeout=30)
+        asking.sock = connected(int(self.port))
+        asking.request("PUT", "/json/new?about:blank")
+        with asking.getresponse() as answer:
             self.line = Line(understood(answer.read(), f"a new tab, status {answer.status}, {dict(answer.headers)}")["webSocketDebuggerUrl"])
+        asking.close()
         self.count, self.errors, self.asked = 0, [], []
         for name in ("Page", "Runtime", "Network", "Log"):
             self.do(f"{name}.enable")

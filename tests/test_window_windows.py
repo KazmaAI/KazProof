@@ -11,6 +11,7 @@ import io
 import json
 import os
 from pathlib import Path, PureWindowsPath
+import random
 import re
 import shutil
 import subprocess
@@ -21,6 +22,7 @@ import time
 import unittest
 from unittest.mock import patch
 import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests"), str(ROOT / "tools")]
@@ -35,7 +37,7 @@ import release
 import setup_file
 from support import desktop
 from support.project import CONFIG, source_toml
-from support.browser import CHROME, Browser
+from support.browser import CHROME, Browser, connected, understood
 from support.desktop import PACKAGE, PATH, Registry, Stand, Unseen, until
 from support.window import WindowCase
 
@@ -339,10 +341,11 @@ class StartTests(Folder):
         from support.window import http as web
         port, word = re.search(r":(\d+)/#once=([\w-]+)", address).groups()
         line = web.client.HTTPConnection("127.0.0.1", int(port), timeout=10)
+        line.sock = connected(int(port))
         line.request("POST", "/api/enter", json.dumps({"once": word}))
-        key = json.loads(line.getresponse().read())["key"]
+        key = understood(line.getresponse().read(), "the word of the address")["key"]
         line.request("POST", "/api/quit", "{}", {"X-KazProof-Key": key})
-        self.assertTrue(json.loads(line.getresponse().read())["ok"])
+        self.assertTrue(understood(line.getresponse().read(), "the wish to end")["ok"])
         line.close()
         return key
 
@@ -1638,7 +1641,8 @@ class WholeTests(Folder):
                 self.clicked(at, env, home_)
         with self.subTest("the Start menu after the Python was removed"):
             self.gone(at, desktop.surroundings(LOCALAPPDATA=str(self.base / "Müller & Söhne"), APPDATA=str(self.base / "roaming"), USERPROFILE=str(self.base)))
-        shown = json.loads(subprocess.run([at.command, "setup", "show", "--json"], capture_output=True, env=desktop.surroundings(LOCALAPPDATA=str(self.base / "Müller & Söhne"))).stdout)
+        told = subprocess.run([at.command, "setup", "show", "--json"], capture_output=True, env=desktop.surroundings(LOCALAPPDATA=str(self.base / "Müller & Söhne")))
+        shown = understood(told.stdout, f"setup show, which ended with {told.returncode}: {told.stderr[-2000:]!r}")
         self.assertEqual((shown["result"]["installed"], shown["result"]["folder"]), ("setup", str(at.root)))
         setup.install(here, pack, setup.Wish(False, False))
         self.assertFalse(at.links["desktop"].exists() or at.bin.exists())
@@ -1858,7 +1862,16 @@ class FileTests(Folder):
         self.assertNotEqual(self.data, setup_file.build(PACKAGE, self.package, 1_700_000_000, "1" * 40))
 
     def test_the_icon_is_the_mark(self):
-        self.assertTrue((server.WEB / "kazproof.ico").read_bytes() == icon.icon(), "run python tools/icon.py")
+        with patch.object(zlib, "compress", side_effect=AssertionError("every version of zlib packs in its own way")), patch.object(zlib, "compressobj", side_effect=AssertionError("the same")):
+            made = icon.icon()
+        self.assertTrue((server.WEB / "kazproof.ico").read_bytes() == made, "run python tools/icon.py")
+        self.assertEqual({size: len(pixels) for size, pixels in icon.held(made).items()}, {size: size * size * 4 for size in icon.SIZES})
+
+    def test_the_stream_of_a_picture(self):
+        """Everybody else can read what the tool packed: repeated pieces of every length, near and as far back as one may lie, and bytes that never repeat."""
+        some = random.Random(1).randbytes(33_000)
+        for data in (b"", b"a", some, bytes(range(256)) * 200, *(some[:n] + b"-" + some[:n] + b"+" for n in range(1, 300)), *(some[:n] + some[:300] for n in (32_766, 32_767, 32_768, 32_769)), *(b"ab" * n for n in (1, 2, 3, 129, 130, 5000))):
+            self.assertTrue(zlib.decompress(icon.packed(data)) == data, len(data))
 
     def test_what_it_holds(self):
         with zipfile.ZipFile(io.BytesIO(self.data)) as held:

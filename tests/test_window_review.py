@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
@@ -231,6 +232,18 @@ class ActionTests(ReviewCase):
             told = [x["state"] for j in jobs for x in [json.loads(self.send("GET", f"/api/jobs/{j}")[2])] if x["state"] not in ("waiting", "running")]
         self.assertEqual(sorted(told), ["done", "failed", "failed"])
         self.assertEqual(len([x for x in self.looked(ident)["history"] if x["person"] and x["about"] == "finding"]), 1)
+
+    def test_the_history_of_one_second(self):
+        """The page takes the newest step to say who was faster. Times are whole seconds, and the order inside of one is the order in which it happened."""
+        ident, said = self.without(EN), []
+        with patch("kazproof.storage.store.utc_text", lambda moment: "2027-07-02T00:00:00Z"):
+            for path, what in (("settings.toml", "retention.days"), ("notes.md", "Letters lie in a box."), ("settings.toml", "retention.days"), ("notes.md", "Letters lie in a box.")):
+                for name, given in (("link", {"source": "product", "path": path, "way": "key" if path == "settings.toml" else "quote", "what": what}), ("unlink", {})):
+                    said.append(f"{name} {len(said)}")
+                    self.do(name, ident, reason=said[-1], **given)
+        told = [x for x in self.looked(ident)["history"] if x["person"]]
+        self.assertEqual({x["at"] for x in told}, {"2027-07-02T00:00:00Z"})
+        self.assertEqual([x["reason"] for x in told], said[::-1])
 
     def test_checking_again_takes_decisions_into_account(self):
         self.do("accept", self.of("conflict"))

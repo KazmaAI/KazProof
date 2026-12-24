@@ -312,11 +312,11 @@ class Desk:
                 actor, at, operation, reason = self.store.event_of(old.ref)
                 person = operation in PEOPLE
                 if now != before or person and operation not in ("claims", "import"):
-                    steps.append({"at": at, "actor": actor, "person": person, "operation": operation, "about": item.kind, "id": old.ref, **({"place": self._named(self.store.get(item.selector))} if item.kind == "binding" else {}), "now": {k: v for k, v in now.items() if v not in (before.get(k), *SILENT)}, "reason": reason if person else getattr(old, "reason", "")})
+                    steps.append((self.store.order(old.ref), {"at": at, "actor": actor, "person": person, "operation": operation, "about": item.kind, "id": old.ref, **({"place": self._named(self.store.get(item.selector))} if item.kind == "binding" else {}), "now": {k: v for k, v in now.items() if v not in (before.get(k), *SILENT)}, "reason": reason if person else getattr(old, "reason", "")}))
                 before = now
-        steps = [x for x in steps if x["person"] or x["about"] != "claim"]  # That a statement was read is no news.
-        steps.sort(key=lambda x: (x["at"], x["id"]), reverse=True)
-        return steps[:STEPS]
+        steps = [x for x in steps if x[1]["person"] or x[1]["about"] != "claim"]  # That a statement was read is no news.
+        steps.sort(key=lambda x: (x[0], x[1]["id"]), reverse=True)  # Times are whole seconds, and two people can answer in one of them.
+        return [x for _, x in steps[:STEPS]]
 
 
 def _sure(piece: Piece) -> str:

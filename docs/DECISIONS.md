@@ -443,7 +443,7 @@ Applies to S04-05, S05-02, S11-04 and S11-05.
 24 December 2026. `tools/release.py` builds and checks a release. It replaces `tools/check_wheel.py`, which checked a package that was never kept.
 
 - **Only a commit is built.** Git writes the files into an empty folder. What lies in a checkout and is not committed never gets into a release.
-- **The same bytes on every computer.** The archives are sorted, carry the time of the commit and are not compressed, because compressed bytes differ between versions of zlib. The version of setuptools is written into the package, so another version gives another package. `release.json` names it.
+- **The same bytes on every computer.** The archives are sorted, carry the time of the commit and are not compressed, because compressed bytes differ between versions of zlib. For the same reason `tools/icon.py` packs the pictures of the icon itself. The version of setuptools is written into the package, so another version gives another package. `release.json` names it.
 - **Two files for the user.** The package holds the program. The guides hold the pages for users and all samples, and every link in them leads to a place in them. Plan, design, quality rules and decisions stay in the repository, because they speak to those who build KazProof.
 - **The first guide is the test of the installation.** Its commands run with the installed program in a new environment, and every output is compared with the page.
 - **An upgrade can be undone.** The check goes from the last state with an older format of the stored data to the new version and back with the backup. The older program refuses the newer data.

@@ -14,7 +14,7 @@ from kazproof.app.outcome import Outcome
 from kazproof.interfaces import cli, commands
 from kazproof.interfaces.window import home, server
 from kazproof.interfaces.window.actions import PROJECT
-from support.browser import understood
+from support.browser import connected, free, understood
 from support.project import ProjectCase
 
 
@@ -30,7 +30,7 @@ class WindowCase(ProjectCase):
         super().setUp()
         self.home = home.Home(self.base / "home")
         self.window = server.Window(self.home, partial(cli.pressed, self.home))
-        self.server = server.listen(self.window)
+        self.server = server.listen(self.window, free())
         self.port = self.server.server_port
         thread = threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True)
         thread.start()
@@ -49,6 +49,7 @@ class WindowCase(ProjectCase):
         """One raw request. A header with None is left out."""
         given = {"X-KazProof-Key": self.window.key, "Host": f"127.0.0.1:{self.port}", **{k.replace("_", "-"): v for k, v in headers.items()}}
         line = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        line.sock = connected(self.port)
         try:
             line.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
             if body is not None and "Content-Length" not in given:
@@ -67,7 +68,7 @@ class WindowCase(ProjectCase):
 
     def raw(self, *parts: bytes, more: bool = False, seconds: float = 10) -> bytes:
         """Everything that comes back for these bytes until the server ends the connection. `more` leaves our side open, as a caller does who is still sending."""
-        with socket.create_connection(("127.0.0.1", self.port), timeout=seconds) as line:
+        with connected(self.port, seconds) as line:
             for part in parts:
                 line.sendall(part)
             if not more:
