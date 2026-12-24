@@ -105,8 +105,9 @@ function answer(app, seen, act) {
   const go = {
     add: () => primary(app.t("results.look"), act.again), wait: () => primary(app.t("results.look"), act.again), check: () => primary(app.t("results.check"), act.check), continue: () => primary(app.t("results.continue"), act.resume),
     review: () => primary(app.t("results.review"), () => app.go(place.review(app))), correct: () => primary(app.t("results.correct"), () => app.go(place.correct(app))), languages: () => primary(app.t("results.languages"), () => app.go(place.languages(app))), documents: () => primary(app.t("results.unread"), () => app.go(place.list(app, { state: TROUBLE.join(" ") }))), report: () => primary(app.t("results.report"), () => app.go(place.report(app))),
+    evidence: () => primary(app.t("results.evidence"), () => app.go(place.lacking(app, seen.standing.unlinked ? "evidence" : "proof"))),
   };
-  const step = busy ? "wait" : ["review", "documents"].includes(next) && seen.listed.some((x) => x.why.some(misfit)) ? "languages" : next;
+  const step = busy ? "wait" : ["review", "documents"].includes(next) && seen.listed.some((x) => x.why.some(misfit)) ? "languages" : next === "report" && !seen.complete && (seen.standing.unlinked || weak(seen)) ? "evidence" : next; // A report settles nothing that is still open.
   return card(
     el("h2", { class: "results-standing" }, state(tone, app.t(`results.now.${key}`))),
     last ? mix(app, "results.last", { time: app.time(last.finished), day: day(last.moment) }) : null,
@@ -120,11 +121,14 @@ function answer(app, seen, act) {
 
 const dated = (app, seen) => check(app.t("results.today"), today, (on) => { today = on; }, mix(app, "results.today.about", { day: day(seen.as_of) }, { class: "below" }, "span"));
 
+// Statements whose evidence was compared and does not show enough.
+const weak = ({ standing: x }) => (x.verdicts.insufficient ?? 0) + (x.verdicts.partial ?? 0) - x.undecided;
+
 // Why a check is not complete. Each line is a number, and none of them says that something is wrong.
 function open(app, seen) {
-  const { standing: found, files, waiting: waits } = seen, weak = (found.verdicts.insufficient ?? 0) + (found.verdicts.partial ?? 0) - found.undecided;
+  const { standing: found, files, waiting: waits } = seen;
   const lead = { unlinked: "evidence", unproven: "proof" }; // Here a person can do something about it.
-  const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], [waits.corrected, "corrected"], ...REASONS.map((x) => [found[x], x]), [weak, "unproven"]].filter(([n]) => n);
+  const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], [waits.corrected, "corrected"], ...REASONS.map((x) => [found[x], x]), [weak(seen), "unproven"]].filter(([n]) => n);
   return lines.length ? el("div", {}, text(app.t("results.incomplete")), list(lines.map(([n, key]) => { const said = counted(app, `results.incomplete.${key}`, n); return lead[key] ? to(said, place.lacking(app, lead[key])) : said; }))) : null;
 }
 

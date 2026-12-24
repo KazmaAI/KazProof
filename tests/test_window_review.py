@@ -726,7 +726,9 @@ class WholeWayTests(WindowCase, ProjectCase):
                 shows(t["results"]["results.now.never"])
                 page.click(".content button.primary", t["results"]["results.check"])
                 shows(t["results"]["results.incomplete.unlinked"].replace("{count}", "2"))
-                page.js("[...document.querySelectorAll('.content a')].find(x => x.hash.endsWith('/review/evidence/evidence')).click()")
+                self.assertEqual(page.js("document.querySelectorAll('.content a[href$=\"/review/evidence/evidence\"]').length"), 1)
+                self.assertIn(t["results"]["results.step.evidence"], page.text("#page"))  # A report would leave everything as it is.
+                page.click(".content button.primary", t["results"]["results.evidence"])
                 shows(t["review"]["review.lack.evidence.about"])
                 page.click(".review-open")
                 for words, key in (("Records are kept for at most 14 days.", "retention.days"), ("You can export 400 rows.", "export.rows")):
@@ -760,6 +762,37 @@ class WholeWayTests(WindowCase, ProjectCase):
                 shows(t["approve"]["approve.standing.current"])
                 self.assertEqual([(x["label"], x["standing"], x["left_open"]) for x in self.ask("approve.list", project=project)["result"]["baselines"] if x["approved_by"]], [("clean", "current", [])])
                 self.assertEqual(page.errors, [])
+
+
+    def test_evidence_that_shows_too_little_is_said_with_the_way_to_it(self):
+        """Nothing waits in Review then, and the check stays incomplete. Each page has to name the reason and lead to it."""
+        self.write("help/guide.md", "# Records\n\nYou can export 400 rows.\n")
+        self.write("product/notes.md", "# Notes\n\nThe archive is old.\n")
+        self.configure(source_toml("help"), source_toml("product", role="behavior"))
+        self.cli("init", self.config)
+        self.home.set(person="Rana")
+        project = self.known()
+        self.job("results.check", project=project)
+        ident = self.ask("review.lacking", project=project, what="evidence")["result"]["statements"][0]["occurrence"]
+        self.job("review.link", project=project, id=ident, source="product", path="notes.md", way="quote", what="The archive is old.", reason="Read it")
+        self.job("review.check", project=project)
+        told = self.ask("review.lacking", project=project, what="proof")["result"]
+        self.assertEqual([x["occurrence"] for x in told["statements"]], [ident])
+        with Browser() as page:
+            for language in ("en", "ar"):
+                with self.subTest(language):
+                    self.home.set(language=language)
+                    results = json.loads((server.WEB / "texts" / f"results.{language}.json").read_text(encoding="utf-8"))
+                    ready = "!!document.body.dataset.ready && !document.querySelector('.coming')"
+                    page.open(self.address(f"/project/{project}"))
+                    page.wait(f"{ready} && !!document.querySelector('.content a[href$=\"/review/evidence/proof\"]')")
+                    self.assertIn(results["results.incomplete.unproven"].replace("{count}", "1"), page.text("#page"))
+                    page.click(".content button.primary", results["results.evidence"])
+                    page.wait(f"{ready} && !!document.querySelector('.review-open')")
+                    self.assertEqual(page.text("h1"), say("lack.proof", language))
+                    page.open(self.address(f"/project/{project}/review"))
+                    page.wait(f"{ready} && !!document.querySelector('.content a[href$=\"/review/evidence/proof\"]')")
+                    self.assertIn(say("open.unproven", language), page.text("#page"))
 
 
 @unittest.skipUnless(CHROME, "no browser")
