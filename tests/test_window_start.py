@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import io
 import json
 import os
 from pathlib import Path
@@ -187,6 +188,27 @@ class NewCheckTests(FolderCase):
         self.cli("new", self.check, "--example")
         self.assertEqual(tree(self.check)["help/en/loans.md"], (base / "help/en/loans.md").read_bytes().replace(b"\r\n", b"\n"))
         self.assertIn("1 agrees, 1 conflict, 1 qualifier", self.cli("compare", self.check / "project.toml", code=1))
+
+
+class FullDiskTests(FolderCase):
+    def test_no_half_file_stays_behind(self):
+        """A permission file that was cut off would be in the way of the next try, and nobody could read it."""
+        class Full(io.StringIO):
+            def write(self, text: str) -> int:
+                raise OSError(28, "No space left on device")
+        make = Path.open
+
+        def opened(path: Path, mode: str = "r", *given, **more):
+            stream = make(path, mode, *given, **more)
+            if mode == "x":
+                stream.close()
+                return Full()
+            return stream
+        before = tree(self.base)
+        with patch.object(Path, "open", opened):
+            self.cli("new", self.check, "--documents", self.docs, "--permissions", self.allowed, code=2)
+        self.assertEqual({k: v for k, v in tree(self.base).items() if v is not None}, {k: v for k, v in before.items() if v is not None})
+        self.new("--documents", self.docs)
 
 
 class PermitTests(FolderCase):

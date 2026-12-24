@@ -237,8 +237,7 @@ def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...]
         return Outcome("new", told, [f"Would make {folder.name} with a project file and an empty workspace. Nothing was written.", *_reading(sources)])
     if permissions is not None:
         permissions.parent.mkdir(parents=True, exist_ok=True)
-        with permissions.open("x", encoding="utf-8", newline="\n") as stream:
-            stream.write(allowed)
+        _write(permissions, allowed)
     try:
         for source in project.sources:
             if source.root is not None:
@@ -259,9 +258,14 @@ def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...]
 
 
 def _write(path: Path, content: str) -> None:
-    """Only as a new file. Whatever appeared there in the meantime stays as it is."""
-    with path.open("x", encoding="utf-8", newline="\n") as stream:
-        stream.write(content)
+    """Only as a new file, and whole or not at all. Whatever appeared there in the meantime stays as it is."""
+    stream = path.open("x", encoding="utf-8", newline="\n")
+    try:
+        with stream:
+            stream.write(content)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
 
 
 def _sources(name: str, given: Sequence[Place], here: bool) -> list[tuple[str, Place | None]]:
