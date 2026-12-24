@@ -112,17 +112,19 @@ In each published page some sentences are planted that contradict a rule, some t
 
 The rules exist in English only, and every fifth page has an Arabic version. A sentence finds a rule in another language only by words that KazProof knows, and it knows few of the things in this collection, such as lanterns and breweries. A project can list its own words in `[[terms]]`. The same collections were measured again with all 120 nouns and adjectives in that list.
 
-| Arabic sentences with a rule, after the edits | 1,000 pages | 1,000, other subjects | 10,000 | 1,000 with the words of the project |
-| --- | ---: | ---: | ---: | ---: |
-| Paired with the right rule | 10 | 12 | 28 | 105 |
-| Paired with another rule | 0 | 30 | 1 | 5 |
-| Without a pair | 109 | 77 | 1,116 | 9 |
-| Commit | `39b8b89` | `39b8b89` | `39b8b89` | `97c1c58` |
-
-With the list, `compare` needed 18 seconds instead of 14 the first time.
+| On Arabic pages, after the edits | 1,000 pages | 1,000, other subjects | 10,000 | 1,000 with the words of the project | 10,000 with the words |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sentences with a rule, paired with the right one | 10 of 119 | 12 of 119 | 28 of 1,145 | 105 of 119 | 997 of 1,145 |
+| Paired with another rule | 0 | 30 | 1 | 5 | 49 |
+| Without a pair | 109 | 77 | 1,116 | 9 | 99 |
+| Planted contradictions that were found | 1 of 8 | 1 of 8 | 3 of 71 | 8 of 8 | 64 of 71 |
+| Sentences without a rule that were called a contradiction | 0 of 1 | 0 of 1 | 0 of 55 | 1 of 1 | 20 of 55 |
+| Commit | `39b8b89` | `39b8b89` | `39b8b89` | `97c1c58` | `97c1c58` |
 
 - **Without the words of the project, most Arabic sentences are not compared.** `compare` says how many. This is the number to look at first in a project with two languages.
-- All wrong pairs were `unclear`, so a person is asked. None was called a contradiction or an agreement.
+- **With them, Arabic pages behave like English ones,** with the same kind of false alarm: a sentence without a rule is held against a neighbor. With 10,000 pages 535 contradictions were reported in both languages together, and 119 of them were wrong.
+- An Arabic sentence with a rule that was paired with another one was always `unclear`, so a person is asked. None was called a contradiction or an agreement.
+- The list costs time and brings work. With 1,000 pages the first `compare` took 18 seconds instead of 14, and 217 pieces of work waited instead of 164. With 10,000 pages it was 2,242 instead of 1,808. The times of that run are not comparable, because tests ran beside it.
 
 **The same answers on both ways.** After the edits, and after commands that were ended by force, the workspace was compared with a new one that only saw the final files. There was no difference in comparisons, decisions, findings and totals at any size, and the check of the state found nothing. An earlier run with other subjects had shown two differences. The defect behind them is described in [S11](../evidence/S11.md#defects-found-on-the-way).
 
