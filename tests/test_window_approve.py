@@ -821,7 +821,7 @@ class InTheBrowser(ApproveCase):
                 page.open("about:blank")
                 self.go(page, "care/clean")
                 self.assertEqual((page.js(ticks), self.t("needless.former.cost") in page.text()), (1, True))
-                for ruin in (lambda: self.state.rename(broken), lambda: (shutil.copytree(broken, self.state), self.ruin())):
+                for ruin in (lambda: recovery._patient_move(self.state, broken), lambda: (shutil.copytree(broken, self.state), self.ruin())):
                     ruin()
                     page.open("about:blank")
                     self.go(page, "care/clean")
@@ -830,8 +830,8 @@ class InTheBrowser(ApproveCase):
                     self.assertIn(self.t("needless.former.needed"), page.text())
                     self.assertIn(self.t("swap"), page.text())
                     self.fine(page)
-                shutil.rmtree(self.state)
-                broken.rename(self.state)
+                recovery._patient_move(self.state, self.saves / f"ruined-{language}")
+                recovery._patient_move(broken, self.state)
 
     def test_damage_names_the_smallest_step_and_repairs_it(self):
         self.audit(code=0)

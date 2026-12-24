@@ -32,8 +32,8 @@ from support.window import WindowCase
 PROGRAM = """import base64, json, os, subprocess, sys, time
 from pathlib import Path
 own = Path(sys.argv[0])
-with open(own.with_name("asked.txt"), "a", encoding="utf-8") as file:
-    file.write(json.dumps([own.stem, sys.argv[1:], sorted(os.environ)]) + "\\n")
+with open(own.with_name(f"{time.time_ns():020}-{os.getpid()}.asked"), "w", encoding="utf-8") as file:  # Three of them start at once, and Windows mixes what they add to one file.
+    file.write(json.dumps([own.stem, sys.argv[1:], sorted(os.environ)]))
 plan = json.loads(own.with_suffix(".json").read_text(encoding="utf-8"))
 told = plan.get(" ".join(sys.argv[1:])) or plan.get("*") or {"code": 1}
 if "starts" in told:
@@ -106,8 +106,7 @@ class StandIn(needs.Computer):
 
     def asked(self) -> list[list]:
         """Every start of a program: name, words, names of the variables that it got."""
-        file = self.folder / "asked.txt"
-        return [json.loads(x) for x in file.read_text(encoding="utf-8").splitlines()] if file.is_file() else []
+        return [json.loads(x.read_text(encoding="utf-8")) for x in sorted(self.folder.glob("*.asked"))]
 
 
 class NeedsCase(WindowCase):
