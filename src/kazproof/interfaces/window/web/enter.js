@@ -1,10 +1,12 @@
 // Before the rest of the page. An address from KazProof itself holds a word that works once, and the key of this start is given for it.
+export let spent = false; // whether this address was opened before
 const given = new URLSearchParams(location.hash.slice(1)), once = given.get("once");
 if (once) {
   let told = {};
   try { told = await (await fetch("/api/enter", { method: "POST", body: JSON.stringify({ once }) })).json(); }
   catch (problem) { console.warn(problem); } // The first question of the page says what is wrong.
   // The key never stands in the address, because the browser keeps every address in its history.
+  spent = told.ok === false;
   if (told.ok) for (const [name, value] of [["key", told.key], ["look", given.get("look")], ["language", given.get("language")]]) if (value) sessionStorage.setItem(name, value);
   history.replaceState(null, "", `/#${given.get("page") || "/"}`);
 }

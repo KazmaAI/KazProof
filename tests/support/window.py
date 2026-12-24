@@ -43,7 +43,8 @@ class WindowCase(ProjectCase):
         self.addCleanup(end)
 
     def address(self, page: str = "/") -> str:
-        return server.address(self.server, page)
+        """It holds the key, so that a test can open it again and again. The program gives nobody such an address, see `DoorTests`."""
+        return self.window.fragment(f"key={self.window.key}", page)
 
     def send(self, method: str, path: str, body: bytes | None = None, **headers: str | None) -> tuple[int, dict[str, str], bytes]:
         """One raw request. A header with None is left out."""

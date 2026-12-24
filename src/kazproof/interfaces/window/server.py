@@ -10,6 +10,7 @@ from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
+import math
 import mimetypes
 import os
 from pathlib import Path
@@ -99,7 +100,7 @@ class Window:
         self.beats = False  # whether a page says from time to time that it is still open
         self.over = threading.Event()
         self.secret = secrets.token_urlsafe(32)  # proves to a second start that this is the window it looks for
-        self.words: OrderedDict[str, float] = OrderedDict()  # each one opens the page one time
+        self.words: OrderedDict[str, float] = OrderedDict()  # Each one opens the page one time, until this moment.
         self.port, self.entered, self.left = 0, 0, 0.0
         self.web = {f"/{p.relative_to(WEB).as_posix()}": p for p in sorted(WEB.rglob("*")) if p.suffix in KINDS}
 
@@ -152,18 +153,20 @@ class Window:
         chosen = "".join(f"&{k}={quote(v, safe='')}" for k, v in (("look", self.home.look), ("language", self.home.language)) if v and v != "system")
         return f"http://{HOST}:{self.port}/#{first}&page={quote(page, safe='')}{chosen}"
 
-    def address(self, page: str = "/") -> str:
-        """An address for a browser that is started here. Its word works once and for a short time, because the command line of a program and the history of a browser keep it."""
+    def address(self, page: str = "/", *, patient: bool = False) -> str:
+        """An address that opens the page one time. The command line of a program, a terminal and the history of a browser keep it, and there it is worth nothing afterwards.
+
+        It has to be opened soon. A `patient` one waits as long as the window is open, for a person who reads it in a terminal."""
         word = secrets.token_urlsafe(32)
-        self.words[word] = time.monotonic()
+        self.words[word] = math.inf if patient else time.monotonic() + FRESH
         while len(self.words) > OFFERED:
-            self.words.popitem(last=False)
+            del self.words[next(w for w, until in self.words.items() if until != math.inf)]
         return self.fragment(f"once={word}", page)
 
     def enter(self, given: Any) -> dict[str, Any]:
         """The key of this start for a word that works once."""
         made = self.words.pop(given["once"], None) if isinstance(given, dict) and isinstance(given.get("once"), str) else None
-        if made is None or time.monotonic() - made > FRESH:
+        if made is None or time.monotonic() > made:
             raise NotPermitted("this address was used already or is too old, open KazProof again")
         self.entered += 1
         return {"key": self.key}
@@ -547,19 +550,13 @@ def listen(window: Window, port: int = 0) -> Local:
     return server
 
 
-def address(server: Local, page: str = "/") -> str:
-    """For the terminal of this person, and good until the window ends. The key stands in the fragment, which a browser sends to nobody. The page takes it out of the address at once. A browser that is started here gets `Window.address` instead."""
-    window = server.RequestHandlerClass.window
-    return window.fragment(f"key={window.key}", page)
-
-
 def serve(window: Window, *, port: int = 0, page: str = "/", show: Callable[[str], None], idle: float | None = None, tell: Callable[[str], Any] = lambda text: None, wait: float = 15.0) -> None:
     """Until the person quits, presses Ctrl+C, or closed the page `idle` seconds ago and no work is left. It ends sooner if the page could say that it closes."""
     server = listen(window, port)
     thread = threading.Thread(target=server.serve_forever, args=(0.1,), name="kazproof-window", daemon=True)
     thread.start()
     try:
-        show(address(server, page))
+        show(window.address(page, patient=True))
         before = time.monotonic()
         while thread.is_alive() and not window.over.wait(0.5):
             now = time.monotonic()

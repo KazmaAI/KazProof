@@ -1714,5 +1714,5 @@ kazproof app [PROJECT] [--port N] [--window | --no-browser] [--idle MINUTES]
 | `PROJECT` | Project file to open first. Default is the list of projects |  |
 | `--port` | Port on this computer. Default is a free one | `0` |
 | `--window` | Open it as a window of its own, with an installed Chrome or Edge. Without one of them it opens in the usual browser | off |
-| `--no-browser` | Only print the address | off |
+| `--no-browser` | Only print the address. It opens the window once. For another time, run this command again in a second terminal: it then prints a new address, which waits two minutes | off |
 | `--idle` | End by itself if the page was closed for so long and no work is left. Without it the window stays until Ctrl+C | none |

@@ -89,7 +89,7 @@ def parser(kind: type[argparse.ArgumentParser] = argparse.ArgumentParser) -> arg
     cmd.add_argument("--port", type=int, default=0, metavar="N", help="port on this computer. Default is a free one")
     either = cmd.add_mutually_exclusive_group()
     either.add_argument("--window", action="store_true", help="open it as a window of its own, with an installed Chrome or Edge. Without one of them it opens in the usual browser")
-    either.add_argument("--no-browser", action="store_true", help="only print the address")
+    either.add_argument("--no-browser", action="store_true", help="only print the address. It opens the window once. For another time, run this command again in a second terminal: it then prints a new address, which waits two minutes")
     cmd.add_argument("--idle", type=float, metavar="MINUTES", help="end by itself if the page was closed for so long and no work is left. Without it the window stays until Ctrl+C")
     return root
 
@@ -265,10 +265,10 @@ def window(args: argparse.Namespace) -> int:
         return False
 
     def show(address: str) -> None:
-        if args.window:  # Its address holds the key. Whoever started this can be an agent, or a program that keeps what is printed.
-            emit("KazProof opens its window. Press Ctrl+C here to end it.\nIf no window comes, kazproof app --no-browser prints the address. It works like a key, so do not pass it on.")
+        if args.window:  # Whoever opens the address first gets the key. Whoever started this can be an agent, or a program that keeps what is printed.
+            emit("KazProof opens its window. Press Ctrl+C here to end it.\nIf no window comes, kazproof app --no-browser prints an address. Whoever opens it first works in your name, so do not pass it on.")
         else:
-            emit(f"KazProof is open at {address}\nThis address works only on this computer and until the window ends. Press Ctrl+C here to end it.")
+            emit(f"KazProof is open at {address}\nThis address works once and only on this computer. kazproof app --no-browser in a second terminal prints a new one. Press Ctrl+C here to end it.")
         facts = {"port": served.port, "secret": served.secret}
         program.note(place, **facts, opened=time.time() if args.window else 0)
         if not args.no_browser and bring(served.address(page), facts):
@@ -282,7 +282,7 @@ def window(args: argparse.Namespace) -> int:
         if found is None:
             raise Conflict("KazProof runs already and gives no answer. Wait two minutes and start it again. If that does not help, sign out of the computer and in again")
         address, facts = found
-        emit(f"KazProof is open already{f' at {address}' if args.no_browser else ', its window comes up'}")
+        emit(f"KazProof is open already at {address}\nThis address works once and for two minutes, and only on this computer." if args.no_browser else "KazProof is open already, its window comes up")
         if not args.no_browser and not (args.window and not project and program.forward(place)):
             bring(address, program.noted(place) or facts)
         return 0

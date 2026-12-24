@@ -1,5 +1,5 @@
 // The frame of the window: calls, texts, pages. It knows nothing about verdicts.
-import "./enter.js";
+import { spent } from "./enter.js";
 import * as parts from "./parts.js";
 import { ICONS } from "./icons.js";
 import { pick } from "./picker.js";
@@ -58,7 +58,7 @@ async function send(method, path, body, heads = {}) {
     if (answer.status === 403 && await shared()) answer = await ask();
     for (let n = 0; answer.status === 503 && n < 5; n++) { await new Promise((r) => setTimeout(r, 500)); answer = await ask(); }
   } catch { missing("app.gone"); throw new Failure(app.t("app.gone"), 2, "gone"); }
-  if (answer.status === 403) { missing("app.earlier"); throw new Failure(app.t("app.earlier"), 2, "earlier"); }
+  if (answer.status === 403) { const why = spent && !key ? "app.once" : "app.earlier"; missing(why); throw new Failure(app.t(why), 2, "earlier"); }
   trusted = true;
   missing("");
   return answer;
@@ -397,7 +397,7 @@ async function show(stay = false, given) {
 
 history.scrollRestoration = "manual";
 at("page").addEventListener("input", () => { typed = true; });
-window.addEventListener("hashchange", () => (location.hash.startsWith("#key=") ? location.reload() : show())); // The address of a new start was pasted into this tab.
+window.addEventListener("hashchange", () => (/^#(key|once)=/.test(location.hash) ? location.reload() : show())); // The address of a new start was pasted into this tab.
 document.addEventListener("visibilitychange", () => { if (!document.hidden) soon(0); });
 document.addEventListener("keydown", (event) => { if (event.key === "Escape" && at("side")?.dataset.open) { open(false); at("menu").focus(); } });
 at("skip").addEventListener("click", (event) => { event.preventDefault(); at("page").focus(); }); // What follows # names a page of the window and no part of it.

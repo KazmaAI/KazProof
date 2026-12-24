@@ -59,7 +59,8 @@ class DoorTests(WindowCase):
         other = server.Window(self.home, None)
         self.addCleanup(other.close)
         self.assertNotEqual(self.window.key, other.key)
-        self.assertIn("/#key=", self.address())
+        self.assertIn(self.window.key, self.address())
+        self.assertNotIn(self.window.key, self.window.address() + self.window.address(patient=True))
 
     def test_no_other_file_is_served(self):
         for path in ("/../server.py", "/..%2fserver.py", "/%2e%2e/server.py", "//etc/passwd", "/pages/../../server.py", "/C:/Windows/win.ini", "/api/files/x", "/api/jobs/x", "/api/ask/projects.list", "/api/"):
@@ -684,8 +685,9 @@ class EndTests(WindowCase):
         with subprocess.Popen([sys.executable, "-X", "utf8", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", env={**os.environ, "KAZPROOF_HOME": str(self.base / "own")},
                               **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {})) as program:
             try:
-                found = re.search(r":(\d+)/#key=([\w-]+)", program.stdout.readline())
-                self.port, self.window.key = int(found[1]), found[2]
+                found = re.search(r":(\d+)/#once=([\w-]+)", program.stdout.readline())
+                self.port = int(found[1])
+                self.window.key = json.loads(self.send("POST", "/api/enter", json.dumps({"once": found[2]}).encode(), X_KazProof_Key=None)[2])["key"]
                 job = self.call("/api/start/slow")["job"]
                 while not json.loads(self.send("GET", f"/api/jobs/{job}")[2])["steps"]:
                     time.sleep(0.02)

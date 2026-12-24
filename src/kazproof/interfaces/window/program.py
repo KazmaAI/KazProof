@@ -3,9 +3,9 @@
 The Start menu runs this module with `pythonw`, which has no console. So a failure goes into a file of the settings folder and
 into a box on the screen.
 
-What others on this computer can see: the address of the page stands on the command line of the browser. Windows shows the command
-line of a program only to the same account and to administrators, Linux shows it to everybody. For this reason no address that is
-given to a browser holds the key. It holds a word that works once and for two minutes, and the page exchanges it for the key at
+What others on this computer can see: the address of the page stands on the command line of the browser, and in the terminal of who asked for it there. Windows shows the command
+line of a program only to the same account and to administrators, Linux shows it to everybody. For this reason no address
+holds the key. It holds a word that works once, on a command line only for two minutes, and the page exchanges it for the key at
 once (`Window.address` in `server.py`). Who reads it later has nothing, and who is faster than the page is noticed, because
 the page then says that its address was used already.
 
@@ -278,7 +278,7 @@ def language(place: Path) -> str:
 def main(argv: list[str] | None = None, *, tell: Any = box) -> int:
     """What the Start menu starts. The same as `kazproof app --window`, for somebody who sees no console."""
     place, log, failure = settings(), Log(settings() / LOG), None
-    with open(os.devnull, "w", encoding="utf-8") as nowhere, redirect_stdout(nowhere), redirect_stderr(log):  # The address on the usual output holds the key. It gets into no file.
+    with open(os.devnull, "w", encoding="utf-8") as nowhere, redirect_stdout(nowhere), redirect_stderr(log):  # The usual output could name an address that opens the window. It gets into no file.
         try:
             from .. import cli
             code = cli.main(["app", "--window", "--idle", IDLE, *(sys.argv[1:] if argv is None else argv)])

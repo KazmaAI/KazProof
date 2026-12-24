@@ -98,6 +98,17 @@ class DoorTests(WindowCase):
         with patch.object(server.time, "monotonic", lambda: now + server.FRESH + 1):
             self.assertRaises(server.NotPermitted, self.window.enter, {"once": word})
 
+    def test_the_address_of_a_terminal_waits_and_works_once(self):
+        """A person reads it, does something else, and opens it later. Afterwards it is worth nothing."""
+        word = self.word(self.window.address(patient=True))
+        for _ in range(server.OFFERED + 5):  # Other addresses do not push it out.
+            self.window.address()
+        now = time.monotonic()
+        with patch.object(server.time, "monotonic", lambda: now + 30 * 86400):
+            self.assertEqual(self.window.enter({"once": word})["key"], self.window.key)
+            self.assertRaises(server.NotPermitted, self.window.enter, {"once": word})
+        self.assertEqual(len(self.window.words), server.OFFERED - 1)
+
     def test_the_door_leads_nowhere_else(self):
         """Only these two questions need no key, and they take little."""
         word = self.word(self.window.address())
@@ -435,10 +446,14 @@ class StartTests(Folder):
     def test_only_the_address(self):
         thread, ends = self.run_first("--no-browser")
         address, = re.findall(r"http://\S+", self.out.getvalue())
-        self.assertIn("#key=", address)
+        self.assertIn("works once", self.out.getvalue())
         with redirect_stdout(told := io.StringIO()):
             self.assertEqual(cli.main(["app", "--no-browser"]), 0)
-        self.leave(re.search(r"http://\S+", told.getvalue())[0])
+        self.assertIn("for two minutes", told.getvalue())
+        second = re.search(r"http://\S+", told.getvalue())[0]
+        self.assertNotEqual(second, address)
+        key = self.leave(second)  # Both of them lead in, and neither one holds the key.
+        self.assertNotIn(key, self.out.getvalue() + told.getvalue())
         thread.join(20)
         self.assertEqual((ends, self.usual, self.stand.started), ([0], [], []))
 
@@ -458,7 +473,8 @@ class StartTests(Folder):
             self.out = io.StringIO()
             thread, _ = self.run_first(*words)
             self.assertIn("Ctrl+C", self.out.getvalue())
-            self.assertEqual("#key=" in self.out.getvalue(), there, words)
+            self.assertEqual("#once=" in self.out.getvalue(), there, words)
+            self.assertNotIn("#key=", self.out.getvalue())
             with redirect_stdout(asked := io.StringIO()):
                 cli.main(["app", "--no-browser"])
             self.leave(re.search(r"http://\S+", asked.getvalue())[0])

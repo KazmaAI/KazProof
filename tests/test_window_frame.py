@@ -810,6 +810,23 @@ class WorkTests(BrowserCase):
         self.page.wait("document.querySelector('h1')?.innerText === 'Help'")
         self.assertNotIn(self.window.key, self.page.js("location.href"))
 
+    def test_the_address_of_a_terminal(self):
+        """It works once, also if it is pasted into a page of an earlier start, and the key gets into no address and no history."""
+        address = self.window.address("/help", patient=True)
+        self.page.open(f"http://127.0.0.1:{self.port}/#/open")
+        self.page.wait("document.querySelector('main').innerText.includes('earlier start')")
+        self.page.js(f"location.href = {json.dumps(address)}")
+        self.page.wait("document.querySelector('h1')?.innerText === 'Help'")
+        kept = [x["url"] for x in self.page.do("Page.getNavigationHistory")["entries"]]
+        self.assertFalse(any(self.window.key in x for x in kept), kept)
+        self.page.js("sessionStorage.clear()")
+        for language, words in (("en", "opened before. Open KazProof again"), ("ar", "وقد فُتح من قبل. افتح KazProof من جديد")):
+            self.page.open("about:blank")
+            self.page.open(address.replace("language=en", f"language={language}"))
+            self.page.wait(f"document.querySelector('main')?.innerText.includes({json.dumps(words)})")
+            self.assertNotIn("earlier start", self.page.text("main"))
+            self.assertNotIn(self.window.key, self.page.js("location.href + JSON.stringify(sessionStorage)"))
+
     def test_nobody_has_the_key(self):
         self.page.open(f"http://127.0.0.1:{self.port}/#key=wrong&page=/help")
         self.page.wait("document.querySelector('main').innerText.includes('earlier start')")
