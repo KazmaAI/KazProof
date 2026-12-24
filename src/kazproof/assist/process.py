@@ -34,6 +34,8 @@ def _end(process: subprocess.Popen[bytes]) -> None:
     """The program and everything that it started."""
     try:
         if sys.platform == "win32":
+            if process.poll() is not None:
+                return  # `taskkill` finds nothing by the number of a program that is gone, also not what it started, and takes most of a second for it.
             subprocess.run([of_windows("taskkill"), "/T", "/F", "/PID", str(process.pid)], stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False, creationflags=unseen())
         else:
             os.killpg(process.pid, signal.SIGKILL)
