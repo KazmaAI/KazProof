@@ -1,14 +1,17 @@
 // The frame of the window: calls, texts, pages. It knows nothing about verdicts.
 import * as parts from "./parts.js";
-import { pages as setup } from "./pages/setup.js";
+import { pages as start } from "./pages/start.js";
+import { pages as needs } from "./pages/needs.js";
 import { pages as review } from "./pages/review.js";
 import { pages as correct } from "./pages/correct.js";
+import { pages as approve } from "./pages/approve.js";
+import { pages as reports } from "./pages/reports.js";
 import { pages as results } from "./pages/results.js";
 import { pages as windows } from "./pages/windows.js";
 
 const { el } = parts;
-const AREAS = ["app", "setup", "review", "correct", "results", "windows"];
-const PAGES = [...setup, ...results, ...review, ...correct, ...windows];
+const AREAS = ["app", "start", "needs", "results", "review", "correct", "approve", "reports", "windows"];
+const PAGES = [...start, ...results, ...review, ...correct, ...approve, ...reports, ...needs, ...windows];
 const given = new URLSearchParams(location.hash.slice(1));
 if (given.get("key")) { sessionStorage.setItem("key", given.get("key")); history.replaceState(null, "", `/#${given.get("page") || "/"}`); }
 const key = sessionStorage.getItem("key") || "";

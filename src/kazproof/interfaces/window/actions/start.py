@@ -1,4 +1,4 @@
-"""Actions of the area `setup`: projects, this person and what KazProof needs."""
+"""Actions of the area `start`: projects and this person."""
 from __future__ import annotations
 
 from collections.abc import Mapping
