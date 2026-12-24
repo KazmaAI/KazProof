@@ -352,7 +352,7 @@ async function show(stay = false, given) {
     if (turn === shown) root.replaceChildren(parts.title(app.t("app.failed")), parts.state("error", problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show())));
   }
   clearTimeout(late);
-  if (turn !== shown) return root.remove();
+  if (turn !== shown) return;
   arrive();
   page.removeAttribute("aria-busy");
   if (document.body.dataset.ready && !stay && !same && !root.contains(document.activeElement) && !document.querySelector("dialog[open]")) {
