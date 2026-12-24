@@ -146,7 +146,7 @@ def survey(store: Store, project: Project) -> Surface:
     unread = any(c["unread"] for c in result.catalogs)
     for item in project.internal:
         idle = [n for n in item.names if not any(excused([replace(item, names=(n,))], k) for k in known)]
-        if idle and not unread:
+        if idle and not unread and not project.shown_to:  # Whoever may not read everything is not told what else there could be.
             result.notes.append({"source": "", "subject": f"internal {item.id}", "reason": "names_nothing", "detail": f"the product has no {', '.join(idle)}"})
     return result
 

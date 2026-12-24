@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from pathlib import Path
 
 from ..domain import records as r
@@ -80,7 +81,7 @@ def project_view(store: Store, project: Project, *, ident: str | None = None, si
     shown = pick(store, ident) if ident else None
     older = _earlier(store, shown, since)
     with (frozen(store, shown) if shown else nullcontext(newest(store, project))) as frame, (frozen(store, older) if older else nullcontext(None)) as past:
-        return Projection(frame, past).report()
+        return replace(Projection(frame, past).report(), shown_to=project.shown_to)
 
 
 def _lines(shown: view.Report) -> list[str]:
@@ -102,9 +103,9 @@ def report(config: Path, *, output: Path | None = None, formats: Iterable[str] =
         raise InvalidInput("a report needs no permission file, except with --for")
     if audience is not None and project.permissions is None:
         raise NotPermitted("a report for others needs a permission file, name it with --permissions")
-    if audience is not None and output is None:
-        raise InvalidInput("name the folder for a report for others with --output, so that it never mixes with your own")
     chosen = tuple(dict.fromkeys(formats))
+    if output is None and (audience is not None or project.shown_to and chosen):
+        raise InvalidInput("name the folder for a report for others with --output, so that it never mixes with your own")
     folder, given = outside(project, output or project.reports) if chosen or output else None, tuple(fonts)
     if given and "pdf" not in chosen:
         raise InvalidInput("a font is only used with --format pdf")
@@ -119,7 +120,7 @@ def report(config: Path, *, output: Path | None = None, formats: Iterable[str] =
     files = {name: content if isinstance(content, bytes) else content.encode("utf-8") for form in chosen or FORMATS[:1] for name, content in WRITERS[form](shown, tuple(dict.fromkeys(languages)) or LANGUAGES[:1], given).items()}
     about = {"project": shown.project, "moment": shown.moment, "complete": shown.complete, "baseline": shown.baseline.id if shown.baseline else None, "since": shown.since.id if shown.since else None,
              "audience": shown.shared.audience if shown.shared else None,
-             "selection": {k: list(x) for k, x in shown.selection.items()}, "release": shown.release, "view": digest_bytes(canonical(wire).encode("utf-8"))}
+             **({"shown_to": list(shown.shown_to)} if shown.shown_to else {}), "selection": {k: list(x) for k, x in shown.selection.items()}, "release": shown.release, "view": digest_bytes(canonical(wire).encode("utf-8"))}
     manifest = replace_all(folder, FILES, files, about)
     lines += ["", f"Wrote {count(len(files), 'file')} to {folder.name}", *(f"  {name}" for name in manifest["files"])]
     return Outcome("report", {"folder": folder.name, "manifest": manifest, "totals": wire["totals"]}, lines, artifacts=[*manifest["files"]])

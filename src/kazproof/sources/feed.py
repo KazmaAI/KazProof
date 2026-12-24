@@ -44,6 +44,7 @@ class Known:
     path: str = ""  # stays when it cannot be read any more
     seen: int = 0  # number of the last full list that named it
     unread: int = 0  # position at which it was last said to be hidden. That a scope lost it since then says nothing about who may read it
+    readers: tuple[str, ...] | None = None  # who may read it, or could at last, if the system tells
 
 
 @dataclass(frozen=True)
@@ -103,8 +104,8 @@ def decide(known: Known | None, item: Item, position: int, entry: Entry | None, 
             return "delayed", replace(known, unread=unread, state="gone" if known.state == "deleted" and item.state == "hidden" else known.state)
         if known is not None and known.state == state:
             return "duplicate", replace(known, position=position, unread=unread)
-        return item.state, Known(max(item.version, known.version if known else 0), position, state, path=known.path if known else "", seen=seen, unread=unread)
-    fresh = Known(item.version, position, "present", entry, item.path or "", seen)
+        return item.state, Known(max(item.version, known.version if known else 0), position, state, path=known.path if known else "", seen=seen, unread=unread, readers=known.readers if known else None)
+    fresh = Known(item.version, position, "present", entry, item.path or "", seen, readers=item.readers)
     if known is None:  # One that was not there at a later time was deleted before anybody saw it.
         return ("new", fresh) if position >= floor else ("delayed", None)
     if known.state not in PRESENT:

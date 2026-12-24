@@ -1,7 +1,7 @@
 """Transactional record store. One writer at a time, readers keep the last committed view."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -280,7 +280,8 @@ class Store:
         return cls.open(root, clock=clock)
 
     @classmethod
-    def open(cls, root: Path, *, readonly: bool = False, clock: Clock = system_clock, wait: float = 5.0) -> Store:
+    def open(cls, root: Path, *, readonly: bool = False, clock: Clock = system_clock, wait: float = 5.0, below: Path | None = None) -> Store:
+        """`below` is the folder of the workspace that this one was forked from."""
         path = root / database.FILE
         if not path.is_file():
             raise InvalidInput("no workspace found, run kazproof init first")
@@ -294,7 +295,7 @@ class Store:
                 raise InvalidInput(f"workspace format {found} is newer than this release ({database.VERSION})")
             if found < database.VERSION:
                 raise InvalidInput(f"workspace format {found} needs kazproof workspace upgrade")
-            return cls(root, db, readonly=readonly, clock=clock)
+            return cls(root, db, readonly=readonly, clock=clock, below=None if below is None else BlobStore(below / "blobs"))
         except BaseException:
             db.close()
             raise
@@ -350,6 +351,13 @@ class Store:
         except BaseException:
             db.close()
             raise
+
+    def close_places(self, places: Mapping[str, Iterable[str]]) -> None:
+        """Hide these paths by source, or WHOLE sources, with everything that rests on them. Only a fork may be told so."""
+        if self.below is None or self.readonly:
+            raise InvalidInput("only a copy for others can hide more than its workspace")
+        withheld.close(self.db, places)
+        self.look_again()
 
     def look_again(self) -> None:
         """Hide what rests on documents that may not be read now. This is needed whenever another system was asked."""

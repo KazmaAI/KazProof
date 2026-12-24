@@ -184,7 +184,7 @@ class CommandTests(NextCase):
         self.assertEqual(set(upcoming.COMMANDS) - {"proposal"}, set(upcoming.KINDS))
         self.assertEqual(set(upcoming.DOES), set(upcoming.KINDS))
         for kind in upcoming.COMMANDS:
-            for command in upcoming._commands(kind, "project.toml", **names):
+            for command in upcoming.commands_for(kind, "project.toml", **names):
                 with self.subTest(command):
                     self.assertFalse(re.search(r"[{}]", command))
                     parse(parser(), self.words(command))

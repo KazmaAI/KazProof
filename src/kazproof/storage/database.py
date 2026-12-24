@@ -73,11 +73,12 @@ MIGRATIONS = {
         not_before TEXT, trouble TEXT NOT NULL, PRIMARY KEY(source, scope)) WITHOUT ROWID;
     CREATE TABLE feed_item(
         source TEXT NOT NULL, scope TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, position INTEGER NOT NULL, state TEXT NOT NULL,
-        entry TEXT, path TEXT NOT NULL, seen INTEGER NOT NULL, unread INTEGER NOT NULL, PRIMARY KEY(source, scope, id)) WITHOUT ROWID;
+        entry TEXT, path TEXT NOT NULL, seen INTEGER NOT NULL, unread INTEGER NOT NULL, readers TEXT, PRIMARY KEY(source, scope, id)) WITHOUT ROWID;
     CREATE INDEX feed_item_state ON feed_item(state, source);
     CREATE INDEX feed_item_id ON feed_item(source, id);
     CREATE TABLE feed_path(source TEXT NOT NULL, id TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY(source, id, path)) WITHOUT ROWID;
     CREATE TABLE withholding(source TEXT PRIMARY KEY, event INTEGER NOT NULL, run INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE closed_place(source TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY(source, path)) WITHOUT ROWID;
     """,
 }
 VERSION = max(MIGRATIONS)

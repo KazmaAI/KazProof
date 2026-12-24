@@ -32,6 +32,7 @@ TEXTS = {
     "incomplete": ("The audit is incomplete. Some questions have no answer yet, so more may be wrong than this report shows.",
                    "التدقيق غير مكتمل. ما زالت بعض الأسئلة بلا إجابة، وقد تكون هناك أخطاء لا يظهرها هذا التقرير."),
     "for": ("Prepared for: {audience}", "أُعدّ لصالح: {audience}"),
+    "shown to": ("Limited to what may be read by: {names}. Everything else was left out before the evaluation.", "يقتصر على ما يجوز أن يقرأه: {names}. وتُرك كل ما عداه قبل التقييم."),
     "hidden": ("Left out: {details}.", "ما استُبعد: {details}."),
     "sign": ("one sign", "علامة واحدة"),
     "signs": ("{count} signs", "{count} من العلامات"),

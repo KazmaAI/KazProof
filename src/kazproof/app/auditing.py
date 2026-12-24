@@ -286,6 +286,16 @@ def open_findings(state: dict[str, Any]) -> int:
     return sum(n for k, n in state["findings"].items() if k not in r.CLOSED)
 
 
+def reevaluate(store: Store, project: Project, moment: str, *, actor: str) -> tuple[Any, ...]:
+    """Read, link and compare what the newest captures hold, and evaluate every linked statement. Returns what each step told, and the run."""
+    read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
+    links = linking.refresh(store, project, actor=actor)
+    public = surface.refresh(store, project, actor=actor)
+    shown = pairing.refresh(store, project, actor=actor)
+    pairs = comparing.follow(store, project, moment, actor=actor)
+    return read, links, public, shown, pairs, evaluate(store, project, moment, actor=actor, noted={surface.GAP: surface.gaps(store)}).id
+
+
 def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state_dir: Path | None = None, actor: str = "operator",
           clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:
     project = load_project(config, state_dir=state_dir, permissions=permissions)
@@ -293,12 +303,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     with open_store(project, readonly=False, clock=clock) as store:
         notes = anchor(store, project, actor=actor) if capture else []
         reports = take(store, project, project.sources, actor=actor, capture=capture)
-        read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
-        links = linking.refresh(store, project, actor=actor)
-        public = surface.refresh(store, project, actor=actor)
-        shown = pairing.refresh(store, project, actor=actor)
-        pairs = comparing.follow(store, project, moment, actor=actor)
-        run = evaluate(store, project, moment, actor=actor, noted={surface.GAP: surface.gaps(store)}).id
+        read, links, public, shown, pairs, run = reevaluate(store, project, moment, actor=actor)
         state = standing(store)
     gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
     partial = incomplete(state) or completeness(reports) != "complete"

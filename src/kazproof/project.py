@@ -1,13 +1,17 @@
 """Validate local workspace declarations without acquiring sources."""
-from collections.abc import Mapping
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
 from graphlib import CycleError, TopologicalSorter
+import json
 from pathlib import Path
 import re
 import stat
 import tomllib
+from typing import Any
 from urllib.parse import urlsplit
 
 from .compare.translated import KINDS as DIFFERENCES
@@ -195,6 +199,18 @@ class Project:
     permissions: Permissions | None = None  # what the operator allows this run, never from the project file
     change: Checks = field(default_factory=Checks)
     gate: Gate | None = None
+    shown_to: tuple[str, ...] = ()  # the state is a copy that holds only what these people or groups may read
+
+    def without(self, closed: Collection[str]) -> Project:
+        """The project as somebody sees it who may not know of these sources. What needs one of them is left out as a whole."""
+        def seen(item: Any) -> bool:
+            files = getattr(item, "files", ())
+            return not closed.intersection(x for x in (*(getattr(item, n, None) for n in ("source", "rendered", "versions")), *(f.source for f in files)) if isinstance(x, str))
+        closed = frozenset(closed)
+        left = {n: tuple(filter(seen, getattr(self, n))) for n in ("registries", "references", "examples", "sites", "translations")}
+        rules = [replace(x, authority=tuple(s for s in x.authority if s not in closed), targets=tuple(s for s in x.targets if s not in closed)) for x in self.rules]
+        extract = self.change.extract and tuple(s for s in self.change.extract if s not in closed)
+        return replace(self, sources=tuple(s for s in self.sources if s.id not in closed), rules=tuple(x for x in rules if x.authority and x.targets), change=replace(self.change, extract=extract), **left)
 
 
 QUESTIONS = {"behavior", "obligation", "publication", "measurement", "translation"}
@@ -207,6 +223,7 @@ COLUMNS = {"options": ("name", "takes", "default", "allowed", "meaning"), "comma
 TABLES = {"options": ("name", "default", "meaning"), "commands": ("name", "meaning"), "values": ("name", "value"), "rows": ("name",)}
 LISTS = ("keys", "symbols", "headings", "files", "operations")  # what a registry can list
 LIMIT = 256 * 1024
+SHOWN = "shown-to.json"  # stands in a state that was made for others
 ELSEWHERE = ". For a folder anywhere else write elsewhere = true instead, and name the folder in a permission file"
 CONDITIONS = ("screens", "paper", "setting")  # under which a style sheet can hide a part of a page
 SITE_OPTIONS = ("base", "content", "languages", "views", "strings", "generated", "own", "variables", "includes", "outside", "omissions")
@@ -862,10 +879,22 @@ def load_project(config: Path, *, state_dir: Path | None = None, permissions: Pa
             raw = stream.read(LIMIT + 1)
     except (OSError, RuntimeError):
         raise InvalidInput("cannot read project file") from None
-    project = parse_project(raw, path.parent, state_dir=state_dir)
+    project = _as_shown(parse_project(raw, path.parent, state_dir=state_dir))
     if permissions is None:
         return project
     return replace(project, permissions=load_permissions(permissions, project.project, path.parent))
+
+
+def _as_shown(project: Project) -> Project:
+    """A state that was made for others says itself for whom, and which sources they may not know of."""
+    try:
+        with (project.state / SHOWN).open("rb") as stream:
+            about = json.loads(stream.read(LIMIT + 1))
+        return replace(project.without(about["closed"]), shown_to=tuple(about["shown_to"]))
+    except (FileNotFoundError, NotADirectoryError):
+        return project
+    except (OSError, ValueError, KeyError, TypeError):
+        raise InvalidInput(f"cannot read {SHOWN} in the state directory. Remove this copy for others, it is made again when it is needed") from None
 
 
 def doctor(config: Path, *, state_dir: Path | None = None, permissions: Path | None = None) -> dict:

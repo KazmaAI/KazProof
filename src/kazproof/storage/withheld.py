@@ -19,13 +19,14 @@ from ..sources.manifest import Entry, Manifest
 LOOSE = ("cause", "copy_of", "translation_of", "supersedes", "parent", "exceptions")
 STATED = ("claim", "occurrence", "selector", "binding")  # what somebody says, and not what a run found out
 SUMMARIES = ("inventory",)  # methods of coverage that speak about many documents at once
+WHOLE = ""  # instead of a path
 _TABLES = ("withheld", "fresh", "hidden_place")
 _VIEWS = ("head", "revision", "reference")
 
 
 @dataclass(frozen=True)
 class Withheld:
-    places: Mapping[str, frozenset[str]]  # paths by source
+    places: Mapping[str, frozenset[str]]  # paths by source, and WHOLE for a source of which nothing may be seen
     events: Mapping[str, int]  # by source, the last event that could still rest on them
     run: int  # number of the last run that could
     mark: str  # different for different places, and useless to check a guess
@@ -60,9 +61,22 @@ def transitions(db: sqlite3.Connection) -> list[tuple[str, int, int]]:
     return db.execute("SELECT source, event, run FROM main.withholding ORDER BY source").fetchall()
 
 
-def find(db: sqlite3.Connection, more: Mapping[str, Iterable[str]] | None = None) -> Withheld | None:
-    """`more` names further places that this connection may not see, by source."""
+def close(db: sqlite3.Connection, places: Mapping[str, Iterable[str]]) -> None:
+    """Hide these places as well, by source, from now on. This is for a copy that somebody gets who may see less, and never for a workspace itself."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.executemany("INSERT OR IGNORE INTO main.closed_place VALUES(?,?)", [(source, path) for source, paths in sorted(places.items()) for path in sorted(paths)])
+        db.executemany("INSERT OR REPLACE INTO main.withholding SELECT ?, (SELECT coalesce(max(seq), 0) FROM main.event), (SELECT coalesce(max(number), 0) FROM main.run)", [(source,) for source in sorted(places)])
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+
+
+def find(db: sqlite3.Connection) -> Withheld | None:
     places: dict[str, set[str]] = defaultdict(set)
+    for source, path in db.execute("SELECT source, path FROM main.closed_place"):
+        places[source].add(path)
     wanted: dict[str, list[str]] = defaultdict(list)
     for source, ident in _closed(db):
         wanted[source].append(ident)
@@ -72,16 +86,11 @@ def find(db: sqlite3.Connection, more: Mapping[str, Iterable[str]] | None = None
             "SELECT scope, version, position, state, unread FROM main.feed_item WHERE source=? AND id=?", (source, ident))]
         for ident in standing(rows, denied)[1]:
             places[source].update(row[0] for row in db.execute("SELECT path FROM main.feed_path WHERE source=? AND id=?", (source, ident)))
-    last = (db.execute("SELECT coalesce(max(seq), 0) FROM main.event").fetchone()[0], db.execute("SELECT coalesce(max(number), 0) FROM main.run").fetchone()[0], 1)
-    since = {source: (event, run, event) for source, event, run in transitions(db)}
-    for source, paths in (more or {}).items():
-        if paths := set(paths):
-            places[source] |= paths
-            since[source] = last  # Nobody made anything yet that only rests on the others.
+    since = {source: (event, run) for source, event, run in transitions(db)}
     found = {source: frozenset(paths) for source, paths in sorted(places.items()) if paths}
     if not found:
         return None
-    salt = {s: db.execute("SELECT digest FROM main.event WHERE seq=?", (since[s][2],)).fetchone()[0] for s in found}
+    salt = {s: db.execute("SELECT digest FROM main.event WHERE seq=?", (since[s][0],)).fetchone()[0] for s in found}
     return Withheld(found, {s: since[s][0] for s in found}, max(since[s][1] for s in found), digest([{s: sorted(p) for s, p in found.items()}, salt]))
 
 
@@ -123,8 +132,9 @@ def _mark(db: sqlite3.Connection, withheld: Withheld) -> None:
     db.execute("CREATE TEMP TABLE withheld(id TEXT NOT NULL, rev INTEGER NOT NULL, PRIMARY KEY(id, rev)) WITHOUT ROWID")
     db.execute("CREATE TEMP TABLE fresh(id TEXT NOT NULL, rev INTEGER NOT NULL, PRIMARY KEY(id, rev)) WITHOUT ROWID")
     db.execute("CREATE TEMP TABLE hidden_place(value TEXT PRIMARY KEY, source TEXT NOT NULL, path TEXT NOT NULL) WITHOUT ROWID")
-    db.executemany("INSERT INTO temp.hidden_place VALUES(?,?,?)", [(f"{s} {p}", s, p) for s, paths in withheld.places.items() for p in sorted(paths)])
+    db.executemany("INSERT INTO temp.hidden_place VALUES(?,?,?)", [(f"{s} {p}", s, p) for s, paths in withheld.places.items() for p in sorted(paths) if p != WHOLE])
     begin = "INSERT OR IGNORE INTO temp.fresh "
+    db.executemany(begin + "SELECT id, rev FROM main.revision WHERE id=?", [(s,) for s, paths in withheld.places.items() if WHOLE in paths])
     db.execute(begin + "SELECT l.id, l.rev FROM temp.hidden_place p CROSS JOIN main.lookup l ON l.field IN ('path', 'covers', 'reads') AND l.value=p.value")
     db.execute(begin + "SELECT l.id, l.rev FROM temp.hidden_place p CROSS JOIN main.lookup l ON l.field='place' AND l.value=p.path JOIN main.reference s ON s.id=l.id AND s.rev=l.rev AND s.role='snapshot'"
                        " JOIN main.reference o ON o.id=s.target AND o.role='source' AND o.target=p.source")

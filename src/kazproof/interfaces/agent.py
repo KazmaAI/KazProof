@@ -47,6 +47,7 @@ class Tool:
     words: Callable[[Mapping[str, Any]], list[str]]  # the command that gives the same result
     needs: tuple[str, ...] = ()
     less: str = "Ask for less with limit"
+    sources: bool = False  # it reads the sources again, which a copy for others cannot
 
     @property
     def schema(self) -> dict[str, Any]:
@@ -78,14 +79,13 @@ TOOLS = (
          lambda x: ["next", *_given(x, "limit", "after"), *(y for kind in x.get("kinds", ()) for y in ("--kind", kind))]),
     Tool("impact", "What a change affects", "Reads the sources as they are now and tells which statements a change makes wrong, right or uncertain, compared with the last evaluation. Use it after you edited code or documents. Nothing is recorded.",
          {"limit": _number(f"Entries of each list, 1 to 100. Default is 20. The gravest come first, and \"more\" counts the rest"), "as_of": MOMENT, "full": {"type": "boolean", "description": "Check everything and not only what the change can touch"}},
-         lambda x: ["impact", "--keep-nothing", *_given({"limit": 20, **x}, "limit", "as_of"), *(["--full"] if x.get("full") else [])]),
+         lambda x: ["impact", "--keep-nothing", *_given({"limit": 20, **x}, "limit", "as_of"), *(["--full"] if x.get("full") else [])], sources=True),
     Tool("explain", "Why an answer is what it is", "Passages, evidence, scope, alternatives that were set aside and the history of one statement.",
          {"id": _text("ID of a claim, occurrence, decision or finding"), "as_of": MOMENT}, lambda x: ["explain", *_given(x, "as_of"), x["id"]], ("id",), "Name one occurrence and not the whole claim"),
     Tool("uses", "What depends on a file", "Statements and answers that rest on a file, a statement or a piece of evidence. Use it before you edit a file.",
          {"item": _text("SOURCE/PATH, such as product/settings.toml, or the ID of a record"), "limit": _number("Entries in the answer. Default is 50. The nearest come first, and \"more\" counts the rest"), "related": {"type": "boolean", "description": "Also follow copies, translations, shared topics and causes"}},
          lambda x: ["uses", x["item"], *_given({"limit": 50, **x}, "limit"), *(["--related"] if x.get("related") else [])], ("item",)),
 )
-NAMED = {t.name: t for t in TOOLS}
 
 
 class Refused(Exception):
@@ -112,8 +112,10 @@ def _never(name: str) -> None:
 class Server:
     """One project for one client. Tools run one after the other, and everything else is answered at once."""
 
-    def __init__(self, run: Callable[[list[str]], Outcome], write: Callable[[bytes], None]):
+    def __init__(self, run: Callable[[list[str]], Outcome], write: Callable[[bytes], None], *, limited: bool = False):
+        """`limited` if the results are for somebody who may not read everything."""
         self.run, self.write = run, write
+        self.tools = {t.name: t for t in TOOLS if not (limited and t.sources)}
         self.greeted = False
         self.jobs: deque[Job] = deque()
         self.open: dict[tuple[type, str | int], Job] = {}
@@ -194,7 +196,7 @@ class Server:
         if method == "tools/list":
             if params.get("cursor") is not None:
                 raise Refused(PARAMS, "there is one page of tools and no cursor")
-            tools = {"tools": [t.described() for t in TOOLS]}
+            tools = {"tools": [t.described() for t in self.tools.values()]}
             return self._whole({**tools, "ttlMs": KEEP, "cacheScope": "public"}) if modern else tools
         if method == "tools/call":
             self._call(ident, params, modern)
@@ -214,9 +216,9 @@ class Server:
     # Tools ---------------------------------------------------------------------------------------------------
 
     def _call(self, ident: str | int, params: Mapping[str, Any], modern: bool) -> None:
-        tool = NAMED.get(params["name"]) if isinstance(params.get("name"), str) else None
+        tool = self.tools.get(params["name"]) if isinstance(params.get("name"), str) else None
         if tool is None:
-            raise Refused(PARAMS, f"Unknown tool. There are {', '.join(NAMED)}")
+            raise Refused(PARAMS, f"Unknown tool. There are {', '.join(self.tools)}")
         job = Job(ident, tool, params.get("arguments", {}), modern, threading.Event())
         with self.change:
             if (type(ident), ident) in self.open:
@@ -280,7 +282,7 @@ class Server:
             self.change.notify_all()
 
 
-def serve(run: Callable[[list[str]], Outcome], source: BinaryIO | None = None, target: BinaryIO | None = None) -> None:
+def serve(run: Callable[[list[str]], Outcome], source: BinaryIO | None = None, target: BinaryIO | None = None, *, limited: bool = False) -> None:
     """Answer until the input ends. Only messages go to standard output, so whatever else would be printed goes to the error stream."""
     source, target = source or sys.stdin.buffer, target or sys.stdout.buffer
     usual, sys.stdout = sys.stdout, sys.stderr
@@ -288,7 +290,7 @@ def serve(run: Callable[[list[str]], Outcome], source: BinaryIO | None = None, t
     def write(data: bytes) -> None:
         target.write(data)
         target.flush()
-    server = Server(run, write)
+    server = Server(run, write, limited=limited)
     try:
         while not server.gone and (line := source.readline(LINE + 1)):
             whole = line.endswith(b"\n")

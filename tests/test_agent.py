@@ -345,7 +345,7 @@ class ProjectTests(CauseCase):
     def talk(self, *args: str) -> Talk:
         """The server as the console starts it."""
         caught = []
-        with patch.object(agent, "serve", caught.append):
+        with patch.object(agent, "serve", lambda run, **_: caught.append(run)):
             self.assertEqual(cli.main(["agent", "serve", str(self.config), *args]), 0)
         return Talk(caught[0])
 

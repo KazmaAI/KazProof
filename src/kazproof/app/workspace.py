@@ -16,7 +16,9 @@ from .outcome import Outcome, table
 
 
 def open_store(project: Project, *, readonly: bool = True, clock: Clock = system_clock) -> Store:
-    store = Store.open(project.state, readonly=readonly, clock=clock)
+    if project.shown_to and not readonly:
+        raise NotPermitted("a copy for others is only read. Record this in the workspace itself, without --as")
+    store = Store.open(project.state, readonly=readonly, clock=clock, below=project.state.parent.parent if project.shown_to else None)
     if store.project != project.project:
         name = store.project
         store.close()

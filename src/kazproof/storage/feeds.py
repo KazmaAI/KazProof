@@ -10,7 +10,7 @@ from ..sources.feed import CLOSED, Known, Progress
 from .store import Store
 from .withheld import entry_of
 
-_ITEM = "version, position, state, entry, path, seen, unread"
+_ITEM = "version, position, state, entry, path, seen, unread, readers"
 
 _PROGRESS = tuple(f.name for f in fields(Progress))
 _COLUMNS = ", ".join(f'"{x}"' for x in _PROGRESS)  # `then` is a word of SQL.
@@ -42,8 +42,8 @@ class Feed:
                 self.store.db.execute("INSERT OR REPLACE INTO withholding SELECT ?, (SELECT coalesce(max(seq), 0) FROM main.event), (SELECT coalesce(max(number), 0) FROM main.run)", (self.source,))
             self.store.db.executemany("INSERT OR IGNORE INTO feed_path VALUES(?,?,?)", [(self.source, k, v.path) for k, v in items.items() if v.path])
             self.store.db.executemany(
-                f"INSERT OR REPLACE INTO feed_item(source, scope, id, {_ITEM}) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                [(self.source, scope, k, v.version, v.position, v.state, canonical(v.entry) if v.entry else None, v.path, v.seen, v.unread) for k, v in items.items()])
+                f"INSERT OR REPLACE INTO feed_item(source, scope, id, {_ITEM}) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                [(self.source, scope, k, v.version, v.position, v.state, canonical(v.entry) if v.entry else None, v.path, v.seen, v.unread, None if v.readers is None else canonical(list(v.readers))) for k, v in items.items()])
             self.store.db.execute(f"INSERT OR REPLACE INTO feed_scope(source, scope, {_COLUMNS}) VALUES(?,?{',?' * len(_PROGRESS)})", (self.source, scope, *astuple(progress)))
 
     def missing(self, scope: str, number: int, position: int) -> list[str]:
@@ -59,10 +59,15 @@ class Feed:
         for scope, ident, *rest in self.store.db.execute(f"SELECT scope, id, {_ITEM} FROM feed_item WHERE source=? ORDER BY scope, id", (self.source,)):
             yield scope, ident, _known(rest)
 
+    def limited(self) -> Iterable[tuple[str, tuple[str, ...]]]:
+        """Documents whose system says who may read them, by ID, once for every scope. A deleted one keeps its last readers."""
+        for ident, readers in self.store.db.execute("SELECT id, readers FROM feed_item WHERE source=? AND readers IS NOT NULL ORDER BY id, scope", (self.source,)):
+            yield ident, tuple(json.loads(readers))
+
     def places(self, ids: Iterable[str]) -> set[str]:
         return {row[0] for row in self.store.db.execute("SELECT path FROM feed_path WHERE source=? AND id IN (SELECT value FROM json_each(?))", (self.source, json.dumps(list(ids))))}
 
 
 def _known(row: Sequence[object]) -> Known:
-    version, position, state, entry, path, seen, unread = row
-    return Known(version, position, state, entry_of(entry), path, seen, unread)
+    version, position, state, entry, path, seen, unread, readers = row
+    return Known(version, position, state, entry_of(entry), path, seen, unread, None if readers is None else tuple(json.loads(readers)))

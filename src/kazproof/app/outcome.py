@@ -25,6 +25,7 @@ class Outcome:
     diagnostics: list[Mapping[str, Any]] = field(default_factory=list)
     suppressed: int = 0
     artifacts: list[str] = field(default_factory=list)
+    shown_to: tuple[str, ...] = ()  # only what these people or groups may read
 
     @property
     def exit_code(self) -> int:
@@ -36,7 +37,7 @@ class Outcome:
     def envelope(self) -> dict[str, Any]:
         return {"schema": SCHEMA, "command": self.command, "status": self.status, "completeness": self.completeness,
                 "run": self.run, "revisions": plain(self.revisions), "result": plain(self.result),
-                "diagnostics": plain(self.diagnostics), "suppressed": self.suppressed, "artifacts": list(self.artifacts)}
+                "diagnostics": plain(self.diagnostics), "suppressed": self.suppressed, "artifacts": list(self.artifacts), **({"shown_to": list(self.shown_to)} if self.shown_to else {})}
 
 
 # Joiners and direction marks that Arabic, Persian and Hebrew text needs. They cannot reorder other text.

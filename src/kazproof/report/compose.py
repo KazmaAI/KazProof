@@ -179,6 +179,8 @@ class Composer:
         if report.baseline:
             blocks.append(Paragraph(w("kept", baseline=Code(report.baseline.id), date=self.date(report.baseline.created_at)), "note"))
             blocks += self.approval(report.baseline)
+        if report.shown_to:
+            blocks.append(self.rights())
         if report.shared:
             blocks.append(self.audience())
         if report.selection:
@@ -187,6 +189,10 @@ class Composer:
             blocks.append(Paragraph(w("selected", selection=chosen, left=left), "warning"))
         blocks.append(Paragraph(w("complete" if report.complete else "incomplete"), "plain" if report.complete else "warning"))
         return blocks
+
+    def rights(self) -> Paragraph:
+        """Whose rights decided what was evaluated."""
+        return Paragraph(self.words("shown to", names=joined(((Name(x),) for x in self.report.shown_to), self.comma)), "note")
 
     def audience(self) -> Paragraph:
         """Whom this version is for and what it leaves out."""
