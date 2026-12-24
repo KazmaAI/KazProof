@@ -8,8 +8,8 @@ For the reviewer who did not build KazProof. The builder cannot accept their own
 | --- | --- |
 | Repository | `KazmaAI/KazProof`, private |
 | Branch | `claude/s13-window` |
-| Last commit that changes the program, its tests, tools, guides or samples | REVISION |
-| Commits after it | Only `handoff/` and `work/events/`. `git diff --stat REVISION HEAD -- . ":!handoff" ":!work/events"` prints nothing |
+| Last commit that changes the program, its tests, tools, guides or samples | `ee15feffafcb57bd4dbfa0ef631cf852a12d95b5` |
+| Commits after it | Only `handoff/` and `work/events/`. `git diff --stat ee15feffafcb HEAD -- . ":!handoff" ":!work/events"` prints nothing |
 | Version | `0.1.0rc2` |
 
 The branch is the top of a stack of draft pull requests, one for each stage. `main` still holds the first plan. Nothing was merged, and nothing was published.
@@ -21,7 +21,7 @@ The branch is the top of a stack of draft pull requests, one for each stage. `ma
 ```sh
 git clone --branch claude/s13-window https://github.com/KazmaAI/KazProof.git
 cd KazProof
-git checkout REVISION
+git checkout ee15feffafcb
 python -B tools/verify.py
 ```
 
@@ -102,6 +102,7 @@ Before this handoff the builder let two language models review the commit `c74c6
 
 9. **The window.** It was written in one day by many agents at once, and the last corrections are hours old. Each button runs a command of the console, and tests compare both, but a page can still show a result in a way that misleads. The newest parts are the least tried: naming evidence in the window, the prompts for agents, the readable places, the Arabic sentences of the program, and the rule about narrower groups in `compare/`, whose first form hid real contradictions until a second agent found that.
 10. **The server of the window.** One process, one key for each start, checks of Host, Origin and Fetch-Metadata, and a strict content policy. An attacker of the builder found three ways for a caller without the key to disturb the person, all corrected. Another attacker will find other ways.
+12. **Browsers that the tests and the window start.** A new profile made Chrome and Edge try an empty password at Windows, which locked the account of the person at the builder's computer. It was found by another session of the owner and not by the builder, after the evidence page of S13 was written, and is corrected in the named revision (`program.prepare`). If you run the tests on Windows, read the count of wrong passwords of your account before and after.
 11. **The setup for Windows.** It changes the Path of the account, the Start menu and the list of installed programs, and every test used stand-ins for them.
 
 ## 6. What the builder could not verify
