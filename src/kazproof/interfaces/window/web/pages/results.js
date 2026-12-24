@@ -2,6 +2,7 @@
 import { back, button, card, check, details, el, empty, facts, field, head, input, link, muted, primary, quote, row, select, state, tabs, tag, text, to } from "../parts.js";
 
 const ROWS = 50, PARTS = 100;
+const POINTS = 5; // of one statement. The one that decides can stand against hundreds of pages
 const STATES = ["refused", "partly", "unknown", "waiting", "read", "other", "left-out"], MORE = ["changed", "open"];
 const TROUBLE = ["refused", "partly", "unknown"];
 const TONES = { refused: "error", partly: "warn", unknown: "warn", waiting: "off", read: "ok", other: "off", "left-out": "off" };
@@ -288,7 +289,7 @@ async function documents(root, app, asked) {
 function statement(app, x, where) {
   return el("li", {}, row(where ? to(file(x), place.file(app, x)) : null, el("span", { class: "muted" }, x.line ? app.t("results.line", { line: app.number(x.line) }) : x.at ? named(x.at) : null, x.context.at(-1)?.trim() ? [" · ", el("bdi", { dir: "auto" }, x.context.at(-1))] : null), el("span", { class: "gap" }), tag(app.t(`results.sort.${x.disposition}`))),
     quote(x.text, { lang: x.language }), x.answers.map((a) => el("p", { class: "muted" }, `${app.t(`results.question.${a.question}`)}: ${verdict(app, a.verdict)}`)),
-    x.open.map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p), { "aria-label": `${app.t("results.show")}: ${x.text}` }))));
+    x.open.slice(0, POINTS).map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p), { "aria-label": `${app.t("results.show")}: ${x.text}` }))), x.open.length > POINTS ? muted(counted(app, "results.more", x.open.length - POINTS)) : null);
 }
 
 async function statements(root, app, asked) {

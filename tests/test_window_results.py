@@ -691,6 +691,18 @@ class PageTests(ResultCase):
                     if rest == "/documents":  # Side by side if there is room, and one below the other if not.
                         self.assertEqual(self.page.js(f"getComputedStyle(document.querySelector('{PAGE} .results-files > li')).gridTemplateColumns.split(' ').length"), 1 if width == 400 else 3)
 
+    def test_a_statement_with_many_points_stays_short(self):
+        """The sentence that decides stands against every page that says something else."""
+        for n in range(9):
+            self.write(f"help/en/more-{n}.md", f"# Borrow a book\n\nReturn a book within {40 + n} days.\n")
+        self.check()
+        source, path = "policy", "lending.md"
+        open_ = max(len(x["open"]) for x in self.ask("results.statements", project=self.id, source=source, path=path)["result"]["statements"])
+        self.assertGreater(open_, 6)
+        self.visit(f"/documents/file/{source}/{path}/")
+        self.assertEqual(self.page.js(f"Math.max(...[...document.querySelectorAll('{PAGE} .results-points > li')].map((x) => x.querySelectorAll('a[aria-label]').length))"), 5)
+        self.assertIn(f"More: {open_ - 5}\n", self.page.text(PAGE))
+
     def test_a_confirmed_finding_leads_to_the_corrections(self):
         """The number of the overview, the number beside the list and the way that is offered say the same."""
         self.check()
