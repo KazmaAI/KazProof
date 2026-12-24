@@ -127,7 +127,7 @@ function waiting(app, seen) {
   const part = (key, count, rows, more) => el("div", { class: "results-part" }, el("h3", {}, counted(app, key, count)), rows, more);
   const numbers = (group, entries) => el("dl", { class: "results-numbers" }, entries.map(([k, n]) => el("div", {}, el("dt", {}, app.t(`results.${group}.${k}`)), el("dd", {}, app.number(n)))));
   return card(head(app.t("results.waits")),
-    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null) : null,
+    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), found.corrected ? row(muted(counted(app, "results.corrected", found.corrected)), to(app.t("results.correct"), `/project/${app.project}/correct`)) : null, causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null) : null,
     found.kinds.comparison ? part("results.differences", found.kinds.comparison, numbers("relation", Object.entries(found.relations))) : null,
     asked.length ? part("results.questions", asked.reduce((a, [, n]) => a + n, 0), numbers("kind", asked)) : null,
     row(to(app.t("results.review"), place.review(app))));
@@ -143,11 +143,11 @@ function fresh(app, seen) {
   if (!seen.check) return null;
   if (disk) parts.push(el("h3", {}, counted(app, "results.new.disk", disk)), muted(app.t("results.new.disk.about")), ...changes(app, now.listed, disk));
   if (since) {
-    const files = sum(since.files), added = since.listed_points.filter((x) => x.change === "new"), over = since.points.over ?? 0;
+    const files = sum(since.files), added = since.listed_points.filter((x) => x.change === "new"), over = since.points.over ?? 0, ended = since.listed_points.length - added.length;
     parts.push(mix(app, "results.new.since", { time: app.time(seen.before.finished) }));
     if (files) parts.push(el("h3", {}, counted(app, "results.new.files", files)), ...changes(app, since.listed_files, files));
     if (added.length) parts.push(el("h3", {}, counted(app, "results.new.points", since.points.new)), el("ul", { class: "results-plain results-points" }, added.map((x) => el("li", {}, spot(app, x)))), since.points.new > added.length ? muted(counted(app, "results.more", since.points.new - added.length)) : null);
-    if (over) parts.push(text(counted(app, "results.new.over", over)));
+    if (over) parts.push(details(counted(app, "results.new.over", over), el("ul", { class: "results-plain results-points" }, since.listed_points.filter((x) => x.change === "over").map((x) => el("li", {}, spot(app, x)))), over > ended ? muted(counted(app, "results.more", over - ended)) : null)), parts.at(-1).classList.add("results-over");
     if (!files && !added.length && !over) parts.push(text(app.t("results.new.none")));
   } else if (!disk) parts.push(text(app.t("results.new.first")));
   return card(head(app.t("results.new")), ...parts);

@@ -105,11 +105,12 @@ def _checked(store: Store, project: Project) -> tuple[dict[str, Any], Open]:
             "interrupted": {**_run(halted), "under_way": store.under_way(halted.operation)} if halted else None, "outdated": upcoming.stale(store, project, last_evaluation(store)) if done else [],
             "since": _since(store, done[-2], done[-1]) if len(done) > 1 else None, "standing": state, "never_read": never_read(store, [s.id for s in project.sources]),
             "complete": bool(done) and not incomplete(state) and completeness(reports) == "complete",
-            "waiting": {"total": sum(waits.kinds.values()), "kinds": waits.kinds, "findings": sum(severity.values()), "severity": severity, "relations": relations}}, waits
+            "waiting": {"total": sum(waits.kinds.values()), "kinds": waits.kinds, "findings": sum(severity.values()), "severity": severity, "relations": relations,
+                        "corrected": sum(p.kind == "finding" and p.status == "awaiting_verification" for p in waits.points)}}, waits
 
 
 NOTHING: Mapping[str, Any] = {"begun": False, "compared": False, "check": None, "before": None, "runs": [], "interrupted": None, "outdated": [], "since": None, "standing": None, "never_read": [], "complete": False,
-                              "waiting": {"total": 0, "kinds": {}, "findings": 0, "severity": {}, "relations": {}}}
+                              "waiting": {"total": 0, "kinds": {}, "findings": 0, "severity": {}, "relations": {}, "corrected": 0}}
 
 
 def _seen(store: Store | None, project: Project, at: datetime | None) -> dict[str, Any]:
@@ -149,7 +150,7 @@ def _lines(result: Mapping[str, Any]) -> list[str]:
     if halted:
         lines.append(f"{halted['operation']} is under way since {halted['began']}" if halted["under_way"] else f"{halted['operation']} was begun {halted['began']} and stopped before its end. What it stored until then is kept")
     if result["begun"]:
-        lines += table([("waiting for a person", counts_line(waiting["kinds"]) or 0), *([("open findings", counts_line(waiting["severity"]))] if waiting["severity"] else []),
+        lines += table([("waiting for a person", counts_line(waiting["kinds"]) or 0), *([("open findings", counts_line(waiting["severity"]))] if waiting["severity"] else []), *([("corrected, not verified", waiting["corrected"])] if waiting["corrected"] else []),
                         *([("points in documents", counts_line(waiting["relations"]))] if waiting["relations"] else []), ("statements", result["statements"])])
     if result["outdated"]:
         lines.append(f"Changed since the check: {', '.join(result['outdated'])}")
