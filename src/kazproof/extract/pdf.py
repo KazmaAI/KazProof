@@ -24,7 +24,7 @@ from .scans import Recognize, Unrecognized
 from .structured import Malformed
 from .transcript import Place, Scribe, Transcript
 
-VERSION = "1"
+VERSION = "2"
 PAGES = 50_000
 FEW = 12  # words beside the picture of a page, such as its number
 OUTLINES = 100  # shapes on a page without letters

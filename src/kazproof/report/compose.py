@@ -493,7 +493,7 @@ class Composer:
             for item in chosen:
                 place = self.places.get(item.place or "")
                 what: Text = self.about(place, 160) if place else (Quote(shorten(item.text, 160)),) if item.text else ("–",)
-                rows.append(Row((what, self.spot(item.spot), (self.named("question", item.question),) if item.question else ("–",), self.told(item.reason) if item.reason else ("–",)),
+                rows.append(Row((what, self.spot(item.spot, exact=True), (self.named("question", item.question),) if item.question else ("–",), self.told(item.reason) if item.reason else ("–",)),
                                 tags={**(self.tags(places=[place.id]) if place else {"source": (item.spot.source,)}), **({"question": (item.question,)} if item.question else {})}, ident=item.id))
             blocks.append(Table((w("statement"), w("place"), w("question"), w("why open")), tuple(rows), widths=(32, 22, 14, 32)))
         return blocks
@@ -516,12 +516,12 @@ class Composer:
                     what = self.link(what, anchor("f", wrong[0].id), False)
                 basis = w("by", basis=(self.named("basis", item.basis),), person=Name(item.actor)) if item.basis != "verified" and item.actor else (self.named("basis", item.basis),)
                 before = (" (", *w("before", verdict=(self.named("verdict", item.before),)), ")") if item.before and item.before != item.verdict else ()
-                rows.append(Row((what, self.where(place), (self.named("question", item.question),), self._why(item), (*basis, *before)), tags=self.tags(answer=item, places=[place.id]), ident=item.id))
+                rows.append(Row((what, self.spot(place.spot, exact=True), (self.named("question", item.question),), self._why(item), (*basis, *before)), tags=self.tags(answer=item, places=[place.id]), ident=item.id))
             blocks.append(Table((w("statement"), w("place"), w("question"), w("evidence"), w("basis")), tuple(rows), widths=(32, 20, 14, 22, 12)))
         silent = [p for p in report.places if p.standing in STANDINGS]
         if silent:
             blocks.append(Heading(3, (*w("without answer"), f" ({len(silent)})"), "without"))
-            rows = [Row(((self.named("standing", p.standing),), self.about(p), self.where(p)), tags=self.tags(places=[p.id]), ident=p.id) for p in sorted(silent, key=lambda p: (STANDINGS.index(p.standing), order[p.id]))]
+            rows = [Row(((self.named("standing", p.standing),), self.about(p), self.spot(p.spot, exact=True)), tags=self.tags(places=[p.id]), ident=p.id) for p in sorted(silent, key=lambda p: (STANDINGS.index(p.standing), order[p.id]))]
             blocks.append(Table((w("reason"), w("statement"), w("place")), tuple(rows), widths=(26, 46, 28)))
         return blocks
 

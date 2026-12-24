@@ -174,9 +174,10 @@ class Reader:
         return found + [self._turn(s) for s in reversed(signs[low:at])], context
 
     def _loose(self, low: int, high: int, at: int) -> bool:
-        """Whether a bracket at the end of foreign words has no partner among them. Then it belongs to the text around them."""
+        """Whether a bracket at the end of foreign words has no partner among them. Then it belongs to the text around them.
+        So does an Arabic comma that hugs their left side: no word begins with one, so in a line to the left it stands behind them."""
         sign = self.signs[at].text
-        if self._against(at):
+        if self._against(at) or sign == "،" and at == low and low + 1 < high and self.signs[low + 1].text != " ":
             return True
         if self.signs[at].whole or sign not in _BRACKETS or sign in "<>" or not self.turned and sign in (_OPENING if at == low else _CLOSING):
             return False
