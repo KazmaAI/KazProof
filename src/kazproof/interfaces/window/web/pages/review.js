@@ -117,8 +117,9 @@ function line(app, item, chosen) {
 }
 
 // What the last check does not know yet, with the button that takes it into account.
+const isOutdated = (answer) => answer.diagnostics.some((x) => x.reason === "outdated");
 function stale(app, answer, after) {
-  if (!answer.diagnostics.some((x) => x.reason === "outdated")) return [];
+  if (!isOutdated(answer)) return [];
   const t = app.t;
   return [el("div", { class: "card review-note" }, state("warn", t("review.outdated")), text(t("review.outdated.about")), row(button(t("review.again"), app.attempt(async () => { await app.start("review.check", { project: app.project }, { title: t("review.checking") }); await after(); }))))];
 }
@@ -145,7 +146,7 @@ async function piece(root, app, ident, chosen, kept = null) {
   const tags = row(now.severity ? grave(app, now.severity) : null, tag(t(now.kind === "finding" ? `review.status.${now.status}` : `review.stage.${now.state}`), now.state === "waiting" ? "decide" : "good"),
     now.owner ? el("span", { class: "muted" }, t("review.owner", { owner: t(`review.owner.${now.owner}`) })) : null, now.question ? el("span", { class: "muted" }, t("review.question", { question: t(`review.question.${now.question}`) })) : null);
 
-  const { node: decide, ending, keys, take } = decision(root, app, now, { chosen, at, before, after, again, kept });
+  const { node: decide, ending, keys, take } = decision(root, app, now, { chosen, at, before, after, again, outdated: isOutdated(answer) });
   root.replaceChildren(...[way, heading, tags, ...news(app, now, chosen, kept), ...stale(app, answer, again), text(why(app, now, whole)), sides(app, now, whole), differences(app, now, whole), ...places(app, now, chosen), ...suggestions(app, now),
     decide, explained(app, now), past(app, now), numbers(app, now, others), keys, ending].filter(Boolean));
   if (now.answers.includes(kept?.name)) take(kept.name, kept.values);
@@ -238,7 +239,7 @@ async function named(app) {
   if (said) Object.assign(app, await app.ask("person.set", said));
   return Boolean(said);
 }
-function decision(root, app, now, { chosen, at, before, after, again, kept }) {
+function decision(root, app, now, { chosen, at, before, after, again, outdated }) {
   const t = app.t, all = ORDER.filter((x) => now.answers.includes(x)), over = now.kind === "finding" && now.state === "closed", apart = (over ? [] : APART[now.kind] ?? []).filter((x) => all.includes(x)), main = all.filter((x) => !apart.includes(x));
   const buttons = new Map(), form = el("form", { class: "review-form", novalidate: true, hidden: true, on: { submit: (event) => { event.preventDefault(); save(false); } } }), missing = el("div", { role: "alert" }), busy = el("p", { class: "muted", role: "status" });
   const kind = over ? "other" : now.kind === "finding" ? "finding" : now.kind === "comparison" ? (now.sides.length > 1 ? "comparison" : "alone") : "other";
@@ -249,10 +250,11 @@ function decision(root, app, now, { chosen, at, before, after, again, kept }) {
     buttons.set(name, node);
     return node;
   };
-  const refused = Object.entries(now.refused).sort(([x], [y]) => ORDER.indexOf(x) - ORDER.indexOf(y));
+  const refused = new Map(); // each reason once, with everything that it stands in the way of
+  for (const [x, reason] of Object.entries(now.refused).sort(([x], [y]) => ORDER.indexOf(x) - ORDER.indexOf(y))) refused.set(reason, [...(refused.get(reason) ?? []), t(`review.say.${x}`)]);
   const node = el("section", { class: "review-decide", "aria-label": t("review.decision") }, head(t("review.decision")), all.length ? [text(t(`review.settles.${over ? "decided" : now.kind === "comparison" && !now.answers.includes("accept") && now.state === "waiting" ? "alone" : now.kind}`)), el("div", { class: "review-answers" }, main.map((x, n) => one(x, n + 1))),
-    apart.length ? details(t("review.otheranswers"), el("div", { class: "review-answers" }, apart.map((x, n) => one(x, main.length + n + 1)))) : null] : text(t("review.noanswers")), form,
-    refused.length ? details(t("review.refused"), muted(t("review.words")), el("ul", {}, refused.map(([x, reason]) => el("li", {}, el("strong", {}, t(`review.say.${x}`)), own(reason))))) : null);
+    apart.length ? details(t("review.otheranswers"), el("div", { class: "review-answers" }, apart.map((x, n) => one(x, main.length + n + 1)))) : null] : text(t(now.state === "closed" || !refused.size ? "review.noanswers" : outdated ? "review.blocked" : "review.barred")), form,
+    refused.size ? details(t("review.refused"), muted(t("review.words")), el("ul", {}, [...refused].map(([reason, names]) => el("li", {}, el("strong", {}, names.join(app.language === "ar" ? "، " : ", ")), own(reason))))) : null);
 
   const next = primary(t("review.save.next"), () => save(false)), stay = button(t("review.save.stay"), () => save(true)), cancel = button(t("review.cancel"), () => drop());
   const skip = button([t("review.skip"), icon("next", { turns: true })], app.attempt(() => onward())), ending = foot(next, stay, cancel, skip);

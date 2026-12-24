@@ -99,6 +99,8 @@
  "review.decision": "Your decision",
  "review.otheranswers": "Other decisions",
  "review.noanswers": "Nothing has to be decided here.",
+ "review.blocked": "Check again first. Then you can decide here.",
+ "review.barred": "No decision is possible at the moment. The reasons stand below.",
  "review.refused": "Not possible now",
  "review.words": "The exact words of KazProof are in English.",
  "review.cancel": "Cancel",

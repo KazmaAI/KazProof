@@ -99,6 +99,8 @@
  "review.decision": "قرارك",
  "review.otheranswers": "قرارات أخرى",
  "review.noanswers": "لا يوجد هنا ما يحتاج إلى قرار.",
+ "review.blocked": "أعد الفحص أولًا. ثم يمكنك أن تقرر هنا.",
+ "review.barred": "لا يمكن اتخاذ قرار في الوقت الحالي. تجد الأسباب أدناه.",
  "review.refused": "غير ممكن الآن",
  "review.words": "النص الحرفي من KazProof بالإنجليزية.",
  "review.cancel": "إلغاء",

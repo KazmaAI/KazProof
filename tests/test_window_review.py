@@ -13,15 +13,14 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import comparing, reviewing, searching, showing
+from kazproof.app import comparing, searching, showing
 from kazproof.domain import records as r
 from kazproof.interfaces.window import server
-from kazproof.interfaces.window.actions import review
 from kazproof.project import load_project
 from kazproof.report.texts import VALUES
 from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
-from support.desk import AR, EN, KEPT, MARKED, NOTED, SCRIPT, VAGUE, DeskCase
+from support.desk import AR, KEPT, MARKED, SCRIPT, DeskCase
 from support.models import AssistCase, Fake, quoting
 from support.window import WindowCase
 
@@ -408,6 +407,11 @@ class PageTests(ReviewCase):
         self.say("accept", self.of("conflict"))
         self.open(f"/decision/{self.of('undecided')}")
         self.assertEqual(self.page.js("document.querySelectorAll('.review-answer').length"), 0)
+        told = self.page.text(".review-decide")
+        self.assertIn(say("blocked"), told)
+        self.assertNotIn(say("noanswers"), told)  # It waits for a decision, so this would be wrong.
+        self.page.js("document.querySelector('.review-decide details').open = true")
+        self.assertEqual(self.page.text(".review-decide li strong"), ", ".join(say(f"say.{x}") for x in showing.VERDICTS))  # One reason, told once.
         self.page.click(".review-note button", say("again"))
         self.ready("document.querySelectorAll('.review-answer').length === 3")
         self.assertEqual(self.page.js("document.querySelectorAll('.review-note').length"), 0)

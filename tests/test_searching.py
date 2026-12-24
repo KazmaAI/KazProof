@@ -181,6 +181,11 @@ class ShowTests(DeskCase):
         self.assertEqual((said["language"], rule["language"]), ("ar", "en"))
         self.assertEqual([p["text"] for s in (said, rule) for p in s["pieces"] if p["marked"]], ["30 يومًا", "21 days"])
 
+    def test_the_page_on_which_a_statement_is_missing(self):
+        shown = self.show(self.of("missing"))
+        self.assertEqual((shown["page"], [s["role"] for s in shown["sides"]]), ("help/en/loans.md", ["governing"]))
+        self.assertIsNone(self.show(self.of("conflict"))["page"])
+
     def test_a_statement_and_a_setting(self):
         shown = self.show(self.of("finding"))
         said, found = shown["sides"]
@@ -204,6 +209,7 @@ class ShowTests(DeskCase):
         first = next(x for x in self.show(ident)["history"] if x["about"] == "decision")
         self.assertEqual((first["person"], first["now"]), (False, {"verdict": "contradicted"}))  # What the program found is told as well.
         self.assertRegex(first["at"], r"^\d{4}-\d\d-\d\dT")
+        self.assertNotIn("Not stated", str([x["now"] for x in self.show(ident)["history"]]))  # A default is nothing that somebody said.
 
     def test_a_piece_that_is_gone_names_the_one_that_took_its_place(self):
         ident = self.of("conflict", "--text", "within")
