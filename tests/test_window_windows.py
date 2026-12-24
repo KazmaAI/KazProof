@@ -47,8 +47,12 @@ SETTINGS = b'{"version": 1, "projects": ["C:/work/project.toml"], "person": "Kim
 class Folder(unittest.TestCase):
     def setUp(self):
         place = tempfile.TemporaryDirectory(prefix="kp-windows ä-", ignore_cleanup_errors=True)
-        self.addCleanup(place.cleanup)
         self.base = Path(place.name).resolve()
+
+        def gone():
+            place.cleanup()
+            return not self.base.exists()
+        self.addCleanup(until, gone)  # A program that was just closed holds its folder a moment longer.
 
 
 # The address, and one window at a time ----------------------------------------------------------
