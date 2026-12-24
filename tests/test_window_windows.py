@@ -300,6 +300,47 @@ class BrowserTests(Folder):
         words, = self.stand.started
         self.assertEqual(words[:3], [str(edge), "--app=http://127.0.0.1:5/#once=x", f"--user-data-dir={self.base / 'settings' / program.PROFILE}"])
 
+    def test_no_browser_signs_in_to_windows_with_an_empty_password(self):
+        """A profile that does not say when the password was looked at makes Chrome and Edge try an empty one, and Windows locks the account after some of these. So the profile says it before any browser starts."""
+        edge, profile = self.there("msedge.exe"), self.base / "settings" / program.PROFILE
+        self.stand.registry.everyone = {(rf"{computer.APPS}\msedge.exe", ""): (str(edge), 1)}
+        seen = []
+        usual = self.stand.computer.start
+        self.stand.computer.start = lambda words: seen.append(json.loads((profile / program.STATE).read_bytes())) or usual(words)
+        before = int((time.time() + 11644473600) * 1_000_000)
+        self.assertEqual(program.own_window(self.stand.computer, "http://127.0.0.1:5/#once=x"), 4001)
+        about, = (x["password_manager"] for x in seen)
+        self.assertIs(about["os_password_blank"], False)
+        self.assertLessEqual(before, int(about["os_password_last_changed"]))
+        self.assertLess(int(about["os_password_last_changed"]) - before, 60_000_000)
+        first = (profile / program.STATE).read_bytes()
+        program.own_window(self.stand.computer, "http://127.0.0.1:5/#once=x")
+        self.assertEqual((profile / program.STATE).read_bytes(), first)  # What the browser has written since then stays.
+        for held, after in ((b'{"browser": {"x": 1}}', True), (b'{"password_manager": {"other": 1}, "y": 2}', True), (b"not json", False), (b"[1]", False)):
+            with self.subTest(held):
+                (profile / program.STATE).write_bytes(held)
+                program.prepare(profile)
+                now = (profile / program.STATE).read_bytes()
+                self.assertEqual(b"os_password_last_changed" in now, after)
+                if after:
+                    kept = json.loads(now)
+                    self.assertTrue(all(kept[k] == v for k, v in json.loads(held).items() if k != "password_manager"))
+                    self.assertEqual(kept["password_manager"].get("other"), json.loads(held).get("password_manager", {}).get("other"))
+                else:
+                    self.assertEqual(now, held)
+
+    def test_the_browser_of_the_tests_gets_such_a_profile_too(self):
+        from support import browser as tests_browser
+        seen = []
+
+        def started(words, **more):
+            folder = Path(next(w for w in words if w.startswith("--user-data-dir=")).partition("=")[2])
+            seen.append(json.loads((folder / program.STATE).read_bytes()))
+            raise OSError("no browser is started in this test")
+        with patch.object(tests_browser, "CHROME", "chrome"), patch.object(tests_browser.subprocess, "Popen", started), self.assertRaises(OSError):
+            tests_browser.Browser()
+        self.assertIn("os_password_last_changed", seen[0]["password_manager"])
+
         def refused(words):
             raise OSError("not allowed")
         self.stand.computer.start = refused

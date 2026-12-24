@@ -18,6 +18,8 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
+from kazproof.interfaces.window.program import prepare
+
 PLACES = ("C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
           "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 CHROME = next((p for p in (*PLACES, *(shutil.which(n) or "" for n in ("google-chrome", "chromium", "chromium-browser"))) if p and Path(p).is_file()), None)
@@ -118,6 +120,7 @@ class Browser:
     def __init__(self, *, width: int = 1280, height: int = 900, dark: bool = True):
         assert CHROME, "no browser"
         self.profile = tempfile.mkdtemp(prefix="kp-browser-")
+        prepare(Path(self.profile))  # Without it, each new profile costs the account of this person one wrong password at Windows.
         self.process = subprocess.Popen([CHROME, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={self.profile}", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
                                          "--disable-component-update", "--disable-sync", "--disable-extensions", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", *(["--no-sandbox"] if hasattr(os, "geteuid") and os.geteuid() == 0 else []), "about:blank"],
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

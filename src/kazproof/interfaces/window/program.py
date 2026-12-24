@@ -61,12 +61,37 @@ def browser(computer: Computer) -> Path | None:
     return None
 
 
+STATE = "Local State"  # where Chrome and Edge keep what holds for a whole profile
+
+
+def prepare(profile: Path) -> None:
+    """Keep the browser from signing in to Windows with an empty password.
+
+    On Windows, Chrome and Edge find out whether the account has an empty password by signing in with one. They do it for a profile
+    that does not say when that was looked at, so for every new one. Windows counts it as a wrong password, and enough of them in a
+    short time lock the account. A profile that names the moment is not asked again until the password changes. So a new profile
+    names it before the browser starts: the account is taken to have a password, which is the careful answer.
+    """
+    told = profile / STATE
+    try:
+        held = json.loads(told.read_bytes()) if told.is_file() else {}
+    except ValueError:
+        return  # Somebody else wrote it. The browser decides what to make of it.
+    about = held.setdefault("password_manager", {}) if isinstance(held, dict) else None
+    if not isinstance(about, dict) or "os_password_last_changed" in about:
+        return
+    about.update(os_password_blank=False, os_password_last_changed=str(int((time.time() + 11644473600) * 1_000_000)))  # microseconds since 1601, as the browser counts
+    profile.mkdir(parents=True, exist_ok=True)
+    told.write_text(json.dumps(held), encoding="utf-8")
+
+
 def own_window(computer: Computer, address: str) -> int | None:
     """Open the address as a window without tabs, and return the number of the program. None if no browser here can do that."""
     found = browser(computer)
     if found is None:
         return None
     try:
+        prepare(computer.settings / PROFILE)
         return computer.start([found, f"--app={address}", f"--user-data-dir={computer.settings / PROFILE}", "--window-size=1280,860", *QUIET])
     except OSError:
         return None
