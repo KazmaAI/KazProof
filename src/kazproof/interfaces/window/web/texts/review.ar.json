@@ -146,7 +146,7 @@
  "review.onlyif": "بشرط",
  "review.cause": "السبب المشترك",
  "review.fix": "التصحيح المقترح",
- "review.checkedon": "آخر فحص",
+ "review.checkedon": "يوم التقييم",
  "review.tocause": "الانتقال إلى السبب",
  "review.aside": "أدلة لا تُحتسب",
  "review.aside.about": "لأدلة أخرى وزن أكبر، أو أن هذا الدليل يتحدث عن شيء آخر.",

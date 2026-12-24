@@ -277,6 +277,8 @@ class PageTests(ReviewCase):
                 self.assertIn(say("past.earlier", language, audit="winter"), self.page.text(".review-past"))
                 self.assertIn(say("past.brought", language, person="Rana"), self.page.text(".review-past"))
         self.open(f"/finding/{found['What a lamp costs']}")
+        self.page.js("document.querySelectorAll('details').forEach(x => { x.open = true; })")
+        self.assertIn(f"Judged for the day\n{self.looked(found['What a lamp costs'])['evaluated'][:10]}", self.page.text(".content"))  # Not the day on which somebody checked.
         self.assertIn("The lamp was on sale that day.", self.page.text(".review-note"))
         self.assertIn(say("why.takenback"), self.page.text(".content"))
         self.assertIn("A lamp costs 3 EUR.", self.page.text(".review-sides"))

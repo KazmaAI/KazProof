@@ -146,7 +146,7 @@
  "review.onlyif": "Only if",
  "review.cause": "Common cause",
  "review.fix": "Suggested correction",
- "review.checkedon": "Last check",
+ "review.checkedon": "Judged for the day",
  "review.tocause": "Go to the cause",
  "review.aside": "Evidence that does not count",
  "review.aside.about": "Other evidence has more weight, or this one speaks about something else.",
