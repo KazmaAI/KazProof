@@ -1,5 +1,5 @@
 // Causes and corrections. The program decides who may do what, and the page says it before the click.
-import { el, button, primary, link, to, row, card, tag, state, quote, code, title, head, muted, text, field, input, area, select, details, empty, filters, copy, differ, lost } from "../parts.js";
+import { el, button, icon, primary, link, to, row, card, tag, state, quote, code, title, head, muted, text, field, input, area, select, details, empty, filters, copy, differ, lost } from "../parts.js";
 
 const STEPS = ["group", "words", "approve", "change", "check"];
 const OPEN = ["candidate", "confirmed", "disputed", "proposal"];
@@ -153,21 +153,21 @@ function short(app, cause) {
   const [step, key] = standing(cause), open = () => app.go(at(app, "cause", cause.id));
   const fix = cause.fix && !["group", "words"].includes(step);
   return el("div", { class: "card item" }, row(severity(app, cause.severity), el("span", { class: "muted" }, app.t("correct.counts", { findings: app.number(cause.findings.length), places: app.number(cause.places.length) })), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) }))),
-    el("h3", { dir: "auto" }, cause.title), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null,
+    el("h3", {}, el("bdi", {}, cause.title)), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null,
     text(app.t(`correct.next.${key}`)), ["approve", "check"].includes(step) && cause.fix.own ? state("off", app.t("correct.other")) : null,
     row(button(app.t(fix ? "correct.open.fix" : "correct.open.cause"), fix ? () => app.go(at(app, "fix", cause.fix.id)) : open), fix ? to(app.t("correct.open.cause"), at(app, "cause", cause.id)) : null));
 }
 
 // One cause -------------------------------------------------------------------------------------------------------
 
-const back = (app) => el("div", { class: "crumb" }, to(app.t("correct.back"), front(app)));
+const back = (app) => el("div", { class: "crumb k-back" }, to([icon("back", { turns: true }), app.t("correct.back")], front(app)));
 const past = (app, rows, kind) => details(app.t("correct.history"), el("ol", { class: "past" }, [...rows].reverse().map((x) => el("li", {}, el("strong", {}, app.t(`correct.${kind}.${x.status}`)), " · ", el("bdi", {}, x.actor), " · ", tail(app, x.at), x.reason ? own(x.reason, { class: "muted" }) : null))));
 
 async function oneCause(root, app, id) {
   const [{ cause }, { causes, proposals }] = await Promise.all([app.ask("correct.cause", { project: app.project, cause: id }), app.ask("correct.list", { project: app.project })]);
   const [step, key] = standing(cause), here = at(app, "cause", cause.id);
   const next = card(head(app.t("correct.next")), text(app.t(`correct.next.${key}`)));
-  root.append(back(app), el("h1", { dir: "auto" }, cause.title), row(severity(app, cause.severity), tag(app.t(`correct.cause.${cause.status}`), "info"), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) })), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null),
+  root.append(back(app), el("h1", {}, el("bdi", {}, cause.title)), row(severity(app, cause.severity), tag(app.t(`correct.cause.${cause.status}`), "info"), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) })), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null),
     step === "done" && key !== "resolved" ? "" : way(app, step), next);
   if (step !== "done" && !app.person) next.append(unnamed(app));
   else if (["proposal", "one"].includes(key)) next.append(agree(app, cause, here));
@@ -282,7 +282,7 @@ async function oneFix(root, app, id) {
   const [step] = standing({ ...cause, fix }), here = at(app, "fix", fix.id), seen = results.get(fix.id);
   const found = seen?.revision === fix.revision ? seen : null;
   const next = card(head(app.t("correct.next")), text(app.t(`correct.next.${fix.status === "verified" ? "verified" : fix.status}`)));
-  root.append(back(app), el("h1", { dir: "auto" }, fix.title), row(severity(app, cause.severity), tag(app.t(`correct.fix.${fix.status}`), { verified: "good", failed: "high", reopened: "high" }[fix.status] ?? "info"), el("span", { class: "muted" }, app.t("correct.by"), " ", el("bdi", {}, fix.editor)),
+  root.append(back(app), el("h1", {}, el("bdi", {}, fix.title)), row(severity(app, cause.severity), tag(app.t(`correct.fix.${fix.status}`), { verified: "good", failed: "high", reopened: "high" }[fix.status] ?? "info"), el("span", { class: "muted" }, app.t("correct.by"), " ", el("bdi", {}, fix.editor)),
     fix.approved_by ? el("span", { class: "muted" }, app.t("correct.approved"), " ", el("bdi", {}, fix.approved_by)) : null, fix.verifier ? el("span", { class: "muted" }, app.t("correct.verified"), " ", el("bdi", {}, fix.verifier)) : null, to(app.t("correct.open.cause"), at(app, "cause", cause.id))),
     way(app, step), next);
   if (["rejected", "failed", "reopened"].includes(fix.status) && fix.reason) next.append(quote(fix.reason));

@@ -24,8 +24,9 @@ function chooser(app, label, value, { show, titled, hint, changed = () => {} } =
   const typed = field_(value, { on: { input: () => changed() } });
   const open = button(app.t("start.choose"), async () => { const found = await app.pick({ show, title: titled ?? label, path: tidy(typed.value) }); if (found !== null) { typed.value = found; changed(); } typed.focus(); });
   const node = field(label, typed, hint);
-  typed.after(open);
-  typed.parentElement.classList.add("path");
+  const line = el("div", { class: "path k-path" });
+  typed.replaceWith(line);
+  line.append(typed, open);
   return { node, value: () => tidy(typed.value) };
 }
 

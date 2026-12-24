@@ -661,6 +661,13 @@ class BrowserTests(PageCase):
         self.assertEqual(tree(self.mine), {})
         self.fine()
 
+    def test_a_folder_and_its_button_stand_side_by_side_in_both_directions(self):
+        measure = "(() => { const [label, field, button] = ['.path input', '.path button'].reduce((all, x) => [...all, document.querySelector(x).getBoundingClientRect()], [document.querySelector('label').getBoundingClientRect()]); return document.dir === 'rtl' ? [label.right - field.right, field.left - button.right] : [field.left - label.left, button.left - field.right]; })()"
+        for language in ("en", "ar"):
+            self.open("/open", language=language)
+            self.assertEqual(self.page.js("document.dir"), "rtl" if language == "ar" else "ltr")
+            self.assertEqual([round(x) for x in self.page.js(measure)], [0, 8], language)
+
     def test_what_was_chosen_stays_while_somebody_goes_back(self):
         self.open()
         self.begin()

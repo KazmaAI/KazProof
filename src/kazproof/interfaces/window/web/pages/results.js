@@ -1,5 +1,5 @@
 // Overview, checks, documents and what was read from them. What a result means is decided by the commands and only put into words here.
-import { button, card, check, details, el, empty, facts, field, head, input, link, muted, primary, quote, row, select, state, tag, text, to } from "../parts.js";
+import { back, button, card, check, details, el, empty, facts, field, head, input, link, muted, primary, quote, row, select, state, tabs, tag, text, to } from "../parts.js";
 
 const ROWS = 50, PARTS = 100;
 const STATES = ["refused", "partly", "unknown", "waiting", "read", "other", "left-out"], MORE = ["changed", "open"];
@@ -249,7 +249,7 @@ function pager(app, shown, skip, total, go) {
     muted(app.t("app.part", { from: app.number(shown ? skip + 1 : 0), to: app.number(skip + shown), total: app.number(total) })), button(app.t("app.next.part"), () => go(skip + ROWS), { class: "small", disabled: skip + shown >= total }));
 }
 
-const modes = (app, now) => el("div", { class: "results-modes" }, [["list", "results.documents"], ["said", "results.statements"]].map(([k, key]) => button(app.t(key), () => app.go(place[k](app)), { "aria-pressed": String(k === now) })));
+const modes = (app, now) => tabs(app.t("results.documents"), [["list", "results.documents"], ["said", "results.statements"]].map(([k, key]) => [app.t(key), place[k](app), k === now]));
 
 function search(app, label, asked, extra, go) {
   const box = input(asked.find ?? "", { type: "search" });
@@ -328,7 +328,7 @@ async function one(root, app, source, path, asked) {
     if (found.workspace && found.documents.length) said ??= (await app.ask("results.statements", { ...about, limit: ROWS, skip })).result;
     return found;
   };
-  root.append(row(to(app.t("results.documents.back"), place.list(app))), el("h1", { class: "results-file" }, named(path)));
+  root.append(back(app.t("results.documents.back"), place.list(app)), el("h1", { class: "results-file" }, named(path)));
   try { await looking(app, root, ask, draw, { enough: (first) => first.documents.length > 0, same: (found, first) => JSON.stringify(found.documents) === JSON.stringify(first.documents) }); }
   catch (problem) { root.querySelector(".results-looking").remove(); root.append(broken(app, problem)); }
 }

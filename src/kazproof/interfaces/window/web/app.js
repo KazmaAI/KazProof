@@ -135,7 +135,7 @@ export const app = {
 
   // Numbers and times, always with the digits 0 to 9 and in the time zone of the person.
   number: (value, how = {}) => new Intl.NumberFormat(tongue(), how).format(value),
-  size(bytes) { let step = 0; while (bytes >= 1000 && step < 3) { bytes /= 1000; step++; } return app.number(bytes, { style: "unit", unit: ["byte", "kilobyte", "megabyte", "gigabyte"][step], maximumFractionDigits: bytes < 10 && step ? 1 : 0 }); },
+  size(bytes) { let step = 0; while (bytes >= 1000 && step < 3) { bytes /= 1000; step++; } return app.number(bytes, { style: "unit", unit: ["byte", "kilobyte", "megabyte", "gigabyte"][step], unitDisplay: step ? "short" : "long", maximumFractionDigits: bytes < 10 && step ? 1 : 0 }); },
   lasting(seconds) {
     const all = Math.round(seconds), some = [[Math.floor(all / 3600), "hour"], [Math.floor(all / 60) % 60, "minute"], [all % 60, "second"]].filter(([n], at_) => n || (at_ === 2 && all < 60));
     return some.slice(0, 2).map(([n, unit]) => app.number(n, { style: "unit", unit, unitDisplay: "short" })).join(" ");
@@ -306,7 +306,7 @@ function frame(path) {
   const side = at("side");
   side.setAttribute("aria-label", app.t("app.places"));
   side.replaceChildren(el("ul", {}, before.map(one)),
-    ...(app.project ? [el("h2", { dir: "auto" }, project?.name ?? app.t("app.project")), el("ul", {}, seen.filter((p) => p.project).map(one))] : []),
+    ...(app.project ? [el("h2", {}, el("bdi", {}, project?.name ?? app.t("app.project"))), el("ul", {}, seen.filter((p) => p.project).map(one))] : []),
     el("ul", { class: "end" }, after.map(one), el("li", {}, parts.button([parts.icon("quit"), el("span", {}, app.t("app.quit"))], app.attempt(() => app.quit()), { id: "quit" }))));
   badge();
   if (opened) at(opened)?.parentNode.show(true, false);

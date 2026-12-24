@@ -79,6 +79,11 @@ class LookTests(unittest.TestCase):
         named = {name for part in re.findall(r"([^{}]+)\{", re.sub(r"/\*.*?\*/", "", STYLE, flags=re.S)) for name in re.findall(r"\.([a-zA-Z][\w-]*)", part)}
         self.assertEqual({x for x in named if not x.startswith("k-")}, given)
 
+    def test_a_name_never_turns_a_title_to_the_other_edge(self):
+        """An English name in the Arabic window keeps its own order in `bdi`, and the title stays where every title begins."""
+        for path in server.WEB.rglob("*.js"):
+            self.assertEqual(re.findall(r'el\("h[1-6]", \{[^{}]*dir: "auto"', path.read_text(encoding="utf-8")), [], path.name)
+
     def test_no_side_is_named_and_nothing_comes_from_elsewhere(self):
         for path in server.WEB.rglob("*.css"):
             code = path.read_text(encoding="utf-8")
@@ -470,6 +475,13 @@ class PartTests(BrowserCase):
         self.press("Say bad")
         self.page.wait("document.getElementById('alarm').textContent === 'It could not be saved' && document.querySelectorAll('.note').length === 1")
 
+    def test_parts_of_a_page_and_the_way_back(self):
+        self.page.js("document.querySelector('.content').prepend(app.parts.back('Back to the list', '/help'), app.parts.tabs('Parts of the sample', [['One', '/sample', true], ['Two', '/help', false]]))")
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.k-tabs a')].map((x) => [x.innerText, x.getAttribute('href'), x.getAttribute('aria-current')])"), [["One", "#/sample", "page"], ["Two", "#/help", None]])
+        self.assertEqual(self.page.js("[document.querySelector('nav.k-tabs').getAttribute('aria-label'), document.querySelectorAll('.k-back .icon').length]"), ["Parts of the sample", 1])
+        self.page.click(".k-tabs a", "Two")
+        self.page.wait("document.querySelector('h1').innerText === 'Help'")
+
     def test_a_filter_with_a_long_name_stays_in_the_window(self):
         self.page.js("document.querySelector('.content').prepend(app.parts.el('div', { class: 'filters' }, app.parts.el('label', {}, app.parts.el('span', {}, 'Document'), app.parts.select([['a', 'documents/' + 'a rather long folder name '.repeat(6)]], 'a'))))")
         for language in ("ltr", "rtl"):
@@ -501,7 +513,7 @@ class PartTests(BrowserCase):
         self.page.do("Emulation.setTimezoneOverride", timezoneId="Asia/Riyadh")
         moment = "2026-12-24T22:05:09Z"
         self.assertEqual(self.page.js(f"[app.number(1234567.5), app.size(999), app.size(1530000), app.lasting(3725), app.lasting(0), app.lasting(59.6), app.time('{moment}').innerText, app.time('{moment}', 'day').innerText, app.time('never').innerText]"),
-                         ["1,234,567.5", "999 byte", "1.5 MB", "1 hr 2 mins", "0 secs", "1 min", "2026-12-25 01:05", "2026-12-25", "never"])
+                         ["1,234,567.5", "999 bytes", "1.5 MB", "1 hr 2 mins", "0 secs", "1 min", "2026-12-25 01:05", "2026-12-25", "never"])
         self.assertRegex(self.page.js(f"app.time('{moment}').title"), r"^Friday,? 25 December 2026 at 01:05:09 .+ \(2026-12-24T22:05:09Z\)$")
         self.page.js("app.language = 'ar'")
         self.assertEqual(self.page.js(f"[app.date('{moment}'), app.date('{moment}', true)]"), ["\u20662026-12-25 01:05\u2069", "\u20662026-12-25\u2069"])
