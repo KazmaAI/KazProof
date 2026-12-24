@@ -4,8 +4,9 @@ if (once) {
   let told = {};
   try { told = await (await fetch("/api/enter", { method: "POST", body: JSON.stringify({ once }) })).json(); }
   catch (problem) { console.warn(problem); } // The first question of the page says what is wrong.
-  if (told.ok) given.set("key", told.key);
-  history.replaceState(null, "", told.ok ? `/#${given}` : `/#${given.get("page") || "/"}`);
+  // The key never stands in the address, because the browser keeps every address in its history.
+  if (told.ok) for (const [name, value] of [["key", told.key], ["look", given.get("look")], ["language", given.get("language")]]) if (value) sessionStorage.setItem(name, value);
+  history.replaceState(null, "", `/#${given.get("page") || "/"}`);
 }
 // Says that the page closes, so that KazProof need not wait long. Another page that is still open speaks up by itself.
 window.addEventListener("pagehide", () => {

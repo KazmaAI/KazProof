@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -15,12 +16,14 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app import capture, connecting
 from kazproof.app.capture import current_view
-from kazproof.domain.errors import InvalidInput, NotPermitted
+from kazproof.app.waiting import stoppable
+from kazproof.domain.errors import Cancelled, InvalidInput, NotPermitted
 from kazproof.domain.wire import utc_text
 from kazproof.permissions import Connection, load_permissions
 from kazproof.project import load_project
 from kazproof.sources.connector import Item, Page, Request, write_page
 from kazproof.sources.feed import Stopped
+from kazproof.storage.blobs import BlobStore
 from kazproof.storage.store import Store
 from support import connected
 from support.project import ProjectCase, rule_toml, source_toml
@@ -109,14 +112,14 @@ class ProgramTests(ConnectedCase):
         self.assertEqual(self.texts(), self.world.visible("help"))
 
     def test_the_program_only_gets_named_keys(self):
-        with patch.dict(os.environ, {"KAZPROOF_TEST_KEY": "invented"}), patch.object(connecting.time, "sleep"):
+        with patch.dict(os.environ, {"KAZPROOF_TEST_KEY": "invented"}), patch.object(connecting, "rest"):
             refused = self.sync(code=3, key="KAZPROOF_TEST_KEY")
             self.assertIn("the key is wrong", refused["gaps"][-1]["detail"])
             self.permit(extra='keys = ["KAZPROOF_TEST_KEY"]')
             self.assertEqual(self.sync(code=0, key="KAZPROOF_TEST_KEY")["completeness"], "complete")
 
     def test_a_moment_without_network(self):
-        with patch.object(connecting.time, "sleep") as pause:
+        with patch.object(connecting, "rest") as pause:
             self.assertEqual(self.sync(code=0, fails=[0, 1])["completeness"], "complete")
         self.assertEqual(([x.args[0] for x in pause.call_args_list], self.asked()), ([2, 4], 3))
 
@@ -129,6 +132,24 @@ class ProgramTests(ConnectedCase):
                 self.assertEqual((found["completeness"], self.reasons(found), sorted(self.texts())), ("partial", ["incomplete_sync", "connector"], ["keep.md", "share.md"]))
                 self.assertIn(said, found["gaps"][-1]["detail"])
         self.assertEqual((self.sync(code=0)["completeness"], self.texts()), ("complete", self.world.visible("help")))
+
+    def test_a_stop_ends_the_reading_and_says_nothing_about_the_source(self):
+        connected.save(self.world, self.state, sleep=20)
+        began, events = time.monotonic(), self.store.last_event()
+        with stoppable(lambda: time.monotonic() - began > 1), self.assertRaises(Cancelled):
+            capture.snapshot(self.config, ["wiki"], permissions=self.allowed)
+        self.assertLess(time.monotonic() - began, 10)  # The program is ended too.
+        self.assertEqual(self.store.last_event(), events)
+        self.assertEqual(self.sync(code=0)["artifacts"], 2)
+
+    def test_a_stop_between_two_files(self):
+        """Also of a folder with very many files."""
+        self.write("product/more.json", "{}")
+        kept = []
+        real = BlobStore.put
+        with patch.object(BlobStore, "put", lambda own, data: kept.append(data) or real(own, data)), stoppable(lambda: len(kept) == 1), self.assertRaises(Cancelled):
+            capture.snapshot(self.config, ["product"])
+        self.assertEqual(len(kept), 1)
 
     def test_limits_of_one_capture(self):
         for n in range(20):
@@ -206,6 +227,15 @@ class AskingTests(unittest.TestCase):
         silent = Page("help", "full", error="busy")
         self.assertIs(self.ask([silent, silent, silent, good])(request), good)
         self.assertEqual(self.slept, [2, 4, 8])
+
+    def test_a_stop_while_waiting(self):
+        """A system may ask to wait for hours."""
+        ask = self.ask([Page("help", "full", error="busy", retry_after=600)], minutes=60)
+        ask._sleep = connecting.rest
+        began = time.monotonic()
+        with stoppable(lambda: time.monotonic() - began > 0.3), self.assertRaises(Cancelled):
+            ask(Request("help", "full"))
+        self.assertLess(time.monotonic() - began, 5)
 
     def test_waiting_ends(self):
         request = Request("help", "full")
