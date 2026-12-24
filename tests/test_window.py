@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stderr
+import errno
 import http.client
 import io
 import json
@@ -29,7 +30,7 @@ from kazproof.interfaces.window import home, jobs as window_jobs, server
 from kazproof.interfaces.window.actions import Action, name, option
 from kazproof.interfaces.window.jobs import Jobs
 from kazproof.storage import store
-from support.browser import CHROME, Browser, understood
+from support.browser import CHROME, Browser, connected, free, understood
 from support.causes import CauseCase
 from support.project import source_toml
 from support.window import WindowCase
@@ -153,7 +154,7 @@ class DoorTests(WindowCase):
             self.assertEqual(self.raw(b"", more=True), b"")
             self.clean(self.raw(b"GET / HTTP/1.1\r\nHost: x\r\n", more=True), 408)
             self.clean(self.raw(self.head("POST", "/api/ask/projects.list", "Content-Length: 2") + b"{", more=True), 408)
-            with socket.create_connection(("127.0.0.1", self.port), timeout=10) as line:  # one letter after the other does not help
+            with connected(self.port, 10) as line:  # one letter after the other does not help
                 line.sendall(b"GET / HTTP/1.1\r\nX-A: ")
                 with self.assertRaises(OSError):
                     while time.monotonic() - began < 20:
@@ -182,13 +183,13 @@ class DoorTests(WindowCase):
             return answer.status
         self.assertEqual(ask(), 200)
         kept = page.sock
-        lines = [socket.create_connection(("127.0.0.1", self.port), timeout=60) for _ in range(150)]
+        lines = [connected(self.port, 60) for _ in range(150)]
         try:
             for _ in range(3):  # Connections that say nothing make room.
                 self.assertEqual(self.send("POST", "/api/ask/projects.list", b"{}")[0], 200)
             self.assertLessEqual(len(self.server.lines), server.LINES)
             for n in range(server.STRANGERS):  # And now all of them are in the middle of a request, and none of them runs out of time.
-                lines.append(socket.create_connection(("127.0.0.1", self.port), timeout=60))
+                lines.append(connected(self.port, 60))
                 lines[-1].sendall(b"GET / HTTP/1.1\r\n")
                 self.until(lambda n=n: busy() > n)
             for _ in range(3):  # Whoever has no key cannot keep the person out with requests that never end.
@@ -211,7 +212,7 @@ class DoorTests(WindowCase):
         lines = []
         try:
             for _ in range(server.LINES):
-                lines.append(socket.create_connection(("127.0.0.1", self.port), timeout=60))
+                lines.append(connected(self.port, 60))
                 lines[-1].sendall(self.head("POST", "/api/ask/wait", "Content-Length: 2", "Connection: close") + b"{}")
                 self.assertTrue(begun.acquire(timeout=60))
             answer = self.raw(self.head("GET", "/"))
@@ -309,7 +310,7 @@ class FileTests(WindowCase):
         token = self.window.offer(path, "large.bin")
         tracemalloc.start()
         try:
-            with socket.create_connection(("127.0.0.1", self.port), timeout=30) as line:
+            with connected(self.port) as line:
                 line.sendall(self.head("GET", f"/api/files/{token}", "Connection: close"))
                 size = 0
                 while some := line.recv(1 << 20):
@@ -358,6 +359,17 @@ class HelperTests(WindowCase):
         self.assertEqual(self.send("HEAD", "/texts/en.json")[2], b"")  # That one has no body.
         with self.assertRaisesRegex(AssertionError, "no JSON .* but '<p>', 3 long, as the answer to a new tab"):
             understood("<p>", "a new tab")
+
+    def test_only_a_number_in_use_is_asked_for_again(self):
+        """Windows refuses the number of an earlier connection. Any other failure is one of the server, and stays one."""
+        real, used = socket.create_connection, OSError(errno.EADDRINUSE, "in use")
+        with patch.object(socket, "create_connection", side_effect=[used, used, real(("127.0.0.1", self.port), timeout=10)]) as asked:
+            connected(self.port).close()
+        self.assertEqual(asked.call_count, 3)
+        for problem, times in ((ConnectionRefusedError(errno.ECONNREFUSED, "refused"), 1), (TimeoutError(), 1), (used, 20)):
+            with patch.object(socket, "create_connection", side_effect=problem) as asked, self.assertRaises(type(problem)):
+                connected(self.port)
+            self.assertEqual(asked.call_count, times)
 
     def test_a_command_that_stopped_early_is_told(self):
         """It ends with 3 like one that found gaps, and only the message on the other output says why."""
@@ -589,9 +601,9 @@ class EndTests(WindowCase):
     def serve(self, **given):
         """A second server for the same window, which the test ends."""
         shown = []
-        thread = threading.Thread(target=server.serve, args=(self.window,), kwargs={"show": shown.append, **given}, daemon=True)
+        thread = threading.Thread(target=server.serve, args=(self.window,), kwargs={"show": shown.append, "port": free(), **given}, daemon=True)
         thread.start()
-        until = time.monotonic() + 10
+        until = time.monotonic() + 60
         while not shown and time.monotonic() < until:
             time.sleep(0.01)
         self.port = int(re.search(r":(\d+)/", shown[0])[1])
@@ -619,8 +631,8 @@ class EndTests(WindowCase):
         go = threading.Event()
         self.addCleanup(go.set)
         self.window.actions["long"] = Action("long", "", {}, lambda *_: go.wait(10) and {}, long=True)
+        self.call("/api/start/long")  # Before the second server counts the time. Otherwise it can end before this arrives.
         thread = self.serve(idle=0.6)
-        self.call("/api/start/long")
         time.sleep(1.5)
         self.assertTrue(thread.is_alive())  # Work is never left alone.
         for _ in range(3):  # Neither a stranger nor time without a request of the page keeps it open.
@@ -630,8 +642,8 @@ class EndTests(WindowCase):
         self.assertFalse(thread.is_alive())
 
     def test_a_hidden_page_speaks_seldom(self):
+        self.assertEqual(json.loads(self.send("GET", "/api/jobs")[2])["jobs"], [])  # Before the second server counts the time, or it can end before this arrives.
         thread = self.serve(idle=0.2)
-        self.assertEqual(json.loads(self.send("GET", "/api/jobs")[2])["jobs"], [])
         time.sleep(1.2)
         self.assertTrue(thread.is_alive())
         self.call("/api/quit")
@@ -642,7 +654,7 @@ class EndTests(WindowCase):
         """A real program, interrupted while it works: it ends after the step, says so, and shows no traceback."""
         code = "\n".join(["import sys, time", f"sys.path.insert(0, {str(ROOT / 'src')!r})", "from kazproof.interfaces import cli", "from kazproof.interfaces.window import actions, server", "from kazproof.storage import store",
                           "def slow(context, given):", "    for n in range(1000):", "        time.sleep(0.05)", "        for listen in list(store.LISTENERS): listen(str(n))",
-                          "known = actions.every()", "server.every = lambda: {**known, 'slow': actions.Action('slow', '', {}, slow, long=True)}", "sys.exit(cli.main(['app', '--no-browser']))"])
+                          "known = actions.every()", "server.every = lambda: {**known, 'slow': actions.Action('slow', '', {}, slow, long=True)}", f"sys.exit(cli.main(['app', '--no-browser', '--port', '{free()}']))"])
         windows = sys.platform == "win32"
         with subprocess.Popen([sys.executable, "-X", "utf8", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", env={**os.environ, "KAZPROOF_HOME": str(self.base / "own")},
                               **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {})) as program:

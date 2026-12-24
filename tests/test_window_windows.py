@@ -37,7 +37,7 @@ import release
 import setup_file
 from support import desktop
 from support.project import CONFIG, source_toml
-from support.browser import CHROME, Browser
+from support.browser import CHROME, Browser, connected
 from support.desktop import PACKAGE, PATH, Registry, Stand, Unseen, until
 from support.window import WindowCase
 
@@ -342,6 +342,7 @@ class StartTests(Folder):
         from support.window import http as web
         port, word = re.search(r":(\d+)/#once=([\w-]+)", address).groups()
         line = web.client.HTTPConnection("127.0.0.1", int(port), timeout=10)
+        line.sock = connected(int(port))
         line.request("POST", "/api/enter", json.dumps({"once": word}))
         key = json.loads(line.getresponse().read())["key"]
         line.request("POST", "/api/quit", "{}", {"X-KazProof-Key": key})

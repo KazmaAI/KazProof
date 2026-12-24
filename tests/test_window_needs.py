@@ -32,8 +32,9 @@ from support.window import WindowCase
 PROGRAM = """import base64, json, os, subprocess, sys, time
 from pathlib import Path
 own = Path(sys.argv[0])
-with open(own.with_name(f"{time.time_ns():020}-{os.getpid()}.asked"), "w", encoding="utf-8") as file:  # Three of them start at once, and Windows mixes what they add to one file.
-    file.write(json.dumps([own.stem, sys.argv[1:], sorted(os.environ)]))
+note = own.with_name(f"{time.time_ns():020}-{os.getpid()}.written")  # Three of them start at once, and Windows mixes what they add to one file.
+note.write_text(json.dumps([own.stem, sys.argv[1:], sorted(os.environ)]), encoding="utf-8")
+note.rename(note.with_suffix(".asked"))  # Whole or not at all, because some of them are ended while they work.
 plan = json.loads(own.with_suffix(".json").read_text(encoding="utf-8"))
 told = plan.get(" ".join(sys.argv[1:])) or plan.get("*") or {"code": 1}
 if "starts" in told:
@@ -441,7 +442,7 @@ class InstallTests(NeedsCase):
 
     def test_stopping(self):
         """`winget` is ended. What it started goes on, because half an installation would do harm."""
-        self.winget(seconds=60, out="12 MB / 60 MB\r", starts="import time; time.sleep(3); open('whole.txt', 'w').close()")
+        self.winget(seconds=60, out="12 MB / 60 MB\r", starts="import os, sys, time; from pathlib import Path; made = Path('half.txt').absolute(); made.touch(); os.chdir(Path(sys.executable).parent); time.sleep(3); made.rename(made.with_name('whole.txt'))")  # When the file is there, nothing of it holds the folder of the test any more.
         ident = self.call("/api/start/needs.install", part="git", terms=True)["job"]
         until = time.monotonic() + 30
         while not (now := self.ask("needs.now")).get("said"):
