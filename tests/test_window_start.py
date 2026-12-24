@@ -322,6 +322,19 @@ class ActionTests(PageCase):
         self.assertEqual(text(self.mine / "My check/project.toml"), text(same / "project.toml"))
         self.assertEqual(Path(plan["permissions"]).read_text(encoding="utf-8"), (self.base / "allowed.toml").read_text(encoding="utf-8"))
 
+    def test_the_folder_keeps_what_was_read_and_the_page_says_so(self):
+        """Whoever takes the folder for harmless would hand the text of the documents to others."""
+        told = self.made()
+        self.job("projects.first", project=told["id"])
+        kept = [p.read_bytes() for p in (self.mine / "My check/.kazproof/blobs").rglob("*") if p.is_file()]
+        self.assertIn(PAGE.encode("utf-8"), kept)
+        for language, protect in (("en", "protect it"), ("ar", "احمِه")):
+            texts = TEXTS[language]
+            self.assertIn(protect, texts["start.place.text"])
+            self.assertIn("OneDrive", texts["start.place.hint"])  # The usual place for documents is often a folder of it. KazProof sends nothing, but that service does.
+            for name in ("start.place.text", "start.documents.safe"):
+                self.assertNotRegex(texts[name], "none of your documents|never copies|ليس فيه أي من مستنداتك|لا ينسخها")
+
     def test_the_first_run_is_compare_and_audit(self):
         self.ask("person.set", person="Rana")
         told = self.made()
@@ -801,6 +814,26 @@ class BrowserTests(PageCase):
         self.page.wait("document.querySelectorAll('#page .card').length === 1")
         self.assertIn(str(self.rules), self.page.text("#page .card"))
         self.fine()
+
+    def test_a_new_check_begins_with_the_language_of_the_window(self):
+        """Documents that are read in the wrong language give no statement, and whoever reads Arabic here mostly has Arabic documents."""
+        for language in ("ar", "en"):
+            self.open("/", language=language)
+            self.begin()
+            self.page.js("document.querySelector('.choice input').click()")
+            self.press("next")
+            self.at("/new/languages")
+            self.assertEqual(self.page.js("[...document.querySelectorAll('.choice input:checked')].map(x => x.value)"), [language])
+
+    def test_the_next_folder_is_looked_for_beside_the_last_one(self):
+        self.open("/new")
+        self.press("documents.add")
+        self.choose(self.docs)
+        self.says("holds", count=1)
+        self.press("documents.add")
+        self.page.wait("!!document.querySelector('dialog.picker ul button')")
+        self.assertEqual(Path(self.value("dialog.picker input")), self.docs.parent)
+        self.assertIn(self.docs.name, self.page.text("dialog.picker ul"))
 
     def test_a_folder_that_cannot_be_shown(self):
         self.write("Company/a.txt", "secret words")

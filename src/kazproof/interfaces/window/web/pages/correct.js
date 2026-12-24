@@ -51,8 +51,8 @@ class Missing extends Error {} // Something is not chosen or written yet. Nothin
 // A refusal is shown in the words of the program, at the place of the click. What somebody typed stays.
 function refused(app, problem) {
   if (problem.kind === "gone" || problem.kind === "earlier") return state("error", problem.message); // Nobody can say whether it was done.
-  const kind = problem.code === 130 ? "stopped" : problem.code === 4 ? "broken" : "refused";
-  return el("div", { class: "refused" }, state(kind === "stopped" ? "warn" : "error", app.t(`correct.${kind}`)), quote(problem.message, { lang: "en", dir: "ltr" }), muted(app.t(`correct.${kind}.next`)), to(app.t("correct.overview"), `/project/${app.project}`));
+  const kind = problem.code === 130 ? "stopped" : problem.code === 4 ? "broken" : problem.message.includes("has changed since it was found wrong") ? "unchanged" : "refused";
+  return el("div", { class: "refused" }, state(kind === "stopped" || kind === "unchanged" ? "warn" : "error", app.t(`correct.${kind}`)), quote(problem.message, { lang: "en", dir: "ltr" }), muted(app.t(`correct.${kind}.next`)), to(app.t("correct.overview"), `/project/${app.project}`));
 }
 // Fields, one button, and the answer below it. The button stays off after a success, until the page shows the new state, so a second click does nothing.
 function decision(app, { fields = [], needs = [], label, act, main = true, off = false }) {

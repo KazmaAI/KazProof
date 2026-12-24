@@ -2,7 +2,7 @@
 
 An audit that is repeated every day needs a little care: somebody starts it, keeps a copy of what it knows, notices when an exception is over, and closes a source for people who leave. This page plays one month of that. At the end it says how large a collection may be and what is not solved.
 
-The example is the invented parcel service of [Work in a team](TEAM.md). Everything here is run by `tests/test_walkthrough.py`, with the calendar set to the days that are named, so the output below is the real one. [Install KazProof](FIRST-STEPS.md#1-install) first, so that the command `kazproof` exists.
+The example is the invented parcel service of [Work in a team](TEAM.md). Everything here is run by `tests/test_walkthrough.py`, with the calendar set to the days that are named, so the output below is the real one. [Install KazProof](FIRST-STEPS.md#1-install) first, so that the command `kazproof` exists. To save a project and bring it back without commands, use [the window](WINDOW.md#care-of-the-project).
 
 ```sh
 cp -r examples/team sample
