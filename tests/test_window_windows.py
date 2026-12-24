@@ -1576,6 +1576,7 @@ class WholeTests(Folder):
         self.assertEqual((pack.version, pack.whole), (VERSION, path.read_bytes()))
         setup.install(here, pack, setup.Wish(True, True))
         target, words = computer.read_link(at.links["menu"])
+        self.assertEqual(at.links["menu"].read_bytes()[0x3C], 7)  # The form of a link holds there how the window appears: small, and not in front.
         self.assertEqual((target.lower(), words), (setup.black().lower(), f'/d /c ""{at.starter}" {" ".join(program.STARTED)}"'))
         self.assertEqual(computer.run([at.command, "--version"]), (0, f"kazproof {VERSION}\n"))
         listed = computer.run([at.python, "-m", "pip", "list", "--format=freeze"])[1]
