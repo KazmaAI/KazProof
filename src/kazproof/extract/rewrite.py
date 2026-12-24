@@ -23,14 +23,14 @@ def edited(text: str, edits: Sequence[Mapping[str, Any]]) -> str:
     steps = sorted(map(_step, edits), key=lambda x: x[0])
     removed = sorted((s for s in steps if s[0] == 1), key=lambda s: [(isinstance(x, int), x) for x in s[1]], reverse=True)  # From the end, so that the other rows keep their number.
     wanted = tomllib.loads(text)
-    for kind, path, value in [*(s for s in steps if s[0] == 0), *removed, *(s for s in steps if s[0] == 2)]:
-        _apply(wanted, kind, path, value)
-        text = _remove(text, path) if kind == 1 else _put(text, path, value) if kind == 0 else _add(text, path, value)
-        if kind == 1 and isinstance(path[-1], int) and not _reach(wanted, path[:-1]) and _reach(tomllib.loads(text), path[:-1]) is None:
-            del _reach(wanted, path[:-2])[path[-2]]  # A list of tables is gone with its last row.
     try:
+        for kind, path, value in [*(s for s in steps if s[0] == 0), *removed, *(s for s in steps if s[0] == 2)]:
+            _apply(wanted, kind, path, value)
+            text = _remove(text, path) if kind == 1 else _put(text, path, value) if kind == 0 else _add(text, path, value)
+            if kind == 1 and isinstance(path[-1], int) and not _reach(wanted, path[:-1]) and _reach(tomllib.loads(text), path[:-1]) is None:
+                del _reach(wanted, path[:-2])[path[-2]]  # A list of tables is gone with its last row.
         same = tomllib.loads(text) == wanted
-    except ValueError:
+    except tomllib.TOMLDecodeError:
         same = False
     if not same:
         raise Conflict(f"this part of the file is written in a way that a form cannot change. {BY_HAND}")

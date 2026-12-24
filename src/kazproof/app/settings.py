@@ -59,7 +59,7 @@ def show(config: Path, *, permissions: Path | None = None, earlier: str | None =
     if permissions is not None:
         try:
             result["allowed"] = _allowed(load_permissions(permissions, project.project, path.parent), clock())
-        except InvalidInput as error:  # The project file is fine, so it is shown all the same.
+        except KazProofError as error:  # The project file is fine, so it is shown all the same.
             result |= {"allowed": {}, "refused": str(error)}
             return Outcome("settings show", result, [*lines, "", f"{permissions.name} cannot be used, so nothing is allowed: {error}"], "findings")
         lines += ["", f"{permissions.name} allows", *(f"  {kind} {', '.join(row['sources']) or row['name']} until {row['until'] or 'further notice'}{' (ended)' if row['ended'] else ''}" for kind, rows in result["allowed"].items() for row in rows)]
@@ -84,13 +84,7 @@ def change(config: Path, *, new: Path | None = None, edits: str | None = None, w
     if after == raw:
         return Outcome("settings change", result, [f"{path.name} says this already. Nothing was written."])
     if not dry_run:
-        kept = _keep(path, raw, clock)
-        if _read(path) != raw:  # Somebody saved it while this was checked.
-            raise Conflict(f"{path.name} was changed by somebody else at the same time. Nothing was written")
-        mode = stat.S_IMODE(path.stat().st_mode)
-        write_atomic(path, after)
-        path.chmod(mode)
-        result |= {"written": True, "kept": f"{kept.parent.name}/{kept.name}"}
+        result |= {"written": True, "kept": _write(path, raw, after, clock)}
     lines = [f"{path.name} can be read as a project. Nothing was written." if dry_run else f"Changed {path.name}. The version before is {result['kept']}"]
     return Outcome("settings change", result, [*lines, "The next check:", *(f"  {EFFECTS[x]}" for x in effects)] if effects else [*lines, "The next check does the same as before."])
 
@@ -221,14 +215,28 @@ def _kept(path: Path, name: str) -> Path:
     return found
 
 
-def _keep(path: Path, raw: bytes, clock: Clock) -> Path:
+def _write(path: Path, raw: bytes, after: bytes, clock: Clock) -> str:
+    """Keep what stood there and put the new file in its place. Of two that do this at once, the later one is told."""
     folder = _folder(path)
     folder.mkdir(exist_ok=True)
-    if not (folder / ".gitignore").exists():
-        write_atomic(folder / ".gitignore", NOTE)
-    kept = folder / f"{re.sub(r'[-:]', '', utc_text(clock()))}-{digest_bytes(raw)[:12]}.toml"
-    write_atomic(kept, raw)
-    return kept
+    if folder.resolve() != folder:  # A project can come from anybody, so it never leads out of its own folder.
+        raise Conflict(f"{folder.name} is a link, so earlier versions cannot be kept in it. Nothing was written")
+    held = database.hold(folder / "change.lock", 10)
+    if held is None:
+        raise Conflict(f"{path.name} is being changed by somebody else. Nothing was written, try again")
+    try:
+        if _read(path) != raw:
+            raise Conflict(f"{path.name} was changed by somebody else at the same time. Nothing was written")
+        if not (folder / ".gitignore").exists():
+            write_atomic(folder / ".gitignore", NOTE)
+        kept = folder / f"{re.sub(r'[^0-9TZ]', '', utc_text(clock()))}-{digest_bytes(raw)[:12]}.toml"
+        write_atomic(kept, raw)
+        mode = stat.S_IMODE(path.stat().st_mode)
+        write_atomic(path, after)
+        path.chmod(mode)
+        return f"{folder.name}/{kept.name}"
+    finally:
+        held.close()
 
 
 # What it means -----------------------------------------------------------------------------

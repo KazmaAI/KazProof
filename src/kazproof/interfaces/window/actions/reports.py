@@ -52,11 +52,6 @@ class Shelf:
 SHELF = Shelf()
 
 
-def _permission(context: Context) -> Path | None:
-    """The permission file that this person keeps for the project, outside of it. The settings of the window know it, and never the project."""
-    return context.home.permissions(context.config)
-
-
 # Reports -----------------------------------------------------------------------------------
 
 def _about(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -70,7 +65,7 @@ def _about(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     told = {"ready": True, "moment": shown["moment"], "complete": shown["complete"], "outstanding": outstanding, "open": len(shown["open"]), "since": shown["since"] and {k: shown["since"][k] for k in ("id", "created_at")},
             "not_read": Counter(x["detail"] or x["kind"] for x in shown["open"] if x["kind"] in ("gap", "unread")), "sources": [{k: x[k] for k in ("name", "role", "readers")} for x in shown["sources"]],
             "languages": sorted({x["language"] for x in shown["places"]}), "readers": sorted({x for s in shown["sources"] for x in s["readers"]}), "states": [{k: b.get(k) for k in ("id", "label", "created_at", "withheld")} for b in reversed(frozen)]}
-    if (permission := _permission(context)) is not None:
+    if context.home.permissions(context.config):
         allowed = context.run("settings", "show", PROJECT).result.get("allowed", {})  # What is wrong with it is told by the settings.
         told["audiences"] = [x["name"] for x in allowed.get("sharing", []) if not x["ended"]]
     return told
@@ -83,9 +78,9 @@ def _make(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     asked += [option("--in", x) for x in given.get("languages", ())] + [option("--as", x) for x in given.get("readers", ())]
     if kind != DASHBOARD:
         asked += [option(f"--{k}", x) for k in (*CHOICES, "source", "language") for x in given.get(k, ())]
-        asked += [option(flag, name(given[k])) for flag, k in (("--baseline", "state"), ("--compared-with", "compared")) if given.get(k)]
+        asked += [option(flag, name(given[k])) for flag, k in (("--baseline", "baseline"), ("--compared-with", "compared")) if given.get(k)]
         if given.get("audience"):
-            asked += [option("--for", given["audience"]), *(option("--permissions", x) for x in [_permission(context)] if x)]
+            asked += [option("--for", given["audience"]), *(option("--permissions", x) for x in [context.home.permissions(context.config)] if x)]  # No report but this one takes it.
     made = SHELF.folder()
     if keep:  # Without --output the command itself refuses to mix files for others with those of the project.
         outcome, folder = context.run(*asked), load_project(context.config).reports / (FOLDER if kind == DASHBOARD else "")
@@ -149,7 +144,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("reports.make", "Write a report or the dashboard, and offer the files", {
         **IDENT, "kind": {"type": "string", "enum": list(KINDS)}, "languages": _some(LANGUAGES, "languages of the files that people read"), "keep": {"type": "boolean", "description": "write into the folder of the project"},
         **{k: _some(v, f"only this {k}") for k, v in CHOICES.items()}, "source": _some(None, "only these sources"), "language": _some(None, "only what is written in these languages"),
-        "readers": _some(None, "only what these people or groups may read"), "audience": words("an audience of the permission file"), "state": words("ID of a kept state"), "compared": words("ID of a kept state, or none"),
+        "readers": _some(None, "only what these people or groups may read"), "audience": words("an audience of the permission file"), "baseline": words("ID of a frozen state"), "compared": words("ID of a frozen state, or none"),
     }, _make, ("project", "kind"), long=True),
     Action("settings.look", "The project file, what it says and what this person allowed", IDENT, _look, ("project",)),
     Action("settings.earlier", "The text of an earlier version", {**IDENT, "name": words("its name")}, _earlier, ("project", "name")),
