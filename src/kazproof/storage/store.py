@@ -26,6 +26,7 @@ Clock = Callable[[], datetime]
 LEASE = timedelta(minutes=10)
 LISTENERS: list[Callable[[str], None]] = []  # Hear the reason of every change after it was stored.
 ACTIVE = ("running", "staged")
+NUMBERS = "stored_from_to"  # where a run keeps the newest event before it and the last one of its time, beside its results
 
 
 def system_clock() -> datetime:
@@ -75,7 +76,7 @@ class RunHandle:
         until = utc_text(self.store.clock() + LEASE)
         with self.store.writing():
             self._update("cursor=?, status=?, lease_until=?, stats=?",
-                         (cursor, status, until, canonical({} if stats is None else stats)))
+                         (cursor, status, until, self._with_numbers(stats)))
         self.cursor = cursor
 
     def stage(self, items: Iterable[tuple[int, r.Record]], cursor: int, stats: Any = None) -> None:
@@ -95,11 +96,21 @@ class RunHandle:
     def finish(self, status: str, stats: Any = None, diagnostics: Iterable[r.Gap] = ()) -> None:
         if status not in ("completed", "failed", "cancelled"):
             raise InvalidInput("a run finishes as completed, failed or cancelled")
+        inside = self.store.changing  # The event of a change that is still open comes next.
         with self.store.writing():
             self._update("status=?, finished_at=?, lease_until=NULL, owner=NULL, stats=?, diagnostics=?",
-                         (status, utc_text(self.store.clock()), canonical({} if stats is None else stats),
+                         (status, utc_text(self.store.clock()), self._with_numbers(stats, last=self.store.last_event()[0] + inside),
                           canonical(list(diagnostics))))
+        if inside:
+            self.store._ended.append(self.id)
         self.store.let_go(self.operation)
+
+    def _with_numbers(self, stats: Any, last: int | None = None) -> str:
+        """The results, and beside them which events belong to the time of this run. Times have only whole seconds."""
+        stats, first = {} if stats is None else stats, self.store.numbers(self.id)[0]
+        if first is None or not isinstance(stats, Mapping):
+            return canonical(stats)
+        return canonical({**stats, NUMBERS: [first, last]})
 
 
 class Change:
@@ -258,6 +269,8 @@ class Store:
         self.below = below
         self.blobs = BlobStore(root / "blobs") if below is None else Layered(root / "blobs", below)
         self._depth = 0
+        self.changing = False  # A change is open and has no event yet.
+        self._ended: list[str] = []  # Runs that ended in it.
         self._outer = False  # Changes are parts of a longer transaction.
         self._within = False  # A trial is under way.
         self.wait = wait
@@ -490,13 +503,14 @@ class Store:
                 raise Conflict("some documents may not be read any more since this began, so its results are not kept. Start it again")
             row = self.db.execute("SELECT seq, digest FROM event ORDER BY seq DESC LIMIT 1").fetchone()
             sequence, previous = (row[0] + 1, row[1]) if row else (1, None)
-            change = Change(self, sequence)
+            change, self.changing, self._ended = Change(self, sequence), True, []
             try:
                 yield change
             finally:
-                change.open = False
+                change.open = self.changing = False
             change.check()
             if not change.written and sequence > 1:
+                self.db.executemany(f"UPDATE run SET stats=json_set(stats, '$.{NUMBERS}[1]', ?1 - 1) WHERE id=?2 AND json_extract(stats, '$.{NUMBERS}[1]')=?1", [(sequence, x) for x in self._ended])  # They counted on this number.
                 return
             self.db.execute("INSERT INTO lookup " + database.lookup_rows(event=True), (sequence,))
             time = utc_text(self.clock())
@@ -744,9 +758,15 @@ class Store:
         """ID, revision and kind of what an event wrote and what can be seen, in the order it was written."""
         return self.db.execute("SELECT v.id, v.rev, i.kind FROM revision v JOIN identity i ON i.id=v.id WHERE v.event=? ORDER BY v.rowid LIMIT ?", (number, limit)).fetchall()
 
-    def events_between(self, first: str, last: str) -> list[int]:
-        """Numbers of the events that were stored in this time, both ends included."""
-        return [row[0] for row in self.db.execute("SELECT seq FROM event WHERE time>=? AND time<=? ORDER BY seq", (first, last))]
+    def events_of(self, ident: str) -> list[int]:
+        """Numbers of the events that were stored while a run was under way. One of an earlier version, or from another workspace, knows only its times."""
+        run, (first, last) = self.run(ident), self.numbers(ident)
+        return [row[0] for row in self.db.execute("SELECT seq FROM event WHERE CASE WHEN ?1 IS NULL THEN time>=?2 ELSE seq>?1 END AND CASE WHEN ?3 IS NULL THEN ?4 IS NULL OR time<=?4 ELSE seq<=?3 END ORDER BY seq",
+                                                  (first, run.started_at, last, run.finished_at))]
+
+    def numbers(self, ident: str) -> tuple[int | None, int | None]:
+        """The newest event before a run and the last one of its time, as far as they are known."""
+        return self.db.execute(f"SELECT json_extract(stats, '$.{NUMBERS}[0]'), json_extract(stats, '$.{NUMBERS}[1]') FROM run WHERE id=?", (ident,)).fetchone()
 
     def last_event(self) -> tuple[int, str]:
         return self.db.execute("SELECT seq, digest FROM event ORDER BY seq DESC LIMIT 1").fetchone()
@@ -772,6 +792,7 @@ class Store:
         now = utc_text(self.clock())
         until = utc_text(self.clock() + LEASE)
         with self.writing():
+            newest = self.last_event()[0]
             for ident, found, attempt, cursor, holder, lease, count in self.db.execute(
                     "SELECT id, input_digest, attempt, cursor, owner, lease_until, number FROM run"
                     " WHERE operation=? AND status IN ('running','staged') ORDER BY number", (operation,)).fetchall():
@@ -783,13 +804,13 @@ class Store:
                     return RunHandle(self, ident, attempt + 1, cursor, operation)
                 self.db.execute("DELETE FROM stage_reference WHERE run=?", (ident,))
                 self.db.execute("DELETE FROM stage WHERE run=?", (ident,))
-                self.db.execute("UPDATE run SET status='abandoned', finished_at=?, owner=NULL, lease_until=NULL WHERE id=?",
-                                (now, ident))
+                self.db.execute(f"UPDATE run SET status='abandoned', finished_at=?, owner=NULL, lease_until=NULL, stats=CASE WHEN json_valid(stats) AND stats LIKE '%{NUMBERS}%' THEN json_set(stats, '$.{NUMBERS}[1]', ?) ELSE stats END WHERE id=?",
+                                (now, newest, ident))
                 predecessor = predecessor or ident
             number = self.db.execute("SELECT count(*) FROM run").fetchone()[0] + 1
             ident = r.make_id("run", operation, input_digest, number)
-            self.db.execute("INSERT INTO run VALUES(?,?,?,?,'running',1,0,?,?,?,?,NULL,'{}','[]',?)",
-                            (ident, operation, input_digest, __version__, predecessor, owner, until, now, number))
+            self.db.execute("INSERT INTO run VALUES(?,?,?,?,'running',1,0,?,?,?,?,NULL,?,'[]',?)",
+                            (ident, operation, input_digest, __version__, predecessor, owner, until, now, canonical({NUMBERS: [newest, None]}), number))
         return RunHandle(self, ident, 1, 0, operation)
 
     def _hold(self, operation: str) -> None:
@@ -824,9 +845,12 @@ class Store:
         operation, source, engine, status, attempt, cursor, predecessor, started, finished, stats, diagnostics, number = row
         if self._before(number):  # What it counted and noted can speak about documents that are hidden now.
             stats, diagnostics = "{}", "[]"
+        results = loads(stats)
+        if isinstance(results, dict):
+            results.pop(NUMBERS, None)
         return r.Run(id=ident, rev=1, project=self.project, operation=operation, input_digest=source, engine=engine,
                      status=status, started_at=started, attempt=attempt, cursor=cursor, finished_at=finished,
-                     predecessor=predecessor, stats=loads(stats),
+                     predecessor=predecessor, stats=results,
                      diagnostics=tuple(r.Gap(**d) for d in json.loads(diagnostics)))
 
     def _before(self, number: int) -> bool:

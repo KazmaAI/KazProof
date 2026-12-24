@@ -12,10 +12,11 @@ from ..domain.scope import ANY, Scope
 from ..extract.languages import folded, language
 from ..extract.quantities import UNITS, WEEKDAYS, Fact, convert, named, opposed, pace, rhythms, same_clock, told_rate, told_side
 from ..extract.text import squash
+from .groups import groups, limits, mentions
 from .matching import ACTIONS, APART, CONTRARY, DENYING, NEAR, SURE, Index, Link, Passage, concepts, measure, unvalued
 from .values import _SIGN, show
 
-VERSION = "8"
+VERSION = "9"
 MARGIN = 0.1  # candidates this close to the best one are considered together
 SAME_STEP = 0.4
 REVIEW = ("conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order")  # in order of urgency
@@ -617,8 +618,37 @@ def _steps(result: Result, present: Sequence[Passage], theirs: Sequence[Passage]
 
 # Within one collection -------------------------------------------------------------------------------------------
 
-def peers(passages: Iterable[Passage], moment: str) -> list[Relation]:
-    """Statements of equal standing that contradict each other. The earlier place is named first."""
+def _narrower(general: Passage, special: Passage, beside: Mapping[tuple[str, str], Sequence[Passage]]) -> bool:
+    """`Customers have 30 days` and, in the same section, `business customers have 14 days`. The second one is the exception to the first one. Everything that leaves a doubt is no such pair."""
+    if general.section != special.section or general.tag != special.tag or general.quantifier or special.quantifier not in (None, "all"):  # `All customers have 30 days` leaves no exception.
+        return False
+    mine, theirs = groups(general.text, general.tag), groups(special.text, special.tag)
+    if len(mine) != 1 or len(theirs) != 1 or mine[0].kind or mine[0].people != theirs[0].people or (kind := theirs[0].kind) is None or theirs[0].joined:
+        return False
+    if general.alone(special) or special.alone(general) != {kind.name}:
+        return False
+    if any(mentions(label, general.tag, kind) for label in general.context):  # Then both sentences speak about it.
+        return False
+    if any(mentions(label, tag, kind) for label in (general.path, *(v for p in (general, special) for values in p.scope.dims.values() for v in values)) for tag in ("en", "ar")):
+        return False
+    return not any(limits(p.text, p.tag, kind) for p in beside.get(general.at[:2], ()) if p.id not in (general.id, special.id))
+
+
+def _excepted(general: Passage, other: Passage, index: Index, around: Mapping[tuple[str, str], Sequence[Passage]]) -> bool:
+    """The general rule of one document or language and the rule for a narrower group in another one, if the first document has the same rule for this group beside the general one."""
+    named = groups(other.text, other.tag)
+    if len(named) != 1 or named[0].kind is None or named[0].joined:
+        return False
+    beside = [p for p in index.passages if p.section == general.section and p.id not in (general.id, other.id) and [g.kind for g in groups(p.text, p.tag)] == [named[0].kind]]
+    return any(relate(p, other, index.score(p, other)).kind in ("same", "agrees") and _narrower(general, p, around) for p in beside)
+
+
+def peers(passages: Iterable[Passage], moment: str, beside: Iterable[Passage] = ()) -> list[Relation]:
+    """Statements of equal standing that contradict each other. The earlier place is named first. `beside` are further sentences of their pages, which can say whom a page means."""
+    passages = [*passages]
+    around = defaultdict(list)  # by page
+    for passage in (*passages, *beside):
+        around[passage.at[:2]].append(passage)
     current = [p for p in passages if p.state == "current" and p.scope.effective(moment)]
     index, result, seen = Index(current), [], set()
     for passage in index.passages:
@@ -631,7 +661,9 @@ def peers(passages: Iterable[Passage], moment: str) -> list[Relation]:
             if first.scope.applies_to(second.scope).state == "no" or second.scope.applies_to(first.scope).state == "no":
                 continue
             relation = relate(first, second, score)
-            if relation.kind == "conflict" and score >= 0.75 and not (first.alone(second) and second.alone(first)):  # Each names something that the other does not, and none of them governs.
+            if relation.kind != "conflict" or score < 0.75 or first.alone(second) and second.alone(first):  # Each names something that the other does not, and none of them governs.
+                continue
+            if not any(_narrower(a, b, around) or _excepted(a, b, index, around) for a, b in ((first, second), (second, first))):
                 result.append(relation)
     return result
 

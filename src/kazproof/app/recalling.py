@@ -6,7 +6,6 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.errors import InvalidInput, KazProofError, NotFound
-from ..domain.wire import utc_text
 from ..project import load_project
 from ..storage.store import Store
 from .outcome import Outcome, count
@@ -62,7 +61,7 @@ def runs(config: Path, ident: str | None = None, *, before: str | None = None, l
     with open_store(project) as store:
         if ident is not None:
             found = [store.run(ident)]
-            between = store.events_between(found[0].started_at, found[0].finished_at or utc_text(store.clock()))
+            between = store.events_of(ident)
             changes = [_row(store.newest_events(before=n + 1)[0]) for n in between[:WRITTEN]]
         else:
             if before is not None:
@@ -74,5 +73,5 @@ def runs(config: Path, ident: str | None = None, *, before: str | None = None, l
     if ident is not None:
         more = len(between) - len(changes)
         return Outcome("runs", {"run": r.to_wire(found[0]), "changes": changes, "more": more},
-                       [*lines, *(f"  Incomplete: {x.subject} ({x.reason}) {x.detail}".rstrip() for x in found[0].diagnostics), "Stored while it was under way:", *map(_line, changes), *([f"{more} more"] if more else [])], suppressed=more)
+                       [*lines, *(f"  Incomplete: {x.subject} ({x.reason}) {x.detail}".rstrip() for x in found[0].diagnostics), "Stored while it was under way:" if changes else "Nothing was stored while it was under way", *map(_line, changes), *([f"{more} more"] if more else [])], suppressed=more)
     return Outcome("runs", {"runs": [r.to_wire(x) for x in found], **({"next": found[0].id if earlier else None} if limit is not None else {})}, [*([f"More before them, go on with --before {found[0].id}"] if earlier else []), *lines] or ["No runs yet."])

@@ -194,7 +194,7 @@ kazproof workspace check CONFIG [--state-dir PATH] [--json] [--saved COPY]
 
 ## kazproof workspace status
 
-Tell quickly in which form the state is, how large, and what can be removed
+Tell in which form the stored state is, how large, and what can be removed. For the result of the last check use kazproof status
 
 ```sh
 kazproof workspace status CONFIG [--state-dir PATH] [--json]
@@ -326,7 +326,7 @@ kazproof snapshot CONFIG [--state-dir PATH] [--json] [--source ID…] [--full] [
 
 ## kazproof sources
 
-List sources with their newest capture and gaps
+List each source as a whole, with its newest capture and gaps. For single files and what became of them use kazproof documents
 
 ```sh
 kazproof sources CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source ID…] [--entries]
@@ -337,7 +337,7 @@ kazproof sources CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source ID�
 | `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
 | `CONFIG` | Project configuration file | required |
 | `--source` | Only this source, repeatable | none |
-| `--entries` | Include every file, ignored path and gap in the JSON result | off |
+| `--entries` | With `--json`: every file as it was captured, every ignored path and every gap. What was read from a file tells kazproof documents | off |
 
 ## kazproof connector status
 
@@ -402,7 +402,7 @@ kazproof read CONFIG SOURCE PATH [--as NAME…] [--state-dir PATH] [--json] [--l
 
 ## kazproof documents
 
-List the files of the project with what became of each: read, read in part, refused with the reason, or changed since
+List single files with what became of each: read, read in part, refused with the reason, or changed since. For the captures of whole sources use kazproof sources
 
 ```sh
 kazproof documents CONFIG [--state-dir PATH] [--json] [--state VALUE…] [--source ID] [--path PAGE] [--find TEXT] [--limit N] [--skip N] [--permissions FILE] [--now]
@@ -507,7 +507,7 @@ kazproof translations CONFIG [--state-dir PATH] [--json] [--translation ID…] [
 
 ## kazproof status
 
-Tell when the last check ran, what waits, what changed since the check before, what was not read, and what to do next
+Tell when the last check ran, what waits, what changed since the check before, what was not read, and what to do next. For the stored state itself use kazproof workspace status
 
 ```sh
 kazproof status CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--now]
@@ -1641,7 +1641,7 @@ kazproof access CONFIG [NAME…] [--state-dir PATH] [--json] [--clear]
 
 ## kazproof runs
 
-List imports and other resumable work
+List work that took a while, such as checks and imports, with its beginning and end. For single changes use kazproof history
 
 ```sh
 kazproof runs CONFIG [ID] [--state-dir PATH] [--json] [--limit N] [--before ID]
@@ -1650,13 +1650,13 @@ kazproof runs CONFIG [ID] [--state-dir PATH] [--json] [--limit N] [--before ID]
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `ID` | Show this run and the changes that were stored while it was under way | none |
+| `ID` | Show this run and all changes that were stored between its beginning and its end, also by others | none |
 | `--limit` | Only the newest N, 1 to 200 | none |
 | `--before` | Only what began before this run | none |
 
 ## kazproof history
 
-List every stored change with its person, time and reason, the newest first
+List every stored change with its person, time and reason, the newest first. For whole checks and imports use kazproof runs
 
 ```sh
 kazproof history CONFIG [NUMBER] [--state-dir PATH] [--json] [--limit N] [--before NUMBER]
@@ -1665,7 +1665,7 @@ kazproof history CONFIG [NUMBER] [--state-dir PATH] [--json] [--limit N] [--befo
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `NUMBER` | Show this change and what it wrote | none |
+| `NUMBER` | Show this single change and the records that it wrote | none |
 | `--limit` | At most N changes, 1 to 200. Default is 20 | `20` |
 | `--before` | Only changes before this one | none |
 

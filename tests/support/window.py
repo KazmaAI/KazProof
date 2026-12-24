@@ -14,6 +14,7 @@ from kazproof.app.outcome import Outcome
 from kazproof.interfaces import cli, commands
 from kazproof.interfaces.window import home, server
 from kazproof.interfaces.window.actions import PROJECT
+from support.browser import understood
 from support.project import ProjectCase
 
 
@@ -57,7 +58,10 @@ class WindowCase(ProjectCase):
                     line.putheader(name, value)
             line.endheaders(body)
             answer = line.getresponse()
-            return answer.status, dict(answer.getheaders()), answer.read()
+            heads, data = dict(answer.getheaders()), answer.read()
+            if method != "HEAD" and heads.get("Content-Type", "").startswith("application/json"):
+                understood(data, f"{method} {path}, status {answer.status}, {heads}")
+            return answer.status, heads, data
         finally:
             line.close()
 

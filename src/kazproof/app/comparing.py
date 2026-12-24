@@ -199,7 +199,8 @@ def _apply(rule: Rule, pages: Collection, result: Compared, moment: str) -> tupl
     paired = {x.governing.id for x in found.relations if x.kind != "similar" and x.governing}
     unmatched = sorted([*found.unmatched, *(x.other for x in alike if x.other)], key=lambda p: p.at)
     uncovered = sorted({p.id: p for p in (*found.uncovered, *(x.governing for x in alike if x.governing and x.governing.id not in paired))}.values(), key=lambda p: p.at)
-    relations = [*(x for x in found.relations if x.kind != "similar"), *(replace(x, kind="disagreement") for x in (*peers(mine, moment), *peers(unmatched, moment)))]
+    beside = [p for n in (*rule.authority, *rule.targets) for p in (*pages.of([n]), *pages.asides[n])]
+    relations = [*(x for x in found.relations if x.kind != "similar"), *(replace(x, kind="disagreement") for x in (*peers(mine, moment, beside), *peers(unmatched, moment, beside)))]
     relations = [x for x in relations if any(p and p.id in covered for p in (x.governing, x.other))]
     result.unmatched[rule.id] = [p.id for p in unmatched if p.id in covered]
     result.uncovered[rule.id] = [p.id for p in uncovered if p.id in covered]
@@ -215,7 +216,7 @@ def _alone(pages: Collection, result: Compared, moment: str, governed_: list[tup
     store, project, names = pages.store, pages.project, published(pages.project)
     ruling = {n for rule, _ in governed_ for n in rule.authority}
     loose = [p for n in names if n not in ruling for p in pages.of([n]) if all(p.id in open_ for rule, open_ in governed_ if n in rule.targets)]
-    relations = [replace(x, kind="disagreement") for x in peers(loose, moment) if frozenset((x.governing.id, x.other.id)) not in paired]
+    relations = [replace(x, kind="disagreement") for x in peers(loose, moment, [p for n in names for p in (*pages.of([n]), *pages.asides[n])]) if frozenset((x.governing.id, x.other.id)) not in paired]
     measured = {b.claim for b in store.heads("binding") if b.role == "decisive" and store.get(b.selector).form == "receipt"}
     everything = [*pages.of(names), *(p for n in names for p in pages.asides[n])]
     doubts, until = figures.inspect(everything, moment, max_age=project.max_age_days, replaced=frozenset(pages.replaced),

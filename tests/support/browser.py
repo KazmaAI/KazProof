@@ -21,6 +21,14 @@ PLACES = ("C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program F
 CHROME = next((p for p in (*PLACES, *(shutil.which(n) or "" for n in ("google-chrome", "chromium", "chromium-browser"))) if p and Path(p).is_file()), None)
 
 
+def understood(data: str | bytes, asked: str) -> Any:
+    """What JSON says. If it is none, the message tells who answered what, because the place of a character tells nothing."""
+    try:
+        return json.loads(data)
+    except ValueError as problem:
+        raise AssertionError(f"no JSON ({problem}) but {data[:500]!r}, {len(data)} long, as the answer to {asked}") from problem
+
+
 class Line:
     """Just enough of a web socket to talk to the browser on this computer."""
 
@@ -74,15 +82,15 @@ class Browser:
         told = Path(self.profile, "DevToolsActivePort")
         try:
             self.port = self._port(told)
+            self._begin(width, height, dark)
         except BaseException:  # Nobody would end it later.
             self.process.kill()
             self.process.wait()
             raise
-        self._begin(width, height, dark)
 
     def _begin(self, width: int, height: int, dark: bool) -> None:
         with urlopen(Request(f"http://127.0.0.1:{self.port}/json/new?about:blank", method="PUT"), timeout=30) as answer:
-            self.line = Line(json.load(answer)["webSocketDebuggerUrl"])
+            self.line = Line(understood(answer.read(), f"a new tab, status {answer.status}, {dict(answer.headers)}")["webSocketDebuggerUrl"])
         self.count, self.errors, self.asked = 0, [], []
         for name in ("Page", "Runtime", "Network", "Log"):
             self.do(f"{name}.enable")
@@ -111,7 +119,7 @@ class Browser:
         self.count += 1
         self.line.send(json.dumps({"id": self.count, "method": method, "params": given}))
         while True:
-            told = json.loads(self.line.receive())
+            told = understood(self.line.receive(), method)
             if told.get("id") == self.count:
                 if "error" in told:
                     raise RuntimeError(told["error"]["message"])

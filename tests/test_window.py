@@ -23,12 +23,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app.outcome import Outcome
-from kazproof.domain.errors import InvalidInput
+from kazproof.domain.errors import Incomplete, InvalidInput
+from kazproof.interfaces import cli
 from kazproof.interfaces.window import home, jobs as window_jobs, server
 from kazproof.interfaces.window.actions import Action, name, option
 from kazproof.interfaces.window.jobs import Jobs
 from kazproof.storage import store
-from support.browser import CHROME, Browser
+from support.browser import CHROME, Browser, understood
 from support.causes import CauseCase
 from support.project import source_toml
 from support.window import WindowCase
@@ -346,6 +347,24 @@ class FileTests(WindowCase):
             told = json.loads(self.send("GET", f"/texts/{language}.json")[2])
             for path in (WEB / "texts").glob(f"*.{language}.json"):
                 self.assertLessEqual(json.loads(path.read_text(encoding="utf-8")).items(), told.items())
+
+
+class HelperTests(WindowCase):
+    """An answer that is no JSON names who gave it. The message of the decoder alone, `line 1 column 1`, helps nobody."""
+
+    def test_an_answer_without_a_result_is_told(self):
+        with patch.object(server, "json", mock.Mock(wraps=json, dumps=lambda *given, **more: "")), self.assertRaisesRegex(AssertionError, r"no JSON .* but b'', 0 long, as the answer to GET /api/jobs, status 200, .*'Content-Length': '0'"):
+            self.send("GET", "/api/jobs")
+        self.assertEqual(self.send("HEAD", "/texts/en.json")[2], b"")  # That one has no body.
+        with self.assertRaisesRegex(AssertionError, "no JSON .* but '<p>', 3 long, as the answer to a new tab"):
+            understood("<p>", "a new tab")
+
+    def test_a_command_that_stopped_early_is_told(self):
+        """It ends with 3 like one that found gaps, and only the message on the other output says why."""
+        with patch.object(cli.workspace_commands, "execute", side_effect=Incomplete("the disk was too slow")):
+            with self.assertRaisesRegex(AssertionError, "(?s)no result, exit code 3: .*the disk was too slow"):
+                self.cli("status", self.base / "project.toml", "--json", code=None)
+            self.assertEqual(self.cli("status", self.base / "project.toml", "--json", code=3), "")
 
 
 class HomeTests(WindowCase):

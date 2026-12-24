@@ -19,8 +19,10 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app import baselines, keeping, workspace
 from kazproof.domain import records as r
 from kazproof.interfaces.window.actions import approve
+from kazproof.project import load_project
 from kazproof.report.texts import VALUES
 from kazproof.storage import database, recovery
+from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
 from support.window import WindowCase
 from test_approving import ApprovalCase
@@ -573,13 +575,20 @@ class History(ApproveCase):
         self.assertGreaterEqual(len(whole), 5)
         told = self.look("care.run", id=whole[0])
         self.assertEqual((told["run"]["status"], told["run"]["moment"]), ("completed", "2027-08-05T00:00:00Z"))
-        changes, wrote = self.result("history", self.config, "--limit", 200)["changes"][::-1], set()
-        for ident in whole:
+        wrote, last = set(), 0
+        for ident in whole[::-1]:
             told = self.look("care.run", id=ident)
-            self.assertEqual(told["changes"], [x for x in changes if told["run"]["started_at"] <= x["time"] <= told["run"]["finished_at"]])
+            for x in told["changes"]:  # All of this may have happened in one second, and still no change belongs to two runs that followed each other.
+                self.assertTrue(told["run"]["started_at"] <= x["time"] <= told["run"]["finished_at"])
+                self.assertGreater(x["number"], last)
+                last = x["number"]
             self.assertEqual(told["changes"], self.result("runs", self.config, ident)["changes"])
             wrote |= {x["operation"] for x in told["changes"]}
         self.assertIn("audit", wrote)
+        self.assertIn("Stored while it was under way:", self.cli("runs", self.config, next(x for x in whole if self.look("care.run", id=x)["changes"])))
+        with closing(Store.open(load_project(self.config).state)) as store:
+            store.start_run("idle", "a" * 64, owner="kim").finish("completed")
+        self.assertIn("Nothing was stored while it was under way", self.cli("runs", self.config, self.look("care.runs")["runs"][0]["id"]))
         self.assertFalse(self.ask("care.run", ok=False, project=self.project, id="run:none")["ok"])
         self.assertFalse(self.ask("care.runs", ok=False, project=self.project, before="--help")["ok"])
 
@@ -908,6 +917,20 @@ class InTheBrowser(ApproveCase):
                             self.assertRegex(page.text(".content"), "\u2066\\d{4}-\\d\\d-\\d\\d")
                         if place in ("approve", "care/runs"):  # The history quotes reasons, which can name a day of their own.
                             self.assertNotRegex(page.text(".content"), "(?<![\u2066\\d-])\\d{4}-\\d\\d-\\d\\d")
+
+    def test_work_that_stored_nothing_is_not_told_as_a_list(self):
+        self.audit(code=0)
+        with closing(Store.open(load_project(self.config).state)) as store:
+            store.start_run("compare", "a" * 64, owner="kim").finish("completed")
+        runs = [(x["id"], bool(self.look("care.run", id=x["id"])["changes"])) for x in self.look("care.runs")["runs"]]
+        self.assertEqual({some for _, some in runs}, {True, False})
+        for language in ("en", "ar"):
+            self.home.set(language=language)
+            about, none = (json.loads((WEB / f"texts/approve.{language}.json").read_text(encoding="utf-8"))[f"approve.run.changes.{x}"] for x in ("about", "none"))
+            with Browser(width=400) as page:
+                for run, some in (runs[0], next(x for x in runs if x[1])):
+                    self.go(page, f"care/runs/{run}")
+                    self.assertEqual((about in page.text(), none in page.text()), (some, not some))
 
     def test_the_way_on_from_other_pages(self):
         """A page that cannot be shown names the place that helps."""

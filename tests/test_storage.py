@@ -5,6 +5,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -438,6 +439,79 @@ class RunTests(Workspace):
                 raise RuntimeError("cancelled")
         self.assertEqual(self.store.run(run.id).cursor, 0)
         self.assertEqual(list(self.store.heads("claim")), [])
+
+    def write(self, name: str, operation: str = "other") -> int:
+        with self.store.change(operation, actor="tester") as change:
+            change.save(claim(name))
+        return self.store.last_event()[0]
+
+    def test_what_was_stored_meanwhile_is_told_by_number(self):
+        """The clock stands still, so the times say nothing."""
+        self.write("before")
+        run = self.store.start_run("audit", "a" * 64, owner="job")
+        mine = [self.write("one")]
+        run.advance(1, {"rows": 1})
+        self.assertEqual(self.store.events_of(run.id), mine)  # It is still under way.
+        mine.append(self.write("two"))
+        run.finish("completed", {"rows": 2})
+        after = self.write("after")
+        self.assertEqual(self.store.events_of(run.id), mine)
+        self.assertEqual(self.store.run(run.id).stats, {"rows": 2})  # The results hold nothing of it.
+        empty = self.store.start_run("audit", "b" * 64, owner="job")
+        empty.finish("completed")
+        self.assertEqual((self.store.events_of(empty.id), self.store.run(empty.id).stats), ([], {}))
+        inside = self.store.start_run("import", "c" * 64, owner="job")
+        with self.store.change("import", actor="tester") as change:
+            change.save(claim("three"))
+            inside.finish("completed", {"rows": 3})
+        self.write("four")
+        self.assertEqual(self.store.events_of(inside.id), [after + 1])
+        idle = self.store.start_run("import", "d" * 64, owner="job")
+        with self.store.change("import", actor="tester"):
+            idle.finish("completed")
+        self.write("five")
+        self.assertEqual(self.store.events_of(idle.id), [])
+
+    def test_a_change_that_wrote_nothing_reads_no_results_of_other_runs(self):
+        """Results of a large check have some megabytes, and there is one more with each check."""
+        self.write("before")
+        self.store.start_run("audit", "a" * 64, owner="job").finish("completed", {"rows": 1})
+        asked = []
+        self.store.db.set_trace_callback(asked.append)
+        with self.store.change("other", actor="tester"):
+            pass
+        self.store.db.set_trace_callback(None)
+        self.assertTrue(asked)
+        self.assertEqual([x for x in asked if re.search(r"\b(FROM|UPDATE) run\b", x)], [])
+
+    def test_a_run_that_was_given_up_or_continued_keeps_its_place(self):
+        run = self.store.start_run("audit", "a" * 64, owner="job")
+        mine = [self.write("one")]
+        run = self.store.start_run("audit", "a" * 64, owner="job")
+        mine.append(self.write("two"))
+        self.store.start_run("audit", "b" * 64, owner="job")
+        self.write("three")
+        self.assertEqual((self.store.run(run.id).status, self.store.events_of(run.id)), ("abandoned", mine))
+
+    def test_damaged_results_stop_no_new_run(self):
+        run = self.store.start_run("audit", "a" * 64, owner="job")
+        self.store.db.execute("UPDATE run SET stats='{' WHERE id=?", (run.id,))
+        self.assertNotEqual(self.store.start_run("audit", "b" * 64, owner="job").id, run.id)
+        with closing(Store.open(self.root)) as other:  # It has changed nothing yet.
+            other.start_run("site", "b" * 64, owner="job").finish("completed")
+
+    def test_an_older_run_is_told_by_time(self):
+        """An earlier version kept no number."""
+        first = self.write("before")
+        self.clock.advance(seconds=5)
+        run = self.store.start_run("audit", "a" * 64, owner="job")
+        mine = self.write("one")
+        run.finish("completed", {"rows": 1})
+        self.store.db.execute("UPDATE run SET stats=? WHERE id=?", ('{"rows":1}', run.id))
+        self.clock.advance(seconds=5)
+        self.write("after")
+        self.assertEqual((self.store.events_of(run.id), self.store.run(run.id).stats), ([mine], {"rows": 1}))
+        self.assertGreater(mine, first)
 
     def test_changed_input_abandons_the_interrupted_run(self):
         run = self.store.start_run("import", "a" * 64, owner="job")

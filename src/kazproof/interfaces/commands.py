@@ -197,7 +197,7 @@ def register(commands) -> None:
                                 description="Maintain the local state.").add_subparsers(dest="action", required=True)
     cmd = _add(group, "check", "verify history, references and content", lambda a: workspace.check(a.config, saved=a.saved, state_dir=a.state_dir))
     cmd.add_argument("--saved", type=Path, metavar="COPY", help="an earlier backup. The history has to go on from where it ends")
-    _add(group, "status", "tell quickly in which form the state is, how large, and what can be removed", lambda a: keeping.status(a.config, state_dir=a.state_dir))
+    _add(group, "status", "tell in which form the stored state is, how large, and what can be removed. For the result of the last check use kazproof status", lambda a: keeping.status(a.config, state_dir=a.state_dir))
     cmd = _add(group, "tidy", "remove former states, old databases, copies for others or half finished folders, by the names that status tells", lambda a: keeping.tidy(a.config, a.names, state_dir=a.state_dir))
     rest = cmd.add_argument("names", nargs="*", metavar="NAME", help="what to remove, at least one")
     cmd.set_defaults(rest=rest)
@@ -225,10 +225,10 @@ def register(commands) -> None:
     cmd.add_argument("--retry", action="store_true", help="published sites: only ask for pages that the last capture did not get, and keep the others")
     _permissions(cmd)
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="who runs this, for the history")
-    cmd = _add(commands, "sources", "list sources with their newest capture and gaps",
+    cmd = _add(commands, "sources", "list each source as a whole, with its newest capture and gaps. For single files and what became of them use kazproof documents",
                lambda a: capture.list_sources(a.config, a.source, entries=a.entries, state_dir=a.state_dir), shared=True)
     cmd.add_argument("--source", action="append", default=[], metavar="ID", help="only this source, repeatable")
-    cmd.add_argument("--entries", action="store_true", help="include every file, ignored path and gap in the JSON result")
+    cmd.add_argument("--entries", action="store_true", help="with --json: every file as it was captured, every ignored path and every gap. What was read from a file tells kazproof documents")
 
     group = commands.add_parser("connector", help="look after sources that lie in another system",
                                 description="Sources of the kind feed. The documents themselves come in with kazproof snapshot.").add_subparsers(dest="action", required=True)
@@ -252,7 +252,7 @@ def register(commands) -> None:
     cmd.add_argument("path", help="path of the file inside of the source")
     cmd.add_argument("--limit", type=int, default=reading.SHOWN, metavar="N", help="number of parts to show, 200 without this")
     cmd.add_argument("--skip", type=int, default=0, metavar="N", help="number of parts to leave out before them")
-    cmd = _add(commands, "documents", "list the files of the project with what became of each: read, read in part, refused with the reason, or changed since",
+    cmd = _add(commands, "documents", "list single files with what became of each: read, read in part, refused with the reason, or changed since. For the captures of whole sources use kazproof sources",
                lambda a: listing.documents(a.config, source=a.source, path=a.path, states=a.state, find=a.find, limit=a.limit, skip=a.skip, compare=a.now, permissions=a.permissions, state_dir=a.state_dir))
     cmd.add_argument("--state", action="append", default=[], choices=(*listing.STATES, listing.CHANGED, listing.OPEN), help="only files with this state, repeatable. open: something waits for a person there. Default is every document")
     cmd.add_argument("--source", metavar="ID", help="only this source")
@@ -288,7 +288,7 @@ def register(commands) -> None:
     cmd.add_argument("--language", action="append", default=[], metavar="TAG", help="compare only versions in this language, repeatable")
     captures(cmd, "use the snapshots that already exist")
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="who runs this, for the history")
-    cmd = _add(commands, "status", "tell when the last check ran, what waits, what changed since the check before, what was not read, and what to do next",
+    cmd = _add(commands, "status", "tell when the last check ran, what waits, what changed since the check before, what was not read, and what to do next. For the stored state itself use kazproof workspace status",
                lambda a: overview.status(a.config, compare=a.now, permissions=a.permissions, state_dir=a.state_dir))
     _now(cmd)
     cmd = _add(commands, "audit", "capture sources, evaluate every linked statement and record decisions",
@@ -690,13 +690,13 @@ def register(commands) -> None:
     rest = cmd.add_argument("who", nargs="*", metavar="NAME", help="show what these people or groups may read together")
     cmd.set_defaults(rest=rest)
     cmd.add_argument("--clear", action="store_true", help="remove all copies. They are made again when somebody uses --as")
-    cmd = _add(commands, "runs", "list imports and other resumable work", lambda a: recalling.runs(a.config, a.id, before=a.before, limit=a.limit, state_dir=a.state_dir))
-    rest = cmd.add_argument("id", nargs="?", help="show this run and the changes that were stored while it was under way")
+    cmd = _add(commands, "runs", "list work that took a while, such as checks and imports, with its beginning and end. For single changes use kazproof history", lambda a: recalling.runs(a.config, a.id, before=a.before, limit=a.limit, state_dir=a.state_dir))
+    rest = cmd.add_argument("id", nargs="?", help="show this run and all changes that were stored between its beginning and its end, also by others")
     cmd.set_defaults(rest=rest)
     cmd.add_argument("--limit", type=int, metavar="N", help=f"only the newest N, 1 to {recalling.MOST}")
     cmd.add_argument("--before", metavar="ID", help="only what began before this run")
-    cmd = _add(commands, "history", "list every stored change with its person, time and reason, the newest first", lambda a: recalling.history(a.config, a.number, before=a.before, limit=a.limit, state_dir=a.state_dir))
-    rest = cmd.add_argument("number", nargs="?", type=int, help="show this change and what it wrote")
+    cmd = _add(commands, "history", "list every stored change with its person, time and reason, the newest first. For whole checks and imports use kazproof runs", lambda a: recalling.history(a.config, a.number, before=a.before, limit=a.limit, state_dir=a.state_dir))
+    rest = cmd.add_argument("number", nargs="?", type=int, help="show this single change and the records that it wrote")
     cmd.set_defaults(rest=rest)
     cmd.add_argument("--limit", type=int, default=recalling.SHOWN, metavar="N", help=f"at most N changes, 1 to {recalling.MOST}. Default is {recalling.SHOWN}")
     cmd.add_argument("--before", type=int, metavar="NUMBER", help="only changes before this one")

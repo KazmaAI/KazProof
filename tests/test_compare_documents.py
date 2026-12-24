@@ -14,6 +14,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.compare import matching
 from kazproof.compare.documents import Page, duplicates, endings, match, peers, relate
+from kazproof.compare.groups import groups
 from kazproof.compare.matching import SURE, Index, Passage, Series
 from kazproof.domain import records as r
 from kazproof.domain.scope import Scope
@@ -456,6 +457,146 @@ class PeerTests(unittest.TestCase):
         texts = ["Exports are kept for 30 days.", "Exports are  kept for 30 days", "Exports are kept for 14 days.", "Read more."]
         found = duplicates([one(t, path=f"{n}.md") for n, t in enumerate([*texts, "Read more."])])
         self.assertEqual([[p.path for p in g] for g in found], [["0.md", "1.md"]])  # Two words are no sentence that needs one place.
+
+
+class GroupTests(unittest.TestCase):
+    """A general rule and a rule for a narrower group stand side by side. Everything that leaves a doubt about the group is still reported."""
+
+    def found(self, *lines: str, head: str = "", path: str = "page.md", **changes) -> int:
+        tag = "ar" if any("\u0600" <= c <= "\u06ff" for c in lines[0]) else "en"
+        text = f"# {head or ('الإرجاع' if tag == 'ar' else 'Returns')}\n\n" + "\n\n".join(lines) + "\n"
+        return len(peers(page(text, tag=tag, path=path, **changes), NOW))
+
+    def test_a_rule_for_a_narrower_group(self):
+        for first, second in (
+                ("Customers can return a product within 30 days.", "Business customers can return a product within 14 days."),
+                ("Clients can return a product within 30 days.", "Corporate customers can return a product within 14 days."),
+                ("Customers have 30 days to return a product.", "Private customers have 14 days to return a product."),
+                ("Refunds are paid to customers within 30 days.", "Refunds are paid to business customers within 14 days."),
+                ("- Customers can return a product within 30 days.", "- All business customers can return a product within 14 days."),
+                ("Employees get 30 days of leave.", "New employees get 14 days of leave."), ("Employees get 30 days of leave.", "Temporary employees get 14 days of leave."),
+                ("يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا."),
+                ("يستطيع العملاء إرجاع المنتج خلال 30 يومًا.", "يستطيع العملاء التجاريون إرجاع المنتج خلال 14 يومًا."),
+                ("يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن للعملاء الأفراد إرجاع المنتج خلال 14 يومًا."),
+                ("يحصل الموظفون على 30 يومًا من الإجازة.", "يحصل الموظفون الجدد على 14 يومًا من الإجازة."),
+                ("يمكن للعميل إرجاع المنتج خلال 30 يومًا.", "يمكن للعميل التجاري إرجاع المنتج خلال 14 يومًا."),
+                ("يحصل الموظف على 30 يومًا من الإجازة.", "يحصل الموظف الجديد على 14 يومًا من الإجازة.")):
+            for pair in ((first, second), (second, first)):
+                with self.subTest(pair):
+                    self.assertEqual(self.found(*pair), 0)
+
+    def test_the_same_group_is_still_reported(self):
+        for first, second in (
+                ("Customers can return a product within 30 days.", "Customers can return a product within 14 days."),
+                ("Customers can return a product within 30 days.", "Clients can return a product within 14 days."),
+                ("Customers can return a product within 30 days.", "Our customers can return a product within 14 days."),
+                ("Customers can return a product within 30 days.", "Valued customers can return a product within 14 days."),
+                ("Customers can return a product within 30 days.", "Registered customers can return a product within 14 days."),
+                ("Customers can return a product within 30 days.", "Individual customers can return a product within 14 days."),  # It can mean each single one.
+                ("Business customers can return a product within 30 days.", "Business customers can return a product within 14 days."),
+                ("Business customers can return a product within 30 days.", "Corporate customers can return a product within 14 days."),
+                ("Business clients can return a product within 30 days.", "Commercial customers can return a product within 14 days."),
+                ("Employees get 30 days of leave.", "Corporate employees get 14 days of leave."),
+                ("Employees get 30 days of leave.", "Company employees get 14 days of leave."),  # They are all employees of the company.
+                ("يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن للعملاء إرجاع المنتج خلال 14 يومًا."),
+                ("يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن للزبائن إرجاع المنتج خلال 14 يومًا."),
+                ("يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن للعملاء الكرام إرجاع المنتج خلال 14 يومًا."),
+                ("يمكن لعملاء الشركات إرجاع المنتج خلال 30 يومًا.", "يمكن للعملاء التجاريين إرجاع المنتج خلال 14 يومًا."),
+                ("يمكن لعملاء الشركات إرجاع المنتج خلال 30 يومًا.", "يمكن لزبائن الشركات إرجاع المنتج خلال 14 يومًا."),
+                ("يحصل الموظفون على 30 يومًا من الإجازة.", "يحصل موظفو الشركة على 14 يومًا من الإجازة.")):
+            for pair in ((first, second), (second, first)):
+                with self.subTest(pair):
+                    self.assertEqual(self.found(*pair), 1)
+
+    def test_a_general_rule_that_leaves_no_exception(self):
+        for first, second in (
+                ("All customers can return a product within 30 days.", "Business customers can return a product within 14 days."),
+                ("Every customer can return a product within 30 days.", "A business customer can return a product within 14 days."),
+                ("Customers can always return a product within 30 days.", "Business customers can return a product within 14 days."),
+                ("Customers can send a damaged product with its receipt and packaging to the shop within 30 days.", "New and existing customers can send a damaged product with its receipt and packaging to the shop within 14 days."),
+                ("Customers can send a damaged product with its receipt and packaging to the shop within 30 days.", "Existing and new customers can send a damaged product with its receipt and packaging to the shop within 14 days."),
+                ("Customers can return a product within 30 days.", "Customers and business customers can return a product within 14 days."),
+                ("Customers can send a damaged product with its receipt and packaging to the shop within 30 days.", "Business and private customers can send a damaged product with its receipt and packaging to the shop within 14 days."),
+                ("Customers can return a product within 30 days.", "Customers can return a business product within 14 days."),
+                ("Customers can return a product within 30 days.", "Business customers can return a product from their customers within 14 days."),
+                ("يمكن لجميع العملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا."),
+                ("يمكن لكل العملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا."),
+                ("يمكن للعملاء إرجاع المنتج التالف مع الفاتورة والعلبة إلى المتجر خلال 30 يومًا.", "يمكن للعملاء الجدد وغيرهم إرجاع المنتج التالف مع الفاتورة والعلبة إلى المتجر خلال 14 يومًا.")):
+            for pair in ((first, second), (second, first)):
+                with self.subTest(pair):
+                    self.assertEqual(self.found(*pair), 1)
+
+    def test_two_groups_side_by_side(self):
+        for text, tag, joined in (("New customers pay.", "en", False), ("New customers and others pay.", "en", True), ("Other or new customers pay.", "en", True), ("New customers, or anybody, pay.", "en", True),
+                                  ("يدفع العملاء الجدد.", "ar", False), ("يدفع العملاء الجدد وغيرهم.", "ar", True), ("يدفع العملاء الجدد أو غيرهم.", "ar", True)):
+            with self.subTest(text):
+                self.assertEqual([(x.people, x.kind.name, x.joined) for x in groups(text, tag)], [("customer", "new", joined)])
+        self.assertEqual(groups("Neue Kunden zahlen.", "de"), ())
+
+    def test_a_page_about_one_group_means_it_everywhere(self):
+        general, special = "Customers can return a product within 30 days.", "Business customers can return a product within 14 days."
+        arabic = "يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا."
+        self.assertEqual((self.found(general, special), self.found(*arabic)), (0, 0))
+        self.assertEqual(self.found(general, special, head="Returns of business customers"), 1)
+        self.assertEqual(self.found(general, special, head="Returns of corporate customers"), 1)
+        self.assertEqual(self.found(*arabic, head="الإرجاع لعملاء الشركات"), 1)
+        self.assertEqual(self.found(*arabic, head="الإرجاع للعملاء التجاريين"), 1)
+        self.assertEqual(self.found(general, special, path="business/returns.md"), 1)
+        self.assertEqual(self.found(general, special, scope=Scope(dims={"audience": ("business",)})), 1)
+        for line in ("These terms apply to business customers.", "This page is for companies.", "Our customers are companies.", "This offer is only valid for commercial customers."):
+            self.assertEqual(self.found(general, special, line), 1, line)
+        for line in ("Business customers receive an invoice.", "The shop is open on Mondays."):
+            self.assertEqual(self.found(general, special, line), 0, line)
+        for line in ("تسري هذه الشروط على عملاء الشركات.", "هذه الصفحة مخصصة للشركات."):
+            self.assertEqual(self.found(*arabic, line), 1, line)
+        self.assertEqual(self.found(*arabic, "يحصل عملاء الشركات على فاتورة."), 0)
+
+    def test_a_page_can_name_the_group_with_another_word(self):
+        """Who reads `Returns for companies` knows that its customers are companies."""
+        rules = {"en": ("Customers can return a product within 30 days.", "Business customers can return a product within 14 days."),
+                 "ar": ("يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا.")}
+        for tag, heads in (("en", ("Returns for companies", "Information for firms", "B2B returns", "Commercial returns")), ("ar", ("الإرجاع للشركات", "معلومات للتجار"))):
+            for head in heads:
+                with self.subTest(head):
+                    self.assertEqual(self.found(*rules[tag], head=head), 1)
+                    self.assertEqual(self.found("## Periods" if tag == "en" else "## المدة", *rules[tag], head=head), 1)  # Also above another heading.
+        private = rules["en"][0], "Private customers can return a product within 14 days."
+        self.assertEqual((self.found(*private), self.found(*private, head="Returns for consumers")), (0, 1))
+        for path in ("companies/returns.md", "corporate/returns.md", "b2b/returns.md", "شركات/returns.md"):
+            for tag in rules:
+                self.assertEqual(self.found(*rules[tag], path=path), 1, path)
+
+    def test_a_sentence_about_the_page_can_have_a_number_or_another_form(self):
+        rules = "Customers can return a product within 30 days.", "Business customers can return a product within 14 days."
+        for line in ("These terms apply to business customers from 1 January 2026.", "These terms apply only to companies with more than 10 employees.", "Audience: business customers", "We serve business customers.", "All prices are for business customers.",
+                     "In this policy, customers are companies.", "Customers in the sense of this page are companies.", "A customer is a company that has an account."):
+            self.assertEqual(self.found(line, *rules), 1, line)
+        for line in ("The company was founded in 1990.", "Companies pay by invoice.", "Customers are informed by the company.", "Business is closed on public holidays.", "This price is valid for 5 days."):
+            self.assertEqual(self.found(line, *rules), 0, line)
+        arabic = "يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا."
+        for line in ("تسري هذه الشروط على عملاء الشركات من 1 يناير 2026.", "تنطبق هذه السياسة على الشركات التي لديها أكثر من 10 موظفين.", "عملاؤنا شركات.", "نخدم عملاء الشركات."):
+            self.assertEqual(self.found(line, *arabic), 1, line)
+        for line in ("تأسست الشركة عام 1990.", "تدفع الشركات بالفاتورة.", "شركتنا في مسقط."):
+            self.assertEqual(self.found(line, *arabic), 0, line)
+
+    def test_another_document_or_language_with_the_same_exception(self):
+        def told(first: str, second: str, tag: str) -> list[tuple[int, int]]:
+            both = [*page(first, path="a.md"), *page(second, path="b.md", tag=tag)]
+            return sorted((both.index(x.governing), both.index(x.other)) for x in peers(both, NOW))
+        english = "# Returns\n\nCustomers can return a product within 30 days.\n\nBusiness customers can return a product within {} days.\n"
+        arabic = "# الإرجاع\n\nيمكن للعملاء إرجاع المنتج خلال 30 يومًا.\n\nيمكن لعملاء الشركات إرجاع المنتج خلال {} يومًا.\n"
+        same = english.replace("Business", "Corporate")
+        for second, tag in ((arabic, "ar"), (same, "en")):
+            with self.subTest(tag):
+                self.assertEqual(told(english.format(14), second.format(14), tag), [])
+                self.assertLessEqual({(1, 3), (0, 3)}, {*told(english.format(14), second.format(20), tag)})  # The two rules for one group, and what the first page says of everybody.
+                self.assertIn((0, 3), told(english.format(14).replace("Customers", "All customers"), second.format(14), tag))
+                self.assertIn((0, 2), told(english.format(14).partition("Business")[0], second.format(14), tag) if tag == "en" else [(0, 2)])
+
+    def test_only_within_one_section(self):
+        """Elsewhere the general sentence can be the older one that nobody corrected."""
+        first, second = one("Customers can return a product within 30 days.", path="a.md"), one("Business customers can return a product within 14 days.", path="b.md")
+        self.assertEqual(len(peers([first, second], NOW)), 1)
 
 
 class EditionTests(unittest.TestCase):

@@ -440,7 +440,7 @@ async function single(root, app, ident) {
   put(root, title(did(app, x)), row(state(RUNS[x.status], app.t(`approve.run.${x.status}`))), ["running", "staged"].includes(x.status) ? text(app.t("approve.run.goon")) : null,
     facts([app.t("approve.run.began"), when(x.started_at)], x.finished_at && [app.t("approve.run.ended"), when(x.finished_at)], x.moment && [app.t("approve.run.moment"), day(x.moment)], typeof x.answers === "number" && [app.t("approve.run.answers"), app.number(x.answers)], x.attempt > 1 && [app.t("approve.run.attempt"), app.number(x.attempt)], [app.t("approve.run.engine"), code(x.engine)], [app.t("approve.reference"), code(x.id)]),
     x.diagnostics.length ? card(state("warn", app.t("approve.run.gaps", { count: app.number(x.diagnostics.length) })), el("ul", {}, x.diagnostics.slice(0, 50).map((g) => el("li", {}, from(g.subject), " ", el("span", { class: "muted", dir: "auto" }, sentence(g.detail || g.reason)))))) : null,
-    head(app.t("approve.run.changes")), muted(app.t("approve.run.changes.about")), told.changes.length ? el("ul", { class: "care-rows" }, told.changes.map((c) => entry(app, c))) : muted(app.t("approve.run.changes.none")), told.more ? muted(app.t("approve.more", { count: app.number(told.more) })) : null,
+    head(app.t("approve.run.changes")), told.changes.length ? muted(app.t("approve.run.changes.about")) : null, told.changes.length ? el("ul", { class: "care-rows" }, told.changes.map((c) => entry(app, c))) : muted(app.t("approve.run.changes.none")), told.more ? muted(app.t("approve.more", { count: app.number(told.more) })) : null,
     foot(button(app.t("approve.goback"), () => app.go(at(app, "care/runs")))));
 }
 
