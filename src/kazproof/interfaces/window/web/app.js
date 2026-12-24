@@ -287,7 +287,7 @@ function frame(path) {
     el("a", { href: "#/", on: { click: close } }, app.t("app.allprojects")),
   ], { id: "projects", title: app.t("app.changeproject") });
   const own = parts.drop([parts.icon("language"), el("span", {}, app.t("app.settings"))], () => {
-    const person = parts.input(app.person, { id: "person", dir: "auto", autocomplete: "name", maxlength: 200, on: { change: app.attempt(async () => { Object.assign(app, await app.ask("person.set", { person: person.value.trim() }), { language: app.language }); app.say(app.t("app.person.saved")); }) } });
+    const person = parts.input(app.person, { id: "person", dir: "auto", autocomplete: "name", maxlength: 200, on: { change: app.attempt(async () => { Object.assign(app, await app.ask("person.set", { person: person.value.trim() }), { language: app.language }); app.say(app.t("app.person.saved")); if (!typed) await show(true); }) } }); // The page names who acts. Words that somebody typed there would be lost with it.
     return [
       parts.field(app.t("app.language"), parts.select([["en", "English"], ["ar", "العربية"]], app.language, { id: "language", on: { change: app.attempt((e) => app.settings({ language: e.target.value })) } })),
       parts.field(app.t("app.look"), parts.select(["system", "dark", "light"].map((x) => [x, app.t(`app.look.${x}`)]), app.look, { id: "look", on: { change: app.attempt((e) => app.settings({ look: e.target.value })) } })),
@@ -321,7 +321,7 @@ function open(yes) {
 
 // Pages -------------------------------------------------------------------------------------------------
 const heights = new Map();
-let last = null;
+let last = null, typed = false; // whether somebody has written something on this page
 async function show(stay = false, given) {
   const turn = ++shown, path = location.hash.slice(1) || "/", page = at("page");
   if (last !== null) heights.set(last, window.scrollY);
@@ -330,6 +330,7 @@ async function show(stay = false, given) {
   const same = last === history.state.entry;
   last = history.state.entry;
   page.setAttribute("aria-busy", "true");
+  typed = false;
   for (const x of page.children) x.inert = true; // Nobody presses a button of a page that is leaving.
   let found, unknown = false;
   try {
@@ -374,6 +375,7 @@ async function show(stay = false, given) {
 }
 
 history.scrollRestoration = "manual";
+at("page").addEventListener("input", () => { typed = true; });
 window.addEventListener("hashchange", () => (location.hash.startsWith("#key=") ? location.reload() : show())); // The address of a new start was pasted into this tab.
 document.addEventListener("visibilitychange", () => { if (!document.hidden) soon(0); });
 document.addEventListener("keydown", (event) => { if (event.key === "Escape" && at("side")?.dataset.open) { open(false); at("menu").focus(); } });

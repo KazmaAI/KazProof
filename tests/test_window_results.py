@@ -154,7 +154,7 @@ class OverviewTests(ResultCase):
         self.write("help/en/loans.md", "# Loans\n\nYou can borrow at most 5 books at a time.\n")
         self.check()
         self.assertEqual(self.check("compare")["result"]["numbers"]["agrees"], 1)
-        self.assertGreaterEqual(self.status()["standing"]["unlinked"], 2)
+        self.assertEqual(self.status()["standing"]["unlinked"], 1)
         for language in ("en", "ar"):
             texts = json.loads((WEB / f"texts/results.{language}.json").read_text(encoding="utf-8"))
             for name in ("results.incomplete.unlinked", "results.waits.scope"):
