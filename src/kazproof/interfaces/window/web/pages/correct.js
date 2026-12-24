@@ -11,10 +11,12 @@ const results = new Map(); // what the last look at a correction found, as long 
 const chosen = { step: "", owner: "", mine: false };
 
 // Where a cause stands and which sentence says what comes next.
+const corrected = (cause) => cause.statuses.awaiting_verification && Object.keys(cause.statuses).every((x) => x === "awaiting_verification" || SETTLED.includes(x));
 function standing(cause) {
-  const now = cause.fix?.status;
+  const now = cause.fix?.status, gone = corrected(cause); // The documents were changed, and the last check did not find it any more.
   if (!OPEN.includes(cause.status)) return ["done", cause.status];
-  if (cause.status !== "confirmed") return ["group", cause.status === "disputed" ? "disputed" : cause.findings.length > 1 ? "proposal" : "one"];
+  if (cause.status !== "confirmed") return ["group", cause.status === "disputed" ? "disputed" : gone ? "gone" : cause.findings.length > 1 ? "proposal" : "one"];
+  if (gone && now !== "awaiting_verification") return now === "proposed" ? ["approve", "ahead"] : ["change", "changed"];
   const step = { proposed: "approve", approved: "change", applied: "change", awaiting_verification: "check" }[now];
   return step ? [step, now] : ["words", ["rejected", "failed", "reopened"].includes(now) ? now : "none"];
 }
@@ -149,12 +151,14 @@ async function overview(root, app) {
   fill();
 }
 
+// Some documents of this cause are right by now, and others are not.
+const half = (app, cause) => (cause.statuses.awaiting_verification && !corrected(cause) ? muted(app.t("correct.half", { count: app.number(cause.statuses.awaiting_verification) })) : null);
 function short(app, cause) {
   const [step, key] = standing(cause), open = () => app.go(at(app, "cause", cause.id));
-  const fix = cause.fix && !["group", "words"].includes(step);
+  const fix = cause.fix && !["group", "words"].includes(step) && !["rejected", "failed", "reopened"].includes(cause.fix.status);
   return el("div", { class: "card item" }, row(severity(app, cause.severity), el("span", { class: "muted" }, app.t("correct.counts", { findings: app.number(cause.findings.length), places: app.number(cause.places.length) })), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) }))),
     el("h3", { dir: "auto" }, cause.title), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null,
-    text(app.t(`correct.next.${key}`)), ["approve", "check"].includes(step) && cause.fix.own ? state("off", app.t("correct.other")) : null,
+    text(app.t(`correct.next.${key}`)), half(app, cause), ["approve", "check"].includes(step) && cause.fix.own ? state("off", app.t("correct.other")) : null,
     row(button(app.t(fix ? "correct.open.fix" : "correct.open.cause"), fix ? () => app.go(at(app, "fix", cause.fix.id)) : open), fix ? to(app.t("correct.open.cause"), at(app, "cause", cause.id)) : null));
 }
 
@@ -166,12 +170,13 @@ const past = (app, rows, kind) => details(app.t("correct.history"), el("ol", { c
 async function oneCause(root, app, id) {
   const [{ cause }, { causes, proposals }] = await Promise.all([app.ask("correct.cause", { project: app.project, cause: id }), app.ask("correct.list", { project: app.project })]);
   const [step, key] = standing(cause), here = at(app, "cause", cause.id);
-  const next = card(head(app.t("correct.next")), text(app.t(`correct.next.${key}`)));
+  const next = card(head(app.t("correct.next")), text(app.t(`correct.next.${key}`)), half(app, cause)), active = ["proposed", "approved", "applied", "awaiting_verification"].includes(cause.fix?.status);
   root.append(back(app), el("h1", { dir: "auto" }, cause.title), row(severity(app, cause.severity), tag(app.t(`correct.cause.${cause.status}`), "info"), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) })), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null),
     step === "done" && key !== "resolved" ? "" : way(app, step), next);
   if (step !== "done" && !app.person) next.append(unnamed(app));
-  else if (["proposal", "one"].includes(key)) next.append(agree(app, cause, here));
+  else if (["proposal", "one", "gone"].includes(key)) next.append(agree(app, cause, here));
   else if (key === "disputed") next.append(settle(app, cause, here));
+  else if (key === "changed" && !active) next.append(already(app, cause));
   else if (step === "words") next.append(prepare(app, cause));
   else if (cause.fix) next.append(row(primary(app.t("correct.open.fix"), () => app.go(at(app, "fix", cause.fix.id)))));
   if (step === "done" && cause.reason) next.append(own(cause.reason, { class: "muted" }));
@@ -228,15 +233,17 @@ function owner(app, cause, here, dispute) {
     act: async () => { await run(app, "owner", { cause: cause.id, owner: who.value, dispute, reason: box.value }, "correct.doing.save"); after(app, here, dispute ? "correct.done.dispute" : "correct.done.assign"); } });
 }
 
+async function going(app, name, given, told) {
+  const done = await run(app, name, given, told), fix = done.outcome.result.fix;
+  if (name === "applied") results.set(fix.id, fix);
+  after(app, at(app, "fix", fix.id), name === "applied" ? "correct.done.applied" : "correct.done.propose");
+}
+// The documents were changed without a correction from here. Whoever says so counts as the writer.
+const already = (app, cause, main = true) => el("div", {}, muted(app.t("correct.already.how", { person: app.person })), decision(app, { label: app.t("correct.already.do"), main, act: () => going(app, "applied", { id: cause.id }, "correct.doing.look") }));
 function prepare(app, cause, first = true) {
-  const go = async (name, given, told) => {
-    const done = await run(app, name, given, told), fix = done.outcome.result.fix;
-    if (name === "applied") results.set(fix.id, fix);
-    after(app, at(app, "fix", fix.id), name === "applied" ? "correct.done.applied" : "correct.done.propose");
-  };
   return el("div", {}, muted(app.t("correct.prepare.duty", { person: app.person })),
-    decision(app, { label: app.t(cause.fix ? "correct.prepare.again" : "correct.prepare"), main: first, act: () => go("propose", { cause: cause.id }, "correct.doing.propose") }),
-    first && details(app.t("correct.already"), muted(app.t("correct.already.how", { person: app.person })), decision(app, { label: app.t("correct.already.do"), main: false, act: () => go("applied", { id: cause.id }, "correct.doing.look") })));
+    decision(app, { label: app.t(cause.fix ? "correct.prepare.again" : "correct.prepare"), main: first, act: () => going(app, "propose", { cause: cause.id }, "correct.doing.propose") }),
+    first && details(app.t("correct.already"), already(app, cause, false)));
 }
 
 function alterations(app, cause, causes, proposals, here) {
@@ -279,9 +286,9 @@ function alterations(app, cause, causes, proposals, here) {
 async function oneFix(root, app, id) {
   const { fix } = await app.ask("correct.fix", { project: app.project, fix: id });
   const { cause } = await app.ask("correct.cause", { project: app.project, cause: fix.cause });
-  const [step] = standing({ ...cause, fix }), here = at(app, "fix", fix.id), seen = results.get(fix.id);
+  const [step, key] = standing({ ...cause, fix }), here = at(app, "fix", fix.id), seen = results.get(fix.id);
   const found = seen?.revision === fix.revision ? seen : null;
-  const next = card(head(app.t("correct.next")), text(app.t(`correct.next.${fix.status === "verified" ? "verified" : fix.status}`)));
+  const next = card(head(app.t("correct.next")), text(app.t(`correct.next.${["ahead", "changed"].includes(key) ? key : fix.status}`)));
   root.append(back(app), el("h1", { dir: "auto" }, fix.title), row(severity(app, cause.severity), tag(app.t(`correct.fix.${fix.status}`), { verified: "good", failed: "high", reopened: "high" }[fix.status] ?? "info"), el("span", { class: "muted" }, app.t("correct.by"), " ", el("bdi", {}, fix.editor)),
     fix.approved_by ? el("span", { class: "muted" }, app.t("correct.approved"), " ", el("bdi", {}, fix.approved_by)) : null, fix.verifier ? el("span", { class: "muted" }, app.t("correct.verified"), " ", el("bdi", {}, fix.verifier)) : null, to(app.t("correct.open.cause"), at(app, "cause", cause.id))),
     way(app, step), next);
@@ -290,6 +297,7 @@ async function oneFix(root, app, id) {
   else if (fix.status === "proposed") next.append(approval(app, fix, here, () => prepare(app, { ...cause, fix }, false)));
   else if (["approved", "applied"].includes(fix.status)) next.append(applying(app, fix, here));
   else if (fix.status === "awaiting_verification") next.append(checking(app, fix, found, here));
+  else if (key === "changed") next.append(already(app, cause));
   else if (step === "words") next.append(prepare(app, { ...cause, fix }));
   if (found) root.append(report(app, fix, cause, found, here));
   const texts = new Map(); // the words that this person writes for single places

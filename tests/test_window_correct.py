@@ -134,6 +134,9 @@ class CorrectCase(WindowCase):
     def change(self) -> None:
         """A person puts the words about the days into the documents."""
         self.edit("help/en/keep.md", "**30**", "**14**")
+        self.change_rest()
+
+    def change_rest(self) -> None:
         self.edit("help/en/questions.md", "30 days", "14 days")
         self.edit("help/ar/keep.md", "30 يومًا", "14 يومًا")
         self.edit("help/ar/questions.md", "شهر كامل", "14 يومًا")
@@ -784,6 +787,46 @@ class PageTests(CorrectCase):
         self.page.click("button.primary", "Save")
         self.page.wait("!!document.querySelector('fieldset')")
         self.assertEqual(self.home.person, "Rana")
+        self.calm()
+
+    def test_documents_that_somebody_corrected_already(self):
+        """The newest check found the mistake no more. Nobody has to correct it, and nobody has verified it."""
+        gone, changed, ahead = ("The last check did not find this mistake any more. " + x for x in ("Confirm the cause", "Have the documents read again", "Reject this correction"))
+        self.change()
+        console("watch", self.config)
+        self.open()
+        self.says(gone)
+        cause = self.do("confirm", ids=[next(p for p in self.see("list")["proposals"] if p["statuses"] == {"awaiting_verification": 3})["id"]], reason="Read all of them")["causes"][0]["id"]
+        self.open(f"/cause/{cause}")
+        self.says(changed)
+        self.assertNotIn("Now a correction can be proposed", self.page.text("#page"))
+        self.page.click("button.primary", "Read the documents again")
+        self.says("What KazProof found when it read again")
+        self.assertEqual(self.see("cause", cause=cause)["cause"]["fix"]["status"], "awaiting_verification")
+        self.assertIn(ahead, json.loads((server.WEB / "texts" / "correct.en.json").read_text(encoding="utf-8"))["correct.next.ahead"])
+        self.calm()
+
+    def test_a_correction_on_its_way_and_documents_that_are_right(self):
+        for status, told in (("proposed", "Reject this correction, then have the documents read again."), ("approved", "Have the documents read again.")):  # Nobody can approve words for a text that is gone.
+            with self.subTest(status):
+                fix = self.fix() if status == "proposed" else self.fix(ROWS)
+                self.person("Kim")
+                if status == "proposed":
+                    self.edit("help/en/keep.md", "**30**", "**14**")
+                    console("watch", self.config)
+                    self.open()
+                    self.says("Corrected, not verified: 1")  # The other pages are still wrong.
+                    self.assertNotIn(told, self.page.text("#page"))
+                    self.change_rest()
+                else:
+                    self.do("approve", fix=fix["id"], revision=1, reason="Good words")
+                    self.edit("help/en/export.html", "<b>500</b>", "<b>400</b>")
+                    self.edit("help/en/details.md", "at most 500 rows", "at most 400 rows")
+                console("watch", self.config)
+                for rest in ("", f"/cause/{fix['cause']}", f"/fix/{fix['id']}"):
+                    self.open(rest)
+                    self.says(told)
+                    self.assertNotIn("Now a person changes the documents.", self.page.text("#page"))
         self.calm()
 
     def test_nothing_to_correct(self):
