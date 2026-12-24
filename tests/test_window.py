@@ -663,6 +663,17 @@ class CoreTests(WindowCase, CauseCase):
 
 @unittest.skipUnless(CHROME, "needs Chrome or Edge")
 class PageTests(WindowCase):
+    def test_the_history_of_the_browser_never_gets_the_key(self):
+        """It is kept on the disk and copied to other computers. The word in the address works once, so it may stand there."""
+        with Browser() as page:
+            page.do("Page.addScriptToEvaluateOnNewDocument", source="window.kept = [location.href]; for (const name of ['pushState', 'replaceState']) { const real = history[name]; history[name] = function (...given) { real.apply(this, given); kept.push(location.href); }; }")
+            page.open(self.window.address("/help"))
+            page.wait("document.body.dataset.ready && location.hash === '#/help'")
+            kept = page.js("kept")
+            self.assertIn("#once=", kept[0])
+            self.assertEqual([x for x in kept if self.window.key in x], [])
+            self.assertEqual(page.js("sessionStorage.getItem('key')"), self.window.key)
+
     def test_the_frame_in_a_browser(self):
         self.configure(source_toml("policy"))
         self.known()
