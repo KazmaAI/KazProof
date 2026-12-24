@@ -383,8 +383,8 @@ function restoring(root, app, about) {
 }
 
 function cleaning(root, app, about) {
-  const box = answer(), chosen = new Set();
-  put(root, title(app.t("approve.clean")), text(app.t("approve.clean.lead")));
+  const box = answer(), chosen = new Set(), lost = ["missing", "damaged"].includes(about.condition), needed = (x) => lost && ["former", "database"].includes(x.kind); // The program removes none of these as long as nothing took their place.
+  put(root, title(app.t("approve.clean")), text(app.t(lost ? "approve.clean.lost" : "approve.clean.lead")));
   if (!about.needless.length) return put(root, muted(app.t("approve.clean.none")), foot(button(app.t("approve.goback"), () => app.go(at(app, "care")))));
   const remove = primary(app.t("approve.clean.do"), act(app, box, async () => {
     if (!chosen.size) throw new Need(app.t("approve.clean.choose"));
@@ -400,8 +400,8 @@ function cleaning(root, app, about) {
     app.go(at(app, "care"));
     app.say(app.t("approve.swap.done", { name: apart(done.aside ?? "") }));
   }));
-  put(root, el("ul", { class: "care-rows" }, about.needless.map((x) => el("li", {}, el("label", {}, el("input", { type: "checkbox", on: { change: (e) => { if (e.target.checked) chosen.add(x.name); else chosen.delete(x.name); } } }), el("span", {}, el("strong", {}, app.t(`approve.needless.${x.kind}`)), " ", size(app, x.bytes), " · ", when(x.made_at), el("span", { class: "care-name" }, code(x.name)), el("span", { class: "muted" }, app.t(`approve.needless.${x.kind}.cost`)))),
-    x.kind === "former" ? again(x) : null))), box, foot(button(app.t("approve.goback"), () => app.go(at(app, "care"))), remove));
+  put(root, el("ul", { class: "care-rows" }, about.needless.map((x) => el("li", {}, el(needed(x) ? "div" : "label", {}, needed(x) ? null : el("input", { type: "checkbox", on: { change: (e) => { if (e.target.checked) chosen.add(x.name); else chosen.delete(x.name); } } }), el("span", {}, el("strong", {}, app.t(`approve.needless.${x.kind}`)), " ", size(app, x.bytes), " · ", when(x.made_at), el("span", { class: "care-name" }, code(x.name)), el("span", { class: "muted" }, app.t(`approve.needless.${x.kind}.${needed(x) ? "needed" : "cost"}`)))),
+    x.kind === "former" ? again(x) : null))), box, foot(button(app.t("approve.goback"), () => app.go(at(app, "care"))), about.needless.every(needed) ? null : remove));
 }
 
 // What happened ------------------------------------------------------------------------------------------------------
