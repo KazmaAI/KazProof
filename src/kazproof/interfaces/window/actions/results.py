@@ -52,11 +52,11 @@ def _moment(context: Context, given: Mapping[str, Any]) -> list[str]:
 
 
 def _check(context: Context, given: Mapping[str, Any]) -> Outcome:
-    """Everything that a check needs: a place for its results, one comparison of the documents, and the audit, which follows both from then on."""
+    """Everything that a check needs: a place for its results, one comparison of the documents, and the audit, which follows both from then on. A source that came later is new to the audit, so the documents are compared once more."""
     how, known = _moment(context, given), context.run("status", PROJECT).result
     if not known["workspace"]:
         context.run("init", PROJECT, how[0])
-    first = "compare" in known["checks"] and not known["compared"]
+    first = "compare" in known["checks"] and (not known["compared"] or bool(known["never_read"]) or any(x["captured"] is None for x in known["sources"]))
     if first:
         context.run("compare", PROJECT, *how)
     return context.run("audit", PROJECT, *how, *(["--no-snapshot"] if first else []))

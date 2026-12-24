@@ -35,14 +35,16 @@ WORKSPACES = 8  # whose records are kept in memory at once
 
 
 class Reader:
-    """The workspace, with every record read only once. A revision never changes, so the window can go on with what it read for the page before."""
+    """The workspace, with every record read only once. A revision never changes within one history, so the window can go on with what it read for the page before. A state that was put back has another history."""
 
     _known: dict[str, dict[str, Any]] = {}  # by workspace
 
     def __init__(self, store: Store):
         self._store, self._revisions = store, {}
         name = digest([str(store.root), store.mark])
-        self.kept: dict[str, Any] = self._known.pop(name, {})
+        kept: dict[str, Any] = self._known.pop(name, {})
+        number, said = kept.get("until", (0, None))
+        self.kept = kept if store.event_digest(number) == said else {}
         self._known[name] = self.kept
         for old in list(self._known)[:-WORKSPACES]:
             self._known.pop(old, None)
@@ -72,7 +74,7 @@ class Reader:
 
     def keep(self, **found: Any) -> None:
         """Older revisions are forgotten with this."""
-        self.kept.update(records=self._used, **found)
+        self.kept.update(records=self._used, until=self._store.last_event(), **found)
 
 
 def _side(store: Any, ident: str) -> dict[str, Any]:

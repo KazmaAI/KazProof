@@ -8,7 +8,7 @@ const SAID = [
   ["the label cannot last longer", "longer"], ["needs --reason", "reason"], ["needs a reason", "reason"], ["no accepted finding that still counts", "noexception"], ["the baseline cannot be verified", "altered"], ["nothing was checked yet", "nothing"],
   ["nothing was evaluated", "nothing"], ["stopped", "stopped"], ["another program is using", "busy"], ["another process is", "busy"], ["is already running", "busy"], ["needs kazproof workspace upgrade", "older"], ["is newer than this release", "newer"],
   ["backup is incomplete", "broken"], ["backup database", "broken"], ["backup manifest", "broken"], ["backup failed verification", "broken"], ["unsupported schema", "newer"], ["the copy is not sound", "unsound"], ["history is damaged", "damaged"], ["database is damaged", "damaged"], ["cannot open the workspace database", "damaged"],
-  ["no workspace found", "missing"], ["there is no former state", "noformer"], ["nothing that can be removed", "noformer"], ["the disk is full", "full"], ["No space left", "full"], ["no baseline is approved", "noapproval"], [". Approve a state again, or name one", "ended"],
+  ["no workspace found", "missing"], ["there is no former state", "noformer"], ["nothing that can be removed", "noformer"], ["what is left of its history stays", "needed"], ["the disk is full", "full"], ["No space left", "full"], ["no baseline is approved", "noapproval"], [". Approve a state again, or name one", "ended"],
   ["may not be read any more", "withheld"]
 ];
 // Why a state cannot be called settled, as the program says it.
