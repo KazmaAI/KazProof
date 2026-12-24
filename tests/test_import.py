@@ -15,6 +15,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app import importing
 from kazproof.domain.records import make_id
 from kazproof.project import load_project
+from kazproof.report.arabic import sentence
 from kazproof.storage.store import Store
 from support import archive
 from support.project import ProjectCase, source_toml
@@ -127,7 +128,16 @@ class ReconciliationTests(ImportCase):
         self.assertEqual({o.source for o in store.heads("occurrence")}, {"source:help"})
         translated = [o for o in store.heads("occurrence") if o.translation_of]
         self.assertEqual(len(translated), 1)
+        note, = report["notes"]  # A person reads this, so it says what it means for her and nothing about the kind of file.
+        self.assertIn("does not say when it was made", note)
+        self.assertNotRegex(note, "ledger|pass|declared")
+        self.assertTrue(sentence(note), "in Arabic as well")
         self.cli("import", self.config, ROOT / "examples/retention", "--map", "documents=absent", code=2)
+
+    def test_notes_have_arabic_words(self):
+        told = sentence("pass-2 lists F-4 in the groups R-1 and R-2. It is kept in R-1.")
+        self.assertTrue(told)
+        self.assertEqual([x in str(told) for x in ("pass-2", "F-4", "R-1", "R-2")], [True] * 4)
 
 
 class RejectionTests(ImportCase):

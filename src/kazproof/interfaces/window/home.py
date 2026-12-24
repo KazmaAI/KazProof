@@ -5,12 +5,11 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
-import re
 import threading
 import time
 from typing import Any, Iterator
 
-from ...app.starting import UNNAMED
+from ...app.starting import name_of
 from ...domain.errors import Conflict, InvalidInput, NotFound
 from ...domain.people import person as is_person
 from ...domain.wire import digest_bytes
@@ -144,9 +143,7 @@ class Home:
         place = Path(path)
         told = {"id": self.ident(path), "path": path, "folder": place.parent.name, "name": place.parent.name, "problem": ""}
         try:
-            told["name"] = load_project(place).project
-            if told["name"] == UNNAMED and not re.search("[A-Za-z0-9]", told["folder"]):  # The console has no name of its own for a folder in other letters.
-                told["name"] = told["folder"]
+            told["name"] = name_of(load_project(place).project, told["folder"])
         except (OSError, ValueError) as error:
             told["problem"] = str(error) if place.is_file() else "the project file is not there any more"
         return told

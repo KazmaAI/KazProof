@@ -18,7 +18,8 @@ URGENT, FEW_SOURCES, FEW = 5, 6, 12  # problems and sources that a page of paper
 VERDICTS = ("contradicted", "conflict", "partial", "insufficient", "out_of_scope", "supported")
 STANDINGS = ("unlinked", "unclassified", "set aside", "governs", "asserts nothing")
 APPROVED = {"clean": "approved clean", "exceptions": "approved exceptions", "provisional": "approved provisional"}
-STEPS = {"dispute": ("decide owner", "kazproof group assign"), "approve": ("decide words", "kazproof fix approve"), "verify": ("decide closing", "kazproof fix verify"), "triage": ("decide finding", "kazproof group confirm")}
+STEPS = {"dispute": ("decide owner", "kazproof group assign", "correct"), "approve": ("decide words", "kazproof fix approve", "correct"), "verify": ("decide closing", "kazproof fix verify", "correct"),
+         "triage": ("decide finding", "kazproof group confirm", "review")}  # what to do, the command, and the page of the window
 TONES = {"Critical": "critical", "High": "high", "Medium": "medium", "Low": "low"}
 FILTERS = ("severity", "owner", "status", "since", "verdict", "question", "source", "language")
 
@@ -91,6 +92,10 @@ class Composer:
         if self.language == "en":
             return (Name(text),)
         return pieces(text) or (Quote(text, "en"),)
+
+    def command(self, typed: str, page: str) -> Text:
+        """A command, and beside it where the window does the same. Who reads a report may never have seen a terminal."""
+        return (Code(typed), " (", *self.words("in the window", page=self.named("window", page)), ")")
 
     def date(self, moment: str | None) -> Inline:
         return Name(moment[:10]) if moment else "–"
@@ -327,7 +332,7 @@ class Composer:
         for step in sorted(steps, key=lambda s: (DECISIONS.index(s.kind), min(map(self._order, s.findings)))):
             found = sorted(step.findings, key=self._order)
             title = (Name(shorten(step.cause.title, 140)),) if step.cause else self.title(found, 110)
-            rows.append(Row(((self.named("decision", step.kind),), self.link(title, anchor("f", found[0].id), False), (str(len(found)),), (self.named("owner", step.owner),), w(STEPS[step.kind][0], command=Code(STEPS[step.kind][1]))),
+            rows.append(Row(((self.named("decision", step.kind),), self.link(title, anchor("f", found[0].id), False), (str(len(found)),), (self.named("owner", step.owner),), w(STEPS[step.kind][0], command=self.command(*STEPS[step.kind][1:]))),
                             tags=self.tags(found, places=[p for f in found for p in f.places]), ident=found[0].id))
         return [*blocks, drop(Table((w("decision"), w("problem"), w("findings"), w("who acts"), w("to do")), tuple(rows), widths=(16, 34, 9, 13, 28), numbers=(2,)), self.hides("owners", 3))]
 
@@ -378,7 +383,7 @@ class Composer:
     def card(self, topic: Topic) -> Card:
         w, first = self.words, topic.first
         blocks: list[Block] = [self._standing(first)]
-        blocks += self._where(topic) + self._differences(topic)
+        blocks += self._where(topic) + self._differences(topic) + self._words(topic)
         facts: list[tuple[Text, Text]] = []
         told = list(dict.fromkeys(f.detail for f in topic.findings if f.detail))
         for text in [x for x in told if not any(y != x and y.startswith(x) for y in told)][:FEW]:
@@ -397,7 +402,7 @@ class Composer:
         blocks.append(Facts(tuple(facts)))
         blocks += self._also(topic) + self._evidence(topic) + self._history(topic)
         advise = first.outstanding and not any(map(self.report.hides, ("owners", "explanations")))
-        settle = w("verify") if first.status == "awaiting_verification" else ((self.named("action", first.owner), " ") + w("check again", command=Code("kazproof watch")))
+        settle = w("verify") if first.status == "awaiting_verification" else ((self.named("action", first.owner), " ") + w("check again", command=self.command("kazproof watch", "check")))
         blocks.append(Facts((*(((w("next"), settle),) if advise else ()), (w("reference"), joined(((Code(f.id),) for f in topic.findings), " ")))))
         return Card(self.title(topic.findings), tuple(blocks), anchor("c", first.id), TONES[first.severity], tuple(f.id for f in topic.findings), self.tags(topic.findings, places=topic.places))
 
@@ -432,6 +437,15 @@ class Composer:
         page = self.places[topic.places[0]].kind == "page"
         columns = (w("kind"), w("written" if page else "original"), w("shown" if page else "version"), *((w("place"),) if several else ()))
         return [Heading(4, w("differences")), Table(columns, tuple(rows), widths=(18, 30, 30, 22) if several else (20, 40, 40))]
+
+    def _words(self, topic: Topic) -> list[Block]:
+        """The old and the new words of the correction, and how far it got."""
+        w, cause = self.words, self.causes.get(topic.first.cause or "")
+        found = {x.place: x for x in cause.correction.words} if cause and cause.correction else {}
+        rows = [Row((self.where(place), (Quote(x.before, place.language),) if x.before else ("–",), (Quote(x.after, place.language), *((" ", *w("still left")) if place.id in cause.correction.outstanding else ())))) for ident in topic.places if (x := found.get(ident)) for place in [self.places[ident]]]
+        if not rows:
+            return []
+        return [Heading(4, (*w("reworded"), ": ", self.named("correction", cause.correction.status))), Table((w("place"), w("words before"), w("words after")), tuple(rows), widths=(24, 38, 38))]
 
     def _also(self, topic: Topic) -> list[Block]:
         """Other answers about the same places. The side that has to act can follow from them."""
@@ -553,4 +567,4 @@ class Composer:
         return Document(self.language, self._title("report"), False, tuple(blocks), self.choices(blocks), w.text("contents"), w.text("skip"))
 
     def _title(self, key: str) -> str:
-        return "".join(x if isinstance(x, str) else x.text for x in self.words(key, project=Name(self.report.project)))
+        return "".join(x if isinstance(x, str) else x.text for x in self.words(key, project=Name(self.report.title)))

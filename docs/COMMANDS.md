@@ -1419,7 +1419,7 @@ kazproof baseline list CONFIG [--as NAME…] [--state-dir PATH] [--json]
 
 ## kazproof baseline promote
 
-Approve a verified baseline as clean, with its exceptions, or for a limited time
+Approve a verified baseline with nothing open, with its exceptions, or for a limited time
 
 ```sh
 kazproof baseline promote CONFIG [ID] --approver APPROVER [--state-dir PATH] [--json] [--label VALUE] [--until TIME] [--reason TEXT]

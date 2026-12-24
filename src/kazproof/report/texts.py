@@ -19,7 +19,7 @@ TEXTS = {
     "summary": ("Summary", "الملخص"),
     "state": ("State of {moment}", "الحالة في {moment}"),
     "kept": ("This is the state that {baseline} keeps. It was frozen on {date}.", "هذه هي الحالة التي يحفظها {baseline}. جُمِّدت بتاريخ {date}."),
-    "approved clean": ("It was approved as clean on {date}, with nothing left open.", "اعتُمدت بتاريخ {date} ولا شيء مفتوح فيها."),
+    "approved clean": ("It was approved on {date}, with nothing open at that time.", "اعتُمدت بتاريخ {date}، ولم يكن فيها حينها شيء مفتوح."),
     "approved exceptions": ("It was approved with exceptions on {date}. Only accepted findings were left, and the approval ends on {until}.",
                             "اعتُمدت مع استثناءات بتاريخ {date}. لم تبقَ فيها سوى ملاحظات مقبولة، وينتهي الاعتماد بتاريخ {until}."),
     "approved provisional": ("It was approved provisionally on {date}. Not everything was settled, and the approval ends on {until}.",
@@ -104,6 +104,10 @@ TEXTS = {
     "version": ("Version", "النسخة"),
     "line": ("line {line}", "السطر {line}"),
     "view": ("only {view}", "فقط: {view}"),
+    "reworded": ("Old and new words of the correction", "الصياغة السابقة والجديدة في التصحيح"),
+    "words before": ("Before", "قبل"),
+    "words after": ("After", "بعد"),
+    "still left": ("This place still has to follow.", "ما زال هذا الموضع بحاجة إلى التصحيح."),
     "also decided": ("Also decided about this statement", "ما تقرر أيضًا بشأن هذه العبارة"),
     "question": ("Question", "السؤال"),
     "answer": ("Answer", "الإجابة"),
@@ -186,6 +190,8 @@ TEXTS = {
     "kept none": ("No state was kept so far. This keeps the present one: {command}", "لم تُحفظ أي حالة حتى الآن. لحفظ الحالة الحاضرة: {command}"),
     "valid until": ("Valid until", "سارية حتى"),
     "read before": ("Age", "العمر"),
+    "in the window": ("in the window: {page}", "في النافذة: {page}"),
+    "waits window": ("In the window, this work stands on the pages “Review” and “Corrections”.", "في النافذة، تجد هذه الأعمال في صفحتي «المراجعة» و«التصحيحات»."),
     "limit moment": ("This page shows one moment. A source that changed later, or that nobody read since, is not judged here.", "تعرض هذه الصفحة لحظة واحدة. ولا يُحكم هنا على مصدر تغيّر بعدها أو لم يقرأه أحد منذئذ."),
     "filter": ("Filter the tables", "تصفية الجداول"),
     "filter note": ("Lines shown", "الأسطر المعروضة"),
@@ -240,6 +246,8 @@ VALUES = {
              "record": ("Record a correction that was already made", "تسجيل تصحيح تم بالفعل"), "verify": ("Verify a correction", "التحقق من تصحيح"), "recheck": ("Confirm an answer again", "تأكيد إجابة من جديد"), "undecided": ("Compare with the evidence", "المقارنة بالأدلة"),
              "comparison": ("Judge a difference between documents", "البت في اختلاف بين المستندات"), "uncertain": ("Look at a page that was only compared in part", "مراجعة صفحة لم تُقارن إلا جزئيًا"),
              "unclassified": ("Say whether it needs evidence", "تحديد هل تحتاج إلى دليل")},
+    "window": {"check": ("“Check now” on the page “Overview”", "«الفحص الآن» في صفحة «نظرة عامة»"), "review": ("the page “Review”", "صفحة «المراجعة»"), "correct": ("the page “Corrections”", "صفحة «التصحيحات»"),
+               "approve": ("the page “Approved states”", "صفحة «الحالات المعتمدة»"), "reports": ("the page “Reports”", "صفحة «التقارير»")},
     "side": {"review": ("Somebody who decides", "شخص يقرر")},
     "kept": {"audit": ("Frozen", "مجمّدة"), "provisional": ("Approved provisionally", "معتمدة مؤقتًا"), "exceptions": ("Approved with exceptions", "معتمدة مع استثناءات"), "clean": ("Approved, nothing open", "معتمدة ولا شيء مفتوح")},
     "kept standing": {"current": ("Valid", "سارٍ"), "expired": ("Ended", "انتهى"), "superseded": ("Replaced by a later one", "حلّ محله اعتماد لاحق"), "revoked": ("Taken back", "سُحب")},
@@ -300,7 +308,7 @@ VALUES = {
                "finding": ("Finding", "الملاحظة"), "status": ("Status", "الحالة"), "severity": ("Severity", "الخطورة"), "owner": ("Responsible", "الجهة المسؤولة"), "type": ("Kind of problem", "نوع المشكلة"), "question": ("Question", "السؤال"),
                "title": ("Title", "العنوان"), "statement": ("Statement", "العبارة"), "source": ("Source", "المصدر"), "path": ("File", "الملف"), "line": ("Line", "السطر"), "position": ("Position in the file", "الموضع في الملف"), "language": ("Language", "اللغة"), "edition": ("Edition", "الطبعة"),
                "state": ("State of the page", "حالة الصفحة"), "scope": ("Scope", "النطاق"), "stated": ("Stated", "المذكور"), "observed": ("Found", "الموجود"), "detail": ("Explanation", "الشرح"), "impact": ("Effect", "الأثر"),
-               "fix": ("Suggested correction", "التصحيح المقترح"), "reason": ("Reason", "السبب"), "cause": ("Cause", "أصل المشكلة"), "since": ("Change", "التغيير"), "evidence": ("Evidence", "الدليل"), "places": ("Number of places", "عدد المواضع"),
+               "fix": ("Suggested correction", "التصحيح المقترح"), "reason": ("Reason", "السبب"), "cause": ("Cause", "أصل المشكلة"), "words_before": ("Words before the correction", "الصياغة قبل التصحيح"), "words_after": ("Words of the correction", "الصياغة في التصحيح"), "since": ("Change", "التغيير"), "evidence": ("Evidence", "الدليل"), "places": ("Number of places", "عدد المواضع"),
                "place": ("Reference of the place", "مرجع الموضع"), "answers": ("Reference of the answers", "مرجع الإجابات"), "evidence_ids": ("Reference of the evidence", "مرجع الأدلة"), "kind": ("Kind", "النوع"), "standing": ("Standing", "الوضع"),
                "found": ("Place", "الموضع"), "verdict": ("Answer", "الإجابة"), "before": ("Answer before", "الإجابة السابقة"), "basis": ("Decided", "طريقة القرار"), "actor": ("By", "بواسطة"), "decided_at": ("At", "الوقت"),
                "answer": ("Reference of the answer", "مرجع الإجابة"), "text": ("Text", "النص"), "id": ("Reference", "المرجع"), "role": ("Role", "الدور"), "approval": ("Approval", "الاعتماد"), "languages": ("Languages", "اللغات"),
@@ -311,8 +319,10 @@ VALUES = {
                  "language": ("Language", "اللغة"), "verdict": ("Answer", "الإجابة")},
 }
 
-# Fixed sentences of the comparisons. Whatever is not here is shown in English and marked as such.
+# Fixed sentences of the comparisons and of an import. Whatever is not here is shown in English and marked as such.
 SENTENCES = {
+    "This earlier audit does not say when it was made. It gives no totals either, so KazProof cannot tell whether something is missing from it.":
+        "لا يذكر هذا التدقيق السابق متى أُجري. ولا يذكر أعدادًا إجمالية أيضًا، لذلك لا يستطيع KazProof معرفة هل ينقص منه شيء.",
     "Readers of this language do not get what the original says.": "لا يصل إلى قرّاء هذه اللغة ما يقوله الأصل.",
     "Readers of this language do not get this page.": "لا تصل هذه الصفحة إلى قرّاء هذه اللغة.",
     "Readers of only one language get a page that is not valid.": "يحصل قرّاء لغة واحدة فقط على صفحة غير سارية.",

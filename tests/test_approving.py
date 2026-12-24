@@ -3,7 +3,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
+import re
+import shutil
 import sys
 import unittest
 
@@ -430,6 +433,24 @@ class ReportTests(ApprovalCase):
     def view(self, *args) -> view.Report:
         return view.from_wire(self.result("report", self.config, *args)["report"])
 
+    def test_a_folder_in_arabic_letters_gives_the_name(self):
+        """The project is called `check` inside. In the title and the footer stands what the person called it."""
+        given = [x for x in self.base.iterdir() if x.name != ".kazproof"]
+        place = self.base / "أرشيف العملاء"
+        for project, folder, shown in (("check", place, place.name), ("2026", self.base / "عملاء 2026", "عملاء 2026"), ("check", self.base / "Audit", "check"), ("billing", self.base / "فحصي", "billing")):
+            folder.mkdir()
+            for item in given:
+                (shutil.copytree if item.is_dir() else shutil.copy)(item, folder / item.name)
+            config = folder / "project.toml"
+            config.write_text(re.sub("(?m)^project = .*$", f'project = "{project}"', self.config.read_text(encoding="utf-8")), encoding="utf-8")
+            for command in ("init", "snapshot", "audit"):
+                self.cli(command, config, code=None)
+            self.cli("report", config, "--format", "json", "--format", "markdown", "--in", "en", "--in", "ar", "--output", folder / "out")
+            told = json.loads((folder / "out/report.json").read_text(encoding="utf-8"))
+            self.assertEqual((told["project"], told.get("name")), (project, shown if shown != project else None))
+            self.assertIn(f"# Audit report: {shown}\n", (folder / "out/report.en.md").read_text(encoding="utf-8"))
+            self.assertIn(f"# تقرير التدقيق: {shown}\n", (folder / "out/report.ar.md").read_text(encoding="utf-8"))
+
     def page(self, *args) -> str:
         self.cli("report", self.config, "--format", "markdown", "--in", "en", "--in", "ar", "--output", self.base / "out", *args)
         return (self.base / "out/report.en.md").read_text(encoding="utf-8") + (self.base / "out/report.ar.md").read_text(encoding="utf-8")
@@ -458,8 +479,9 @@ class ReportTests(ApprovalCase):
         shown = self.view("--baseline", clean["id"]).baseline
         self.assertEqual((shown.created_at, shown.approval), ("2026-01-02T03:04:05Z", view.Approval(at=clean["created_at"], until=None, standing="current", by="rita", reason="All read")))
         page, day = self.page("--baseline", "approved"), clean["created_at"][:10]
-        for text in ("It was frozen on 2026-01-02.", f"It was approved as clean on {day}, with nothing left open. Approved by: rita. Reason given: All read", "جهة الاعتماد: "):
+        for text in ("It was frozen on 2026-01-02.", f"It was approved on {day}, with nothing open at that time. Approved by: rita. Reason given: All read", "جهة الاعتماد: ", "، ولم يكن فيها حينها شيء مفتوح."):
             self.assertIn(text, page)
+        self.assertNotIn("clean", page, "nobody knows that the documents are right")
         self.frozen(14, 5)
         self.accept("2090-01-01T00:00:00Z")
         self.frozen(14, 5)

@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import random
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -527,6 +528,22 @@ class ReportActionTests(ReportCase):
         place.write_text('schema = 1\nproject = "one-release"\n' + rule.format("customers", "2099-12-31"), encoding="utf-8")
         self.assertTrue(self.job("reports.make", state="failed", project=self.ident, kind="json", audience="customers", keep=True)["error"])
         self.assertFalse((self.root / "reports").exists())
+
+    def test_all_files_are_called_like_the_folder(self):
+        """The ID of this project is only what is left of the name of its folder. Others do not get to know that name."""
+        config = self.base / "عملاء 2026" / "project.toml"
+        shutil.copytree(self.config.parent, config.parent, ignore=shutil.ignore_patterns(".kazproof", "reports"))
+        config.write_text(re.sub("(?m)^project = .*$", 'project = "2026"', config.read_text(encoding="utf-8")), encoding="utf-8")
+        for command in ("init", "snapshot", "audit"):
+            self.cli(command, config, code=None)
+        self.ident = self.known(config)
+        self.assertEqual(self.make("json")[0]["whole"]["name"], "عملاء-2026-json.zip")
+        place = self.home.permissions_place(config)
+        place.parent.mkdir(parents=True, exist_ok=True)
+        place.write_text('schema = 1\nproject = "2026"\n[[sharing]]\naudience = "customers"\ntitle = "2026"\nsources = ["guide"]\nuntil = "2099-12-31"\nshow = []\n', encoding="utf-8")
+        done, files = self.make("json", audience="customers")
+        self.assertEqual(done["whole"]["name"], "2026-json.zip")
+        self.assertNotIn("عملاء", files["report.json"].decode("utf-8"))
 
     def test_only_what_these_people_may_read(self):
         self.config.write_text(edited(self.config.read_text(encoding="utf-8"), [{"at": "sources[2].readers", "to": ["legal"]}]), encoding="utf-8", newline="\n")

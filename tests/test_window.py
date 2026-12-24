@@ -362,12 +362,12 @@ class HomeTests(WindowCase):
         self.assertTrue((self.base / "gone.toml").is_file())
 
     def test_a_folder_in_arabic_letters_gives_the_name(self):
-        """The console calls such a project `check`. The person called it something else."""
-        for folder, shown in (("فحصي", "فحصي"), ("Audit", "check")):
+        """The console calls such a project `check`, or by the figures in the name of the folder. The person called it something else."""
+        for folder, project, shown in (("فحصي", "check", "فحصي"), ("٢٠٢٦", "check", "٢٠٢٦"), ("Audit", "check", "check"), ("عملاء 2026", "2026", "عملاء 2026"), ("عملاء 2027", "billing", "billing"), ("Audit 2026", "audit-2026", "audit-2026")):
             self.configure(source_toml("policy"))
             text = (self.base / "project.toml").read_text(encoding="utf-8")
             (self.base / folder).mkdir()
-            (self.base / folder / "project.toml").write_text(re.sub('(?m)^project = .*$', 'project = "check"', text), encoding="utf-8")
+            (self.base / folder / "project.toml").write_text(re.sub('(?m)^project = .*$', f'project = "{project}"', text), encoding="utf-8")
             self.assertEqual(self.home.remember(self.base / folder / "project.toml")["name"], shown)
 
     def test_two_windows_keep_what_the_other_one_wrote(self):

@@ -94,6 +94,7 @@ _PATTERNS: tuple[tuple[str, str, tuple[Callable[[str], str | None], ...]], ...] 
     (r"“(.+)” differs in (.+?)", "تختلف هذه العبارة عن «{}» في {}", (_same, _differs)),
     (r"(\S.*?): “(.+)” differs in (.+?)", "{}: «{}». تختلف عنها هذه العبارة في {}", (_same, _same, _differs)),
     (r"the governing statement says the same: “(.+)”", "تقول عبارة المستند المرجعي الشيء نفسه: «{}»", (_same,)),
+    (r"(\S+) lists (\S+) in the groups (\S+) and (\S+)\. It is kept in (\S+)\.", "في الجزء {} من التدقيق، تنتمي الملاحظة {} إلى السببين المشتركين {} و{}. وتبقى لدى {}.", (_same,) * 5),
     (r"a person confirmed that “(.+)” says the same", "أكّد شخص أن العبارة «{}» تقول الشيء نفسه", (_same,)),
 )
 _KNOWN = [(re.compile(pattern, re.S), said, blanks) for pattern, said, blanks in _PATTERNS]

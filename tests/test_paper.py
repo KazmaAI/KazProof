@@ -477,9 +477,20 @@ class PageTests(PaperCase):
         self.assertIn("/Direction/R2L", self.read["report.ar.pdf"].root)
         self.assertIn("/CreationDate(D:20270110080000Z)", paper.info)
 
+    def test_a_bracket_is_measured_as_it_is_painted(self):
+        """In a line to the left it is turned around, and in a font the other one of the pair can be wider."""
+        setter = Setter(Press(self.shelf()), "rtl", {})
+        style, text = Style("regular", 10, "0 0 0"), "ا>" * 12
+        whole = setter.lines((text,), style, 10000)[0].width
+        self.assertEqual([len(setter.lines((f"{text} {text}",), style, whole + room)) for room in (0.1, 30)], [2, 2])
+        for line in setter.lines((f"{text} ا",), style, whole + 1):
+            self.assertLessEqual(line.width, whole + 1)
+
     def test_nothing_in_it_can_act(self):
         for name, data in self.files.items():
-            text = data.decode("latin-1") + "".join(about + content.decode("latin-1") for about, content in papers.Paper(data).objects.values())
+            plain = re.sub(rb"(?s)\bstream\r?\n.*?\r?\nendstream", b"stream endstream", data)  # Packed bytes can look like any word. What they hold is looked at unpacked.
+            self.assertLess(len(plain), len(data))
+            text = plain.decode("latin-1") + "".join(about + content.decode("latin-1") for about, content in papers.Paper(data).objects.values())
             for word in ("/JavaScript", "/JS", "/Launch", "/URI", "/OpenAction", "/AA", "/EmbeddedFile", "/SubmitForm", "/RichMedia", "http"):
                 self.assertNotIn(word, text, name)
 

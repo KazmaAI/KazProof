@@ -49,10 +49,10 @@ def kept(store: Store) -> tuple[board.Kept, ...]:
     return tuple(sorted(found, key=lambda x: (x.at, x.label != AUDIT, x.standing == "current"), reverse=True))
 
 
-def compose(store: Store, project: Project, config: str, clock: Clock) -> board.Board:
+def compose(store: Store, project: Project, config: Path, clock: Clock) -> board.Board:
     basis = last_evaluation(store)
-    return board.Board(project_view(store, project, since=APPROVED if approvals(store) else None), tuple(inbox.tasks(store, assessor(store, project, basis["moment"]), config)), trend(store), kept(store), utc_text(clock()),
-                       " ".join(("kazproof dashboard", config, *(x for name in project.shown_to for x in ("--as", name)))))
+    return board.Board(project_view(store, project, folder=config.absolute().parent.name, since=APPROVED if approvals(store) else None), tuple(inbox.tasks(store, assessor(store, project, basis["moment"]), config.name)), trend(store), kept(store), utc_text(clock()),
+                       " ".join(("kazproof dashboard", config.name, *(x for name in project.shown_to for x in ("--as", name)))))
 
 
 def dashboard(config: Path, *, output: Path | None = None, languages: Iterable[str] = (), show: bool = False, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
@@ -63,7 +63,7 @@ def dashboard(config: Path, *, output: Path | None = None, languages: Iterable[s
     folder = outside(project, output or project.reports / FOLDER)
     chosen = tuple(dict.fromkeys(languages)) or LANGUAGES[:1]
     with open_store(project, clock=clock) as store:
-        shown = compose(store, project, config.name, clock)
+        shown = compose(store, project, config, clock)
     files = {name: text.encode("utf-8") for name, text in board.pages(shown, chosen).items()}
     manifest = replace_all(folder, FILES, files, {"project": shown.report.project, "moment": shown.report.moment, "made_at": shown.made_at, "release": shown.report.release, **({"shown_to": list(project.shown_to)} if project.shown_to else {})})
     first = folder / f"dashboard.{chosen[0]}.html"

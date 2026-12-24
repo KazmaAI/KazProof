@@ -104,6 +104,17 @@ class Obstacle:
         return OBSTACLES[self.kind].format(path=self.path, other=self.other)
 
 
+def _ident(folder: str) -> str:
+    """The ID of a project that got no name: what an ID can hold of the name of its folder."""
+    return re.sub(r"[^A-Za-z0-9]+", "-", folder).strip("-").lower()[:128] or UNNAMED
+
+
+def name_of(project: str, folder: str) -> str:
+    """What people read as the name of a project. An ID cannot hold the letters of every folder, and then the folder says more than what is left of it."""
+    whole = folder.isascii() and re.search("[A-Za-z0-9]", folder)
+    return folder if folder and not whole and project == _ident(folder) else project
+
+
 def placed(text: str) -> Place:
     """`PATH`, or `LANGUAGE=PATH` if everything in the folder is in one language."""
     found = _TAG.fullmatch(text)
@@ -229,7 +240,7 @@ def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...]
     if permissions is not None and os.path.lexists(permissions):
         raise InvalidInput(f"{permissions.name} exists already, name a new permission file")
     if name is None:
-        name = re.sub(r"[^A-Za-z0-9]+", "-", place.name).strip("-").lower()[:128] or UNNAMED
+        name = _ident(place.name)
     moment = canonical(utc_text(clock()))
     sources = [*_sources("documents", documents, True), *_sources("governing", deciding, governing)]
     text = sample.PROJECT.format(name=canonical(name), moment=moment) if example else _project(name, tuple(languages) or ("en",), moment, sources)

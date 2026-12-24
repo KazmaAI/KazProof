@@ -35,7 +35,7 @@ def kept(report: Report, *, place: Callable[[Place], bool] = lambda _: True, ans
     places = {k: p for k, p in places.items() if p.standing != "removed" or k in held}
     opened = tuple(o for o in report.open if (o.place is None or o.place in places) and (o.answer is None or o.answer in answers) and open_(o))
     names = {f.id for f in findings}
-    causes = tuple(replace(c, findings=members, correction=replace(c.correction, outstanding=tuple(p for p in c.correction.outstanding if p in places)) if c.correction else None) for c in report.causes if (members := tuple(i for i in c.findings if i in names)))
+    causes = tuple(replace(c, findings=members, correction=c.correction and c.correction.among(places)) for c in report.causes if (members := tuple(i for i in c.findings if i in names)))
     left_causes = {c.id for c in causes}
     cited = {e for a in answers.values() for e in a.evidence}
     return replace(report, findings=tuple(f if f.cause is None or f.cause in left_causes else replace(f, cause=None) for f in findings), places=tuple(places.values()), answers=tuple(answers.values()),
