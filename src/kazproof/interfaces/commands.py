@@ -136,12 +136,22 @@ def workspace_compare(args: argparse.Namespace) -> Outcome:
 
 
 def register(commands) -> None:
-    cmd = _add(commands, "new", "make a folder with a project file for a first check", lambda a: starting.prepare(a.folder, name=a.name, languages=tuple(a.language), governing=a.governing, actor=a.actor), config=False)
+    cmd = _add(commands, "new", "make a folder with a project file for a first check",
+               lambda a: starting.prepare(a.folder, name=a.name, languages=tuple(a.language), governing=a.governing, documents=a.documents, deciding=a.decided_by, permissions=a.permissions, example=a.example, dry_run=a.dry_run, actor=a.actor), config=False)
     cmd.add_argument("folder", type=Path, help="a folder that does not exist yet")
     cmd.add_argument("--governing", action="store_true", help="also a folder for documents that decide what is right, such as a policy")
+    cmd.add_argument("--documents", action="append", default=[], type=starting.placed, metavar="PATH", help="a folder with documents to check that stays where it is, repeatable. Write ar=PATH if everything in it is in this language")
+    cmd.add_argument("--decided-by", action="append", default=[], type=starting.placed, metavar="PATH", help="the same for a folder with documents that decide what is right, such as a policy, repeatable")
+    cmd.add_argument("--permissions", type=Path, metavar="FILE", help="a new permission file outside of the project, which says where --documents and --decided-by lie. Later commands need it")
     cmd.add_argument("--language", action="append", default=[], metavar="TAG", help="language of the documents such as en or ar, the main one first, repeatable")
     cmd.add_argument("--name", help="name of the project, otherwise made from the name of the folder")
+    cmd.add_argument("--example", action="store_true", help="fill the folder with an invented library, to try everything without documents of your own")
+    cmd.add_argument("--dry-run", action="store_true", help="check everything and say what would be made, without writing")
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="name recorded in the event history")
+
+    cmd = _add(commands, "permit", "say in a permission file where the sources outside of the project lie", lambda a: starting.permit(a.config, {k: Path(v) for k, v in _pairs(a.folder, "--folder").items()}, a.permissions))
+    cmd.add_argument("--folder", action="append", default=[], metavar="SOURCE=PATH", help="the folder of a source with elsewhere = true, repeatable")
+    cmd.add_argument("--permissions", type=Path, required=True, metavar="FILE", help="the permission file. A new one is made, and in an existing one everything else stays as it is. The file lies outside of the project")
 
     cmd = _add(commands, "init", "create or confirm the local workspace without reading sources",
                lambda a: workspace.init(a.config, state_dir=a.state_dir, actor=a.actor))

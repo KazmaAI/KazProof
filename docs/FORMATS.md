@@ -90,6 +90,13 @@ path = "C:/work/help/docs"
 | `path` | The whole path of the folder, on Windows with `/` or in single quotes | required |
 | `until` | The last day in UTC, or an exact time | no end |
 
+Nobody has to write either file by hand. `kazproof new` makes both for documents that stay where they are, and `kazproof permit` names the folders of a project that exists already, such as one that you got from somebody else or moved. It changes nothing else in the permission file.
+
+```sh
+kazproof new my-check --documents C:/work/help/docs --decided-by C:/work/policy --permissions C:/work/allowed.toml
+kazproof permit project.toml --folder docs=C:/work/help/docs --permissions C:/work/allowed.toml
+```
+
 Commands that read sources then need `--permissions FILE`. Without it the last capture counts until it is older than `max_age_days`, which is 7 unless you choose a number up to 3,650. The folder is only read. Its path stands in no record and no report. It cannot hold the state or the reports of the project or overlap with another source, except for a `git` source, which reads only committed content.
 
 ### Published sites and permissions

@@ -95,7 +95,7 @@ export function details(summary, ...children) {
   else fill();
   return node;
 }
-// Why there is nothing here, and what makes sense next: empty("Nothing waits", "The last check …", primary("Check now", …)).
+// Why there is nothing here, and what makes sense next: empty("Nothing waits", "The last check …", primary(app.t("…"), act)).
 export const empty = (titleText, why, ...next) => el("div", { class: "empty" }, icon("empty"), el("h2", {}, titleText), el("p", { class: "muted" }, why), next.length ? el("div", { class: "row" }, ...next) : null);
 export const busy = (label) => el("p", { class: "muted busy", role: "status" }, el("span", { class: "bar", "aria-hidden": "true" }), label);
 // Puts a text into the clipboard and says so.
@@ -157,8 +157,8 @@ export function differ(before, after) {
 // Pieces of `differ` as elements. The signs − and + come from the style, so they are not copied with the text. `which` is "both", "before" or "after".
 export const marked = (found, which = "both") => found.filter(([kind]) => kind === "same" || which === "both" || (kind === "gone") === (which === "before")).map(([kind, value]) => {
   if (kind === "same") return value;
-  const [, before, words_, after] = value.match(/^(\s*)(.*?)(\s*)$/s); // The gaps around a change stay without a mark.
-  return words_ ? [before, el(kind === "gone" ? "del" : "ins", {}, words_), after] : el(kind === "gone" ? "del" : "ins", {}, value);
+  const seen = value.trim(), from = value.length - value.trimStart().length, mark = (x) => el(kind === "gone" ? "del" : "ins", {}, x);
+  return seen ? [value.slice(0, from), mark(seen), value.slice(from + seen.length)] : mark(value); // The gaps around a change stay without a mark.
 });
 export const signs = (before = t("app.onlyfirst"), after = t("app.onlysecond")) => el("p", { class: "muted signs" }, el("del", {}, before), " ", el("ins", {}, after));
 // Two passages side by side, one below the other if there is no room. Each is { title, text, place, note }. `marks` shows what is only in one of them.

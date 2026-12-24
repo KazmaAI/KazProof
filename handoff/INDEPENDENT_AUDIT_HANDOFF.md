@@ -8,8 +8,8 @@ For the reviewer who did not build KazProof. The builder cannot accept their own
 | --- | --- |
 | Repository | `KazmaAI/KazProof`, private |
 | Branch | `claude/s12-release` |
-| Last commit that changes the program, its tests, tools, guides or samples | REVISION |
-| Commits after it | Only `handoff/` and `work/events/`. `git diff --stat REVISION HEAD -- . ":!handoff" ":!work/events"` prints nothing |
+| Last commit that changes the program, its tests, tools, guides or samples | `bc7278485199e7db3530911b5ed95bb3a02c7544` |
+| Commits after it | Only `handoff/` and `work/events/`. `git diff --stat bc7278485199 HEAD -- . ":!handoff" ":!work/events"` prints nothing |
 | Version | `0.1.0rc1` |
 
 The branch is the top of a stack of draft pull requests, one for each stage. `main` still holds the first plan. Nothing was merged, and nothing was published.
@@ -19,7 +19,7 @@ The branch is the top of a stack of draft pull requests, one for each stage. `ma
 ```sh
 git clone --branch claude/s12-release https://github.com/KazmaAI/KazProof.git
 cd KazProof
-git checkout REVISION
+git checkout bc7278485199
 python -B tools/verify.py
 ```
 

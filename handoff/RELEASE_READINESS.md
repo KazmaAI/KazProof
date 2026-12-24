@@ -18,7 +18,16 @@ The checklist stands in [QUALITY](../docs/QUALITY.md#release-checklist).
 
 ## Tried systems
 
-<!-- systems -->
+| System | Python | Tests, none failed | Checks of the release |
+| --- | --- | --- | --- |
+| Windows 11 | 3.15.2 | 2,755, 5 left out | All passed |
+| Windows 11 | 3.14.10 | 2,755, 7 left out | All passed |
+| Windows 11 | 3.13.18 | 2,755, 7 left out | All passed |
+| Ubuntu in WSL | 3.14.4 | 2,755, 1 left out | Not tried, this system has no pip |
+| Debian container without Git, fonts and network | 3.12.16 | 2,745, 106 left out | All passed |
+| Debian container without Git, fonts and network | 3.11.18 | 2,745, 107 left out | All passed |
+
+Tests are left out where the system lacks something they need, such as Git, an isolated container or the right to make links. Each names its reason.
 
 macOS was never tried. Older versions than Python 3.11 are refused by the installer.
 
@@ -26,7 +35,10 @@ macOS was never tried. Older versions than Python 3.11 are refused by the instal
 
 `python -B tools/release.py build --output FOLDER` writes them from a commit. With setuptools 78.1.0 the revision that the [handoff](INDEPENDENT_AUDIT_HANDOFF.md) names gives:
 
-<!-- files -->
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `kazproof-0.1.0rc1-py3-none-any.whl` | 3,272,629 | `7da78e401eca63cafdb790cd9b6cd0a56639d148f182dcafc3bc96558003d810` |
+| `kazproof-0.1.0rc1-guides.zip` | 537,847 | `922bd7a6c4626e702a8fe5f7a7493b23cd67c9c75e46f8bf15220ed6df494e8d` |
 
 The files are not signed. `SHA256SUMS` finds damage and no forgery, so the digests have to reach the reader on another way than the files.
 

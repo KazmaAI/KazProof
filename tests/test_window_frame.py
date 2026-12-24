@@ -167,9 +167,9 @@ class FrameTests(BrowserCase):
         """The former page stays for a moment, and then the bar at the upper edge says that something comes."""
         self.sample(self.page, "/sample/steps")
         self.page.js("app.go('/sample/slow')")
-        self.page.wait("document.querySelector('#page[aria-busy=true]')")
+        self.page.wait("document.querySelector('#page[aria-busy=true] > .coming')", early=True)
         self.assertTrue(self.page.js("Boolean(document.querySelector('.steps')) && document.querySelector('.content:not(.coming)').inert"))
-        self.page.wait("!document.querySelector('.steps')")
+        self.page.wait("!document.querySelector('.steps')", early=True)
         self.assertTrue(self.page.js("Boolean(document.querySelector('#page[aria-busy=true]'))"))
         self.page.wait("document.querySelector('h1')?.innerText === 'Slow' && !document.querySelector('#page[aria-busy=true]')")
         self.page.js("app.go('/sample/slow')")  # Who is faster than a page gets the last one.
@@ -177,6 +177,31 @@ class FrameTests(BrowserCase):
         self.page.wait("document.querySelector('h1')?.innerText === 'Help'")
         time.sleep(1)
         self.assertEqual(self.page.js("[...document.querySelectorAll('h1')].map((x) => x.innerText)"), ["Help"])
+        self.quiet()
+
+    def test_the_last_page_that_was_asked_for_wins(self):
+        """The answers can come in another order than the questions, and an old one can fail."""
+        slow = "globalThis.real ??= app.ask; globalThis.late = %s; app.ask = async (name, given) => { const wait = name === 'projects.list' ? late.shift() : 0; if (wait) await new Promise((x) => setTimeout(x, Math.abs(wait))); if (wait < 0) throw new Error('old'); return real(name, given); }; 1"
+        for first in (500, -500):
+            self.sample(self.page, "/sample/steps")
+            self.page.js(slow % f"[{first}]")
+            self.page.js(f"app.go('/project/{self.project}')")
+            time.sleep(0.05)
+            self.page.js("app.go('/help')")
+            self.page.wait("document.querySelector('h1')?.innerText === 'Help' && !document.querySelector('#page[aria-busy=true]')")
+            time.sleep(0.7)
+            self.assertEqual(self.page.js("[...document.querySelectorAll('h1, #side [aria-current]')].map((x) => x.innerText.trim())"), ["Help", "Help"], first)
+            self.assertEqual(self.page.js("app.project + sessionStorage.getItem('project')"), "")
+        self.sample(self.page, "/sample/steps")
+        self.page.js(slow % "[0, 1700]")
+        self.page.js("app.go('/sample/slow')")
+        self.page.wait("document.querySelector('.coming')", early=True)
+        self.page.js("app.go('/help')")
+        time.sleep(0.35)
+        self.assertTrue(self.page.js("Boolean(document.querySelector('.steps'))"))  # A page that nobody wants any more does not take the place.
+        time.sleep(1)
+        self.assertTrue(self.page.js("Boolean(document.querySelector('.steps') && document.querySelector('#page[aria-busy=true]'))"))  # Also when it is ready.
+        self.page.wait("document.querySelector('h1')?.innerText === 'Help'")
         self.quiet()
 
     def test_projects(self):
@@ -235,6 +260,29 @@ class FrameTests(BrowserCase):
         self.assertIn("&look=light&language=ar", self.address())
         self.assertEqual(self.page.js("[document.documentElement.dataset.look, document.documentElement.dir, location.hash]"), ["light", "rtl", "#/help"])
         self.quiet()
+
+    def test_settings_that_cannot_be_read(self):
+        self.home.problem = "the list of projects could not be read and begins anew"
+        self.open()
+        self.page.wait("document.querySelector('.note')?.innerText.includes('could not be read')")
+        self.page.do("Page.reload")
+        self.page.wait("document.body.dataset.ready")
+        time.sleep(0.3)
+        self.assertFalse(self.page.js("Boolean(document.querySelector('.note'))"))  # Told once.
+
+    def test_a_narrow_window_with_a_project(self):
+        ready, step, end = self.work()
+        self.page.size(400)
+        self.sample(self.page, f"/project/{self.project}")
+        self.assertLess(self.page.js("document.querySelector('header').offsetHeight"), 70)  # One row.
+        self.assertEqual(self.page.js("[...document.querySelectorAll('header > a, header .drop > button, #menu')].map((x) => x.innerText.trim())"), ["Menu", "KazProof", "sample-help", "Settings"])
+        self.begin()
+        self.page.wait("document.querySelector('.working')?.checkVisibility()")
+        self.page.click("#menu")
+        self.assertEqual(self.page.js("document.getElementById('side').offsetWidth - document.documentElement.clientWidth"), 0)
+        self.assertFalse(self.page.js("document.querySelector('.working').checkVisibility()"))  # It would cover the places.
+        self.page.press("Escape")
+        self.assertTrue(self.page.js("document.querySelector('.working').checkVisibility()"))
 
     def test_all_sizes_and_settings(self):
         for language in ("en", "ar"):
@@ -300,6 +348,9 @@ class PartTests(BrowserCase):
             with self.subTest(left[:30]):
                 self.assertEqual("".join(x for kind, x in found if kind != "new"), left)
                 self.assertEqual("".join(x for kind, x in found if kind != "gone"), right)
+                self.assertEqual(self.page.js(f"['before', 'after'].map((x) => app.parts.el('p', {{}}, app.parts.marked({json.dumps(found)}, x)).textContent)"), [left, right])
+        self.assertEqual(self.page.js("app.parts.el('p', {}, app.parts.marked([['new', ' two  ']])).innerHTML"), " <ins>two</ins>  ")
+        self.assertEqual(self.page.js("app.parts.el('p', {}, app.parts.marked([['new', 'a' + ' '.repeat(3e5) + 'b']])).textContent.length"), 300002)  # A strange document does not stop the page.
         self.assertEqual(self.page.js("app.parts.differ('within 21 days', 'within 30 days')"), [["same", "within "], ["gone", "21"], ["new", "30"], ["same", " days"]])
         self.assertEqual(self.page.js("app.parts.differ('a b c d', 'a x y d')"), [["same", "a "], ["gone", "b c"], ["new", "x y"], ["same", " d"]])  # Words that changed together stay together.
         self.assertEqual(self.page.js("[document.querySelector('#both del').innerText, getComputedStyle(document.querySelector('#both del'), '::before').content, getComputedStyle(document.querySelector('#both ins')).textDecorationLine, document.querySelector('#both').textContent.includes('−')]"),
@@ -369,6 +420,10 @@ class PartTests(BrowserCase):
         self.assertEqual(self.seen(), ["kazproof app"])
         self.page.js("navigator.clipboard.writeText = async () => { throw new Error('no'); }; document.querySelector('.command button').click()")
         self.page.wait("document.querySelector('.command button').innerText.trim() === 'Not copied'")
+        self.page.js("document.querySelector('.content').append(app.parts.button('Slow', app.attempt(async () => { await new Promise((x) => setTimeout(x, 100)); seen.push('slow'); })))")
+        self.press("Slow")
+        self.page.wait("seen.length && !document.querySelector('main button:disabled:focus') && document.activeElement.innerText === 'Slow'")  # A button that waited has the focus again.
+        self.seen()
         self.assertFalse(self.page.js("document.querySelector('.more').innerText.includes('Only asked')"))
         self.page.js("document.querySelector('.more').open = true")
         self.page.wait("document.querySelector('.more').innerText.includes('Only asked')")
