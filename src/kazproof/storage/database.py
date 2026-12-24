@@ -152,9 +152,9 @@ def hold(path: Path, wait: float) -> sqlite3.Connection | None:
     try:
         db.execute("BEGIN EXCLUSIVE")
         return db
-    except sqlite3.OperationalError as error:
+    except sqlite3.DatabaseError as error:
         db.close()
-        if "locked" in str(error) or "busy" in str(error):
+        if isinstance(error, sqlite3.OperationalError) and ("locked" in str(error) or "busy" in str(error)):
             return None
         raise
 
