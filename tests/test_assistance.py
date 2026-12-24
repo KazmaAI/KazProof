@@ -233,8 +233,10 @@ class OfflineTests(SameAuditCase):
         capture = {"snapshot", "watch", "audit", "compare", "site", "translations", "inventory", "impact", "fix applied", "fix verify"}  # a permitted site
         ask = {"assist check", "assist show", "assist run", "assist usage", "trial run"}  # a permitted model, or tell about it
         execute = {"example show", "example run"}
+        look = {"status", "documents", "settings show"}  # read what is stored and the files of the person, and need the file to know which folders outside of the project they may look at
+        write = {"new", "permit"}  # write this file themselves, only where the person says and only outside of the project
         found = {name for name, parser in self.commands(whole()) if any("--permissions" in a.option_strings for a in parser._actions)}
-        self.assertEqual(found, capture | ask | execute | {"report", "change check", "connector check", "doctor"})  # the first two for others, the check stores nothing, and `doctor` reads the file only
+        self.assertEqual(found, capture | ask | execute | look | write | {"report", "change check", "connector check", "doctor"})  # the first two for others, the check stores nothing, and `doctor` reads the file only
 
     def test_who_can_ask_a_model_and_who_can_execute(self):
         for module, expected in (("asking", {"assisting.py", "trialing.py"}), ("place", {"executing.py", "examples.py"}), ("executing", {"commands.py"}), ("trialing", {"commands.py"}), ("assisting", {"commands.py", "trialing.py"})):
