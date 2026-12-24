@@ -198,7 +198,7 @@ class DoorTests(WindowCase):
             self.assertLessEqual(len(self.server.lines), server.LINES)
             self.until(lambda: threading.active_count() - before <= server.LINES, 20)  # Whoever lost its place costs nothing any more, although it is still there.
         finally:
-            for line in lines:
+            for line in (page, *lines):
                 line.close()
         self.until(lambda: not self.server.lines)
         self.assertEqual(self.send("GET", "/")[0], 200)
