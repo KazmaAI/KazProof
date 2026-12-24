@@ -15,7 +15,7 @@ from ..extract.text import squash
 from .matching import ACTIONS, APART, CONTRARY, DENYING, NEAR, SURE, Index, Link, Passage, concepts, measure, unvalued
 from .values import _SIGN, show
 
-VERSION = "7"
+VERSION = "8"
 MARGIN = 0.1  # candidates this close to the best one are considered together
 SAME_STEP = 0.4
 REVIEW = ("conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order")  # in order of urgency

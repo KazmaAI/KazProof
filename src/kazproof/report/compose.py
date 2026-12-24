@@ -9,6 +9,7 @@ from typing import Any
 
 from ..domain.records import OWNERS, SEVERITIES
 from ..domain.scope import Scope
+from .arabic import pieces
 from .document import Block, Card, Choice, Code, Document, Excerpt, Facts, Heading, Inline, Items, Link, Mark, Name, Paragraph, Quote, Row, Strong, Table, Text, drop
 from .texts import VALUES, Words, shorten
 from .view import DECISIONS, HARMLESS, LIVE, NONE, OPEN_KINDS, PARTS, SINCE, Answer, Difference, Finding, Place, Proof, Report, State, decisions, explained
@@ -87,8 +88,9 @@ class Composer:
 
     def told(self, text: str) -> Text:
         """A sentence of the tool. It is shown as an English quotation if this language has no words for it."""
-        known = self.words.sentence(text)
-        return (known,) if known and self.language != "en" else (Name(text),) if self.language == "en" else (Quote(text, "en"),)
+        if self.language == "en":
+            return (Name(text),)
+        return pieces(text) or (Quote(text, "en"),)
 
     def date(self, moment: str | None) -> Inline:
         return Name(moment[:10]) if moment else "–"
@@ -386,7 +388,8 @@ class Composer:
         facts += [(w("reason"), self.told(text)) for text in dict.fromkeys(f.reason for f in topic.findings if f.reason)]
         if first.cause and first.cause in self.causes:
             cause = self.causes[first.cause]
-            facts.append((w("cause"), (Name(cause.title), ". ", Name(cause.mechanism))))
+            why = [] if cause.mechanism in told else [cause.mechanism]  # It may stand above already.
+            facts.append((w("cause"), joined((self.told(x) for x in (cause.title, *why)), ". ")))
             if cause.correction and cause.correction.reason:
                 facts.append((w("correction"), (self.named("correction", cause.correction.status), ": ", *self.told(cause.correction.reason))))
         blocks.append(Facts(tuple(facts)))

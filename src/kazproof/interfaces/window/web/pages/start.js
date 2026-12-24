@@ -1,6 +1,7 @@
 // The first pages: projects, a new check in steps, a project that exists, an earlier audit, the example.
 import { button, card, confirm, el, field, head, input, link, muted, primary, row, select, state, tag, text, title } from "../parts.js";
 import { plain, tidy, where, why } from "../picker.js";
+import { cause } from "./results.js";
 
 const STEPS = ["documents", "decides", "languages", "place", "summary"];
 const MORE = ["fr", "de", "es", "it", "pt", "nl", "tr", "ru", "uk", "pl", "fa", "ur", "he", "hi", "id", "zh", "ja", "ko"]; // KazProof compares only figures, code and links in them.
@@ -180,15 +181,19 @@ function finished(root, app) {
   const lines = [["start.done.statements", found.statements], ["start.done.points", points], ["start.done.unread", found.unread]];
   put(root, card(el("dl", { class: "numbers" }, lines.map(([key, n]) => el("div", {}, el("dt", {}, app.t(key)), el("dd", {}, app.number(n)))))));
   put(root, found.statements ? (points ? text(app.t("start.done.look")) : text(app.t("start.done.nothing"))) : el("p", {}, state("warn", app.t("start.done.empty"))));
-  if (found.unread) put(root, card(head(app.t("start.done.gaps")), el("ul", {}, found.gaps.map((x) => el("li", {}, where([x.source, x.subject].filter((y) => y && y !== "*").join(" ")), " ", el("bdi", { lang: "en" }, plain(x.detail || x.reason))))), found.unread > found.gaps.length ? muted(app.t("start.done.more", { count: app.number(found.unread - found.gaps.length) })) : null, muted(app.t("start.done.fix"))));
-  put(root, foot(again, button(app.t("start.done.overview"), () => app.go(`/project/${id}`)), points ? primary(app.t("start.done.review"), () => app.go(`/project/${id}/review`)) : null));
-  if (!points) { const last = root.lastElementChild.lastElementChild; last.classList.add("primary"); }
+  const misfit = found.gaps.some((x) => x.reason === "language"), others = found.gaps.some((x) => x.reason !== "language") || found.unread > found.gaps.length;
+  if (misfit) put(root, card(state("warn", app.t("start.done.language")), text(app.t("start.done.language.fix"))));
+  if (found.unread) put(root, card(head(app.t("start.done.gaps")), el("ul", {}, found.gaps.map((x) => el("li", {}, where([x.source, x.subject].filter((y) => y && y !== "*").join(" ")), " ", ...cause(app, { ...x, detail: plain(x.detail) })))), found.unread > found.gaps.length ? muted(app.t("start.done.more", { count: app.number(found.unread - found.gaps.length) })) : null, others ? muted(app.t("start.done.fix")) : null));
+  const languages = () => app.go(`/project/${id}/settings/limits`), look = misfit ? button : primary;
+  put(root, foot(again, button(app.t("start.done.overview"), () => app.go(`/project/${id}`)), misfit ? primary(app.t("start.done.languages"), languages) : null, points ? look(app.t("start.done.review"), () => app.go(`/project/${id}/review`)) : null));
+  if (!points && !misfit) { const last = root.lastElementChild.lastElementChild; last.classList.add("primary"); }
 }
 
 async function steps(root, app, rest) {
   if (rest === "done") { finished(root, app); return; }
   const at = Math.max(0, STEPS.indexOf(rest));
   if (at > 0 && !draft.folders.length) { app.go("/new"); return; } // The page was loaded anew, and with it the choice is gone.
+  if (at > STEPS.indexOf("languages") && !draft.languages.length) { app.go("/new/languages"); return; } // Also if somebody goes forward in the browser.
   const go = (n) => app.go(n ? `/new/${STEPS[n]}` : "/new");
   const list = el("ol", { class: "steps", "aria-label": app.t("start.steps") }, STEPS.map((x, n) => el("li", { "aria-current": n === at ? "step" : undefined, data: { state: n < at ? "done" : n === at ? "now" : "later" } }, el("span", { class: "sign", "aria-hidden": "true" }, n < at ? "✓" : app.number(n + 1)), n < at ? link(app.t(`start.${x}`), () => go(n)) : el("span", {}, app.t(`start.${x}`)))));
   const body = el("div"), alert = said();

@@ -3,7 +3,7 @@
   --ink: #EEF3FB; --muted: #9FB0C9; --accent: #2563EB; --accent-dark: #1D4ED8; --brand: #8AB8FF; --page: #0E1626; --shell: #121B2E; --line: #1E2D4A; --soft: #1B2945; --field: #0A1120; --edge: #2B3D63; --faint: #5D6F8A; --bound: #5A6F95; --off: #243456; --off-ink: #C5D0E0; --knob: #2B4068;
   --ok: #34D399; --warn: #FBBF24; --error: #F87171; --none: #8B9BB3; --danger: #B42318; --danger-dark: #912018;
   --critical: #44181A; --critical-ink: #FCA5A5; --high: #43240F; --high-ink: #FDBA74; --medium: #3A3210; --medium-ink: #FDE047; --low: #1B2945; --low-ink: #C5D0E0; --good: #0F3327; --good-ink: #6EE7B7; --decide: #421A31; --decide-ink: #F9A8D4; --info: #0C2F49; --info-ink: #7DD3FC;
-  --sans: "IBM Plex Sans", "IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif; --mono: Consolas, "Cascadia Mono", ui-monospace, monospace; }
+  --sans: "IBM Plex Sans", "IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif; --mono: Consolas, "IBM Plex Sans Arabic", "Segoe UI", "Cascadia Mono", ui-monospace, monospace; }
 @media (prefers-color-scheme: light) { :root[data-look="system"] { color-scheme: light;
   --ink: #0C1526; --muted: #55687E; --brand: #1D4ED8; --page: #FFFFFF; --shell: #F6F7F9; --line: #D6DCE7; --soft: #DBEAFE; --field: #FFFFFF; --edge: #CBD5E1; --faint: #98A2B3; --bound: #7F8DA4; --off: #E2E8F0; --off-ink: #334155; --knob: #C4CCD8;
   --ok: #157347; --warn: #9A5B00; --error: #B42318; --none: #5E6E86;

@@ -8,7 +8,7 @@ from hashlib import sha256
 from html import escape
 import re
 
-from .document import Block, Card, Code, Document, Excerpt, Facts, Heading, Inline, Items, Mark, Name, Paragraph, Quote, Strong, Table, Tags, Text, direction
+from .document import Block, Card, Code, Document, Excerpt, Facts, Heading, Inline, Items, Mark, Name, Paragraph, Quote, Strong, Table, Tags, Text, direction, reading
 from .machine import visible
 
 _TAG = re.compile(r"[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*")
@@ -41,7 +41,7 @@ thead th{background:var(--band);font-weight:600}
 tr:target,article:target{background:var(--mark)}
 code,pre{font:.88em/1.5 ui-monospace,Consolas,"DejaVu Sans Mono",monospace}
 code{unicode-bidi:isolate;overflow-wrap:break-word}.long{overflow-wrap:anywhere}
-pre{background:var(--band);padding:.6rem .8rem;overflow-x:auto;margin:.3rem 0;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere}
+pre{background:var(--band);padding:.6rem .8rem;overflow-x:auto;margin:.3rem 0;text-align:start;white-space:pre-wrap;overflow-wrap:anywhere}
 dl{display:grid;grid-template-columns:minmax(8rem,14rem) 1fr;gap:.3rem 1rem;margin:.8rem 0}
 dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere}
 .mark{font-weight:600;white-space:nowrap}
@@ -117,7 +117,7 @@ class Writer:
         if isinstance(block, Facts):
             return f"<dl>{''.join(f'<dt>{self.line(k)}</dt><dd>{self.line(v)}</dd>' for k, v in block.rows)}</dl>"
         if isinstance(block, Excerpt):
-            return f'<pre dir="ltr">{chr(10).join(self.text(x) for x in block.text.splitlines())}</pre>'
+            return f'<pre dir="{reading(block.text)}">{chr(10).join(self.text(x) for x in block.text.splitlines())}</pre>'
         if isinstance(block, Card):
             about = " ".join([f'id="{escape(block.anchor)}"', f'class="{block.tone}"', *self.attributes(block.tags)])
             return f'<article {about}><h3>{self.line(block.title)}</h3>{"".join(map(self.block, block.blocks))}</article>'

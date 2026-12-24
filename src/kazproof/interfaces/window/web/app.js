@@ -83,6 +83,13 @@ export const app = {
     return found.replace(/\{(\w+)\}/g, (_, k) => apart(values[k] ?? `{${k}}`));
   },
   async ask(name, body = {}) { const told = await call("POST", `/api/ask/${name}`, body); return told.outcome ?? told.result; },
+  // Sentences and values of the program itself are English. This gives the words of the window for those that have some, and nothing for the others.
+  async known(values) {
+    const wanted = [...new Set(values.filter(Boolean))].slice(0, 500);
+    if (app.language !== "ar" || !wanted.length) return () => "";
+    const { found } = await app.ask("core.arabic", { texts: wanted });
+    return (value) => found[value] ?? "";
+  },
   // Long work: a box with time, last step and a way to stop. Resolves with the finished job. It goes on if the person opens another page or loads this one again.
   async start(name, body = {}, { title = app.t("app.working"), quiet = false } = {}) {
     const { job } = await call("POST", `/api/start/${name}`, body, { "X-KazProof-Title": encodeURIComponent(title), "X-KazProof-Place": encodeURIComponent(location.hash.slice(1) || "/") });

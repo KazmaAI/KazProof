@@ -58,7 +58,7 @@ WAY = [
     [("press", "review.again")],
     [("press", "review.start"), ("press", "review.say.confirm"), ("reason", "review.save.next")],
     [("press", "review.tocorrect"), ("press", "correct.open.cause")],
-    [("reason", "correct.agree.one"), ("told", "review.title"), ("told", "correct.agree")],
+    [("reason", "correct.agree.known"), ("told", "review.title"), ("told", "correct.agree")],
     [("press", "correct.prepare")],
     [("told", "app.settings"), ("person", "app.person", "Karim")],
     [("reason", "correct.approve.do")],
