@@ -81,7 +81,6 @@ class Jobs:
         self.current: Job | None = None
         self.closed = False
         self.worker = threading.Thread(target=self._work, name="kazproof-jobs", daemon=True)
-        store.LISTENERS.append(self._step)
         self.worker.start()
 
     def _step(self, reason: str) -> None:
@@ -154,6 +153,7 @@ class Jobs:
                 job = self.current = self.queue.popleft()
                 job.state, job.began = "running", time.monotonic()
             state, error, code, result = "done", "", 0, None
+            store.LISTENERS.append(self._step)  # Only while work runs, so that a window which nobody closed hears nothing of others.
             try:
                 with stoppable(job.stop.is_set):
                     result = job.work()
@@ -162,6 +162,8 @@ class Jobs:
                 state, error, code = "stopped", str(problem) or "stopped", 130
             except BaseException as problem:  # noqa: BLE001 - any other failure is a defect and must never look like a pass, nor end the worker
                 state, (error, code) = "failed", failure(problem)
+            finally:
+                store.LISTENERS.remove(self._step)
             with self.change:
                 job.work = _nothing  # It holds what the request brought.
                 job.result, job.error, job.code, job.ended, job.state = result, error, code, time.monotonic(), state
@@ -180,11 +182,7 @@ class Jobs:
                 self.current.stop.set()
             self.change.notify_all()
         self.worker.join(wait)
-        if self.worker.is_alive():
-            return False  # It still listens, so that it ends after its step.
-        if self._step in store.LISTENERS:
-            store.LISTENERS.remove(self._step)
-        return True
+        return not self.worker.is_alive()
 
 
 def _nothing() -> None:

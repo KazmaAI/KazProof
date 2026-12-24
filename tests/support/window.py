@@ -1,6 +1,7 @@
 """A window with its own settings folder and a project, for tests of actions and pages."""
 from __future__ import annotations
 
+from functools import partial
 import http.client
 import json
 from pathlib import Path
@@ -17,6 +18,7 @@ from support.project import ProjectCase
 
 
 def execute(project: Path | None, words: list[str]) -> Outcome:
+    """Without a person, so also without a permission file. `WindowCase` uses what the window itself uses."""
     return commands.execute(cli.resolve([str(project) if w == PROJECT else w for w in words]))
 
 
@@ -26,7 +28,7 @@ class WindowCase(ProjectCase):
     def setUp(self):
         super().setUp()
         self.home = home.Home(self.base / "home")
-        self.window = server.Window(self.home, execute)
+        self.window = server.Window(self.home, partial(cli.pressed, self.home))
         self.server = server.listen(self.window)
         self.port = self.server.server_port
         thread = threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True)
@@ -92,6 +94,14 @@ class WindowCase(ProjectCase):
             time.sleep(0.02)
         self.assertEqual(now["state"], state, now)
         return now
+
+    def sample(self, page: Any, path: str = "/sample") -> None:
+        """Open the page with every building block. The window itself does not know it."""
+        self.window.web["/sample.js"] = Path(__file__).with_name("sample.js")
+        page.open(self.address())
+        page.wait("document.body.dataset.ready")
+        page.js(f"(async () => {{ const {{ app }} = await import('/app.js'), sample = await import('/sample.js'); globalThis.app = app; globalThis.seen = sample.seen; if (!app.pages.includes(sample.pages[0])) app.pages.push(...sample.pages); app.go({json.dumps(path)}); }})()")
+        page.wait(f"location.hash === {json.dumps('#' + path)} && document.body.dataset.ready !== '1' && !document.querySelector('#page[aria-busy=true]')")
 
     def known(self, path: Path | None = None) -> str:
         """The ID of a project that the window knows."""
