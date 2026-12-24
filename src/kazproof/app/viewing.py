@@ -104,6 +104,10 @@ def _tidy(folder: Path, now: datetime, names: tuple[str, ...] = (), current: Pat
     return removed
 
 
+def remove_copies(folder: Path) -> int:
+    return sum(_remove(path) for path, _ in _copies(folder))
+
+
 def prepared(config: Path, names: Iterable[str], *, state_dir: Path | None = None, clock: Clock = system_clock) -> Path:
     """The state folder of a copy that holds what these people or groups may read now. It is made if there is none, and nothing else changes."""
     chosen, project = _checked(names), load_project(config, state_dir=state_dir)
@@ -154,7 +158,7 @@ def access(config: Path, names: Iterable[str] = (), *, clear: bool = False, stat
         chosen = _checked(names) if names else ()
         closed = closed_places(store, project, chosen) if chosen else {}
     folder = project.state / FOLDER
-    gone = sum(_remove(path) for path, _ in _copies(folder)) if clear else 0
+    gone = remove_copies(folder) if clear else 0
     copies = [{"shown_to": about["shown_to"], "made_at": about["made_at"]} for _, about in _copies(folder) if about]
     for row in rows if chosen else ():
         paths = closed.get(r.named_id("source", row["source"]), frozenset())

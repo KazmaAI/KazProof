@@ -635,6 +635,11 @@ class Store:
         ident, rev = r.split_ref(ref)
         return self.db.execute("SELECT e.actor, e.time FROM revision v JOIN event e ON e.seq=v.event WHERE v.id=? AND v.rev=?", (ident, rev or 1)).fetchone()
 
+    def event_of(self, ref: str) -> tuple[str, str, str, str]:
+        """Actor, time, operation and reason of the event that wrote a revision. The record itself does not always hold the words of the person."""
+        ident, rev = r.split_ref(ref)
+        return self.db.execute("SELECT e.actor, e.time, e.operation, e.reason FROM revision v JOIN event e ON e.seq=v.event WHERE v.id=? AND v.rev=?", (ident, rev or 1)).fetchone()
+
     def order(self, ref: str) -> int:
         """Number of the event that wrote a revision. Everything in one event happened at once."""
         ident, rev = r.split_ref(ref)
@@ -715,6 +720,21 @@ class Store:
                 "SELECT * FROM event ORDER BY seq"):
             yield r.Event(id=f"event:{seq}", rev=1, project=self.project, sequence=seq, operation=operation, actor=actor,
                           time=time, content=content, subjects=subjects, reason=reason, previous=previous)
+
+    def newest_events(self, *, before: int | None = None, limit: int = 1) -> list[r.Event]:
+        """The newest events, or those before a number, newest first. Reasons from the time when hidden documents could still be read are left out, because they can name them."""
+        rows = self.db.execute("SELECT seq, time, actor, operation, CASE WHEN seq<=?3 THEN '' ELSE reason END, subjects, content, previous FROM event WHERE ?1 IS NULL OR seq<?1 ORDER BY seq DESC LIMIT ?2",
+                               (before, limit, max(self.withheld.events.values()) if self.withheld else 0))
+        return [r.Event(id=f"event:{seq}", rev=1, project=self.project, sequence=seq, operation=operation, actor=actor, time=time, content=content, subjects=subjects, reason=reason, previous=previous)
+                for seq, time, actor, operation, reason, subjects, content, previous in rows]
+
+    def written_by(self, number: int, limit: int) -> list[tuple[str, int, str]]:
+        """ID, revision and kind of what an event wrote and what can be seen, in the order it was written."""
+        return self.db.execute("SELECT v.id, v.rev, i.kind FROM revision v JOIN identity i ON i.id=v.id WHERE v.event=? ORDER BY v.rowid LIMIT ?", (number, limit)).fetchall()
+
+    def events_between(self, first: str, last: str) -> list[int]:
+        """Numbers of the events that were stored in this time, both ends included."""
+        return [row[0] for row in self.db.execute("SELECT seq FROM event WHERE time>=? AND time<=? ORDER BY seq", (first, last))]
 
     def last_event(self) -> tuple[int, str]:
         return self.db.execute("SELECT seq, digest FROM event ORDER BY seq DESC LIMIT 1").fetchone()
@@ -800,10 +820,11 @@ class Store:
                               " ORDER BY number DESC LIMIT 1", (operation, input_digest, self.withheld.run if self.withheld else -1)).fetchone()
         return self.run(row[0]) if row else None
 
-    def runs(self, operation: str | None = None) -> list[r.Run]:
-        """Oldest first. Runs from the time when hidden documents could still be read are left out, so that nobody goes on from their results."""
-        rows = self.db.execute("SELECT id FROM run WHERE (?1 IS NULL OR operation=?1) AND number>?2 ORDER BY number", (operation, self.withheld.run if self.withheld else -1))
-        return [self.run(row[0]) for row in rows.fetchall()]
+    def runs(self, operation: str | None = None, *, before: str | None = None, limit: int = -1) -> list[r.Run]:
+        """Oldest first, with a `limit` the newest ones. Runs from the time when hidden documents could still be read are left out, so that nobody goes on from their results."""
+        rows = self.db.execute("SELECT id FROM run WHERE (?1 IS NULL OR operation=?1) AND number>?2 AND (?3 IS NULL OR number<(SELECT number FROM run WHERE id=?3)) ORDER BY number DESC, id DESC LIMIT ?4",
+                               (operation, self.withheld.run if self.withheld else -1, before, limit)).fetchall()
+        return [self.run(row[0]) for row in reversed(rows)]
 
     def ran(self, operation: str) -> bool:
         """Whether such a run was ever completed, also before documents were withdrawn. What it found is not told."""

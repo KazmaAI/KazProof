@@ -17,8 +17,8 @@ def _about(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _waiting(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The same number that `kazproof inbox` tells."""
-    return {"waiting": context.run("inbox", PROJECT).result["waiting"]}
+    """The number that the page with the list tells, without reading its pieces."""
+    return {"waiting": context.run("review", "search", PROJECT, "--limit", "0").result["waiting"]}
 
 
 ACTIONS = (

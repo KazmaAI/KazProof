@@ -50,6 +50,8 @@ Format 5 added lookups for interface selectors and for the files behind a piece 
 
 `views/` holds the copies for [results for others](#results-for-others). They can be removed at any time and are not a part of a backup.
 
+`workspace restore --aside`, `workspace swap` and `init --aside` never remove a state. They move it beside the new one as `<state>-before-restore-N`, with the first number that is free. If the move is interrupted by an error, the former state is where it was.
+
 The event chain detects edits and gaps. It cannot detect that the newest events were cut off together with their index, unless you compare with an earlier backup, `kazproof workspace check --saved COPY`. The chain is not a signature, so somebody with write access could rebuild all of it.
 
 ## Project file, schema 1
@@ -70,6 +72,21 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 | `scans` | Path patterns of pictures that are pages, such as `scans/**`. Every other picture only illustrates something. Their text is a gap until a program [may recognize it](#recognition-of-scanned-pages) | none |
 
 A `git` source may use the root `.`, because it reads committed objects and never the working copy.
+
+### Changes with a command
+
+`kazproof settings show CONFIG` says what the project file asks for and which earlier versions are kept. A damaged file is shown as well, with the line of the mistake. `kazproof settings change CONFIG` writes a new version, from a whole file (`--with FILE`) or from single changes (`--edit JSON`). The window uses the same two commands.
+
+| Part of `--edit` | Meaning |
+| --- | --- |
+| `at` | The place, such as `terms[0].names.en`, `gate.new.High` or `sources`. Rows are counted from 0, as they stand in the file before the change |
+| `to` | The new value of this place. A table or a list is replaced as a whole |
+| `add` | A new row behind the last one of this list. A row of `terms` without an `id` gets one from its first word |
+| `remove` | Always `true`. The key or the row goes away |
+
+Notes, order and line breaks of everything else stay as they are. A value that holds a note itself is refused, because the note would be lost. A version that does not load as a project is never written, and neither is another project name once the history has begun. `--was DIGEST` refuses the change if the file is not the one that `settings show --json` described. `--dry-run` only checks.
+
+The version before is kept as `<name of the project file>.earlier/<time>-<digest>.toml` beside the project file, and Git ignores that folder. `effects` says which parts the next check sees differently.
 
 ### Folders outside of the project
 
@@ -877,7 +894,9 @@ Every outcome becomes a receipt with the method `example-run`. Its file, `kazpro
 
 ### Causes
 
-`kazproof group list CONFIG` returns `causes`, `proposals`, and the totals `open`, `in_causes` and `in_proposals`, where the first is the sum of the others. `--all` prints the causes that were merged, split, withdrawn or resolved too, which JSON always holds. A row has `id`, `status`, `severity` of the gravest finding, `owner`, `title`, `mechanism`, `remedy`, `findings`, `statuses` with counts, and `places`. A proposal has `joins`, the recorded cause that it continues. A cause has `reason`, `lineage` with the pinned causes it was made from, `positions` of a dispute, and `fixes`.
+`kazproof group list CONFIG` returns `causes`, `proposals`, and the totals `open`, `in_causes` and `in_proposals`, where the first is the sum of the others. `--all` prints the causes that were merged, split, withdrawn or resolved too, which JSON always holds. A row has `id`, `status`, `severity` of the gravest finding, `owner`, `title`, `mechanism`, `remedy`, `findings`, `statuses` with counts, `places`, and `until`, the earliest end of a postponed finding. A proposal has `joins`, the recorded cause that it continues. A cause has `reason`, `lineage` with the pinned causes it was made from, `positions` of a dispute, and `fixes`.
+
+`kazproof group show CONFIG ID` returns one row in `cause`. It adds `members` with each finding and what is said at its `places`, `same` with the proposals that continue this cause, and `history`.
 
 The other `group` commands return the changed rows in `causes`. They need `--reason` and `--actor`. Exit codes: 0 when recorded, 2 if the request does not fit the recorded state.
 
@@ -890,15 +909,17 @@ A statement or piece of evidence that disappears keeps its last known place. If 
 | Field | Meaning |
 | --- | --- |
 | `id`, `revision`, `status`, `cause`, `title` | `proposed`, `approved`, `rejected`, and the later states up to `verified` |
-| `editor`, `approved_by`, `verifier`, `summary`, `reason` | Who answers for what. The editor can be neither of the others |
+| `editor`, `editors`, `approved_by`, `verifier`, `summary`, `reason` | Who answers for what. `editors` has everybody who wrote a part, in lower case. None of them can approve or verify |
 | `before`, `after` | Snapshots from which the correction started, and those that show it |
-| `places` | One row for each place as it was: `occurrence` with its revision, `place`, `decision` that said what is wrong, `way` (`text`, `publish`, `product` or `policy`), `before`, `after`, `value`, `note`, and `state` in the trial (`settled`, `wrong`, `review`, `unwritten`, `publish`, `product`, `policy`), or `changed` and `open` once it was applied |
+| `places` | One row for each place as it was: `occurrence` with its revision, `place`, `decision` that said what is wrong, `way` (`text`, `publish`, `product` or `policy`), `before`, `after`, `value`, `note`, and `state` in the trial (`settled`, `wrong`, `review`, `unwritten`, `publish`, `product`, `policy`), or `changed` and `open` once it was applied. `words` is what a person wrote for the place |
+| `places[].passage` | Only with `fix show`: the statement as its file has it, with markup. Empty if nobody can write other words for it there |
+| `verifications` | Only with `fix show`: every verification with `outcome`, `verifier`, `at`, `reason`, `receipts`, and what it said about each of the `places`. `withheld` is true if these readers may not see the details |
 | `opened` | What would be wrong elsewhere. `kind` is `finding`, `comparison`, or `unpublished` for pages that only wait for the site to be built |
 | `files` | Digest of every file before and after, and whether a person wrote the patch |
 | `patches` | A unified diff for each source, as Git writes and reads it |
 | `claims` | Hand-written claims that have to follow, with their file |
 
-Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request does not fit the recorded state. Patches describe UTF-8 files, and keep the line ends and a byte order mark. `--output` writes a folder with one file for each source and `manifest.json`. A folder that KazProof did not write is never replaced.
+`fix approve` and `fix reject` take `--revision N`, the one that you have read. If the correction has another one by now, they refuse. Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request does not fit the recorded state. Patches describe UTF-8 files, and keep the line ends and a byte order mark. `--output` writes a folder with one file for each source and `manifest.json`. A folder that KazProof did not write is never replaced.
 
 `kazproof fix applied` and `kazproof fix verify` return `fix` with other fields. `fix verify` adds `verified`:
 
@@ -967,6 +988,8 @@ The CSV files are flat extracts in UTF-8 with a byte order mark. `findings.csv` 
 | `properties` of the run | `notInThisFile`, `selection`, `leftOutBySelection`, `leftOutForAudience` |
 
 The PDF files are of version 1.7 with embedded fonts and an outline. They have no script, form, attachment or web link. They are not tagged for screen readers, use the HTML files for that.
+
+The result of the command names what the files leave out: `left_out` because of the selection, `hidden` because of the audience, and `not_read` with the reasons why documents were not examined.
 
 `manifest.json` names the project, moment, baseline and selection, and lists each file with size and SHA-256. It is replaced last. As long as `manifest.next.json` exists, writing was interrupted, and repeating the command finishes it.
 

@@ -24,7 +24,7 @@ from .capture import completeness, dated, take
 from .comparing import at, row
 from .fixing import moved
 from .following import Captures, last_evaluation
-from .grouping import active, agreed, editors, fixes, given, put, settle
+from .grouping import active, agreed, editors, fixes, given, newest, put, settle
 from .observing import follow
 from .outcome import Outcome, count
 from .policy import moment_of
@@ -72,7 +72,7 @@ class Examined:
 
 def _named(store: Store, ident: str) -> tuple[r.Cause, r.Remediation | None]:
     """A cause with its newest correction, given by the ID of either."""
-    record = store.get(ident)
+    record = newest(store, ident)
     if record.kind == "remediation" and record.status == "verified":
         raise Conflict(f"{ident} is verified")
     cause = agreed(active(store, record.cause if record.kind == "remediation" else ident))

@@ -35,7 +35,7 @@ A copy, a translation and a published page of the same mistake are places of the
 
 The proposal is applied to a copy of the state, and the sources are evaluated there again. This shows which places would be right, and what the correction would make wrong elsewhere, such as another page that repeats the old value. If it leads to a new problem, `fix propose` exits with 1. Nothing of the trial stays.
 
-`--patch SOURCE=FILE` takes a patch that you wrote, for example for a whole paragraph. It is tried in the same way. `--dry-run` shows a proposal without recording it, and `--output FOLDER` writes one patch for each source. A patch only fits the captured files. If one of them changed since, `fix approve` refuses, and the correction has to be proposed again.
+`--words PLACE=TEXT` takes your own words for one place, with its markup as `passage` in `fix show --json` has it. The rules still write the other places. `--patch SOURCE=FILE` takes a patch that you wrote, for example for a whole paragraph. It is tried in the same way. `--dry-run` shows a proposal without recording it, and `--output FOLDER` writes one patch for each source. A patch only fits the captured files. If one of them changed since, `fix approve` refuses, and the correction has to be proposed again.
 
 If you keep your own [list of claims](FORMATS.md#hand-written-claims), it has to follow the pages. `--claims FILE` writes a patch for it too.
 
