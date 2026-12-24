@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from html import escape
 import io
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -32,7 +33,9 @@ def pack(parts: Mapping[str, str | bytes], *, method: int = zipfile.ZIP_DEFLATED
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", method) as archive:
         for name, content in parts.items():
-            archive.writestr(zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)), content if isinstance(content, bytes) else content.encode("utf-8"), method)
+            info = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            info.filename = name  # Python changes some names on Windows.
+            archive.writestr(info, content if isinstance(content, bytes) else content.encode("utf-8"), method)
     return out.getvalue()
 
 
@@ -137,3 +140,38 @@ def found(data: bytes, where: str) -> ET.Element:
 def words(node: ET.Element) -> str:
     """The text of an element without what a program does not show as text."""
     return re.sub(r"\s+", " ", "".join(x.text or "" for x in node.iter() if x.tag.rpartition("}")[2] == "t")).strip()
+
+
+def named(data: bytes, where: str) -> str:
+    """The text that stands at a place, found without the product. A place can end with the attribute that holds the text."""
+    path, _, attribute = where.partition("/@")
+    node = found(data, path)
+    if attribute:
+        return next(v for k, v in node.attrib.items() if k.rpartition("}")[2] == attribute)
+    return words(node)
+
+
+def shown(transcript) -> list[tuple[str, str]]:
+    return [(p.form, transcript.text[p.start:p.end]) for p in transcript.parts]
+
+
+def problems(transcript) -> list[tuple[str, str]]:
+    return [(p.detail, p.place.where) for p in transcript.problems]
+
+
+def plain(text: str) -> str:
+    """Letters and digits only, so that two ways to write the same text can be compared."""
+    return "".join(x for x in unicodedata.normalize("NFKC", text) if x.isalnum())
+
+
+def misplaced(data: bytes, transcript) -> list[str]:
+    """Parts of the text that do not stand where the transcript says. Something that is not shown may stand between two words."""
+    wrong = []
+    for start, end, place in transcript.places:
+        there, at = plain(named(data, place.where)), 0
+        for word in transcript.text[start:end].split():
+            if (found := there.find(plain(word), at)) < 0:
+                wrong.append(f"{word!r} is not at {place.where}")
+                break
+            at = found + len(plain(word))
+    return wrong

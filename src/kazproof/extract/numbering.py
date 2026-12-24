@@ -94,7 +94,7 @@ class Mark:
 
     @property
     def shown(self) -> bool:
-        return self.number is None or self.label != ""
+        return self.label != ""
 
 
 @dataclass
@@ -125,7 +125,7 @@ class Numbering:
         self.shapes: dict[str, dict[int, Level]] = {}
         self.links: dict[str, str] = {}
         self.uses: dict[str, tuple[str, dict[int, Level], dict[int, int]]] = {}  # number: its list, its own levels and its own first values
-        self.counts: dict[str, _Count] = {}
+        self.counts: dict[tuple[str, str], _Count] = {}
         for node in root.nodes if root else ():
             ident = node.attrs.get("w:abstractNumId", "")
             if node.tag == "w:abstractNum":
@@ -163,14 +163,14 @@ class Numbering:
         shape = self._shape(num)
         return None if shape is None else next((n for n in range(LEVELS) if (x := self.level(num, n)) and x.style == style), None)
 
-    def count(self, num: str, depth: int) -> Mark | None:
-        """The next number of a list. None if the file does not define it, then Word shows nothing."""
+    def count(self, num: str, depth: int, story: str = "") -> Mark | None:
+        """The next number of a list. None if the file does not define it, then Word shows nothing. The text, the notes and the text boxes count for themselves."""
         shape, level = self._shape(num), self.level(num, depth)
         if shape is None or level is None or not 0 <= depth < LEVELS:
             return None
         levels, (own, starts) = self.shapes[shape], self.uses[num][1:]
         first = lambda n: levels[n].start if n in levels else 1  # noqa: E731
-        count = self.counts.setdefault(shape, _Count([first(n) for n in range(LEVELS)]))
+        count = self.counts.setdefault((story, shape), _Count([first(n) for n in range(LEVELS)]))
         fresh = count.fresh[depth]
         if depth in starts and (num, depth) not in count.used:  # The first use of a number starts its list again, and only the first.
             count.values[depth], fresh = starts[depth], True
@@ -198,8 +198,8 @@ class Numbering:
             else:
                 count.stale.add(lower)
         if level.form == "bullet" or level.picture:
-            return Mark(shape, depth, None, None, fresh, level.form)
-        return Mark(shape, depth, shown[depth], "" if level.unseen else self._label(num, level, shown), fresh, level.form, doubt)
+            return Mark(f"{story} {shape}", depth, None, None if level.picture or level.text.strip() else "", fresh, level.form)
+        return Mark(f"{story} {shape}", depth, shown[depth], "" if level.unseen else self._label(num, level, shown), fresh, level.form, doubt)
 
     def _label(self, num: str, level: Level, values: list[int]) -> str | None:
         parts, at = [], 0

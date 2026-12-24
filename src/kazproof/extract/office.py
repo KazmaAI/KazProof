@@ -368,6 +368,35 @@ def fixed(font: str | None) -> bool:
     return bool(font and _FIXED.search(font))
 
 
+_RAISED = str.maketrans("0123456789+-=()\u2212", "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207a\u207b\u207c\u207d\u207e\u207b")
+_LOWERED = str.maketrans("0123456789+-=()\u2212", "\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089\u208a\u208b\u208c\u208d\u208e\u208b")
+_POWER = re.compile(r"\s*[0-9+=()\u2212-]*[0-9][0-9+=()\u2212-]*\s*")
+
+
+def moved(text: str, up: bool) -> str:
+    """Digits above or below the line. Without their own letters, ten to the third would read as 103."""
+    return text.translate(_RAISED if up else _LOWERED) if _POWER.fullmatch(text) else text
+
+
+_FLAT = frozenset("oMath oMathPara r t".split())
+
+
+def linear(formula: Node) -> str | None:
+    """The text of a formula that is only one line of characters. None if it has fractions, powers or anything else that needs its shape."""
+    parts, waiting = [], [formula]
+    while waiting:
+        node = waiting.pop()
+        if node.name.endswith("Pr"):
+            continue
+        if node.tag == "m:t":
+            parts.append(node.text)
+        elif not node.tag.startswith("m:") or node.name not in _FLAT:
+            return None
+        else:
+            waiting += reversed(node.nodes)
+    return "".join(parts)
+
+
 # Lists --------------------------------------------------------------------------------------
 
 def said(pieces: Iterable[Piece]) -> bool:
