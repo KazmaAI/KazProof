@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import base64
+from contextlib import chdir
 import json
 import os
 from pathlib import Path
@@ -481,7 +482,10 @@ class ComputerTests(unittest.TestCase):
         here = needs.Computer()
         self.assertIsNone(here._first("python", ("", " ", ".", "relative", "%NOT_SET_ANYWHERE%\\x", "\0")))
         folder = Path(sys.executable).parent
-        self.assertEqual(here._first(Path(sys.executable).stem if sys.platform == "win32" else Path(sys.executable).name, ("", f' "{folder}" ')), Path(sys.executable))
+        name = Path(sys.executable).stem if sys.platform == "win32" else Path(sys.executable).name
+        with chdir(folder):  # Here such a program would be the one of whoever filled this folder.
+            self.assertIsNone(here._first(name, ("", ".", f"..{os.sep}{folder.name}")))
+            self.assertEqual(here._first(name, ("", ".", f' "{folder}" ')), Path(sys.executable))
 
     def test_adopting_a_folder(self):
         with patch.dict(os.environ, {"PATH": "a"}):
@@ -556,6 +560,23 @@ class PageTests(NeedsCase):
                 self.assertTrue(page.js("(() => { const x = document.querySelector('dialog').getBoundingClientRect(), y = document.querySelector('dialog code').getBoundingClientRect(); return y.top >= x.top && y.bottom <= x.bottom; })()"))
                 page.press("Escape")
                 page.wait("!document.querySelector('dialog')")
+
+    def test_what_was_found_counts(self):
+        """The page never repeats a success that KazProof does not find, and tells what is there in spite of a failure."""
+        self.here.put("git", GIT, later=True)
+        with Browser() as page:
+            self.open(page)
+            for plan, tone, words in (({"code": 0}, "error", "but KazProof does not find Git"), ({"code": 0x8A150061 - 2 ** 32}, "error", "already installed, but KazProof does not find it"),
+                                      ({"code": 1, "makes": ["git"]}, "error", "KazProof found Git nevertheless.")):
+                self.winget(**plan)
+                page.click("h1 ~ .row button", "Check again")
+                page.click(".need[data-part=git] button", "Install…")
+                page.click("dialog input")
+                page.click("dialog .primary")
+                page.wait(f"!!document.querySelector('.need[data-part=git] .ended')?.innerText.includes({json.dumps(words)})")
+                self.assertEqual(page.js("document.querySelector('.ended .state').dataset.tone"), tone)
+            self.assertNotIn("was installed, and KazProof found it", page.text("main"))
+            self.assertEqual(page.js("document.querySelector('.need[data-part=git] .head .state').dataset.tone"), "ok")
 
     def test_a_failure_and_another_page(self):
         self.winget(seconds=1.5, code=1, out="<img src=x> no")
