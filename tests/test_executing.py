@@ -11,6 +11,7 @@ import shutil
 import sys
 import tarfile
 import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -186,7 +187,54 @@ class PreparingTests(unittest.TestCase):
             self.assertEqual(Bubblewrap(rule(), "w").clean("kazproof-1"), "processes of kazproof-1 are still running (8)")
 
 
+class RemovalTests(unittest.TestCase):
+    """Docker can still be making a container when the program that asked for it is gone."""
+
+    def clean(self, *seen: list[str], late: bool) -> tuple[str, list[str], float]:
+        docker, answers, asked = Docker(rule(), "w"), list(seen), []
+        docker._present = lambda *_: answers.pop(0) if answers else []
+        docker.asked = lambda *args: asked.append(args[0]) or Done(0, b"", b"")
+        started = time.monotonic()
+        with patch.object(place, "LATE", 1):
+            return docker.clean("kazproof-1", late=late), asked, time.monotonic() - started
+
+    def test_a_place_that_appears_later_is_removed(self):
+        left, asked, seconds = self.clean([], [], ["kazproof-1"], [], late=True)
+        self.assertEqual((left, asked), ("", ["rm"]))
+        self.assertGreater(seconds, 0.9)
+
+    def test_a_run_that_ended_by_itself_leaves_no_doubt(self):
+        self.assertLess(self.clean([], late=False)[2], 0.5)
+        self.assertEqual(self.clean(["kazproof-1"], [], late=False)[:2], ("", ["rm"]))
+
+    def test_one_that_stays_is_told(self):
+        with patch.object(place, "GONE", 0.3):
+            self.assertEqual(self.clean(*[["kazproof-1"]] * 50, late=True)[0], "the container kazproof-1 is still there (kazproof-1)")
+
+
 class BundleTests(unittest.TestCase):
+    def test_what_would_break_a_reader(self):
+        """Everything that an example can write to the pipe ends as something that cannot be read, and never as a failure of KazProof."""
+        long = tarfile.TarInfo("././@LongLink")
+        long.type, long.size = tarfile.GNUTYPE_LONGNAME, 1
+        chained = (long.tobuf(tarfile.GNU_FORMAT) + b"x".ljust(512, b"\0")) * 5000
+        odd = tarfile.TarInfo("out/files/x")
+        name = bytearray(odd.tobuf(tarfile.GNU_FORMAT))
+        name[10:11] = b"\xff"
+        name[148:156] = b" " * 8
+        name[148:156] = b"%06o\0 " % sum(name)
+        for data in (chained, bytes(name) + b"\0" * 1024):
+            with self.subTest(data[:20]), self.assertRaisesRegex(bundle.Broken, "is no archive"):
+                bundle.unpack(data)
+            self.assertIn("what came back is no archive", attempt(Done(0, data, b""), rule(), Decimal(1)).broken)
+
+    def test_numbers_in_other_signs_are_none(self):
+        for size in ("²", "١٢٣", "9" * 5000, "-1", ""):
+            with self.subTest(size[:5]):
+                facts = Facts((*((k, v) for k, v in held().rows if k != "storage"), ("storage", f"/work {size}"), ("storage", "/tmp 65536")))
+                self.assertIn("its storage in /work is not limited", Docker.problems(Played(rule(), "w"), facts))
+                self.assertIsNone(Facts((("n", size),)).number("n"))
+
     def test_there_and_back(self):
         files = {"in/a.txt": "أهلا".encode(), "in/b/c": b"\0\xff", "keep": b""}
         self.assertEqual(bundle.unpack(bundle.pack(files)), files)
@@ -286,7 +334,7 @@ class Played(Place):
     def __init__(self, *args, answers=None, facts=None, stays=()):
         super().__init__(*args)
         self.answers, self.facts, self.stays = answers or (lambda files, command: (0, "name,rows\ndata.csv,3\n", "", {"done.txt": "finished 3"})), facts or held(), stays
-        self.runs, self.cleaned, self.old, self.fails = [], [], [], None
+        self.runs, self.cleaned, self.late, self.old, self.fails = [], [], [], [], None
         self.about = {"kind": "docker", "image": "played", "image_id": "sha256:0"}
 
     def problems(self, facts):
@@ -305,8 +353,9 @@ class Played(Place):
         code, out, err, made = self.answers(files, command)
         return Done(0, packed({"facts": text, "code": f"{code}\n".encode(), "stdout": out.encode(), "stderr": err.encode(), **{f"files/{k}": v.encode() for k, v in made.items()}}), b"")
 
-    def clean(self, name):
+    def clean(self, name, *, late=False):
         self.cleaned.append(name)
+        self.late.append(late)
         return f"the container {name} is still there" if name in self.stays or len(self.cleaned) in self.stays else ""
 
     def leftovers(self):
@@ -487,6 +536,16 @@ class ExecutingTests(ExecutingCase):
         self.execute(played=played, code=2)
         self.assertEqual(played.runs, [])
 
+    def test_a_run_that_took_too_long_is_looked_for_twice(self):
+        """The program that asked for the place was stopped, and nobody knows how far it was."""
+        for done, late in ((Done(-1, b"", b"", stopped="time"), True), (Done(-1, b"", b"", stopped="size"), True), (Done(3, b"", b"broken"), False)):
+            with self.subTest(done=done):
+                played = Played(rule(), "w")
+                played.fails = done
+                self.execute(played=played, code=2)
+                self.assertIn("Nothing was executed", self.stderr)
+                self.assertEqual(set(played.late), {late})
+
     def test_an_interrupt_leaves_nothing(self):
         waiting, seen = threading.Event(), threading.Event()
 
@@ -499,6 +558,7 @@ class ExecutingTests(ExecutingCase):
         with patch.object(executing, "cancelled", seen.is_set):
             self.execute(played=played, code=130)
         self.assertEqual([name for *_, name in played.runs], played.cleaned)
+        self.assertTrue(played.late[-1])  # Its place could still have been in the making.
         self.assertIn("nothing is left behind", self.stderr)
         self.assertTrue(waiting.is_set())
         self.assertEqual(self.work(), ["cancelled"])
@@ -509,7 +569,7 @@ class ExecutingTests(ExecutingCase):
         self.cli("example", "run", self.config, code=2)
         self.assertIn("no example is executed without a permission", self.stderr)
         for change, told in ((dict(examples='["other"]'), "does not allow the example rows"), (dict(sources='["docs"]'), "needs files of product, which local does not allow"), (dict(until="2020-01-01T00:00:00Z"), "ended on 2019-12-31"),
-                             (dict(text=f'reviewed = ["{"0" * 64}"]\n'), "is not what somebody reviewed"), (dict(program=str(self.base / "docker")), "the program that isolates must lie outside of the project"), (dict(program="docker"), "expected the whole path")):
+                             (dict(text=f'reviewed = ["{"0" * 64}"]\n'), "is not what somebody reviewed"), (dict(program=str(self.base / "docker")), "the program that isolates must lie on a drive of this computer, outside of the project"), (dict(program="docker"), "expected the whole path")):
             with self.subTest(told):
                 self.permit(**change)
                 self.execute("rows", code=2)

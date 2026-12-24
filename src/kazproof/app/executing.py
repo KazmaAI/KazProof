@@ -138,7 +138,7 @@ class _Runner:
             done, stopped = attend(lambda: self.place.run(files, command, name), self.place.stop, ending=ENDING, cancelled=cancelled)
         finally:
             seconds = Decimal(f"{time.monotonic() - started:.3f}")
-            left = self.place.clean(name)
+            left = self.place.clean(name, late=stopped or bool(getattr(done, "stopped", "")))
         if left:
             raise Conflict(f"{left}. Remove it before you go on")
         if stopped:

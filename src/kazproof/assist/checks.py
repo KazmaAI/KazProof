@@ -9,9 +9,11 @@ from ..domain.records import Cited, Claim
 from ..extract.quantities import UNITS, Fact, convert, facts
 from .tasks import Passage
 
-VERSION = 1  # Part of what is settled before a trial.
+VERSION = 2  # Part of what is settled before a trial.
 GROUNDED = ("supported", "contradicted", "partial", "conflict")  # verdicts that need words to rest on
 _SPACE = re.compile(r"\s+")
+_JOINED = "\u2060"
+_THOUSANDS = re.compile(r"(?<=\d)[\u00a0\u202f](?=\d{3}(?!\d))")  # A space that nobody may break belongs to the number.
 
 
 def _stands(fact: Fact, shown: Sequence[Fact]) -> bool:
@@ -31,12 +33,16 @@ def _words(claim: Claim, items: Iterable[Fact]) -> str:
 
 
 def _found(quote: str, text: str) -> bool:
-    """Whether the words stand there. Only line breaks and other space may differ, and no word may be cut."""
-    quote, text = (_SPACE.sub(" ", x).strip() for x in (quote, text))
+    """Whether the words stand there. Only line breaks and other space may differ, and no word or number may be cut: neither 1 nor 500 stands in 1,500, and 5 does not stand in -5."""
+    quote, text = (_SPACE.sub(" ", _THOUSANDS.sub(_JOINED, x)).strip() for x in (quote, text))
     if not re.search(r"\w", quote):
         return False
     before, after = r"(?<!\w)" if re.match(r"\w", quote) else "", r"(?!\w)" if re.search(r"\w\Z", quote) else ""
-    return re.search(before + re.escape(quote) + after, text) is not None
+    if re.match(r"\d", quote):
+        before += r"(?<!\d[.,٫٬'’])(?<!\d\u2060)(?<![^\w)][-−])(?<!^[-−])"
+    if re.search(r"\d\Z", quote):
+        after += r"(?![.,٫٬'’]\d)(?!\u2060\d)"
+    return re.search(before + re.sub(r"\\ |\u2060", f"[ {_JOINED}]", re.escape(quote)) + after, text) is not None
 
 
 def cited(citations: Iterable[Mapping[str, Any]], passages: Sequence[Passage]) -> tuple[Cited, ...]:
@@ -46,7 +52,7 @@ def cited(citations: Iterable[Mapping[str, Any]], passages: Sequence[Passage]) -
     for item in citations:
         passage = named.get(item["passage"])
         status = "unknown" if passage is None else "verbatim" if _found(item["quote"], passage.text) else "altered"
-        result.append(Cited(passage=item["passage"][:80] or "none", quote=item["quote"], status=status, evidence=(passage.ref or None) if passage else None))
+        result.append(Cited(passage=item["passage"].strip()[:80] or "none", quote=item["quote"], status=status, evidence=(passage.ref or None) if passage else None))
     return tuple(result)
 
 

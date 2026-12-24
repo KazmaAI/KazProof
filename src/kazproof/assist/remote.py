@@ -83,14 +83,7 @@ class Remote:
             self._line.close()
         if self._why:
             return Reply("timeout" if self._why.startswith("no answer") else "cancelled", detail=self._why, free=not sent, raw=reply.raw)
-        return self._without(self.key, reply)
-
-    @staticmethod
-    def _without(key: str, reply: Reply) -> Reply:
-        """A service that repeats the key must not bring it into the records."""
-        if not key or key.encode("ascii") not in reply.raw and key not in reply.detail:
-            return reply
-        return Reply("invalid", model=reply.model.replace(key, "[KEY]"), input_tokens=reply.input_tokens, output_tokens=reply.output_tokens, detail="the answer repeated the key, so it was thrown away", raw=b"")
+        return reply
 
     def _read(self, response: http.client.HTTPResponse) -> Reply:
         raw = response.read(LARGEST + 1)

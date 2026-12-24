@@ -371,13 +371,27 @@ def _steps(given: Path) -> Iterable[Path]:
 
 def _within(given: Path, path: Path, base: Path) -> bool:
     """Whether a change to the project could change this file."""
-    base = base.resolve()
-    tops = [base, *(p for p in base.parents if (p / ".git").exists())]
-    return any(place.is_relative_to(top) for place in (*_steps(given), path) for top in tops)
+    return any(place.is_relative_to(top) for place in (*_steps(given), path) for top in _tops(base.resolve()))
+
+
+def _named(text: str, base: Path) -> bool:
+    """Whether a part of a command names a file of the project, also behind an option such as --file=."""
+    part = Path(text)
+    if part.is_absolute() and (part.drive.startswith("\\") or _within(part, part.resolve(), base)):  # A name of a network or device leads to the same file and looks like another one.
+        return True
+    spelled = os.path.normcase(text).replace("\\", "/")
+    return any(re.search(re.escape(os.path.normcase(top).replace("\\", "/")) + r"(?:[/\"',;]|\Z)", spelled) for top in {*_tops(base), *_tops(base.resolve())})
+
+
+def _tops(base: Path) -> list[Path]:
+    """The folders whose content a change to the project can bring along."""
+    return [base, *(p for p in base.parents if (p / ".git").exists())]
 
 
 def load_permissions(path: Path, project: str, base: Path) -> Permissions:
     """`base` is the folder of the project file."""
+    if path.drive.startswith("\\"):
+        raise InvalidInput("expected a permission file on a drive of this computer")
     try:
         real = path.resolve(strict=True)
         with real.open("rb") as stream:
@@ -398,10 +412,10 @@ def load_permissions(path: Path, project: str, base: Path) -> Permissions:
     if data["project"] != project:
         raise NotPermitted(f"the permission file belongs to another project, this one is {project}")
     models = tuple(_assistance(data.get("assistance", [])))
-    for part in (Path(x) for m in models for x in m.command):
-        if part.is_absolute() and _within(part, part.resolve(), base):
-            raise InvalidInput("a program that asks a model must lie outside of the project folder and its Git repository, because a change to the project could change it")
+    for part in (x for m in models for x in m.command):
+        if _named(part, base):
+            raise InvalidInput("a program that asks a model must lie on a drive of this computer, outside of the project folder and its Git repository, because a change to the project could change it")
     places = tuple(_execution(data.get("execution", [])))
-    if any(_within(Path(x.program), Path(x.program).resolve(), base) for x in places):
-        raise InvalidInput("the program that isolates must lie outside of the project folder and its Git repository, because a change to the project could change it")
+    if any(_named(x.program, base) for x in places):
+        raise InvalidInput("the program that isolates must lie on a drive of this computer, outside of the project folder and its Git repository, because a change to the project could change it")
     return Permissions(project, digest_bytes(raw), tuple(_network(data.get("network", []))), tuple(_sharing(data.get("sharing", []))), models, places)

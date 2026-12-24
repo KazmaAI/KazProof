@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 import json
+import os
 import time
 from typing import Any
 
@@ -11,7 +12,7 @@ from ..assist.budget import Amount, priced, reserve, shortage, spent, written
 from ..assist.command import Command
 from ..assist.contract import Provider, Question, Reply, Request
 from ..assist.prose import addressed
-from ..assist.redact import Redactor, texts
+from ..assist.redact import Redactor, keyless, texts
 from ..assist.shape import read
 from ..assist.stub import Stub
 from ..domain import records as r
@@ -79,6 +80,11 @@ def _call(provider: Provider, request: Request) -> Reply:
     return came
 
 
+def _whole(reply: Reply) -> Reply:
+    """Half of a sign cannot be kept as text. In the answer itself it makes the answer invalid."""
+    return replace(reply, model=reply.model.encode("utf-8", "replace").decode("utf-8"), detail=reply.detail.encode("utf-8", "replace").decode("utf-8"))
+
+
 def _identity(store: Store, run: str, ordinal: int) -> tuple[str, int]:
     """A request that is repeated after an interruption gets a receipt of its own."""
     attempt = 1
@@ -114,7 +120,7 @@ def ask(store: Store, run: RunHandle, rule: Assistance, permission: str, provide
                                             started_at=utc_text(store.clock()), input_tokens=need.input_tokens, output_tokens=need.output_tokens, cost=written(need.cost), currency=rule.currency, simulated=rule.simulated, redacted=dict(sorted(redactor.counts.items())), items=question.items))
         if short:
             return Asked("limit", short, final=True)
-        reply = _call(provider, request)
+        reply = _whole(keyless(os.environ.get(rule.key, "") if rule.key else "", _call(provider, request)))
         data, problem = read(reply.text, question.schema) if reply.status == "answered" else (None, "")
         status, detail = ("invalid", problem) if problem else (reply.status, reply.detail)
         used, counted = _settled(rule, need, reply)

@@ -1,6 +1,8 @@
 """Try a model with settled cases before anybody relies on it. Locking, asking and scoring are three steps, and the second never sees the labels."""
 from __future__ import annotations
 
+from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -17,8 +19,8 @@ from ..domain.wire import canonical, digest, loads, plain, utc_text
 from ..permissions import Assistance
 from ..project import load_project
 from ..storage.blobs import write_atomic
-from ..storage.store import Clock, Store, system_clock
-from .asking import Asked, ask, interrupted, prepare, provider_for
+from ..storage.store import Change, Clock, Store, system_clock
+from .asking import Asked, ask, interrupted, provider_for
 from .assisting import allowed
 from .outcome import Outcome, count, table
 from .workspace import open_store
@@ -81,17 +83,50 @@ def _settings(rule: Assistance) -> str:
     return digest([rule.kind, rule.model, rule.effort, rule.answer, rule.address, list(rule.command), list(rule.words)])
 
 
-def _recorded(store: Store, given: trial.Answers) -> tuple[str, ...]:
-    """The digest of the newest file of this trial, and of the one before it, because the process can end between the note and the file."""
-    stats = next((x.stats for x in reversed(store.runs("trial")) if x.id in given.runs and x.stats and "answers" in x.stats), {})
-    return tuple(stats[k] for k in ("answers", "before") if stats.get(k))
+def _noted(store: Store, stats: Mapping[str, Any]) -> trial.Answers:
+    """The answers as a run noted them last."""
+    return trial.read(trial.Answers, loads(store.blobs.get(stats["answers"]).decode("utf-8")), "the noted answers")
 
 
-def _earlier(store: Store, rule: Assistance, cases: trial.Packet) -> int:
-    """Runs in which the same model saw one of these cases, also if they were locked again in another order."""
-    known = {prepare(rule, trial.question(c))[0].material for c in cases.case}
-    asked = [u for u in store.heads("usage") if u.model == rule.model]
-    return len({u.run for u in asked if loads(store.blobs.get(u.request).decode("utf-8"))["material"] in known})
+def _current(store: Store, found: trial.Answers, name: str) -> trial.Answers:
+    """The newest state of these answers. The process can end between the note and the file, and then the file is one answer behind.
+    An older one is refused, because whoever goes on from it can ask until the answers are right."""
+    notes = [x.stats for x in store.runs("trial") if x.stats and "answers" in x.stats]
+    while True:
+        now = digest(found)
+        if any(x["began"] == now and x["before"] != now for x in notes):
+            raise InvalidInput(f"{name} holds an older state of these answers. A later run went on from it, use the file of that run")
+        behind = next((x for x in notes if x["before"] == now), None)
+        if behind is None:
+            if all(x["answers"] != now for x in notes):
+                raise InvalidInput(f"{name} does not hold the answers that this workspace received last")
+            return found
+        found = _noted(store, behind)
+
+
+def _seen(store: Store, given: trial.Answers, cases: trial.Packet) -> tuple[int, list[str]]:
+    """In how many runs the same model saw one of these cases before the answer that counts, and which other models did.
+    A model stays the same under another name if the service says so, and a case in another order or with other words taken out."""
+    runs = {x.id: (n, x.stats["cases"]) for n, x in enumerate(store.runs("trial")) if x.stats and "cases" in x.stats}
+    shown: dict[str, list[Usage]] = defaultdict(list)
+    for item in store.heads("usage"):
+        if item.run in runs and item.counted != "nothing":  # Nobody saw what a service sent back at once.
+            shown[runs[item.run][1][item.ordinal - 1]].append(item)
+    names = {given.model, *(x for items in shown.values() for u in items if u.run in given.runs for x in (u.model, u.served_by) if x)}
+    counted, earlier, others = {a.id: a.requests for a in given.answers}, set(), set()
+    for case in cases.case:
+        items = shown[trial.shape(case)]
+        own = [u.run for u in items if u.run in given.runs]
+        last = max(runs[x][0] for x in own or given.runs)  # What others saw later changes nothing.
+        for item in items:
+            if item.run not in given.runs and runs[item.run][0] < last:
+                if names & {item.model, item.served_by}:
+                    earlier.add(item.run)
+                else:
+                    others.add(item.model)
+        if len(own) > counted.get(case.id, 0):  # An answer of the same run that is in no file.
+            earlier.add(own[0])
+    return len(earlier), sorted(others)
 
 
 def _continued(store: Store, output: Path, settled: trial.Lock, rule: Assistance) -> trial.Answers | None:
@@ -100,9 +135,10 @@ def _continued(store: Store, output: Path, settled: trial.Lock, rule: Assistance
     found = _json(trial.Answers, output)
     if (found.lock, found.provider, found.settings) != (digest(settled), rule.name, _settings(rule)):
         raise Conflict(f"{output.name} holds the answers of another trial or model, or its settings changed. Choose a new file")
-    if digest(found) not in _recorded(store, found):
-        raise InvalidInput(f"{output.name} does not hold the answers that this workspace received")
-    return found
+    newest = _current(store, found, output.name)
+    if newest != found:
+        _write(output, newest)
+    return newest
 
 
 def _answer(ident: str, asked: Asked, seconds: Decimal, before: trial.Answer | None, used: list[Usage]) -> trial.Answer:
@@ -123,27 +159,33 @@ def run(config: Path, *, packet: Path, output: Path, permissions: Path | None, p
     order = [c.id for c in cases.case]
     with open_store(project, readonly=False, clock=clock) as store:
         given = _continued(store, output, settled, rule)
-        stored = digest(given) if given else None  # what is in the file now
         done, stopped = trial.asked(given.answers if given else ()), ""
         if todo := [(n, c) for n, c in enumerate(cases.case, 1) if c.id not in done][:limit]:
             work = store.start_run("trial", digest([digest(settled), rule.model]), owner=actor)
             interrupted(store, actor=actor)
-            given = given or trial.Answers(schema=1, lock=digest(settled), provider=rule.name, model=rule.model, settings=_settings(rule), simulated=rule.simulated, currency=rule.currency, runs=(work.id,), earlier=_earlier(store, rule, cases), complete=False)
+            stored = digest(given) if given else None  # what is in the file now
+            about = {"cases": [trial.shape(c) for c in cases.case], "began": (store.run(work.id).stats or {}).get("began", stored)}
+            work.advance(work.cursor, {**(store.run(work.id).stats or {}), **about})
+            given = given or trial.Answers(schema=1, lock=digest(settled), provider=rule.name, model=rule.model, settings=_settings(rule), simulated=rule.simulated, currency=rule.currency, runs=(work.id,), complete=False)
             given = replace(given, runs=tuple(dict.fromkeys((*given.runs, work.id))))
             client = provider_for(rule)
             for ordinal, case in todo:
                 known, started = {u.id for u in store.heads("usage")}, time.monotonic()
-                found = ask(store, work, rule, project.permissions.digest, client, trial.question(case), ordinal=ordinal, actor=actor)
+
+                def note(change: Change, found: Asked, case: trial.Blind = case, ordinal: int = ordinal, known: set[str] = known, started: float = started) -> None:
+                    """Together with the receipt, so that no answer comes back that nobody knows of."""
+                    nonlocal given, stored
+                    answers = {a.id: a for a in given.answers}
+                    answers[case.id] = _answer(case.id, found, Decimal(f"{time.monotonic() - started:.3f}"), answers.get(case.id), [u for u in store.heads("usage") if u.id not in known])
+                    given = replace(given, answers=tuple(answers[i] for i in order if i in answers), complete=len(trial.asked(answers.values())) == len(order))
+                    work.advance(ordinal, {**about, "answers": store.blobs.put(canonical(given).encode("utf-8")), "before": stored})
+                    stored = digest(given)
+                found = ask(store, work, rule, project.permissions.digest, client, trial.question(case), ordinal=ordinal, actor=actor, keep=note)
                 if found.status == "limit":
                     stopped = found.detail
                     break
-                answers = {a.id: a for a in given.answers}
-                answers[case.id] = _answer(case.id, found, Decimal(f"{time.monotonic() - started:.3f}"), answers.get(case.id), [u for u in store.heads("usage") if u.id not in known])
-                done = trial.asked(answers.values())
-                given = replace(given, answers=tuple(answers[i] for i in order if i in answers), complete=len(done) == len(order))
-                work.advance(ordinal, {"answers": digest(given), "before": stored})  # A file that somebody changed is noticed.
+                done = trial.asked(given.answers)
                 _write(output, given)
-                stored = digest(given)
                 if found.status == "cancelled":
                     work.finish("cancelled", store.run(work.id).stats)
                     raise Cancelled(f"stopped after {count(len(done), 'case')}, the answers so far are kept")
@@ -151,8 +193,9 @@ def run(config: Path, *, packet: Path, output: Path, permissions: Path | None, p
                     stopped = found.detail
                     break
             work.finish("completed", store.run(work.id).stats)
+        earlier, others = _seen(store, given, cases) if given else (0, [])
     answers, left = given.answers if given else (), len(order) - len(done)
-    result = {"trial": settled.name, "provider": rule.name, "model": rule.model, "simulated": rule.simulated, "answers": len(done), "left": left, "stopped": stopped or None, "earlier_runs": given.earlier if given else 0,
+    result = {"trial": settled.name, "provider": rule.name, "model": rule.model, "simulated": rule.simulated, "answers": len(done), "left": left, "stopped": stopped or None, "earlier_runs": earlier, "other_models": others,
               "requests": sum(a.requests for a in answers), "cost": written(sum((a.cost for a in answers), Decimal(0))), "currency": rule.currency}
     lines = [f"{rule.name} ({rule.model}) answered {len(done)} of {count(len(order), 'case')}", *([f"Stopped: {stopped}"] if stopped else []), f"{count(left, 'case')} left. Repeat the command to go on" if left else "Compare the answers with the labels with kazproof trial score"]
     if result["earlier_runs"]:
@@ -162,14 +205,15 @@ def run(config: Path, *, packet: Path, output: Path, permissions: Path | None, p
 
 def score(config: Path, *, packet: Path, labels: Path, answers: Path, output: Path | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     project = load_project(config, state_dir=state_dir)
-    settled, kept, given = _settled(packet), _json(trial.Labels, labels), _json(trial.Answers, answers)
-    trial.matching(settled, packet=_json(trial.Packet, packet / CASES), labels=kept)
+    settled, cases, kept, given = _settled(packet), _json(trial.Packet, packet / CASES), _json(trial.Labels, labels), _json(trial.Answers, answers)
+    trial.matching(settled, packet=cases, labels=kept)
     if given.lock != digest(settled):
         raise InvalidInput(f"{answers.name} belongs to other cases")
     with open_store(project, clock=clock) as store:
-        if digest(given) not in _recorded(store, given)[:1]:
-            raise InvalidInput(f"{answers.name} does not hold the answers that this workspace received")
-    result = trial.score(settled, kept, given)
+        if _current(store, given, answers.name) != given:
+            raise InvalidInput(f"{answers.name} is one answer behind, repeat kazproof trial run first")
+        earlier, others = _seen(store, given, cases)
+    result = trial.score(settled, kept, given, earlier=earlier, others=others)
     if output is not None:
         if output.exists():
             raise InvalidInput(f"{output.name} exists already, choose a new file")

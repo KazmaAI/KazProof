@@ -10,10 +10,9 @@ VERSION = "2026-10-21"  # of the messages interface
 
 
 def _sum(used: Mapping[str, Any], *names: str) -> int | None:
-    """A total of several counts. The first one has to be there."""
-    if tokens(used.get(names[0])) is None:
-        return None
-    return sum(tokens(used.get(n)) or 0 for n in names)
+    """A total of several counts. The first one has to be there, and none may be odd, because the total would be too small."""
+    found = [tokens(used.get(n)) for n in names if n == names[0] or used.get(n) is not None]
+    return None if None in found else sum(found)
 
 
 def _text(value: Any) -> str:

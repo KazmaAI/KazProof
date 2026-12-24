@@ -153,6 +153,26 @@ class AssistanceTests(PermissionCase):
         with self.assertRaisesRegex(InvalidInput, "repeats the name helper"):
             self.model(self.ROWS)
 
+    def test_no_part_of_a_command_leads_into_the_project(self):
+        """Neither behind an option nor with another name for the same file."""
+        def program(*parts: str):
+            return self.model(kind='"command"', address="", key="", command=json.dumps([sys.executable, *parts]))
+        inside, beside = self.home / "docs" / "evil.py", Path(f"{self.home}-tools") / "good.py"
+        for part in (str(inside), f"--file={inside}", f"-c{inside.as_posix()}", f'exec(open(r"{inside}").read())', str(self.home), f"x={self.home}", str(self.home / "docs" / ".." / "x.py"),
+                     *((f"\\\\?\\{inside}", f"\\\\localhost\\{str(inside).replace(':', '$', 1)}", str(inside).upper(), f"--file={str(inside).upper()}") if os.name == "nt" else ())):
+            with self.subTest(part), self.assertRaisesRegex(InvalidInput, "outside of the project"):
+                program(part)
+        for part in ("-I", str(beside), f"--file={beside}", "docs/evil.py", str(self.home.parent)):
+            with self.subTest(part):
+                self.assertEqual(program(part).assistance[0].command[1], part)
+
+    @unittest.skipUnless(os.name == "nt", "only Windows has such names")
+    def test_another_name_for_the_permission_file(self):
+        path = self.write("docs/allowed.toml", FILE)
+        for name in (f"\\\\?\\{path}", f"\\\\localhost\\{str(path).replace(':', '$', 1)}"):
+            with self.subTest(name), self.assertRaisesRegex(InvalidInput, "on a drive of this computer"):
+                load_project(self.config, permissions=Path(name))
+
     def test_a_model_on_this_network_needs_no_certificate(self):
         self.assertTrue(self.model(address='"http://127.0.0.1:8080/v1/messages"', private="true").assistance[0].private)
 
@@ -174,7 +194,7 @@ class AssistanceTests(PermissionCase):
         inside, outside = (self.home / "ask.py").as_posix(), (self.base / "ask.py").as_posix()
         self.assertEqual(self.model(**command, command=f'["{outside}", "--fast"]').assistance[0].command, (outside, "--fast"))
         for parts in (f'["{inside}"]', f'["{outside}", "{inside}"]'):
-            with self.subTest(parts), self.assertRaisesRegex(InvalidInput, "must lie outside"):
+            with self.subTest(parts), self.assertRaisesRegex(InvalidInput, "outside of the project folder"):
                 self.model(**command, command=parts)
         for parts in ('["python"]', "[]", '"python ask.py"', f'["{outside}", 5]'):
             with self.subTest(parts), self.assertRaisesRegex(InvalidInput, "command"):

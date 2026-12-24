@@ -52,7 +52,7 @@ def perfect(labels: trial.Labels) -> dict[str, dict]:
 
 def given(settled: trial.Lock, data: dict[str, dict], **more) -> trial.Answers:
     answers = tuple(trial.Answer(id=k, status="answered", verdict=v["verdict"], reason=v["reason"], citations=tuple(v["citations"]), requests=1, seconds=Decimal(n), input_tokens=100, output_tokens=10, cost=Decimal("0.01")) for n, (k, v) in enumerate(data.items(), 1))
-    return trial.Answers(**{**dict(schema=1, lock=digest(settled), provider="helper", model="m", settings="0" * 64, simulated=False, currency="USD", runs=("run:1",), earlier=0, complete=True, answers=answers), **more})
+    return trial.Answers(**{**dict(schema=1, lock=digest(settled), provider="helper", model="m", settings="0" * 64, simulated=False, currency="USD", runs=("run:1",), complete=True, answers=answers), **more})
 
 
 class LockTests(unittest.TestCase):
@@ -199,7 +199,7 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual({(s["count"], s["of"]) for s in found["slices"].values()}, {(10, 10)})
 
     def test_what_makes_a_result_no_trial(self):
-        for more, told in (({"simulated": True}, "simulated"), ({"earlier": 1}, "Only the first run is blind"), ({"complete": False}, "Not every case was asked")):
+        for more, told in (({"simulated": True}, "simulated"), ({"complete": False}, "Not every case was asked")):
             with self.subTest(told):
                 role = self.score(**more)["role"]
                 self.assertFalse(role["suggest"])
@@ -207,6 +207,13 @@ class ScoreTests(unittest.TestCase):
         packet, labels, settled = trial.lock(cases(), seed="a", now=NOW)
         role = trial.score(settled, labels, given(settled, perfect(labels)))["role"]
         self.assertEqual((role["suggest"], len(role["no_trial"]), "Only one person labelled the cases" in role["no_trial"][0]), (False, 1, True))
+
+    def test_what_was_seen_before(self):
+        role = trial.score(self.settled, self.labels, given(self.settled, perfect(self.labels)), earlier=2)["role"]
+        self.assertEqual((role["suggest"], role["no_trial"]), (False, ["The same model saw these cases in 2 earlier runs. Only the first run is blind."]))
+        found = trial.score(self.settled, self.labels, given(self.settled, perfect(self.labels)), others=["m1", "m2"])
+        self.assertEqual((found["role"]["suggest"], found["role"]["no_trial"], found["other_models"]), (True, [], ["m1", "m2"]))
+        self.assertEqual(found["role"]["limits"][0], "m1, m2 saw these cases as well. The best of several results looks better than the model is.")
 
     def test_the_number_of_right_verdicts(self):
         def miss(number, slices=("accurate", "conditional", "bilingual", "obligation")):
@@ -273,7 +280,16 @@ class ScoreTests(unittest.TestCase):
     def test_a_model_cannot_label_its_own_trial(self):
         packet, labels, settled = trial.lock(cases(lambda d: [c["labels"].append({**c["labels"][0], "by": "Helper"}) for c in d["case"]]), seed="a", now=NOW)
         role = trial.score(settled, labels, given(settled, perfect(labels)))["role"]
-        self.assertEqual((role["suggest"], role["no_trial"]), (False, ["The model itself labelled 50 cases."]))
+        self.assertEqual((role["suggest"], role["no_trial"]), (False, ["The model itself labelled 50 cases or decided about their labels."]))
+
+    def test_a_model_cannot_decide_a_dispute(self):
+        def disputed(data):
+            for case in data["case"]:
+                case["labels"].append({**case["labels"][0], "by": "second", "verdict": "insufficient" if case["labels"][0]["verdict"] != "insufficient" else "supported", "evidence": [] if case["labels"][0]["verdict"] != "insufficient" else [1]})
+                case["decided"] = {**case["labels"][0], "by": "HELPER"}
+        packet, labels, settled = trial.lock(cases(disputed), seed="a", now=NOW)
+        found = trial.score(settled, labels, given(settled, perfect(labels)))
+        self.assertEqual((found["role"]["suggest"], found["role"]["no_trial"], found["disputed_labels"]), (False, ["The model itself labelled 50 cases or decided about their labels."], 50))
 
     def test_only_requests_have_a_duration(self):
         """A case that was withheld took no time of the model."""
@@ -391,7 +407,7 @@ class TrialCommandTests(AssistCase):
         self.assertEqual((again["answers"], again["earlier_runs"], again["requests"]), (50, 0, 51))
 
     def test_a_crash_between_the_note_and_the_file(self):
-        """The file is one answer behind then. It still belongs to this trial, and the case is asked again."""
+        """The file is one answer behind then. The answer comes from the workspace, and the case is not asked again."""
         self.lock()
         knows = self.knowing()
         self.ask("--limit", "2", fake=Fake(knows), code=3)
@@ -408,9 +424,31 @@ class TrialCommandTests(AssistCase):
         with patch.object(trialing, "_write", broken), self.assertRaises(Gone):
             self.ask(fake=Fake(knows))
         self.assertEqual(len(json.loads(self.answers.read_text(encoding="utf-8"))["answers"]), 4)
-        result = self.ask(fake=Fake(knows))
-        self.assertEqual((result["answers"], result["earlier_runs"]), (50, 0))
+        self.cli("trial", "score", self.config, "--packet", self.folder, "--labels", self.labels, "--answers", self.answers, code=2)
+        self.assertIn("is one answer behind, repeat kazproof trial run first", self.stderr)
+        result = self.ask(fake=(fake := Fake(knows)))
+        self.assertEqual((result["answers"], result["earlier_runs"], len(fake.requests)), (50, 0, 45))
         self.assertEqual(len(json.loads(self.answers.read_text(encoding="utf-8"))["runs"]), 2)
+        self.assertEqual(self.score()["correct"]["count"], 50)
+
+    def test_a_crash_before_the_last_answer_is_in_the_file(self):
+        """Nothing is left to ask then, and the file still has to get it."""
+        self.lock()
+
+        class Gone(BaseException):
+            pass
+        write, written = trialing._write, []
+
+        def broken(path, value):
+            written.append(path)
+            if len(written) == 50:
+                raise Gone
+            write(path, value)
+        with patch.object(trialing, "_write", broken), self.assertRaises(Gone):
+            self.ask(fake=Fake(self.knowing()))
+        fake = Fake(self.knowing())
+        result = self.ask(fake=fake)
+        self.assertEqual((result["answers"], result["earlier_runs"], fake.requests), (50, 0, []))
         self.assertEqual(self.score()["correct"]["count"], 50)
 
     def test_settings_that_change_the_answers(self):
@@ -480,10 +518,95 @@ class TrialCommandTests(AssistCase):
             self.result("assist", "check", self.config, "--permissions", self.elsewhere / "allowed.toml")
         fake = Fake(self.knowing())
         self.assertEqual(self.ask("--limit", "1", fake=fake, code=3)["earlier_runs"], 0)
-        path = self.elsewhere / "allowed.toml"
-        path.write_text(path.read_text(encoding="utf-8").replace('model = "invented"', 'model = "invented-2"'), encoding="utf-8")
+        self.permission('model = "invented"', 'model = "invented-2"')
         self.answers = self.elsewhere / "other.json"
-        self.assertEqual(self.ask("--limit", "1", fake=fake, code=3)["earlier_runs"], 0)
+        result = self.ask("--limit", "1", fake=self.named("another"), code=3)
+        self.assertEqual((result["earlier_runs"], result["other_models"]), (0, ["invented"]))
+        self.assertIn("invented saw these cases as well.", self.score()["role"]["limits"][0])
+
+    def permission(self, old: str, new: str) -> None:
+        path = self.elsewhere / "allowed.toml"
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+    def named(self, model: str) -> Fake:
+        """It knows everything, and its service gives it this name."""
+        knows = self.knowing()
+        return Fake(lambda request: answered(knows(request), model=model))
+
+    def test_another_name_does_not_make_a_model_new(self):
+        """The name is only an alias if the service says so. Words that are taken out change the texts and not the cases."""
+        self.lock()
+        self.ask("--limit", "2", fake=self.named("invented-1"), code=3)
+        for number, (old, new) in enumerate((('model = "invented"', 'model = "invented-latest"'), ("calls = 60", 'words = ["export"]\ncalls = 60')), 1):
+            with self.subTest(new):
+                self.permission(old, new)
+                self.answers = self.elsewhere / f"other{number}.json"
+                result = self.ask("--limit", "2", fake=self.named("invented-1"), code=3)
+                self.assertEqual((result["earlier_runs"], result["other_models"]), (number, []))
+        self.assertIn("Only the first run is blind", " ".join(self.score()["role"]["no_trial"]))
+
+    def test_a_later_run_does_not_spoil_the_first(self):
+        self.lock()
+        self.permission("calls = 60", "calls = 500")
+        self.ask(fake=Fake(self.knowing()))
+        first, self.answers = self.answers, self.elsewhere / "second.json"
+        self.assertEqual(self.ask(fake=Fake(self.knowing()))["earlier_runs"], 1)
+        self.answers = first
+        self.assertEqual(self.score()["earlier_runs"], 0)
+
+    def test_an_older_file_cannot_be_put_back(self):
+        """Otherwise somebody could ask until the answers are right."""
+        self.lock()
+        self.permission("calls = 60", "calls = 500")
+        wrong, right = Fake(verdict("insufficient")), Fake(self.knowing())
+        self.ask("--limit", "1", fake=right, code=3)
+        early = self.answers.read_bytes()
+        self.ask(fake=wrong)
+        self.answers.write_bytes(early)
+        self.ask(fake=right, code=2)
+        self.assertIn("holds an older state of these answers", self.stderr)
+        self.assertEqual(len(right.requests), 1)
+        self.cli("trial", "score", self.config, "--packet", self.folder, "--labels", self.labels, "--answers", self.answers, code=2)
+        self.answers.unlink()
+        self.assertEqual(self.ask(fake=right)["earlier_runs"], 2)
+        self.assertFalse(self.score()["role"]["suggest"])
+
+    def test_answers_of_a_run_that_was_killed_are_not_forgotten(self):
+        """The same run goes on then, so its number tells nothing."""
+        self.lock()
+
+        class Gone(BaseException):
+            pass
+        write, written = trialing._write, []
+
+        def broken(path, value):
+            written.append(path)
+            write(path, value)
+            if len(written) == 5:
+                raise Gone
+        with patch.object(trialing, "_write", broken), self.assertRaises(Gone):
+            self.ask(fake=Fake(verdict("insufficient")))
+        self.answers.unlink()
+        result = self.ask(fake=Fake(self.knowing()))
+        self.assertEqual((result["answers"], result["earlier_runs"]), (50, 1))
+        self.assertIn("Only the first run is blind", " ".join(self.score()["role"]["no_trial"]))
+
+    def test_a_lock_that_somebody_changed(self):
+        """Nobody looks at the labels before they are needed, so the score has to find it."""
+        self.lock()
+        path = self.folder / "lock.json"
+        for old, new in (('"labelers":1', '"labelers":2'), ('"count":50', '"count":49'), ('"name":"invented-help"', '"name":"measured"')):
+            with self.subTest(old):
+                text = path.read_text(encoding="utf-8")
+                self.assertIn(old, text)
+                path.write_text(text.replace(old, new), encoding="utf-8")
+                self.answers = self.elsewhere / f"{old[1:5]}.json"
+                self.ask("--limit", "1", fake=Fake(self.knowing()), code=3)
+                self.cli("trial", "score", self.config, "--packet", self.folder, "--labels", self.labels, "--answers", self.answers, code=2)
+                self.assertIn("the lock does not tell what the labels do", self.stderr)
+                path.write_text(text, encoding="utf-8")
 
     def test_without_a_seed_nobody_knows_the_order(self):
         for name in ("one", "two"):

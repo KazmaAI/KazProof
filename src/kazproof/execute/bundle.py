@@ -31,8 +31,9 @@ def unpack(data: bytes) -> dict[str, bytes]:
             for item in archive:
                 if len(found) >= MOST:
                     raise Broken("too many files came back")
+                item.name.encode("utf-8")  # Every name can be kept as text.
                 if item.isreg() and not item.issparse():  # A sparse file could claim to be larger than what was sent.
                     found[item.name.removeprefix("./")] = archive.extractfile(item).read()
-    except (tarfile.TarError, EOFError, OSError, ValueError, OverflowError) as error:
+    except (tarfile.TarError, EOFError, OSError, ValueError, OverflowError, RecursionError) as error:
         raise error if isinstance(error, Broken) else Broken("what came back is no archive") from None
     return found

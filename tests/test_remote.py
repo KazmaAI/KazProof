@@ -151,13 +151,6 @@ class RemoteTests(unittest.TestCase):
         reply = self.remote().ask(self.ASK)
         self.assertEqual((reply.status, reply.free), ("failed", True))
 
-    def test_the_key_stays_out_of_every_reply(self):
-        for body in (message(f"your key is {KEY}"), json.dumps({"model": KEY, "stop_reason": "refusal", "stop_details": {"category": KEY}}).encode()):
-            reply = self.ask((200, JSON, body))
-            self.assertEqual(reply.status, "invalid")
-            self.assertNotIn(KEY, repr(reply))
-        self.assertNotIn(KEY, repr(self.ask((401, JSON, f"bad key {KEY}".encode()))))
-
     def test_a_key_that_is_missing_or_odd(self):
         for value, told in (("", "not set"), ("two words", "no usable key"), ("a\nb", "no usable key"), ("schlüssel", "no usable key")):
             with self.subTest(told), patch.dict(os.environ, {"MODEL_KEY": value}), self.assertRaisesRegex(InvalidInput, told) as caught:
@@ -179,9 +172,42 @@ class WholeWayTests(AssistCase):
             result = self.result("assist", "run", self.config, "--permissions", path)
         self.assertEqual((result["usage"]["calls"], result["usage"]["input_tokens"], result["usage"]["cost"], {x["answer"] for x in result["proposals"]}), (2, 1400, "0.00148", {"insufficient"}))
         self.assertEqual({h["authorization"] for _, h in web.requests}, {f"Bearer {KEY}"})
-        for path in (self.base / ".kazproof").rglob("*") if (self.base / ".kazproof").exists() else ():
-            if path.is_file():
-                self.assertNotIn(KEY.encode(), path.read_bytes())
+        self.nowhere(KEY)
+
+    def nowhere(self, key: str) -> None:
+        found = [p for p in (self.base / ".kazproof").rglob("*") if p.is_file()]
+        self.assertGreater(len(found), 5)
+        for path in found:
+            data = path.read_bytes()
+            for spelled in (key, key.replace("/", "\\/"), key.replace("/", "\\\\/")):
+                self.assertNotIn(spelled.encode(), data, path.name)
+
+    def test_a_key_that_comes_back_is_kept_nowhere(self):
+        """Not from a service, which can write it in several ways, and not from a program."""
+        key = "sk/very-private+key"
+        usage = {"usage": {"prompt_tokens": 7, "completion_tokens": 4}}
+        told = json.dumps(verdict("insufficient", reason=f"Your key is {key}."))
+        for status, body in ((200, json.dumps({**usage, "choices": [{"finish_reason": "stop", "message": {"content": told}}]}).replace("/", "\\/")), (200, json.dumps({**usage, "choices": [{"finish_reason": "stop", "message": {"content": told}}]})),
+                             (200, json.dumps({**usage, "model": key, "choices": [{"finish_reason": "length", "message": {}}]})), (401, f"bad key {key}"), (500, f"bad key {key}")):
+            with self.subTest(status=status, body=body[:60]):
+                web = Web({"/v1/chat/completions": (status, JSON, body)})
+                self.addCleanup(web.close)
+                self.check_key(key, f'kind = "chat"\naddress = "{web.address}/v1/chat/completions"\nprivate = true\n')
+                self.assertEqual({h["authorization"] for _, h in web.requests}, {f"Bearer {key}"})
+        program = self.elsewhere / "service.py"
+        for body in ('{"schema": 1, "status": "failed", "detail": "key %s was refused"}', '{"schema": 1, "status": "busy", "detail": "%s", "wait": 900}', '{"schema": 1, "status": "answered", "model": "%s", "text": "{}"}', "%s"):
+            with self.subTest(body):
+                program.write_text(f"import os\nprint({body!r} % os.environ['MODEL_KEY'].replace('/', chr(92) + '/'))\n", encoding="utf-8")
+                self.check_key(key, f'kind = "command"\ncommand = {json.dumps([sys.executable, "-I", str(program)])}\n')
+
+    def check_key(self, key: str, kind: str) -> None:
+        path = self.permit(f'name = "service"\n{kind}model = "m"\nkey = "MODEL_KEY"\nsimulated = true\nretention = "Invented."\ncost = "1"\ncurrency = "USD"\nprice_input = "1"\nprice_output = "1"\n')
+        with patch.dict(os.environ, {"MODEL_KEY": key}):
+            text = self.cli("assist", "run", self.config, "--permissions", path, "--again", code=None)
+        said = text + self.stderr + self.cli("assist", "list", self.config, code=None) + self.cli("assist", "usage", self.config, "--json")
+        self.assertIn("the answer repeated the key, so it was thrown away", said)
+        self.assertNotIn(key, said.replace("\\", ""))
+        self.nowhere(key)
 
 
 if __name__ == "__main__":

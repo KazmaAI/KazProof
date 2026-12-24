@@ -41,8 +41,18 @@ class CitationTests(unittest.TestCase):
         self.assertEqual(self.statuses(cite("E2", "180")), ["altered"])  # A part of a number is another number.
         self.assertEqual(self.statuses(cite("E2", "Newest first")), ["altered"])  # It stands in the other passage.
 
+    def test_a_part_of_a_number_is_another_number(self):
+        for text, cut, whole in (("It stops after 1,500 rows.", ("after 1", "500 rows", "500"), ("1,500", "after 1,500")), ("It takes 2.5 s", ("2", "5 s", "takes 2"), ("2.5", "takes 2.5 s")), ("offset = -5", ("5",), ("-5", "offset = -5")),
+                                 ("-5 is the lowest", ("5 is",), ("-5 is",)), ("المدة ١٫٥ ساعة", ("١", "٥ ساعة"), ("١٫٥ ساعة",)), ("It has 1’000 rows", ("000 rows",), ("1’000",)),
+                                 ("It has 1\u202f500 rows", ("500 rows", "has 1"), ("1\u202f500", "1 500 rows")), ("In 2027 500 people came", (), ("500 people", "In 2027")),
+                                 ("After 30. 5 more follow, 3-5 rows, (7) or 8.", (), ("30", "After 30", "5 more", "5 rows", "7", "8", "5 rows, (7) or 8")), ("2027-08-31", (), ("08-31", "2027"))):
+            for quotes, status in ((cut, "altered"), (whole, "verbatim")):
+                for quote in quotes:
+                    with self.subTest(text=text, quote=quote):
+                        self.assertEqual(self.statuses(cite("E1", quote), passages=(Passage("quote", text),)), [status])
+
     def test_passages_that_were_never_shown(self):
-        for name in ("E3", "E0", "e1", "1", "", "export.py"):
+        for name in ("E3", "E0", "e1", "1", "", " ", "\n", "export.py"):
             with self.subTest(name):
                 self.assertEqual(self.statuses(cite(name, "Newest first")), ["unknown"])
 

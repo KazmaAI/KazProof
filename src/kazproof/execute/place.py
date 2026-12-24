@@ -28,6 +28,7 @@ LABEL = "kazproof.workspace"
 NOBODY = 65534  # the user in a container, who owns no file of this computer
 PATIENCE = 30  # seconds for a question to the program that isolates
 STARTING = 20  # seconds that a place gets to start and to pack its results, besides the limit of the permission
+LATE = 3  # seconds in which a run that was stopped can still appear
 GONE = 15  # seconds until a place that was told to end has to be gone
 FRAME = 256 * 1024  # what the archive needs around the files that come back
 MOUNTS = r"/|/(proc|dev|sys)(/.*)?|/work|/tmp"  # what belongs to every place. Anything else would be a folder of this computer
@@ -85,7 +86,7 @@ class Facts:
 
     def number(self, name: str) -> int | None:
         value = self.one(name)
-        return int(value) if value is not None and re.fullmatch(r"\d{1,18}", value) else None
+        return int(value) if value is not None and re.fullmatch(r"[0-9]{1,18}", value) else None
 
 
 def _at_most(facts: Facts, name: str, limit: int, told: str) -> str:
@@ -107,7 +108,7 @@ def common(facts: Facts, rule: Execution, variables: Collection[str], mounts: st
         wrong.append(f"it can write to {', '.join(sorted(set(found)))}")
     for folder in (WORK, "/tmp"):
         size = next((v.partition(" ")[2] for v in facts.all("storage") if v.partition(" ")[0] == folder), "")
-        if not size.isdigit() or int(size) > rule.disk * 1024:
+        if not re.fullmatch(r"[0-9]{1,18}", size) or int(size) > rule.disk * 1024:
             wrong.append(f"its storage in {folder} is not limited")
     if unknown := sorted(set(facts.all("variable")) - {*VARIABLES, *variables}):
         wrong.append(f"it sees variables that are not its own, such as {unknown[0][:60]}")
@@ -154,8 +155,8 @@ class Place:
     def problems(self, facts: Facts) -> list[str]:
         raise NotImplementedError
 
-    def clean(self, name: str) -> str:
-        """Remove what is left of a run, and look whether it is gone. Returns what is not."""
+    def clean(self, name: str, *, late: bool = False) -> str:
+        """Remove what is left of a run, and look whether it is gone. Returns what is not. `late` if the run was stopped, because its place can still be in the making then."""
         raise NotImplementedError
 
     def leftovers(self) -> list[str]:
@@ -239,12 +240,13 @@ class Docker(Place):
             return [f"unknown, docker does not answer: {found.missing or found.stopped or _line(found.err)}"]
         return found.out.decode("utf-8", "replace").split()
 
-    def clean(self, name: str) -> str:
-        until = time.monotonic() + GONE
-        while left := self._present(f"name=^/?{name}$"):
-            self.asked("rm", "--force", "--volumes", name)
-            if time.monotonic() > until:
-                return f"the container {name} is still there ({left[0]})"
+    def clean(self, name: str, *, late: bool = False) -> str:
+        until, sure = time.monotonic() + GONE, time.monotonic() + (LATE if late else 0)
+        while (left := self._present(f"name=^/?{name}$")) or time.monotonic() < sure:
+            if left:
+                self.asked("rm", "--force", "--volumes", name)
+                if time.monotonic() > until:
+                    return f"the container {name} is still there ({left[0]})"
             time.sleep(0.2)
         return ""
 
@@ -285,7 +287,7 @@ class Bubblewrap(Place):
         return [*common(facts, rule, (), r"/(usr|bin|sbin|lib|lib32|lib64)(/.*)?|/etc/(alternatives|ld\.so\.cache)"), *(x for x in (_at_most(facts, "address", rule.memory * MIB, "its memory"), _at_most(facts, "processes", rule.processes, "the number of its processes"),
                                                         _at_most(facts, "cpu", rule.seconds, "its computing time")) if x)]
 
-    def clean(self, name: str) -> str:
+    def clean(self, name: str, *, late: bool = False) -> str:
         """Every process of the sandbox ends with its first one. The name stands in the command of all that could be left."""
         until = time.monotonic() + GONE
         while left := _running(name):

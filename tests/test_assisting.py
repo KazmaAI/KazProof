@@ -288,6 +288,19 @@ class ReviewWorkTests(AssistCase):
                 reasons, _ = self.reasons(answered(text), "--again")
                 self.assertTrue(all("cannot be used" in x and told in x for x in reasons), reasons)
 
+    def test_an_answer_with_odd_signs_is_paid_once(self):
+        """It cannot be kept as it is. The request is settled, and the next statement gets its turn."""
+        for odd in (verdict("supported", ("E1", "x"), reason="bad \ud800"), verdict("supported", (" ", "x")), verdict("supported", ("E1", "\udfff"))):
+            with self.subTest(odd=odd):
+                self.permit()
+                fake = Fake(answered(json.dumps(odd)))  # Escaped, as a service writes it.
+                result = self.assist("--again", fake=fake)
+                self.assertEqual((len(fake.requests), {x["outcome"] for x in result["proposals"]}, len(result["proposals"])), (2, {"unresolved"}, 2))
+                self.assertNotIn("sent", [x["status"] for x in self.result("assist", "usage", self.config)["requests"]])
+        broken = Reply("failed", detail="half \ud800", model="m\udfff", raw=b"x")
+        self.assist("--again", fake=Fake(broken))
+        self.assertIn("half ?", {x["detail"] for x in self.result("assist", "usage", self.config)["requests"]})
+
     def test_a_model_that_cannot_tell(self):
         reasons, _ = self.reasons(answered(verdict("unclear", reason="Too short.")))
         self.assertEqual(reasons, ["The model cannot tell. Too short."] * 2)

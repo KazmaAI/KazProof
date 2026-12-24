@@ -21,6 +21,8 @@ def problem(value: Any, schema: Mapping[str, Any], where: str = "answer") -> str
         return f"{where} is no {schema['type']}"
     if "enum" in schema and value not in schema["enum"]:
         return f"{where} is none of {', '.join(schema['enum'])}"
+    if isinstance(value, str) and any("\ud800" <= x <= "\udfff" for x in value):
+        return f"{where} holds half of a sign"
     if isinstance(value, str) and len(value) > LONGEST:
         return f"{where} is longer than {LONGEST} characters"
     if isinstance(value, list):

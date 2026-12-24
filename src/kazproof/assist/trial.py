@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from ..domain.errors import InvalidInput
 from ..domain.records import Question as Asks
-from ..domain.wire import Count, Digest, Positive, Structure, Text, Time, build, digest, plain
+from ..domain.wire import Digest, Positive, Structure, Text, Time, build, digest, plain
 from . import checks, prose, redact, tasks
 from .contract import Question
 
@@ -179,7 +179,6 @@ class Answers(Structure):
     simulated: bool
     currency: str
     runs: tuple[Text, ...]  # more than one if it was continued
-    earlier: Count  # Runs of the same model with the same cases that are not part of this one.
     complete: bool
     answers: tuple[Answer, ...] = ()
 
@@ -231,6 +230,11 @@ def question(case: Case | Blind) -> Question:
     return replace(asked, purpose="trial")
 
 
+def shape(case: Blind) -> str:
+    """The case itself, whatever its name and place are in a trial."""
+    return digest([case.question, case.text, case.under, case.holds_for, case.passages])
+
+
 def blinded(labels: Labels) -> Packet:
     """The cases without everything that a person said about them."""
     return Packet(schema=1, case=tuple(Blind(id=k.id, question=k.case.question, text=k.case.text, under=k.case.under, holds_for=k.case.holds_for, passages=k.case.passages) for k in labels.keys))
@@ -244,7 +248,11 @@ def lock(cases: Cases, *, seed: str, now: str) -> tuple[Packet, Labels, Lock]:
     size = len(str(len(chosen)))
     labels = Labels(schema=1, name=cases.name, seed=seed, keys=tuple(Key(id=f"case-{n:0{size}d}", case=c) for n, c in enumerate(chosen, 1)))
     packet = blinded(labels)
-    return packet, labels, Lock(schema=1, name=cases.name, locked_at=now, cases=digest(packet), labels=digest(labels), rules=rules(), count=len(chosen), labelers=min(len(c.labels) for c in chosen))
+    return packet, labels, _settled(labels, now, rules())
+
+
+def _settled(labels: Labels, now: str, by: str) -> Lock:
+    return Lock(schema=1, name=labels.name, locked_at=now, cases=digest(blinded(labels)), labels=digest(labels), rules=by, count=len(labels.keys), labelers=min(len(k.case.labels) for k in labels.keys))
 
 
 def usable(case: Case, verdict: str, citations: Sequence[Mapping[str, Any]]) -> tuple[tuple[Any, ...], str]:
@@ -263,8 +271,8 @@ def _middle(values: Sequence[Decimal], share: Decimal) -> str | None:
     return str(ordered[max(0, ceil(share * len(ordered)) - 1)]) if ordered else None
 
 
-def score(settled: Lock, labels: Labels, given: Answers) -> dict[str, Any]:
-    """Compare every answer with its label. What is missing or unusable counts as a mistake."""
+def score(settled: Lock, labels: Labels, given: Answers, *, earlier: int = 0, others: Sequence[str] = ()) -> dict[str, Any]:
+    """Compare every answer with its label. What is missing or unusable counts as a mistake. `earlier` counts runs in which the same model saw one of the cases before, and `others` are models that did."""
     said = {a.id: a for a in given.answers}
     rows, valid, applicable, invented, cited, missing = [], 0, 0, 0, 0, 0
     for key in labels.keys:
@@ -292,19 +300,19 @@ def score(settled: Lock, labels: Labels, given: Answers) -> dict[str, Any]:
         "without_verdict": _share(sum(not x["usable"] for x in rows), total), "citations": {**_share(applicable, cited), "verbatim": valid, "invented": invented, "missing": missing},
         "slices": slices, "seconds": {"median": _middle(seconds, Decimal("0.5")), "p95": _middle(seconds, Decimal("0.95"))}, "requests": sum(a.requests for a in given.answers), "repeated": sum(max(0, a.requests - 1) for a in given.answers),
         "input_tokens": sum(a.input_tokens for a in given.answers), "output_tokens": sum(a.output_tokens for a in given.answers), "estimated": sum(a.estimated for a in given.answers), "cost": str(cost), "currency": given.currency,
-        "own_labels": sum(any(x.by.casefold() in (given.provider.casefold(), given.model.casefold()) for x in k.case.labels) for k in labels.keys),
+        "own_labels": sum(any(x.by.casefold() in (given.provider.casefold(), given.model.casefold()) for x in (*k.case.labels, *([k.case.decided] if k.case.decided else []))) for k in labels.keys),
         "cost_per_correct": str((cost / right).quantize(Decimal("0.000001"))) if right else None, "disputed_labels": sum(k.case.decided is not None for k in labels.keys), "causes": len({k.case.cause.casefold() for k in labels.keys}),
     }
-    return {"trial": settled.name, "locked_at": settled.locked_at, "provider": given.provider, "model": given.model, "simulated": given.simulated, "earlier_runs": given.earlier, "labelers": settled.labelers, **result, "role": _role(settled, given, result), "rows": rows}
+    return {"trial": settled.name, "locked_at": settled.locked_at, "provider": given.provider, "model": given.model, "simulated": given.simulated, "earlier_runs": earlier, "other_models": list(others), "labelers": settled.labelers, **result, "role": _role(settled, given, result, earlier, others), "rows": rows}
 
 
-def _role(settled: Lock, given: Answers, result: Mapping[str, Any]) -> dict[str, Any]:
+def _role(settled: Lock, given: Answers, result: Mapping[str, Any], earlier: int, others: Sequence[str]) -> dict[str, Any]:
     """What the model may be used for. The strongest answer is that it may suggest something to people."""
     no_trial = [told for told, so in (
         ("The provider is simulated, so this shows only that the procedure works.", given.simulated),
         ("Only one person labelled the cases. A trial needs two who did not talk about them.", settled.labelers < 2),
-        (f"The model itself labelled {result['own_labels']} cases.", result["own_labels"] > 0),
-        (f"The same model saw these cases in {given.earlier} earlier runs. Only the first run is blind.", given.earlier > 0),
+        (f"The model itself labelled {result['own_labels']} cases or decided about their labels.", result["own_labels"] > 0),
+        (f"The same model saw these cases in {earlier} earlier runs. Only the first run is blind.", earlier > 0),
         ("Not every case was asked.", not given.complete)) if so]
     share = lambda name: Decimal(result[name]["count"]) / result[name]["of"] if result[name]["of"] else Decimal(0)  # noqa: E731
     missed = [told for told, so in (
@@ -316,7 +324,7 @@ def _role(settled: Lock, given: Answers, result: Mapping[str, Any]) -> dict[str,
     weak = [x["title"] for x in result["slices"].values() if Decimal(x["count"]) < FLOORS["slice"] * x["of"]]
     fit = not no_trial and not missed
     return {"suggest": fit, "except": weak if fit else [], "no_trial": no_trial, "missed": missed,
-            "limits": ["Every suggestion needs the decision of a person.", "Nothing here allows closing a finding, approving a baseline or skipping a review."]}
+            "limits": [*([f"{', '.join(others)} saw these cases as well. The best of several results looks better than the model is."] if others else []), "Every suggestion needs the decision of a person.", "Nothing here allows closing a finding, approving a baseline or skipping a review."]}
 
 
 def read(kind: type, data: Any, where: str) -> Any:
@@ -332,6 +340,8 @@ def matching(settled: Lock, *, packet: Packet | None = None, labels: Labels | No
         raise InvalidInput("the cases are not those that were locked")
     if labels is not None and (digest(labels) != settled.labels or digest(blinded(labels)) != settled.cases):
         raise InvalidInput("the labels are not those that were locked")
+    if labels is not None and settled != _settled(labels, settled.locked_at, settled.rules):
+        raise InvalidInput("the lock does not tell what the labels do, somebody changed it")
     if settled.rules != rules():
         raise InvalidInput("the instructions or the rules for scoring changed after the cases were locked, lock them again and use new cases")
 
