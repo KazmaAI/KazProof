@@ -167,7 +167,7 @@ Add `--open` to see it at once in your browser. The files lie in `reports/dashbo
 | History | How many findings were outstanding at the end of each day, and every state that was frozen or approved |
 | Sources | Who owns each source, how old its last reading is and whether it was complete |
 
-The page is a file. It holds no program, contacts nothing and changes nothing. It shows the moment in which it was made and says how to make it again, so run the command after each audit. To correct, decide or approve something, use the commands that stand in it.
+The page is a file. It holds no program, contacts nothing and changes nothing. It shows the moment in which it was made and says how to make it again, so run the command after each audit. To correct, decide or approve something, use the commands that stand in it, or do it in [the window](WINDOW.md).
 
 A page for others needs a folder of its own, so that it never replaces yours.
 

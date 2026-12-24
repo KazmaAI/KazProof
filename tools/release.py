@@ -199,7 +199,7 @@ def guides(release: Path, about: dict) -> str:
     """Pages and samples only, and no link that ends nowhere."""
     held = opened(release / f"kazproof-{about['version']}-guides.zip")
     for name in held:
-        need(re.fullmatch(r"docs/[A-Z-]+\.md", name) or name.startswith("examples/") and (name.endswith(SAMPLES) or name.endswith("/integrations/pre-commit")) and not re.search(r"(?:^|/)[._]", name), f"the guides hold {name}")
+        need(re.fullmatch(r"docs/[A-Z-]+(?:\.ar)?\.md", name) or name.startswith("examples/") and (name.endswith(SAMPLES) or name.endswith("/integrations/pre-commit")) and not re.search(r"(?:^|/)[._]", name), f"the guides hold {name}")
     folders = {"/".join(name.split("/")[:n]) for name in held for n in range(1, name.count("/") + 1)}
     links = 0
     for name, data in held.items():
