@@ -219,6 +219,16 @@ REFUSALS = {
     "this file is not there any more": "لم يعد هذا الملف موجودًا.",
     "this address belongs to KazProof on this computer": "هذا العنوان خاص بـ KazProof على هذا الجهاز.",
     "open KazProof again, this page belongs to an earlier start": "افتح KazProof من جديد. تخص هذه الصفحة تشغيلًا سابقًا.",
+    # Prompts for an agent
+    "choose a folder or file with its whole path": "اختر مجلدًا أو ملفًا بمساره الكامل.",
+    'a path cannot stand in a prompt. It has more than {n} characters, or it holds a sign that is not visible, changes the direction of the text, or has a meaning in a terminal, such as a quotation mark, $ or `. Rename the folder or choose another one': "لا يمكن وضع هذا المسار في النص، لأنه أطول من {0} حرف أو فيه رمز غير مقبول. اختر مكانًا آخر.",
+    "this folder holds {x} packages of KazProof, and a release has exactly one. Choose the folder with the files of one release": "يجب أن يحتوي المجلد على حزمة واحدة من KazProof. اختر المجلد الذي فيه ملفات إصدار واحد.",
+    "the package in this folder has no name of a release of KazProof": "اسم الحزمة في هذا المجلد ليس اسم إصدار من KazProof.",
+    "the package does not fit the checksums of its release. Do not install it, and get the files again": "لا تطابق الحزمة بصمات إصدارها. لا تثبّتها، واحصل على الملفات من جديد.",
+    "this folder holds no file {x}. Choose the folder with all files of the release": "لا يوجد الملف «{0}» في هذا المجلد. اختر المجلد الذي فيه كل ملفات الإصدار.",
+    "{x} is too large for a list of the release": "الملف «{0}» أكبر من أن يكون قائمة للإصدار.", "{x} is no text": "الملف «{0}» ليس نصًا.",
+    "this project was not checked yet, so there is nothing to explain. Choose the task first": "لم يُفحص هذا المشروع بعد، فلا شيء يمكن شرحه. ابدأ الفحص أولًا.",
+    "only a project that was checked can be explained. Name its project file": "لا يمكن شرح إلا مشروع جرى فحصه. اختر ملف مشروعه.", "the earlier audit is a folder or a ZIP file on this computer": "التدقيق السابق مجلد أو ملف ZIP على هذا الجهاز.",
     # What a folder can be refused for
     "{x} holds a sign that cannot stand in a project, such as a line break, or it is too long. Rename the folder or name another one": "في «{0}» رمز لا يمكن استخدامه، أو أن الاسم طويل جدًا. غيّر اسم المجلد أو اختر مجلدًا آخر.",
     "{x} is no whole path, such as C:/work/docs or /home/kim/docs": "«{0}» ليس مسارًا كاملًا.",
