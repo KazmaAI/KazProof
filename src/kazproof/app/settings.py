@@ -120,7 +120,7 @@ def pair(config: Path, *, permissions: Path | None = None, state_dir: Path | Non
     changes = pairs.edits_of(project, names, found)
     after = _changed(raw, json.dumps(changes)) if changes else raw
     now, would = pairs.told(project, names), pairs.told(seen(after), names)
-    result: dict[str, Any] = {"file": path.name, "digest": digest_bytes(raw), "project": project.project, "now": now, "found": {"translations": found.rows, "edits": changes, **would} if found.rows else None, "written": False}
+    result: dict[str, Any] = {"file": path.name, "digest": digest_bytes(raw), "project": project.project, "now": now, "found": {"translations": found.rows, "edits": changes, **would} if found.rows else None, "first": "" if found.rows or project.translations or len(project.languages) < 2 else pairs.better_first(project, names), "written": False}
     if edits is not None:
         return Outcome("settings pairs", {**result, "tried": pairs.told(seen(_changed(raw, edits)), names)}, pairs.lines_of(*_both(pairs.told(seen(_changed(raw, edits)), names))))
     if take or apart:
@@ -135,6 +135,8 @@ def pair(config: Path, *, permissions: Path | None = None, state_dir: Path | Non
     lines = [_standing(project, now), *pairs.lines_of(*_both(now))]
     if found.rows:
         lines += ["", "By their names these belong together" + (" too" if project.translations else ""), *pairs.lines_of(*_both(would)), "Compare them with each other with --take, or say with --none that they do not belong together"]
+    if result["first"]:
+        lines.append(f"By their names they belong together if {result['first']} is the main language, because a page without a sign counts as {project.languages[0]} now. Put {result['first']} first in the languages of the project")
     lines += [f"Not every name was read in {x}" for x in now["more"]] + [f"The names in {x} are not known. Name the permission file with --permissions, or capture it first" for x in now["unknown"]]
     return Outcome("settings pairs", result, lines)
 

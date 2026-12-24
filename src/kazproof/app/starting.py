@@ -198,7 +198,7 @@ def counted(path: Path, most: int = 20_000, seconds: float = 2.0) -> dict[str, A
     while pending:
         try:
             with os.scandir(folder := pending.pop()) as listing:
-                within = {x.casefold() for x in folder.relative_to(path).parts}
+                within = folder.relative_to(path).as_posix()
                 for item in listing:
                     info = item.stat(follow_symlinks=False)
                     if stat.S_ISDIR(info.st_mode) and not is_link(info) and not select.ignored_directory(item.name, ()):
@@ -207,7 +207,7 @@ def counted(path: Path, most: int = 20_000, seconds: float = 2.0) -> dict[str, A
                         kind = media_type(item.name)
                         told["documents" if kind in PAGES or kind in TRANSCRIBERS else "foreign" if kind in FOREIGN else "other"] += 1
                         if kind in PAGES or kind in TRANSCRIBERS:
-                            found |= {x for x in SAMPLES if x in within or x in item.name.casefold().split(".")[1:-1]}  # As in the patterns of a new project.
+                            found |= {x for x in SAMPLES if x not in found and any(s.sure for s in naming.slots(f"{within}/{item.name}".removeprefix("./"), x))}  # As the patterns of a new project are made.
                     if sum(told.values()) >= most or time.monotonic() > until:
                         return result(True)
         except OSError:
@@ -261,25 +261,18 @@ def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...]
     if permissions is not None:
         apart(permissions, place)
         allowed = PERMISSIONS.format(name=canonical(name)) + "".join(_folder(ident, reached(x.path)) for ident, x in sources if x)
-        allowed_ = parse_permissions(allowed.encode("utf-8"), name, place)
-        _readable(replace(project, permissions=allowed_), clock)
-    names, found = pairs.Names(), naming.Found()
+        _readable(replace(project, permissions=parse_permissions(allowed.encode("utf-8"), name, place)), clock)
+    found, seen = _matched(name, languages, moment, sources, place)
     if named and len(languages) > 1:
-        names = pairs.names_of(replace(project, permissions=allowed_), clock)
-        found = pairs.proposed(project, names)
         if pair and not found.rows:
-            raise InvalidInput("no page belongs to a page in another language by its name. Leave out --pairs, and describe them later with kazproof settings pairs or [[translations]]")
+            raise InvalidInput(f"by their names pages belong together only if {seen['first']} is the main language. Name --language {seen['first']} first" if seen["first"] else "no page belongs to a page in another language by its name. Leave out --pairs, and describe them later with kazproof settings pairs or [[translations]]")
         text = _project(name, tuple(languages), moment, sources, found.locales, found.rows if pair else [], apart=pair is False)
         project = parse_project(text.encode("utf-8"), place)
     elif pair is False:
         text = _project(name, tuple(languages) or ("en",), moment, sources, apart=True)
         project = parse_project(text.encode("utf-8"), place)
-    if found.rows and not pair:  # What a yes would bring.
-        seen = pairs.told(parse_project(_project(name, tuple(languages), moment, sources, found.locales, found.rows).encode("utf-8"), place), names)
-    else:
-        seen = pairs.told(project, names)
     told = {"project": project.project, "folder": folder.name, "sources": [s.id for s in project.sources], "outside": [ident for ident, x in sources if x], "dry_run": dry_run, "pairs": {**seen, "found": bool(found.rows), "taken": bool(pair)}}
-    about = [*_tongues(sources, languages), *_paired(told["pairs"], pair, languages, f"{_command('settings pairs', folder)}{_allowed(permissions)}")]
+    about = [*_tongues(sources, languages), *_paired(told["pairs"], pair, languages, f"{_command('settings pairs', folder)}{_allowed(permissions)}", bool(named))]
     if dry_run:
         return Outcome("new", told, [f"Would make {folder.name} with a project file and an empty workspace. Nothing was written.", *_reading(sources), *about])
     if permissions is not None:
@@ -302,6 +295,30 @@ def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...]
         raise
     workspace.init(place / FILE, actor=actor, clock=clock)
     return Outcome("new", told, [*_next(folder, sources, languages, governing, permissions, example), *about])
+
+
+def _matched(name: str, languages: Sequence[str], moment: str, sources: Sequence[tuple[str, Place | None]], base: Path) -> tuple[naming.Found, dict[str, Any]]:
+    """The pages of the named folders by their names, what belongs together, and how many pages that covers."""
+    names = pairs.Names()
+    if len(languages) < 2 or not any(x for _, x in sources):
+        return naming.Found(), {"declared": False, "languages": [], "rows": [], "more": [], "unknown": [], "first": ""}
+    project = parse_project(_project(name, tuple(languages), moment, sources).encode("utf-8"), base)
+    places = {ident: found for ident, x in sources if x and isinstance(found := reached(x.path), Path)}
+    for source in project.sources:
+        if source.id in places:
+            names.pages[source.id], whole = pairs.names_in(replace(source, root=places[source.id]))
+            names.more += [] if whole else [source.id]
+    found = pairs.proposed(project, names)
+    seen = pairs.told(parse_project(_project(name, tuple(languages), moment, sources, found.locales, found.rows).encode("utf-8"), base), names)
+    return found, {**seen, "first": "" if found.rows else pairs.better_first(project, names)}
+
+
+def paired(documents: Sequence[Place], deciding: Sequence[Place], languages: Sequence[str]) -> dict[str, Any]:
+    """The same that `kazproof new --dry-run` tells about pages in two languages, before there is a place for the new folder."""
+    if found := obstacles([x.path for x in (*documents, *deciding)]):
+        raise InvalidInput(str(found[0]))
+    found, seen = _matched(UNNAMED, languages, canonical(utc_text(system_clock())), [*_sources("documents", documents, True), *_sources("governing", deciding, False)], Path.cwd())
+    return {**seen, "found": bool(found.rows)}
 
 
 def _write(path: Path, content: str) -> None:
@@ -329,19 +346,21 @@ def _tongues(sources: Iterable[tuple[str, Place | None]], languages: Sequence[st
     return [f"{x.path.name} looks like a folder in {tag}. If everything in it is, write {tag}={x.path}" for _, x in sources if x and not x.language and len(languages) > 1 and (tag := naming.language_of_folder(x.path.absolute().parts, languages))]
 
 
-def _paired(seen: Mapping[str, Any], pair: bool | None, languages: Sequence[str], command: str) -> list[str]:
+def _paired(seen: Mapping[str, Any], pair: bool | None, languages: Sequence[str], command: str, looked: bool) -> list[str]:
     """What the names tell about versions of one page. Nothing is compared as such before somebody said yes."""
-    if len(languages) < 2 or not seen["languages"] and not seen["found"]:
+    if len(languages) < 2 or not looked and pair is None:
         return []
     if pair is False:
         return ["", "No page is compared with a page in another language, as you said. Change it with kazproof settings pairs"]
-    lines = ["", *pairs.lines_of(seen["languages"], seen["rows"])]
+    lines = ["", *(pairs.lines_of(seen["languages"], seen["rows"]) or [f"By their names all pages are in {languages[0]}"])]
     if seen["more"]:
         lines.append(f"Not every name was read in {', '.join(seen['more'])}, so there can be more")
     if pair:
         return [*lines, "Each of these pairs is compared, sentence by sentence"]
     if seen["found"]:
         return [*lines, "They are not compared with each other yet, because names are only a hint. If they belong together, add --pairs yes, or say it later with:", f"   {command} --take"]
+    if seen["first"]:
+        return [*lines, f"By their names they belong together if {seen['first']} is the main language, because a page without a sign counts as {languages[0]} now. Name --language {seen['first']} first"]
     return [*lines, "By their names no page belongs to a page in another language, so they are not compared with each other"]
 
 

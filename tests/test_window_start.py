@@ -322,6 +322,20 @@ class ActionTests(PageCase):
         self.assertEqual(text(self.mine / "My check/project.toml"), text(same / "project.toml"))
         self.assertEqual(Path(plan["permissions"]).read_text(encoding="utf-8"), (self.base / "allowed.toml").read_text(encoding="utf-8"))
 
+    def test_documents_in_two_languages_are_those_of_the_console(self):
+        self.write("Company/Help/ar/returns.md", "# الإرجاع\n\nيمكنك إرجاع المنتج خلال 9 أيام.\n")
+        self.write("Company/Help/other.md", PAGE)
+        given = {k: v for k, v in self.given(languages=["en", "ar"]).items() if k in ("documents", "deciding", "languages")}
+        found = self.ask("folders.pairs", **given)
+        self.assertEqual((found["found"], [(x["originals"], x["paired"], x["without"], x["alone"]) for x in found["languages"]]), (True, [(2, 1, 1, 0)]))
+        self.assertEqual(list(self.mine.iterdir()), [])
+        words = ["new", self.base / "same", "--documents", self.docs, "--decided-by", self.rules, "--language", "en", "--language", "ar", "--permissions", self.base / "allowed.toml"]
+        self.assertEqual({k: v for k, v in self.result(*words, "--dry-run")["pairs"].items() if k != "taken"}, found)
+        for n, (answer, pairs) in enumerate((("yes", 1), ("no", 0), (None, 0))):
+            made = load_project(Path(self.made(name=f"check {n}", languages=["en", "ar"], **({"pairs": answer} if answer else {}))["path"]))
+            self.assertEqual((len(made.translations), made.apart), (pairs, answer == "no"))
+        self.assertEqual(self.ask("folders.pairs", **{**given, "languages": ["en"]})["found"], False)
+
     def test_the_folder_keeps_what_was_read_and_the_page_says_so(self):
         """Whoever takes the folder for harmless would hand the text of the documents to others."""
         told = self.made()
@@ -601,7 +615,7 @@ class TextTests(unittest.TestCase):
         """These names are put together while the page runs, so no search finds them."""
         kinds = {*(f"why.{x}" for x in (*starting.OBSTACLES, "none", "broken", "unnamed")), *(f"state.{x}" for x in ("gone", "broken", "permissions", "folders")),
                  *(f"pick.{x}" for x in (*start.ENDINGS, "home", "desktop", "documents", "downloads")), *(f"import.{x}" for x in ("claims", "findings", "withdrawn", "pages", "groups")),
-                 *(x + more for x in ("documents", "decides", "languages", "place", "summary") for more in ("", ".title")), "done.failed", "done.stopped"}
+                 *(x + more for x in ("documents", "decides", "languages", "pairs", "place", "summary") for more in ("", ".title")), "done.failed", "done.stopped", "pairs.yes", "pairs.no", *(f"summary.pairs.{x}" for x in ("yes", "no", "none"))}
         for language, texts in TEXTS.items():
             self.assertEqual({x for x in kinds if f"start.{x}" not in texts}, set(), language)
 
@@ -844,6 +858,83 @@ class BrowserTests(PageCase):
         self.press("pick.take", "dialog.picker button")
         self.page.wait("document.querySelectorAll('#page .card').length === 1")
         self.assertIn(str(self.rules), self.page.text("#page .card"))
+        self.fine()
+
+    def two(self, language: str = "en") -> None:
+        self.write("Company/Help/ar/returns.md", "# الإرجاع\n\nيمكنك إرجاع المنتج خلال 9 أيام.\n")
+        self.open("/", language=language)
+        self.begin()
+        self.page.js("document.querySelectorAll('.choice input')[1].click()")
+        self.press("next")
+        self.at("/new/languages")
+        self.page.js("[...document.querySelectorAll('.choice input[type=checkbox]:not(:checked)')].forEach((x) => x.click())")
+        self.press("next")
+        self.at("/new/pairs")
+
+    def test_documents_in_two_languages_are_shown_and_a_person_answers(self):
+        for language in ("en", "ar"):
+            self.two(language)
+            if language == "ar":  # The window is in Arabic, and what has no sign is in English.
+                self.page.click("#page button", self.text("pairs.first.do", first="الإنجليزية"))
+                self.page.wait("!!document.querySelector('#page table')")
+            for path in ("Help/returns.md", "Help/ar/returns.md"):
+                self.assertIn(path, self.page.text("#page table"))
+            self.press("next")
+            self.says("pairs.missing")
+            self.page.js("document.querySelector('input[value=yes]').click()")
+            self.press("next")
+            self.at("/new/place")
+            self.page.fill(".path input", str(self.mine))
+            self.page.fill("#page .field input", f"check {language}")
+            self.press("next")
+            self.at("/new/summary")
+            self.says("summary.pairs.yes")
+            self.press("summary.go")
+            self.at("/new/done")
+            spec, = load_project(self.mine / f"check {language}/project.toml").translations
+            self.assertEqual(spec.original, "en")
+            self.fine()
+
+    def test_an_answer_counts_only_for_what_was_shown(self):
+        self.two()
+        self.page.js("document.querySelector('input[value=no]').click()")
+        self.press("next")
+        self.at("/new/place")
+        self.press("back")
+        self.at("/new/pairs")
+        self.assertTrue(self.page.js("document.querySelector('input[value=no]').checked"))
+        self.press("back")
+        self.at("/new/languages")
+        self.page.js("[...document.querySelectorAll('input[type=radio]')].find((x) => !x.checked).click()")
+        self.press("next")
+        self.at("/new/pairs")
+        self.assertEqual(self.page.js("document.querySelectorAll('input[type=radio]:checked').length"), 0)
+
+    def test_names_that_tell_nothing_are_said_and_no_dead_end(self):
+        self.write("Company/Help/ar/another.md", "# الإرجاع\n")
+        (self.docs / "ar/returns.md").unlink(missing_ok=True)
+        self.open("/")
+        self.begin()
+        self.press("next")
+        self.at("/new/languages")
+        self.press("next")
+        self.at("/new/pairs")
+        self.says("pairs.none")
+        self.press("next")
+        self.at("/new/place")
+
+    def test_a_folder_called_arabic(self):
+        self.write("Company/Arabic/returns.md", "# الإرجاع\n\nيمكنك إرجاع المنتج خلال 9 أيام.\n")
+        self.rules = self.base / "Company/Arabic"
+        self.open("/")
+        self.begin()
+        self.press("next")
+        self.at("/new/languages")
+        self.assertEqual(self.page.js("[...document.querySelectorAll('#page select')].slice(-2).map((x) => x.value)"), ["", "ar"])
+        self.press("next")
+        self.at("/new/pairs")
+        for path in ("Help/returns.md", "Arabic/returns.md"):
+            self.assertIn(path, self.page.text("#page table"))
         self.fine()
 
     def test_a_new_check_begins_with_the_language_of_the_window(self):

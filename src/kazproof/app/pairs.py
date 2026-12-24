@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import islice
 import time
 from typing import Any
@@ -119,7 +119,7 @@ def summed(project: Project, names: Names, rows: Iterable[Mapping[str, Any]]) ->
         first = by_language[main]
         lacking = [x for x in first if x not in paired]
         result.append({"original": main, "language": tag, "originals": len(first), "pages": len(own), "paired": len(paired), "without": len(lacking), "alone": len(alone := [x for x in own if x not in versions]),
-                       "lacking": [f"{s}/{p}" for s, p in lacking[:SHOWN]], "extra": [f"{s}/{p}" for s, p in alone[:SHOWN]]})
+                       "lacking": [{"source": s, "path": p} for s, p in lacking[:SHOWN]], "extra": [{"source": s, "path": p} for s, p in alone[:SHOWN]]})
     return result
 
 
@@ -154,6 +154,15 @@ def proposed(project: Project, names: Names) -> naming.Found:
     return found
 
 
+def better_first(project: Project, names: Names) -> str:
+    """The language that has to be the main one so that names belong together, if they do not as it is. What has no sign counts as the main language, and with `x` and `ar/x` that is not Arabic."""
+    for tag in project.languages[1:]:
+        order = tuple(sorted(project.languages, key=lambda x: x != tag))
+        if proposed(replace(project, languages=order, sources=tuple(replace(s, locales={}) for s in project.sources), translations=()), names).rows:
+            return tag
+    return ""
+
+
 def edits_of(project: Project, names: Names, found: naming.Found) -> list[dict[str, Any]]:
     """The proposal as changes of the project file, as `kazproof settings change --edit` takes them."""
     edits: list[dict[str, Any]] = [{"at": "translations", "remove": True}] if project.apart and found.rows else []
@@ -172,6 +181,6 @@ def lines_of(languages: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str,
     for x in languages:
         lines.append(f"{count(x['originals'], 'page')} in {x['original']}, {x['paired']} with a page in {x['language']}, {x['without']} without" + (f", and {count(x['alone'], 'page')} in {x['language']} that belong{'s' if x['alone'] == 1 else ''} to none" if x["alone"] else ""))
         lines += [f"  {a['source']}/{e['original']}  and  {a['versions']}/{e['version']}" for a in rows if a["language"] == x["language"] for e in a["examples"][:2]]
-        lines += [f"  without: {p}" for p in x["lacking"][:3]] if x["paired"] else []
+        lines += [f"  without: {p['source']}/{p['path']}" for p in x["lacking"][:3]] if x["paired"] else []
     return lines
 

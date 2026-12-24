@@ -1,12 +1,14 @@
 // The first pages: projects, a new check in steps, a project that exists, an earlier audit, the example.
 import { button, card, confirm, el, field, head, input, link, muted, primary, program, row, select, state, tag, text, title } from "../parts.js";
+import { layouts, told as told_ } from "../pairs.js";
 import { plain, tidy, where, why } from "../picker.js";
 import { cause } from "./results.js";
 
-const STEPS = ["documents", "decides", "languages", "place", "summary"];
+const STEPS = ["documents", "decides", "languages", "pairs", "place", "summary"];
+const steps_ = () => STEPS.filter((x) => x !== "pairs" || draft.languages.length > 1); // One language needs no pairs.
 const MORE = ["fr", "de", "es", "it", "pt", "nl", "tr", "ru", "uk", "pl", "fa", "ur", "he", "hi", "id", "zh", "ja", "ko"]; // KazProof compares only figures, code and links in them.
 const FEW = 8; // projects that are shown at first
-const fresh = (own = document.documentElement.lang === "ar" ? "ar" : "en") => ({ folders: [], languages: [own], main: own, place: "", name: "" }); // Most people read the window in the language of their documents.
+const fresh = (own = document.documentElement.lang === "ar" ? "ar" : "en") => ({ folders: [], languages: [own], main: own, place: "", name: "", pairs: "", asked: "" }); // Most people read the window in the language of their documents.
 let draft = fresh(); // stays while the person goes back and forth
 let done = null; // the check that was just made, and what its first run found
 
@@ -73,7 +75,9 @@ const asked = (more = {}) => {
   const part = (decides) => draft.folders.filter((x) => x.decides === decides).map((x) => ({ path: x.path, ...(several && x.language && draft.languages.includes(x.language) ? { language: x.language } : {}) }));
   return { documents: part(false), deciding: part(true), ...more };
 };
-const whole = () => asked({ place: draft.place, name: draft.name, languages: [draft.main, ...draft.languages.filter((x) => x !== draft.main)] });
+const spoken = () => [draft.main, ...draft.languages.filter((x) => x !== draft.main)];
+const whole = () => asked({ place: draft.place, name: draft.name, languages: spoken(), ...(draft.pairs && draft.languages.length > 1 ? { pairs: draft.pairs } : {}) });
+const called = (app) => { const names = asked().documents.map((x) => plain(x.path.split(/[\\/]/).filter(Boolean).at(-1))); return (source) => names[source === "documents" ? 0 : Number(source.split("-").at(-1)) - 1] ?? source; }; // The person knows the folder and not the name that the program gives it.
 
 async function fits(app, alert, given) {
   const { obstacles } = await app.ask("projects.plan", given);
@@ -103,8 +107,9 @@ const pages_ = {
       const found = await app.ask("folders.look", { path });
       if (found.problem) { alert.replaceChildren(why(app, found.problem, path)); return; }
       if (draft.folders.some((x) => x.path === found.path)) { alert.replaceChildren(why(app, "twice", found.path)); return; }
-      draft.folders.push({ path: found.path, decides: false, language: "", holds: found });
-      for (const x of found.languages) if (!draft.languages.includes(x)) draft.languages.push(x); // Whoever does not want it takes the tick away.
+      const own = ["en", "ar"].includes(found.language) && found.languages.every((x) => x === found.language) ? found.language : ""; // A folder called Arabic. The step about languages shows it, and it can be changed there.
+      draft.folders.push({ path: found.path, decides: false, language: own, holds: found });
+      for (const x of [...found.languages, ...(own ? [own] : [])]) if (!draft.languages.includes(x)) draft.languages.push(x); // Whoever does not want it takes the tick away.
       alert.replaceChildren();
       draw();
     };
@@ -134,6 +139,23 @@ const pages_ = {
     draw();
     return () => { if (!draft.languages.length) { alert.replaceChildren(state("error", app.t("start.languages.missing"))); return false; } return true; };
   },
+  async pairs(app, body, alert) {
+    const given = { ...asked(), languages: spoken() }, found = await app.ask("folders.pairs", given);
+    if (draft.asked !== JSON.stringify(given)) { draft.asked = JSON.stringify(given); draft.pairs = ""; } // An answer counts for what was shown.
+    if (!found.found) {
+      draft.pairs = "";
+      if (found.first) { // Documents without a sign count as the main language, and here that is another one.
+        const names = { first: named(app, found.first), main: named(app, draft.main) };
+        put(body, text(app.t("start.pairs.first", names)), button(app.t("start.pairs.first.do", names), () => { draft.main = found.first; app.go("/new/pairs"); }), muted(app.t("start.pairs.none.next")));
+        return () => true;
+      }
+      put(body, text(app.t("start.pairs.none")), told_(app, found, called(app)), muted(app.t("start.pairs.none.next")), layouts(app));
+      return () => true;
+    }
+    put(body, text(app.t("start.pairs.text")), told_(app, found, called(app)),
+      el("fieldset", {}, el("legend", {}, app.t("start.pairs.legend")), ["yes", "no"].map((x) => el("label", { class: "choice" }, el("input", { type: "radio", name: "pairs", value: x, checked: draft.pairs === x, on: { change: () => { draft.pairs = x; alert.replaceChildren(); } } }), app.t(`start.pairs.${x}`)))), muted(app.t("start.pairs.later")));
+    return () => { if (!draft.pairs) { alert.replaceChildren(state("error", app.t("start.pairs.missing"))); return false; } return true; };
+  },
   async place(app, body, alert) {
     draft.place ||= await usual(app);
     draft.name ||= app.t("start.place.default");
@@ -152,9 +174,9 @@ const pages_ = {
   async summary(app, body, alert) {
     const plan = await app.ask("projects.plan", whole());
     alert.replaceChildren(...plan.obstacles.map((x) => why(app, x.kind, x.path, x.other)));
-    const names = [draft.main, ...draft.languages.filter((x) => x !== draft.main)].map((x) => named(app, x));
+    const names = spoken().map((x) => named(app, x));
     put(body, card(head(app.t("start.summary.read")), muted(app.t("start.summary.allow")), draft.folders.map((x) => el("div", { class: "folder" }, tag(app.t(x.decides ? "start.decides.yes" : "start.decides.no"), x.decides ? "decide" : "info"), " ", where(x.path)))),
-      card(head(app.t("start.languages")), text(new Intl.ListFormat(app.language).format(names))),
+      card(head(app.t("start.languages")), text(new Intl.ListFormat(app.language).format(names)), names.length > 1 ? muted(app.t(`start.summary.pairs.${draft.pairs || "none"}`)) : null),
       card(head(app.t("start.summary.made")), el("p", {}, where(plan.folder || inside(draft.place, draft.name))), muted(app.t("start.summary.note")), plan.permissions ? el("p", {}, where(plan.permissions)) : null),
       muted(app.t("start.summary.next")));
     return async () => {
@@ -194,7 +216,7 @@ function finished(root, app) {
 
 async function steps(root, app, rest) {
   if (rest === "done") { finished(root, app); return; }
-  const at = Math.max(0, STEPS.indexOf(rest));
+  const STEPS = steps_(), at = Math.max(0, STEPS.indexOf(rest));
   if (at > 0 && !draft.folders.length) { app.go("/new"); return; } // The page was loaded anew, and with it the choice is gone.
   if (at > STEPS.indexOf("languages") && !draft.languages.length) { app.go("/new/languages"); return; } // Also if somebody goes forward in the browser.
   const go = (n) => app.go(n ? `/new/${STEPS[n]}` : "/new");
@@ -203,7 +225,7 @@ async function steps(root, app, rest) {
   const next = await pages_[STEPS[at]](app, body, alert);
   const last = at === STEPS.length - 1;
   put(root, title(app.t("start.new")), el("div", { class: "setup" }, list, el("section", { "aria-labelledby": "step" }, el("h2", { id: "step" }, app.t(`start.${STEPS[at]}.title`)), body, alert,
-    foot(button(app.t(at ? "start.back" : "start.cancel"), () => (at ? go(at - 1) : app.go("/"))), primary(app.t(last ? "start.summary.go" : "start.next"), app.attempt(async () => { if (await next()) go(at + 1); }))))));
+    foot(button(app.t(at ? "start.back" : "start.cancel"), () => (at ? go(at - 1) : app.go("/"))), primary(app.t(last ? "start.summary.go" : "start.next"), app.attempt(async () => { if (await next()) app.go(`/new/${steps_()[at + 1]}`); }))))));
 }
 
 // A project that exists -----------------------------------------------------------------------

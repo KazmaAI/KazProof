@@ -98,7 +98,7 @@ class NewTests(PairCase):
         found = self.new("--dry-run")["result"]["pairs"]
         said, = found["languages"]
         self.assertEqual((found["found"], found["taken"], {k: said[k] for k in ("language", "originals", "paired", "without", "alone", "lacking", "extra")}),
-                         (True, False, {"language": "ar", "originals": 2, "paired": 1, "without": 1, "alone": 1, "lacking": ["documents/en/b.md"], "extra": ["documents/ar/c.md"]}))
+                         (True, False, {"language": "ar", "originals": 2, "paired": 1, "without": 1, "alone": 1, "lacking": [{"source": "documents", "path": "en/b.md"}], "extra": [{"source": "documents", "path": "ar/c.md"}]}))
         self.assertEqual(found["rows"][0]["examples"], [{"original": "en/a.md", "version": "ar/a.md"}])
         self.new()
         project = load_project(self.config)
@@ -134,6 +134,19 @@ class NewTests(PairCase):
         found = self.new("--decided-by", self.base / "rules")["result"]["pairs"]
         self.assertFalse(found["found"])
         self.assertIn("**/Arabic/**", next(s for s in load_project(self.config).sources if s.id == "governing").locales["ar"])
+
+    def test_the_main_language_is_the_one_without_a_sign(self):
+        """With `x` and `ar/x` in a project that begins with Arabic, nothing fits. The answer names the way out."""
+        self.pages("a.md", "ar/a.md")
+        words = ("new", self.here, "--documents", self.base / "help", "--language", "ar", "--language", "en", "--permissions", self.allowed)
+        self.assertEqual(self.run_json(*words, "--dry-run")["result"]["pairs"]["first"], "en")
+        self.assertIn("Name --language en first", self.cli(*words, "--dry-run"))
+        self.refused(*words, "--pairs", "yes")
+        self.cli(*words)
+        self.assertEqual(self.pairs()["first"], "en")
+        self.pages("only.md")
+        (self.base / "help/ar/a.md").unlink()
+        self.assertEqual(self.run_json("new", self.base / "two", *words[2:-1], self.base / "o.toml", "--dry-run")["result"]["pairs"]["first"], "")
 
     def test_what_is_refused(self):
         self.pages("a.md", "ar/b.md")
