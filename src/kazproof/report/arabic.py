@@ -74,6 +74,7 @@ def _same(text: str) -> str | None:
 
 # Each sentence with its blanks, and how each blank is read. A quoted piece of a document stays as it is.
 _PATTERNS: tuple[tuple[str, str, tuple[Callable[[str], str | None], ...]], ...] = (
+    (r"State “(.+)” in every place, or show why the statement is right\.", "اذكر «{}» في كل المواضع، أو بيّن لماذا العبارة هنا صحيحة.", (_same,)),
     (r"State (.+) in every place, or show why the statement is right\.", "يجب أن يُذكر في كل المواضع: {}. وإلا فبيّن لماذا العبارة صحيحة.", (value,)),
     (r"Correct the statement in every place, or show why it is right\.", "صحّح العبارة في كل المواضع، أو بيّن لماذا هي صحيحة.", ()),
     (r"Decide which of the sources is right\.", "قرر أي المصادر هو الصحيح.", ()),
@@ -90,8 +91,8 @@ _PATTERNS: tuple[tuple[str, str, tuple[Callable[[str], str | None], ...]], ...] 
     (r"The (?:passage|sentence|title|heading) “(.+)” says (.+), the ([A-Z]\w+) version says (.+)", "في الأصل «{}»: {}. وفي النسخة {}: {}", (_same, value, _language, value)),
     (r"The (?:passage|sentence|title|heading) “(.+)” says (.+), which the ([A-Z]\w+) version leaves out", "في الأصل «{}»: {}. ولا يُذكر هذا في النسخة {}", (_same, value, _language)),
     (r"The ([A-Z]\w+) version of “(.+)” adds (.+)", "تضيف النسخة {} إلى «{}»: {}", (_language, _same, value)),
-    (r"“(.+)” differs in (.+?)", "تختلف عن «{}» في {}", (_same, _differs)),
-    (r"(\S.*?): “(.+)” differs in (.+?)", "{}: تختلف عن «{}» في {}", (_same, _same, _differs)),
+    (r"“(.+)” differs in (.+?)", "تختلف هذه العبارة عن «{}» في {}", (_same, _differs)),
+    (r"(\S.*?): “(.+)” differs in (.+?)", "{}: «{}». تختلف عنها هذه العبارة في {}", (_same, _same, _differs)),
     (r"the governing statement says the same: “(.+)”", "تقول عبارة المستند المرجعي الشيء نفسه: «{}»", (_same,)),
     (r"a person confirmed that “(.+)” says the same", "أكّد شخص أن العبارة «{}» تقول الشيء نفسه", (_same,)),
 )

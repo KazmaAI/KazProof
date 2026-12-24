@@ -29,7 +29,7 @@ function mine(cause) {
 const front = (app) => `/project/${app.project}/correct`;
 const at = (app, kind, id) => `${front(app)}/${kind}/${id}`;
 // Words of the program are English. Where they have words in the language of the window, those stand first. Otherwise it is said who wrote them.
-const foreign = (app, value) => app.language === "ar" && /[A-Za-z]{2}/.test(value) && !/[\u0600-\u06ff]/.test(value.replace(/“[^”]*”/g, ""));
+const foreign = (app, value) => { const bare = value.replace(/“[^”]*”|\S*[/\\]\S*/g, ""), many = (x) => bare.match(x)?.length ?? 0; return app.language === "ar" && many(/[A-Za-z]{2,}/g) > many(/[\u0621-\u064a]{2,}/g); }; // Quotes and paths have words of their own.
 const said = (app, known, value) => el("div", {}, known(value) ? el("p", {}, known(value)) : null, foreign(app, value) ? [muted(app.t("correct.english")), own(value, { lang: "en", class: "muted" })] : own(value));
 const named = (app, known, value) => [el("h1", { dir: "auto" }, known(value) || value), known(value) || !foreign(app, value) ? "" : muted(app.t("correct.english.title"))];
 const own = (value, given = {}) => el("p", { dir: "auto", ...given }, value);

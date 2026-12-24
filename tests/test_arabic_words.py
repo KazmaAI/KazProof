@@ -47,7 +47,11 @@ class ValueTests(unittest.TestCase):
 class SentenceTests(unittest.TestCase):
     def test_what_a_document_says_stays_as_it_is(self):
         self.assertEqual(bare(sentence("The passage “Refunds take 2 days” says at most 2 days, the Arabic version says at most 8 days")), "في الأصل «Refunds take 2 days»: يومان كحد أقصى. وفي النسخة العربية: 8 أيام كحد أقصى")
-        self.assertEqual(bare(sentence("“Keep {it}” differs in value: 30 days instead of at most 14 days")), "تختلف عن «Keep {it}» في القيمة: 30 يومًا بدل 14 يومًا كحد أقصى")
+        self.assertEqual(bare(sentence("“Keep {it}” differs in value: 30 days instead of at most 14 days")), "تختلف هذه العبارة عن «Keep {it}» في القيمة: 30 يومًا بدل 14 يومًا كحد أقصى")
+        self.assertEqual(bare(sentence("help/a.md:3: “Keep it” differs in value: 30 days instead of at most 14 days.")), "help/a.md:3: «Keep it». تختلف عنها هذه العبارة في القيمة: 30 يومًا بدل 14 يومًا كحد أقصى.")
+
+    def test_a_remedy_can_quote_the_statement_that_decides(self):
+        self.assertEqual(bare(sentence("State “Refunds take 8 days.” in every place, or show why the statement is right.")), "اذكر «Refunds take 8 days.» في كل المواضع، أو بيّن لماذا العبارة هنا صحيحة.")
 
     def test_every_fixed_remedy_has_words(self):
         for text in _RULED.pattern.replace("\\.", ".").replace(".+", "at most 14 days").split("|"):
