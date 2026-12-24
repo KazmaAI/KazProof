@@ -4,9 +4,11 @@ Rules only recognize what a language pack describes. What they cannot classify s
 """
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
+from itertools import accumulate
 import re
 
 from . import commands
@@ -18,7 +20,8 @@ from .text import squash
 
 VERSION = f"5.{DOCUMENTS}.{commands.VERSION}"
 LONGEST = 4000  # characters of one sentence, longer ones are kept whole and stay unclassified
-_END = re.compile(r"[.!?؟。！？]+[\"'\u201d\u2019\u00bb)\]]*(?=\s|$)")
+_SPACE, _STEP = re.compile(r"\s*"), re.compile(r"\s*\d{1,3}")
+_END = re.compile(r"(?<![.!?؟。！？])[.!?؟。！？]+[\"'\u201d\u2019\u00bb)\]]*(?=\s|$)")
 _OPEN = {"(": ")", "[": "]", "«": "»", "\u201c": "\u201d", '"': '"'}
 _NUMBERED = re.compile(r"[^\W\d_][^:=\d]*\s\d[\d.]*")  # a heading that ends with a bare number
 _TOKEN = re.compile(r"[^\W_](?:[^\W_]|['\u2019\u0300-\u036f\u064b-\u065f\u0670](?=\w)|[\u064b-\u065f\u0670])*")
@@ -125,23 +128,39 @@ def _enclosed(text: str) -> Iterator[tuple[int, int]]:
         at += 1
 
 
+def _before(text: str, at: int) -> str:
+    """The word that ends here, or at the end of the line above. The rest of the text is not looked at, because a long one has many."""
+    end = at - 1 if text[at - 1:at] == "\n" else at
+    first = end
+    while first and (text[first - 1].isalnum() or text[first - 1] in "_."):
+        first -= 1
+    return text[first:end]
+
+
 def sentences(text: str, pack: Language, protected: Iterable[tuple[int, int]] = ()) -> list[tuple[int, int]]:
     """Ranges of the sentences. Abbreviations, numbers and code do not end one."""
-    inside = [*protected]
+    inside = sorted(protected)
+    begins, ends = [a for a, _ in inside], [*accumulate((b for _, b in inside), max)]
+
+    def behind_code(at: int) -> int:
+        """Where the code around this place ends, or the place itself."""
+        index = bisect_right(begins, at)
+        return max(at, ends[index - 1]) if index else at
     result, start = [], 0
     for found in _END.finditer(text):
-        first = max((b for a, b in inside if a <= found.start() < b), default=found.start())
+        first = behind_code(found.start())
         if first >= found.end() or text[first] not in ".!?؟。！？":
             continue  # A mark behind code that ends with one of its own still counts.
-        after = text[found.end():].lstrip()
-        code = any(a <= len(text) - len(after) < b for a, b in inside)  # A sentence can start with a setting in small letters.
+        behind = _SPACE.match(text, found.end()).end()
+        after = text[behind:behind + 1]
+        code = behind_code(behind) > behind  # A sentence can start with a setting in small letters.
         if text[first] == ".":
-            word = re.search(r"(?<![\w.])[\w.]+$", text[:first])
-            name = folded(word[0])[0] if word else ""
-            if name in pack.abbreviations and not (name == "no" and not after[:1].isdigit()) or len(name) == 1 and name.isalpha() and word[0].isupper() or name and not name.isascii() and re.fullmatch(r"(?:[^\W\d_]\.)+[^\W\d_]", name) or after[:1].islower() and not code:
+            word = _before(text, first)
+            name = folded(word)[0] if word else ""
+            if name in pack.abbreviations and not (name == "no" and not after.isdigit()) or len(name) == 1 and name.isalpha() and word.isupper() or name and not name.isascii() and re.fullmatch(r"(?:[^\W\d_]\.)+[^\W\d_]", name) or after.islower() and not code:
                 if after:
                     continue
-            if re.fullmatch(r"\s*\d{1,3}", text[start:first]) and after:
+            if _STEP.fullmatch(text, start, first) and after:
                 continue  # The number of a step.
         result.append((start, found.end()))
         start = found.end()

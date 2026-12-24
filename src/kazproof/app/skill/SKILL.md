@@ -52,7 +52,7 @@ The gravest comes first. Each piece has its statement, the evidence, the reason 
 kazproof explain project.toml ID --json
 ```
 
-`ID` is a claim, occurrence, decision or finding from one of the other results. You see every passage, what was set aside and why, and the history.
+`ID` is a claim, occurrence, decision or finding from one of the other results. You see every passage, what was set aside and why, and the history. A decision with the `basis` `imported` comes from an earlier audit and was not judged again. It takes no `comparison:` and no `cause:`. For these, `next` already shows both sides and the evidence.
 
 ## What the exit codes mean
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stderr
+import http.client
 import io
 import json
 import os
@@ -165,9 +166,21 @@ class DoorTests(WindowCase):
             self.assertLess(time.monotonic(), end, "never true")
             time.sleep(0.005)
 
+    @patch.object(server, "IDLE", 600.0)
     @patch.object(server, "HEAD", 600.0)
     def test_many_connections(self):
         busy = lambda: sum(x.busy for x in list(self.server.lines.values()))  # noqa: E731
+        before = threading.active_count()
+        page = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)  # The connection of a page that is open already.
+        self.addCleanup(page.close)
+
+        def ask() -> int:
+            page.request("POST", "/api/ask/projects.list", b"{}", {"X-KazProof-Key": self.window.key})
+            answer = page.getresponse()
+            answer.read()
+            return answer.status
+        self.assertEqual(ask(), 200)
+        kept = page.sock
         lines = [socket.create_connection(("127.0.0.1", self.port), timeout=60) for _ in range(150)]
         try:
             for _ in range(3):  # Connections that say nothing make room.
@@ -177,14 +190,38 @@ class DoorTests(WindowCase):
                 lines.append(socket.create_connection(("127.0.0.1", self.port), timeout=60))
                 lines[-1].sendall(b"GET / HTTP/1.1\r\n")
                 self.until(lambda n=n: busy() > n)
-            answer = self.raw(self.head("GET", "/"))
-            self.assertEqual(busy(), server.STRANGERS)
-            self.assertTrue(answer.startswith(b"HTTP/1.1 503 ") and b"try again" in answer, answer)
+            for _ in range(3):  # Whoever has no key cannot keep the person out with requests that never end.
+                self.assertEqual(self.send("POST", "/api/ask/projects.list", b"{}")[0], 200)
+            self.assertEqual(ask(), 200)
+            self.assertIs(page.sock, kept)  # It was never interrupted.
+            self.assertGreaterEqual(busy(), server.STRANGERS - 3)
+            self.assertLessEqual(len(self.server.lines), server.LINES)
+            self.until(lambda: threading.active_count() - before <= server.LINES, 20)  # Whoever lost its place costs nothing any more, although it is still there.
         finally:
-            for line in lines:
+            for line in (page, *lines):
                 line.close()
         self.until(lambda: not self.server.lines)
         self.assertEqual(self.send("GET", "/")[0], 200)
+
+    def test_all_places_in_use_by_the_page(self):
+        """Whoever knows the key is never interrupted. The next one is told to come back."""
+        begun, go = threading.Semaphore(0), threading.Event()
+        self.window.actions["wait"] = Action("wait", "", {}, lambda *_: (begun.release(), go.wait(60)) and {})
+        lines = []
+        try:
+            for _ in range(server.LINES):
+                lines.append(socket.create_connection(("127.0.0.1", self.port), timeout=60))
+                lines[-1].sendall(self.head("POST", "/api/ask/wait", "Content-Length: 2", "Connection: close") + b"{}")
+                self.assertTrue(begun.acquire(timeout=60))
+            answer = self.raw(self.head("GET", "/"))
+            self.assertTrue(answer.startswith(b"HTTP/1.1 503 ") and b"try again" in answer, answer)
+            go.set()
+            for line in lines:
+                self.assertTrue(line.recv(1 << 16).startswith(b"HTTP/1.1 200 "))
+        finally:
+            go.set()
+            for line in lines:
+                line.close()
 
     def test_deep_and_strange_json(self):
         for body in (b"[" * 3_000_000, b'{"a":' * 500_000, b'{"project": "a", "project": "b"}', b'{"a": NaN}', b"1" * 100_000, b"\xff\xfe", b"\xef\xbb\xbf{}", b"{} {}"):
@@ -226,6 +263,18 @@ class DoorTests(WindowCase):
         self.assertEqual(self.send("POST", "/api/ask/projects.list", None, Content_Length=None)[0], 413)
         for path in ("/", "/api/ask", "/api/other/x", "/api/ask/projects.list/x", "/api/jobs/x/y", "/api/ask/projects.list?x=1"):
             self.assertFalse(json.loads(self.send("POST", path, b"{}")[2])["ok"], path)
+
+    def test_words_that_the_console_does_not_know(self):
+        """The reason is an answer. It is no defect, and the words of a request are printed nowhere."""
+        self.configure(source_toml("docs"))
+        self.write("docs/a.md", "# A\n")
+        project = self.known()
+        with redirect_stderr(io.StringIO()) as said:
+            for name_, given in (("review.list", {"kind": ["no<kind>"]}), ("review.list", {"state": [""]}), ("results.documents", {"states": ["conflicts"], "limit": 1, "skip": 10**30}), ("care.history", {"limit": -1})):
+                told = self.call(f"/api/ask/{name_}", project=project, **given)
+                self.assertNotEqual((told["ok"], told["code"]), (False, 4), told)
+        self.assertEqual(said.getvalue(), "")
+        self.assertIn("no<kind>", self.ask("review.list", ok=False, project=project, kind=["no<kind>"])["error"])
 
     def test_a_defect_is_told_and_never_a_pass(self):
         def broken(*_):
@@ -646,6 +695,17 @@ class CoreTests(WindowCase, CauseCase):
 
 @unittest.skipUnless(CHROME, "needs Chrome or Edge")
 class PageTests(WindowCase):
+    def test_the_history_of_the_browser_never_gets_the_key(self):
+        """It is kept on the disk and copied to other computers. The word in the address works once, so it may stand there."""
+        with Browser() as page:
+            page.do("Page.addScriptToEvaluateOnNewDocument", source="window.kept = [location.href]; for (const name of ['pushState', 'replaceState']) { const real = history[name]; history[name] = function (...given) { real.apply(this, given); kept.push(location.href); }; }")
+            page.open(self.window.address("/help"))
+            page.wait("document.body.dataset.ready && location.hash === '#/help'")
+            kept = page.js("kept")
+            self.assertIn("#once=", kept[0])
+            self.assertEqual([x for x in kept if self.window.key in x], [])
+            self.assertEqual(page.js("sessionStorage.getItem('key')"), self.window.key)
+
     def test_the_frame_in_a_browser(self):
         self.configure(source_toml("policy"))
         self.known()

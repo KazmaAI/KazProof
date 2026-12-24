@@ -96,7 +96,8 @@ def _next(result: Mapping[str, Any]) -> str:
 
 def _checked(store: Store, project: Project) -> tuple[dict[str, Any], Open]:
     """What the stored checks say."""
-    runs, halted = store.runs(), observing.interrupted(store)
+    runs = store.runs()
+    halted = observing.interrupted(runs)  # Of the same list, because another program can begin a run meanwhile.
     done = [x for x in runs if x.status == "completed" and x.operation in CHECKS]
     if halted is not None and done and runs.index(halted) < runs.index(done[-1]):
         halted = None  # A later check came to its end.
@@ -158,6 +159,8 @@ def _lines(result: Mapping[str, Any]) -> list[str]:
         lines.append(f"Changed since the check: {', '.join(result['outdated'])}")
     if now and now["files"]:
         lines.append(f"Files that differ from the last capture: {counts_line(now['files'])}")
+    if now and now["not_asked"]:
+        lines.append(f"Not looked at now, so nobody knows whether something changed there: {', '.join(now['not_asked'])}")
     if since := result["since"]:
         lines.append(f"Since the check of {result['before']['finished']}: files {counts_line(since['files']) or 'as before'}, points {counts_line(since['points']) or 'as before'}")
     for row in result["sources"]:

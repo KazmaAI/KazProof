@@ -33,6 +33,7 @@ WEB = Path(__file__).with_name("web")
 KINDS = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml"}
 BODY = 4_000_000  # bytes of one request
 PART = 1 << 18  # bytes of a file that are in memory at a time
+LOOK = 0.5  # seconds after which a reader looks whether its connection still has its place
 IDLE, HEAD, READ, WRITE = 60.0, 10.0, 30.0, 60.0  # seconds for the next request, its head, its body, and one part of the answer
 LINES, STRANGERS = 64, 48  # connections at a time, and how many of them may belong to callers who did not show the key yet
 OFFERED, OFFERED_FOR = 200, 8 * 3600.0  # files that the page may fetch, and for how many seconds
@@ -201,18 +202,23 @@ def knock(port: int, secret: str, project: str = "", *, wait: float = 5.0) -> st
 class Patient(io.RawIOBase):
     """The bytes of one connection until a point in time. A caller who sends one byte a minute would otherwise keep its place for ever."""
 
-    def __init__(self, line: socket.socket):
-        self.line, self.until = line, 0.0
+    def __init__(self, line: socket.socket, stays: Callable[[], bool]):
+        self.line, self.stays, self.until = line, stays, 0.0
 
     def readable(self) -> bool:
         return True
 
     def readinto(self, buffer: Any) -> int:
-        left = self.until - time.monotonic()
-        if left <= 0:
-            raise TimeoutError("too slow")
-        self.line.settimeout(left)
-        return self.line.recv_into(buffer)
+        while self.stays():  # On Windows, a reader that waits already does not see that somebody else shut its connection.
+            left = self.until - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("too slow")
+            self.line.settimeout(min(left, LOOK))
+            try:
+                return self.line.recv_into(buffer)
+            except TimeoutError:
+                pass
+        return 0
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -228,7 +234,7 @@ class Handler(BaseHTTPRequestHandler):
     def setup(self) -> None:
         super().setup()
         self.rfile.close()
-        self.slow = Patient(self.connection)
+        self.slow = Patient(self.connection, lambda: self.connection in self.server.lines)
         self.rfile = io.BufferedReader(self.slow)
         self.answered = self.unread = self.expects = False
 
@@ -493,15 +499,16 @@ class Local(ThreadingHTTPServer):
                 found.known = found.known or bool(known)
 
     def process_request(self, request: socket.socket, client_address: Any) -> None:
-        """A new caller gets the place of a connection that only waits. If all of them are in use, it is told to come back."""
+        """A new caller gets the place of a connection that only waits, or else of the oldest one that is still asking without the key. Otherwise any program of this computer could keep the person out with requests that never end. If all of them know the key and are in use, it is told to come back."""
         with self.lock:
             strangers = [x for x, line in self.lines.items() if not line.known]
             full = len(strangers) >= STRANGERS or len(self.lines) >= LINES
-            waits = next((x for x in [*strangers, *self.lines] if not self.lines[x].busy), None) if full else None
+            some = strangers if len(strangers) >= STRANGERS else [*strangers, *self.lines]  # Too many callers without the key make room among themselves.
+            waits = next((x for x in some if not self.lines[x].busy), next(iter(strangers), None)) if full else None
             if waits is not None:
                 del self.lines[waits]
                 try:
-                    waits.shutdown(socket.SHUT_RDWR)  # Its thread sees the end and closes it.
+                    waits.shutdown(socket.SHUT_RDWR)  # Its thread finds that it has no place any more, and closes it.
                 except OSError:
                     pass
             if not full or waits is not None:

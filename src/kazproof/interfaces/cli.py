@@ -11,7 +11,7 @@ import signal
 import sys
 import threading
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from .. import __version__
 from ..app import find, focus, summary
@@ -32,8 +32,15 @@ if TYPE_CHECKING:
 LATE = 25.0  # seconds until a window that did not come is replaced by the usual browser
 
 
-def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(prog="kazproof", description="Inspect local audit evidence.")
+class Told(argparse.ArgumentParser):
+    """The same commands for a button or an agent. Words that do not fit are a mistake in the request, so the reason is an answer. Nothing is printed, because the words come from the request."""
+
+    def error(self, message: str) -> NoReturn:
+        raise InvalidInput(message)
+
+
+def parser(kind: type[argparse.ArgumentParser] = argparse.ArgumentParser) -> argparse.ArgumentParser:
+    root = kind(prog="kazproof", description="Inspect local audit evidence.")
     root.add_argument("--version", action="version", version="%(prog)s " + __version__)
     commands = root.add_subparsers(dest="command", required=True)
     for name, help_text in (
@@ -198,9 +205,9 @@ def parse(root: argparse.ArgumentParser, argv: list[str] | None) -> argparse.Nam
     return args
 
 
-def resolve(argv: list[str] | None) -> argparse.Namespace:
+def resolve(argv: list[str] | None, kind: type[argparse.ArgumentParser] = argparse.ArgumentParser) -> argparse.Namespace:
     """The command that these words mean. Two of them work with a ledger or with a project."""
-    args = parse(parser(), argv)
+    args = parse(parser(kind), argv)
     if args.command == "impact" and args.folder.is_file():
         args.handler = workspace_commands.workspace_impact
     if args.command == "compare" and (args.right is None or workspace_commands.compare_uses_project(args)):
@@ -213,7 +220,7 @@ def serve(args: argparse.Namespace) -> int:
     project = [str(args.config), *(["--state-dir", str(args.state_dir)] if args.state_dir else [])]
 
     def run(words: list[str]) -> Outcome:
-        asked = resolve([words[0], *project, *words[1:], *(x for name in args.shown_to for x in ("--as", name))])
+        asked = resolve([words[0], *project, *words[1:], *(x for name in args.shown_to for x in ("--as", name))], Told)
         asked.typed = args.config.name  # An agent needs no folder of this computer.
         return workspace_commands.execute(asked)
     try:
@@ -232,10 +239,10 @@ def pressed(own: Home, project: Path | None, words: list[str]) -> Outcome:
     """What a button does: a command with the same words as in the console. What this person allowed the project is added to a command that asks for it and was given nothing else."""
     from .window.actions import PROJECT
     if PROJECT not in words:
-        return workspace_commands.execute(resolve(words))
+        return workspace_commands.execute(resolve(words, Told))
     if project is None:
         raise InvalidInput("open a project first")
-    args = resolve([str(project) if w == PROJECT else w for w in words])
+    args = resolve([str(project) if w == PROJECT else w for w in words], Told)
     if getattr(args, "permissions", "") is None:
         args.permissions = own.permissions(project)
     return workspace_commands.execute(args)
@@ -258,7 +265,10 @@ def window(args: argparse.Namespace) -> int:
         return False
 
     def show(address: str) -> None:
-        emit(f"KazProof is open at {address}\nThis address works only on this computer and until the window ends. Press Ctrl+C here to end it.")
+        if args.window:  # Its address holds the key. Whoever started this can be an agent, or a program that keeps what is printed.
+            emit("KazProof opens its window. Press Ctrl+C here to end it.\nIf no window comes, kazproof app --no-browser prints the address. It works like a key, so do not pass it on.")
+        else:
+            emit(f"KazProof is open at {address}\nThis address works only on this computer and until the window ends. Press Ctrl+C here to end it.")
         facts = {"port": served.port, "secret": served.secret}
         program.note(place, **facts, opened=time.time() if args.window else 0)
         if not args.no_browser and bring(served.address(page), facts):

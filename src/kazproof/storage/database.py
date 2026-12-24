@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
+from functools import lru_cache
 from pathlib import Path
 import sqlite3
 import time
@@ -126,6 +127,7 @@ def statements(script: str) -> Iterator[str]:
         yield pending
 
 
+FOREIGN = "the workspace database was changed, and not by this program. Restore a backup"
 DAMAGED = "the workspace database is damaged. Look with kazproof workspace check, or restore a backup"
 PATIENCE = 300  # Seconds that a change waits until others have read what they are reading.
 SYNCHRONOUS = "FULL"  # Every commit reaches the disk before it is reported.
@@ -133,13 +135,24 @@ CACHE = 128 * 1024  # KiB of the database that may stay in memory. IDs are sprea
 
 
 def connect(path: Path, *, readonly: bool = False, wait: float = 5.0) -> sqlite3.Connection:
-    mode = "ro" if readonly else "rw"
+    try:
+        return _connect(path, "ro" if readonly else "rw", wait)
+    except sqlite3.OperationalError as error:
+        if not readonly or error.sqlite_errorcode != sqlite3.SQLITE_READONLY_ROLLBACK:
+            raise
+    # A program ended while it saved. Half of its change is in the file, and only a connection that may write can undo it.
+    _connect(path, "rw", wait).close()
+    return _connect(path, "ro", wait)
+
+
+def _connect(path: Path, mode: str, wait: float) -> sqlite3.Connection:
     db = sqlite3.connect(f"{path.resolve().as_uri()}?mode={mode}", uri=True, timeout=wait, isolation_level=None)
     try:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute(f"PRAGMA synchronous={SYNCHRONOUS}")
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute(f"PRAGMA cache_size=-{CACHE}")
+        db.execute("PRAGMA user_version").fetchone()  # The first look at the file. It undoes what a program that was ended left behind.
     except sqlite3.Error:
         db.close()
         raise
@@ -204,11 +217,32 @@ def version(db: sqlite3.Connection) -> int:
     try:
         application = db.execute("PRAGMA application_id").fetchone()[0]
         number = db.execute("PRAGMA user_version").fetchone()[0]
+        parts = _parts(db)
     except sqlite3.DatabaseError:
         raise IntegrityError(DAMAGED) from None
     if application != APPLICATION:
         raise InvalidInput("the state directory holds a database that is not a KazProof workspace")
+    if 0 < number <= VERSION:
+        own = _own(tuple(MIGRATIONS[x] for x in range(1, number + 1)))
+        if parts - own or any(kind == "table" for kind, *_ in own - parts):
+            raise IntegrityError(FOREIGN)
     return number
+
+
+def _parts(db: sqlite3.Connection) -> frozenset[tuple[str, str, str, str]]:
+    """Tables, indexes, rules and views with their definitions. Spaces do not count, because releases of SQLite could set them differently."""
+    rows = db.execute("SELECT type, name, tbl_name, sql FROM main.sqlite_master WHERE sql IS NOT NULL AND (type IN ('trigger', 'view') OR name NOT LIKE 'sqlite~_%' ESCAPE '~')")
+    return frozenset((kind, name, table, "".join(str(sql).split())) for kind, name, table, sql in rows)
+
+
+@lru_cache(maxsize=16)
+def _own(scripts: tuple[str, ...]) -> frozenset[tuple[str, str, str, str]]:
+    """What this program itself puts into a database. A rule or a view of somebody else would act inside of it, for example change a result while it is stored."""
+    with closing(sqlite3.connect(":memory:")) as db:
+        for script in scripts:
+            for statement in statements(script):
+                db.execute(statement)
+        return _parts(db)
 
 
 def migrate(db: sqlite3.Connection, target: int) -> None:

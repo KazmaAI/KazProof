@@ -80,9 +80,9 @@ IDENT = {"project": words("ID of the open project")}  # every action for a proje
 
 
 def every() -> dict[str, Action]:
-    from . import approve, core, correct, needs, reports, results, review, start, windows
+    from . import agents, approve, core, correct, needs, reports, results, review, start, windows
     found: dict[str, Action] = {}
-    for area in (core, start, needs, results, review, correct, approve, reports, windows):
+    for area in (core, start, needs, results, review, correct, approve, reports, windows, agents):
         for action in area.ACTIONS:
             if action.name in found:
                 raise ValueError(f"two actions are called {action.name}")

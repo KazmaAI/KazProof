@@ -4,7 +4,9 @@ from __future__ import annotations
 import atexit
 from collections import Counter, deque
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
+import re
 import shutil
 import tempfile
 import threading
@@ -40,8 +42,9 @@ class Shelf:
         with self.lock:
             if self.place is None:
                 for left in Path(tempfile.gettempdir()).glob(f"{PREFIX}*"):
-                    if time.time() - left.stat().st_mtime > OLD:
-                        shutil.rmtree(left, ignore_errors=True)
+                    with suppress(OSError):  # Another window can remove it at the same moment, and on some systems everybody can put something there.
+                        if time.time() - left.lstat().st_mtime > OLD:
+                            shutil.rmtree(left, ignore_errors=True)
                 self.place = Path(tempfile.mkdtemp(prefix=PREFIX))
                 atexit.register(shutil.rmtree, self.place, ignore_errors=True)
             made = Path(tempfile.mkdtemp(dir=self.place))
@@ -107,9 +110,14 @@ def _make(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
         folder = made / "files"
         outcome = context.run(*asked, option("--output", folder))
     files = [_offered(context, folder / x) for x in outcome.result["manifest"]["files"]]
-    whole = made / f"{outcome.result['manifest']['project']}-{kind}.zip"
+    whole = made / f"{_name(outcome.result['manifest']['project'])}-{kind}.zip"
     _pack(whole, [folder / x for x in (*outcome.result["manifest"]["files"], LIST)])
     return {"kind": kind, "report": outcome.envelope(), "files": files, "whole": _offered(context, whole), "folder": str(folder) if keep else ""}
+
+
+def _name(title: str) -> str:
+    """The part of a title that can stand in the name of a file. The title for an audience is any text, also one that would lead to another folder."""
+    return re.sub(r"[^\w.-]+", "-", title).strip("-.")[:80] or "report"
 
 
 def _offered(context: Context, path: Path) -> dict[str, Any]:
