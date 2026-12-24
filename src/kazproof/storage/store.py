@@ -30,6 +30,14 @@ def system_clock() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _having(fields: Mapping[str, str | tuple[str, ...]]) -> tuple[str, list[str]]:
+    """Conditions on fields of a record as it is stored. Every field is written, also one with its usual value."""
+    values = [(name, (v,) if isinstance(v, str) else v) for name, v in fields.items()]
+    if bad := [name for name, _ in values if not name.isidentifier()]:
+        raise ValueError(f"{bad[0]} is no field")
+    return "".join(f" AND json_extract(v.body, '$.{name}') IN ({', '.join('?' * len(found))})" for name, found in values), [x for _, found in values for x in found]
+
+
 def _event_digest(sequence: int, time: str, actor: str, operation: str, reason: str, subjects: int,
                   content: str, previous: str | None) -> str:
     return digest([sequence, time, actor, operation, reason, subjects, content, previous])
@@ -547,15 +555,25 @@ class Store:
                                " WHERE v.id=? AND v.rev<=h.rev ORDER BY v.rev", (ident,)).fetchall()
         return [self._decode(body, checksum, f"{ident}@{rev}") for body, checksum, rev in rows]
 
-    def heads(self, kind: str) -> Iterator[Any]:
-        """Newest revision of every record of a kind, ordered by ID."""
+    def heads(self, kind: str, **fields: str | tuple[str, ...]) -> Iterator[Any]:
+        """Newest revision of every record of a kind, ordered by ID. With `fields` only those with this value, or one of these values. The others are not decoded, which counts in a large workspace."""
+        clause, values = _having(fields)
         rows = self.db.execute("SELECT v.body, v.digest, v.id, v.rev FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev"
-                               " WHERE h.kind=? ORDER BY h.id", (kind,))
+                               f" WHERE h.kind=?{clause} ORDER BY h.id", (kind, *values))
         for body, checksum, ident, rev in rows:
             yield self._decode(body, checksum, f"{ident}@{rev}")
 
-    def ids(self, kind: str) -> list[str]:
-        return [row[0] for row in self.db.execute("SELECT id FROM head WHERE kind=? ORDER BY id", (kind,))]
+    def ids(self, kind: str, **fields: str | tuple[str, ...]) -> list[str]:
+        clause, values = _having(fields)
+        joined = " JOIN revision v ON v.id=h.id AND v.rev=h.rev" if fields else ""
+        return [row[0] for row in self.db.execute(f"SELECT h.id FROM head h{joined} WHERE h.kind=?{clause} ORDER BY h.id", (kind, *values))]
+
+    def distinct(self, kind: str, field: str, **fields: str | tuple[str, ...]) -> list[str]:
+        """The values of one field in the newest records of a kind, sorted."""
+        clause, values = _having(fields)
+        _having({field: ()})
+        return [row[0] for row in self.db.execute(f"SELECT DISTINCT json_extract(v.body, '$.{field}') AS x FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev"
+                                                  f" WHERE h.kind=?{clause} AND x IS NOT NULL ORDER BY x", (kind, *values))]
 
     def kinds(self) -> list[str]:
         return [row[0] for row in self.db.execute("SELECT DISTINCT kind FROM head ORDER BY kind")]

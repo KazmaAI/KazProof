@@ -177,6 +177,27 @@ class StoreTests(Workspace):
         with self.assertRaises(NotFound):
             self.store.get("claim:absent")
 
+    def test_records_are_chosen_by_their_newest_values(self):
+        with self.store.change("seed", actor="tester") as change:
+            for number, disposition in enumerate(("checkable", "narrative", "example", "checkable")):
+                change.save(claim(f"c{number}", disposition=disposition, modality="must" if number else "is"))
+        with self.store.change("edit", actor="tester") as change:
+            change.save(claim("c0", disposition="narrative"))
+        chosen = lambda **fields: [c.id for c in self.store.heads("claim", **fields)]  # noqa: E731
+        self.assertEqual(chosen(disposition="checkable"), ["claim:c3"])  # c0 was one before its newest revision.
+        self.assertEqual(chosen(disposition=("narrative", "example")), ["claim:c0", "claim:c1", "claim:c2"])
+        self.assertEqual(chosen(disposition=("narrative", "example"), modality="must"), ["claim:c1", "claim:c2"])
+        self.assertEqual(chosen(disposition="none"), [])
+        for fields in ({}, {"disposition": "narrative"}, {"modality": ("must", "is")}):
+            self.assertEqual(self.store.ids("claim", **fields), chosen(**fields))
+        self.assertEqual(self.store.distinct("claim", "disposition"), ["checkable", "example", "narrative"])
+        self.assertEqual(self.store.distinct("claim", "disposition", modality="is"), ["narrative"])
+        self.assertEqual(self.store.distinct("claim", "parent"), [])  # Nothing is no value.
+        with self.assertRaisesRegex(ValueError, "no field"):
+            self.store.ids("claim", **{"text') OR 1=1 --": "x"})
+        with self.assertRaisesRegex(ValueError, "no field"):
+            self.store.distinct("claim", "text') --")
+
     def test_repeating_a_change_writes_nothing(self):
         self.seed()
         before = list(self.store.events())

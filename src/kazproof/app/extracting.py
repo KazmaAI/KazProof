@@ -66,7 +66,7 @@ def _editions(store: Store, source: str, actor: str, report: Refresh) -> None:
 
 def extracted(store: Store) -> list[str]:
     """Sources whose pages were read before. They stay current from then on."""
-    return sorted({c.source for c in store.heads("coverage") if c.method == METHOD_COVERAGE})
+    return store.distinct("coverage", "source", method=METHOD_COVERAGE)
 
 
 def _needed(store: Store, item: r.Occurrence) -> bool:

@@ -16,10 +16,11 @@ from .quantities import Fact, facts
 from .regions import PROSE, Block, Document
 from .text import squash
 
-VERSION = f"4.{DOCUMENTS}.{commands.VERSION}"
+VERSION = f"5.{DOCUMENTS}.{commands.VERSION}"
 LONGEST = 4000  # characters of one sentence, longer ones are kept whole and stay unclassified
 _END = re.compile(r"[.!?؟。！？]+[\"'\u201d\u2019\u00bb)\]]*(?=\s|$)")
 _OPEN = {"(": ")", "[": "]", "«": "»", "\u201c": "\u201d", '"': '"'}
+_NUMBERED = re.compile(r"[^\W\d_][^:=\d]*\s\d[\d.]*")  # a heading that ends with a bare number
 _TOKEN = re.compile(r"[^\W_](?:[^\W_]|['\u2019\u0300-\u036f\u064b-\u065f\u0670](?=\w)|[\u064b-\u065f\u0670])*")
 _CODE = re.compile(r"(?<![\w-])--?[A-Za-z][\w-]*|\b[a-z][a-z0-9]*(?:[._][a-z0-9]+)+\b|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b")
 _YES = {"yes", "no", "نعم", "لا"}
@@ -522,8 +523,10 @@ def extract(document: Document, tag: str) -> Reading:
         if form in ("heading", "title"):
             probe = analyse(shown, here, form=form)
             verb = _verbal(_Clause(shown, pack))
-            dated = probe.facts and all(f.kind in ("date", "period") for f in probe.facts) and (verb is None or verb == 0 and not pack.verb_first)  # `Returns in 2027` is a name.
-            if probe.disposition != "checkable" or dated or not (probe.facts or probe.polarity == "negative" or probe.modality != "is") or probe.why == "a table entry":
+            nameless = verb is not None and (verb > 0 or pack.verb_first)  # It says something. In `Returns in 2027` or `Help 3` the first word only looks like a verb.
+            dated = probe.facts and all(f.kind in ("date", "period") for f in probe.facts)
+            numbered = len(probe.facts) == 1 and (one := probe.facts[0]).operator == "eq" and (one.kind == "number" and one.unit is None or one.kind == "version" and len(shown[:one.start].split()) == 1) and _NUMBERED.fullmatch(shown)
+            if probe.disposition != "checkable" or (dated or numbered) and not nameless or not (probe.facts or probe.polarity == "negative" or probe.modality != "is") or probe.why == "a table entry":
                 reading.regions.append(Region(form, block.start, block.end, "context", "heading" if form == "heading" else "page title"))
                 question = shown if shown.endswith(("?", "؟")) else ""
                 before = ""

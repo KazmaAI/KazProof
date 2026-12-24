@@ -64,8 +64,8 @@ def pairs_of(store: Store, spec: comparisons.Spec, found: Comparison) -> list[Pa
     """Every pair that both sides show now, and known ones that cannot be seen at the moment. Not being read is not being gone."""
     now, kept, method = list(found.pairs()), [], comparisons.method(spec)
     listed = {(p.kind, p.path) for p in now}
-    for item in store.heads("occurrence"):
-        if item.method != method or item.state == "removed" or (extra := (claim := store.get(item.claim)).extra or {}).get(method) != spec.id:
+    for item in store.heads("occurrence", method=method):
+        if item.state == "removed" or (extra := (claim := store.get(item.claim)).extra or {}).get(method) != spec.id:
             continue
         kind = extra["about"]
         if (kind, item.path) not in listed and found.unseen(kind, item.path):
@@ -86,7 +86,7 @@ def examined(store: Store) -> set[tuple[str, str]]:
                 start = f"file:{selector.source} "
                 found |= {(start[5:-1], k.removeprefix(start)) for k in evidence.dependencies if k.startswith(start)}
     # A translation rests on its original. The original itself needs its own review.
-    return found | {(o.source, o.path) for o in store.heads("occurrence") if o.method == TRANSLATED and o.state != "removed" and (store.get(o.claim).extra or {}).get("about") == VERSION}
+    return found | {(o.source, o.path) for o in store.heads("occurrence", method=TRANSLATED) if o.state != "removed" and (store.get(o.claim).extra or {}).get("about") == VERSION}
 
 
 def captured(store: Store, project: Project) -> dict[str, str]:
@@ -116,7 +116,7 @@ def refresh(store: Store, project: Project, *, actor: str) -> Paired:
             continue
         wanted += pairs_of(store, spec, found)
         result.notes += found.notes()
-    known = {o.id: o for o in store.heads("occurrence") if o.method in PAIRED}
+    known = {o.id: o for o in store.heads("occurrence", method=PAIRED)}
     seen: set[str] = set()
     for start in range(0, len(wanted), BATCH):
         with store.change(OPERATION, actor=actor, reason=f"Pages of {', '.join(s.id for s in wanted_specs)}") as change:

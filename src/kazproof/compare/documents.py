@@ -15,7 +15,7 @@ from ..extract.text import squash
 from .matching import NEAR, SURE, Index, Passage, concepts, measure
 from .values import _SIGN, show
 
-VERSION = "4"
+VERSION = "5"
 MARGIN = 0.1  # candidates this close to the best one are considered together
 SAME_STEP = 0.4
 REVIEW = ("conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order")  # in order of urgency
@@ -262,15 +262,18 @@ def relate(governing: Passage, other: Passage, score: float) -> Relation:
         found = [x for x in found if x[0] not in ("omitted", "added")]
     kinds = {state for state, _ in found}
     differences = tuple(d for _, d in found)
+    mine, theirs = governing.alone(other), other.alone(governing)
+    measured = {measure(f) for f in governing.values if f.unit} & {measure(f) for f in other.values if f.unit}
+    counted = all(d.aspect in ("value", "rate") for state, d in found if state == "conflict")
+    alike = not counted or measured or not mine or not theirs or score >= 0.8  # `The depot accepts 40 boats` and `A member can borrow 30 boats of the depot` count the same things, and still say something else.
     if "conflict" in kinds:
-        kind = "conflict" if score >= SURE else "unclear"
+        kind = "conflict" if score >= SURE and alike else "unclear"
     elif "unclear" in kinds:
         kind = "unclear"
     elif kinds & {"qualifier", "omitted", "added"}:
         kind = "qualifier"
     else:
         mine, theirs = governing.words.keys() - other.words.keys() - other.around, other.words.keys() - governing.words.keys() - governing.around
-        measured = {measure(f) for f in governing.values if f.unit} & {measure(f) for f in other.values if f.unit}
         kind = "agrees" if score >= SURE and (measured or not mine or not theirs or score >= 0.8) else "similar"
         if kind == "similar":
             differences = (Difference("wording", ", ".join(sorted(mine)), ", ".join(sorted(theirs))),)
@@ -503,7 +506,7 @@ def peers(passages: Iterable[Passage], moment: str) -> list[Relation]:
             if first.scope.applies_to(second.scope).state == "no" or second.scope.applies_to(first.scope).state == "no":
                 continue
             relation = relate(first, second, score)
-            if relation.kind == "conflict" and score >= 0.75:
+            if relation.kind == "conflict" and score >= 0.75 and not (first.alone(second) and second.alone(first)):  # Each names something that the other does not, and none of them governs.
                 result.append(relation)
     return result
 

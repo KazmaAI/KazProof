@@ -162,7 +162,7 @@ def _record(project: Project, surface: Surface, item: dict[str, Any]) -> r.Cover
 
 
 def recorded(store: Store) -> list[r.Coverage]:
-    return [c for c in store.heads("coverage") if c.method == METHOD and c.status != "not_inspected"]
+    return [c for c in store.heads("coverage", method=METHOD) if c.status != "not_inspected"]
 
 
 def _basis(store: Store, project: Project) -> dict[str, Any]:

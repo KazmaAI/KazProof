@@ -103,7 +103,7 @@ def unlinked(store: Store, affected: Affected) -> list[dict[str, Any]]:
     found = []
     exempt = {i for kind in ("narrative", "example") for i in store.lookup("disposition", kind, kind="claim")}
     compared = pairing.examined(store)
-    read = {(c.source, c.path) for c in store.heads("coverage") if c.method == extracting.METHOD_COVERAGE and c.status == "checked"}
+    read = {(c.source, c.path) for c in store.heads("coverage", method=extracting.METHOD_COVERAGE, status="checked")}
 
     def unproven(items: Iterable[r.Occurrence]) -> list[r.Occurrence]:
         """Statements that need evidence and have none."""

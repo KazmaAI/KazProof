@@ -303,7 +303,7 @@ def grouped(rows: list[dict[str, Any]], shown: int | None = SHOWN) -> tuple[list
 
 def work(store: Store) -> list[r.Comparison]:
     """Comparisons that wait for a person."""
-    return [c for c in store.heads("comparison") if c.status == "open" and c.relation in WORK]
+    return list(store.heads("comparison", status="open", relation=WORK))
 
 
 def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rule: str | None = None, relations: Iterable[str] = (), state_dir: Path | None = None,

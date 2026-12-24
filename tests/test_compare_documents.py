@@ -3,14 +3,16 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+import random
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.compare.documents import Page, duplicates, endings, match, peers, relate
-from kazproof.compare.matching import SURE, Passage
+from kazproof.compare.matching import SURE, Index, Passage, Series
 from kazproof.domain import records as r
 from kazproof.domain.scope import Scope
 from kazproof.evidence.stated import Glossary, passage_of, read_page
@@ -225,6 +227,134 @@ class ProcedureTests(unittest.TestCase):
                          [("order", "Select the old key.")])
 
 
+class SeriesTests(unittest.TestCase):
+    """Rules that differ only in the thing that they name."""
+
+    PLACES = ("northern", "southern", "eastern", "western", "central")
+
+    def rules(self, count: int, sentence: str = "Parcels of the {} warehouse are kept for {} days.") -> list:
+        return [one(sentence.format(name, 30 + n), path=f"{name}.md", source="rules") for n, name in enumerate(self.PLACES[:count])]
+
+    def test_a_thing_without_a_rule_takes_none_from_its_neighbours(self):
+        said = one("Parcels of the royal warehouse are kept for 90 days.", source="help")
+        for count, kinds in ((1, 1), (2, 1), (3, 0), (5, 0)):  # Together with the page, three rules are four things.
+            with self.subTest(count):
+                found = match(self.rules(count), [said], NOW)
+                self.assertEqual(len([x for x in found.relations if x.other]), kinds)
+                self.assertEqual(len(found.unmatched), 1 - kinds)
+
+    def test_each_page_finds_the_rule_for_its_thing(self):
+        said = [one(f"Parcels of the {name} warehouse are kept for {30 + n + (n == 2)} days.", path=f"{name}-help.md", source="help") for n, name in enumerate(self.PLACES)]
+        found = match(self.rules(5), said, NOW)
+        self.assertEqual({(x.governing.path, x.other.path, x.kind) for x in found.relations if x.other}, {(f"{name}.md", f"{name}-help.md", "conflict" if n == 2 else "same") for n, name in enumerate(self.PLACES)})
+
+    def test_other_words_for_the_same_rule_still_find_it(self):
+        for text in ("We keep parcels of the eastern warehouse for 90 days.", "Parcels in the eastern warehouse stay for 90 days before they are deleted.", "The eastern warehouse keeps parcels for 90 days."):
+            with self.subTest(text):
+                found = match(self.rules(5), [one(text, source="help")], NOW)
+                self.assertEqual([(x.governing.path, x.kind) for x in found.relations if x.other], [("eastern.md", "conflict")])
+
+    def test_a_repeated_sentence_is_one_thing(self):
+        rules = [replace(self.rules(1)[0], id=f"copy{n}", path=f"copy{n}.md") for n in range(6)]
+        found = match(rules, [one("Parcels of the royal warehouse are kept for 90 days.", source="help")], NOW)
+        self.assertTrue([x for x in found.relations if x.other])
+
+    def test_wordings_of_one_rule_are_no_series(self):
+        """Three verbs in the same place are three ways to say it."""
+        rules = [one(f"Parcels of the warehouse are {verb} for 30 days.", path=f"{verb}.md", source="rules") for verb in ("kept", "stored")]
+        found = match(rules, [one("Parcels of the warehouse are held for 90 days.", source="help")], NOW)
+        self.assertEqual({x.kind for x in found.relations if x.other}, {"unclear"})  # The pair stays, and a person reads it.
+
+    def apart(self, rules: list, left: str, right: str) -> bool:
+        first, second = (page(x, path=f"{n}.md")[0] for n, x in enumerate((left, right)))
+        found = Series(rules)
+        self.assertEqual(found.apart(first, second), found.apart(second, first))
+        return found.apart(first, second)
+
+    def test_both_sides_must_name_something(self):
+        rules = self.rules(5)
+        for left, right, expected in (("Parcels of the northern warehouse are kept for 30 days.", "Parcels of the southern warehouse are kept for 30 days.", True),
+                                      ("Parcels of the northern warehouse are kept for 30 days.", "Parcels of the warehouse are kept for 30 days.", False),
+                                      ("Parcels of the northern warehouse are kept for 30 days.", "Parcels of the northern warehouse are kept safely for 30 days.", False),
+                                      ("Parcels of the northern warehouse are kept for 30 days.", "Our people sort all parcels of the royal warehouse.", True),  # Only the first one is in a list.
+                                      ("Our people sort all parcels of the northern warehouse.", "Our people sort all parcels of the royal warehouse.", False),  # There is no list with a royal one.
+                                      ("# Northern warehouse\n\nOld parcels are kept for 30 days.", "Parcels of the northern warehouse are kept for 30 days.", False)):  # The heading names it.
+            with self.subTest(left, right=right):
+                self.assertEqual(self.apart(rules, left, right), expected)
+
+    def test_what_a_series_names_counts_in_other_sentences(self):
+        """The rules for parcels show that northern and southern are different places, so no rule for letters is about both."""
+        letters = "Letters of the northern warehouse are sorted by hand.", "Letters of the southern warehouse are sorted by hand."
+        self.assertFalse(self.apart([], *letters))
+        self.assertTrue(self.apart(self.rules(4), *letters))
+        many = [one(f"Parcels of the {name} warehouse are kept for 30 days.", path=f"{n}.md") for n, name in enumerate((*self.PLACES, *(f"n{chr(97 + n // 26)}{chr(97 + n % 26)}x" for n in range(80))))]
+        self.assertFalse(self.apart(many, *letters))  # A list this long can hold anything, so it says nothing about other sentences.
+        self.assertTrue(self.apart(many, "Parcels of the northern warehouse are kept for 30 days.", "Parcels of the southern warehouse are kept for 30 days."))
+
+    def test_short_entries_are_no_series(self):
+        """With two words, one of them is half of what the sentence says."""
+        entries = [one(f"Delete {name} after 30 days.", path=f"{name}.md") for name in ("files", "logs", "keys", "exports", "users")]
+        self.assertFalse(self.apart(entries, "Delete files after 30 days.", "Delete logs after 30 days."))
+
+
+class CountTests(unittest.TestCase):
+    def test_two_counts_of_the_same_things(self):
+        """Without a unit in common, words that differ on both sides leave the subject open."""
+        rule = "The northern depot accepts at most 40 boats per month."
+        for text, expected in (("Each member of the northern depot can borrow up to 30 boats.", "unclear"), ("The northern depot accepts at most 30 boats per month.", "conflict"),
+                               ("The northern depot accepts up to 30 boats.", "conflict"), ("Every month at most 30 boats are accepted by the northern depot.", "conflict")):
+            with self.subTest(text):
+                self.assertEqual([x.kind for x in match([one(rule)], [one(text, source="help")], NOW).relations if x.other], [expected])
+        self.assertEqual([x.kind for x in match([one("Boats of the northern depot are kept for 40 days.")], [one("Our depot in the north stores boats for 30 days.", source="help")], NOW).relations if x.other], ["conflict"])
+
+
+class SearchTests(unittest.TestCase):
+    """The search among many statements finds what counting all of them finds."""
+
+    def collection(self, chance: random.Random, size: int, *, vocabulary: int, longest: int) -> list[Passage]:
+        words = [f"w{n}" for n in range(vocabulary)]
+        found = []
+        for n in range(size):
+            passage = Passage(id=f"p{n:05}", source="rules", path=f"{n:05}.md", text="", tag="en", said="x", place=0)
+            passage.__dict__["words"] = {w: chance.choice((1.0, 1.0, 0.5)) for w in chance.choices(words, weights=[1 / (k + 1) for k in range(vocabulary)], k=chance.randint(1, longest))}
+            found.append(passage)
+        return found
+
+    def test_combinations_find_the_heaviest(self):
+        for seed in range(12):
+            chance = random.Random(seed)
+            passages = self.collection(chance, 600, vocabulary=chance.choice((6, 15, 60)), longest=chance.choice((3, 6, 12)))
+            index = Index(passages)
+            for passage in chance.sample(passages, 25):
+                words = sorted(passage.words, key=lambda w: (len(index._postings[w]), w))
+                whole = {n: sum(index.weight(w) * v for w, v in passage.words.items() if w in p.words) for n, p in enumerate(index.passages)}
+                expected = [w for w in sorted((round(w, 9) for w in whole.values()), reverse=True)[:40] if w > 0]
+                found = [round(whole[n], 9) for n in index._strongest(passage, words, 40)]
+                with self.subTest(seed=seed, words=words):
+                    self.assertEqual(found, sorted(found, reverse=True))
+                    least = max((w for w in expected if w < 0.16 * whole[index.passages.index(passage)]), default=0)  # Below this share nothing has to be found.
+                    self.assertEqual([w for w in found if w > least], [w for w in expected if w > least])
+                    self.assertEqual(len(set(index._strongest(passage, words, 40))), len(found))
+
+    def test_long_lists_take_the_bounded_way(self):
+        """The same answer, but without a look at every place of every word."""
+        names = [f"n{n}" for n in range(70)]
+        passages = []
+        for n, (first, second) in enumerate((a, b) for a in names for b in names):
+            passage = Passage(id=f"p{n:05}", source="rules", path=f"{n:05}.md", text="", tag="en", said="x", place=0)
+            passage.__dict__["words"] = {"kept": 1.0, "store": 1.0, first: 1.0, f"second-{second}": 1.0}
+            passages.append(passage)
+        index = Index(passages)
+        with patch.object(Index, "_strongest", autospec=True, side_effect=Index._strongest) as used:
+            self.assertEqual({index._choose(p, 1)[0] for p in passages[:50]}, set(range(50)))
+        self.assertFalse(used.called)  # Every name has 70 places only.
+        wide = replace(passages[0], id="q")
+        wide.__dict__["words"] = {"kept": 1.0, "store": 1.0}
+        with patch.object(Index, "_strongest", autospec=True, side_effect=Index._strongest) as used:
+            self.assertEqual(len(index._choose(wide, 10)), 10)
+        self.assertTrue(used.called)
+
+
 class PeerTests(unittest.TestCase):
     def test_two_governing_pages_that_disagree(self):
         first, second = one("Exports are kept for 30 days.", path="a.md"), one("Exports are kept for 14 days.", path="b.md")
@@ -245,6 +375,20 @@ class PeerTests(unittest.TestCase):
             with self.subTest(one_, other=other):
                 found = peers([*page(f"# Data\n\n{one_}\n", path="a.md"), *page(f"# Data\n\n{other}\n", path="b.md")], NOW)
                 self.assertEqual([(x.kind, [(d.aspect, d.governing, d.other) for d in x.differences]) for x in found], [("conflict", [expected])] if expected else [])
+
+    def test_two_things_with_their_own_rules(self):
+        """Without a document that governs both, a sentence about something else contradicts nothing."""
+        for first, second, expected in (("Exports of the northern warehouse are kept for 30 days.", "Exports of the southern warehouse are kept for 14 days.", 0),
+                                        ("Exports of the northern warehouse are kept for 30 days.", "Exports of the northern warehouse are kept for 14 days.", 1),
+                                        ("Exports of the northern warehouse are kept for 30 days.", "Exports of the northern warehouse are kept for 14 days in the archive.", 1),  # Only one of them names something.
+                                        ("تُحفظ ملفات المستودع الشمالي لمدة 30 يومًا.", "تُحفظ ملفات المستودع الجنوبي لمدة 14 يومًا.", 0), ("تُحفظ ملفات المستودع الشمالي لمدة 30 يومًا.", "تُحفظ ملفات المستودع الشمالي لمدة 14 يومًا.", 1)):
+            with self.subTest(first, second=second):
+                tag = "ar" if first[0] == "ت" else "en"
+                self.assertEqual(len(peers([one(first, tag=tag, path="a.md"), one(second, tag=tag, path="b.md")], NOW)), expected)
+
+    def test_the_heading_can_name_the_thing(self):
+        first, second = page("# Northern warehouse\n\nExports are kept for 30 days.\n", path="a.md"), page("# Storage\n\nExports of the northern warehouse are kept for 14 days.\n", path="b.md")
+        self.assertEqual([x.kind for x in peers([*first, *second], NOW)], ["conflict"])
 
     def test_repeated_sentences(self):
         texts = ["Exports are kept for 30 days.", "Exports are  kept for 30 days", "Exports are kept for 14 days.", "Read more."]

@@ -19,7 +19,7 @@ def linked(store: Store, claim: str, question: str | None = None) -> list[r.Bind
 
 def decisions(store: Store) -> list[r.Decision]:
     """Current answers. A decision that a newer one replaces, or whose question or statement is gone, is history."""
-    gone = {o.id for o in store.heads("occurrence") if o.state == "removed"}
+    gone = set(store.ids("occurrence", state="removed"))
     found = [d for d in store.heads("decision") if r.split_ref(d.occurrence)[0] not in gone]
     replaced = {older for d in found if d.supersedes and (older := r.split_ref(d.supersedes)[0]) != d.id}
     return [d for d in found if d.id not in replaced and d.method != WITHDRAWN]

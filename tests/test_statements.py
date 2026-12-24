@@ -137,6 +137,12 @@ class MeaningTests(unittest.TestCase):
             found = extract(read(f"# {text}\n".encode(), "text/markdown", "page.md"), tag)
             self.assertEqual(bool(found.statements), said, text)
 
+    def test_a_heading_with_its_number_is_a_name(self):
+        for tag, heading, says in (("en", "Chapter 3", False), ("en", "Rules for guests 4.2", False), ("en", "Annex 12", False), ("en", "Help 3", False), ("en", "Release 4", False), ("en", "The plan includes 3", True), ("en", "Requires version 3", True), ("en", "Version 3 is supported", True), ("en", "Version 4 only", True), ("ar", "الفصل 3", False), ("ar", "الملحق ٤", False),
+                                   ("en", "Files: 20", True), ("en", "Files per project = 20", True), ("en", "20 files", True), ("en", "At most 3 projects", True), ("en", "Exports are kept for 30 days", True), ("en", "Trial 14 days", True), ("en", "Price € 30", True), ("en", "Up to 5", True)):
+            with self.subTest(heading):
+                self.assertEqual([x.text for x in page(f"# {heading}\n", tag=tag).statements], [heading] if says else [])
+
     def test_a_mark_behind_code_that_ends_with_one(self):
         text = "Write to Who?. Then wait. Run a.b now."
         self.assertEqual([text[a:b] for a, b in sentences(text, language("en"), [(9, 13), (30, 33)])], ["Write to Who?.", "Then wait.", "Run a.b now."])

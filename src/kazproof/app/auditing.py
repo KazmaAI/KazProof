@@ -208,7 +208,7 @@ def standing(store: Store, moment: str | None = None) -> dict[str, Any]:
     basis: Counter[str] = Counter()
     whole: dict[str, Counter[str]] = {name: Counter() for name in WHOLE}
     decided = set()
-    current, shown_ = [], {o.id: "pages" if o.method == SITE_PAGE else "versions" for o in store.heads("occurrence") if o.method in PAIRED}
+    current, shown_ = [], {o.id: "pages" if o.method == SITE_PAGE else "versions" for o in store.heads("occurrence", method=PAIRED)}
     for decision in decisions(store):
         decided.add(place := r.split_ref(decision.occurrence)[0])
         if place in shown_:
@@ -243,8 +243,8 @@ def standing(store: Store, moment: str | None = None) -> dict[str, Any]:
 def duties(store: Store, decided: set[str]) -> int:
     """What a policy demands and nobody compared with the product. Many duties bind people, so this alone is no gap."""
     ruling = {s.id for s in store.heads("source") if s.role == "obligation"}
-    return sum(o.source in ruling and o.state == "current" and o.id not in decided and (c := store.get(o.claim)).disposition == "checkable" and c.modality in ("must", "must_not")
-               for o in store.heads("occurrence")) if ruling else 0
+    claims = store.ids("claim", disposition="checkable", modality=("must", "must_not")) if ruling else ()
+    return sum(o.source in ruling and o.state == "current" and o.id not in decided for c in claims for o in store.referrers(c, kind="occurrence", role="claim"))
 
 
 def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]:

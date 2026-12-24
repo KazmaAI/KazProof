@@ -380,6 +380,22 @@ Applies to S02 and S11.
 
 Applies to S07, S10 and S11.
 
+## D043 · Lists show which words name different things · initial design
+
+24 December 2026. The first trial with 1,000 invented pages found 37 real contradictions and 8,506 false ones. They were rules of the same form for different things, such as parcels in the northern and in the southern warehouse. Their words are nearly the same, so the similarity alone took them for two versions of one rule.
+
+- **The collection itself says what a name is.** Where at least four different statements differ in one word only, this word names one of several things. Two or three can still be two or three ways to say the same, so they stay a pair that a person looks at.
+- **What a list shows counts in other sentences as well**, unless the list has more than 64 entries. A list that long can hold any word.
+- **Both sides must name something that the other one lacks**, also in its headings. A page that is only shorter or longer than the rule stays compared with it.
+- **Two documents of equal standing contradict each other only about the same thing.** If each of them names something of its own, nothing is reported. A governing document and a page are still compared then, because a page often uses its own words.
+- **A page about a thing without a rule counts as a page without a rule**, and not as a contradiction to the rule of its neighbor.
+- **Two counts need the same words.** `The depot accepts at most 40 boats per month` and `a member can borrow up to 30 boats of the depot` are not clearly about the same subject. Without a unit in common the pair is `unclear` and not a `conflict`.
+- **A heading that is a name with a number**, such as `Chapter 3`, says nothing that could be compared.
+
+The price is that a wrong name on a page, such as the wrong warehouse with the right number, is reported as a statement without a rule and no longer as a difference.
+
+Applies to S05 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |
