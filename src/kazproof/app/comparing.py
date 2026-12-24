@@ -31,7 +31,7 @@ SHOWN = 10
 WORK = ("conflict", "outdated", "disagreement", "stale", "upcoming", "unclear", "qualifier", "basis", "missing", "extra", "order")  # What a person has to look at, most urgent first.
 PAIRED = ("same", "agrees", "conflict", "outdated", "upcoming", "unclear", "qualifier")
 FIGURES = ("basis", "stale")  # About one statement alone.
-SAVED = ("totals", "pages", "skipped", "unmatched", "uncovered", "duplicates", "notes")
+SAVED = ("totals", "pages", "skipped", "unmatched", "uncovered", "duplicates", "notes", "foreign")
 
 
 @dataclass
@@ -46,6 +46,7 @@ class Compared:
     uncovered: dict[str, list[str]] = field(default_factory=dict)
     duplicates: list[list[str]] = field(default_factory=list)
     notes: list[dict[str, str]] = field(default_factory=list)
+    foreign: dict[str, dict[str, int]] = field(default_factory=dict)  # statements without a governing one by language, if nothing that governs is in it
 
     @property
     def opened(self) -> list[r.Comparison]:
@@ -191,6 +192,8 @@ def _apply(rule: Rule, pages: Collection, result: Compared, moment: str) -> tupl
     relations = [x for x in relations if any(p and p.id in covered for p in (x.governing, x.other))]
     result.unmatched[rule.id] = [p.id for p in unmatched if p.id in covered]
     result.uncovered[rule.id] = [p.id for p in uncovered if p.id in covered]
+    spoken = {p.tag.partition("-")[0] for p in mine}
+    result.foreign[rule.id] = dict(sorted(Counter(p.tag for p in unmatched if spoken and p.id in covered and p.tag.partition("-")[0] not in spoken).items()))
     result.skipped[rule.id] = dict(sorted(found.skipped.items()))
     result.totals[rule.id] = {**dict(sorted(Counter(x.kind for x in relations).items())), "unmatched": len(result.unmatched[rule.id]), "uncovered": len(result.uncovered[rule.id])}
     return relations, {p.id for p in unmatched}
@@ -222,7 +225,8 @@ def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compa
     last = compared(store)
     if last is not None and all(plain(last.stats.get(k)) == v for k, v in basis.items()) and _captures(store, plain(last.stats.get("captures") or {})) == plain(last.stats.get("captures")) and last.stats["moment"] <= moment and (last.stats["until"] is None or moment < last.stats["until"]):
         for name in SAVED:
-            setattr(result, name, plain(last.stats[name]))
+            if name in last.stats:  # An earlier version kept less.
+                setattr(result, name, plain(last.stats[name]))
         return result
     run = store.start_run("compare", digest([basis, moment]), owner=actor)
     run.advance(run.cursor, {"moment": moment})
@@ -361,6 +365,7 @@ def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rul
             shown = [f"{n} {k}" for k, n in totals.items() if n and k not in ("unmatched", "uncovered")]
             lines.append(f"{name}  {', '.join(shown) or 'nothing matches'}")
             lines.append(f"  {count(totals['unmatched'], 'statement')} without a governing one, {totals['uncovered']} governing without a page")
+            lines += [f"    {n} of them in {tag}. Between languages, only words connect that KazProof knows or that [[terms]] lists" for tag, n in done.foreign.get(name, {}).items()]
             lines += [f"  not compared: {n}, {why}" for why, n in done.skipped[name].items()]
     if empty and len(empty) < len(pages):
         lines.append(f"No page was found in {', '.join(g['source'] for g in empty)}")
@@ -373,7 +378,7 @@ def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rul
     if hidden:
         lines.append(f"{hidden} more groups in --json. After an audit, kazproof next hands out one after the other and kazproof inbox lists all of them")
     lines += [unread_line(g) for g in gaps[:SHOWN]]
-    result = {"moment": moment, "totals": {k: v for k, v in done.totals.items() if rule in (None, k)}, "pages": done.pages if rule is None else {}, "skipped": done.skipped, "comparisons": rows, "duplicates": same, **lost}
+    result = {"moment": moment, "totals": {k: v for k, v in done.totals.items() if rule in (None, k)}, "pages": done.pages if rule is None else {}, "skipped": done.skipped, "foreign": {k: v for k, v in done.foreign.items() if v and rule in (None, k)}, "comparisons": rows, "duplicates": same, **lost}
     return dated(Outcome("compare", result, lines, "findings" if any(x["status"] == "open" and x["relation"] in WORK for x in rows) else "ok",
                          completeness="partial" if gaps or completeness(reports) != "complete" else "complete",
                          revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=gaps, suppressed=hidden + max(0, len(gaps) - SHOWN)), reports)

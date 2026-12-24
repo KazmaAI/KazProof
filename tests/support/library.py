@@ -52,6 +52,7 @@ class Library:
     loose: float = 0.05
     free: float = 0.3
     twice: float = 0.01  # share of the documents whose last sentence repeats a rule of another one with another number
+    terms: bool = False  # the project lists its own words in both languages
     spread: bool = False  # subjects from everywhere, so that few sentences resemble each other. Otherwise most things have a rule in most places.
     edits: frozenset[int] = frozenset()  # rules that got another number since then
     raised: frozenset[int] = frozenset()  # settings that got another value since then
@@ -141,8 +142,16 @@ class Library:
                          f'[[claims.occurrences]]\nsource = "help"\npath = "{self.place(n)}"')
         return "\n\n".join(parts) + "\n"
 
-    def place(self, page: int) -> str:
-        """The path of a page below `help`."""
+    @property
+    def glossary(self) -> str:
+        """Every noun and adjective of the collection, as somebody would list the words of an organization."""
+        rows = [(f"{name}.{en}", (en, en.removesuffix("s")) if name == "thing" else (en,), ar) for name, table in (("thing", THINGS), ("kind", KINDS), ("place", PLACES)) for en, ar in table]
+        return "".join(f'\n[[terms]]\nid = "{ident}"\nnames = {{ en = {json.dumps(names)}, ar = ["{ar}"] }}\n' for ident, names, ar in rows)
+
+    def place(self, page: int, language: int = 0) -> str:
+        """The path of a page below `help`. Every fifth page has an Arabic version, which never moves."""
+        if language:
+            return f"ar/{page // FOLDER:04}/page-{page:06}.md"
         return f"{'moved' if page in self.moved else format(page // FOLDER, '04')}/page-{page:06}.md"
 
     def files(self) -> Iterator[tuple[str, str]]:
@@ -152,9 +161,9 @@ class Library:
         for n in range(self.published):
             yield f"help/{self.place(n)}", self.page(n)
             if n % 5 == 0:
-                yield f"help/ar/{n // FOLDER:04}/page-{n:06}.md", self.page(n, 1)
+                yield f"help/{self.place(n, 1)}", self.page(n, 1)
         yield "product/settings.json", json.dumps(self.settings, indent=1) + "\n"
-        yield "project.toml", PROJECT
+        yield "project.toml", PROJECT + (self.glossary if self.terms else "")
         yield "claims.toml", self.claims
 
     def write(self, root: Path) -> int:

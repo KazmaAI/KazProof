@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests"), str(ROOT / "tools")]
 
 import scale
+from kazproof.evidence.stated import Glossary
+from kazproof.project import parse_project
 from support.archive import Large
 from support.library import FAN_OUT, KINDS, PLACES, RULES, SAYS, REWORDED, THINGS, Library
 
@@ -62,6 +64,17 @@ class LibraryTests(unittest.TestCase):
             self.assertFalse((Path(folder) / "internal/0000/rules-000004.md").exists())
 
 
+    def test_a_project_that_lists_its_words(self):
+        files = {terms: dict(Library(12, 6, terms=terms).files()) for terms in (False, True)}
+        project = {k: parse_project(v["project.toml"].encode("utf-8"), ROOT) for k, v in files.items()}
+        self.assertEqual([len(project[x].terms) for x in (False, True)], [0, 120])
+        self.assertEqual({k for k in files[True] if files[True][k] != files[False][k]}, {"project.toml"})
+        words = Glossary(project[True].terms)
+        for rule in range(12 * 6):  # Three names in each sentence, the same ones in both languages.
+            one, other = ({term for _, _, term, _ in words.find(Library(12, 6).sentence(rule, 10, language), tag)} for language, tag in enumerate(("en", "ar")))
+            self.assertEqual((one, len(one)), (other, 3))
+
+
 class ScaleTests(unittest.TestCase):
     def test_a_whole_trial(self):
         """Every command runs once, a command is ended in the middle, and both workspaces agree afterwards."""
@@ -80,11 +93,19 @@ class ScaleTests(unittest.TestCase):
             self.assertEqual(told["found conflicts"], told["planted conflicts"])
             self.assertGreater(told["planted conflicts"], 0)
             self.assertEqual(told["found wrong recorded claims"], told["wrong recorded claims"])
+            told = told["Arabic sentences with a rule"]
+            self.assertEqual(sum(told.values()), sum(truth != "none" for n in (0, 5) for *_, truth in after.pages[n]))
+            self.assertEqual(scale.judge(replace(after, gone=frozenset(range(30))), found)["Arabic sentences with a rule"], {})  # Without a document no sentence has a rule
+            self.assertGreater(told["without a pair"], told["right pair"])  # Nobody listed the words of this collection
             # A missing answer, a wrong partner and a difference between two workspaces are noticed.
             less = {**found, "comparisons": [x for x in found["comparisons"] if x[0] != "conflict"], "decisions": []}
             self.assertEqual((scale.judge(after, less)["found conflicts"], scale.judge(after, less)["found wrong recorded claims"]), (0, 0))
             other = {**found, "comparisons": [(r, ("internal", "x.md", "Something else."), o, d) if r == "conflict" else (r, g, o, d) for r, g, o, d in found["comparisons"]]}
             self.assertEqual(scale.judge(after, other)["found conflicts"], 0)
+            pages = {(place, text): said for n in (0, 5) for rule, number, _ in after.pages[n] for place, text, said in ((after.place(n, 1), after.sentence(rule, number, 1), after.sentence(rule, after.number(rule))),)}
+            for governing, name in ((None, "right pair"), ("Something else.", "paired with another rule")):
+                every = {**found, "comparisons": [("agrees", ("internal", "x.md", governing or said), ("help", *page), "[]") for page, said in pages.items()]}
+                self.assertEqual(set(scale.judge(after, every)["Arabic sentences with a rule"]), {name})
             self.assertGreater(scale.differences(found, less)["comparisons"], 0)
             self.assertGreater(scale.differences(less, found)["decisions"], 0)
 

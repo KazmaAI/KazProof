@@ -79,6 +79,7 @@ require_approval = true
 $ kazproof compare project.toml
 service  3 conflict, 1 unclear
   5 statements without a governing one, 1 governing without a page
+    1 of them in ar. Between languages, only words connect that KazProof knows or that [[terms]] lists
 1 sentence repeated at 2 places
 
 conflict  Books are lent for 21 days.  (api/openapi.yaml:5)
@@ -186,6 +187,7 @@ $ python make.py 21 8 40
 $ kazproof compare project.toml
 service  3 same
   6 statements without a governing one, 1 governing without a page
+    1 of them in ar. Between languages, only words connect that KazProof knows or that [[terms]] lists
 2 sentences repeated at 5 places
 Incomplete: help handbook.pdf (unrecognized) 1 picture of text in it was not recognized
 Incomplete: help (recognition) recognizing text in pictures needs a permission file with a table [[recognition]], name it with --permissions

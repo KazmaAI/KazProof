@@ -500,6 +500,7 @@ Applies to S02-01, S05-01 and S11-01.
 - **Days are sets.** `Monday to Friday` holds Wednesday, and `closed on Sunday` does not deny it.
 - **Arabic words need both boundaries.** A pattern without them found `limit` inside `one` and `usually` inside `return`. A word without a listed translation makes a difference `unclear`, because nobody knows what it says.
 - **A list cannot say something else than its sentence.** If the words of a statement name another amount than the value beside it, evidence for that value decides nothing.
+- **Languages meet in known words, and the rest is told.** A dictionary of every noun does not exist here, and guessing would make false pairs. A project lists its own words, and `compare` counts what found nothing in the other language. A pair of two languages with an unknown word is never more than `unclear`.
 - **Both sets stay as tests.** `tests/fixtures/pairs.txt` is the one that the rules were written for, and `pairs-unseen.txt` the other one. No pair may mislead. Both were made up by a language model that worked for the builder, so they are no independent proof.
 
 Applies to S05-03, S05-04, S06-04 and S12-03.

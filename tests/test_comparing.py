@@ -317,6 +317,51 @@ class CoverageTests(ComparingCase):
         found = {k: v["relation"] for k, v in self.every().items() if v["other"] and v["other"]["language"] == "ar"}
         self.assertEqual(sorted(found.values()), ["agrees", "conflict"], found)
 
+    def test_words_of_the_project_connect_two_languages(self):
+        """Nobody knows every noun. The answer says how many sentences found nothing in the other language, and what helps."""
+        self.policy("retention", ["Lanterns burn for 30 days.", *POLICY])
+        self.page("data", ["Lanterns burn for 30 days.", *HELP])
+        self.write("help/ar/data.md", "# الفوانيس\n\nتشتعل الفوانيس لمدة 10 أيام.\n")
+        rules = rule_toml("policy", "obligation", "all", ["policy"], ["help"], True)
+        help_, policy = source_toml("help", extra='locales = { ar = ["ar/**"] }'), source_toml("policy", role="obligation", extra='approval = "approved"')
+        hint = "1 of them in ar. Between languages, only words connect that KazProof knows or that [[terms]] lists"
+        self.configure(policy, help_, rules=rules)
+        for _ in range(2):  # The second one repeats what the first one kept.
+            self.assertIn(hint, self.cli("compare", self.config, code=None))
+        found = self.result("compare", self.config, code=None)
+        self.assertEqual((found["foreign"], found["totals"]["policy"]["unmatched"]), ({"policy": {"ar": 1}}, 1))
+        with Store.open(load_project(self.config).state, readonly=False) as store:  # A version before kept no such number.
+            last = comparing.compared(store)
+            run = store.start_run("compare", "b" * 64, owner="rana")
+            run.finish("completed", {k: v for k, v in last.stats.items() if k != "foreign"})
+        self.assertNotIn(hint, self.cli("compare", self.config, code=None))
+        self.configure(policy, help_, rules=rules + '\n[[terms]]\nid = "lantern"\nnames = { en = ["lantern", "lanterns"], ar = ["فانوس", "فوانيس"] }\n')
+        self.assertNotIn("[[terms]]", self.cli("compare", self.config, code=None))
+        found = self.result("compare", self.config, code=None)
+        self.assertEqual(([x["relation"] for x in found["comparisons"] if x["other"]["path"] == "ar/data.md"], found["foreign"]), (["unclear"], {}))  # Nobody listed the verb
+
+    def test_which_statements_count_as_without_words(self):
+        """Only those that a rule covers, for this rule alone, and none if the document that should govern is no authority."""
+        self.write("help/ar/data.md", "# الفوانيس\n\nتشتعل الفوانيس لمدة 10 أيام.\n")
+        help_, policy = source_toml("help", extra='locales = { ar = ["ar/**"] }'), source_toml("policy", role="obligation", extra='approval = "approved"')
+        every, narrow = rule_toml("every", "obligation", "all", ["policy"], ["help"], True), rule_toml("narrow", "obligation", "billing", ["policy"], ["help"], True)
+        self.configure(policy, help_, rules=every + narrow)
+        self.assertEqual(self.result("compare", self.config, code=None)["foreign"], {"every": {"ar": 1}})
+        self.assertEqual([self.result("compare", self.config, "--rule", x, code=None)["foreign"] for x in ("every", "narrow")], [{"every": {"ar": 1}}, {}])
+        self.configure(policy.replace('"approved"', '"draft"'), help_, rules=every)
+        found = self.result("compare", self.config, code=None)
+        self.assertEqual((found["totals"]["every"]["unmatched"] > 0, found["foreign"]), (True, {}))
+
+    def test_a_policy_in_both_languages_needs_no_words(self):
+        """The Arabic page has no counterpart because nothing governs its subject, not because of its language."""
+        self.write("policy/ar/more.md", "# سياسة\n\nيجب تشفير النسخ الاحتياطية.\n")
+        self.write("help/ar/data.md", "# الفوانيس\n\nتشتعل الفوانيس لمدة 10 أيام.\n")
+        both = 'locales = { ar = ["ar/**"] }'
+        self.configure(source_toml("policy", role="obligation", extra=f'approval = "approved"\n{both}'), source_toml("help", extra=both), rules=rule_toml("policy", "obligation", "all", ["policy"], ["help"], True))
+        found = self.result("compare", self.config, code=None)
+        self.assertIn("تشتعل الفوانيس لمدة 10 أيام.", [x["text"] for x in found["unmatched"]["policy"]])
+        self.assertEqual(found["foreign"], {})
+
     def test_a_sentence_that_only_shares_words_counts_as_one_without_a_rule(self):
         self.page("data", [*HELP, "Customers can export their invoices as a table at the counter."])
         found = self.result("compare", self.config, code=None)

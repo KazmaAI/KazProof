@@ -106,12 +106,18 @@ def judge(library: Library, found: dict[str, Any]) -> dict[str, Any]:
             right = governing is not None and governing[2] == library.sentence(rule, library.number(rule))
             counts[f"{truth} {'without a pair' if relation is None else relation if right else 'paired with another rule'}"] += 1
     planted = sum(n for k, n in counts.items() if k.startswith("conflict "))
+    arabic = Counter()
+    for number in range(0, library.published, 5):
+        for rule, told, truth in library.pages[number]:
+            if truth != "none":
+                relation, governing = pairs.get((library.place(number, 1), library.sentence(rule, told, 1)), (None, None))
+                arabic["without a pair" if governing is None else "right pair" if governing[2] == library.sentence(rule, library.number(rule)) else "paired with another rule"] += 1
     told_wrong = sum(r == "conflict" for r, *_ in found["comparisons"])
     disagreements = {(g[1], o[1]) for r, g, o, _ in found["comparisons"] if r == "disagreement" and g[0] == "internal"}
     echoes = {(f"{rule // RULES // 200:04}/rules-{rule // RULES:06}.md", f"{n // 200:04}/rules-{n:06}.md") for n, rule in library.echoes.items() if not {n, rule // RULES} & library.gone}
     wrong = {library.place(n) for n in range(library.published) if not library.loan(n)[2]}
     decided = {place[1] for place, _, verdict in found["decisions"] if verdict == "contradicted"}
-    return {"sentences": dict(sorted(counts.items())), "planted conflicts": planted, "found conflicts": counts["conflict conflict"], "reported conflicts": told_wrong,
+    return {"sentences": dict(sorted(counts.items())), "Arabic sentences with a rule": dict(sorted(arabic.items())), "planted conflicts": planted, "found conflicts": counts["conflict conflict"], "reported conflicts": told_wrong,
             "planted contradictions between documents": len(echoes), "found contradictions between documents": len(echoes & disagreements), "reported contradictions between documents": len(disagreements),
             "wrong recorded claims": len(wrong), "found wrong recorded claims": len(wrong & decided), "reported wrong recorded claims": len(decided)}
 
@@ -226,6 +232,7 @@ def main() -> int:
     parser.add_argument("--repeat", type=int, default=5, help="runs of commands that find nothing to do or only read")
     parser.add_argument("--kills", type=int, default=5, help="how often the import or the command that follows the edits is ended in the middle")
     parser.add_argument("--spread", action="store_true", help="subjects that resemble each other less")
+    parser.add_argument("--terms", action="store_true", help="a project that lists its own words in both languages")
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
@@ -236,7 +243,7 @@ def main() -> int:
     folder.mkdir(parents=True)
     if args.claims:
         return take_over(folder, args.claims, args.repeat, args.kills, chance)
-    library = Library(args.internal, args.published, seed=args.seed, spread=args.spread)
+    library = Library(args.internal, args.published, seed=args.seed, spread=args.spread, terms=args.terms)
     files = library.write(folder)
     heading(folder, f"{files:,} files with {size(folder) / 2**20:,.1f} MB, seed {args.seed}")
     trial = Trial(folder / "project.toml")

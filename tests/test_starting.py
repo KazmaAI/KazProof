@@ -276,6 +276,19 @@ class StartingTests(ProjectCase):
         self.cli("compare", "both/project.toml", code=1)
         self.assertEqual(set(rows().values()), {"ar"})
 
+    def test_the_place_for_the_words_of_the_project(self):
+        """The example is a comment. Without the signs it is right."""
+        self.cli("new", "one")
+        self.assertNotIn("terms", (self.base / "one/project.toml").read_text(encoding="utf-8"))
+        self.cli("new", "both", "--governing", "--language", "en", "--language", "ar", "--language", "fr")
+        path = self.base / "both/project.toml"
+        self.assertEqual(load_project(path).terms, ())
+        text = path.read_text(encoding="utf-8")
+        head, example = text.split("# [[terms]]\n")
+        path.write_text(head + "[[terms]]\n" + example.replace("# ", ""), encoding="utf-8")
+        term, = load_project(path).terms
+        self.assertEqual((term.id, {k: list(v) for k, v in term.names.items()}), ("parcel", {"en": ["parcel", "parcels"], "ar": ["طرد", "طرود"], "fr": ["…"]}))
+
     def test_a_language_that_somebody_named_is_no_guess(self):
         """Other alphabets are told in both directions. A page with a few foreign words is as it should be, and so is one whose language is written down."""
         latin = "# Returns\n\nReturn a parcel within 14 days of its delivery.\n"
