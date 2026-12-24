@@ -594,6 +594,7 @@ class PageTests(WindowCase):
             self.assertEqual(page.js("getComputedStyle(document.body).backgroundColor"), "rgb(14, 22, 38)")
             page.dark(False)
             self.assertEqual(page.js("getComputedStyle(document.body).backgroundColor"), "rgb(255, 255, 255)")
+            page.click("#own")
             page.fill("header select", "ar")
             page.wait("document.documentElement.dir === 'rtl'")
             self.assertIn("المشاريع", page.wait("document.querySelector('h1')?.innerText.includes('المشاريع') && document.body.innerText"))

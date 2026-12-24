@@ -100,7 +100,7 @@ export const empty = (titleText, why, ...next) => el("div", { class: "empty" }, 
 export const busy = (label) => el("p", { class: "muted busy", role: "status" }, el("span", { class: "bar", "aria-hidden": "true" }), label);
 // Puts a text into the clipboard and says so.
 export function copy(value, label = t("app.copy")) {
-  const said = el("span", {}, label), sign = el("span", { class: "sign" }, icon("copy"));
+  const said = el("span", {}, label), sign = el("span", { class: "k-sign" }, icon("copy"));
   let back;
   const node = button([sign, said], async () => {
     let done = true;
@@ -258,11 +258,13 @@ export function drop(label, build, given = {}) {
   const name = fresh("drop"), { end, ...rest } = given;
   const open = button([label, icon("more")], () => show(inside.hidden), { "aria-expanded": "false", "aria-controls": name, ...rest });
   const show = (yes, focus = yes) => {
+    if (inside.contains(document.activeElement) && !yes) document.activeElement.blur(); // A field tells what was typed into it.
+    if (yes === inside.hidden) inside.replaceChildren(...(yes ? el("div", {}, build(() => { show(false); open.focus(); })).childNodes : [])); // A closed list has no fields that somebody could find.
     inside.hidden = !yes;
     open.setAttribute("aria-expanded", String(yes));
     if (focus) inside.querySelector("a, button, input, select")?.focus();
   };
-  const inside = el("div", { class: "panel", id: name, hidden: true }, build(() => { show(false); open.focus(); }));
+  const inside = el("div", { class: "panel", id: name, hidden: true });
   const node = el("div", { class: "drop", data: end ? { end: "" } : {} }, open, inside);
   node.show = show;
   node.addEventListener("keydown", (event) => {
@@ -281,9 +283,9 @@ export function drop(label, build, given = {}) {
 // The list of steps shows where the person is and goes back to every step that was reached. `done` runs with the last primary button.
 export function steps(root, all, { data = {}, done, cancel, label = t("app.steps") } = {}) {
   let at = 0, reached = 0;
-  const list = el("ol", { "aria-label": label }), body = el("div", { class: "step" }), missing = el("div", { role: "alert" });
+  const list = el("ol", { "aria-label": label }), body = el("div", { class: "k-step" }), missing = el("div", { role: "alert" });
   const back = button(t("app.back"), () => (at ? go(at - 1) : cancel?.())), next = primary("", forward);
-  root.append(el("div", { class: "steps" }, el("aside", {}, el("h2", {}, label), list), el("div", { class: "side" }, body, missing, el("div", { class: "foot sticks" }, back, next))));
+  root.append(el("div", { class: "k-steps" }, el("aside", {}, el("h2", {}, label), list), el("div", { class: "k-side" }, body, missing, el("div", { class: "foot sticks" }, back, next))));
   async function forward() {
     missing.replaceChildren();
     next.disabled = back.disabled = true;
