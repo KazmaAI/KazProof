@@ -7,6 +7,8 @@
  "windows.again.newer": "This file holds version {new}. It replaces the program and keeps your projects and settings. Nothing was changed yet.",
  "windows.again.same": "This file holds the same version. Installing it again replaces the program and keeps your projects and settings. Nothing was changed yet.",
  "windows.again.unknown": "An earlier installation did not end. This one begins again and keeps your projects and settings. Nothing was changed yet.",
+ "windows.repair.title": "KazProof cannot start",
+ "windows.repair.about": "Its Python was removed, or a part of the program is missing. Install KazProof again, and it works as before. Your projects and settings stay, and nothing was changed yet.",
  "windows.makes": "This will be added",
  "windows.renews": "This will be replaced or added",
  "windows.drops": "This will be removed",

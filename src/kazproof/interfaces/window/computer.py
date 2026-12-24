@@ -121,6 +121,8 @@ def write_link(path: Path, target: Path, arguments: str, icon: Path, about: str)
     with _link() as (link, file):
         for number, text in ((20, str(target)), (11, arguments), (9, str(target.parent)), (7, about)):
             link(number, ctypes.c_wchar_p(text))
+        if target.name.lower() == "cmd.exe":
+            link(15, ctypes.c_int(7))  # Its black window stays small and never comes to the front.
         link(17, ctypes.c_wchar_p(str(icon)), ctypes.c_int(0))
         path.parent.mkdir(parents=True, exist_ok=True)
         file(6, ctypes.c_wchar_p(str(path)), ctypes.c_int(1))

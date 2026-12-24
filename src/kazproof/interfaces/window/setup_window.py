@@ -61,10 +61,11 @@ def look(computer: Computer) -> str:
 
 
 class Window:
-    def __init__(self, root: tk.Tk, computer: Computer, package: setup.Package | None, *, removing: bool = False, threaded: bool = True):
+    def __init__(self, root: tk.Tk, computer: Computer, package: setup.Package | None, *, removing: bool = False, repairing: bool = False, threaded: bool = True):
         self.root, self.computer, self.package, self.threaded = root, computer, package, threaded
         self.language, self.colors = program.language(computer.settings), THEMES[look(computer)]
         self.scale = max(root.winfo_fpixels("1i") / 96.0, 1.0)
+        self.repairing = repairing  # The Start menu could not start KazProof and opened this window instead.
         self.busy, self.said, self.marks = False, queue.SimpleQueue(), {}
         self.wish = setup.known(package, computer)["wish"]
         self.settings = tk.BooleanVar(root, value=False)
@@ -260,12 +261,15 @@ class Window:
         try:
             setup.check(self.computer)
         except setup.Refused as problem:
-            return self.refused(problem, "windows.failed.title", self.ask)
+            return self.refused(problem, "windows.failed.title", self.ask if problem.name not in ("windows.account", "windows.percent") else None)  # The same try cannot help there.
         self.wish = setup.Wish(self.desktop.get(), self.command.get())
         if known["there"]:
             same = known["version"] == known["new"]
             finished = setup.listing(self.computer).done
-            self.heading(self.t("windows.again.title", version=known["version"]).replace("  ", " "), self.t("windows.again.unknown" if not finished else "windows.again.same" if same else "windows.again.newer", new=known["new"]))
+            if self.repairing:
+                self.heading(self.t("windows.repair.title"), self.t("windows.repair.about"))
+            else:
+                self.heading(self.t("windows.again.title", version=known["version"]).replace("  ", " "), self.t("windows.again.unknown" if not finished else "windows.again.same" if same else "windows.again.newer", new=known["new"]))
             go = "windows.go.repair" if same or not finished else "windows.go.update"
         else:
             self.heading(self.t("windows.install.title"), self.t("windows.install.about"))
@@ -449,7 +453,7 @@ def main(file: Path, argv: list[str] | None = None, *, computer: Computer | None
         except zipfile.BadZipFile:
             messagebox.showerror("KazProof", setup.say(program.language(found.settings), "windows.damaged"), parent=root)
             return 1
-        Window(root, found, package, removing="--remove" in given)
+        Window(root, found, package, removing="--remove" in given, repairing="--repair" in given)
     except Exception as problem:
         messagebox.showerror("KazProof", f"{type(problem).__name__}: {problem}", parent=root)
         return 1

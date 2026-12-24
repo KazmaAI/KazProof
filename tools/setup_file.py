@@ -49,12 +49,24 @@ set "WHY=KazProof needs Python 3.11 or newer from python.org, and did not find i
 set "THEN=start this file again"
 set "WHY_AR=يحتاج KazProof إلى Python 3.11 أو أحدث من python.org، ولم يجده على هذا الجهاز. لا يمكن استخدام إصدار أقدم من Python ولا إصدار من Microsoft Store."
 set "THEN_AR=ثم شغّل هذا الملف من جديد"
-if not "%~1"=="--remove" goto question
+if "%~1"=="--remove" goto removing
+if "%~1"=="--repair" goto repairing
+goto question
+
+:removing
 rem Windows started this to remove KazProof, and the Python that it came with is gone.
 set "WHY=The removal of KazProof needs Python 3.11 or newer from python.org, and did not find it on this computer. You can remove Python again afterwards."
 set "THEN=remove KazProof again in the list of installed apps"
 set "WHY_AR=تحتاج إزالة KazProof إلى Python 3.11 أو أحدث من python.org، ولم تجده على هذا الجهاز. يمكنك إزالة Python بعد ذلك."
 set "THEN_AR=ثم أزل KazProof من جديد في قائمة التطبيقات المثبتة"
+goto question
+
+:repairing
+rem The Start menu started this, because the Python that KazProof uses is gone.
+set "WHY=KazProof cannot start. It needs Python 3.11 or newer from python.org, and did not find it on this computer. Perhaps somebody removed it. Your projects and settings are kept."
+set "THEN=start KazProof again in the Start menu"
+set "WHY_AR=تعذّر بدء KazProof. يحتاج إلى Python 3.11 أو أحدث من python.org، ولم يجده على هذا الجهاز. ربما أزاله أحد. تبقى مشاريعك وإعداداتك."
+set "THEN_AR=ثم شغّل KazProof من جديد من قائمة ابدأ"
 
 :question
 where winget >nul 2>nul
