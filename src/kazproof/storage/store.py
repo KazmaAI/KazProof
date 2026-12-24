@@ -643,9 +643,9 @@ class Store:
         return self.db.execute("SELECT e.actor, e.time FROM revision v JOIN event e ON e.seq=v.event WHERE v.id=? AND v.rev=?", (ident, rev or 1)).fetchone()
 
     def event_of(self, ref: str) -> tuple[str, str, str, str]:
-        """Actor, time, operation and reason of the event that wrote a revision. The record itself does not always hold the words of the person."""
+        """Actor, time, operation and reason of the event that wrote a revision. The record itself does not always hold the words of the person. For the reason see `newest_events`."""
         ident, rev = r.split_ref(ref)
-        return self.db.execute("SELECT e.actor, e.time, e.operation, e.reason FROM revision v JOIN event e ON e.seq=v.event WHERE v.id=? AND v.rev=?", (ident, rev or 1)).fetchone()
+        return self.db.execute("SELECT e.actor, e.time, e.operation, CASE WHEN e.seq<=? THEN '' ELSE e.reason END FROM revision v JOIN event e ON e.seq=v.event WHERE v.id=? AND v.rev=?", (self._until_hidden, ident, rev or 1)).fetchone()
 
     def order(self, ref: str) -> int:
         """Number of the event that wrote a revision. Everything in one event happened at once."""
@@ -728,10 +728,15 @@ class Store:
             yield r.Event(id=f"event:{seq}", rev=1, project=self.project, sequence=seq, operation=operation, actor=actor,
                           time=time, content=content, subjects=subjects, reason=reason, previous=previous)
 
+    @property
+    def _until_hidden(self) -> int:
+        """Number of the last event from the time when hidden documents could still be read, 0 if nothing is hidden."""
+        return max(self.withheld.events.values()) if self.withheld else 0
+
     def newest_events(self, *, before: int | None = None, limit: int = 1) -> list[r.Event]:
-        """The newest events, or those before a number, newest first. Reasons from the time when hidden documents could still be read are left out, because they can name them."""
-        rows = self.db.execute("SELECT seq, time, actor, operation, CASE WHEN seq<=?3 THEN '' ELSE reason END, subjects, content, previous FROM event WHERE ?1 IS NULL OR seq<?1 ORDER BY seq DESC LIMIT ?2",
-                               (before, limit, max(self.withheld.events.values()) if self.withheld else 0))
+        """The newest events, or those before a number, newest first. Reasons from the time when hidden documents could still be read are left out, because they can name them. Only what can be seen is counted there, or the difference would tell how much is hidden."""
+        rows = self.db.execute("SELECT seq, time, actor, operation, CASE WHEN seq<=?3 THEN '' ELSE reason END, CASE WHEN seq<=?3 THEN (SELECT count(*) FROM revision v WHERE v.event=seq) ELSE subjects END, content, previous"
+                               " FROM event WHERE ?1 IS NULL OR seq<?1 ORDER BY seq DESC LIMIT ?2", (before, limit, self._until_hidden))
         return [r.Event(id=f"event:{seq}", rev=1, project=self.project, sequence=seq, operation=operation, actor=actor, time=time, content=content, subjects=subjects, reason=reason, previous=previous)
                 for seq, time, actor, operation, reason, subjects, content, previous in rows]
 
