@@ -7,6 +7,10 @@ const t = (name, values) => words.t(name, values);
 let count = 0;
 const fresh = (name) => `${name}-${++count}`;
 
+// A browser breaks 2026-12-24 behind a sign. A text with a date stays one piece of its line, and the date one piece of the text.
+const DAY = /(\d{4}-\d\d-\d\d(?: \d\d:\d\d)?)/, BARE = ["button", "option", "textarea", "title"];
+const whole = (value) => el("span", {}, ...value.split(DAY).map((x, n) => (n % 2 ? Object.assign(document.createElement("span"), { className: "k-whole", textContent: x }) : document.createTextNode(x))));
+
 export function el(tag, given = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(given)) {
@@ -18,7 +22,7 @@ export function el(tag, given = {}, ...children) {
     else if (key in node && !["list", "form", "role"].includes(key) && typeof value !== "string") node[key] = value;
     else node.setAttribute(key, value === true ? "" : value);
   }
-  node.append(...children.flat(Infinity).filter((x) => x !== undefined && x !== null && x !== false));
+  node.append(...children.flat(Infinity).filter((x) => x !== undefined && x !== null && x !== false).map((x) => (typeof x === "string" && DAY.test(x) && !BARE.includes(tag) ? whole(x) : x)));
   return node;
 }
 export const text = (value, given = {}) => el("p", given, value);
