@@ -33,7 +33,7 @@ def folder(environ: Mapping[str, str] = os.environ, platform: str = sys.platform
 class Home:
     def __init__(self, place: Path):
         self.place, self.lock = place, threading.RLock()
-        self.problem = ""
+        self.problem, self.unread = "", False  # A file that could not be read is kept before a new one takes its name.
         self.data = self._read()
 
     def _read(self) -> dict[str, Any]:
@@ -47,11 +47,14 @@ class Home:
         except FileNotFoundError:
             return empty
         except (OSError, ValueError, RecursionError):
-            self.problem = "the list of projects could not be read and begins anew"
+            self.problem, self.unread = "the list of projects could not be read and begins anew", True
             return empty
 
     def _write(self) -> None:
         self.place.mkdir(parents=True, exist_ok=True)
+        if self.unread:
+            os.replace(self.place / FILE, self.place / f"{FILE}.unread")
+            self.unread = False
         write_atomic(self.place / FILE, json.dumps(self.data, ensure_ascii=False, indent=1).encode("utf-8"))
 
     person = property(lambda self: self.data["person"])

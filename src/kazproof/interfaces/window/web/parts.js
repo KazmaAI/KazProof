@@ -95,7 +95,7 @@ export function details(summary, ...children) {
   else fill();
   return node;
 }
-// Why there is nothing here, and what makes sense next: empty("Nothing waits", "The last check …", primary("Check now", …)).
+// Why there is nothing here, and what makes sense next: empty("Nothing waits", "The last check …", primary(app.t("…"), act)).
 export const empty = (titleText, why, ...next) => el("div", { class: "empty" }, icon("empty"), el("h2", {}, titleText), el("p", { class: "muted" }, why), next.length ? el("div", { class: "row" }, ...next) : null);
 export const busy = (label) => el("p", { class: "muted busy", role: "status" }, el("span", { class: "bar", "aria-hidden": "true" }), label);
 // Puts a text into the clipboard and says so.

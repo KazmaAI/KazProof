@@ -236,6 +236,29 @@ class FrameTests(BrowserCase):
         self.assertEqual(self.page.js("[document.documentElement.dataset.look, document.documentElement.dir, location.hash]"), ["light", "rtl", "#/help"])
         self.quiet()
 
+    def test_settings_that_cannot_be_read(self):
+        self.home.problem = "the list of projects could not be read and begins anew"
+        self.open()
+        self.page.wait("document.querySelector('.note')?.innerText.includes('could not be read')")
+        self.page.do("Page.reload")
+        self.page.wait("document.body.dataset.ready")
+        time.sleep(0.3)
+        self.assertFalse(self.page.js("Boolean(document.querySelector('.note'))"))  # Told once.
+
+    def test_a_narrow_window_with_a_project(self):
+        ready, step, end = self.work()
+        self.page.size(400)
+        self.sample(self.page, f"/project/{self.project}")
+        self.assertLess(self.page.js("document.querySelector('header').offsetHeight"), 70)  # One row.
+        self.assertEqual(self.page.js("[...document.querySelectorAll('header > a, header .drop > button, #menu')].map((x) => x.innerText.trim())"), ["Menu", "KazProof", "sample-help", "Settings"])
+        self.begin()
+        self.page.wait("document.querySelector('.working')?.checkVisibility()")
+        self.page.click("#menu")
+        self.assertEqual(self.page.js("document.getElementById('side').offsetWidth - document.documentElement.clientWidth"), 0)
+        self.assertFalse(self.page.js("document.querySelector('.working').checkVisibility()"))  # It would cover the places.
+        self.page.press("Escape")
+        self.assertTrue(self.page.js("document.querySelector('.working').checkVisibility()"))
+
     def test_all_sizes_and_settings(self):
         for language in ("en", "ar"):
             self.home.set(language=language)
