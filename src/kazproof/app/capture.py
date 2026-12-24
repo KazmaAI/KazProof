@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ..domain import records as r
-from ..domain.errors import Incomplete, InvalidInput, NotPermitted
+from ..domain.errors import Cancelled, Incomplete, InvalidInput, NotPermitted
 from ..domain.wire import plain, utc_text
 from ..evidence.view import View
 from ..permissions import origin_of
@@ -20,6 +20,7 @@ from ..sources.manifest import Manifest, Sink
 from ..storage.store import Change, Clock, Store, system_clock
 from . import connecting, recognizing
 from .outcome import Outcome, count
+from .waiting import go_on
 from .workspace import located, open_store
 
 UNREAD = "capture"  # the method of a mark for a source that could not be read
@@ -123,7 +124,7 @@ def _ask(store: Store, project: Project, source: Source, sink: Sink, retry: bool
         if last is None or same(last.policy) != same(live.policy(source)) or too_old(store, snapshot, source.max_age_days, store.clock()):
             raise InvalidInput(f"{source.id} has no recent capture with the same settings that could be completed, capture it without --retry")
         since = read_at(store, snapshot)
-    with fetch.Client(origin, private=allowed.private) as client:
+    with fetch.Client(origin, private=allowed.private, before=go_on) as client:
         return live.capture(source, project.languages[0], sink, client, wanted=_expected(store, project, source), last=last, since=since, others=project.languages, ignore_robots=allowed.ignore_robots)
 
 
@@ -171,6 +172,10 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
     With `full`, other systems list everything again.
     """
     reports, wanted = [], list(sources)
+
+    def keep(data: bytes) -> str:
+        go_on()  # Content without a snapshot is only kept until the next clearing.
+        return store.blobs.put(data)
     if not capture:
         return [_last(store, project, s) for s in wanted]
     order = TopologicalSorter({s.id: () for s in wanted})
@@ -185,7 +190,7 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
         now, handed = store.clock(), None
         try:
             if source.kind == "live":
-                manifest = _ask(store, project, source, store.blobs.put, retry)
+                manifest = _ask(store, project, source, keep, retry)
             elif source.kind == "feed":
                 if read is not None:
                     reports.append(_last(store, project, source))
@@ -195,10 +200,12 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
                 finally:
                     store.look_again()  # What may not be read any more is hidden before anything else is done.
             elif read is None or source.elsewhere:
-                manifest = ADAPTERS[source.kind](located(project, source, now), project.languages[0], store.blobs.put)
-            elif (manifest := read(source, store.blobs.put)) is None:
+                manifest = ADAPTERS[source.kind](located(project, source, now), project.languages[0], keep)
+            elif (manifest := read(source, keep)) is None:
                 reports.append(_last(store, project, source))
                 continue
+        except Cancelled:  # It says nothing about the source.
+            raise
         except NotPermitted as error:
             reports.append(_last(store, project, source, str(error), asked))
             continue

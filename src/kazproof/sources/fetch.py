@@ -4,6 +4,7 @@ There are no cookies, no credentials and no proxy from the environment. The host
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 import http.client
 import ipaddress
 import socket
@@ -83,10 +84,11 @@ def _unpacked(data: bytes, limit: int) -> bytes | None:
 class Client:
     """Asks one origin, one request after the other."""
 
-    def __init__(self, origin: str, *, private: bool = False, pause: float | None = None):
+    def __init__(self, origin: str, *, private: bool = False, pause: float | None = None, before: Callable[[], None] = lambda: None):
+        """`before` is called before each request, and may end the work."""
         parts = urlsplit(origin)
         secure = parts.scheme == "https"
-        self.origin, self.pause = origin, PAUSE if pause is None else pause
+        self.origin, self.pause, self.before = origin, PAUSE if pause is None else pause, before
         self.host, self.port = parts.hostname or "", parts.port or (443 if secure else 80)
         self.addresses = look_up(self.host, self.port, private)
         self.context = ssl.create_default_context() if secure else None
@@ -119,6 +121,7 @@ class Client:
 
     def _once(self, target: str, language: str, limit: int) -> Answer:
         time.sleep(max(0.0, self._last + self.pause - time.monotonic()))
+        self.before()
         reused = self._open is not None
         connection = self._open or Connection(self.host, self.port, self.addresses, self.context)
         self._open, late = None, threading.Event()

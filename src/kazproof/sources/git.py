@@ -80,7 +80,7 @@ def _tree(listing: bytes) -> Iterator[tuple[str, str, str, int | None, bytes]]:
         if row:
             meta, _, path = row.partition(b"\t")
             mode, form, name, size = meta.decode("ascii").split()
-            yield mode, form, name, None if size == "-" else int(size), path
+            yield mode, form, name, int(size) if size.isdigit() else None, path  # A clone that is incomplete has no size for what is missing.
 
 
 def read_objects(root: Path, names: list[str]) -> Iterator[bytes]:
@@ -279,7 +279,7 @@ class Trees:
             return None
         for mode, form, ident, size, raw in self._rows(above[1], recursive=False):
             if raw == name.encode("utf-8") and form == "blob" and mode != "120000":
-                if size is None or size > limit:
+                if size is not None and size > limit:
                     raise InvalidInput(f"{path} exceeds {limit} bytes")
                 return next(read_objects(self.folder, [ident]))
         return None

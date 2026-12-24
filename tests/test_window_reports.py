@@ -506,6 +506,13 @@ class ReportActionTests(ReportCase):
         done, files = self.make("json", audience="customers")
         self.assertEqual(files, self.console("report", self.config, "--format", "json", "--for", "customers", "--permissions", place))
         self.assertEqual(set(done["report"]["result"]["hidden"]), set(DETAILS) - {"owners"})
+        for title, called in (("Partners: 2027/Q1?", "Partners-2027-Q1"), ("..\\\\..\\\\out", "out"), ("مركز المساعدة", "مركز-المساعدة"), ("???", "report"), ("x" * 200, "x" * 80)):  # Any text can be a title, and not every one a name.
+            with self.subTest(title):
+                place.write_text('schema = 1\nproject = "one-release"\n' + rule.format("customers", "2099-12-31").replace('"Help"', f'"{title}"'), encoding="utf-8")
+                offered = self.make("json", audience="customers")[0]["whole"]
+                self.assertEqual(offered["name"], f"{called}-json.zip")
+                self.assertTrue(self.window.files.get(offered["token"]).path.resolve().is_relative_to(reports.SHELF.place.resolve()))
+        place.write_text('schema = 1\nproject = "one-release"\n' + rule.format("customers", "2099-12-31"), encoding="utf-8")
         self.assertTrue(self.job("reports.make", state="failed", project=self.ident, kind="json", audience="customers", keep=True)["error"])
         self.assertFalse((self.root / "reports").exists())
 

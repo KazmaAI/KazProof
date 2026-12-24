@@ -825,6 +825,18 @@ class PageTests(CorrectCase):
         self.assertEqual(place["words"], "A file <b>of any kind</b> has at most 20 MB.")
         self.calm()
 
+    def test_signs_that_turn_a_text_around(self):
+        """Whoever agrees with a change has to see what it writes, and not what a hidden sign makes of it."""
+        fix = self.fix("MB")
+        self.open(f"/fix/{fix['id']}")
+        self.page.fill(".item textarea", "A file has at most 20\u202e MB.\u202c")
+        self.page.click("button", "Propose my words")
+        self.says("at most 20 MB")
+        self.assertIn("at most 20\u202e MB.\u202c", self.see("fix", fix=fix["id"])["fix"]["patches"]["help"])
+        self.assertIn("at most 20[U+202E] MB.[U+202C]", self.page.js("document.querySelector('.patch').textContent"))
+        self.assertNotRegex(self.page.js("document.querySelector('#page').textContent"), "[\u202a-\u202e]")
+        self.calm()
+
     def test_choosing_from_the_list(self):
         self.fix()
         self.open()
