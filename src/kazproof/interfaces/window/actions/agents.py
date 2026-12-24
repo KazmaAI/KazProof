@@ -7,7 +7,7 @@ from typing import Any
 
 from ....app import prompting, starting
 from ....app.outcome import Outcome
-from ....domain.errors import InvalidInput
+from ....domain.errors import IntegrityError, InvalidInput
 from . import IDENT, PROJECT, Action, Context, name, option, words
 
 LANGUAGE = {"language": {"type": "string", "enum": list(prompting.LANGUAGES), "description": "language of the prompt"}}
@@ -23,9 +23,13 @@ def _whole(path: str) -> str:
     return path
 
 
-def _install(context: Context, given: Mapping[str, Any]) -> Outcome:
+def _install(context: Context, given: Mapping[str, Any]) -> Outcome | Mapping[str, Any]:
+    """A damaged package is no wrong choice, so the page needs another sentence for it."""
     folder = [name(_whole(given["folder"]))] if given.get("folder") else []
-    return context.run("agent", "prompt", "install", *folder, option("--in", given["language"]))
+    try:
+        return context.run("agent", "prompt", "install", *folder, option("--in", given["language"]))
+    except IntegrityError as error:
+        return {"problem": "damaged", "detail": str(error)}
 
 
 def _work(context: Context, given: Mapping[str, Any]) -> Outcome:

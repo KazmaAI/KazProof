@@ -12,11 +12,19 @@ import kazproof
 from kazproof.interfaces.cli import parse, parser
 
 SOURCE = Path(kazproof.__file__).parent
-PROGRAM = re.compile(r'(?:& )?(?:kazproof|"\$HOME/kazproof-env/(?:Scripts/kazproof\.exe|bin/kazproof)") ')
+PROGRAM = re.compile(r'(?:& )?(?:"\$HOME/kazproof-env/(?:Scripts/kazproof\.exe|bin/kazproof)"|"[^"]*/python[^"/]*" -P -m kazproof) ')
 
 
 def lines(text: str) -> list[str]:
-    return [x[4:] for x in text.splitlines() if x.startswith("    ")]
+    """What stands between two fences, which is what a person or an agent copies."""
+    found, inside = [], False
+    for line in map(str.strip, text.splitlines()):
+        if line == "```":
+            inside = not inside
+        elif inside:
+            found.append(line)
+    assert not inside, "a fence that nobody closes"
+    return found
 
 
 def commands(text: str) -> list[list[str]]:

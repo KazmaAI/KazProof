@@ -7,7 +7,8 @@ from pathlib import Path
 from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, executing, extracting, fixing, grouping, importing, inbox, keeping, listing, observing, overview, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
 from ..domain import records as r
-from ..domain.errors import InvalidInput
+from ..domain.errors import InvalidInput, NotPermitted
+from ..domain.people import person
 from ..report.view import SINCE
 from ..storage.database import explaining
 
@@ -702,6 +703,17 @@ def register(commands) -> None:
     for word, text in (("add", "put KazProof into the Start menu or on the desktop of Windows, or make the command kazproof work everywhere"), ("remove", "take one of these away again. KazProof itself stays")):
         cmd = _add(group, word, text, _setup, config=False)
         cmd.add_argument("what", choices=("start-menu", "desktop", "command"), help="what to change, for this account only")
+    _mark_decisions(commands)
+
+
+def _mark_decisions(group) -> None:
+    """A command that cannot do without a name records what a person answers for. `_execute` refuses it for the name of agents."""
+    for cmd in group.choices.values():
+        for one in cmd._actions:
+            if isinstance(one, argparse._SubParsersAction):
+                _mark_decisions(one)
+            elif one.required and one.dest in ("actor", "approver"):
+                cmd.set_defaults(decides=one.dest)
 
 
 def _worded(cmd: argparse.ArgumentParser) -> None:
@@ -731,6 +743,8 @@ def execute(args: argparse.Namespace) -> Outcome:
 
 
 def _execute(args: argparse.Namespace) -> Outcome:
+    if getattr(args, "decides", None) and person(getattr(args, args.decides) or "") == prompting.ACTOR:
+        raise NotPermitted(f"the name {prompting.ACTOR} stands for a program in the history, and only a person decides. Nothing was recorded. The person runs this command with their own name")
     if not getattr(args, "shown_to", None):
         return args.handler(args)
     args.state_dir = viewing.prepared(args.config, args.shown_to, state_dir=args.state_dir)

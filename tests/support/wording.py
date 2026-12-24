@@ -418,6 +418,7 @@ def lines(found: dict[tuple[str, str], list[str]], texts: dict[str, Pair]) -> li
 # Texts that break a rule for a reason, by key and rule, and words that a page may write itself, by file. An entry that is not needed any more has to go.
 EXCEPTIONS = {
     ("correct.own.hint", "developer"): "it shows a sign of HTML, because the person sees such signs in the field",
+    ("agents.place.default", "check"): "the name of a folder. In Arabic letters, its path is shown in another order than it has",
     ("settings.js", "سجل"): "an example of a table with words in two languages",
     ("settings.js", "parcel, parcels"): "the same example",
     ("settings.js", "طرد، طرود"): "the same example",
