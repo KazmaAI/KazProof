@@ -192,7 +192,10 @@ class IndexTests(unittest.TestCase):
                 self.assertIn(f"]({path.name})", page)
 
     def test_the_first_guide_can_be_played(self):
-        kinds = [kind for kind, _ in guide.steps((ROOT / "docs/FIRST-STEPS.md").read_text(encoding="utf-8"))]
+        """Only the release tool plays the block that copies the sample, so nothing else may stand in such a block."""
+        steps = list(guide.steps((ROOT / "docs/FIRST-STEPS.md").read_text(encoding="utf-8")))
+        self.assertEqual([body for kind, body in steps if kind == "sh"], ["cp -r examples/journey sample\ncd sample\n"])
+        kinds = [kind for kind, _ in steps]
         self.assertEqual((kinds[0], "diff" in kinds), ("sh", True))
         self.assertGreater(kinds.count("console"), 10)
 

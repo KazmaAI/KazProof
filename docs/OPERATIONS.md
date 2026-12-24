@@ -248,7 +248,7 @@ If another system says that a document may not be read any more, its [connector]
 
 ## 5. How large a collection can be
 
-These sizes were measured, on one computer with Windows 11, 32 processors and a fast disk, while other programs ran. Documents are made up: nine of ten are internal rules, one of ten is a published help page, some of them Arabic, with about four statements each. The numbers are for one command and in seconds.
+These sizes were measured, on one computer with Windows 11, 32 processors and a fast disk, while other programs ran. Documents are made up: nine of ten are internal rules, one of ten is a published help page, some of them Arabic, with six rules each. The numbers are for one command and in seconds.
 
 | | 1,000 documents | 10,000 documents |
 | --- | ---: | ---: |

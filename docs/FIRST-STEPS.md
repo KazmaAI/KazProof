@@ -390,10 +390,12 @@ $ kazproof baseline list project.toml
   provisional, current, approved by rita on 2027-07-01, until 2035-12-31T00:00:00Z
 ```
 
-If release 2 is taken back, this returns to the approval of release 1. Both stay in the history.
+Release 2 is taken back. This returns to the approval of release 1, and both stay in the history.
 
-```sh
-kazproof baseline rollback project.toml --reason "Release 2 was taken back" --actor rita
+```console
+$ kazproof baseline rollback project.toml --reason "Release 2 was taken back" --actor rita
+Took back baseline:2e6f9b1047cd83a5f1b2906c, provisional, approved by rita on 2027-07-01
+Now counts baseline:91c07d35be2246f8a03d61b2  provisional, current, approved by rita on 2027-07-01, until 2035-12-31T00:00:00Z
 ```
 
 ## 8. Your own documents
