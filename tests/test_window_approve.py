@@ -601,7 +601,11 @@ class Words(unittest.TestCase):
     def test_every_operation_and_kind_has_a_text(self):
         used = set()
         for path in (ROOT / "src/kazproof").rglob("*.py"):
-            used |= set(re.findall(r'\.(?:change|start_run)\("([a-z]+)"', path.read_text(encoding="utf-8")))
+            source = path.read_text(encoding="utf-8")
+            used |= set(re.findall(r'\.(?:change|start_run)\("([a-z]+)"', source))
+            for name in set(re.findall(r"\.(?:change|start_run)\((\w+), (?:actor|owner)=", source)):  # a name that is chosen before
+                used |= {x for pair in re.findall(rf'\b{name}(?:: str)? ?= ?"([a-z]+)"|\b{name} = .*"([a-z]+)" if \w+ else "([a-z]+)"$', source, re.M) for x in pair if x}
+        self.assertLessEqual({"accept", "dismiss", "pair", "inventory", "anchor"}, used)
         self.assertGreater(len(used), 20)
         self.assertEqual(used - set(self.table("DID")), set())
         self.assertEqual(set(r.KINDS) - set(self.table("KINDS")), {"run", "event"}, "these two are never written by a change")
@@ -637,7 +641,7 @@ class Words(unittest.TestCase):
             told = texts(language)
             for ours, theirs in (("since", "since"), ("severity", "severity"), ("standing", "kept standing"), ("question", "open")):
                 for key, value in VALUES[theirs].items():  # The words of the window have one word for a document, the report has two.
-                    self.assertEqual(told[f"approve.{ours}.{key}"], value[n].replace("وثائق", "مستندات"))
+                    self.assertEqual(told[f"approve.{ours}.{key}"], value[n])
 
     def test_no_word_of_a_document_can_become_markup(self):
         self.assertNotRegex(PAGE, r"innerHTML|outerHTML|insertAdjacent|document\.write|\bstyle(=|: [^\"])")

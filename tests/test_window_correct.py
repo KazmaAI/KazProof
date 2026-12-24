@@ -592,7 +592,8 @@ class PageTests(CorrectCase):
         self.assertEqual([h["status"] for h in self.see("fix", fix=fix)["fix"]["history"]], ["proposed", "approved"])
         self.assertEqual(len([x for x in page.asked if x.endswith("/api/start/correct.approve")]), 1)  # The program would refuse the others. They were never sent.
         page.click("button.primary", "Read the documents again")
-        self.says("KazProof did not do that")
+        self.says("The old words are still in the documents")  # The usual mistake: nothing was changed or saved yet.
+        self.says("has changed since it was found wrong")
         self.change()
         page.click("button.primary", "Read the documents again")
         self.says("What KazProof found when it read again")
@@ -647,6 +648,45 @@ class PageTests(CorrectCase):
                     self.assertNotIn("correct.", page.text("#page"))
                     self.assertNotRegex(page.text("#page"), r"\{\w+\}|undefined|null|\[object")
         self.assertIn("<img src=x onerror=alert(1)>", page.text("#page"))
+        self.calm()
+
+    def test_sentences_of_the_program_in_arabic(self):
+        """What has fixed words is said in Arabic, and the original stays below it."""
+        cause = self.see("cause", cause=self.cause())["cause"]
+        self.assertRegex(cause["remedy"], "^State .+ in every place")
+        self.ask("person.set", language="ar")
+        self.open(f"/cause/{cause['id']}")
+        self.says("يجب أن يُذكر في كل المواضع")
+        self.assertIn(cause["remedy"], self.page.js("[...document.querySelectorAll('#page [lang=en]')].map(x => x.innerText)"))
+        self.assertEqual(self.page.js("[...document.querySelectorAll('#page p:not([lang=en], [lang=en] *)')].map(x => x.innerText).filter(x => /^[A-Za-z]/.test(x) && !/[\\u0600-\\u06ff]/.test(x))"), [])
+        self.calm()
+
+    def test_a_finding_that_was_confirmed_is_not_asked_about_again(self):
+        one = self.proposal("شهر")
+        self.open(f"/cause/{one['id']}")
+        self.says("Read it and decide whether it has to be corrected.")
+        self.cli("review", "triage", self.config, one["findings"][0], "--status", "triaged", "--reason", "It is wrong", "--actor", "sam", code=None)
+        self.open(f"/cause/{one['id']}")
+        self.says("This finding is confirmed.")
+        self.assertNotIn("Not confirmed", self.page.text("#page"))
+        self.page.fill(".decision > .field textarea", "Read it")
+        self.page.click("button.primary", "Begin the correction")
+        self.says("Now a correction can be proposed.")
+        self.calm()
+
+    def test_nobody_is_sent_to_a_field_that_is_not_there(self):
+        fix = self.fix("شهر")
+        self.assertEqual({x["state"] for x in fix["places"]}, {"unwritten"})
+        self.open(f"/fix/{fix['id']}")
+        self.says("Write them below, or directly in the document.")
+        self.person("Kim")
+        self.do("approve", fix=fix["id"], revision=1, reason="It is wrong")
+        self.open(f"/fix/{fix['id']}")
+        self.says("Now a person changes the documents.")
+        self.says("somebody writes the right words into the document itself")
+        self.assertNotIn("Write them below", self.page.text("#page"))
+        self.page.click("#page .card button, #page .card a", "Open the finding")
+        self.page.wait("location.hash.includes('/review/finding/')")
         self.calm()
 
     def test_old_and_new_words(self):

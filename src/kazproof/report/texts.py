@@ -19,7 +19,7 @@ TEXTS = {
     "summary": ("Summary", "الملخص"),
     "state": ("State of {moment}", "الحالة في {moment}"),
     "kept": ("This is the state that {baseline} keeps. It was frozen on {date}.", "هذه هي الحالة التي يحفظها {baseline}. جُمِّدت بتاريخ {date}."),
-    "approved clean": ("It was approved as clean on {date}, with nothing left open.", "اعتُمدت بتاريخ {date} حالةً سليمة لم يبقَ فيها شيء مفتوح."),
+    "approved clean": ("It was approved as clean on {date}, with nothing left open.", "اعتُمدت بتاريخ {date} ولا شيء مفتوح فيها."),
     "approved exceptions": ("It was approved with exceptions on {date}. Only accepted findings were left, and the approval ends on {until}.",
                             "اعتُمدت مع استثناءات بتاريخ {date}. لم تبقَ فيها سوى ملاحظات مقبولة، وينتهي الاعتماد بتاريخ {until}."),
     "approved provisional": ("It was approved provisionally on {date}. Not everything was settled, and the approval ends on {until}.",
@@ -241,7 +241,7 @@ VALUES = {
              "comparison": ("Judge a difference between documents", "البت في اختلاف بين المستندات"), "uncertain": ("Look at a page that was only compared in part", "مراجعة صفحة لم تُقارن إلا جزئيًا"),
              "unclassified": ("Say whether it needs evidence", "تحديد هل تحتاج إلى دليل")},
     "side": {"review": ("Somebody who decides", "شخص يقرر")},
-    "kept": {"audit": ("Frozen", "مجمّدة"), "provisional": ("Approved provisionally", "معتمدة مؤقتًا"), "exceptions": ("Approved with exceptions", "معتمدة مع استثناءات"), "clean": ("Approved as clean", "معتمدة وسليمة")},
+    "kept": {"audit": ("Frozen", "مجمّدة"), "provisional": ("Approved provisionally", "معتمدة مؤقتًا"), "exceptions": ("Approved with exceptions", "معتمدة مع استثناءات"), "clean": ("Approved, nothing open", "معتمدة ولا شيء مفتوح")},
     "kept standing": {"current": ("Valid", "سارٍ"), "expired": ("Ended", "انتهى"), "superseded": ("Replaced by a later one", "حلّ محله اعتماد لاحق"), "revoked": ("Taken back", "سُحب")},
     "decision": {"dispute": ("Settle a dispute", "حسم خلاف"), "approve": ("Approve a correction", "الموافقة على تصحيح"), "verify": ("Verify a correction", "التحقق من تصحيح"), "triage": ("Confirm a finding", "تأكيد ملاحظة")},
     "question": {"behavior": ("What the product does", "ما يفعله المنتج"), "obligation": ("What was promised", "ما جرى التعهد به"), "publication": ("What readers get", "ما يصل إلى القرّاء"),
@@ -258,12 +258,12 @@ VALUES = {
     "state": {"current": ("current", "حالي"), "archived": ("archived", "مؤرشف"), "draft": ("draft", "مسودة"), "removed": ("removed", "محذوف"), "unknown": ("unknown", "غير معروف")},
     "truth": {"true": ("yes", "نعم"), "false": ("no", "لا")},
     "open": {"recheck": ("Answers to confirm again", "إجابات تحتاج إلى تأكيد جديد"), "undecided": ("No rule can decide", "لا قاعدة تحسمها"), "insufficient": ("Not proven", "غير مثبتة"), "partial": ("Compared only in part", "قورنت جزئيًا فقط"),
-             "comparison": ("Documents that disagree", "وثائق متعارضة"), "unlinked": ("Statements without evidence", "عبارات بلا أدلة"), "unclassified": ("Statements nobody classified", "عبارات لم يصنّفها أحد"),
+             "comparison": ("Documents that disagree", "مستندات متعارضة"), "unlinked": ("Statements without evidence", "عبارات بلا أدلة"), "unclassified": ("Statements nobody classified", "عبارات لم يصنّفها أحد"),
              "place": ("Statements that were not found again", "عبارات لم يُعثر عليها مجددًا"), "evidence": ("Evidence that was not found", "أدلة لم يُعثر عليها"), "undocumented": ("Public names that no page explains", "أسماء عامة لا تشرحها أي صفحة"),
-             "unread": ("Parts that could not be examined", "أجزاء تعذّر فحصها"), "gap": ("Sources and files that were not captured", "مصادر وملفات لم تُلتقط"), "duty": ("Obligations nobody compared with the product", "التزامات لم يقارنها أحد بالمنتج")},
+             "unread": ("Parts that could not be examined", "أجزاء تعذّر فحصها"), "gap": ("Sources and files that were not captured", "مصادر وملفات لم تُقرأ"), "duty": ("Obligations nobody compared with the product", "التزامات لم يقارنها أحد بالمنتج")},
     "settles": {"recheck": ("The evidence behind an earlier answer changed. Somebody has to decide again.", "تغيّر الدليل الذي استندت إليه إجابة سابقة. يجب أن يبتّ شخص فيها من جديد."),
                 "undecided": ("Read the evidence and record an answer.", "اقرأ الأدلة وسجّل إجابة."), "insufficient": ("Name evidence that answers the question, or record an answer.", "حدّد دليلًا يجيب عن السؤال، أو سجّل إجابة."),
-                "partial": ("Read what was not compared and record an answer.", "اقرأ ما لم يُقارَن وسجّل إجابة."), "comparison": ("Accept or dismiss the difference.", "اقبل الاختلاف أو استبعده."),
+                "partial": ("Read what was not compared and record an answer.", "اقرأ ما لم يُقارَن وسجّل إجابة."), "comparison": ("Confirm or dismiss the difference.", "أكّد الاختلاف أو استبعده."),
                 "unlinked": ("Link evidence, or say that none is needed.", "اربط دليلًا، أو بيّن أنه لا حاجة إليه."), "unclassified": ("Say what kind of statement it is.", "بيّن نوع العبارة."),
                 "place": ("Confirm that the statement is gone, or name its new place.", "أكّد أن العبارة أُزيلت، أو حدّد موضعها الجديد."), "evidence": ("Name other evidence, or restore what was removed.", "حدّد دليلًا آخر، أو أعد ما أُزيل."),
                 "undocumented": ("Describe the name, or list it as internal.", "اشرح الاسم، أو أدرجه ضمن الأسماء الداخلية."), "unread": ("See the reason of each line.", "راجع السبب المذكور في كل سطر."),
@@ -392,6 +392,8 @@ ARABIC_UNITS = {
     "centimeter": ("سنتيمتر", "سنتيمترات", "سنتيمترًا"), "millimeter": ("مليمتر", "مليمترات", "مليمترًا"), "kilometer": ("كيلومتر", "كيلومترات", "كيلومترًا"),
     "user": ("مستخدم", "مستخدمين", "مستخدمًا"), "seat": ("مقعد", "مقاعد", "مقعدًا"), "file": ("ملف", "ملفات", "ملفًا"), "page": ("صفحة", "صفحات", "صفحة"), "record": ("سجل", "سجلات", "سجلًا"),
 }
+# Two of them are one word, which ends in another way behind `more than`. Other units keep the figure.
+ARABIC_TWO = {"second": "ثانيت", "minute": "دقيقت", "hour": "ساعت", "day": "يوم", "workday": "يوم عمل", "week": "أسبوع", "month": "شهر", "year": "سنت", "meter": "متر", "file": "ملف", "page": "صفحت", "record": "سجل", "user": "مستخدم", "seat": "مقعد"}
 _FIELD = re.compile(r"\{(\w+)\}")
 
 
@@ -404,6 +406,18 @@ def fill(pattern: str, **values: Inline | Text | int) -> Text:
         elif piece:
             parts.append(piece)
     return tuple(parts)
+
+
+def amount(number: str, unit: str, *, after: bool = False) -> str:
+    """A figure with its unit as Arabic counts it: `يوم واحد`, `يومان`, `3 أيام`, `11 يومًا`. `after` stands behind a word such as `أقل من`."""
+    one, few, many = ARABIC_UNITS[unit]
+    if number == "1":
+        return f"{one} {'واحدة' if one.split()[0].endswith('ة') else 'واحد'}" if unit in ARABIC_TWO else f"{number} {one}"
+    if number == "2" and unit in ARABIC_TWO:
+        first, _, rest = ARABIC_TWO[unit].partition(" ")
+        return f"{first}{'ي' if after else 'ا'} {rest}" if rest else first + ("ين" if after else "ان")
+    count = int(number) % 100 if number.isdecimal() else 0
+    return f"{number} {few if 3 <= count <= 10 else many if count > 10 else one}"
 
 
 def shorten(text: str, size: int = 140) -> str:
@@ -443,11 +457,9 @@ class Words:
         if item.unit and self.language == "ar" and (forms := ARABIC_UNITS.get(item.unit)):
             count = int(item.value) % 100 if item.value.isdecimal() else 0
             said = (*said, " " + forms[1 if 3 <= count <= 10 else 2 if count > 10 else 0])
+            if item.value in ("1", "2") and item.unit in ARABIC_TWO:  # One word says both.
+                said = (amount(item.value, item.unit, after=item.relation in ("ne", "lt", "gt", "in")),)
         elif item.unit:
             said = (Name(show(Decimal(item.value) if item.form == "number" else item.value, item.unit)),)
         around = VALUES["relation"].get(item.relation)
         return fill(around[self.column], value=said) if around else said
-
-    def sentence(self, text: str) -> str | None:
-        """The same fixed sentence in this language."""
-        return text if self.language == "en" else SENTENCES.get(text)

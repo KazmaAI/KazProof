@@ -8,7 +8,9 @@ A limit changes from 30 to 14 days. Which support answers, command examples, tra
 
 ## See it work
 
-[Your first audit](docs/FIRST-STEPS.md) installs KazProof and goes the whole way with a small sample in English and Arabic: find, correct, confirm, approve, follow the next release. It ends with your own documents. The [walkthrough](docs/WALKTHROUGH.md) changes a setting in a small fictional product and shows which help pages, web pages and translations are wrong now, which need a person and which stay as they are. The [second walkthrough](docs/POLICY-CHANGE.md) has no code at all: a policy takes effect on a date and contradicts help pages in two languages.
+If you never used a terminal, begin with [the guide to the window](docs/WINDOW.md) ([بالعربية](docs/WINDOW.ar.md)). It installs KazProof on Windows and leads through a first check with a mouse.
+
+[Your first audit](docs/FIRST-STEPS.md) installs KazProof and goes the whole way in the console with a small sample in English and Arabic: find, correct, confirm, approve, follow the next release. It ends with your own documents. The [walkthrough](docs/WALKTHROUGH.md) changes a setting in a small fictional product and shows which help pages, web pages and translations are wrong now, which need a person and which stay as they are. The [second walkthrough](docs/POLICY-CHANGE.md) has no code at all: a policy takes effect on a date and contradicts help pages in two languages.
 
 ## Inspect a ledger without a workspace
 
@@ -28,7 +30,8 @@ The fictional ledger has two open findings and one withdrawn finding. The change
 
 | If you want to… | Open |
 | --- | --- |
-| Install it and begin | [Your first audit](docs/FIRST-STEPS.md) |
+| Install it and begin with a window and a mouse | [Use KazProof in its window](docs/WINDOW.md), [بالعربية](docs/WINDOW.ar.md) |
+| Install it and begin in the console | [Your first audit](docs/FIRST-STEPS.md) |
 | Find a guide: by example, for the results, or to connect it | [Guides](docs/README.md) |
 | Know how a verdict is reached | [Audit reference](docs/AUDIT.md) |
 | Read or write the data | [Formats](docs/FORMATS.md) |

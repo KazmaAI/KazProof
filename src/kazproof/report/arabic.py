@@ -1,0 +1,122 @@
+"""Values and fixed sentences of the program in Arabic. Whatever is not known here stays English, and whoever shows it says so."""
+from __future__ import annotations
+
+from collections.abc import Callable
+import re
+
+from .document import Inline, Name, Text, visible
+from .texts import ARABIC_UNITS, SENTENCES, VALUES, amount
+
+_UNITS = {"business day": "workday", "°C": "celsius", "°F": "fahrenheit", "feet": "foot", "inches": "inch"}
+_SIGNS = {"": "{}", "at most ": "{} كحد أقصى", "at least ": "{} كحد أدنى", "less than ": "أقل من {}", "more than ": "أكثر من {}", "about ": "نحو {}", "not ": "غير {}"}
+_AMOUNT = re.compile(rf"(?P<sign>{'|'.join(x for x in _SIGNS if x)}|)(?P<number>-?\d[\d.,]*)(?: to (?P<high>\d[\d.,]*))?(?: (?P<unit>[A-Za-z°][A-Za-z ]*?))??(?: per (?P<per>[a-z]+))?")
+_MOMENT = re.compile(rf"({'|'.join(x for x in _SIGNS if x)}|)“(\d{{4}}-\d\d(?:-\d\d)?|\d\d?:\d\d)”")
+_WORDS = {"unlimited": "بلا حد", "not stated": "غير مذكور", "nothing": "لا شيء", "stated": "إثبات", "denied": "نفي", "all": "الكل", "some": "البعض", "only": "حصرًا", "is": "وصف فقط", "none": "لا أحد", "must": "واجب", "must_not": "ممنوع", "should": "مستحسن", "may": "جائز", "can": "ممكن",
+          "Monday": "الاثنين", "Tuesday": "الثلاثاء", "Wednesday": "الأربعاء", "Thursday": "الخميس", "Friday": "الجمعة", "Saturday": "السبت", "Sunday": "الأحد", "January": "يناير", "February": "فبراير", "March": "مارس", "April": "أبريل", "May": "مايو", "June": "يونيو",
+          "July": "يوليو", "August": "أغسطس", "September": "سبتمبر", "October": "أكتوبر", "November": "نوفمبر", "December": "ديسمبر"}
+_ASPECTS = {"value": "القيمة", "currency": "العملة", "polarity": "الإثبات أو النفي", "unit": "الوحدة", "plan": "الباقة", "version": "الإصدار", "quantifier": "الكل أو البعض فقط", "strength": "الوجوب أو الجواز", "condition": "الشرط", "exception": "الاستثناء", "date": "التاريخ",
+            "period": "الشهر أو السنة", "clock": "وقت اليوم", "wording": "الصياغة", "rate": "المعدل", "scope": "النطاق", "code": "الأمر أو الاسم"}
+
+
+def _apart(text: str) -> str:
+    """Figures with Latin letters or signs read from left to right, also between Arabic words."""
+    return f"\u2066{text}\u2069"
+
+
+def value(text: str) -> str | None:
+    """One value of a comparison, such as `at most 30 days`, or nothing if it has words that are not known."""
+    if text in _WORDS:
+        return _WORDS[text]
+    if " and " in text or ", " in text:
+        parts = [value(x) for x in re.split(r" and |, ", text)]
+        return None if None in parts else (" و" if " and " in text else "، ").join(x for x in parts if x)
+    if moment := _MOMENT.fullmatch(text):
+        return _SIGNS[moment[1]].format(_apart(moment[2]))
+    found = _AMOUNT.fullmatch(text)
+    if found is None:
+        return None
+    unit, after = found["unit"] or "", found["sign"] in ("less than ", "more than ", "about ", "not ")
+    name = _UNITS.get(unit, unit if unit in ARABIC_UNITS else _UNITS.get(unit.removesuffix("s"), unit.removesuffix("s")))
+    if unit == "percent":
+        said = _apart(f"{found['number']}%")
+    elif not unit or re.fullmatch(r"[A-Z]{3}", unit):
+        said = text.removeprefix(found["sign"]).partition(" per ")[0].replace(" to ", "–")
+        said = _apart(said)
+    elif name not in ARABIC_UNITS:
+        return None
+    else:
+        said = f"من {found['number']} إلى {amount(found['high'], name, after=True)}" if found["high"] else amount(found["number"], name, after=after)
+    if found["per"]:
+        if found["per"] not in ARABIC_UNITS:
+            return None
+        said += f" لكل {ARABIC_UNITS[found['per']][0]}"
+    return _SIGNS[found["sign"]].format(said)
+
+
+def _language(name: str) -> str | None:
+    return next((arabic for english, arabic in VALUES["language"].values() if english == name), None)
+
+
+def _differs(told: str) -> str | None:
+    parts = []
+    for piece in told.split("; "):
+        found = re.fullmatch(r"(\w+): (.+) instead of (.+)", piece)
+        if not found or found[1] not in _ASPECTS or (mine := value(found[2])) is None or (theirs := value(found[3])) is None:
+            return None
+        parts.append(f"{_ASPECTS[found[1]]}: {mine} بدل {theirs}")
+    return "؛ ".join(parts)
+
+
+def _same(text: str) -> str | None:
+    """What a document says keeps its own direction."""
+    return f"\u2068{visible(text)}\u2069"
+
+
+# Each sentence with its blanks, and how each blank is read. A quoted piece of a document stays as it is.
+_PATTERNS: tuple[tuple[str, str, tuple[Callable[[str], str | None], ...]], ...] = (
+    (r"State “(.+)” in every place, or show why the statement is right\.", "اذكر «{}» في كل المواضع، أو بيّن لماذا العبارة هنا صحيحة.", (_same,)),
+    (r"State (.+) in every place, or show why the statement is right\.", "يجب أن يُذكر في كل المواضع: {}. وإلا فبيّن لماذا العبارة صحيحة.", (value,)),
+    (r"Correct the statement in every place, or show why it is right\.", "صحّح العبارة في كل المواضع، أو بيّن لماذا هي صحيحة.", ()),
+    (r"Decide which of the sources is right\.", "قرر أي المصادر هو الصحيح.", ()),
+    (r"Change the product back, or withdraw the promise where it was made\.", "أعد المنتج إلى ما كان عليه، أو اسحب التعهد حيث ورد.", ()),
+    (r"Decide what the policy says from now on\.", "قرر ما تنص عليه السياسة من الآن فصاعدًا.", ()),
+    (r"Correct the version, or confirm that both say the same\.", "صحّح الترجمة، أو أكّد أن النصين يقولان الشيء نفسه.", ()),
+    (r"Correct the site so that readers get what was written, publish it and capture it\.", "صحّح الموقع حتى يصل إلى القرّاء ما كُتب، ثم انشره واطلب قراءته من جديد.", ()),
+    (r"The site (\S+) shows earlier texts", "يعرض الموقع {} نصوصًا سابقة", (_same,)),
+    (r"The written pages changed and the site was not published again\.", "تغيّرت الصفحات المكتوبة ولم يُنشر الموقع من جديد.", ()),
+    (r"Publish the site again and capture it\.", "انشر الموقع من جديد، ثم اطلب قراءته.", ()),
+    (r"(.+) changed and a version did not follow", "تغيّر {} ولم تتبعه إحدى الترجمات", (_same,)),
+    (r"The original of “(.+)” changed later than its version\.", "تغيّر أصل المقطع «{}» بعد ترجمته.", (_same,)),
+    (r"Translate the passage again in every language that is named\.", "ترجم المقطع من جديد بكل لغة مذكورة.", ()),
+    (r"The (?:passage|sentence|title|heading) “(.+)” says (.+), the ([A-Z]\w+) version says (.+)", "في الأصل «{}»: {}. وفي النسخة {}: {}", (_same, value, _language, value)),
+    (r"The (?:passage|sentence|title|heading) “(.+)” says (.+), which the ([A-Z]\w+) version leaves out", "في الأصل «{}»: {}. ولا يُذكر هذا في النسخة {}", (_same, value, _language)),
+    (r"The ([A-Z]\w+) version of “(.+)” adds (.+)", "تضيف النسخة {} إلى «{}»: {}", (_language, _same, value)),
+    (r"“(.+)” differs in (.+?)", "تختلف هذه العبارة عن «{}» في {}", (_same, _differs)),
+    (r"(\S.*?): “(.+)” differs in (.+?)", "{}: «{}». تختلف عنها هذه العبارة في {}", (_same, _same, _differs)),
+    (r"the governing statement says the same: “(.+)”", "تقول عبارة المستند المرجعي الشيء نفسه: «{}»", (_same,)),
+    (r"a person confirmed that “(.+)” says the same", "أكّد شخص أن العبارة «{}» تقول الشيء نفسه", (_same,)),
+)
+_KNOWN = [(re.compile(pattern, re.S), said, blanks) for pattern, said, blanks in _PATTERNS]
+
+
+def sentence(text: str) -> str | None:
+    """A fixed sentence or a value of the program, or nothing if somebody else wrote it."""
+    if (found := SENTENCES.get(text) or value(text)) is not None:
+        return found
+    for pattern, said, blanks in _KNOWN:
+        for one in (text, text.removesuffix(".")):
+            if match := pattern.fullmatch(one):
+                parts = [read(x) for read, x in zip(blanks, match.groups(), strict=True)]
+                if None not in parts:
+                    return said.format(*parts) + ("" if one == text or said.endswith(".") else ".")
+    return None
+
+
+def pieces(text: str) -> Text | None:
+    """The same for a report, where words of a document are a `Name` and never plain text."""
+    said = sentence(text)
+    if said is None:
+        return None
+    parts = re.split("[\u2066\u2068]([^\u2069]*)\u2069", said)
+    found: list[Inline] = [Name(x) if n % 2 else x for n, x in enumerate(parts) if x]
+    return tuple(found)

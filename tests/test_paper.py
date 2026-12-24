@@ -557,6 +557,13 @@ class FileTests(PaperCase):
         data = pdf.write(d.Document("ar", "T", False, (d.Excerpt("سنة a\nsecond"),)), words=Words("ar"), shelf=self.shelf(), moment=invented.MOMENT)
         self.assertIn("ةنس a", papers.Paper(data).text)
 
+    def test_arabic_prose_begins_at_the_right(self):
+        """A passage in Arabic is not code, also in an English report."""
+        for language in ("ar", "en"):
+            leaf = papers.Paper(pdf.write(d.Document(language, "T", False, (d.Excerpt("سنة\nسنة سنة سنة"),)), words=Words(language), shelf=self.shelf(), moment=invented.MOMENT)).leaves[0]
+            ends = {round(max(s.x + s.width for s in leaf.shows if round(s.y) == y)) for y in {round(s.y) for s in leaf.shows if "ةنس" in s.text}}
+            self.assertEqual(len(ends), 1, ends)
+
     def test_a_very_wide_sign(self):
         """Numbers of a PDF have no exponent."""
         show, = (s for s in self.paper(d.Paragraph((d.Name(chr(typeface.WIDE)),))).leaves[0].shows if s.text == chr(typeface.WIDE))

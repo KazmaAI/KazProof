@@ -339,6 +339,23 @@ class PageTests(ReviewCase):
         self.ready(f"document.querySelector('.content .row').innerText.includes({json.dumps(say('status.open'))})")
         self.assertEqual(self.show(ident)["status"], "open")
 
+    def test_a_confirmed_finding_leads_to_its_correction(self):
+        ident = self.of("finding")
+        for language in ("en", "ar"):
+            self.open(f"/finding/{ident}", language)
+            if language == "en":
+                self.assertNotIn(say("goes"), self.page.text(".content"))
+                self.decide("confirm", "It is wrong", button="save.stay")
+            self.ready(f"document.querySelector('.content').innerText.includes({json.dumps(say('goes.confirmed', language))})")
+            self.assertNotIn(say("settles.finding", language), self.page.text(".review-decide"))
+        self.page.click(".review-note a", say("goes", "ar"))
+        self.page.wait("location.hash.includes('/correct') && !!document.querySelector('.correct h1')")
+
+    def test_the_day_of_the_rules_is_not_the_day_of_the_check(self):
+        self.open()
+        self.assertIn(say("checked", date=self.ask("review.list", project=self.project)["result"]["evaluated"][:10]), self.page.text("[role=status].muted"))
+        self.assertNotIn("checked on", self.page.text("[role=status].muted").lower())
+
     def test_somebody_else_was_faster(self):
         ident = self.of("conflict")
         self.open(f"/comparison/{ident}")
@@ -407,6 +424,7 @@ class PageTests(ReviewCase):
         for rest in ("/finding/finding:000000000000000000000000", "/finding/nothing", "/statement/..%2F..", "/comparison/%3Cimg%3E", "/nothing/x"):
             self.open(rest)
             self.assertIn(say("gone"), self.page.text("#page"), rest)
+            self.assertEqual(self.page.js("document.querySelectorAll('#page h1').length"), 1, rest)
         self.page.click(".empty a")
         self.ready("document.querySelector('.review-open')")
 

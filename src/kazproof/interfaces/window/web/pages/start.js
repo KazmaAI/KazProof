@@ -1,11 +1,12 @@
 // The first pages: projects, a new check in steps, a project that exists, an earlier audit, the example.
 import { button, card, confirm, el, field, head, input, link, muted, primary, row, select, state, tag, text, title } from "../parts.js";
 import { plain, tidy, where, why } from "../picker.js";
+import { cause } from "./results.js";
 
 const STEPS = ["documents", "decides", "languages", "place", "summary"];
 const MORE = ["fr", "de", "es", "it", "pt", "nl", "tr", "ru", "uk", "pl", "fa", "ur", "he", "hi", "id", "zh", "ja", "ko"]; // KazProof compares only figures, code and links in them.
 const FEW = 8; // projects that are shown at first
-const fresh = () => ({ folders: [], languages: ["en"], main: "en", place: "", name: "" });
+const fresh = (own = document.documentElement.lang === "ar" ? "ar" : "en") => ({ folders: [], languages: [own], main: own, place: "", name: "" }); // Most people read the window in the language of their documents.
 let draft = fresh(); // stays while the person goes back and forth
 let done = null; // the check that was just made, and what its first run found
 
@@ -24,8 +25,9 @@ function chooser(app, label, value, { show, titled, hint, changed = () => {} } =
   const typed = field_(value, { on: { input: () => changed() } });
   const open = button(app.t("start.choose"), async () => { const found = await app.pick({ show, title: titled ?? label, path: tidy(typed.value) }); if (found !== null) { typed.value = found; changed(); } typed.focus(); });
   const node = field(label, typed, hint);
-  typed.after(open);
-  typed.parentElement.classList.add("path");
+  const line = el("div", { class: "path k-path" });
+  typed.replaceWith(line);
+  line.append(typed, open);
   return { node, value: () => tidy(typed.value) };
 }
 
@@ -93,8 +95,10 @@ const pages_ = {
   documents(app, body, alert) {
     const list = el("div");
     const draw = () => list.replaceChildren(...draft.folders.map((x) => card(row(el("p", {}, where(x.path)), el("span", { class: "gap" }), link(app.t("start.remove"), () => { draft.folders = draft.folders.filter((y) => y !== x); alert.replaceChildren(); draw(); }, { "aria-label": `${app.t("start.remove")}: ${plain(x.path)}` })), holds(app, x.holds))));
-    const add = async () => {
-      const last = draft.folders.at(-1)?.path ?? "", path = await app.pick({ title: app.t("start.documents.pick"), path: last });
+    let looking = Promise.resolve(); // A folder that is still being looked at. "Next" waits for it, or it would judge the list without this folder.
+    const add = () => { const run = taken(); looking = run.catch(() => {}); return run; };
+    const taken = async () => {
+      const beside = (draft.folders.at(-1)?.path ?? "").replace(/[^\\/]+[\\/]*$/, ""), path = await app.pick({ title: app.t("start.documents.pick"), path: beside }); // The next folder mostly lies beside the last one, and not in it.
       if (path === null) return;
       const found = await app.ask("folders.look", { path });
       if (found.problem) { alert.replaceChildren(why(app, found.problem, path)); return; }
@@ -105,7 +109,7 @@ const pages_ = {
     };
     draw();
     put(body, text(app.t("start.documents.text")), muted(app.t("start.documents.safe")), list, button(app.t("start.documents.add"), app.attempt(add)));
-    return () => { if (!draft.folders.length) { alert.replaceChildren(state("error", app.t("start.documents.missing"))); return false; } return fits(app, alert, asked()); };
+    return async () => { await looking; if (!draft.folders.length) { alert.replaceChildren(state("error", app.t("start.documents.missing"))); return false; } return fits(app, alert, asked()); };
   },
   decides(app, body, alert) {
     const boxes = draft.folders.map((x) => { const box = el("input", { type: "checkbox", checked: x.decides, on: { change: () => { x.decides = box.checked; alert.replaceChildren(); } } }); return el("label", { class: "choice" }, box, where(x.path)); });
@@ -177,15 +181,19 @@ function finished(root, app) {
   const lines = [["start.done.statements", found.statements], ["start.done.points", points], ["start.done.unread", found.unread]];
   put(root, card(el("dl", { class: "numbers" }, lines.map(([key, n]) => el("div", {}, el("dt", {}, app.t(key)), el("dd", {}, app.number(n)))))));
   put(root, found.statements ? (points ? text(app.t("start.done.look")) : text(app.t("start.done.nothing"))) : el("p", {}, state("warn", app.t("start.done.empty"))));
-  if (found.unread) put(root, card(head(app.t("start.done.gaps")), el("ul", {}, found.gaps.map((x) => el("li", {}, where([x.source, x.subject].filter((y) => y && y !== "*").join(" ")), " ", el("bdi", { lang: "en" }, plain(x.detail || x.reason))))), found.unread > found.gaps.length ? muted(app.t("start.done.more", { count: app.number(found.unread - found.gaps.length) })) : null, muted(app.t("start.done.fix"))));
-  put(root, foot(again, button(app.t("start.done.overview"), () => app.go(`/project/${id}`)), points ? primary(app.t("start.done.review"), () => app.go(`/project/${id}/review`)) : null));
-  if (!points) { const last = root.lastElementChild.lastElementChild; last.classList.add("primary"); }
+  const misfit = found.gaps.some((x) => x.reason === "language"), others = found.gaps.some((x) => x.reason !== "language") || found.unread > found.gaps.length;
+  if (misfit) put(root, card(state("warn", app.t("start.done.language")), text(app.t("start.done.language.fix"))));
+  if (found.unread) put(root, card(head(app.t("start.done.gaps")), el("ul", {}, found.gaps.map((x) => el("li", {}, where([x.source, x.subject].filter((y) => y && y !== "*").join(" ")), " ", ...cause(app, { ...x, detail: plain(x.detail) })))), found.unread > found.gaps.length ? muted(app.t("start.done.more", { count: app.number(found.unread - found.gaps.length) })) : null, others ? muted(app.t("start.done.fix")) : null));
+  const languages = () => app.go(`/project/${id}/settings/limits`), look = misfit ? button : primary;
+  put(root, foot(again, button(app.t("start.done.overview"), () => app.go(`/project/${id}`)), misfit ? primary(app.t("start.done.languages"), languages) : null, points ? look(app.t("start.done.review"), () => app.go(`/project/${id}/review`)) : null));
+  if (!points && !misfit) { const last = root.lastElementChild.lastElementChild; last.classList.add("primary"); }
 }
 
 async function steps(root, app, rest) {
   if (rest === "done") { finished(root, app); return; }
   const at = Math.max(0, STEPS.indexOf(rest));
   if (at > 0 && !draft.folders.length) { app.go("/new"); return; } // The page was loaded anew, and with it the choice is gone.
+  if (at > STEPS.indexOf("languages") && !draft.languages.length) { app.go("/new/languages"); return; } // Also if somebody goes forward in the browser.
   const go = (n) => app.go(n ? `/new/${STEPS[n]}` : "/new");
   const list = el("ol", { class: "steps", "aria-label": app.t("start.steps") }, STEPS.map((x, n) => el("li", { "aria-current": n === at ? "step" : undefined, data: { state: n < at ? "done" : n === at ? "now" : "later" } }, el("span", { class: "sign", "aria-hidden": "true" }, n < at ? "✓" : app.number(n + 1)), n < at ? link(app.t(`start.${x}`), () => go(n)) : el("span", {}, app.t(`start.${x}`)))));
   const body = el("div"), alert = said();
@@ -215,7 +223,8 @@ async function folders(root, app, id) {
   put(root, title(app.t("start.folders")));
   if (["gone", "broken"].includes(found.problem)) { put(root, state("error", app.t(`start.state.${found.problem}`)), found.detail ? reason(found.detail) : null, foot(primary(app.t("app.home"), () => app.go("/")))); return; }
   const outside = found.folders.filter((x) => x.elsewhere), here = found.folders.filter((x) => !x.elsewhere && x.problem);
-  put(root, text(app.t("start.folders.text")), muted(app.t("start.documents.safe")));
+  if (outside.length) put(root, text(app.t("start.folders.text")), muted(app.t("start.documents.safe")));
+  else if (!here.length) put(root, text(app.t("start.folders.none")));
   if (found.problem === "permissions") put(root, state("warn", app.t("start.state.permissions")), reason(found.detail));
   const rows = outside.map((x) => { const label = `${app.t(x.decides ? "start.decides.yes" : "start.decides.no")} (${x.source})`; const path = chooser(app, label, x.path, { show: "folders", changed: () => alert.replaceChildren() }); return { x, path, node: card(path.node, x.problem ? state("warn", app.t(`start.why.${x.problem}`)) : state("ok", app.t("start.folders.there"))) }; });
   put(root, ...rows.map((x) => x.node), ...here.map((x) => card(state("error", app.t("start.folders.lost")), el("p", {}, where(x.path)))), alert);
@@ -227,7 +236,7 @@ async function folders(root, app, id) {
     app.say(app.t("start.folders.saved"));
     app.go(`/project/${id}`);
   };
-  put(root, foot(button(app.t("start.cancel"), () => app.go("/")), rows.length ? primary(app.t("start.folders.save"), app.attempt(act)) : null));
+  put(root, rows.length ? foot(button(app.t("start.cancel"), () => app.go("/")), primary(app.t("start.folders.save"), app.attempt(act))) : foot(primary(app.t("app.home"), () => app.go("/"))));
 }
 
 // An earlier audit -----------------------------------------------------------------------------

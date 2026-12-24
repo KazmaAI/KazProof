@@ -51,7 +51,7 @@
  "reports.state.audit": "Frozen",
  "reports.state.provisional": "Approved provisionally",
  "reports.state.exceptions": "Approved with exceptions",
- "reports.state.clean": "Approved without open points",
+ "reports.state.clean": "Approved, nothing open",
  "reports.compared": "Compared with",
  "reports.compared.hint": "The report marks what is new since then.",
  "reports.compared.usual": "The frozen state before it",
@@ -347,5 +347,5 @@
  "reports.may.folder.saving": "The permission is being written",
  "reports.may.folder.pick": "Choose a folder…",
  "reports.may.folder.failed": "This folder could not be allowed. Nothing was changed. Choose another folder and try again.",
- "reports.may.folder.done": "KazProof may read this folder now. Check again to see the difference."
+ "reports.may.folder.done": "KazProof may read this folder now. Check again to see what changes."
 }
