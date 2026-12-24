@@ -372,12 +372,6 @@ def look(here: Computer) -> dict[str, Any]:
             "missing": missing([(x["id"], x["state"] != NOT_SET_UP) for x in found]), "parts": [_ways(here, x, winget, manager) for x in found]}
 
 
-def glance(here: Computer) -> list[str]:
-    """Which parts are not there, without starting any program."""
-    idents = parts_of(here.system)
-    return missing([(x, _font(here)["state"] == READY if x == "font" else x in ("python", "browser") or here.where(x)[0] is not None) for x in idents])
-
-
 def install(here: Computer, part: str, tell: Tell, stopped: Callable[[], bool]) -> dict[str, Any]:
     """Install one part of the list and look again. What was found counts, and not what an installer says."""
     if here.system != "win32" or part not in PACKAGES:

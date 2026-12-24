@@ -29,12 +29,6 @@ def _now(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     return {"part": told["part"], "step": told["step"], "said": told["said"], "seconds": round(time.monotonic() - told["began"])} if told else {}
 
 
-def _short(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
-    """`text` names a sentence of this area, so that any page can show it with `app.t(text, values)`."""
-    left = needs.glance(needs.Computer())
-    return {"text": "needs.short.some" if left else "needs.short.all", "values": {"count": len(left)}, "tone": "off" if left else "ok", "missing": left}
-
-
 def _install(context: Context, given: Mapping[str, Any]) -> Outcome:
     if not given["terms"]:
         raise NotPermitted("nothing was installed. Accept the terms of the program first, nobody can do that for you")
@@ -57,7 +51,6 @@ def _install(context: Context, given: Mapping[str, Any]) -> Outcome:
 
 ACTIONS = (
     Action("needs.list", "Programs that KazProof can use, with their state. Looking changes nothing", {}, _list),
-    Action("needs.short", "One sentence about them for another page, without starting a program", {}, _short),
     Action("needs.now", "The installation under way, or nothing", {}, _now),
     Action("needs.install", "Install one part of the list with winget, after its command and its terms were shown",
            {"part": {**words("the part"), "enum": list(needs.PACKAGES)}, "terms": {"type": "boolean", "description": "the person accepts the terms of the program"}}, _install, ("part", "terms"), long=True),
