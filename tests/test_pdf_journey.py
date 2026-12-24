@@ -1,7 +1,6 @@
 """PDF files from the capture to the report: places that a person finds again, scanned pages, and files that come from a website."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 import sys
 import unittest
