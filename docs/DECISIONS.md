@@ -474,6 +474,20 @@ Applies to S03-05, S04-05 and S10-02.
 
 Applies to S06-01, S06-02, S12-01 and S12-03.
 
+## D051 · A document that nobody can read is named, each time · initial design
+
+24 December 2026. While the page of known limits was written, a folder with OpenDocument, AsciiDoc and RTF files was tried. `extract` counted the one page that it could read and said nothing about the others, and `audit` ended with 0 if other sources were examined. A second `extract` also no longer told which files were unreadable, and ended with 0.
+
+- **Known formats without a reader are gaps.** They go the same way as a damaged file: the audit, the report and an approval are incomplete until the file is saved in another format or left out on purpose.
+- **An unknown ending is told, and it is no gap.** Every project has files such as `LICENSE` that nobody wants to check. A list of formats can never be complete, so silence is no choice either.
+- **Whoever asks again does not hear less.** `extract`, `compare`, `inventory` and `audit` list everything that is unread now. `watch` tells what is new since the last evaluation, and its standing stays incomplete.
+- **A page that could not be read counts in the state.** Until now `audit`, `watch` and `report` could call a project complete although one of its files was damaged. All three end as incomplete now, and `watch` ends with 3 every day until the file is repaired.
+- **A page with an unread part is told, but `watch` does not end with 3 for it.** Nobody can repair an embedded video. A daily check that always fails would soon be ignored. `audit` and an approval stay incomplete.
+- **A drawing without words is a picture.** Otherwise the small signs of almost every web page would count as unread.
+- **A published site is an exception.** Files that a page only links to, other than PDF and Office files, stay left out as before. They are listed with the rule `no page`.
+
+Applies to S02-01, S05-01 and S11-01.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

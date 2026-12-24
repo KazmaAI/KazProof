@@ -277,7 +277,7 @@ Nothing is wrong any more, and still the state is not approved without a conditi
 A report for others comes in the formats that you name:
 
 ```console
-$ kazproof report project.toml --format html --format xlsx --format pdf
+$ kazproof report project.toml --format html --format xlsx
 State of 2027-07-01T00:00:00Z
 outstanding findings  0
 affected places       0
@@ -285,13 +285,13 @@ open questions        7  (unlinked 7)
 since 2027-07-01      no change
 The audit is incomplete.
 
-Wrote 5 files to reports
+Wrote 3 files to reports
   brief.en.html
-  brief.en.pdf
   report.en.html
-  report.en.pdf
   report.en.xlsx
 ```
+
+`--format pdf` makes PDF files as well. They need a font of your computer. If a small server has none that fits, the command says so, and `--font` names one.
 
 ## 7. The next release
 

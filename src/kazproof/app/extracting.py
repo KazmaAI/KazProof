@@ -16,6 +16,7 @@ from ..evidence.stated import METHOD, NEEDS_EVIDENCE, VERSION, Glossary, Stated,
 from ..evidence.view import Unreadable, View
 from ..extract.text import text_digest
 from ..project import Project, load_project
+from ..sources.manifest import UNKNOWN
 from ..storage.store import Change, Clock, Store, system_clock
 from .capture import current_view, pick, source_record
 from .following import by_page, followed
@@ -190,7 +191,23 @@ class PageWriter:
             id=r.make_id("coverage", METHOD_COVERAGE, self.view.source, self.path), rev=1, project=self.store.project, source=self.view.source, path=self.path,
             method=METHOD_COVERAGE, status=status, language=language, completed=("statements",) if status == "checked" else (), excluded=left_out, inaccessible=unread,
             snapshot=self.view.snapshot, extra={"key": key, "blob": entry.content, "counts": counts or {}, **{k: v for k, v in extra.items() if v or k == "ends" and v is not None}}))
-        self.report.gaps += [{"source": self.view.source.partition(":")[2], "subject": f"{self.path} {g.subject}", "reason": g.reason, "detail": g.detail} for g in unread]
+        self.report.gaps += _told(self.view.source, self.path, unread)
+
+
+def _told(source: str, path: str, unread: Iterable[r.Gap]) -> list[dict[str, Any]]:
+    return [{"source": source.partition(":")[2], "subject": f"{path} {g.subject}", "reason": g.reason, "detail": g.detail} for g in unread]
+
+
+def unread(store: Store, done: Refresh, sources: Iterable[str]) -> list[dict[str, Any]]:
+    """Everything on the pages of these sources that is not read now. `done` tells only what is new, and whoever asks again must not hear less."""
+    pages = [p for s in sources for p in sorted(store.referrers(s, kind="coverage"), key=lambda p: p.path) if p.method == METHOD_COVERAGE]
+    return [*(g for g in done.gaps if g["subject"] == "*"), *(g for p in pages for g in _told(p.source, p.path, p.inaccessible))]
+
+
+def _unknown(store: Store, sources: Iterable[str]) -> list[dict[str, str]]:
+    """Files that may be documents. Their names do not tell, so nobody looked at them."""
+    views = ((s, current_view(store, s)) for s in sources)
+    return [{"source": s.partition(":")[2], "path": p} for s, view in views if view is not None for p in view.entries if view.media_type(p) == UNKNOWN]
 
 
 def _found(item: r.Occurrence) -> bool:
@@ -203,7 +220,7 @@ def _pages(store: Store, view: View, version: list[Any], recorded: Mapping[str, 
     A page is also read again if a person recorded a statement on it or took one back.
     """
     known = {c.path: c for c in store.referrers(view.source, kind="coverage") if c.method == METHOD_COVERAGE and c.status != "not_inspected"}
-    pages = {p: e for p, e in view.entries.items() if view.is_document(p)}
+    pages = {p: e for p, e in view.entries.items() if view.is_document(p) or view.is_foreign(p)}
     gone = {p: c for p, c in known.items() if p not in pages and not view.hidden(p) and not (p in view.entries and view.entries[p].blob is None)}
     fresh = [p for p in pages if p not in known]
     by_blob = Counter(c.extra["blob"] for c in gone.values())
@@ -295,16 +312,19 @@ def extract(config: Path, names: Iterable[str] = (), *, state_dir: Path | None =
                 change.save(source_record(project, source))
         idents = [r.named_id("source", s.id) for s in chosen]
         done = refresh(store, project, idents, actor=actor)
-        state = totals(store, idents)
+        state, gaps, unknown = totals(store, idents), unread(store, done, idents), _unknown(store, idents)
     work = dict(sorted(done.work.items()))
     lines = [", ".join(f"{count(n, 'page')} {k}" for k, n in sorted(done.pages.items())) or "No page was found."]
     for name, counts in state.items():
         lines.append(f"{name}  {count(sum(counts.values()), 'statement')}: " + ", ".join(f"{counts[k]} {NAMES[k]}" for k in NAMES if counts.get(k)))
     if work:
         lines.append("Since the last reading: " + ", ".join(f"{n} {'with a changed context' if k == 'context' else 'recorded by hand' if k == 'recorded' else k}" for k, n in work.items()))
-    lines += [f"  not read: {g['source']} {g['subject']} ({g['reason']}) {g['detail']}".rstrip() for g in done.gaps[:20]]
-    return Outcome("extract", {"pages": dict(done.pages), "changes": work, "statements": state, "gaps": done.gaps}, lines,
-                   completeness="partial" if done.gaps else "complete", diagnostics=done.gaps, suppressed=max(0, len(done.gaps) - 20))
+    lines += [f"  not read: {g['source']} {g['subject']} ({g['reason']}) {g['detail']}".rstrip() for g in gaps[:20]]
+    if unknown:
+        more = f" and {len(unknown) - 5} more" if len(unknown) > 5 else ""
+        lines.append("Not looked at, because nobody knows their format: " + ", ".join(f"{x['source']} {x['path']}" for x in unknown[:5]) + more)
+    return Outcome("extract", {"pages": dict(done.pages), "changes": work, "statements": state, "gaps": gaps, "unknown": unknown}, lines,
+                   completeness="partial" if gaps else "complete", diagnostics=gaps, suppressed=max(0, len(gaps) - 20))
 
 
 def statements(config: Path, *, source: str | None = None, path: str | None = None, disposition: str | None = None, state_dir: Path | None = None) -> Outcome:

@@ -467,7 +467,7 @@ The flat ledger from the [preview](PREVIEW.md) is accepted too. It has no pass d
 
 `kazproof extract CONFIG` reads every page of the publication, translation and obligation sources, or of the sources named with `--source`. `kazproof statements CONFIG` lists the result with its meaning, scope and place. From then on `audit` and `watch` read new and changed pages of these sources before they evaluate. Reading an unchanged page again writes nothing.
 
-Every sentence, table cell, list item, caption and image text becomes a claim with a disposition: `checkable`, `procedure` (a step), `narrative`, `example` or `unclassified`. So does every command in a code sample, as an `example` with the form `command`. Text that no language pack describes is `unclassified`. The coverage record of a page counts all of them, together with the regions that hold no statement, such as code samples and comments. Regions that cannot be read are gaps, and the command returns 3.
+Every sentence, table cell, list item, caption and image text becomes a claim with a disposition: `checkable`, `procedure` (a step), `narrative`, `example` or `unclassified`. So does every command in a code sample, as an `example` with the form `command`. Text that no language pack describes is `unclassified`. The coverage record of a page counts all of them, together with the regions that hold no statement, such as code samples and comments. Regions that cannot be read are gaps, and the command returns 3, also when it is repeated. The same holds for [documents without a reader](FILES.md#5-what-is-read). `unknown` in the result lists files whose ending says nothing. They are no gap.
 
 | Field | How it is filled |
 | --- | --- |
@@ -629,7 +629,7 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 | `related` | Groups of statements that share a text, translation, cause, parent or subject with a direct effect. They were not rechecked |
 | `undocumented` | Public names that are in no document since this run, with `mentioned`, the lines that contain the name without a statement about it |
 | `never_read` | Captured sources of which no statement is known, because nobody used `kazproof extract` or named one in a claims file. If this holds for all of them, nothing was examined, and the command ends with 3 instead of 0 |
-| `standing` | Totals of the current state. `undocumented`, `unread` and `duties` count public names without a statement, incomplete inventories and duties that nobody compared |
+| `standing` | Totals of the current state. `undocumented`, `unread` and `duties` count public names without a statement, incomplete inventories and duties that nobody compared. `unread_pages` counts pages that could not be read. As long as there is one, the command ends with 3 instead of 0. `partial_pages` counts pages with a part that could not be read, such as an embedded video. `audit` is incomplete then, `watch` only tells their number |
 
 `unexplained` is true for an answer that a full recheck changed although the incremental comparison saw no reason. The run is then reported as incomplete, corrects the answer and names the problem under `diagnostics`.
 

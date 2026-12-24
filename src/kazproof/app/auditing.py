@@ -247,7 +247,8 @@ def standing(store: Store, moment: str | None = None) -> dict[str, Any]:
     return {"verdicts": sort(verdicts), **{k: sort(v) for k, v in whole.items()}, "comparisons": sort(pairs), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"], "set_aside": linked["set aside"],
             "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
             "undecided": undecided, "unclassified": len(unclassified(store, decided)), "duties": duties,
-            "undocumented": sum(len((c.extra or {}).get(surface.GAP, ())) for c in shown), "unread": sum(bool(c.inaccessible) for c in shown)}
+            "undocumented": sum(len((c.extra or {}).get(surface.GAP, ())) for c in shown), "unread": sum(bool(c.inaccessible) for c in shown),
+            **{name: len(store.ids("coverage", method=extracting.METHOD_COVERAGE, status=status)) for name, status in (("unread_pages", "inaccessible"), ("partial_pages", "partial"))}}
 
 
 def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]:
@@ -266,7 +267,7 @@ def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]
 
 def incomplete(state: dict[str, Any]) -> bool:
     """True while something required is unknown, unresolved or waiting for a reviewer, and if there is nothing that could have been examined."""
-    return bool(not examined(state) or any(state[k].get(v) for k in ("verdicts", *WHOLE) for v in ("insufficient", "partial")) or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"]
+    return bool(not examined(state) or any(state[k].get(v) for k in ("verdicts", *WHOLE) for v in ("insufficient", "partial")) or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"] or state["unread_pages"] or state["partial_pages"]
                 or any(n for k, n in state["occurrences"].items() if k != "resolved")
                 or any(n for k, n in state["evidence"].items() if k not in ("resolved", "moved")))
 
@@ -293,12 +294,16 @@ def never_line(state: dict[str, Any], never: list[str]) -> list[str]:
     return [] if examined(state) else ["Nothing was examined, because no source holds a statement"]
 
 
+READING = {"unread_pages": "that could not be read", "partial_pages": "read in part"}
+
+
 def summary_line(state: dict[str, Any]) -> str:
     verdicts = {k: n - (state["undecided"] if k == "insufficient" else 0) for k, n in state["verdicts"].items()}
     parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + [f"{count(n, noun)} {told[k]}" for name, (noun, told) in WHOLE.items() for k, n in state[name].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else [])
     return ", ".join([*parts, f"{state['review'] + state['undecided']} waiting for a person", count(open_findings(state), "open finding") + (f" ({_owners(state)})" if open_findings(state) else ""),
                       *([count(sum(state["comparisons"].values()), "point") + " to review in documents"] if state["comparisons"] else []),
-                      *([count(state["undocumented"], "public name") + " in no document"] if state["undocumented"] else [])])
+                      *([count(state["undocumented"], "public name") + " in no document"] if state["undocumented"] else []),
+                      *([f"{count(state[k], 'page')} {told}" for k, told in READING.items() if state[k]])])
 
 
 def _owners(state: dict[str, Any]) -> str:
@@ -330,14 +335,16 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         reports = take(store, project, project.sources, actor=actor, capture=capture)
         read, links, public, shown, pairs, run = reevaluate(store, project, moment, actor=actor)
         state, never = standing(store), never_read(store, [s.id for s in project.sources])
-    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
+        silent = extracting.unread(store, read, extracting.extracted(store))
+    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + silent + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
     partial = incomplete(state) or completeness(reports) != "complete"
     opened = open_findings(state)
     lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" if opened else 0), ("not linked", state["unlinked"]),
                                                ("waiting for a person", state["review"] + state["undecided"]),
                                                *((f"{relation} in documents", n) for relation, n in state["comparisons"].items()),
                                                *([("public names in no document", state["undocumented"])] if state["undocumented"] else []),
-                                               *([("duties not compared with the product", state["duties"])] if state["duties"] else [])])]
+                                               *([("duties not compared with the product", state["duties"])] if state["duties"] else []),
+                                               *((f"pages {told}", state[k]) for k, told in READING.items() if state[k])])]
     lines += never_line(state, never)
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     if links.new:

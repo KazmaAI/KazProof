@@ -30,15 +30,23 @@ _TYPES = {".md": "text/markdown", ".markdown": "text/markdown", ".mdx": "text/ma
           **{f".{end}": f"application/vnd.ms-{kind}.macroenabled.12" for end, kind in (
               ("docm", "word.document"), ("dotm", "word.template"), ("xlsm", "excel.sheet"), ("xltm", "excel.template"), ("xlsb", "excel.sheet.binary"),
               ("pptm", "powerpoint.presentation"), ("potm", "powerpoint.template"), ("ppsm", "powerpoint.slideshow"))},
-          ".doc": "application/msword", ".xls": "application/vnd.ms-excel", ".ppt": "application/vnd.ms-powerpoint"}
+          ".doc": "application/msword", ".xls": "application/vnd.ms-excel", ".ppt": "application/vnd.ms-powerpoint",
+          **{f".{end}": f"application/vnd.oasis.opendocument.{kind}" for end, kind in (
+              ("odt", "text"), ("ott", "text-template"), ("ods", "spreadsheet"), ("ots", "spreadsheet-template"), ("odp", "presentation"), ("otp", "presentation-template"))},
+          ".rtf": "application/rtf", ".epub": "application/epub+zip", ".adoc": "text/asciidoc", ".asciidoc": "text/asciidoc", ".asc": "text/asciidoc", ".tex": "application/x-tex",
+          ".org": "text/x-org", ".textile": "text/x-textile", ".wiki": "text/x-wiki", ".mediawiki": "text/x-wiki", ".ipynb": "application/x-ipynb+json", ".eml": "message/rfc822",
+          ".msg": "application/vnd.ms-outlook", ".pages": "application/vnd.apple.pages", ".numbers": "application/vnd.apple.numbers"}
+_NAMES = dict.fromkeys(("readme", "changelog", "contributing"), "text/plain")  # Many projects write them without an ending.
+UNKNOWN = "application/octet-stream"
 
 
 def media_type(path: str) -> str:
     """Use a fixed table first, so a result does not depend on the registry of one machine."""
     name = path.rpartition("/")[2].casefold()
     dot = name.rfind(".")
-    suffix = name[dot:] if dot >= 0 else ""
-    return _TYPES.get(suffix) or mimetypes.types_map.get(suffix, "application/octet-stream")
+    if dot < 0:
+        return _NAMES.get(name, UNKNOWN)
+    return _TYPES.get(name[dot:]) or mimetypes.types_map.get(name[dot:], UNKNOWN)
 
 
 @dataclass(frozen=True)

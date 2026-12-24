@@ -319,13 +319,14 @@ def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rul
         reports = take(store, project, project.sources, actor=actor, capture=capture)
         used = {n for x in ruled for n in (*x.authority, *x.targets)} | set(published(project))
         pages = [r.named_id("source", s.id) for s in project.sources if s.id in used and s.role in extracting.ROLES]
-        read = extracting.refresh(store, project, sorted({*extracting.extracted(store), *pages}), actor=actor)
+        wide = sorted({*extracting.extracted(store), *pages})
+        read = extracting.unread(store, extracting.refresh(store, project, wide, actor=actor), wide)
         done = refresh(store, project, moment, actor=actor)
         rows = [row(store, c) for c in store.heads("comparison") if c.status != "closed" and rule in (None, c.rule) and (c.relation in wanted and (relations or c.status == "open"))]
         rows.sort(key=lambda x: (WORK.index(x["relation"]) if x["relation"] in WORK else len(WORK), at(x["other"] or x["governing"]), x["comparison"]))
         same = [[place(store, i) for i in group] for group in done.duplicates]
         lost = {name: {k: [place(store, i) for i in v] for k, v in getattr(done, name).items() if rule in (None, k)} for name in ("unmatched", "uncovered")}
-    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + done.notes
+    gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read + done.notes
     lines = [] if ruled else ["No document governs these pages. They are compared with each other only."]
     for name, totals in done.totals.items():
         if rule in (None, name):

@@ -245,8 +245,7 @@ def check(root, tasks, history, base=None, refs=False):
                 old = git(root, "show", f"{revision}:{rel}") + "\n"
                 require((root / rel).read_text(encoding="utf-8").startswith(old),
                         f"Historical events rewritten in {rel}")
-    for path in [*root.glob("*.md"), *(root / "docs").rglob("*.md"),
-                 *(root / "work").rglob("*.md")]:
+    for path in [*root.glob("*.md"), *(p for name in ("docs", "work", "evidence", "handoff") for p in (root / name).rglob("*.md"))]:
         for dest in re.findall(r"\]\(([^)\s]+)\)", path.read_text(encoding="utf-8")):
             if ":" in dest or dest.startswith("#"):
                 continue

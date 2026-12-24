@@ -335,7 +335,7 @@ def effects(store: Store, project: Project, moment: str, reports: list[dict[str,
               "quiet": affected.quiet, "changes": [{**plain(c), **({"line": None, "end_line": None} if c.at else {})} for s in affected.sources for c in s.changes], "policy": affected.policy,
               "direct": rows, "ended": ended, "comparisons": done.opened, "undocumented": done.unnamed, "gaps": gaps, "related": groups, "never_read": never_read(store, [s.id for s in project.sources]), "standing": standing(store)}
     worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows) or bool(done.opened) or bool(done.unnamed) or any(x["status"] == "open" for x in ended)
-    return Seen(result, affected, missing, worse, not missed and examined(result["standing"]) and completeness(reports) == "complete", done.run)
+    return Seen(result, affected, missing, worse, not missed and examined(result["standing"]) and not result["standing"]["unread_pages"] and completeness(reports) == "complete", done.run)
 
 
 LISTS = ("changes", "direct", "ended", "comparisons", "undocumented", "gaps", "related")

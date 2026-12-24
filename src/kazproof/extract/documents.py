@@ -28,7 +28,7 @@ from .transcript import TooMuch, Transcript
 from .word import VERSION as WORD_VERSION
 from .word import read_word
 
-VERSION = "4"  # Part of every cache key. Raise it when a reader interprets the same bytes differently.
+VERSION = "5"  # Part of every cache key. Raise it when a reader interprets the same bytes differently.
 
 
 def parse_plain(text: Text) -> Document:
@@ -96,6 +96,11 @@ READERS: dict[str, Reader] = {
 PAGES = ("text/markdown", "text/html", "text/plain", "text/x-rst")  # written for readers, and shown on a site as they are
 DOCUMENTS = (*PAGES, *APIS.values())  # with sentences for readers
 
+# Documents that people read and nobody here can. They are named, because a page that was never looked at must not seem to be a page in which nothing is wrong.
+FOREIGN = {**{f"application/vnd.oasis.opendocument.{kind}{end}": "OpenDocument" for kind in ("text", "spreadsheet", "presentation") for end in ("", "-template")},
+           "application/rtf": "RTF", "application/epub+zip": "EPUB", "text/asciidoc": "AsciiDoc", "application/x-tex": "LaTeX", "text/x-org": "Org", "text/x-textile": "Textile", "text/x-wiki": "wiki text",
+           "application/x-ipynb+json": "notebooks", "message/rfc822": "mail", "application/vnd.ms-outlook": "mail", "application/vnd.apple.pages": "Pages", "application/vnd.apple.numbers": "Numbers"}
+
 
 @dataclass(frozen=True)
 class Transcriber:
@@ -139,6 +144,8 @@ def readable(media_type: str | None) -> bool:
 
 
 def read(data: bytes, media_type: str | None, path: str = "") -> Document:
+    if media_type in FOREIGN:
+        raise Malformed(f"there is no reader for {FOREIGN[media_type]}, save the file in another format or leave it out with exclude")
     if not readable(media_type):
         raise Malformed(f"no reader for {media_type or 'an unknown format'}")
     text = Text(data)

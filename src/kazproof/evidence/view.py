@@ -8,7 +8,7 @@ from typing import Any
 from ..domain.errors import InvalidInput
 from ..domain.records import Locator
 from ..extract.catalogs import Messages, read_messages
-from ..extract.documents import DOCUMENTS, PAGES, read
+from ..extract.documents import DOCUMENTS, FOREIGN, PAGES, read
 from ..extract.html import Page
 from ..extract.python import Module
 from ..extract.regions import Document
@@ -118,6 +118,10 @@ class View:
     def is_document(self, path: str) -> bool:
         """It holds sentences for readers."""
         return self.media_type(path) in DOCUMENTS or self.entries[path].transcript is not None
+
+    def is_foreign(self, path: str) -> bool:
+        """It holds sentences for readers, in a format that nobody here can read."""
+        return self.media_type(path) in FOREIGN
 
     def is_page(self, path: str) -> bool:
         """A site shows it as a page."""

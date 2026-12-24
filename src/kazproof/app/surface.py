@@ -283,14 +283,15 @@ def inventory(config: Path, *, capture: bool = True, status: Iterable[str] = (),
         raise InvalidInput("no source has the role behavior and no registry is configured, so there are no public names to look for")
     with open_store(project, readonly=False, clock=clock) as store:
         reports = take(store, project, project.sources, actor=actor, capture=capture)
-        read = extracting.refresh(store, project, sorted({*extracting.extracted(store), *readers}), actor=actor)
+        wide = sorted({*extracting.extracted(store), *readers})
+        read = extracting.unread(store, extracting.refresh(store, project, wide, actor=actor), wide)
         links = linking.refresh(store, project, actor=actor)
         surface = refresh(store, project, actor=actor) or survey(store, project)
         missing = [x for x in surface.rows if x["status"] == GAP]
         places = _mentioned(store, _readers(store, project), [x["name"] for x in missing])
     for row in missing:
         row["mentioned"] = places[row["name"]]
-    notes = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + surface.notes
+    notes = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read + links.notes + surface.notes
     lines, hidden = [], 0
     for item in surface.catalogs:
         block = list(_present_catalog(item, [x for x in surface.rows if x["source"] == item["source"] and (x["name"] == item["name"] or x["name"].startswith(item["name"] + " "))]))
@@ -299,12 +300,12 @@ def inventory(config: Path, *, capture: bool = True, status: Iterable[str] = (),
     if wanted - {GAP}:
         lines += [f"{x['status']}  {x['name']}  {x['source']}/{x['path']}:{x['line']}{'  ' + x['reason'] if x['reason'] else ''}" for x in surface.rows if x["status"] in wanted]
     if not surface.catalogs:
-        lines.append("No program and no registry was found. Name a file that lists the public names with [[registries]].")
+        lines.append("No program and no registry was found. Only programs in Python are read. For another one, name a file that lists the public names with [[registries]].")
     lines += [unread_line(g) for g in notes[:10]]
     if hidden:
         lines.append(f"{hidden} more lines in --json")
     totals = dict(Counter(x["status"] for x in surface.rows))
-    partial = completeness(reports) != "complete" or bool(read.gaps) or any(c["unread"] for c in surface.catalogs) or not surface.catalogs
+    partial = completeness(reports) != "complete" or bool(read) or any(c["unread"] for c in surface.catalogs) or not surface.catalogs
     return dated(Outcome("inventory", {"totals": {s: totals.get(s, 0) for s in STATES}, "catalogs": surface.catalogs, "names": [x for x in surface.rows if not wanted or x["status"] in wanted]}, lines,
                          "findings" if missing else "ok", completeness="partial" if partial else "complete", revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=notes,
                          suppressed=hidden), reports)

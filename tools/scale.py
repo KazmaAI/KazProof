@@ -183,7 +183,7 @@ def take_over(folder: Path, claims: int, repeat: int, kills: int, chance: random
     plain.run("import --dry-run", audit, show="import --dry-run")
     plain.run("import", audit, note="first")
     ended = sum([interrupted(trial, chance, plain.rows[-1]["median"], "import", audit) for _ in range(kills)])
-    trial.run("import", audit, note=f"after {ended} runs that were ended in the middle")
+    trial.run("import", audit, note=f"after {ended} runs that were ended in the middle" + (f" and {kills - ended} that came to an end before" if ended < kills else ""))
     resumed = differences(contents(plain.project), contents(trial.project))
     trial.run("import", audit, times=repeat, note="again")
     trial.run("snapshot", note="first")

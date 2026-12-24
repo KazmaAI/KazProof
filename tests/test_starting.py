@@ -61,6 +61,150 @@ class NothingTests(ProjectCase):
         self.assertEqual(self.run_json("audit", self.config, code=3)["result"]["never_read"], ["documents"])
 
 
+class UnknownFormatTests(ProjectCase):
+    """A document that nobody can read must not seem to be a document in which nothing is wrong."""
+
+    FORMATS = {"a.odt": "OpenDocument", "a.ods": "OpenDocument", "a.odp": "OpenDocument", "a.rtf": "RTF", "a.epub": "EPUB", "a.adoc": "AsciiDoc", "a.asciidoc": "AsciiDoc", "a.tex": "LaTeX",
+               "a.org": "Org", "a.textile": "Textile", "a.wiki": "wiki text", "a.mediawiki": "wiki text", "a.ipynb": "notebooks", "a.eml": "mail", "a.msg": "mail", "a.pages": "Pages", "a.numbers": "Numbers"}
+
+    def setUp(self):
+        super().setUp()
+        self.cli("new", self.base / "check")
+        self.config = self.base / "check" / "project.toml"
+
+    def put(self, name: str, text: str = "Records are kept for 30 days.\n") -> None:
+        self.write(f"check/documents/{name}", text)
+
+    def test_every_format_is_named_each_time(self):
+        self.put("page.md")
+        for name in self.FORMATS:
+            self.put(name)
+        self.write("check/product/tool.py", "import argparse\nargparse.ArgumentParser(prog='tool').add_argument('--days')\n")
+        text = self.config.read_text(encoding="utf-8")
+        self.config.write_text(text + "\n" + source_toml("product", "files", "product", "behavior"), encoding="utf-8")
+        self.cli("snapshot", self.config)
+        for command in ("extract", "extract", "compare", "compare", "audit", "audit", "inventory"):
+            found = self.run_json(command, self.config, code=3)
+            told = {g["subject"].partition(" ")[0]: g["detail"] for g in found["diagnostics"] if g["reason"] == "unreadable"}
+            self.assertEqual(list(told), sorted(told), command)
+            self.assertEqual({name: detail.partition("no reader for ")[2].partition(",")[0] for name, detail in told.items()}, self.FORMATS, command)
+        self.assertIn("a.adoc page (unreadable) there is no reader for AsciiDoc, save the file in another format or leave it out with exclude", self.cli("extract", self.config, code=3))
+        self.assertEqual([s["path"] for s in self.run_json("statements", self.config)["result"]["statements"]], ["page.md"])
+
+    def test_nothing_else_is_there(self):
+        self.put("only.adoc")
+        self.cli("snapshot", self.config)
+        self.cli("extract", self.config, code=3)
+        found = self.run_json("audit", self.config, code=3)["result"]
+        self.assertEqual((found["never_read"], found["state"]["unread_pages"]), ([], 1))
+
+    def test_everything_else_is_right(self):
+        """One page is supported. The other one is damaged, so nobody knows whether it is right, on no day."""
+        self.put("page.md")
+        self.put("damaged.docx")
+        self.write("check/product/settings.toml", "days = 30\n")
+        text = self.config.read_text(encoding="utf-8")
+        self.config.write_text(text + "\n" + source_toml("product", "files", "product", "behavior"), encoding="utf-8")
+        claims = self.write("check/claims.toml", """schema = 1
+[[selectors]]
+id = "days"
+source = "product"
+path = "settings.toml"
+key = "days"
+[[claims]]
+id = "records"
+text = "Records are kept for 30 days."
+subject = "records.days"
+operator = "eq"
+value = 30
+question = "behavior"
+evidence = ["days"]
+[[claims.occurrences]]
+source = "documents"
+path = "page.md"
+""")
+        self.cli("snapshot", self.config)
+        self.cli("claims", self.config, claims)
+        self.cli("extract", self.config, code=3)
+        for command, line in (("audit", "pages that could not be read  1"), ("watch", "1 page that could not be read"), ("watch", "1 page that could not be read")):
+            self.assertIn(line, self.cli(command, self.config, code=3))
+        self.assertIn("The audit is incomplete.", self.cli("report", self.config, "--format", "json"))
+        (self.base / "check/documents/damaged.docx").unlink()
+        self.assertNotIn("could not be read", self.cli("watch", self.config, code=None))
+        for command in ("audit", "watch"):
+            self.assertNotIn("could not be read", self.cli(command, self.config))
+        self.put("film.html", "<html><head><title>Film</title></head><body><video src='x'></video></body></html>")
+        self.assertIn("1 page read in part", self.cli("watch", self.config))
+        self.assertIn("Incomplete.", self.cli("audit", self.config, code=3))
+        self.assertIn("The audit is incomplete.", self.cli("report", self.config, "--format", "json"))
+        (self.base / "check/documents/film.html").unlink()
+        self.cli("watch", self.config, code=None)
+        self.assertNotIn("incomplete", self.cli("report", self.config, "--format", "json"))
+
+    def test_a_part_of_a_page(self):
+        self.put("page.html", "<html><head><title>Records</title></head><body><h1>Records</h1><p>About us.</p><object data='x'>Records are kept for 30 days.</object></body></html>")
+        self.cli("snapshot", self.config)
+        self.assertIn("(unsupported) content inside <object> was not inspected", self.cli("extract", self.config, code=3))
+        self.assertIn("content inside <object>", self.cli("extract", self.config, code=3))
+        found = self.run_json("audit", self.config, code=3)["result"]["state"]
+        self.assertEqual((found["unread_pages"], found["partial_pages"]), (0, 1))
+        self.assertRegex(self.cli("audit", self.config, code=3), r"pages read in part +1\n")
+        self.assertIn("1 page read in part", self.cli("watch", self.config))
+
+    def test_a_drawing(self):
+        """A sign beside a word holds nothing to read. A drawing with words does, and nobody read them."""
+        page = "<html><head><title>Records</title></head><body><h1>Records</h1><p>{} About us.</p></body></html>"
+        for drawing, part in (("<svg viewBox='0 0 1 1'><style>path { fill: red }</style><path d='M0 0'/></svg>", 0), ("<svg><use href='#sign'/></svg>", 0),
+                              ("<svg><g><text>30 days</text></g></svg>", 1), ("<svg><title>Kept for 30 days</title></svg>", 1), ("<svg><foreignObject><p>30 days</p></foreignObject></svg>", 1), ("<video src='x'></video>", 1)):
+            with self.subTest(drawing):
+                self.put("page.html", page.format(drawing))
+                self.cli("snapshot", self.config)
+                self.cli("extract", self.config, code=3 if part else 0)
+                self.assertEqual(self.run_json("audit", self.config, code=None)["result"]["state"]["partial_pages"], part)
+
+    def test_a_file_that_was_replaced_or_left_out_is_no_gap_any_more(self):
+        self.put("page.md")
+        self.put("other.rtf")
+        self.cli("extract", self.config, code=3)
+        (self.base / "check/documents/other.rtf").unlink()
+        self.cli("snapshot", self.config)
+        self.assertEqual(self.run_json("extract", self.config)["result"]["gaps"], [])
+        self.put("other.rtf")
+        text = self.config.read_text(encoding="utf-8")
+        self.config.write_text(text.replace('role = "publication"', 'role = "publication"\nexclude = ["**/*.rtf"]'), encoding="utf-8")
+        self.cli("snapshot", self.config)
+        self.assertEqual(self.run_json("extract", self.config)["result"]["gaps"], [])
+
+    def test_what_only_belongs_to_a_page_is_no_gap(self):
+        self.put("page.md")
+        for name in ("style.css", "script.js", "picture.svg", "data.json"):
+            self.put(name, "{}")
+        (self.base / "check/documents/photo.png").write_bytes(b"\x89PNG\r\n\x1a\n\0")
+        self.cli("snapshot", self.config)
+        found = self.run_json("extract", self.config)["result"]
+        self.assertEqual((found["gaps"], found["unknown"]), ([], []))
+        self.assertNotIn("unknown", self.cli("extract", self.config))
+
+    def test_an_unknown_ending_is_told(self):
+        self.put("page.md")
+        for name in ("LICENSE", "notes.xyz"):
+            self.put(name)
+        self.cli("snapshot", self.config)
+        for _ in range(2):
+            self.assertEqual(self.run_json("extract", self.config)["result"]["unknown"], [{"source": "documents", "path": "LICENSE"}, {"source": "documents", "path": "notes.xyz"}])
+        self.assertIn("Not looked at, because nobody knows their format: documents LICENSE, documents notes.xyz", self.cli("extract", self.config))
+        for number in range(7):
+            self.put(f"more{number}.xyz")
+        self.cli("snapshot", self.config)
+        self.assertIn("documents more3.xyz and 4 more", self.cli("extract", self.config))
+
+    def test_a_readme_needs_no_ending(self):
+        self.put("README")
+        self.cli("snapshot", self.config)
+        self.assertEqual(self.run_json("extract", self.config)["result"]["unknown"], [])
+        self.assertEqual([s["path"] for s in self.run_json("statements", self.config)["result"]["statements"]], ["README"])
+
+
 class StartingTests(ProjectCase):
     def setUp(self):
         super().setUp()

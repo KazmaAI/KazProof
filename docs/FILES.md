@@ -122,6 +122,7 @@ not linked             8
 waiting for a person   0
 conflict in documents  3
 unclear in documents   1
+pages read in part     1
 Incomplete. Use kazproof explain with a claim, or --json for every gap.
 
 $ kazproof next project.toml --kind correct
@@ -136,7 +137,7 @@ cause:52614d54ad96c3086d0c0b76  correct  Medium  for docs
   The evidence speaks against these places. Somebody writes a correction.
   kazproof group confirm project.toml cause:52614d54ad96c3086d0c0b76 --reason REASON --actor NAME
   kazproof fix propose project.toml cause:52614d54ad96c3086d0c0b76 --actor NAME
-Standing: 1 contradicted, 8 without evidence, 0 waiting for a person, 1 open finding (docs 1), 4 points to review in documents
+Standing: 1 contradicted, 8 without evidence, 0 waiting for a person, 1 open finding (docs 1), 4 points to review in documents, 1 page read in part
 ```
 
 `word/document.xml /body/p[3]` is the third paragraph of the text of the Word file. `Branches!B2` is the cell B2 of the sheet Branches.
@@ -193,6 +194,7 @@ contradicted          1
 open findings         1  (docs 1, 1 to verify)
 not linked            9
 waiting for a person  1
+pages read in part    1
 Incomplete. Use kazproof explain with a claim, or --json for every gap.
 
 $ kazproof next project.toml
@@ -220,7 +222,7 @@ occ:e2aa004be56da8dd97ce68e3  unclassified  api/openapi.yaml:9
   no rule recognizes a statement
   Nobody knows yet whether this sentence needs evidence. A person says what it is.
   kazproof review classify project.toml claim:950abb9039749e336ab4d675 --as KIND --reason REASON --actor NAME
-Standing: 1 contradicted, 9 without evidence, 1 waiting for a person, 1 open finding (docs 1, 1 to verify)
+Standing: 1 contradicted, 9 without evidence, 1 waiting for a person, 1 open finding (docs 1, 1 to verify), 1 page read in part
 ```
 
 The words are right again, but nobody said so yet. Whoever corrected them records it, and somebody else verifies it, as for [every correction](REMEDIATION.md).
@@ -237,12 +239,17 @@ The words are right again, but nobody said so yet. Whoever corrected them record
 | Scans that a source names: PNG, JPEG, TIFF, BMP, GIF, WebP | `page 1 box 60 82 460 142` | |
 | Descriptions of web interfaces: OpenAPI 3 and Swagger 2, in JSON or YAML | A line, as in any text file | Texts of references to other files |
 
+Text files are read as well: Markdown, HTML, plain text and reStructuredText, and a `README`, `CHANGELOG` or `CONTRIBUTING` without an ending.
+
+**A document that nobody can read is named.** There is no reader for OpenDocument, RTF, EPUB, AsciiDoc, LaTeX, Org, Textile, wiki text, notebooks, mail, Pages and Numbers. Such a file makes the result incomplete, each time, until you save it in another format or leave it out with [`exclude`](FORMATS.md#project-file-schema-1). A file whose ending says nothing is no gap, but `extract` lists it under `Not looked at`.
+
 `read` lists what was left out on purpose, with its number. What could not be read is another matter: it makes the result incomplete until somebody repairs the file or excludes it.
 
 | What `read` says | What you can do |
 | --- | --- |
 | `it is encrypted` or `protected by a password` | Save a copy without the password |
 | `save it in the current one` | The file has the format of Office 97 to 2003. Save it as `.docx`, `.xlsx` or `.pptx` |
+| `there is no reader for …` | Save the file in another format, such as `.docx` or PDF, or leave it out with `exclude` |
 | `the file does not say which letters … stand for` | The program that made the PDF left out what its signs mean. Create the PDF again, or have the page recognized as a picture |
 | `the text of this picture was not recognized` | Name a recognition program, or add a page with text |
 | `not every row fits` | Words stand below each other as in a table, but without lines. They were read row by row, so check whether a value still stands with its name |

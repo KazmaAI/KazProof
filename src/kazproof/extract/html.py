@@ -69,6 +69,11 @@ class Element:
         return "".join(c.text if isinstance(c, Piece) else " " if c.tag == "br" else c.text() for c in self.children)
 
 
+def _words(node: Element) -> bool:
+    """Whether a drawing shows text. Most of them are small signs beside a word."""
+    return any(bool(c.text.strip()) if isinstance(c, Piece) else c.tag not in ("style", "script") and _words(c) for c in node.children)
+
+
 class _Tree(HTMLParser):
     def __init__(self, source: str, offset: int):
         super().__init__(convert_charrefs=False)
@@ -315,6 +320,8 @@ class Page:
                     kind = "metadata" if child.attrs.get("type") == "application/ld+json" else child.tag
                     self._add(kind, child, child.start, child.end, child.text() if kind == "metadata" else "", attrs,
                               status="parsed" if kind == "metadata" else "excluded", detail="" if kind == "metadata" else "not reader text")
+                elif child.tag == "svg" and not _words(child):
+                    self._add("embedded", child, child.start, child.end, "", {**attrs, "element": "svg"}, status="excluded", detail="a drawing without words")
                 elif child.tag in EMBEDDED:
                     self._add("embedded", child, child.start, child.end, "", {**attrs, "element": child.tag, "src": child.attrs.get("src", "")},
                               status="unsupported", detail=f"content inside <{child.tag}> was not inspected")
