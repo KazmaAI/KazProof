@@ -1448,7 +1448,7 @@ class ScriptTests(Folder):
         with patch.object(setup_file, "BEGIN", begin):
             path.write_bytes(setup_file.build(PACKAGE, desktop.wheel(), 1_700_000_000, "0" * 40))
         env = {**desktop.surroundings(), "PATH": f"{self.bin};{os.environ['SYSTEMROOT']}\\System32", "LOCALAPPDATA": str(self.local), "ProgramFiles": str(self.base / "none"), "PATHEXT": ".COM;.EXE;.BAT;.CMD"}
-        done = subprocess.run(["cmd", "/d", "/c", "call", str(path), *words], capture_output=True, env=env, stdin=subprocess.DEVNULL, creationflags=0x08000000, timeout=120)
+        done = subprocess.run(f'cmd /d /c ""{path}" {" ".join(words)}"', capture_output=True, env=env, stdin=subprocess.DEVNULL, creationflags=0x08000000, timeout=120)
         return path, done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
 
     def test_a_python_that_is_there(self):
@@ -1465,6 +1465,31 @@ class ScriptTests(Folder):
                 self.assertEqual((Path(program_).name.lower(), isolated), ("pythonw.exe", 1))
                 self.assertIn("closes by itself", out)
         self.assertFalse(self.asked.exists() or self.got.exists())  # Nobody was asked and nothing was fetched.
+
+    def test_a_user_name_with_signs_of_the_script(self):
+        """Python lies below the folder of the person, and nothing else tells where it is."""
+        import _winapi
+        self.answer(7)
+        for name in ("أحمد علي", "A & B", "100% Kim", "a^b", "Hey! (x86)", "O'Brien"):
+            with self.subTest(name):
+                self.began.unlink(missing_ok=True)
+                self.local = self.base / name / "AppData/Local"
+                self.python = self.local / "Programs/Python/Python315"
+                self.python.parent.mkdir(parents=True)
+                _winapi.CreateJunction(sys.base_prefix, str(self.python))
+                self.addCleanup(self.python.rmdir)
+                path, code, _, err = self.start(name=f"{name}/Downloads/KazProof-Setup (1).cmd")
+                self.assertEqual((code, err), (0, ""))
+                argv, program_, _ = eval(until(lambda: self.began.exists() and self.began.read_text(encoding="utf-8")))
+                self.assertEqual((os.path.normcase(argv[0]), os.path.normcase(program_)), (os.path.normcase(str(path)), os.path.normcase(str(self.python / "pythonw.exe"))))
+        self.assertFalse(self.asked.exists())
+
+    def test_the_question_fits_a_python_that_cannot_be_used(self):
+        """Somebody with an older Python, or one from the Store, must not read that there is none."""
+        for language, words in (("EN", ("An older Python, or one from the Microsoft Store, cannot be used", "Leave it open")), ("AR", ("إصدار أقدم", "Microsoft Store", "اتركها مفتوحة"))):
+            asks = re.search(rf'^set "{language}=(.*Python.*%GET%.*)"$', setup_file.SCRIPT, re.M)[1]
+            for word in words:
+                self.assertIn(word, asks)
 
     def test_no_python_and_yes(self):
         self.answer(6)
@@ -1501,7 +1526,7 @@ class ScriptTests(Folder):
     def test_without_winget(self):
         self.answer(1)
         self.assertEqual(self.start()[1], 1)
-        self.assertIn("Install Python from python.org", self.asked.read_text())
+        self.assertIn("choose a file with the name Windows installer", self.asked.read_text())
         self.assertFalse(self.began.exists())
 
     def test_a_python_that_does_not_fit(self):

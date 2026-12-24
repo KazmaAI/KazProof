@@ -47,8 +47,8 @@ for /f "tokens=2 delims=:." %%C in ('chcp') do set "PAGE=%%C"
 chcp 65001 >nul
 where winget >nul 2>nul
 if errorlevel 1 goto by_hand
-set "EN=KazProof needs Python 3.11 or newer, and it is not on this computer.||Windows can download and install it for you, from python.org. This uses the internet and needs no administrator. This command does it:||%GET%||Download and install Python now?"
-set "AR=يحتاج KazProof إلى Python 3.11 أو أحدث، وهو غير موجود على هذا الجهاز.||يستطيع Windows تنزيله وتثبيته من python.org. يستخدم ذلك الإنترنت ولا يحتاج إلى مسؤول النظام. هذا هو الأمر:||%GET%||هل تريد تنزيل Python وتثبيته الآن؟"
+set "EN=KazProof needs Python 3.11 or newer from python.org, and did not find it on this computer. An older Python, or one from the Microsoft Store, cannot be used. It can stay.||Windows can download and install the right one for you. This uses the internet and needs no administrator. The black window shows how far it is. Leave it open, the setup of KazProof goes on by itself. This command does it:||%GET%||Download and install Python now?"
+set "AR=يحتاج KazProof إلى Python 3.11 أو أحدث من python.org، ولم يجده على هذا الجهاز. لا يمكن استخدام إصدار أقدم من Python ولا إصدار من Microsoft Store، ويمكن أن يبقى مثبّتًا.||يستطيع Windows تنزيل الإصدار المناسب وتثبيته لك. يستخدم ذلك الإنترنت ولا يحتاج إلى مسؤول النظام. تعرض النافذة السوداء ما يجري. اتركها مفتوحة، ويتابع تثبيت KazProof من تلقاء نفسه. هذا هو الأمر:||%GET%||هل تريد تنزيل Python وتثبيته الآن؟"
 call :box YesNo
 if "%ERRORLEVEL%"=="6" goto get
 echo   Nothing was installed and nothing was changed.
@@ -68,8 +68,8 @@ call :box OK
 goto leave
 
 :by_hand
-set "EN=KazProof needs Python 3.11 or newer, and it is not on this computer. Nothing was changed.||Install Python from python.org, then start this file again."
-set "AR=يحتاج KazProof إلى Python 3.11 أو أحدث، وهو غير موجود على هذا الجهاز. لم يتغير شيء.||ثبّت Python من python.org ثم شغّل هذا الملف من جديد."
+set "EN=KazProof needs Python 3.11 or newer from python.org, and did not find it on this computer. An older Python, or one from the Microsoft Store, cannot be used. Nothing was changed.||Open python.org in your browser. Below Downloads, Windows, choose a file with the name Windows installer. The file with the name install manager is not enough. Install Python with it, then start this file again."
+set "AR=يحتاج KazProof إلى Python 3.11 أو أحدث من python.org، ولم يجده على هذا الجهاز. لا يمكن استخدام إصدار أقدم من Python ولا إصدار من Microsoft Store. لم يتغير شيء.||افتح python.org في المتصفح. تحت Downloads ثم Windows اختر ملفًا اسمه Windows installer. الملف الذي اسمه install manager لا يكفي. ثبّت Python به ثم شغّل هذا الملف من جديد."
 call :box OK
 goto leave
 
@@ -89,16 +89,17 @@ exit /b 1
 
 :find
 py -3 -I -c "%TEST%" >nul 2>nul && set "FOUND=launcher" && exit /b
-for %%P in (python.exe) do call :try "%%~dp$PATH:P"
-for %%R in (HKCU HKLM) do for /f "tokens=2,*" %%A in ('reg query "%%R\Software\Python\PythonCore" /s /v ExecutablePath 2^>nul ^| find "REG_SZ"') do call :try "%%~dpB"
-for /d %%D in ("%LOCALAPPDATA%\Programs\Python\Python3*" "%LOCALAPPDATA%\Python\pythoncore-3*" "%ProgramFiles%\Python3*") do call :try "%%~D\"
+rem The folder goes over in a variable. As a word after "call", a user name with a percent sign or a caret would be changed.
+for %%P in (python.exe) do set "TRY=%%~dp$PATH:P"& call :try
+for %%R in (HKCU HKLM) do for /f "tokens=2,*" %%A in ('reg query "%%R\Software\Python\PythonCore" /s /v ExecutablePath 2^>nul ^| find "REG_SZ"') do set "TRY=%%~dpB"& call :try
+for /d %%D in ("%LOCALAPPDATA%\Programs\Python\Python3*" "%LOCALAPPDATA%\Python\pythoncore-3*" "%ProgramFiles%\Python3*") do set "TRY=%%~D\"& call :try
 exit /b
 
 :try
 if defined FOUND exit /b
-if "%~1"=="" exit /b
-if not exist "%~1pythonw.exe" exit /b
-"%~1python.exe" -I -c "%TEST%" >nul 2>nul && set "FOUND=%~1pythonw.exe"
+if not defined TRY exit /b
+if not exist "%TRY%pythonw.exe" exit /b
+"%TRY%python.exe" -I -c "%TEST%" >nul 2>nul && set "FOUND=%TRY%pythonw.exe"
 exit /b
 
 :box
