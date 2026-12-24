@@ -101,6 +101,8 @@ class RunHandle:
             self._update("status=?, finished_at=?, lease_until=NULL, owner=NULL, stats=?, diagnostics=?",
                          (status, utc_text(self.store.clock()), self._with_numbers(stats, last=self.store.last_event()[0] + inside),
                           canonical(list(diagnostics))))
+        if inside:
+            self.store._ended.append(self.id)
         self.store.let_go(self.operation)
 
     def _with_numbers(self, stats: Any, last: int | None = None) -> str:
@@ -268,6 +270,7 @@ class Store:
         self.blobs = BlobStore(root / "blobs") if below is None else Layered(root / "blobs", below)
         self._depth = 0
         self.changing = False  # A change is open and has no event yet.
+        self._ended: list[str] = []  # Runs that ended in it.
         self._outer = False  # Changes are parts of a longer transaction.
         self._within = False  # A trial is under way.
         self.wait = wait
@@ -500,14 +503,14 @@ class Store:
                 raise Conflict("some documents may not be read any more since this began, so its results are not kept. Start it again")
             row = self.db.execute("SELECT seq, digest FROM event ORDER BY seq DESC LIMIT 1").fetchone()
             sequence, previous = (row[0] + 1, row[1]) if row else (1, None)
-            change, self.changing = Change(self, sequence), True
+            change, self.changing, self._ended = Change(self, sequence), True, []
             try:
                 yield change
             finally:
                 change.open = self.changing = False
             change.check()
             if not change.written and sequence > 1:
-                self.db.execute(f"UPDATE run SET stats=json_set(stats, '$.{NUMBERS}[1]', ?1 - 1) WHERE json_valid(stats) AND json_extract(stats, '$.{NUMBERS}[1]')=?1", (sequence,))  # A run that ended in it counted on this number.
+                self.db.executemany(f"UPDATE run SET stats=json_set(stats, '$.{NUMBERS}[1]', ?1 - 1) WHERE id=?2 AND json_extract(stats, '$.{NUMBERS}[1]')=?1", [(sequence, x) for x in self._ended])  # They counted on this number.
                 return
             self.db.execute("INSERT INTO lookup " + database.lookup_rows(event=True), (sequence,))
             time = utc_text(self.clock())

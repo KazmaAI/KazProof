@@ -5,6 +5,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -470,6 +471,18 @@ class RunTests(Workspace):
             idle.finish("completed")
         self.write("five")
         self.assertEqual(self.store.events_of(idle.id), [])
+
+    def test_a_change_that_wrote_nothing_reads_no_results_of_other_runs(self):
+        """Results of a large check have some megabytes, and there is one more with each check."""
+        self.write("before")
+        self.store.start_run("audit", "a" * 64, owner="job").finish("completed", {"rows": 1})
+        asked = []
+        self.store.db.set_trace_callback(asked.append)
+        with self.store.change("other", actor="tester"):
+            pass
+        self.store.db.set_trace_callback(None)
+        self.assertTrue(asked)
+        self.assertEqual([x for x in asked if re.search(r"\b(FROM|UPDATE) run\b", x)], [])
 
     def test_a_run_that_was_given_up_or_continued_keeps_its_place(self):
         run = self.store.start_run("audit", "a" * 64, owner="job")
