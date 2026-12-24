@@ -233,7 +233,7 @@ def _arabic(reason: str) -> str:
         said = sentence(reason)
     except Exception:  # noqa: BLE001 - The box has to appear in any case.
         said = None
-    return f"{said or 'حدث خطأ في البرنامج نفسه، وهذا وصفه بالإنجليزية:'}\n\u2066{reason}\u2069"
+    return f"{said or 'تعذّر على KazProof أن يستمر. هذا هو السبب بالإنجليزية:'}\n\u2066{reason}\u2069"
 
 
 def main(argv: list[str] | None = None, *, tell: Any = box) -> int:

@@ -468,6 +468,7 @@ class SilentTests(Folder):
                     self.assertIn(words, said[0][1])
                     if language == "ar":  # The reason itself has Arabic words before the English ones.
                         self.assertRegex(said[0][1].split(words)[0], "[\u0600-\u06ff]{3}")
+                        self.assertNotIn("في البرنامج نفسه", said[0][1])  # A full disk is no mistake of the program, and nobody knows it here.
                     self.assertIn(str(self.base / program.LOG), said[0][1])
                     self.assertIn(words, log)
                     self.assertIn(f"ended with {code}", log)
