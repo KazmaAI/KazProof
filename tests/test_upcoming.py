@@ -160,6 +160,42 @@ class StateTests(NextCase):
         self.cli("fix", "reject", self.config, fix, "--reason", "Wrong", "--actor", "sam")
         self.assertEqual((self.of(DAYS)["kind"], self.of(DAYS)["fix"]), ("correct", None))
 
+    def test_a_correction_that_nobody_recorded(self):
+        cause = self.of(DAYS)["id"]
+        self.group("confirm", cause)
+        path = self.config.parent / "product" / "settings.toml"
+        path.write_text(path.read_text(encoding="utf-8").replace("days = 14", "days = 30"), encoding="utf-8")
+        self.evaluate(code=None)
+        found = self.of(DAYS)
+        self.assertEqual((found["kind"], found["commands"]), ("record", [f"kazproof fix applied project.toml {cause} --actor NAME"]))
+        self.assertIn("no open finding", self.cli("fix", "propose", self.config, cause, "--actor", "kim", code=2) + self.stderr)
+        self.cli("fix", "applied", self.config, cause, "--actor", "kim")
+        self.assertEqual(self.of(DAYS)["kind"], "verify")
+
+    def test_what_somebody_accepted_needs_no_correction(self):
+        cause = self.of(DAYS)["id"]
+        self.group("confirm", cause)
+        with self.store() as store:
+            first, *others = store.get(cause).members
+        self.cli("review", "triage", self.config, first, "--status", "accepted", "--until", "2099-01-01T00:00:00Z", "--reason", "Known", "--actor", "sam")
+        self.assertEqual(self.of(DAYS)["kind"], "correct")
+        for name in ("page-00.md", "page-01.md", "page-02.md"):
+            page = self.config.parent / "help" / name
+            page.write_text(page.read_text(encoding="utf-8").replace("30 days", "14 days"), encoding="utf-8")
+        self.cli("watch", self.config, code=None)
+        with self.store() as store:
+            self.assertEqual({store.get(f).status for f in others}, {"awaiting_verification"})
+            self.assertEqual(store.get(first).status, "accepted")
+        self.assertEqual(self.of(DAYS)["kind"], "record")
+
+    def test_one_place_that_is_still_wrong_needs_a_correction(self):
+        cause = self.of(DAYS)["id"]
+        self.group("confirm", cause)
+        page = self.config.parent / "help" / "page-00.md"
+        page.write_text(page.read_text(encoding="utf-8").replace("30 days", "14 days"), encoding="utf-8")
+        self.cli("watch", self.config, code=None)
+        self.assertEqual(self.of(DAYS)["kind"], "correct")
+
     def test_what_somebody_put_off_does_not_wait(self):
         cause = self.of(DAYS)["id"]
         self.group("confirm", cause)

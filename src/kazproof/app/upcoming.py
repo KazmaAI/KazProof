@@ -28,12 +28,13 @@ PIECES = 6  # of evidence for one question
 LONGEST = 2000  # characters of one text
 ROOM = 60_000  # characters of one answer, unless its first piece alone needs more
 STEPS = {"proposed": "approve", "approved": "apply", "applied": "verify", "awaiting_verification": "verify", "failed": "correct", "reopened": "correct"}
-KINDS = ("disputed", "correct", "approve", "apply", "verify", *reviewing.KINDS)
+KINDS = ("disputed", "correct", "approve", "apply", "record", "verify", *reviewing.KINDS)
 DOES = {
     "disputed": "Two people do not agree who has to act. Somebody else decides.",
     "correct": "The evidence speaks against these places. Somebody writes a correction.",
     "approve": "A correction is proposed. Somebody who did not write it agrees with it or rejects it.",
     "apply": "A correction is approved. Its editor puts it into the sources.",
+    "record": "The evidence no longer speaks against these places, but nobody recorded a correction. Whoever corrected them records it, and somebody else verifies it.",
     "verify": "The sources were corrected. Somebody who did not write the correction verifies it.",
     "recheck": "The evidence changed after somebody decided. A person decides again.",
     "undecided": "No rule can decide this. A person compares the statement with its evidence.",
@@ -49,6 +50,7 @@ COMMANDS = {
     "correct": ("fix propose {config} {id} --actor NAME",),
     "approve": ("fix show {config} {fix}", "fix approve {config} {fix} --reason REASON --actor NAME"),
     "apply": ("fix show {config} {fix}", "fix applied {config} {fix} --actor NAME"),
+    "record": ("fix applied {config} {id} --actor NAME",),
     "verify": ("fix show {config} {fix}", "fix verify {config} {fix} --reason REASON --actor NAME"),
     "recheck": ("review decide {config} {occurrence} --question {question} --verdict VERDICT --reason REASON --actor NAME",),
     "undecided": ("review decide {config} {occurrence} --question {question} --verdict VERDICT --reason REASON --actor NAME",),
@@ -149,6 +151,11 @@ def waits(found: r.Finding) -> bool:
     return found.status not in (*r.CLOSED, "deferred")
 
 
+def is_wrong(found: r.Finding) -> bool:
+    """It waits, and the evidence still speaks against it."""
+    return waits(found) and found.status != "awaiting_verification"
+
+
 def cause_rows(store: Store) -> Iterator[tuple[dict[str, Any], str, r.Remediation | None]]:
     """Each cause that waits, what it waits for and the correction that is on its way. The gravest first, in the order of the reports. What somebody accepted or put off is not listed."""
     rows = grouping.rows(store)
@@ -156,7 +163,8 @@ def cause_rows(store: Store) -> Iterator[tuple[dict[str, Any], str, r.Remediatio
     for row in sorted(listed, key=lambda x: (r.SEVERITIES.index(x["severity"]), r.OWNERS.index(x["owner"]), -len(x["places"]), x["id"])):
         if any(waits(store.get(f)) for f in row["findings"]):
             fix = next((f for f in reversed(grouping.fixes(store, row["id"])) if f.status in STEPS), None) if row["status"] != "proposal" else None
-            yield row, "disputed" if row["status"] == "disputed" else STEPS[fix.status] if fix else "correct", fix
+            kind = "disputed" if row["status"] == "disputed" else STEPS[fix.status] if fix else "correct"
+            yield row, "record" if kind == "correct" and not any(is_wrong(store.get(f)) for f in row["findings"]) else kind, fix
 
 
 def _causes(store: Store, worker: Assessor, config: str) -> list[Piece]:

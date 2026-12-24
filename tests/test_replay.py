@@ -53,7 +53,7 @@ class ReplayCase(jobs.JobCase):
     def tell(self, name: str, state: Path, **given: object) -> dict:
         """What an agent gets from the server."""
         caught = []
-        with patch.object(agent, "serve", caught.append):
+        with patch.object(agent, "serve", lambda run, **options: caught.append(run)):
             self.assertEqual(cli.main(["agent", "serve", str(self.config), "--state-dir", str(state)]), 0)
         with patch.object(socket, "socket", side_effect=AssertionError("a connection was opened")):
             found = clients.Talk(caught[0]).call(name, **given)["result"]
@@ -198,7 +198,7 @@ class ReplayTests(ReplayCase):
 
     def refused_by_the_server(self, name: str) -> dict:
         caught = []
-        with patch.object(agent, "serve", caught.append):
+        with patch.object(agent, "serve", lambda run, **options: caught.append(run)):
             cli.main(["agent", "serve", str(self.config), "--state-dir", str(self.state)])
         return clients.Talk(caught[0]).call(name)
 

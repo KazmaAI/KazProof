@@ -365,6 +365,21 @@ Applies to S11.
 
 Applies to S02 and S11.
 
+## D042 · A result for somebody else is decided again without the rest · initial design
+
+24 December 2026. Sources and documents can name their readers. A report, a list or a count that is made for somebody else must not tell of what they may not read, also not by a number that does not add up.
+
+- **Closed content is removed before anything is decided.** For the names after `--as` a copy of the state is made, everything that rests on closed sources and documents is hidden in it, and all rules decide once more. Hiding rows of a finished answer would leave its counts, its reasons and its order behind.
+- **An answer can therefore differ.** A page can be wrong for one person and an open question for another, because the proof is closed to them. The result says for whom it was made.
+- **No names means everybody, and an empty list means nobody.** A document has to be open in every scope that names its readers, and its source has to be open as well. In doubt it is closed.
+- **A closed source leaves no trace, a closed document leaves one sentence.** Who knows a source has to know that something may be missing in it. The existence of a source that is closed as a whole is itself something to protect.
+- **Rights of today count, for the whole history.** A copy is only used again if rights, project, state and release are the same. Otherwise it is made anew, and an old one is removed.
+- **Names are given and not proven.** KazProof has no accounts. The operator hands over results and never the workspace. A service for many people stays an owner choice, see P05, and [the guide](TEAM.md#5-what-this-protects-and-what-it-does-not) says what it would have to guarantee.
+- **The dashboard is a file.** It needs no server and no script, so there is nothing to keep running, to protect or to update. It shows one moment and says so. Everything that changes something stays with the commands, where a name and a reason belong to it.
+- **Work belongs to the owner of the source that has to change.** What has to be repaired in the product is not a task for the writers of the page. How long something waits is read from its history and not stored, so it cannot be wrong after an import or a restore.
+
+Applies to S07, S10 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

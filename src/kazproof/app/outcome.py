@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal
 
 from ..domain.wire import plain
@@ -26,6 +27,7 @@ class Outcome:
     suppressed: int = 0
     artifacts: list[str] = field(default_factory=list)
     shown_to: tuple[str, ...] = ()  # only what these people or groups may read
+    opens: Path | None = None  # a file that the person asked to see at once. It is no part of the result
 
     @property
     def exit_code(self) -> int:

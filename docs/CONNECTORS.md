@@ -176,6 +176,8 @@ Standing: 2 supported, 0 waiting for a person, 0 open findings
 
 Withheld records are still stored on your computer. This keeps them out of answers and reports, not away from somebody who can open the files of the workspace. Reports that you made before stay where they are. While something is withheld, a baseline cannot be approved and an export for others is refused, because nobody could check all of it.
 
+A document can also stay readable for some people only. The connector names them in `readers`, and [results for others](TEAM.md) leave the document out for everybody else.
+
 ## Rules that every capture follows
 
 - **An older version never replaces a newer one**, in whatever order pages arrive. A page that comes twice changes nothing.

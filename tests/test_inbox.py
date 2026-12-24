@@ -150,6 +150,20 @@ class TimeTests(InboxCase):
         self.cli("fix", "approve", self.config, fix, "--reason", "Right", "--actor", "sam")
         self.assertEqual((self.items()[DAYS]["kind"], self.items()[DAYS]["since"][:10]), ("apply", "2027-03-08"))
 
+    def test_a_correction_that_nobody_recorded_waits_since_the_last_place_was_right(self):
+        self.evaluate()
+        self.day(2)
+        page = self.config.parent / "help" / "page-00.md"
+        page.write_text(page.read_text(encoding="utf-8").replace("30 days", "14 days"), encoding="utf-8")
+        self.cli("watch", self.config, code=None)
+        self.day(6)
+        path = self.config.parent / "product" / "settings.toml"
+        path.write_text(path.read_text(encoding="utf-8").replace("days = 14", "days = 30"), encoding="utf-8")
+        self.cli("watch", self.config, code=None)
+        self.day(8)
+        found, = (x for x in self.box()["result"]["items"] if x["kind"] == "record")
+        self.assertEqual([found[k] for k in ("text", "since", "days", "places")], [DAYS, "2027-03-07T09:00:00Z", 2, 3])
+
     def test_only_what_still_waits_counts(self):
         self.evaluate()
         cause = self.items()[DAYS]["id"]
@@ -178,7 +192,7 @@ class TimeTests(InboxCase):
         self.assertEqual(list(found), ["b", "a", "c"])
         told = inbox._summary("b", found["b"], START)
         self.assertEqual((told["oldest"], told["days"]), ("2027-01-01T00:00:00Z", 59))
-        self.assertEqual(inbox.days("2027-03-05T00:00:00Z", START), 0)  # The clock of another computer.
+        self.assertEqual(inbox.days_since("2027-03-05T00:00:00Z", START), 0)  # The clock of another computer.
 
 
 class QuestionTests(CalendarCase):

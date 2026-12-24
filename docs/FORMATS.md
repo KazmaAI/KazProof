@@ -46,7 +46,9 @@ The state directory holds `kazproof.sqlite3`, `blobs/`, `backups/` and a `.gitig
 
 One writer works at a time. Readers keep the last committed view. An interrupted change, migration, backup or restore leaves the previous state. `kazproof workspace check` reports every inconsistency, `workspace backup` writes a verified copy, `workspace restore` accepts only a complete one and `workspace upgrade` saves the old database before it migrates.
 
-Format 5 added lookups for interface selectors and for the files behind a piece of evidence, format 6 one for the pages of a site. Format 7 added what is known about [connected systems](#connected-systems): how far each scope was read, the newest version of every document and which ones are withheld. `workspace upgrade` rebuilds the lookups and changes no revision.
+Format 5 added lookups for interface selectors and for the files behind a piece of evidence, format 6 one for the pages of a site. Format 7 added what is known about [connected systems](#connected-systems): how far each scope was read, the newest version of every document, who may read it and which ones are withheld. `workspace upgrade` rebuilds the lookups and changes no revision.
+
+`views/` holds the copies for [results for others](#results-for-others). They can be removed at any time and are not a part of a backup.
 
 The event chain detects edits and gaps. It cannot detect that the newest events were cut off together with their index, unless you compare with the last event digest in a backup. The chain is not a signature, so somebody with write access could rebuild all of it.
 
@@ -63,7 +65,7 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 | `address`, `start`, `max_pages`, `max_age_days` | Only for the kind `live`, see [below](#published-sites-and-permissions) | |
 | `language`, `locales` | Language of the source, and patterns per language | first project language |
 | `scope`, `effective_from`, `effective_to` | Applicability inherited by everything in the source | unknown |
-| `approval`, `owner`, `readers` | Approval state, responsible person or team, permitted principals | unstated, none, unrestricted |
+| `approval`, `owner`, `readers` | Approval state, responsible person or team, and the people and groups who may read it, see [results for others](#results-for-others) | unstated, none, everybody |
 | `scopes`, `accept_hidden`, `relist_days`, `max_age_days` | Only for the kind `feed`, see [below](#connected-systems) | |
 | `scans` | Path patterns of pictures that are pages, such as `scans/**`. Every other picture only illustrates something. Their text is a gap until a program [may recognize it](#recognition-of-scanned-pages) | none |
 
@@ -629,9 +631,25 @@ Causes come first, by severity, owner, number of places and ID, which is the ord
 | --- | --- |
 | `disputed` | A decision about who has to act |
 | `correct`, `approve`, `apply`, `verify` | The next step of a correction. A step that failed or was reopened starts with `correct` again |
+| `record` | The evidence no longer speaks against any of the places, but nobody recorded a correction. Whoever corrected them uses `fix applied`, and somebody else verifies it |
 | `recheck`, `undecided`, `comparison`, `uncertain`, `unclassified` | The answers of a person described above |
 
 A statement or piece of evidence has its `text` with at most 2,000 characters, `complete`, and `speaks_to_a_model` with the words that try to instruct a reader. A cause shows five places and counts the others in `more_places`. Its `evidence` lists every passage once under a `name`, and each place names those that belong to it. `set_aside` tells why a passage does not count. If sources, rules or statements changed since the last evaluation, the answer has the diagnostic `outdated` and ends with 3.
+
+### Work by owner
+
+`kazproof inbox CONFIG [--owner NAME]` returns the same pieces in the same order as `next`, without their evidence and with the people they wait for.
+
+| Field | Content |
+| --- | --- |
+| `moment`, `seen_at` | The time for which the audit was made, and now |
+| `waiting`, `queues` | How many pieces wait, and for each owner `waiting`, `kinds`, `severity`, `oldest`, `days` and the IDs in `items`. A piece with several owners stands in several queues and counts once in `waiting` |
+| `items` | The pieces with `id`, `kind`, `severity`, `text`, `language`, `place`, the number of `places`, `question` and `commands` |
+| `side`, `owners` | Who can act: a side such as `docs`, or `review` if it only needs a decision. `owners` are the `owner` of the sources that they act on: for the side `product` the behavior that the evidence was read from, for `policy` the obligation, for all others the place itself. Without an owner it is the side |
+| `person`, `without` | Who has to do it, for example the editor of an approved correction, and who must not, for example the editor when somebody has to verify it |
+| `since`, `days` | When the state began in which it waits. A new evaluation with the same result does not begin a new one |
+
+`--owner` compares names of owners, sides and persons without regard to capital letters.
 
 ### Answers for agents
 
@@ -912,6 +930,26 @@ The CSV files are flat extracts in UTF-8 with a byte order mark. `findings.csv` 
 The PDF files are of version 1.7 with embedded fonts and an outline. They have no script, form, attachment or web link. They are not tagged for screen readers, use the HTML files for that.
 
 `manifest.json` names the project, moment, baseline and selection, and lists each file with size and SHA-256. It is replaced last. As long as `manifest.next.json` exists, writing was interrupted, and repeating the command finishes it.
+
+### Dashboard
+
+`kazproof dashboard CONFIG [--in LANGUAGE] [--output DIR] [--open]` writes `dashboard.LANGUAGE.html` and beside it `report.LANGUAGE.html`, to which its numbers lead. `manifest.json` has the format `kazproof.dashboard-files` with `project`, `moment`, `made_at`, `release` and the files. The page needs an evaluation that is up to date, like a report. Unlike a report it depends on the clock, because it tells how long something waits.
+
+If a state is approved, `since` in the report beside it compares with that state and otherwise with the newest frozen one. The history counts a finding as outstanding from the day on which it was found until the day on which it was closed, withdrawn or accepted, and again if it was reopened. All days are days in UTC.
+
+## Results for others
+
+`--as NAME` can be repeated and stands for one person with all of their groups. Commands that have it only read. The names are compared exactly with `readers` of a source in the project file and with `readers` of a [document from another system](#connected-systems).
+
+| Readers | Who may read it |
+| --- | --- |
+| None named | Everybody |
+| An empty list for a document | Nobody |
+| Names | Whoever is asked for with at least one of them. If a document lies in several scopes that name readers, each of them has to allow it, and its source as well |
+
+What is closed is hidden together with everything that rests on it, as for a [withheld document](CONNECTORS.md#4-when-a-document-may-no-longer-be-read), and the audit is decided again. A rule, site, translation, table or example that needs a closed source is left out. If only documents of a source are closed, its completeness is `partial` with the reason `withheld`. If the whole source is closed, nothing names it. The result has `shown_to` with the names, in the answer of a command, in a report and in its manifest.
+
+`kazproof access CONFIG [NAME…]` shows the readers of every source, or for names whether it is `open` and which paths in it are closed. `--clear` removes the copies that were made for `--as`. A copy is used again as long as the rights, the project file, the state and the release of KazProof are the same, and it is removed after 30 days without use.
 
 ## Baselines
 

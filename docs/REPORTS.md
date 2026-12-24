@@ -252,6 +252,6 @@ Wrote 9 files to shared
 | `ids` | The IDs of the records. Otherwise they are numbered, because an ID can contain a name |
 | `open`, `settled` | Open questions, and findings that are closed, withdrawn or accepted |
 
-A source with `readers` in the project file stays closed for everybody else, whatever the permission says. The permission ends at `until`. A selection such as `--severity` can narrow the report further, and then counts only rows that the audience may see.
+For people of your own team who may not read every source, use [`--as`](TEAM.md) instead. A source with `readers` in the project file stays closed for everybody else, whatever the permission says. The permission ends at `until`. A selection such as `--severity` can narrow the report further, and then counts only rows that the audience may see.
 
 **Read the files before you hand them over.** The statements themselves are always quoted, with their path and line. If a page contains a secret, so does its report.
