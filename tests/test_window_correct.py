@@ -139,11 +139,16 @@ class CorrectCase(WindowCase):
         self.edit("help/ar/questions.md", "شهر كامل", "14 يومًا")
 
 
+def timeless(text: str) -> str:
+    """The two copies are changed one after the other, so a second can lie between them."""
+    return re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z?", "TIME", text)
+
+
 def records(config: Path) -> list[str]:
     """Everything that is stored, without the moment."""
     with Store.open(load_project(config).state, readonly=True) as store:
         said = [json.dumps([x.to_dict() if hasattr(x, "to_dict") else repr(x) for x in store.history(ident)], ensure_ascii=False, sort_keys=True) for kind in store.kinds() for ident in store.ids(kind)]
-    return sorted(re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z?", "TIME", x) for x in said)
+    return sorted(map(timeless, said))
 
 
 class PathTests(CorrectCase):
@@ -153,7 +158,7 @@ class PathTests(CorrectCase):
         done = self.do(what, **given)
         code, told = console(*words[:2], self.other, *words[2:], "--actor", self.home.person)
         self.assertIn(code, (0, 1, 3), told)
-        self.assertEqual(told, done)
+        self.assertEqual(*(json.loads(timeless(json.dumps(x))) for x in (told, done)))
         self.assertEqual(records(self.config), records(self.other))
         self.assertEqual(self.see("list")["causes"] != [], True)
         return done
