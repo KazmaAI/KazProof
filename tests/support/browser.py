@@ -72,18 +72,40 @@ class Browser:
                                          "--disable-component-update", "--disable-sync", "--disable-extensions", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", *(["--no-sandbox"] if hasattr(os, "geteuid") and os.geteuid() == 0 else []), "about:blank"],
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         told = Path(self.profile, "DevToolsActivePort")
-        for _ in range(300):
-            if told.is_file() and told.read_text().count("\n"):
-                break
-            time.sleep(0.1)
-        port = told.read_text().split("\n")[0]
-        with urlopen(Request(f"http://127.0.0.1:{port}/json/new?about:blank", method="PUT"), timeout=30) as answer:
+        try:
+            self.port = self._port(told)
+        except BaseException:  # Nobody would end it later.
+            self.process.kill()
+            self.process.wait()
+            raise
+        self._begin(width, height, dark)
+
+    def _begin(self, width: int, height: int, dark: bool) -> None:
+        with urlopen(Request(f"http://127.0.0.1:{self.port}/json/new?about:blank", method="PUT"), timeout=30) as answer:
             self.line = Line(json.load(answer)["webSocketDebuggerUrl"])
         self.count, self.errors, self.asked = 0, [], []
         for name in ("Page", "Runtime", "Network", "Log"):
             self.do(f"{name}.enable")
         self.size(width, height)
         self.dark(dark)
+
+    def tab(self, *, width: int = 1280, height: int = 900, dark: bool = True) -> Browser:
+        """A second tab of the same person. It ends together with the browser."""
+        other = object.__new__(Browser)
+        other.port, other.profile, other.process = self.port, self.profile, self.process
+        other._begin(width, height, dark)
+        return other
+
+    @staticmethod
+    def _port(told: Path) -> str:
+        for _ in range(300):
+            try:
+                if "\n" in (text := told.read_text()):
+                    return text.split("\n")[0]
+            except OSError:
+                pass  # It is not there yet, or the browser still writes it.
+            time.sleep(0.1)
+        raise AssertionError("the browser did not start")
 
     def do(self, method: str, **given: Any) -> Any:
         self.count += 1
@@ -110,10 +132,13 @@ class Browser:
     def size(self, width: int, height: int = 900) -> None:
         self.do("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
 
-    def dark(self, yes: bool) -> None:
-        self.do("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark" if yes else "light"}])
+    def dark(self, yes: bool, **more: str) -> None:
+        """The look of the system, and other settings of it: `page.dark(True, forced_colors="active", prefers_reduced_motion="reduce")`."""
+        self.do("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark" if yes else "light"}, *({"name": k.replace("_", "-"), "value": v} for k, v in more.items())])
 
     def open(self, url: str) -> None:
+        """Always loads the page, also if only the part after # is another one."""
+        self.do("Page.navigate", url="about:blank")
         self.do("Page.navigate", url=url)
 
     def js(self, code: str) -> Any:
@@ -122,11 +147,13 @@ class Browser:
             raise RuntimeError(told["exceptionDetails"].get("exception", {}).get("description", "failed"))
         return told["result"].get("value")
 
-    def wait(self, code: str, seconds: float = 20) -> Any:
+    def wait(self, code: str, seconds: float = 20, *, early: bool = False) -> Any:
+        """Until this is true on the page that the address names. The former page stays for a moment while the next one comes, and only `early` looks at it."""
+        settled = "" if early else "document.querySelector('#page > [inert]') ? false : "
         until = time.monotonic() + seconds
         while time.monotonic() < until:
             try:
-                if found := self.js(code):
+                if found := self.js(f"new Promise((r) => setTimeout(r)).then(() => {settled}((x) => x instanceof Node || x)({code}))"):
                     return found
             except RuntimeError:
                 pass  # The page is changing.
@@ -140,7 +167,7 @@ class Browser:
         """The first visible element that fits, with this text if one is named."""
         find = f"[...document.querySelectorAll({json.dumps(where)})].find(e => e.offsetParent !== null || e.closest('dialog') ? {'true' if text is None else f'e.innerText.trim() === {json.dumps(text)}'} : false)"
         self.wait(f"!!({find}) && !({find}).disabled")
-        self.js(f"({find}).click()")
+        self.js(f"((e) => {{ e.focus(); e.click(); }})({find})")
 
     def fill(self, where: str, value: str) -> None:
         self.wait(f"!!document.querySelector({json.dumps(where)})")
@@ -163,6 +190,14 @@ class Browser:
         Path(path).write_bytes(base64.b64decode(told["data"]))
         if whole and needed > height:
             self.size(width, height)
+
+    def close(self) -> None:
+        """Only this tab."""
+        try:
+            self.do("Page.close")
+        except (OSError, RuntimeError):
+            pass
+        self.line.socket.close()
 
     def __enter__(self) -> Browser:
         return self
