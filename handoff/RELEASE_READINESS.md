@@ -8,9 +8,9 @@ The checklist stands in [QUALITY](../docs/QUALITY.md#release-checklist).
 
 | Item | State | Why |
 | --- | --- | --- |
-| Every task has an outcome | Done for the tasks of the builder | [Matrix](ACCEPTANCE_MATRIX.md). 14 tasks need somebody else |
-| Installation, sample, upgrade, return and removal | Done | See the table below |
-| Formats, commands, codes and limits fit the behavior | Tested, not yet reviewed | [S12](../evidence/S12.md). KazProof checks its own guides. Key promises need an independent look |
+| Every task has an outcome | Done for the tasks of the builder | [Matrix](ACCEPTANCE_MATRIX.md). 15 tasks need somebody else |
+| Installation, sample, upgrade, return and removal | Done | See the table below. The setup file for Windows was tried with stand-ins for the registry and the Start menu only |
+| Formats, commands, codes and limits fit the behavior | Tested, not yet reviewed | [S12](../evidence/S12.md), [S13](../evidence/S13.md). KazProof checks its own guides, and a test plays the guide to the window in a browser. Key promises need an independent look |
 | The same package from a clean build | Done | Two builds of the commit have the same bytes |
 | Archives and reports compared with the list of what may leave | Tested, not yet reviewed | The second reviewer is missing |
 | License, distribution, versions, contact, scope and return | Open | Decision of the owner |
@@ -18,16 +18,7 @@ The checklist stands in [QUALITY](../docs/QUALITY.md#release-checklist).
 
 ## Tried systems
 
-| System | Python | Tests, none failed | Checks of the release |
-| --- | --- | --- | --- |
-| Windows 11 | 3.15.2 | 2,755, 5 left out | All passed |
-| Windows 11 | 3.14.10 | 2,755, 7 left out | All passed |
-| Windows 11 | 3.13.18 | 2,755, 7 left out | All passed |
-| Ubuntu in WSL | 3.14.4 | 2,755, 1 left out | Not tried, this system has no pip |
-| Debian container without Git, fonts and network | 3.12.16 | 2,745, 106 left out | All passed |
-| Debian container without Git, fonts and network | 3.11.18 | 2,745, 107 left out | All passed |
-
-Tests are left out where the system lacks something they need, such as Git, an isolated container or the right to make links. Each names its reason.
+<!-- systems -->
 
 macOS was never tried. Older versions than Python 3.11 are refused by the installer.
 
@@ -35,10 +26,7 @@ macOS was never tried. Older versions than Python 3.11 are refused by the instal
 
 `python -B tools/release.py build --output FOLDER` writes them from a commit. With setuptools 78.1.0 the revision that the [handoff](INDEPENDENT_AUDIT_HANDOFF.md) names gives:
 
-| File | Bytes | SHA-256 |
-| --- | ---: | --- |
-| `kazproof-0.1.0rc1-py3-none-any.whl` | 3,272,629 | `7da78e401eca63cafdb790cd9b6cd0a56639d148f182dcafc3bc96558003d810` |
-| `kazproof-0.1.0rc1-guides.zip` | 537,847 | `922bd7a6c4626e702a8fe5f7a7493b23cd67c9c75e46f8bf15220ed6df494e8d` |
+<!-- files -->
 
 The files are not signed. `SHA256SUMS` finds damage and no forgery, so the digests have to reach the reader on another way than the files.
 
@@ -55,17 +43,17 @@ Each has a default that harms nobody if it is never decided.
 | P05 | Should there ever be a service for many people? | It needs identities, separated tenants, quotas and somebody who operates it. Nothing of that exists | One person on one computer |
 | P06 | Which revision becomes public, and who can take it back? | Name the commit, the digests, the public samples, the contact for security reports and the person who decides about a withdrawal | Nothing becomes public |
 
-**Wishes that are not in the plan.** The owner asked for a graphical program. The dashboard shows the state in a browser and changes nothing. Setting up a project, starting checks and deciding with buttons would be new work with its own tasks. It needs a small local service or a desktop program, and a decision about both.
+**Wishes of the owner that became S13.** A window for every step, a setup for Windows that also finds missing programs, and texts with which an agent installs KazProof and checks documents. D054 and D055 say how they were built. The window is a page that a small server on this computer shows to the own browser. There is still no service for several people.
 
 ## How to go back
 
-- **Program:** install the older package into the same environment.
+- **Program:** install the older package into the same environment. After the setup for Windows, remove KazProof under "Installed apps" first.
 - **Stored data:** a newer program upgrades the state only when it is told to, and keeps a copy of the former database. The older program refuses newer data and says so. Go on with the backup that was made before the upgrade. Whatever was recorded after it is not in there.
 - **A published release:** files that others have cannot be taken back. That is the reason for the decision P06.
 
 ## Before "go"
 
-1. The eleven independent acceptances and the review of the release are recorded.
+1. The twelve independent acceptances and the review of the release are recorded.
 2. The owner has decided P01, P04 and P06, recorded as S12-04.
 3. The measured pilot is done, or assistance is named as unproven and left out of the scope.
 4. A private trial with a real archive was done, or the release says that there was none.

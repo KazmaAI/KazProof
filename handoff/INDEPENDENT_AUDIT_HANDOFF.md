@@ -1,25 +1,27 @@
 # Handoff for the independent audit
 
-For the reviewer who did not build KazProof. The builder cannot accept their own work, so eleven acceptance tasks are open and stay open until you record a decision for each.
+For the reviewer who did not build KazProof. The builder cannot accept their own work, so twelve acceptance tasks are open and stay open until you record a decision for each.
 
 ## What to audit
 
 | | |
 | --- | --- |
 | Repository | `KazmaAI/KazProof`, private |
-| Branch | `claude/s12-release` |
-| Last commit that changes the program, its tests, tools, guides or samples | `bc7278485199e7db3530911b5ed95bb3a02c7544` |
-| Commits after it | Only `handoff/` and `work/events/`. `git diff --stat bc7278485199 HEAD -- . ":!handoff" ":!work/events"` prints nothing |
-| Version | `0.1.0rc1` |
+| Branch | `claude/s13-window` |
+| Last commit that changes the program, its tests, tools, guides or samples | REVISION |
+| Commits after it | Only `handoff/` and `work/events/`. `git diff --stat REVISION HEAD -- . ":!handoff" ":!work/events"` prints nothing |
+| Version | `0.1.0rc2` |
 
 The branch is the top of a stack of draft pull requests, one for each stage. `main` still holds the first plan. Nothing was merged, and nothing was published.
+
+**Do not audit `bc7278485199` (`0.1.0rc1`), which an earlier form of this page named.** Building the window found defects in it that this revision corrects, among them: `fix approve` revived a rejected correction, a program ended while it saved could leave a state that nothing opened for reading, a database from somebody else could bring a trigger that changed results while they were stored, a title such as `..\..\out` wrote a packed report outside of its folder, and some long Markdown pages never ended. [S13](../evidence/S13.md#defects-in-what-s12-handed-over) has the list.
 
 **One command checks everything that a computer can check.** It needs a full clone with its history, Python 3.11 or later with pip and setuptools, and Git. It installs only into temporary folders and downloads nothing.
 
 ```sh
-git clone --branch claude/s12-release https://github.com/KazmaAI/KazProof.git
+git clone --branch claude/s13-window https://github.com/KazmaAI/KazProof.git
 cd KazProof
-git checkout bc7278485199
+git checkout REVISION
 python -B tools/verify.py
 ```
 
@@ -31,7 +33,7 @@ It ends with `ALL OK` or names the checks that failed. A green result proves tha
 python -B tools/release.py build --output ../kazproof-release
 ```
 
-Then follow [your first audit](../docs/FIRST-STEPS.md#1-install) with the two files in that folder. From the checkout it also runs without an installation: set `PYTHONPATH` to the folder `src` and write `python -m kazproof`. All commands are in [this list](../docs/COMMANDS.md).
+Then follow [your first audit](../docs/FIRST-STEPS.md#1-install) with the package and the guides in that folder, or [the window](../docs/WINDOW.md) with the setup file for Windows. From the checkout it also runs without an installation: set `PYTHONPATH` to the folder `src` and write `python -m kazproof`. All commands are in [this list](../docs/COMMANDS.md).
 
 ## 2. Repeat every demonstration
 
@@ -55,6 +57,8 @@ Each page below can be typed by hand. `tests/test_walkthrough.py` plays the same
 | PDF, office files, scans | [Files](../docs/FILES.md) | `test_files_without_lines` |
 | Owners, readers, inbox and dashboard | [Team](../docs/TEAM.md) | `test_team` |
 | Daily runs, backup, damage, expiry | [Operations](../docs/OPERATIONS.md) | `test_operations` |
+| A first check in the window, in English and Arabic | [The window](../docs/WINDOW.md) | `python -B tools/run_tests.py test_window_guide` |
+| An agent installs KazProof and checks documents | [Begin with an agent](../docs/AGENT-START.md) | `python -B tools/run_tests.py test_prompting` |
 
 ```sh
 python -B tests/test_walkthrough.py WalkthroughTests.test_first_steps
@@ -73,8 +77,9 @@ The [acceptance matrix](ACCEPTANCE_MATRIX.md) names the files for each requireme
 | `assist`, `execute` | Optional models and isolated examples |
 | `report` | One view, eight formats, dashboard |
 | `app`, `interfaces` | One function for each command. Console and agent server |
+| `interfaces/window` | A server for this computer only, a page without any framework, and the setup for Windows. Every button runs a command of the console |
 
-`tests/test_layers.py` refuses imports in the wrong direction and a network module in the wrong place. Decisions with their reasons are in [DECISIONS](../docs/DECISIONS.md), D008 to D053 are the builder's.
+`tests/test_layers.py` refuses imports in the wrong direction and a network module in the wrong place. Decisions with their reasons are in [DECISIONS](../docs/DECISIONS.md), D008 to D055 are the builder's.
 
 ## 4. Where each acceptance test is
 
@@ -95,9 +100,13 @@ Before this handoff the builder let two language models review the commit `c74c6
 7. **Simultaneous commands on Windows.** One failure in 240 commands was found late and corrected by repeating the step.
 8. **Reasons.** A verdict can be right with a reason that misleads. Tests compare most reasons, but nobody judged whether a reader understands them.
 
+9. **The window.** It was written in one day by many agents at once, and the last corrections are hours old. Each button runs a command of the console, and tests compare both, but a page can still show a result in a way that misleads. The newest parts are the least tried: naming evidence in the window, the prompts for agents, the readable places, the Arabic sentences of the program, and the rule about narrower groups in `compare/`, whose first form hid real contradictions until a second agent found that.
+10. **The server of the window.** One process, one key for each start, checks of Host, Origin and Fetch-Metadata, and a strict content policy. An attacker of the builder found three ways for a caller without the key to disturb the person, all corrected. Another attacker will find other ways.
+11. **The setup for Windows.** It changes the Path of the account, the Start menu and the list of installed programs, and every test used stand-ins for them.
+
 ## 6. What the builder could not verify
 
-A real audit, model, connector, agent and CI service, macOS, a type checker, screen readers, other browsers, the official SARIF schema, a loss of power, and whether anybody else can follow the guides. [Known limitations](KNOWN_LIMITATIONS.md) has the whole list.
+A real audit, model, connector, agent and CI service, macOS, a type checker, screen readers, other browsers, a real installation with the setup file, a person at the window, an Arabic reader, the official SARIF schema, a loss of power, and whether anybody else can follow the guides. [Known limitations](KNOWN_LIMITATIONS.md) has the whole list.
 
 ## 7. What the owner has to decide
 
@@ -111,6 +120,8 @@ A real audit, model, connector, agent and CI service, macOS, a type checker, scr
 - **Attack the inputs.** Damaged archives, a project file from somebody else, a page that speaks to a model, a connector that lies, a font that never ends, a cell that begins with `=`.
 - **Attack the borders.** Close a source and look for its words, titles and counts in every output, also in `runs`, error messages and `--json`. Try to close a finding as its editor, with a changed claim, a lower severity or a new baseline.
 - **Attack the state.** End a command by force at a random moment, start two at once, change one byte in `.kazproof`, restore an older copy. Then compare `kazproof audit --json` with a new workspace.
+- **Use the window as somebody who never saw it**, in Arabic too, with documents of your own. `gui` kits of the builder are not in the repository, so nothing there can guide you. Compare what a page tells with `kazproof … --json` for the same project.
+- **Attack the window.** Call `/api/…` without the key, from another origin, with a wrong Host, very slowly and very often. Put HTML, direction signs and paths into names, reasons and documents, and look for them in every page, preview and download. Read a prompt for an agent after you gave a project and its folders hostile names.
 - **Read an Arabic report** as a reader, and the table of terms in `report/texts.py`.
 - **Distrust the numbers.** `python -B tools/scale.py --internal 900 --published 100 --folder ../large` makes a collection by a seed and knows the truth about it. Change the seed or the shape.
 - **Compare claims with code.** Take ten sentences of [FORMATS](../docs/FORMATS.md) and find out whether they are true.
