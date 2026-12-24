@@ -11,7 +11,7 @@ const named = (app, id) => NAMES[id] ?? app.t(`needs.${id}.name`);
 const listed = (app, words) => new Intl.ListFormat(app.language, { type: "conjunction" }).format(words);
 const outside = (address) => el("a", { href: address, target: "_blank", rel: "noopener noreferrer", dir: "ltr" }, address);
 // It breaks between words only, so that no option looks like two.
-const command = (value) => el("div", { class: "command words" }, el("code", { dir: "ltr" }, value.split(" ").flatMap((word, n) => [n ? " " : "", el("span", {}, word)])), copy(value));
+const command = (value) => el("div", { class: "command needs-words" }, el("code", { dir: "ltr" }, value.split(" ").flatMap((word, n) => [n ? " " : "", el("span", {}, word)])), copy(value));
 
 // What an installation did, in one sentence. What was found afterwards counts more than what the installer says.
 function result(app, name, told) {
@@ -24,6 +24,7 @@ function result(app, name, told) {
 function agreed(app, part, name) {
   const { t } = app, { publisher, home, license, terms } = part.install;
   const accept = check(t("needs.ask.accept", { name }), false, (on) => { yes.disabled = !on; });
+  accept.classList.add("needs-accept");
   const asked = confirm(t("needs.ask.title", { name }), [
     text(t("needs.ask.what")), command(part.install.command),
     facts([[t("needs.ask.publisher"), [el("span", { dir: "auto" }, publisher), el("br"), outside(home)]], [t("needs.ask.internet"), t("needs.ask.internet.yes")], [t("needs.ask.permission"), t("needs.ask.permission.yes")],
@@ -39,7 +40,7 @@ function agreed(app, part, name) {
 
 async function show(root, app) {
   const { t } = app;
-  const sum = el("div", { role: "status", class: "sum" }), list = el("div");
+  const sum = el("div", { role: "status", class: "needs-sum" }), list = el("div");
   const running = el("p"), said = quote("", { dir: "ltr" });
   let told, going = "";
   root.append(title(t("needs.title")), muted(t("needs.intro")), row(button(t("needs.again"), app.attempt(look))), sum, list);

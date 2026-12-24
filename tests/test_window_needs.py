@@ -493,6 +493,15 @@ class ComputerTests(unittest.TestCase):
             self.assertEqual(os.environ["PATH"], os.pathsep.join(("a", "b")))
 
 
+class StyleTests(unittest.TestCase):
+    def test_every_style_is_only_for_this_page(self):
+        """All areas share one window, so a style of this one must not change a page or a question of another."""
+        text = re.sub(r"/\*.*?\*/", "", (server.WEB / "looks/needs.css").read_text(encoding="utf-8"), flags=re.DOTALL)
+        rules = [x.strip() for group in re.findall(r"([^{}]+)\{", text) for x in group.split(",") if not x.strip().startswith("@")]
+        self.assertGreater(len(rules), 10)
+        self.assertEqual([x for x in rules if not re.match(r"\.need(?![\w-])|\.needs-", x)], [])
+
+
 class SentenceTests(unittest.TestCase):
     """Whatever the server can say has a sentence, and every sentence is used."""
 
@@ -519,7 +528,7 @@ class PageTests(NeedsCase):
         self.here.put("git", GIT, later=True)
         with Browser() as page:
             self.open(page)
-            self.assertIn("Not set up: Git, Tesseract, and Docker", page.text(".sum"))
+            self.assertIn("Not set up: Git, Tesseract, and Docker", page.text(".needs-sum"))
             card = ".need[data-part=git]"
             page.click(f"{card} button", "Install…")
             shown = page.wait("document.querySelector('dialog')?.innerText")

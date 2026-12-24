@@ -1,7 +1,7 @@
 /* What only the pages of the area needs need. Colors come from look.css. */
-.sum { margin-block: 10px 4px; } .sum p { margin: 0 0 2px; }
+.needs-sum { margin-block: 10px 4px; } .needs-sum p { margin: 0 0 2px; }
 .need p { margin-block: 0 6px; } .need .head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-block-end: 4px; } .need .head h2 { margin: 0; font-size: 1.1rem; }
 .need .todo { margin-block-start: 8px; } .need .todo .state { font-weight: 400; } .need .way { margin: 4px 0; padding-inline-start: 22px; } .need .way li { margin-block: 6px; }
 .need .ended { margin-block: 8px; padding: 10px 14px; background: var(--field); border: 1px solid var(--line); border-radius: 6px; } .need .ended .more { margin-block: 4px 0; } .need .going { margin-block-start: 8px; } .need .going blockquote { font-family: var(--mono); }
-.words code { min-width: 0; } .words code span { display: inline-block; max-width: 100%; }
-dialog .tick { margin-block-start: 14px; font-weight: 700; }
+.needs-words code { min-width: 0; } .needs-words code span { display: inline-block; max-width: 100%; }
+.needs-accept { margin-block-start: 14px; font-weight: 700; }
