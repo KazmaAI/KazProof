@@ -92,6 +92,15 @@ class PageTests(unittest.TestCase):
     def test_the_list_of_commands_is_current(self):
         self.assertEqual((ROOT / "docs/COMMANDS.md").read_text(encoding="utf-8"), reference.page(), "run python tools/commands.py")
 
+    def test_the_list_is_the_same_with_every_python(self):
+        """Python 3.11 calls an argument required that may be missing."""
+        for nargs, options, told in (("*", {}, "none"), ("?", {}, "none"), ("+", {}, "required"), (None, {}, "required"), ("*", {"default": ["all"]}, "`['all']`")):
+            action = argparse.ArgumentParser().add_argument("id", nargs=nargs, **options)
+            for says in (action.required, True):
+                action.required = says
+                with self.subTest(nargs=nargs, says=says):
+                    self.assertEqual(reference._default(action), told)
+
     def test_every_option_is_described(self):
         for name, text, command in reference.commands(parser()):
             with self.subTest(name):

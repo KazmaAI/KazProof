@@ -119,7 +119,7 @@ def _row(action: argparse.Action) -> str:
 
 
 def _default(action: argparse.Action) -> str:
-    if action.required:
+    if action.required and action.nargs not in ("*", "?"):  # Python 3.11 calls an argument required that can be left out
         return "required"
     if action.nargs == 0:
         return "off"
