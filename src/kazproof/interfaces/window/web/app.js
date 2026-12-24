@@ -70,7 +70,7 @@ function missing(name) {
   const line = at("gone");
   if (over || !line || (line.dataset.name ?? "") === name) return;
   line.dataset.name = name;
-  line.replaceChildren(...(name ? [parts.state("error", app.t(name)), parts.code(START), parts.button(app.t("app.again"), app.attempt(async () => { await beat(); show(); }), { class: "small" })] : []));
+  line.replaceChildren(...(name ? [parts.state("error", app.t(name)), parts.code(START), parts.button(app.t("app.again"), app.attempt(async () => { await beat(); show(); }), { class: "k-small" })] : []));
 }
 
 export const app = {
@@ -98,7 +98,7 @@ export const app = {
     app.say(app.t("app.saved", { name }));
   },
   // A report inside of the page. It runs no script and reaches nobody.
-  async view(token, title) { const { address } = await call("POST", `/api/files/${token}/show`); return el("iframe", { class: "view", src: address, title }); },
+  async view(token, title) { const { address } = await call("POST", `/api/files/${token}/show`); return el("iframe", { class: "k-view", src: address, title }); },
   go(path) { if (location.hash === `#${path}`) show(); else location.hash = path; },
   // A note at the lower edge. A good one leaves by itself, a failure stays until it is closed.
   say(message, tone = "ok") {
@@ -225,7 +225,7 @@ function draw() {
     const some = told.whole > 0 && told.done !== null;
     bar.hidden = some || told.state === "waiting";
     share.hidden = !some;
-    box.classList.toggle("waits", told.state === "waiting");
+    box.classList.toggle("k-waits", told.state === "waiting");
     if (some) { share.max = told.whole; share.value = told.done; }
     time.textContent = stopping ? app.t("app.stopping") : told.state === "waiting" ? app.t("app.waiting") : [app.t("app.since", { time: app.lasting(told.seconds) }), some ? app.t("app.share", { done: app.number(told.done), whole: app.number(told.whole) }) : told.steps ? app.t("app.stored", { steps: app.number(told.steps) }) : ""].filter(Boolean).join(" · ");
     last.textContent = told.last ? app.t(told.steps ? "app.laststep" : "app.now", { step: told.last }) : told.seconds > 20 ? app.t("app.goon") : "";
@@ -237,7 +237,7 @@ function ended() {
   clearTimeout(timer);
   sessionStorage.removeItem("key");
   document.title = app.t("app.over");
-  document.body.replaceChildren(el("main", { class: "over" }, el("img", { src: "/mark.svg", alt: "", width: 56, height: 56 }), el("h1", { tabindex: "-1" }, app.t("app.over")), el("p", {}, app.t("app.over.kept")), el("p", { class: "muted" }, app.t("app.over.again")), parts.code(START)));
+  document.body.replaceChildren(el("main", { class: "k-over" }, el("img", { src: "/mark.svg", alt: "", width: 56, height: 56 }), el("h1", { tabindex: "-1" }, app.t("app.over")), el("p", {}, app.t("app.over.kept")), el("p", { class: "muted" }, app.t("app.over.again")), parts.code(START)));
   document.querySelector("h1").focus();
 }
 
@@ -267,12 +267,12 @@ async function waits(anew = false) {
 }
 function badge() {
   const place = document.querySelector("#side a[data-review]");
-  place?.querySelector(".count")?.remove();
-  if (place && waiting.project === app.project && waiting.number) place.append(el("span", { class: "count" }, el("span", { "aria-hidden": "true" }, app.number(waiting.number)), parts.unseen(` ${app.t("app.count", { count: app.number(waiting.number) })}`)));
+  place?.querySelector(".k-count")?.remove();
+  if (place && waiting.project === app.project && waiting.number) place.append(el("span", { class: "k-count" }, el("span", { "aria-hidden": "true" }, app.number(waiting.number)), parts.unseen(` ${app.t("app.count", { count: app.number(waiting.number) })}`)));
 }
 
 function frame(path) {
-  const had = document.activeElement?.id, menu = at("side").dataset.open, opened = document.querySelector("header .panel:not([hidden])")?.previousSibling.id;
+  const had = document.activeElement?.id, menu = at("side").dataset.open, opened = document.querySelector("header .k-panel:not([hidden])")?.previousSibling.id;
   const project = app.projects.find((x) => x.id === app.project);
   const others = app.projects.filter((x) => x.id !== app.project).slice(0, 8);
   const change = parts.drop([parts.icon("folder"), el("span", { dir: "auto" }, project?.name ?? "")], (close) => [
@@ -302,7 +302,7 @@ function frame(path) {
   side.setAttribute("aria-label", app.t("app.places"));
   side.replaceChildren(el("ul", {}, before.map(one)),
     ...(app.project ? [el("h2", { dir: "auto" }, project?.name ?? app.t("app.project")), el("ul", {}, seen.filter((p) => p.project).map(one))] : []),
-    el("ul", { class: "end" }, after.map(one), el("li", {}, parts.button([parts.icon("quit"), el("span", {}, app.t("app.quit"))], app.attempt(() => app.quit()), { id: "quit" }))));
+    el("ul", { class: "k-end" }, after.map(one), el("li", {}, parts.button([parts.icon("quit"), el("span", {}, app.t("app.quit"))], app.attempt(() => app.quit()), { id: "quit" }))));
   badge();
   if (opened) at(opened)?.parentNode.show(true, false);
   if (had && at(had) !== document.activeElement) at(had)?.focus();
@@ -342,8 +342,8 @@ async function show(stay = false, given) {
   if (turn !== shown) return;
   frame(path);
   // The former page stays until the new one is ready, so that nothing flickers. After a moment it makes room in any case.
-  const old = [...page.children], root = el("div", { class: "content coming" });
-  const arrive = () => { if (turn !== shown || !root.classList.contains("coming")) return; for (const x of old) x.remove(); root.classList.remove("coming"); if (!stay) window.scrollTo(0, (again && heights.get(last)) || 0); };
+  const old = [...page.children], root = el("div", { class: "content k-coming" });
+  const arrive = () => { if (turn !== shown || !root.classList.contains("k-coming")) return; for (const x of old) x.remove(); root.classList.remove("k-coming"); if (!stay) window.scrollTo(0, (again && heights.get(last)) || 0); };
   page.prepend(root);
   const late = setTimeout(arrive, 200);
   document.title = `${app.t(found?.[0].title ?? "app.nopage")} · KazProof`;

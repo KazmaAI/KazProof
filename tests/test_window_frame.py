@@ -30,7 +30,7 @@ WALK = """(() => {
   const read = (x) => { const [r, g, b, a = 1] = x.match(/[\\d.]+/g).map(Number); return [r, g, b, a]; }, found = {};
   for (const e of document.querySelectorAll('body *')) {
     if (![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) && !(e.matches('input, textarea') && (e.value || e.placeholder))) continue;
-    if (e.closest('.unseen, .skip, noscript, option, svg') || !e.checkVisibility({ opacityProperty: true })) continue;
+    if (e.closest('.k-unseen, .skip, noscript, option, svg') || !e.checkVisibility({ opacityProperty: true })) continue;
     let back = [0, 0, 0, 0], at = e;
     for (; at && back[3] < 1; at = at.parentElement) { const [r, g, b, a] = read(getComputedStyle(at).backgroundColor), rest = (1 - back[3]) * a; back = [back[0] + r * rest, back[1] + g * rest, back[2] + b * rest, back[3] + rest]; }
     const pair = [read(getComputedStyle(e, e.placeholder && !e.value ? '::placeholder' : null).color).slice(0, 3), back.slice(0, 3)];
@@ -69,6 +69,15 @@ class LookTests(unittest.TestCase):
                 self.assertGreaterEqual(contrast(number(look.get(ink, ink)), number(look[back])), LEAST, f"{name}: {ink} on {back}")
         self.assertLess(contrast(number(dark["faint"]), number(dark["shell"])), LEAST)  # The calculation finds what is too weak.
         self.assertAlmostEqual(contrast((0, 0, 0), (255, 255, 255)), 21)
+
+    def test_an_area_can_name_its_own_classes(self):
+        """These names belong to the contract of all areas. Every other class of the frame begins with k-, so that it never meets one of an area."""
+        given = {"bar", "brand", "card", "content", "field", "foot", "gap", "link", "muted", "note", "primary", "row", "scroll", "skip", "state", "tag", "working"}
+        named = {name for part in re.findall(r"([^{}]+)\{", re.sub(r"/\*.*?\*/", "", STYLE, flags=re.S)) for name in re.findall(r"\.([a-zA-Z][\w-]*)", part)}
+        self.assertEqual({x for x in named if not x.startswith("k-")}, given)
+        used = {name for file in ("parts.js", "app.js", "pages/help.js") for text in re.findall(r"\bclass: ?[\"`]([^\"`]*)[\"`]", (server.WEB / file).read_text(encoding="utf-8")) for name in text.split()}
+        self.assertEqual({x for x in used if not x.startswith("k-")} - given, set())
+        self.assertLessEqual({x for x in used if x.startswith("k-")}, named)
 
     def test_no_side_is_named_and_nothing_comes_from_elsewhere(self):
         for path in server.WEB.rglob("*.css"):
@@ -167,9 +176,9 @@ class FrameTests(BrowserCase):
         """The former page stays for a moment, and then the bar at the upper edge says that something comes."""
         self.sample(self.page, "/sample/steps")
         self.page.js("app.go('/sample/slow')")
-        self.page.wait("document.querySelector('#page[aria-busy=true] > .coming')", early=True)
-        self.assertTrue(self.page.js("Boolean(document.querySelector('.steps')) && document.querySelector('.content:not(.coming)').inert"))
-        self.page.wait("!document.querySelector('.steps')", early=True)
+        self.page.wait("document.querySelector('#page[aria-busy=true] > .k-coming')", early=True)
+        self.assertTrue(self.page.js("Boolean(document.querySelector('.k-steps')) && document.querySelector('.content:not(.k-coming)').inert"))
+        self.page.wait("!document.querySelector('.k-steps')", early=True)
         self.assertTrue(self.page.js("Boolean(document.querySelector('#page[aria-busy=true]'))"))
         self.page.wait("document.querySelector('h1')?.innerText === 'Slow' && !document.querySelector('#page[aria-busy=true]')")
         self.page.js("app.go('/sample/slow')")  # Who is faster than a page gets the last one.
@@ -195,12 +204,12 @@ class FrameTests(BrowserCase):
         self.sample(self.page, "/sample/steps")
         self.page.js(slow % "[0, 1700]")
         self.page.js("app.go('/sample/slow')")
-        self.page.wait("document.querySelector('.coming')", early=True)
+        self.page.wait("document.querySelector('.k-coming')", early=True)
         self.page.js("app.go('/help')")
         time.sleep(0.35)
-        self.assertTrue(self.page.js("Boolean(document.querySelector('.steps'))"))  # A page that nobody wants any more does not take the place.
+        self.assertTrue(self.page.js("Boolean(document.querySelector('.k-steps'))"))  # A page that nobody wants any more does not take the place.
         time.sleep(1)
-        self.assertTrue(self.page.js("Boolean(document.querySelector('.steps') && document.querySelector('#page[aria-busy=true]'))"))  # Also when it is ready.
+        self.assertTrue(self.page.js("Boolean(document.querySelector('.k-steps') && document.querySelector('#page[aria-busy=true]'))"))  # Also when it is ready.
         self.page.wait("document.querySelector('h1')?.innerText === 'Help'")
         self.quiet()
 
@@ -234,11 +243,11 @@ class FrameTests(BrowserCase):
         self.window.actions["core.waiting"] = Action("core.waiting", "", {"project": {"type": "string"}}, lambda context, given: asked.append(1) or {"waiting": 1234})
         self.sample(self.page, "/help")
         self.page.js("app.pages.some((x) => x.path === '/project/:project/review') || app.pages.push({ path: '/project/:project/review', title: 'app.show', project: true, show() {} }); app.go('/project/" + self.project + "/review'); 1")
-        self.page.wait("document.querySelector('#side .count')")
-        self.assertEqual(self.page.js("document.querySelector('#side .count').textContent"), "1,234 Waiting for a decision: 1,234")
+        self.page.wait("document.querySelector('#side .k-count')")
+        self.assertEqual(self.page.js("document.querySelector('#side .k-count').textContent"), "1,234 Waiting for a decision: 1,234")
         self.page.click("#side a", "Help")
         self.page.wait("document.querySelector('h1')?.innerText === 'Help'")
-        self.assertTrue(self.page.js("Boolean(document.querySelector('#side .count'))"))
+        self.assertTrue(self.page.js("Boolean(document.querySelector('#side .k-count'))"))
         self.assertEqual(len(asked), 1)  # Not with every page.
 
     def test_settings(self):
@@ -275,7 +284,7 @@ class FrameTests(BrowserCase):
         self.page.size(400)
         self.sample(self.page, f"/project/{self.project}")
         self.assertLess(self.page.js("document.querySelector('header').offsetHeight"), 70)  # One row.
-        self.assertEqual(self.page.js("[...document.querySelectorAll('header > a, header .drop > button, #menu')].map((x) => x.innerText.trim())"), ["Menu", "KazProof", "sample-help", "Settings"])
+        self.assertEqual(self.page.js("[...document.querySelectorAll('header > a, header .k-drop > button, #menu')].map((x) => x.innerText.trim())"), ["Menu", "KazProof", "sample-help", "Settings"])
         self.begin()
         self.page.wait("document.querySelector('.working')?.checkVisibility()")
         self.page.click("#menu")
@@ -355,7 +364,7 @@ class PartTests(BrowserCase):
         self.assertEqual(self.page.js("app.parts.differ('a b c d', 'a x y d')"), [["same", "a "], ["gone", "b c"], ["new", "x y"], ["same", " d"]])  # Words that changed together stay together.
         self.assertEqual(self.page.js("[document.querySelector('#both del').innerText, getComputedStyle(document.querySelector('#both del'), '::before').content, getComputedStyle(document.querySelector('#both ins')).textDecorationLine, document.querySelector('#both').textContent.includes('−')]"),
                          ["21", '"−" / ""', "underline", False])
-        self.assertEqual(self.page.js("document.querySelectorAll('.passages figure blockquote[dir=auto]').length"), 5)
+        self.assertEqual(self.page.js("document.querySelectorAll('.k-passages figure blockquote[dir=auto]').length"), 5)
 
     def test_questions(self):
         self.press("Ask")
@@ -392,41 +401,41 @@ class PartTests(BrowserCase):
         self.assertEqual(self.seen(), [None])
 
     def test_long_lists(self):
-        first = "document.querySelector('.paged .rows li').innerText"
-        self.page.click(".pages button", "Next")
+        first = "document.querySelector('.k-paged .k-rows li').innerText"
+        self.page.click(".k-pages button", "Next")
         self.page.wait(f"{first}.startsWith('Thing 11')")
-        self.page.click(".pages button", "Next")
+        self.page.click(".k-pages button", "Next")
         self.page.wait(f"{first}.startsWith('Thing 21')")
         self.assertEqual(self.focus().strip(), "Previous")  # The button that was pressed cannot be used any more.
-        self.assertEqual(self.page.js("[document.querySelector('.pages p').innerText, document.querySelector('.pages').lastChild.disabled, document.querySelectorAll('.rows li').length]"), ["21 to 23 of 23", True, 3])
-        self.page.fill(".filters input[type=search]", " book ")
+        self.assertEqual(self.page.js("[document.querySelector('.k-pages p').innerText, document.querySelector('.k-pages').lastChild.disabled, document.querySelectorAll('.k-rows li').length]"), ["21 to 23 of 23", True, 3])
+        self.page.fill(".k-filters input[type=search]", " book ")
         self.page.wait(f"{first}.startsWith('Thing 1')")
         self.assertEqual(self.seen(), [{"text": "book", "kind": "", "open": False}])
-        self.page.fill(".filters select", "b")
-        self.page.click(".filters input[type=checkbox]")
+        self.page.fill(".k-filters select", "b")
+        self.page.click(".k-filters input[type=checkbox]")
         self.assertEqual(self.seen()[-1], {"text": "book", "kind": "b", "open": True})
-        self.page.click(".filters button", "Show all")
+        self.page.click(".k-filters button", "Show all")
         self.assertEqual(self.seen(), [{"text": "", "kind": "", "open": False}])
-        self.assertEqual(self.page.js("[document.querySelector('.filters button').hidden, document.querySelector('.filters input').value]"), [True, ""])
+        self.assertEqual(self.page.js("[document.querySelector('.k-filters button').hidden, document.querySelector('.k-filters input').value]"), [True, ""])
         self.press("Take all away")
-        self.page.wait("document.querySelector('.paged .empty')")
-        self.assertTrue(self.page.js("document.querySelector('.pages').hidden"))
+        self.page.wait("document.querySelector('.k-paged .k-empty')")
+        self.assertTrue(self.page.js("document.querySelector('.k-pages').hidden"))
         self.press("Check now")
         self.assertEqual(self.seen(), ["check"])
 
     def test_small_things(self):
-        self.page.js("navigator.clipboard.writeText = async (x) => { seen.push(x); }; document.querySelector('.command button').click()")
-        self.page.wait("document.querySelector('.command button').innerText.trim() === 'Copied'")
+        self.page.js("navigator.clipboard.writeText = async (x) => { seen.push(x); }; document.querySelector('.k-command button').click()")
+        self.page.wait("document.querySelector('.k-command button').innerText.trim() === 'Copied'")
         self.assertEqual(self.seen(), ["kazproof app"])
-        self.page.js("navigator.clipboard.writeText = async () => { throw new Error('no'); }; document.querySelector('.command button').click()")
-        self.page.wait("document.querySelector('.command button').innerText.trim() === 'Not copied'")
+        self.page.js("navigator.clipboard.writeText = async () => { throw new Error('no'); }; document.querySelector('.k-command button').click()")
+        self.page.wait("document.querySelector('.k-command button').innerText.trim() === 'Not copied'")
         self.page.js("document.querySelector('.content').append(app.parts.button('Slow', app.attempt(async () => { await new Promise((x) => setTimeout(x, 100)); seen.push('slow'); })))")
         self.press("Slow")
         self.page.wait("seen.length && !document.querySelector('main button:disabled:focus') && document.activeElement.innerText === 'Slow'")  # A button that waited has the focus again.
         self.seen()
-        self.assertFalse(self.page.js("document.querySelector('.more').innerText.includes('Only asked')"))
-        self.page.js("document.querySelector('.more').open = true")
-        self.page.wait("document.querySelector('.more').innerText.includes('Only asked')")
+        self.assertFalse(self.page.js("document.querySelector('.k-more').innerText.includes('Only asked')"))
+        self.page.js("document.querySelector('.k-more').open = true")
+        self.page.wait("document.querySelector('.k-more').innerText.includes('Only asked')")
         for bad in ("innerHTML", "onclick", "srcdoc", "outerHTML"):
             with self.assertRaises(RuntimeError):
                 self.page.js(f"app.parts.el('p', {{ {bad}: 'x' }})")
@@ -449,21 +458,21 @@ class PartTests(BrowserCase):
 
     def test_steps(self):
         self.page.js("app.go('/sample/steps')")
-        self.page.wait("document.querySelector('.steps h1')?.innerText === 'Documents'")
+        self.page.wait("document.querySelector('.k-steps h1')?.innerText === 'Documents'")
         self.press("Next")
-        self.page.wait("document.querySelector('.steps [role=alert]').innerText.includes('Choose a folder first.')")
+        self.page.wait("document.querySelector('.k-steps [role=alert]').innerText.includes('Choose a folder first.')")
         self.page.fill("#folder", "bad")
         self.press("Next")
-        self.page.wait("document.querySelector('.steps h1').innerText === 'What decides'")
-        self.assertEqual(self.page.js("[document.activeElement.innerText, [...document.querySelectorAll('.steps ol button')].map((x) => x.textContent), document.querySelector('.steps [role=alert]').innerText]"),
+        self.page.wait("document.querySelector('.k-steps h1').innerText === 'What decides'")
+        self.assertEqual(self.page.js("[document.activeElement.innerText, [...document.querySelectorAll('.k-steps ol button')].map((x) => x.textContent), document.querySelector('.k-steps [role=alert]').innerText]"),
                          ["What decides", ["✓1. Documents (done)", "●2. What decides (current step)", "○3. Name (not reached yet)"], ""])
         self.press("Next")
-        self.page.wait("document.querySelector('.steps [role=alert]').innerText.includes('This folder cannot be read')")
+        self.page.wait("document.querySelector('.k-steps [role=alert]').innerText.includes('This folder cannot be read')")
         self.press("Back")
         self.page.wait("document.querySelector('#folder')?.value === 'bad'")
         self.page.fill("#folder", "good")
-        self.page.js("document.querySelectorAll('.steps ol button')[1].click()")  # A step that was reached once is one press away.
-        self.page.wait("document.querySelector('.steps h1').innerText === 'What decides'")
+        self.page.js("document.querySelectorAll('.k-steps ol button')[1].click()")  # A step that was reached once is one press away.
+        self.page.wait("document.querySelector('.k-steps h1').innerText === 'What decides'")
         self.press("Next")
         self.press("Create the project")
         self.page.wait("seen.length")
