@@ -24,7 +24,7 @@ This module and `computer.py` use the standard library only, because the setup f
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 import json
 import os
@@ -510,7 +510,7 @@ def _install(computer: Computer, package: Package, wish: Wish, tell: Tell) -> No
         work.back.append((str(at.env), lambda: away(at.env)))
         ran([computer.python, "-I", "-X", "utf8", "-m", "venv", at.env])
         begin("package")
-        with tempfile.TemporaryDirectory(prefix="kazproof-setup-") as place:
+        with tempfile.TemporaryDirectory(prefix="kazproof-setup-", ignore_cleanup_errors=True) as place:  # A virus scanner can still hold the package, and that is no failure.
             wheel = Path(place, package.wheel)
             wheel.write_bytes(package.data)
             ran([at.python, "-I", "-X", "utf8", "-m", "pip", "install", "--no-index", "--no-deps", "--no-warn-script-location", wheel])
@@ -539,6 +539,9 @@ def _install(computer: Computer, package: Package, wish: Wish, tell: Tell) -> No
         put(at.list, _written(Listing(SETUP, package.version, wish.parts, True)))
     except BaseException as problem:  # also Ctrl+C
         left = work.undo()
+        if left:  # The next setup has to see that this folder is its own, and which version was the last good one.
+            with suppress(OSError):
+                put(at.list, _written(replace(listing(computer) or Listing(SETUP, package.version, PARTS), done=False)))
         if isinstance(problem, Refused) or not isinstance(problem, OSError):
             raise
         raise Failed(step, problem.strerror or problem, left) from problem

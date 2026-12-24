@@ -304,10 +304,13 @@ class Window:
 
     def removed(self, left: list[str]) -> None:
         self.heading(self.t("windows.notremoved.title" if left else "windows.removed.title"), self.t("windows.removed.about"))
+        again = bool(left) and setup.listing(self.computer) is not None
         if left:
-            self.label(self.body, self.t("windows.left"), ink="ERROR", pady=(6, 0))
+            self.label(self.body, self.t("windows.left.used" if again else "windows.left"), ink="ERROR", pady=(6, 0))
             self.label(self.body, "\n".join(left[:12]), "mono")
-        self.button("windows.close", self.close, primary=True)
+        if again:
+            self.button("windows.go.again", lambda: self.go(self.ask_removal), primary=True)
+        self.button("windows.close", self.close, primary=not again)
 
     def refused(self, problem: setup.Refused, title: str, again: Callable[[], None] | None) -> None:
         self.heading(self.t(title))
@@ -318,7 +321,7 @@ class Window:
         if problem.detail:
             self.label(self.body, problem.detail, "mono")
         left = getattr(problem, "left", [])
-        self.label(self.body, self.t("windows.left" if left else "windows.undone" if isinstance(problem, setup.Failed) else "windows.untouched"), pady=(10, 0))
+        self.label(self.body, self.t("windows.left.again" if left else "windows.undone" if isinstance(problem, setup.Failed) else "windows.untouched"), pady=(10, 0))
         if left:
             self.label(self.body, "\n".join(left[:12]), "mono")
         if again:

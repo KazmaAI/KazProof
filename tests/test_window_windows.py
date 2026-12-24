@@ -695,6 +695,41 @@ class InstallTests(SetupCase):
         self.assertTrue(any(str(self.at.env) in x for x in caught.exception.left))
         self.assertFalse(self.at.links["menu"].exists())
 
+    def test_what_could_not_be_undone_is_no_dead_end(self):
+        """A virus scanner held a file for longer than the setup waits. The next setup puts it in order, and does not take the rest for somebody else's files."""
+        real = setup.away
+        for old in (None, OLD):
+            with self.subTest(old=old):
+                if old:
+                    self.put(old)
+                self.stand.registry.fails = "EstimatedSize"
+                with patch.object(setup, "away", lambda path: real(path) if path != self.at.env else (_ for _ in ()).throw(PermissionError(13, "in use"))), self.assertRaises(setup.Failed) as caught:
+                    self.put()
+                self.assertTrue(caught.exception.left)
+                self.assertFalse(setup.listing(self.stand.computer).done)
+                self.stand.fails = "venv"  # If the next try goes wrong as well, the older version is back.
+                self.assertRaises(setup.Failed, self.put)
+                self.stand.fails = ""
+                if old:
+                    self.assertEqual((self.at.env / "Scripts/kazproof.exe").read_bytes(), old.data[:40])
+                self.put()
+                self.assertEqual(setup.listing(self.stand.computer), setup.Listing("setup", VERSION, setup.PARTS, True))
+                self.assertEqual(sorted(p.name for p in self.at.root.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.pyzw"])
+                self.assertEqual(setup.remove(self.stand.computer), [])
+
+    @unittest.skipUnless(WINDOWS, "elsewhere a file that is open can be deleted")
+    def test_a_virus_scanner_looks_at_the_package(self):
+        held, real = [], self.stand.run
+
+        def run(words, **given):
+            if "install" in map(str, words):
+                held.append(open(words[-1], "rb"))
+            return real(words, **given)
+        self.stand.computer.run = run
+        self.addCleanup(lambda: [shutil.rmtree(Path(x.name).parent) for x in held if not x.close()])
+        self.put()
+        self.assertTrue(setup.listing(self.stand.computer).done)
+
     def test_a_newer_version_keeps_projects_and_settings(self):
         self.put(OLD, setup.Wish(False, True))
         (self.base / "settings/browser").mkdir()
@@ -1257,6 +1292,26 @@ class SetupWindowTests(SetupCase):
 
     def test_in_arabic(self):
         desktop.unseen(lambda: self.walk("ar"))
+
+    def test_a_removal_that_did_not_end_offers_the_next_try(self):
+        def look():
+            import tkinter as tk
+            from kazproof.interfaces.window import setup_window
+            self.put()
+            pack = setup.Package(VERSION, PACKAGE, b"the package", (server.WEB / "kazproof.ico").read_bytes(), b"the whole file")
+            real = setup.away
+            window = setup_window.Window(tk.Tk(), self.stand.computer, pack, removing=True, threaded=False)
+            with patch.object(setup, "away", lambda path: real(path) if path != self.at.gone or not path.exists() else (_ for _ in ()).throw(PermissionError(13, "in use"))):
+                self.press(window, "windows.go.delete")
+            self.told(window, "windows.left.used")
+            desktop.put(self.at.root / "letter.txt", b"mine")
+            self.press(window, "windows.go.again")
+            self.press(window, "windows.go.delete")
+            self.told(window, "windows.left")
+            self.assertNotIn(window.t("windows.go.again"), [text for text, _ in self.words(window.root)])
+            self.assertEqual([p.name for p in self.at.root.iterdir()], ["letter.txt"])
+            self.press(window, "windows.close")
+        desktop.unseen(look)
 
     def test_another_kazproof_that_answers(self):
         """The last page tells what was found and not what was hoped."""
