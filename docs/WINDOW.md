@@ -189,7 +189,7 @@ Some steps need a second person. Whoever wrote a correction can neither approve 
 
 ## 7. What the window never does
 
-- It sends nothing. The page comes from your own computer and answers only there. It loads nothing from the internet, and nobody counts what you do. KazProof uses the internet only for what you allowed: a site that a permission names, or a program that you install with a click. A cloud service that copies a folder of yours is another program, and KazProof cannot stop it.
+- It sends nothing. The page comes from your own computer and answers only there. It loads nothing from the internet, and nobody counts what you do. KazProof uses the internet only for what you allowed: a site that a permission names, or a program that you install with a click. The window never asks an AI model. Only [a command](ASSISTANCE.md) does, and only if your permission file names the model. A cloud service that copies a folder of yours is another program, and KazProof cannot stop it.
 - It changes no document. It reads your folders. You make each correction yourself.
 - It gives itself no permission. What a project may do stands in a file outside of the project. The window writes into it only when you choose a button that says so, and only for folders.
 - It decides nothing. It proposes, and a person answers with a name and a reason.
