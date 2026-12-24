@@ -76,18 +76,18 @@ After a few seconds the page **First check finished** appears. KazProof read two
 ### Decide
 
 1. Choose **Show the differences**, and then **Start with the first one**. Both sentences stand beside each other. Below them you see what differs: at most 30 days, and at most 21 days.
-2. Choose **Accept the difference**. Write a reason, such as “The rules decide”, and choose **Save and continue**.
+2. Choose **Confirm the difference**. Write a reason, such as “The rules decide”, and choose **Save and continue**.
 3. Choose **Check again**. KazProof takes your decision into account. The help page contradicts the rules now, so a finding is in the list.
 4. Choose **Start with the first one** again, and then **Confirm the finding**. Write a reason and choose **Save and continue**.
 
-Why two decisions? KazProof finds sentences that seem to speak about the same thing. Only a person knows whether they do. To accept the difference means that they do, and that the rules count from now on. If two sentences speak about different things, choose **Dismiss the difference**. The second decision says that the mistake is real.
+Why two decisions? KazProof finds sentences that seem to speak about the same thing. Only a person knows whether they do. To confirm the difference means that they do, and that the rules count from now on. If two sentences speak about different things, choose **Dismiss the difference**. The second decision says that the mistake is real.
 
 The list is empty now. This does not mean that your documents are right. It means that every question of the last check has a decision.
 
 ### Correct
 
 1. Choose **Go to the corrections**, and then **Show the cause**.
-2. Write a reason and choose **Confirm the finding**. You did this before on the page **Review**. Here it means that one correction settles everything on this page. With several findings the button is called **Confirm the cause**.
+2. Write a reason and choose **Begin the correction**. You confirmed the finding before, on the page **Review**. With several findings this step says that one correction settles all of them, and the button is called **Confirm the cause**.
 3. Choose **Propose a correction**. KazProof shows the sentence before and after: 30 days become 21 days. Your document is unchanged.
 4. Now a second person is needed, because nobody approves their own correction. That person comes to your computer, chooses **Language and look** and writes their name under **Your name**. In this example you can write an invented name, such as Karim.
 5. Karim writes a reason and chooses **Approve the correction**.
@@ -238,7 +238,7 @@ The buttons run the commands of the console, so both give the same answers and f
 | Button | Command |
 | --- | --- |
 | **Check now** | `kazproof audit` |
-| **Accept the difference** | `kazproof review accept` |
+| **Confirm the difference** | `kazproof review accept` |
 | **Propose a correction** | `kazproof fix propose` |
 | **Freeze this state** | `kazproof baseline freeze` |
 | **Make the report** | `kazproof report` |
