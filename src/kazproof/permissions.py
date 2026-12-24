@@ -36,6 +36,15 @@ class Network:
 
 
 @dataclass(frozen=True)
+class Folder:
+    """This source lies in this folder of the computer. Nothing is ever written there."""
+
+    source: str
+    path: Path
+    until: datetime | None = None
+
+
+@dataclass(frozen=True)
 class Sharing:
     """One audience may see statements of these sources until then, and of the details only those in `show`."""
 
@@ -133,6 +142,15 @@ class Permissions:
     execution: tuple[Execution, ...] = ()
     recognition: tuple[Recognition, ...] = ()
     connections: tuple[Connection, ...] = ()
+    folders: tuple[Folder, ...] = ()
+
+    def to_open(self, source: str, now: datetime) -> Path:
+        rule = next((x for x in self.folders if x.source == source), None)
+        if rule is None:
+            raise NotPermitted(f"the permission file names no folder for {source}")
+        if rule.until is not None and now >= rule.until:
+            raise NotPermitted(f"the permission for the folder of {source} ended on {ending(rule.until)}")
+        return rule.path
 
     def to_connect(self, source: str, scopes: Iterable[str], now: datetime) -> Connection:
         rule = next((x for x in self.connections if x.source == source), None)
@@ -243,6 +261,23 @@ def _until(value: object, where: str) -> datetime:
         except (ValueError, OverflowError):
             pass
     raise InvalidInput(f"permissions: {where}.until expected a day such as \"2027-08-31\" or a UTC time ending in Z")
+
+
+def _folders(rows: object) -> Iterable[Folder]:
+    if not isinstance(rows, list) or len(rows) > 256:
+        raise InvalidInput("permissions: folder expected at most 256 tables")
+    seen: set[str] = set()
+    for index, row in enumerate(rows):
+        where = f"folder[{index}]"
+        _table(row, where, ("source", "path"), ("until",))
+        source, given = _text(row, "source", where), _text(row, "path", where)
+        path = Path(given)
+        if source in seen:
+            raise InvalidInput(f"permissions: {where}.source repeats {ascii(source)[1:-1]}")
+        if not path.is_absolute() or path.drive.startswith("\\") or ".." in path.parts:
+            raise InvalidInput(f"permissions: {where}.path expected the whole path of a folder on a drive of this computer, such as {'C:/work/docs' if os.name == 'nt' else '/home/kim/docs'}")
+        seen.add(source)
+        yield Folder(source, path, _until(row["until"], where) if "until" in row else None)
 
 
 def _network(rows: object) -> Iterable[Network]:
@@ -494,8 +529,8 @@ def load_permissions(path: Path, project: str, base: Path) -> Permissions:
     try:
         data = tomllib.loads(raw.decode("utf-8-sig"))
     except (ValueError, RecursionError):
-        raise InvalidInput("the permission file is no valid UTF-8 TOML") from None
-    _table(data, "file", ("schema", "project"), ("network", "sharing", "assistance", "execution", "recognition", "connection"))
+        raise InvalidInput("the permission file is no valid UTF-8 TOML" + (". Write / instead of \\ in paths" if b"\\" in raw else "")) from None
+    _table(data, "file", ("schema", "project"), ("network", "sharing", "assistance", "execution", "recognition", "connection", "folder"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("permissions: unsupported schema, expected 1")
     if data["project"] != project:
@@ -509,4 +544,4 @@ def load_permissions(path: Path, project: str, base: Path) -> Permissions:
     places = tuple(_execution(data.get("execution", [])))
     if any(_named(x.program, base) for x in places):
         raise InvalidInput("the program that isolates must lie on a drive of this computer, outside of the project folder and its Git repository, because a change to the project could change it")
-    return Permissions(project, digest_bytes(raw), tuple(_network(data.get("network", []))), tuple(_sharing(data.get("sharing", []))), models, places, readers, connections)
+    return Permissions(project, digest_bytes(raw), tuple(_network(data.get("network", []))), tuple(_sharing(data.get("sharing", []))), models, places, readers, connections, tuple(_folders(data.get("folder", []))))

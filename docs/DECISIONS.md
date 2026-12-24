@@ -354,6 +354,17 @@ Applies to S05, S08 and S11.
 
 Applies to S11.
 
+## D041 · Only the operator says where a folder outside of the project lies · initial design
+
+24 December 2026. Until now every source had to lie below the project file. A check of documents and a product that have their own places needed copies of them.
+
+- **The project says that a source lies elsewhere, and the permission file says where.** A project file can come from somebody else. If it could name any folder, opening a stranger's project could bring private files into a report.
+- **Nothing else changes.** The folder is read like any other and never written. Its path is not kept, so results are the same on another computer.
+- **Without the permission the last capture counts for some days**, as for a published site, and the result says that nothing was read.
+- **Folders that hold the project itself are refused**, because the state and the reports would then be read as documents.
+
+Applies to S02 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

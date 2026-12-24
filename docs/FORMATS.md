@@ -56,6 +56,7 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 
 | Key | Meaning | Default |
 | --- | --- | --- |
+| `elsewhere`, `max_age_days` | `elsewhere = true` instead of `root`: the folder lies outside of the project, see [below](#folders-outside-of-the-project) | |
 | `include`, `exclude` | Path patterns. `*` stays in one directory, `**` crosses directories | everything, nothing |
 | `revision` | Branch, tag or commit of a `git` source. Only committed content is read | `HEAD` |
 | `max_file_bytes` | Larger files become a gap | 20 MiB |
@@ -67,6 +68,27 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 | `scans` | Path patterns of pictures that are pages, such as `scans/**`. Every other picture only illustrates something. Their text is a gap until a program [may recognize it](#recognition-of-scanned-pages) | none |
 
 A `git` source may use the root `.`, because it reads committed objects and never the working copy.
+
+### Folders outside of the project
+
+A `root` always lies below the project file. Documents and products often have their own place, so a source of the kind `files`, `html` or `git` can say `elsewhere = true` instead. A project can come from anybody, so it cannot say where that is. You do, in a [permission file](#published-sites-and-permissions) that lies outside of the project:
+
+```toml
+schema = 1
+project = "sample-help"
+
+[[folder]]
+source = "docs"
+path = "C:/work/help/docs"
+```
+
+| Key of `[[folder]]` | Meaning | Default |
+| --- | --- | --- |
+| `source` | The source that lies there | required |
+| `path` | The whole path of the folder, on Windows with `/` or in single quotes | required |
+| `until` | The last day in UTC, or an exact time | no end |
+
+Commands that read sources then need `--permissions FILE`. Without it the last capture counts until it is older than `max_age_days`, which is 7 unless you choose a number up to 3,650. The folder is only read. Its path stands in no record and no report. It cannot hold the state or the reports of the project or overlap with another source, except for a `git` source, which reads only committed content.
 
 ### Published sites and permissions
 

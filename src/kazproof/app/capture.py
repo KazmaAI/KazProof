@@ -20,7 +20,7 @@ from ..sources.manifest import Manifest, Sink
 from ..storage.store import Change, Clock, Store, system_clock
 from . import connecting, recognizing
 from .outcome import Outcome
-from .workspace import open_store
+from .workspace import located, open_store
 
 UNREAD = "capture"  # the method of a mark for a source that could not be read
 ADAPTERS = {"files": files.capture, "html": files.capture, "git": git.capture}
@@ -139,7 +139,7 @@ def too_old(store: Store, snapshot: r.Snapshot, days: int, now: datetime) -> boo
 def _aged(store: Store, source: Source, snapshot: r.Snapshot) -> tuple[r.Gap, ...]:
     if not too_old(store, snapshot, source.max_age_days, store.clock()):
         return ()
-    return (r.Gap(subject=source.id, reason="too_old", detail=f"{'the last capture is' if source.kind == 'live' else 'what is known of it is'} of {read_at(store, snapshot)[:10]}, and max_age_days is {source.max_age_days}"),)
+    return (r.Gap(subject=source.id, reason="too_old", detail=f"{'the last capture is' if source.kind != 'feed' else 'what is known of it is'} of {read_at(store, snapshot)[:10]}, and max_age_days is {source.max_age_days}"),)
 
 
 def _last(store: Store, project: Project, source: Source, why: str = "", asked: bool = False) -> dict[str, Any]:
@@ -167,7 +167,7 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
 
     Originals come before their translations. If both changed, the translation is then not the older one. Published pages come after the pages that they were made from.
     Without `capture` the reports tell the state of the last captures, so that a gap in one of them stays visible. With `asked`, reading the sources is the purpose and not a preparation.
-    `read` replaces the usual way to read a source that is no published site and no other system. If it returns nothing, the last capture stands for the source.
+    `read` replaces the usual way to read a source that lies in the project. If it returns nothing, the last capture stands for the source.
     With `full`, other systems list everything again.
     """
     reports, wanted = [], list(sources)
@@ -194,8 +194,8 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
                     manifest = (handed := connecting.gather(store, project, source, now, full=full)).manifest
                 finally:
                     store.look_again()  # What may not be read any more is hidden before anything else is done.
-            elif read is None:
-                manifest = ADAPTERS[source.kind](source, project.languages[0], store.blobs.put)
+            elif read is None or source.elsewhere:
+                manifest = ADAPTERS[source.kind](located(project, source, now), project.languages[0], store.blobs.put)
             elif (manifest := read(source, store.blobs.put)) is None:
                 reports.append(_last(store, project, source))
                 continue
@@ -206,7 +206,7 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
             reason = "missing_revision" if isinstance(error, git.MissingRevision) else "source_unavailable"
             gap = r.Gap(subject=source.id, reason=reason, detail=str(error))
             reports.append(_report(source, None, False, (gap,)))
-            if not source.ages:  # The last capture of a site counts until it is too old, however often somebody tried since.
+            if source.elsewhere or not source.ages:  # The last capture of a site counts until it is too old, however often somebody tried since.
                 record = source_record(project, source)
                 with store.change("snapshot", actor=actor, reason=f"{source.id} could not be read") as change:
                     change.save(record)
@@ -220,7 +220,7 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
         notes = [r.Gap(subject=source.id, reason="recognition", detail=x) for x in told] + [r.Gap(subject=source.id, reason="connector", detail=x) for x in (handed.told if handed else ())]
         blob, at = store.blobs.put(manifest.encode()), handed.at if handed else None
         ident = r.make_id("snapshot", record.id, blob)
-        permitted = project.permissions is not None and (source.kind == "live" or source.by_program or recognizer is not None and recognizer.left < recognizer.rule.pictures)
+        permitted = project.permissions is not None and (source.kind == "live" or source.by_program or source.elsewhere or recognizer is not None and recognizer.left < recognizer.rule.pictures)
         reason = f"Captured {source.id}" + (f" with the permissions {project.permissions.digest[:16]}" if permitted else "")
         with store.change("snapshot", actor=actor, reason=reason) as change:
             change.save(record)

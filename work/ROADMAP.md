@@ -129,7 +129,8 @@ Each stage ends with an engineering exit and a separate independent acceptance (
 | S11-03 | S11-02 | Access-scoped jobs, review inbox and dashboard | Expose local summary, owner queues, history and optional service boundaries | Cross-principal and stale-cache tests cover counts, excerpts, exports, job cancellation and retention |
 | S11-04 | S11-01 S11-03 | Capacity and recovery trial | Generate the documented multi-collection workload and simulate restarts | Record time, memory, storage, queue depth, retrieval recall and full-versus-incremental parity |
 | S11-05 | S11-04 | Operations review | Run restore, permission revocation and scheduled expiry exercises | Document supported capacity and unresolved operational limits without extrapolation |
-| S11-06 | S11-05 | Independent acceptance of S11 | A reviewer who did not build the stage checks out the commit named by S11-05 and repeats evidence/S11.md | Reviewer identity, revision, scope, own negative controls, findings and an accept or reject decision |
+| S11-07 | S11-02 | Folders outside of the project | Let a source lie anywhere, with a place that only the operator names | A project file cannot name such a folder, the folder is only read, its path is stored nowhere, and overlaps with the state or other sources are refused |
+| S11-06 | S11-05 S11-07 | Independent acceptance of S11 | A reviewer who did not build the stage checks out the commit named by S11-05 and repeats evidence/S11.md | Reviewer identity, revision, scope, own negative controls, findings and an accept or reject decision |
 
 ## S12 · Release readiness
 
