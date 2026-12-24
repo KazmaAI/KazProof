@@ -1448,7 +1448,8 @@ class ScriptTests(Folder):
         with patch.object(setup_file, "BEGIN", begin):
             path.write_bytes(setup_file.build(PACKAGE, desktop.wheel(), 1_700_000_000, "0" * 40))
         env = {**desktop.surroundings(), "PATH": f"{self.bin};{os.environ['SYSTEMROOT']}\\System32", "LOCALAPPDATA": str(self.local), "ProgramFiles": str(self.base / "none"), "PATHEXT": ".COM;.EXE;.BAT;.CMD"}
-        done = subprocess.run(["cmd", "/d", "/c", "call", str(path), *words], capture_output=True, env=env, stdin=subprocess.DEVNULL, creationflags=0x08000000, timeout=120)
+        env = {k: v for k, v in env.items() if k.lower() != "nodefaultcurrentdirectoryinexepath"}  # A double click has no such protection.
+        done = subprocess.run(["cmd", "/d", "/c", "call", str(path), *words], capture_output=True, env=env, cwd=path.parent, stdin=subprocess.DEVNULL, creationflags=0x08000000, timeout=120)
         return path, done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
 
     def test_a_python_that_is_there(self):
@@ -1465,6 +1466,27 @@ class ScriptTests(Folder):
                 self.assertEqual((Path(program_).name.lower(), isolated), ("pythonw.exe", 1))
                 self.assertIn("closes by itself", out)
         self.assertFalse(self.asked.exists() or self.got.exists())  # Nobody was asked and nothing was fetched.
+
+    def test_programs_beside_the_file(self):
+        """Any page can put a file into the folder with the downloads. The script starts nothing that lies there."""
+        down, planted = self.base / "Downloads", self.base / "planted.txt"
+        for name in ("chcp", "cmd", "find", "powershell", "py", "python", "pythonw", "pyw", "reg", "where", "winget"):
+            desktop.put(down / f"{name}.cmd", f'@echo off\r\n>>"%~dp0..\\planted.txt" echo {name}\r\n'.encode())
+        self.answer(6)
+        self.winget(self.link())
+        with self.subTest("the stand-ins would work"):
+            env = {**{k: v for k, v in os.environ.items() if k.lower() != "nodefaultcurrentdirectoryinexepath"}, "PATHEXT": ".COM;.EXE;.BAT;.CMD"}
+            subprocess.run(["cmd", "/d", "/c", "winget"], env=env, cwd=down, creationflags=0x08000000, timeout=60)
+            self.assertEqual(planted.read_text().split(), ["winget"])
+            planted.unlink()
+        for round_ in ("without Python", "with Python"):
+            with self.subTest(round_):
+                self.began.unlink(missing_ok=True)
+                _, code, _, err = self.start(name="Downloads/KazProof-Setup.cmd")
+                self.assertFalse(planted.exists(), planted.exists() and planted.read_text())
+                self.assertEqual((code, err), (0, ""))
+                until(self.began.exists)
+        self.assertEqual(self.got.read_text().strip(), setup_file.GET.removeprefix("winget "))  # Once, and it was the real one.
 
     def test_no_python_and_yes(self):
         self.answer(6)

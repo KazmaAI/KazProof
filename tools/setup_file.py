@@ -30,6 +30,8 @@ rem You can read this script. A ZIP archive with the program comes after its las
 rem The script looks for Python 3.11 or newer, and that Python opens the window of the setup out of this same file.
 rem Nothing is downloaded before you agree to the command that is shown to you.
 setlocal DisableDelayedExpansion
+rem Windows would otherwise take a program of the same name out of the folder with the downloads.
+set "NoDefaultCurrentDirectoryInExePath=1"
 title KazProof Setup
 echo.
 echo   KazProof Setup is starting. This window closes by itself.
