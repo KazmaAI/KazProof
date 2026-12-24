@@ -2,7 +2,7 @@
 
 [هذا الدليل بالعربية](WINDOW.ar.md)
 
-KazProof reads your documents and shows where they say different things. You decide what is right, and you correct your documents. This guide shows how to do that with a window and a mouse. You type no commands. The first check with the small example takes about half an hour.
+KazProof reads your documents and shows where they say different things. You decide what is right, and you correct your documents. This guide shows how to do that with a window and a mouse. You type no commands.
 
 Names in **bold** stand on the screen exactly as they stand here. Everything in the example is invented.
 
@@ -175,7 +175,7 @@ KazProof alone reads documents, compares them and writes reports. Some things ne
 2. Accept the terms and choose **Install** if you agree. Windows can ask for your permission as well.
 3. KazProof then looks again and says what it found.
 
-Tesseract and Docker also need your permission in each project. **Use Tesseract in a project** shows the line for it. The page **Permissions** in **Settings** names the file in which the line belongs. Open this file with Notepad. [Scans](FILES.md#3-let-a-program-read-the-scans) and [examples](ASSISTANCE.md#execute-the-examples-of-a-page) show the whole entry.
+Tesseract and Docker also need your permission in each project. **Use Tesseract in a project** shows the line for it. The page **Permissions** in **Settings** names the file in which the line belongs. Open this file with Notepad. Docker also needs an image that is on your computer already, because KazProof downloads none. [Scans](FILES.md#3-let-a-program-read-the-scans) and [examples](ASSISTANCE.md#execute-the-examples-of-a-page) show the whole entry.
 
 ## 6. Two people and one project
 
