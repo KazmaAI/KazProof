@@ -37,7 +37,7 @@ import release
 import setup_file
 from support import desktop
 from support.project import CONFIG, source_toml
-from support.browser import CHROME, Browser, connected
+from support.browser import CHROME, Browser, connected, understood
 from support.desktop import PACKAGE, PATH, Registry, Stand, Unseen, until
 from support.window import WindowCase
 
@@ -344,9 +344,9 @@ class StartTests(Folder):
         line = web.client.HTTPConnection("127.0.0.1", int(port), timeout=10)
         line.sock = connected(int(port))
         line.request("POST", "/api/enter", json.dumps({"once": word}))
-        key = json.loads(line.getresponse().read())["key"]
+        key = understood(line.getresponse().read(), "the word of the address")["key"]
         line.request("POST", "/api/quit", "{}", {"X-KazProof-Key": key})
-        self.assertTrue(json.loads(line.getresponse().read())["ok"])
+        self.assertTrue(understood(line.getresponse().read(), "the wish to end")["ok"])
         line.close()
         return key
 
@@ -1641,7 +1641,8 @@ class WholeTests(Folder):
                 self.clicked(at, env, home_)
         with self.subTest("the Start menu after the Python was removed"):
             self.gone(at, desktop.surroundings(LOCALAPPDATA=str(self.base / "Müller & Söhne"), APPDATA=str(self.base / "roaming"), USERPROFILE=str(self.base)))
-        shown = json.loads(subprocess.run([at.command, "setup", "show", "--json"], capture_output=True, env=desktop.surroundings(LOCALAPPDATA=str(self.base / "Müller & Söhne"))).stdout)
+        told = subprocess.run([at.command, "setup", "show", "--json"], capture_output=True, env=desktop.surroundings(LOCALAPPDATA=str(self.base / "Müller & Söhne")))
+        shown = understood(told.stdout, f"setup show, which ended with {told.returncode}: {told.stderr[-2000:]!r}")
         self.assertEqual((shown["result"]["installed"], shown["result"]["folder"]), ("setup", str(at.root)))
         setup.install(here, pack, setup.Wish(False, False))
         self.assertFalse(at.links["desktop"].exists() or at.bin.exists())
