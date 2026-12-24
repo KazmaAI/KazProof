@@ -25,6 +25,11 @@ def visible(text: str) -> str:
     return _UNSEEN.sub(lambda m: f"[U+{ord(m[0]):04X}]", text)
 
 
+def reading(text: str) -> Literal["ltr", "rtl"]:
+    """The direction of lines of a file. Code and tables run to the right, also with Arabic words in them. Only Arabic prose runs to the left."""
+    return "rtl" if {leaning(x) for x in text.splitlines()} - {None} == {"rtl"} and not re.search(r"[{}=;<>|\[\]\\]", text) else "ltr"
+
+
 def direction(language: str) -> Literal["ltr", "rtl"]:
     return "rtl" if language.partition("-")[0].casefold() in RIGHT_TO_LEFT else "ltr"
 

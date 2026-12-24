@@ -463,7 +463,3 @@ class Words:
             said = (Name(show(Decimal(item.value) if item.form == "number" else item.value, item.unit)),)
         around = VALUES["relation"].get(item.relation)
         return fill(around[self.column], value=said) if around else said
-
-    def sentence(self, text: str) -> str | None:
-        """The same fixed sentence in this language."""
-        return text if self.language == "en" else SENTENCES.get(text)

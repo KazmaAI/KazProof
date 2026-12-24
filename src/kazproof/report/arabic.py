@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import re
 
+from .document import Inline, Name, Text, visible
 from .texts import ARABIC_UNITS, SENTENCES, VALUES, amount
 
 _UNITS = {"business day": "workday", "°C": "celsius", "°F": "fahrenheit", "feet": "foot", "inches": "inch"}
@@ -68,7 +69,7 @@ def _differs(told: str) -> str | None:
 
 def _same(text: str) -> str | None:
     """What a document says keeps its own direction."""
-    return f"\u2068{text}\u2069"
+    return f"\u2068{visible(text)}\u2069"
 
 
 # Each sentence with its blanks, and how each blank is read. A quoted piece of a document stays as it is.
@@ -108,3 +109,13 @@ def sentence(text: str) -> str | None:
                 if None not in parts:
                     return said.format(*parts) + ("" if one == text or said.endswith(".") else ".")
     return None
+
+
+def pieces(text: str) -> Text | None:
+    """The same for a report, where words of a document are a `Name` and never plain text."""
+    said = sentence(text)
+    if said is None:
+        return None
+    parts = re.split("[\u2066\u2068]([^\u2069]*)\u2069", said)
+    found: list[Inline] = [Name(x) if n % 2 else x for n, x in enumerate(parts) if x]
+    return tuple(found)
