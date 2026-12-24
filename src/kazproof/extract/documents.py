@@ -2,17 +2,33 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 import re
 
+from .api import TYPES as APIS
+from .api import parse_api
+from .hocr import TYPE as HOCR
+from .hocr import VERSION as HOCR_VERSION
+from .hocr import read_hocr
 from .html import parse_html
 from .markdown import parse_markdown
+from .pdf import VERSION as PDF_VERSION
+from .pdf import read_pdf
 from .python import Module
 from .regions import Block, Document, Outline
+from .scans import SCANS, Recognize, read_scan
+from .scans import VERSION as SCAN_VERSION
+from .sheets import VERSION as SHEET_VERSION
+from .sheets import read_sheets
+from .slides import VERSION as SLIDE_VERSION
+from .slides import read_slides
 from .structured import PARSERS, Malformed, parse
 from .text import Text
 from .transcript import TooMuch, Transcript
+from .word import VERSION as WORD_VERSION
+from .word import read_word
 
-VERSION = "3"  # Part of every cache key. Raise it when a reader interprets the same bytes differently.
+VERSION = "4"  # Part of every cache key. Raise it when a reader interprets the same bytes differently.
 
 
 def parse_plain(text: Text) -> Document:
@@ -75,20 +91,47 @@ READERS: dict[str, Reader] = {
     "text/markdown": parse_markdown, "text/html": parse_html, "text/plain": parse_plain, "text/x-rst": parse_plain,
     "text/x-python": parse_code,
     **{kind: (lambda text, kind=kind: parse_data(text, kind)) for kind in PARSERS},
+    **{kind: (lambda text, kind=kind: parse_api(text, kind)) for kind in APIS.values()},
 }
+PAGES = ("text/markdown", "text/html", "text/plain", "text/x-rst")  # written for readers, and shown on a site as they are
+DOCUMENTS = (*PAGES, *APIS.values())  # with sentences for readers
 
 
-# Files without lines of their own. Their text is read once, when they are captured, and stored with its places: name and version of the reader, and the reader.
-TRANSCRIBERS: dict[str, tuple[str, str, Callable[[bytes], Transcript]]] = {}
+@dataclass(frozen=True)
+class Transcriber:
+    """Reads files without lines of their own. That happens once, when they are captured, and their text is stored with its places."""
+
+    name: str
+    version: str
+    read: Callable[..., Transcript]  # of the bytes, and with `pictures` also of a way to recognize characters or nothing
+    pictures: bool = False
 
 
-def transcribe(data: bytes, media_type: str) -> Transcript:
-    """A file that cannot be read has a transcript as well. It tells why."""
-    name, version, reader = TRANSCRIBERS[media_type]
+_OPEN, _MACROS = "application/vnd.openxmlformats-officedocument.", ".macroenabled.12"
+# With templates and files that hold macros. The readers of Office also know the older formats: they tell that such a file has to be saved in the current one.
+OFFICE = {
+    Transcriber("word", WORD_VERSION, read_word): (*(f"{_OPEN}wordprocessingml.{x}" for x in ("document", "template")), *(f"application/vnd.ms-word.{x}{_MACROS}" for x in ("document", "template")), "application/msword"),
+    Transcriber("excel", SHEET_VERSION, read_sheets): (*(f"{_OPEN}spreadsheetml.{x}" for x in ("sheet", "template")), *(f"application/vnd.ms-excel.{x}{_MACROS}" for x in ("sheet", "template", "sheet.binary")), "application/vnd.ms-excel"),
+    Transcriber("powerpoint", SLIDE_VERSION, read_slides): (*(f"{_OPEN}presentationml.{x}" for x in ("presentation", "template", "slideshow")), *(f"application/vnd.ms-powerpoint.{x}{_MACROS}" for x in ("presentation", "template", "slideshow")),
+                                                            "application/vnd.ms-powerpoint")}
+TRANSCRIBERS: dict[str, Transcriber] = {HOCR: Transcriber("hocr", HOCR_VERSION, read_hocr), "application/pdf": Transcriber("pdf", PDF_VERSION, read_pdf, pictures=True), **{kind: by for by, kinds in OFFICE.items() for kind in kinds}}
+SCAN = Transcriber("scan", SCAN_VERSION, read_scan, pictures=True)
+
+
+def transcriber(media_type: str | None, scan: bool = False) -> Transcriber | None:
+    """`scan` means that the project calls this file a picture of a page."""
+    return SCAN if scan and media_type in SCANS else TRANSCRIBERS.get(media_type or "")
+
+
+def transcribe(data: bytes, by: Transcriber, recognize: Recognize | None = None, name: str = "") -> Transcript:
+    """A file that cannot be read has a transcript as well. It tells why. `name` stands for the program behind `recognize`."""
     try:
-        return reader(data)
+        if not by.pictures:
+            return by.read(data)
+        found = by.read(data, recognize)
+        return replace(found, recognizer=name) if recognize is not None else found
     except (Malformed, TooMuch) as error:
-        return Transcript.failure(name, version, str(error))
+        return Transcript.failure(by.name, by.version, str(error))
 
 
 def readable(media_type: str | None) -> bool:

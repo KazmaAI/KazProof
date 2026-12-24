@@ -18,8 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.extract import pdf, pdf_fonts, pdf_objects
-from kazproof.extract.layout import Sheet, Word
+from kazproof.extract.layout import UNTOLD, Sheet, Word
 from kazproof.extract.pdf import read_pdf, scans
+from kazproof.extract.scans import Unrecognized
 from kazproof.extract.structured import Malformed
 from kazproof.extract.transcript import Transcript
 from kazproof.report import document as d, fonts, pages, pdf as writer
@@ -880,8 +881,8 @@ class PictureTests(unittest.TestCase):
 
     def test_recognized_words_get_their_place_on_the_page(self):
         """The picture is 40 points wide and 20 high, and it fills the page in all of these ways."""
-        def recognize(scan):
-            return Sheet(scan.width, scan.height, [Word("Keep", (4, 2, 12, 4), 1.5, confidence=97), Word("copies.", (13, 2, 24, 4), 1.5, confidence=60)])
+        def recognize(data):
+            return [Sheet(40, 20, [Word("Keep", (4, 2, 12, 4), 1.5, confidence=97), Word("copies.", (13, 2, 24, 4), 1.5, confidence=60)])]
         for matrix, more, box in (("300 0 0 200 0 0", "", (30, 20, 180, 40)), ("300 0 0 200 0 0", "/CropBox[0 0 300 190]", (30, 10, 180, 30)), ("150 0 0 100 100 50", "", (115, 60, 190, 70)), ("300 0 0 200 0 0", "/Rotate 180", (120, 160, 270, 180))):
             found = read_pdf(self.scanned(matrix, more), recognize)
             self.assertEqual((said(found), told(found)), (["Keep copies.", SENTENCE], []) if "Rotate" not in more else (said(found), told(found)), more)
@@ -890,22 +891,35 @@ class PictureTests(unittest.TestCase):
             self.assertEqual(sorted(p.confidence for p in area), [60, 97])
 
     def test_recognized_words_whose_sureness_is_not_known_need_a_person(self):
-        found = read_pdf(self.scanned(), lambda scan: Sheet(scan.width, scan.height, [Word("Keep", (4, 2, 12, 4), 1.5)]))
-        self.assertEqual(found.within(0, 4)[0].confidence, 0)
+        found = read_pdf(self.scanned(), lambda data: [Sheet(40, 20, [Word("Keep", (4, 2, 12, 4), 1.5)])])
+        self.assertEqual((found.within(0, 4)[0].confidence, told(found)), (0, [(1, UNTOLD)]))
 
     def test_a_program_that_finds_nothing(self):
-        self.assertEqual(told(read_pdf(self.scanned(), lambda scan: None)), [(1, pdf.ONLY)])
-        found = read_pdf(self.scanned(), lambda scan: Sheet(40, 20, []))
+        self.assertEqual(told(read_pdf(self.scanned(), lambda data: [])), [(1, pdf.ONLY + ", because the program told nothing about it")])
+        found = read_pdf(self.scanned(), lambda data: [Sheet(40, 20, [])])
         self.assertEqual((said(found), told(found), left(found)), ([SENTENCE], [], {"pictures in which no text was found": 1}))
 
     def test_pages_with_text_are_not_given_to_the_program(self):
         asked = []
-        read_pdf(self.scanned(), lambda scan: asked.append((scan.page, scan.media_type, scan.width, scan.height)))
-        self.assertEqual(asked, [(1, "image/png", 40, 20)])
+        read_pdf(self.scanned(), lambda data: asked.append(data) or [])
+        self.assertEqual(asked, [scans(self.scanned())[0].data])
+
+    def test_how_many_pictures_wait(self):
+        """A picture that nobody can open never waits, or every capture would try it again."""
+        def fails(data):
+            raise Unrecognized("the program gave no answer within 5 seconds")
+        self.assertEqual([read_pdf(self.scanned(), x).pictures for x in (None, fails, lambda data: [], lambda data: [Sheet(40, 20, [])])], [1, 1, 1, 0])
+        self.assertEqual(told(read_pdf(self.scanned(), fails)), [(1, pdf.ONLY + ", because the program gave no answer within 5 seconds")])
+        self.assertEqual(read_pdf(self.scanned(about=GRAY + "/Filter/JPXDecode")).pictures, 0)
+
+    def test_what_the_program_took_for_a_picture(self):
+        found = read_pdf(self.scanned(), lambda data: [Sheet(40, 20, [Word("Keep", (4, 2, 12, 4), 1.5, confidence=97)], photos=((20, 10, 40, 20), (0, 0, 2, 2)))])
+        self.assertEqual([(p.place.page, p.place.box) for p in found.problems], [(1, (150, 100, 300, 200))])
+        self.assertIn("took this for a picture", found.problems[0].detail)
 
     def test_invisible_text_over_a_picture_is_not_certain(self):
         found = read_pdf(self.scanned(text="3 Tr " + line("Keep every copy", 20, 150)))
-        self.assertEqual((said(found), told(found)), (["Keep every copy", SENTENCE], [(1, pdf.UNDER)]))
+        self.assertEqual((said(found), told(found)), (["Keep every copy", SENTENCE], [(1, UNTOLD)]))
         self.assertEqual([{p.confidence for p in found.within(x.start, x.end)} for x in found.parts], [{0}, {None}])
 
     def test_pictures_that_can_be_handed_over(self):
@@ -929,6 +943,17 @@ class PictureTests(unittest.TestCase):
             self.assertEqual(b"".join(rows[n + 1:n + wide] for n in range(0, len(rows), wide)), plain, about)
             self.assertEqual(int.from_bytes(found.data[begin + 4 + size:begin + 8 + size], "big"), zlib.crc32(found.data[begin:begin + 4 + size]))
 
+    def test_a_page_from_a_fax(self):
+        """Its data stay as they are, and the frame around them says how they are packed and which value is dark."""
+        def tags(data):
+            count = int.from_bytes(data[8:10], "little")
+            return {int.from_bytes(data[n:n + 2], "little"): int.from_bytes(data[n + 8:n + 12], "little") for n in range(10, 10 + 12 * count, 12)}
+        for params, more, packed, dark in (("/K -1", "", {259: 4, 293: 0}, 0), ("/K 0", "", {259: 3, 292: 0}, 0), ("/K 4", "", {259: 3, 292: 1}, 0), ("/K -1/BlackIs1 true", "", {259: 4, 293: 0}, 1), ("/K -1/BlackIs1 true", "/Decode[1 0]", {259: 4, 293: 0}, 0)):
+            found, = scans(self.scanned(data=b"invented", about=f"/Width 40/Height 20/BitsPerComponent 1/ColorSpace/DeviceGray/Filter/CCITTFaxDecode/DecodeParms<<{params}/Columns 40>>{more}"))
+            self.assertEqual((found.media_type, found.reason, found.data[:4], found.data[-8:]), ("image/tiff", "", b"II*\0", b"invented"))
+            said_ = tags(found.data)
+            self.assertEqual(said_, {256: 40, 257: 20, 258: 1, **packed, 262: dark, 273: len(found.data) - 8, 277: 1, 278: 20, 279: 8})
+
     def test_a_picture_that_was_turned(self):
         for matrix, turn in (("300 0 0 200 0 0", 0), ("0 200 -300 0 300 0", 270), ("-300 0 0 -200 300 200", 180), ("0 -200 300 0 0 200", 90)):
             self.assertEqual([x.turn for x in scans(self.scanned(matrix))], [turn], matrix)
@@ -945,14 +970,14 @@ class PictureTests(unittest.TestCase):
         self.assertEqual(first(paper.file()), 0)
 
     def test_pictures_that_cannot_be_handed_over(self):
-        for about, reason in (("/Filter/CCITTFaxDecode", "CCITTFaxDecode"), ("/Filter/JBIG2Decode", "JBIG2Decode"), ("/Filter/JPXDecode", "JPXDecode"), ("/ColorSpace/DeviceCMYK", "its colours are stored in a way"), ("/Width 4000/Height 4000", "its data ends too early"), ("/Width -1", "its size is not possible")):
+        for about, reason in (("/Filter/CCITTFaxDecode", "its fax data"), ("/Filter/CCITTFaxDecode/DecodeParms<</K -1/Columns 40/EncodedByteAlign true>>", "its fax data"), ("/Filter/JBIG2Decode", "JBIG2Decode"), ("/Filter/JPXDecode", "JPXDecode"), ("/ColorSpace/DeviceCMYK", "its colours are stored in a way"), ("/Width 4000/Height 4000", "its data ends too early"), ("/Width -1", "its size is not possible")):
             whole = about + "".join(x for x in ("/Width 40", "/Height 20", "/BitsPerComponent 8", "/ColorSpace/DeviceGray") if x.split(" ")[0].split("/")[1] not in about)
             data = self.scanned(about=whole)
             found, = scans(data)
             self.assertEqual((found.data, found.media_type), (b"", ""), about)
             self.assertIn(reason, found.reason)
             asked = []
-            told_ = told(read_pdf(data, asked.append))
+            told_ = told(read_pdf(data, lambda data: asked.append(data) or []))
             self.assertEqual((asked, len(told_)), ([], 1))
             self.assertIn(reason, told_[0][1])
 

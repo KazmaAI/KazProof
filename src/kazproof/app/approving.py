@@ -74,6 +74,8 @@ def promote(config: Path, ident: str | None, *, approver: str, label: str = "cle
     with open_store(project, readonly=False, clock=clock) as store:
         now = utc_text(store.clock())
         item = state_of(store, pick(store, ident))
+        if store.from_before(f"{item.id}@1"):
+            raise Conflict("a part of this baseline rests on documents that may not be read any more, so nobody can answer for all of it. Evaluate and freeze again")
         frozen = baseline.open_manifest(store, item.manifest)
         if problems := baseline.differences(store, frozen) or replay(store, frozen):
             raise Conflict(f"the baseline cannot be verified: {problems[0]}")

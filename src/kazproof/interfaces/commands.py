@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, executing, extracting, fixing, grouping, importing, observing, referencing, releasing, reporting, reviewing, sites, skills, surface, tracing, translations, trialing, upcoming, verifying, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, executing, extracting, fixing, grouping, importing, inbox, observing, reading, referencing, releasing, reporting, reviewing, sites, skills, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -19,10 +19,17 @@ def _common(cmd: argparse.ArgumentParser, *, config: bool = True) -> argparse.Ar
     return cmd
 
 
-def _add(group, name: str, text: str, handler, *, config: bool = True) -> argparse.ArgumentParser:
+def _add(group, name: str, text: str, handler, *, config: bool = True, shared: bool = False) -> argparse.ArgumentParser:
+    """`shared` commands only read, so they can also show what somebody else may read."""
     cmd = group.add_parser(name, help=text, description=text, allow_abbrev=False)
     cmd.set_defaults(handler=handler)
+    if shared:
+        _as(cmd)
     return _common(cmd, config=config)
+
+
+def _as(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("--as", dest="shown_to", action="append", default=[], metavar="NAME", help="show only what this person or group may read, repeatable. Everything is evaluated without the rest")
 
 
 def _gate(cmd: argparse.ArgumentParser) -> None:
@@ -136,22 +143,40 @@ def register(commands) -> None:
     cmd.add_argument("source", type=Path)
 
     cmd = _add(commands, "snapshot", "capture configured sources as immutable revisions",
-               lambda a: capture.snapshot(a.config, a.source, state_dir=a.state_dir, actor=a.actor, permissions=a.permissions, retry=a.retry))
+               lambda a: capture.snapshot(a.config, a.source, state_dir=a.state_dir, actor=a.actor, permissions=a.permissions, retry=a.retry, full=a.full))
     cmd.add_argument("--source", action="append", default=[], metavar="ID", help="limit to a source, repeatable")
+    cmd.add_argument("--full", action="store_true", help="other systems: list every document again, although the changes would be enough")
     cmd.add_argument("--retry", action="store_true", help="published sites: only ask for pages that the last capture did not get, and keep the others")
     _permissions(cmd)
     cmd.add_argument("--actor", default="operator")
     cmd = _add(commands, "sources", "list sources with their newest capture and gaps",
-               lambda a: capture.list_sources(a.config, a.source, entries=a.entries, state_dir=a.state_dir))
+               lambda a: capture.list_sources(a.config, a.source, entries=a.entries, state_dir=a.state_dir), shared=True)
     cmd.add_argument("--source", action="append", default=[], metavar="ID")
     cmd.add_argument("--entries", action="store_true", help="include every file, ignored path and gap in the JSON result")
+
+    group = commands.add_parser("connector", help="look after sources that lie in another system",
+                                description="Sources of the kind feed. The documents themselves come in with kazproof snapshot.").add_subparsers(dest="action", required=True)
+    cmd = _add(group, "status", "show how far each scope is known, without asking the other system", lambda a: connectors.status(a.config, a.source, state_dir=a.state_dir))
+    cmd.add_argument("--source", action="append", default=[], metavar="ID")
+    cmd = _add(group, "check", "try with real requests whether a connector keeps the rules that a capture relies on. Nothing is recorded",
+               lambda a: connectors.check(a.config, a.source, permissions=a.permissions, scopes=a.scope, limit=a.limit, pages=a.pages, state_dir=a.state_dir))
+    cmd.add_argument("source", help="configured source of the kind feed")
+    _permissions(cmd, "names the program that may be asked")
+    cmd.add_argument("--scope", action="append", default=[], metavar="NAME", help="try only this scope, repeatable")
+    cmd.add_argument("--limit", type=int, default=500, metavar="N", help="documents to ask for in one page")
+    cmd.add_argument("--pages", type=int, default=200, metavar="N", help="most pages of one list, a longer one is not tried to its end")
 
     cmd = _add(commands, "extract", "read pages into statements and keep earlier evidence and decisions",
                lambda a: extracting.extract(a.config, a.source, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("--source", action="append", default=[], metavar="ID", help="read this source, repeatable. Default is every publication, translation and obligation")
     cmd.add_argument("--actor", default="operator")
+    cmd = _add(commands, "read", "show what was read out of a captured file, with the place of every part and what is missing",
+               lambda a: reading.read(a.config, a.source, a.path, limit=a.limit, state_dir=a.state_dir), shared=True)
+    cmd.add_argument("source", help="configured source")
+    cmd.add_argument("path", help="path of the file inside of the source")
+    cmd.add_argument("--limit", type=int, default=reading.SHOWN, metavar="N", help="number of parts to show, 200 without this")
     cmd = _add(commands, "statements", "list the recorded statements of a page or source with their meaning",
-               lambda a: extracting.statements(a.config, source=a.source, path=a.path, disposition=a.disposition, state_dir=a.state_dir))
+               lambda a: extracting.statements(a.config, source=a.source, path=a.path, disposition=a.disposition, state_dir=a.state_dir), shared=True)
     cmd.add_argument("--source", metavar="ID")
     cmd.add_argument("--path", metavar="PAGE")
     cmd.add_argument("--disposition", choices=["checkable", "procedure", "narrative", "example", "unclassified"])
@@ -191,7 +216,7 @@ def register(commands) -> None:
     cmd.add_argument("--actor", default="operator")
     group = commands.add_parser("review", help="list open review work and record a person's decision",
                                 description="Decide what no rule can decide.").add_subparsers(dest="action", required=True)
-    cmd = _add(group, "list", "show statements that wait for a person", lambda a: reviewing.queue(a.config, state_dir=a.state_dir))
+    cmd = _add(group, "list", "show statements that wait for a person", lambda a: reviewing.queue(a.config, state_dir=a.state_dir), shared=True)
     cmd = _add(group, "decide", "record a decision on the current evidence of a claim or one of its places",
                lambda a: reviewing.decide(a.config, a.id, verdict=a.verdict, reason=a.reason, question=a.question, as_of=a.as_of,
                                           state_dir=a.state_dir, actor=a.actor))
@@ -325,7 +350,7 @@ def register(commands) -> None:
 
     group = commands.add_parser("group", help="decide which findings have one cause and who has to act",
                                 description="Work on causes. No finding is closed here.").add_subparsers(dest="action", required=True)
-    cmd = _add(group, "list", "show causes, and proposals for findings without one", lambda a: grouping.listing(a.config, old=a.all, state_dir=a.state_dir))
+    cmd = _add(group, "list", "show causes, and proposals for findings without one", lambda a: grouping.listing(a.config, old=a.all, state_dir=a.state_dir), shared=True)
     cmd.add_argument("--all", action="store_true", help="also show causes that were merged, split, withdrawn or resolved")
     cmd = _add(group, "confirm", "record a proposed cause, or one that you see in findings of your choice",
                lambda a: grouping.confirm(a.config, a.id, name=a.title, mechanism=a.mechanism, remedy=a.remedy, owner=a.owner, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
@@ -357,9 +382,9 @@ def register(commands) -> None:
     _decided(cmd)
     group = commands.add_parser("fix", help="propose a correction for a cause, try it and let somebody else approve it",
                                 description="Work on corrections. A source is never changed, a patch is a file for you.").add_subparsers(dest="action", required=True)
-    cmd = _add(group, "list", "show corrections, and causes without one", lambda a: fixing.listing(a.config, old=a.all, state_dir=a.state_dir))
+    cmd = _add(group, "list", "show corrections, and causes without one", lambda a: fixing.listing(a.config, old=a.all, state_dir=a.state_dir), shared=True)
     cmd.add_argument("--all", action="store_true", help="also show corrections that were rejected or verified")
-    cmd = _add(group, "show", "show what a correction changes at every place, and its history", lambda a: fixing.show(a.config, a.id, output=a.output, state_dir=a.state_dir))
+    cmd = _add(group, "show", "show what a correction changes at every place, and its history", lambda a: fixing.show(a.config, a.id, output=a.output, state_dir=a.state_dir), shared=True)
     cmd.add_argument("id", help="correction, or its cause")
     cmd.add_argument("--output", type=Path, metavar="FOLDER", help="write the patches there")
     cmd = _add(group, "propose", "write the correction that the evidence asks for and try it on a copy of the state",
@@ -399,17 +424,19 @@ def register(commands) -> None:
     cmd.add_argument("--edited", action="store_true", help="also replace a table that somebody changed by hand")
     cmd.add_argument("--output", type=Path, metavar="FOLDER", help="write the patches there")
     cmd = _add(commands, "next", "show the next pieces of work with their evidence, the gravest first",
-               lambda a: upcoming.upcoming(a.config, limit=a.limit, after=a.after, kinds=a.kind, state_dir=a.state_dir))
+               lambda a: upcoming.upcoming(a.config, limit=a.limit, after=a.after, kinds=a.kind, state_dir=a.state_dir), shared=True)
     cmd.add_argument("--limit", type=int, default=upcoming.SHOWN, metavar="N", help=f"pieces shown at once, at most {upcoming.MOST}. Default is {upcoming.SHOWN}")
     cmd.add_argument("--after", metavar="ID", help="go on after this piece")
     cmd.add_argument("--kind", action="append", default=[], choices=upcoming.KINDS, help="only this kind, repeatable")
+    cmd = _add(commands, "inbox", "show everything that waits for somebody, by the people who own it", lambda a: inbox.inbox(a.config, owner=a.owner, state_dir=a.state_dir), shared=True)
+    cmd.add_argument("--owner", metavar="NAME", help="only what waits for this owner of sources, this side or this person")
     cmd = _add(commands, "explain", "show passages, evidence, alternatives and history of one statement",
-               lambda a: auditing.explain(a.config, a.id, as_of=a.as_of, state_dir=a.state_dir))
+               lambda a: auditing.explain(a.config, a.id, as_of=a.as_of, state_dir=a.state_dir), shared=True)
     cmd.add_argument("id", help="claim, occurrence, decision or finding")
     _moment(cmd, actor=False)
     cmd = _add(commands, "report", "write the result of the last evaluation, or of a baseline, for people and programs",
                lambda a: reporting.report(a.config, output=a.output, formats=a.format, languages=a.words, selection={k: getattr(a, k) for k in reporting.PROPERTIES}, ident=a.baseline, since=a.compared_with, audience=a.audience, fonts=a.font, permissions=a.permissions,
-                                          state_dir=a.state_dir))
+                                          state_dir=a.state_dir), shared=True)
     cmd.add_argument("--font", action="append", default=[], type=Path, metavar="FILE", help="a TrueType font for PDF, used before those of this computer. May be repeated")
     cmd.add_argument("--for", dest="audience", metavar="AUDIENCE", help="write only what the permission file lets this audience see. Needs --output")
     _permissions(cmd, "says what each audience may see, used with --for")
@@ -442,7 +469,7 @@ def register(commands) -> None:
     cmd.add_argument("--with", dest="earlier", default="approved", metavar="BASELINE", help="the earlier state. Default is approved, which is the approval that counts now")
     cmd.add_argument("--limit", type=int, metavar="NUMBER", help="show at most this many entries of each list, 1 to 100")
     _gate(cmd)
-    _add(group, "list", "list baselines and approvals", lambda a: baselines.listing(a.config, state_dir=a.state_dir))
+    _add(group, "list", "list baselines and approvals", lambda a: baselines.listing(a.config, state_dir=a.state_dir), shared=True)
     cmd = _add(group, "promote", "approve a verified baseline as clean, with its exceptions, or for a limited time",
                lambda a: approving.promote(a.config, a.id, approver=a.approver, label=a.label, until=a.until, reason=a.reason, state_dir=a.state_dir))
     rest = cmd.add_argument("id", nargs="?", help="baseline ID, default is the newest state")
@@ -457,7 +484,7 @@ def register(commands) -> None:
     cmd.set_defaults(rest=rest)
     _decided(cmd)
     cmd = _add(commands, "uses", "show what depends on a file, statement or piece of evidence",
-               lambda a: tracing.uses(a.config, a.item, related=a.related, limit=a.limit, state_dir=a.state_dir))
+               lambda a: tracing.uses(a.config, a.item, related=a.related, limit=a.limit, state_dir=a.state_dir), shared=True)
     cmd.add_argument("item", metavar="ITEM", help="SOURCE/PATH or a record ID")
     cmd.add_argument("--limit", type=int, metavar="N", help="only the first N, the nearest first, and how many there are besides")
     cmd.add_argument("--related", action="store_true", help="follow copies, translations, shared topics and causes too")
@@ -505,10 +532,21 @@ def register(commands) -> None:
     group = commands.add_parser("agent", help="let an agent read the same results, without any right to change something",
                                 description="Connect agents that work beside this workspace.").add_subparsers(dest="action", required=True)
     cmd = _add(group, "serve", "answer an agent over standard input and output (Model Context Protocol) until it disconnects", None)
+    _as(cmd)
     cmd = _add(group, "skill", "write a folder with instructions for agents that can use this console", lambda a: skills.write(a.output), config=False)
     cmd.add_argument("--output", type=Path, required=True, metavar="FOLDER", help="where the folder kazproof is put. An existing one is only replaced if nobody changed it")
+    cmd = _add(commands, "access", "show who may read which sources, and the copies that were made for others", lambda a: viewing.access(a.config, a.who, clear=a.clear, state_dir=a.state_dir))
+    rest = cmd.add_argument("who", nargs="*", metavar="NAME", help="show what these people or groups may read together")
+    cmd.set_defaults(rest=rest)
+    cmd.add_argument("--clear", action="store_true", help="remove all copies. They are made again when somebody uses --as")
     _add(commands, "runs", "list imports and other resumable work", lambda a: importing.runs(a.config, state_dir=a.state_dir))
 
 
 def execute(args: argparse.Namespace) -> Outcome:
-    return args.handler(args)
+    if not getattr(args, "shown_to", None):
+        return args.handler(args)
+    args.state_dir = viewing.prepared(args.config, args.shown_to, state_dir=args.state_dir)
+    outcome = args.handler(args)
+    outcome.shown_to = tuple(sorted(set(args.shown_to)))
+    outcome.lines = [f"Only what may be read by {', '.join(outcome.shown_to)}", *outcome.lines]
+    return outcome

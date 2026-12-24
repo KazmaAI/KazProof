@@ -119,6 +119,36 @@ class CaptureTests(RichCase):
         self.assertEqual(Manifest.decode(view.manifest.encode()), view.manifest)
 
 
+class ReadTests(RichCase):
+    """`kazproof read` shows a person what became of a file."""
+
+    def test_parts_places_and_what_is_missing(self):
+        self.write("help/guide.pdf", page(*GUIDE, (3, "1 2 3 4", 70, "p", "A blurred line.")))
+        self.cli("snapshot", self.config)
+        found = self.result("read", self.config, "help", "guide.pdf", code=3)
+        self.assertEqual((found["reader"], found["version"], found["pages"], found["left_out"]), ("test-pages", "1", 3, {"hidden layer": 1}))
+        self.assertEqual(found["problems"], [{"at": "page 2 box 0 0 612 792", "reason": "unsupported", "detail": "the picture has no text"}])
+        self.assertEqual([(x["at"], x["form"], x["text"], x["under"], x.get("confidence")) for x in found["parts"]][1::6], [("page 1 box 72 80 400 92", "paragraph", KEEP, ["Retention"], None), ("page 3 box 1 2 3 4", "paragraph", "A blurred line.", ["Retention"], 70)])
+        shown = self.cli("read", self.config, "help", "guide.pdf", "--limit", "2", code=3)
+        for text in ("8 parts, read as test-pages, 3 pages", "not read: page 2 box 0 0 612 792: the picture has no text", "left out: 1 hidden layer", "1 part with characters that are not certain", "6 more, see --limit"):
+            self.assertIn(text, shown)
+        self.assertIn("page 3 box 1 2 3 4  paragraph  ?70%  A blurred line.", self.cli("read", self.config, "help", "guide.pdf", code=3))
+
+    def test_other_files_and_wrong_names(self):
+        self.write("help/a.md", "# Title\n\nSome [text](b.md).\n")
+        self.write("help/broken.pdf", b"broken")
+        self.cli("read", self.config, "help", "a.md", code=2)
+        self.assertIn("was not captured yet", self.stderr)
+        self.cli("snapshot", self.config)
+        self.assertEqual([(x["at"], x["form"], x["text"]) for x in self.result("read", self.config, "help", "a.md")["parts"]], [("line 1", "heading", "Title"), ("line 3", "paragraph", "Some text.")])
+        self.assertEqual([(x["at"], x["key"], x["text"]) for x in self.result("read", self.config, "product", "limits.json")["parts"]], [("line 1", "days", "30")])
+        self.assertIn("not read: the pages are damaged", self.cli("read", self.config, "help", "broken.pdf", code=3))
+        for more, said in ((("none", "a.md"), "unknown source"), (("help", "none.md"), "has no file none.md"), (("help", "a.md", "--limit", "0"), "--limit expected")):
+            with self.subTest(said):
+                self.cli("read", self.config, *more, code=2)
+                self.assertIn(said, self.stderr)
+
+
 class PlaceTests(RichCase):
     def test_statements_name_the_page_and_the_area(self):
         self.extracted()

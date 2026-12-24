@@ -116,7 +116,7 @@ class Publication:
     @cached_property
     def pages(self) -> dict[str, Address]:
         """Every written page that has an address."""
-        return {p: found for p in self.source.entries if self.source.is_document(p) and (found := self.address(p)) is not None}
+        return {p: found for p in self.source.entries if self.source.is_page(p) and (found := self.address(p)) is not None}
 
     @cached_property
     def origins(self) -> dict[str, list[str]]:
@@ -161,7 +161,7 @@ class Publication:
     def notes(self) -> list[dict[str, str]]:
         """What the description of the site leaves open."""
         site, found = self.site, []
-        lost = [p for p in self.source.entries if self.source.is_document(p) and p not in self.pages]
+        lost = [p for p in self.source.entries if self.source.is_page(p) and p not in self.pages]
         if lost:
             found.append({"source": site.source, "subject": f"site {site.id}", "reason": "no_address", "detail": f"{len(lost)} written page{'s' if len(lost) > 1 else ''} without a route, such as {lost[0]}"})
         if not self.pages:

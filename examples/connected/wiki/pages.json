@@ -1,0 +1,8 @@
+{
+ "position": 3,
+ "log": [
+  {"position": 1, "id": "page-101", "version": 1, "state": "present", "path": "keep.md", "text": "# Keep records\n\nRecords are kept for 30 days.\n"},
+  {"position": 2, "id": "page-102", "version": 1, "state": "present", "path": "share.md", "text": "# Share a list\n\nA list can be shared with 5 people.\n"},
+  {"position": 3, "id": "page-103", "version": 1, "state": "present", "path": "start.md", "text": "# Start\n\nOpen the list and add a record.\n"}
+ ]
+}

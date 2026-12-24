@@ -91,10 +91,35 @@ class StructuredTests(unittest.TestCase):
         self.check('plan,price\nbasic,"5,00"\n', "text/csv", "[plan=basic].price", "5,00", '"5,00"')
         self.assertEqual(lookup(parse(JSON, "application/json"), "plans[id=none].days"), [])
 
+    def test_yaml_text_over_several_lines(self):
+        for text, wanted in (("a: one\n  two\n\n  three # c\nb: 1\n", {"a": "one two\nthree", "b": 1}), ("a: 30\n  days\n", {"a": "30 days"}), ("- one\n  two\n- 3\n", ["one two", 3]),
+                             ("a: 'it''s\n  so' # c\n", {"a": "it's so"}), ('a: "one\\\n   \\ two\n  three\\n"\n', {"a": "one two three\n"}), ('a: "\\x41\\u0628\\U0001F600\\e"\n', {"a": "A\u0628\U0001f600\x1b"}),
+                             ("a: 'x: y\n\n  # no comment'\n", {"a": "x: y\n# no comment"}), ("a:\n  b: one\n     two\n  c: 2\n", {"a": {"b": "one two", "c": 2}})):
+            with self.subTest(text):
+                node = parse(text, "application/yaml")
+                self.assertEqual(node.plain(), wanted)
+        text = "a: |\n  ---\n  # x\n  \tb: 1\n  %d\n  ...\nc: 2\n"  # Marks of a file mean nothing inside of a text.
+        self.assertEqual(parse(text, "application/yaml").plain(), {"a": "---\n# x\n\tb: 1\n%d\n...\n", "c": 2})
+        node = parse("a: one\n  two # c\nb: 1\n", "application/yaml").members["a"]
+        self.assertEqual("a: one\n  two # c\nb: 1\n"[node.begin:node.end], "one\n  two")
+
+    def test_random_yaml_matches_an_independent_parser(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("PyYAML is not installed")
+        words = ("Records", "30", "it's", 'say "x"', "a#b", "#c", "x:", "سجل", "-", "50%", "\\", "true", "[a]", "{b}", "a,b", "&c", "*d", "'q'", "end.")
+        for seed in range(400):
+            dice = random.Random(seed)
+            value = {key: "".join(dice.choice(words) + dice.choice((" ", " ", " ", "\n", "\n\n")) for _ in range(dice.randint(1, 25))).strip() for key in ("a", "b")}
+            text = yaml.safe_dump(value, width=dice.choice((20, 40, 80)), allow_unicode=seed % 2 == 0, default_style=dice.choice((None, '"', "'")))
+            with self.subTest(text):
+                self.assertEqual(parse(text, "application/yaml").plain(), value)
+
     def test_unsupported_or_broken_input_is_refused(self):
         for kind, text in [("application/json", '{"a": 1, "a": 2}'), ("application/json", "[1,]"), ("application/json", "[" * 100),
                            ("application/yaml", "a: &x 1\nb: *x\n"), ("application/yaml", "a: !!python/object x\n"), ("application/yaml", "a: 1\na: 2\n"),
-                           ("application/yaml", "a: one\n  two\n"), ("application/yaml", "a:\n\tb: 1\n"), ("application/yaml", "a: 1\n---\nb: 2\n"),
+                           ("application/yaml", "a: one\n  two: 2\n"), ("application/yaml", "a: one # c\n  two\n"), ("application/yaml", "a: 'one\n  two\n"), ("application/yaml", "a: 'x'\n  two\n"), ("application/yaml", 'a: "\\q"\n'), ("application/yaml", "a:\n\tb: 1\n"), ("application/yaml", "a:\n  b: 1\n\tc: 2\n"), ("application/yaml", "a:\n  \tb: 1\n"), ("application/yaml", "a: 1\n---\nb: 2\n"),
                            ("application/toml", "a = "), ("text/csv", "a,b\n1\n"), ("text/csv", "a,a\n1,2\n"), ("text/x-ini", "novalue\n")]:
             with self.subTest(text=text), self.assertRaises(Malformed):
                 parse(text, kind)
@@ -102,7 +127,7 @@ class StructuredTests(unittest.TestCase):
         for kind, text in [("application/json", f'{{"a": {many}}}'), ("application/json", f'{{"a": 1e{many}}}'), ("application/jsonl", f'{{"a": {many}}}\n'), ("application/toml", f"a = {many}\n"), ("application/yaml", f"a: {many}\n"), ("application/yaml", f"a: 1e{many}\n")]:
             with self.subTest(kind=kind, text=text[:12]), self.assertRaisesRegex(Malformed, "cannot be read"):
                 parse(text, kind)
-        for body in (b'<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>', b"<a><b></a>", b""):
+        for body in (b'<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>', b"<a><b></a>", b"", *(b'<?xml version="1.0" encoding="%s"?><a>b</a>' % x for x in (b"no-such-code", b"utf-7", b"shift_jis"))):
             with self.assertRaises(Malformed):
                 parse_xml(body)
 

@@ -8,7 +8,7 @@ from typing import Any
 from ..domain.errors import InvalidInput
 from ..domain.records import Locator
 from ..extract.catalogs import Messages, read_messages
-from ..extract.documents import read
+from ..extract.documents import DOCUMENTS, PAGES, read
 from ..extract.html import Page
 from ..extract.python import Module
 from ..extract.regions import Document
@@ -116,7 +116,12 @@ class View:
         return entry.media_type if entry else None
 
     def is_document(self, path: str) -> bool:
-        return self.media_type(path) in ("text/markdown", "text/html", "text/plain", "text/x-rst") or self.entries[path].transcript is not None
+        """It holds sentences for readers."""
+        return self.media_type(path) in DOCUMENTS or self.entries[path].transcript is not None
+
+    def is_page(self, path: str) -> bool:
+        """A site shows it as a page."""
+        return self.media_type(path) in PAGES
 
     def document(self, path: str) -> Document:
         def build() -> Document:

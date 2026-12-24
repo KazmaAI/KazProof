@@ -6,19 +6,20 @@ What cannot be read is told with its page. Nothing that the file names is opened
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 import re
 from typing import Any
 
 from .direction import RIGHT
-from .layout import Block, Note, Sheet, Word, arrange, leftward, rows, write
+from .layout import UNTOLD, Block, Note, Sheet, Word, arrange, leftward, rows, write
 from .pdf_content import ARTIFACT, Area, Drawn, Matrix, Painter, Picture, Run, around, spoken
 from .pdf_fonts import UNKNOWN
 from .pdf_objects import File, Ref, Stream
 from .pdf_scans import Scan, moved, placed, scan
 from .pdf_tags import MISSED, Key, Part, Tree, merged, wild
 from .pdf_words import Level, blind, seen, words
+from .scans import Recognize, Unrecognized
 from .structured import Malformed
 from .transcript import Place, Scribe, Transcript
 
@@ -26,13 +27,10 @@ VERSION = "1"
 PAGES = 50_000
 FEW = 12  # words beside the picture of a page, such as its number
 OUTLINES = 100  # shapes on a page without letters
-ONLY = "it holds only a picture, so its text has to be recognized first"
-UNDER = "its text lies invisibly over a picture. Another program recognized it, and nobody knows how sure it was"
+ONLY = "the text of this picture was not recognized"
 _BRACKET = re.compile(r"[()\[\]{}«»]")
 KINDS = {"Link": "links", "FileAttachment": "attached files", "Popup": "", "Widget": "", "Text": "comments", "Highlight": "comments", "Underline": "comments", "StrikeOut": "comments", "Squiggly": "comments",
          "Caret": "comments", "Ink": "comments", "FreeText": "comments", "Stamp": "comments", "Screen": "films and sounds", "Movie": "films and sounds", "Sound": "films and sounds", "RichMedia": "films and sounds"}
-
-Recognize = Callable[[Scan], Sheet | None]
 
 
 @dataclass(slots=True)
@@ -49,6 +47,7 @@ class Leaf:
     levels: list[Level] = field(default_factory=list)  # its words, by the direction in which they run
     rules: list[Area] = field(default_factory=list)
     pictures: list[Picture] = field(default_factory=list)
+    photos: list[Area] = field(default_factory=list)  # what the program that recognized a picture took for a picture
     notes: list[Note] = field(default_factory=list)
 
 
@@ -232,7 +231,7 @@ def _unseen(leaf: Leaf, drawn: Drawn) -> None:
         drawn.left["words that are drawn without being seen"] += sum(r.text != " " for r in hidden if id(r) in lost)
         drawn.runs = [r for r in drawn.runs if id(r) not in lost]
     if any(id(r) not in lost and r.text != " " for r in hidden):
-        leaf.notes.append(Note(UNDER, Place(page=leaf.number)))
+        leaf.notes.append(Note(UNTOLD, Place(page=leaf.number)))
 
 
 def _waiting(leaf: Leaf, drawn: Drawn) -> list[Picture]:
@@ -249,16 +248,23 @@ def _recognized(file: File, leaf: Leaf, drawn: Drawn, recognize: Recognize | Non
     found: list[Word] = []
     for picture in _waiting(leaf, drawn):
         given = scan(file, leaf.number, picture.box, picture.source, picture.matrix, leaf.resources)
-        sheet = recognize(given) if recognize and given.data else None
+        sheet, why = None, given.reason
+        if recognize and given.data:
+            try:
+                sheet = next(iter(recognize(given.data)), None)
+                why = "" if sheet else "the program told nothing about it"
+            except Unrecognized as error:
+                why = str(error)
         if sheet is None:
-            leaf.notes.append(Note(ONLY + (f". The picture cannot be handed over, because {given.reason}" if given.reason else ""), Place(page=leaf.number, box=given.box)))
-            scribe.pictures = getattr(scribe, "pictures", 0) + 1
+            leaf.notes.append(Note(ONLY + (f", because {why}" if why else ""), Place(page=leaf.number, box=given.box)))
+            scribe.pictures += bool(given.data)  # Nobody has to try the others again.
             continue
         drawn.pictures.remove(picture)
         drawn.left["pictures in which no text was found"] += not sheet.words
         matrix, large = placed(picture.matrix, sheet.width or given.width, sheet.height or given.height)
         found += [replace(w, box=moved(w.box, matrix), size=w.size * large, base=None, place=None, confidence=0 if w.confidence is None else w.confidence) for w in sheet.words]
         drawn.rules += [moved(r, matrix) for r in sheet.rules]
+        leaf.photos += [moved(x, matrix) for x in sheet.photos]
     return found
 
 
@@ -414,12 +420,12 @@ def _rest(leaf: Leaf, parts: dict[Key, Part], covered: bool, left: Counter[str],
     if not sheets:
         sheets.append(Sheet(leaf.width, leaf.height, (), number=leaf.number))
     sheets[0].pictures = [p.box for p in leaf.pictures if free(p.mark)]
-    sheets[0].notes = leaf.notes
+    sheets[0].photos, sheets[0].notes = leaf.photos, leaf.notes
     return sheets
 
 
 def read_pdf(data: bytes, recognize: Recognize | None = None) -> Transcript:
-    """Read a file. `recognize` is asked for the text of a page that holds only a picture."""
+    """Read a file. `recognize` is asked for the text of pages that hold only a picture."""
     file = File(data)
     scribe = Scribe("pdf", VERSION, unit="page")
     leaves, said = _leaves(file)

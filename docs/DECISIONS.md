@@ -326,6 +326,45 @@ Applies to S03, S10 and S11.
 
 Applies to S03, S08, S10 and S11.
 
+## D039 · A file without lines is read once, and every place names page and position · initial design
+
+24 December 2026. PDF files, office documents, books and scans hold what readers believe, and none of them has a line number. A quote without a place that a person can find is no evidence.
+
+- **Reading happens at the capture and is kept.** The text of such a file is stored beside its bytes, with the name and version of the reader, the place of every part, what could not be read and what was left out on purpose. Statements, evidence and comparisons rest on that text. A later version of a reader makes a new one and never changes what an earlier result rested on.
+- **A place is what a person can look up.** It is a page with a box, a paragraph of a document, a slide with a shape or a cell of a workbook. Positions inside of the stored text stay internal, and no output calls them lines.
+- **Nothing is guessed.** An unknown letter, a table whose columns are not certain, a merged cell or an encrypted file is told with its place. A file that cannot be read stays a gap and is never taken for a deleted one.
+- **The readers are written here.** The packages that could do it bring native code and frequent security updates. The formats are read as data: no macro, script, link or outside reference is followed, and sizes, nesting and compression have limits.
+- **Characters in pictures are recognized by a program that the operator names.** KazProof brings none and starts none without a permission. The program sees one picture at a time. Its text carries its own confidence, and one below 90 percent never decides a statement alone, because a quarter or more of such numbers were wrong when it was measured. Text that was recognized once stays when the permission ends.
+- **Descriptions of web interfaces are documents.** Their texts speak to readers and hold limits that a guide repeats. They have lines, so they keep them. The operations that they list can serve as public names.
+- **Corrections of these files stay with their programs.** A patch changes lines, and these files have none.
+
+Applies to S05, S08 and S11.
+
+## D040 · Another system is read through a program of the operator, and lost rights reach back · initial design
+
+24 December 2026. Documents in a wiki or a help center change, move and lose readers without a word. A checker that asks badly calls a document deleted that still exists, or keeps quoting one that nobody may read any more.
+
+- **A connector is a program or a folder.** One JSON object goes in and one comes out, so it can be written in any language. KazProof brings none for a real product, and a project file cannot start one. The permission file names the program, its scopes, its limits and its end.
+- **Missing is not deleted.** Only the system can say that a document is gone. A document that is missing in a list is asked for by itself, and without a word about it, it counts as withheld.
+- **Versions and positions decide, never the order of arrival.** Pages can come twice, late or in the wrong order. A lost cursor leads to a new list. A list that did not end removes nothing.
+- **Lost rights reach back.** Everything that rests on a withheld document disappears from every answer at once: earlier captures, statements, evidence, decisions, findings and what was approved with them. Numbers that would tell how much it was disappear as well. What rests on several documents is shown again as soon as it can be decided without the withheld one.
+- **Nothing is erased for that.** History stays complete, and the records return with the right to read them. This protects answers and reports. It does not protect the files of the workspace from somebody who can open them.
+- **Approving needs the whole.** While something is withheld, nobody can approve a baseline or hand over an export, because nobody could check it.
+- **A connector is tried before it is trusted.** `connector check` compares its answers with each other and stores nothing. It cannot find out whether a promise about the other system is true, and it says so.
+
+Applies to S11.
+
+## D041 · Only the operator says where a folder outside of the project lies · initial design
+
+24 December 2026. Until now every source had to lie below the project file. A check of documents and a product that have their own places needed copies of them.
+
+- **The project says that a source lies elsewhere, and the permission file says where.** A project file can come from somebody else. If it could name any folder, opening a stranger's project could bring private files into a report.
+- **Nothing else changes.** The folder is read like any other and never written. Its path is not kept, so results are the same on another computer.
+- **Without the permission the last capture counts for some days**, as for a published site, and the result says that nothing was read.
+- **Folders that hold the project itself are refused**, because the state and the reports would then be read as documents.
+
+Applies to S02 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

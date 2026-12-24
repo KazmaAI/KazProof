@@ -10,6 +10,7 @@ from typing import Any, Literal
 from ..domain.errors import InvalidInput, UnsupportedSchema
 from ..domain.records import Blob, Gap, RelativePath
 from ..domain.wire import Count, Structure, Text, build, canonical, digest_bytes, loads, plain
+from ..extract.api import api_type
 
 FORMAT = "kazproof.snapshot-manifest"
 SCHEMA = 1
@@ -22,10 +23,14 @@ _TYPES = {".md": "text/markdown", ".markdown": "text/markdown", ".mdx": "text/ma
           ".jsonl": "application/jsonl", ".toml": "application/toml", ".yaml": "application/yaml", ".yml": "application/yaml",
           ".csv": "text/csv", ".tsv": "text/tab-separated-values", ".ini": "text/x-ini", ".cfg": "text/x-ini",
           ".properties": "text/x-java-properties", ".env": "text/x-env", ".py": "text/x-python", ".xml": "application/xml",
-          ".pdf": "application/pdf", ".sh": "text/x-shellscript",
-          ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"}
+          ".pdf": "application/pdf", ".hocr": "text/vnd.hocr+html", ".sh": "text/x-shellscript",
+          **{f".{end}": f"application/vnd.openxmlformats-officedocument.{kind}" for end, kind in (
+              ("docx", "wordprocessingml.document"), ("dotx", "wordprocessingml.template"), ("xlsx", "spreadsheetml.sheet"), ("xltx", "spreadsheetml.template"),
+              ("pptx", "presentationml.presentation"), ("potx", "presentationml.template"), ("ppsx", "presentationml.slideshow"))},
+          **{f".{end}": f"application/vnd.ms-{kind}.macroenabled.12" for end, kind in (
+              ("docm", "word.document"), ("dotm", "word.template"), ("xlsm", "excel.sheet"), ("xltm", "excel.template"), ("xlsb", "excel.sheet.binary"),
+              ("pptm", "powerpoint.presentation"), ("potm", "powerpoint.template"), ("ppsm", "powerpoint.slideshow"))},
+          ".doc": "application/msword", ".xls": "application/vnd.ms-excel", ".ppt": "application/vnd.ms-powerpoint"}
 
 
 def media_type(path: str) -> str:
@@ -46,6 +51,7 @@ class Entry(Structure):
     language: Text | None = None
     detail: str = ""
     address: Text | None = None  # where a site shows it, if the path does not say so
+    readers: tuple[Text, ...] | None = None  # who may read it, if the system that it comes from tells
     transcript: Blob | None = None  # the text that was read out of a file without lines, with its places
 
     def check(self) -> None:
@@ -88,7 +94,7 @@ class Manifest(Structure):
 
     def encode(self) -> bytes:
         """Fields that only some adapters use are left out if they are empty."""
-        rows = [{k: v for k, v in plain(e).items() if v is not None or k not in ("address", "transcript")} for e in self.entries]
+        rows = [{k: v for k, v in plain(e).items() if v is not None or k not in ("address", "readers", "transcript")} for e in self.entries]
         return canonical({"format": FORMAT, "schema": SCHEMA,
                           **{f.name: value for f in fields(self) if (value := getattr(self, f.name)) is not None}, "entries": rows}).encode("utf-8")
 
@@ -119,7 +125,7 @@ def content_entry(path: str, data: bytes, language: str, sink: Sink, media: str 
         return Entry(path=path, status="pointer", size=len(data), detail="large file pointer without its content")
     wide = data.startswith((b"\xff\xfe", b"\xfe\xff"))
     status = "binary" if b"\0" in data[:8192] and not wide else "captured"
-    return Entry(path=path, status=status, blob=sink(data), size=len(data), media_type=media or media_type(path), language=language)
+    return Entry(path=path, status=status, blob=sink(data), size=len(data), media_type=api_type(data, media or media_type(path)), language=language)
 
 
 def entry_gaps(entries: list[Entry]) -> list[Gap]:

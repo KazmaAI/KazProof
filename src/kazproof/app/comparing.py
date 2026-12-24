@@ -179,9 +179,9 @@ def _alone(pages: Collection, result: Compared, moment: str, governed_: list[tup
 def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compared:
     """Compare again if a statement, a rule, a name or a date changed anything. Otherwise nothing is read or written."""
     result, glossary = Compared(), Glossary(project.terms)
-    basis = {"engine": f"{VERSION}.{figures.VERSION}", "policy": policy_digest(project), "terms": digest(glossary.wire), "statements": store.last_change(affected.AUTHORED, ignoring=affected.EVALUATION)}
+    basis = {"engine": f"{VERSION}.{figures.VERSION}", "policy": policy_digest(project), "terms": digest(glossary.wire), "statements": store.last_change(affected.AUTHORED, ignoring=affected.EVALUATION), "withheld": store.mark}
     last = compared(store)
-    if last is not None and all(last.stats[k] == v for k, v in basis.items()) and last.stats["moment"] <= moment and (last.stats["until"] is None or moment < last.stats["until"]):
+    if last is not None and all(plain(last.stats.get(k)) == v for k, v in basis.items()) and last.stats["moment"] <= moment and (last.stats["until"] is None or moment < last.stats["until"]):
         for name in SAVED:
             setattr(result, name, plain(last.stats[name]))
         return result

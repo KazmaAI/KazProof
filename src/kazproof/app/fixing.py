@@ -20,7 +20,7 @@ from ..review.rewrite import Unwritable
 from ..storage.folder import replace_all
 from ..storage.store import Change, Clock, Store, system_clock
 from .capture import current_view, latest_snapshot
-from .following import evaluated, followed
+from .following import followed, last_evaluation
 from .grouping import active, agreed, editors, fixes, given
 from .outcome import Outcome, count
 from .rehearsing import Rehearsal, rehearse, successor
@@ -50,9 +50,7 @@ class Draft:
 
 def _current(store: Store, project: Project) -> dict[str, Any]:
     """The last evaluation, if it knows the newest captures. A proposal for old findings would be a guess."""
-    last = evaluated(store)
-    if last is None:
-        raise Conflict("nothing was evaluated yet, run kazproof audit first")
+    last = last_evaluation(store)
     now = {s.id: v.id if (v := latest_snapshot(store, r.named_id("source", s.id))) else None for s in project.sources}
     if last["snapshots"] != now:
         raise Conflict("the sources were captured again after the last evaluation, run kazproof watch first")

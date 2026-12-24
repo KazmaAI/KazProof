@@ -87,7 +87,7 @@ class Writer:
         notes = [{"level": "warning", "message": message("The audit is incomplete. More may be wrong than these results show.")}] if not report.complete else []
         about = {"moment": report.moment, "complete": report.complete, "baseline": report.baseline.id if report.baseline else None, "comparedWith": report.since.id if report.since else None, "selection": {k: list(x) for k, x in report.selection.items()},
                  "leftOutBySelection": dict(report.left_out), "notInThisFile": {k: n for k, n in left.items() if n}, "sources": [{"name": s.name, **({"revision": s.revision} if s.revision else {})} for s in report.sources],
-                 **({"audience": report.shared.audience, "leftOutForAudience": list(report.shared.hidden)} if report.shared else {})}
+                 **({"shownTo": list(report.shown_to)} if report.shown_to else {}), **({"audience": report.shared.audience, "leftOutForAudience": list(report.shared.hidden)} if report.shared else {})}
         used = dict.fromkeys(x.spot.source for f in self.shown for x in (*(self.places[p] for p in f.places), *(self.proofs[e] for a in f.answers for e in self.answers[a].evidence)))
         return {"tool": {"driver": {"name": "KazProof", "version": report.release, "rules": list(map(self.rule, self.types))}}, "automationDetails": {"id": f"kazproof/{quote(report.project, safe='')}/"},
                 "invocations": [{"executionSuccessful": True, **({"toolExecutionNotifications": notes} if notes else {})}], "originalUriBaseIds": {name: {"description": message(f"The root folder or address of the source {name}." if name != TOP else "The top folder of the repository.")} for name in dict.fromkeys(TOP if x in self.roots else x for x in used)},

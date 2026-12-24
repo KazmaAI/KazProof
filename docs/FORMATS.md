@@ -32,7 +32,7 @@ Some rules hold for every writer, including imports and tests.
 
 `dims` maps a dimension to its values. The dimensions are product, plan, version, edition, region, jurisdiction, language, audience, tenant and platform. `*` means any. A version can be `2`, `2.x` or a range such as `>=2 <3`. A missing dimension is unknown and never counts as a match. `effective_from` is included and `effective_to` is excluded.
 
-## Workspace state, format 6
+## Workspace state, format 7
 
 The state directory holds `kazproof.sqlite3`, `blobs/`, `backups/` and a `.gitignore` that excludes everything. Its format number is separate from the wire schema.
 
@@ -46,7 +46,7 @@ The state directory holds `kazproof.sqlite3`, `blobs/`, `backups/` and a `.gitig
 
 One writer works at a time. Readers keep the last committed view. An interrupted change, migration, backup or restore leaves the previous state. `kazproof workspace check` reports every inconsistency, `workspace backup` writes a verified copy, `workspace restore` accepts only a complete one and `workspace upgrade` saves the old database before it migrates.
 
-Format 5 added lookups for interface selectors and for the files behind a piece of evidence, format 6 one for the pages of a site. `workspace upgrade` rebuilds them and changes no revision.
+Format 5 added lookups for interface selectors and for the files behind a piece of evidence, format 6 one for the pages of a site. Format 7 added what is known about [connected systems](#connected-systems): how far each scope was read, the newest version of every document and which ones are withheld. `workspace upgrade` rebuilds the lookups and changes no revision.
 
 The event chain detects edits and gaps. It cannot detect that the newest events were cut off together with their index, unless you compare with the last event digest in a backup. The chain is not a signature, so somebody with write access could rebuild all of it.
 
@@ -56,6 +56,7 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 
 | Key | Meaning | Default |
 | --- | --- | --- |
+| `elsewhere`, `max_age_days` | `elsewhere = true` instead of `root`: the folder lies outside of the project, see [below](#folders-outside-of-the-project) | |
 | `include`, `exclude` | Path patterns. `*` stays in one directory, `**` crosses directories | everything, nothing |
 | `revision` | Branch, tag or commit of a `git` source. Only committed content is read | `HEAD` |
 | `max_file_bytes` | Larger files become a gap | 20 MiB |
@@ -63,8 +64,31 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 | `language`, `locales` | Language of the source, and patterns per language | first project language |
 | `scope`, `effective_from`, `effective_to` | Applicability inherited by everything in the source | unknown |
 | `approval`, `owner`, `readers` | Approval state, responsible person or team, permitted principals | unstated, none, unrestricted |
+| `scopes`, `accept_hidden`, `relist_days`, `max_age_days` | Only for the kind `feed`, see [below](#connected-systems) | |
+| `scans` | Path patterns of pictures that are pages, such as `scans/**`. Every other picture only illustrates something. Their text is a gap until a program [may recognize it](#recognition-of-scanned-pages) | none |
 
 A `git` source may use the root `.`, because it reads committed objects and never the working copy.
+
+### Folders outside of the project
+
+A `root` always lies below the project file. Documents and products often have their own place, so a source of the kind `files`, `html` or `git` can say `elsewhere = true` instead. A project can come from anybody, so it cannot say where that is. You do, in a [permission file](#published-sites-and-permissions) that lies outside of the project:
+
+```toml
+schema = 1
+project = "sample-help"
+
+[[folder]]
+source = "docs"
+path = "C:/work/help/docs"
+```
+
+| Key of `[[folder]]` | Meaning | Default |
+| --- | --- | --- |
+| `source` | The source that lies there | required |
+| `path` | The whole path of the folder, on Windows with `/` or in single quotes | required |
+| `until` | The last day in UTC, or an exact time | no end |
+
+Commands that read sources then need `--permissions FILE`. Without it the last capture counts until it is older than `max_age_days`, which is 7 unless you choose a number up to 3,650. The folder is only read. Its path stands in no record and no report. It cannot hold the state or the reports of the project or overlap with another source, except for a `git` source, which reads only committed content.
 
 ### Published sites and permissions
 
@@ -173,13 +197,106 @@ until = "2027-08-31"
 | `memory`, `disk` | MiB of memory, and MiB in each of the two folders that can be written. These files lie in the memory | 512, 64 |
 | `processes`, `output` | The most processes, and the most KiB that may come back | 64, 256 |
 
+#### Recognition of scanned pages
+
+`[[recognition]]` names a program that may recognize the text in pictures: files that match `scans` of their source, and pages of a document that hold only a picture. KazProof brings no such program and never looks for one.
+
+```toml
+[[recognition]]
+name = "tesseract"
+command = ["/usr/bin/tesseract", "stdin", "stdout", "-l", "eng+ara", "hocr"]
+sources = ["archive"]
+until = "2027-08-31"
+```
+
+| Key of `[[recognition]]` | Meaning | Default |
+| --- | --- | --- |
+| `name` | Its name in the results. With another name or command every picture is read again | required |
+| `command` | The whole path of a program and its arguments. It gets one picture as its input and answers with hOCR. It lies outside of the project, and it runs with your rights in an empty folder | required |
+| `sources` | The sources whose pictures it may see. A source belongs to one program | required |
+| `until` | The last day in UTC, or an exact time | required |
+| `seconds` | The longest time for one picture, up to 540 | 60 |
+| `pictures` | The most pictures in one run, up to 100,000. The next capture goes on with the rest. A file with more pictures than that is never read | 100 |
+
+`snapshot` and every command that captures sources read a picture once. The text stays when the permission ends. If the program fails, the picture stays a gap with the reason, and a text that was recognized earlier is kept.
+
+#### Connected systems
+
+A source of the kind `feed` gets its documents from a [connector](CONNECTORS.md): a program that `[[connection]]` allows, or a folder with pages that somebody exported.
+
+| Key of the source | Meaning | Default |
+| --- | --- | --- |
+| `scopes` | The parts of the other system that are read. The connector knows what they mean | required |
+| `root` | A folder in the project with exported pages. Then no program is started and no permission is needed | none |
+| `accept_hidden` | Documents that the connector may not read are no gap. They stay withheld | `false` |
+| `relist_days` | After this everything is listed again, although changes could be asked for, up to 3,650. This finds what a connector forgot. It does not apply to a folder | 30 |
+| `max_age_days` | After this the last capture is a gap for every command that does not read the system again, up to 3,650 | 7 |
+
+```toml
+[[connection]]
+name = "wiki-reader"
+source = "wiki"
+scopes = ["help"]
+command = ["/usr/bin/python3", "/home/kim/wiki/connector.py"]
+until = "2027-08-31"
+keys = ["WIKI_TOKEN"]
+```
+
+| Key of `[[connection]]` | Meaning | Default |
+| --- | --- | --- |
+| `name` | Its name in results and in the history | required |
+| `command` | The whole path of a program and its arguments. It lies outside of the project and runs with your rights | required |
+| `source`, `scopes` | The source that it serves, and what it may read for it. A source belongs to one program | required |
+| `until` | The last day in UTC, or an exact time | required |
+| `keys` | Names of environment variables that the program gets, never a secret itself. It sees no other variable except those that a program needs to start | none |
+| `seconds` | The longest time for one page, up to 540 | 60 |
+| `requests`, `minutes` | The most requests and the longest time of one capture, up to 1,000,000 and 1,440. What was read until then is kept, and the next capture goes on | 1000, 30 |
+| `rate` | The most requests in a minute, up to 6,000. 0 is no limit | 0 |
+
+`snapshot --full` lists everything again. `connector status CONFIG [--source ID]` reads nothing. It returns for each source `by` (`program` or `folder`), `documents`, `withheld` (only whether, never how many) and `scopes` with `state` (`current`, `unread`, `incomplete`, `waiting` or `denied`), `known_until` and `listed_at`. `connector check CONFIG SOURCE` returns `rules` with `scope`, `rule`, `result` (`ok`, `failed` or `not tested`) and `detail`. It exits with 1 if a rule was broken and with 3 if a scope could not be read.
+
+A request and its answer are one JSON object each, in UTF-8. An answer has at most 64 MiB.
+
+| Field of a request | Content |
+| --- | --- |
+| `format`, `schema` | `kazproof.connector-request`, 1 |
+| `scope`, `ask` | What is asked: `full`, `changes` or `content` |
+| `cursor` | What `next` or `resume` of an earlier page said. A new `full` list has none |
+| `ids` | Only for `content`: the documents that are wanted |
+| `limit` | The most documents in the answer |
+
+| Field of a page | Content |
+| --- | --- |
+| `format`, `schema` | `kazproof.connector-page`, 1 |
+| `scope`, `ask`, `cursor` | As in the request, so that a late answer is never taken for another one |
+| `position` | The number of the state of the system that the page speaks about. It never falls and is the same for all scopes |
+| `items` | The documents, at most 1,000 |
+| `next` or `resume` | The cursor of the following page, or on the last page the one with which later changes are asked for. At most 4,096 characters. `content` has neither |
+| `stable`, `names_hidden` | Promises about a full list, see [the guide](CONNECTORS.md#write-a-connector) |
+| `error` | Instead of documents: `busy`, `expired` (the cursor), `denied` (the whole scope) or `failed` |
+| `retry_after`, `detail` | Seconds to wait if it is `busy`, and a sentence for the operator that is never stored |
+| `at` | When the system was in this state, if that is not now. Pages in a folder need it, because nobody could tell their age otherwise |
+
+| Field of a document | Content |
+| --- | --- |
+| `id`, `version` | The ID stays the same if the document is moved. The version rises with every change of its content |
+| `state` | `present`, `deleted` or `hidden`. The last two have nothing else but a position |
+| `path` | Its place and name in the source, with an ending such as `.md` that tells its type |
+| `text` or `base64` | The content. If both are missing, it is asked for as soon as this version is not known yet |
+| `media_type`, `language`, `address`, `readers` | Its type, language, the address for people and who may read it, if the system knows |
+| `position` | When this happened, if it is earlier than the position of the page |
+
+Pages in a folder are files ending in `.json`. Their names mean nothing. The newest answer to the same request counts, and a damaged page makes the capture incomplete.
+
+A withheld document takes everything with it that rests on it, in every command. A snapshot with withheld documents has the gap `withheld`. A baseline has `"withheld": true` if it was approved for more than can be shown now, and then only its label and its dates are told.
+
 An unknown key is an error. The history of the workspace names the digest of the file that allowed a capture or a request, and not its content.
 
 Optional tables name lists of public names and exceptions from them.
 
 | Table | Keys |
 | --- | --- |
-| `[[registries]]` | `id`, `source`, `path` (a pattern), `names` (`keys`, `symbols`, `headings` or `files`, default `keys`) and `key`, the table or list that holds the names. A list can hold strings, or rows with `name`, `id` or `key`. A row with `internal = true`, `hidden = true` or `public = false` is not public |
+| `[[registries]]` | `id`, `source`, `path` (a pattern), `names` (`keys`, `symbols`, `headings`, `files` or `operations`, default `keys`) and `key`, the table or list that holds the names. `operations` are the calls of an OpenAPI or Swagger description, such as `GET /records/{id}`. A page names one if it writes the method and the path, also with the address of a server or another name for a parameter. A list can hold strings, or rows with `name`, `id` or `key`. A row with `internal = true`, `hidden = true` or `public = false` is not public |
 | `[[internal]]` | `id`, `names` and `reason`. `records dump` covers the command and everything below it, `records * --trace` the option in every command, `settings retention` everything below that entry |
 
 ```toml
@@ -432,10 +549,10 @@ A recorded run supports a figure only if it measured the same thing. If the sent
 | --- | --- | --- |
 | top level | `schema`, `project` | `project` is optional and must match the configuration |
 | `[[selectors]]` | `id`, `source`, `path`, one of `key`, `lines`, `quote`, or none for the whole file, `form`, `context`, `scope`, `effective_from`, `effective_to`, `dependency`, `limit` | Names the place that decides a claim. `limit` is `maximum` or `minimum` if the value of a `key`, `symbol` or `cell` is one and its name does not say so |
-| `[[claims]]` | `id`, `text`, `language`, `subject` with `operator`, `value`, `unit`, `modality`, `polarity`, `quantifier`, `conditions`, `exceptions`, `context`, `scope`, `effective_from`, `effective_to`, `question` or `questions`, `evidence`, `context_evidence`, `disposition` | `evidence` lists selector IDs |
-| `[[claims.occurrences]]` | `source`, `path`, `id`, `quote`, `line`, `heading`, `language`, `edition`, `state`, `translation_of`, `copy_of` | `quote` defaults to the claim text |
+| `[[claims]]` | `id`, `text`, `language`, `subject` with `operator`, `value`, `unit`, `modality`, `polarity`, `quantifier`, `conditions`, `exceptions`, `context`, `scope`, `effective_from`, `effective_to`, `question` or `questions`, `evidence`, `context_evidence`, `disposition` | `evidence` lists selector IDs. `unit` is a word or sign of the language of the claim, so `day`, `days` and `d` mean the same |
+| `[[claims.occurrences]]` | `source`, `path`, `id`, `quote`, `line`, `page`, `heading`, `language`, `edition`, `state`, `translation_of`, `copy_of` | `quote` defaults to the claim text |
 
-An occurrence is `resolved` only when its quote matches exactly one place in the newest snapshot. White space and invisible direction marks are ignored, wording is not. Several matches give `ambiguous`, none gives `missing`, an unread file gives `inaccessible`, and the command exits with 3. Add `line` to choose between matches. Running the command again writes only what changed. An occurrence that was removed from the file is marked `removed` and keeps its history. Evidence that a claim no longer names is no longer used. What a person linked with `review link` stays.
+An occurrence is `resolved` only when its quote matches exactly one place in the newest snapshot. White space and invisible direction marks are ignored, wording is not. Several matches give `ambiguous`, none gives `missing`, an unread file gives `inaccessible`, and the command exits with 3. Add `line` to choose between matches, or `page` in a file that has pages and no lines. Running the command again writes only what changed. An occurrence that was removed from the file is marked `removed` and keeps its history. Evidence that a claim no longer names is no longer used. What a person linked with `review link` stays.
 
 The file can be recorded before or after `kazproof extract`, with the same result. A sentence that the file names is not counted a second time as an extracted statement, unless a person already linked evidence to that one. A sentence that the file no longer names is read from the page again.
 
@@ -451,9 +568,9 @@ Optional `severity` (Critical, High, Medium, Low) and `impact` on a claim descri
 | `lines`, `bytes` | A range that is followed when the file changes | `lines = [4, 6]` |
 | `heading` | A section by its heading path | `Settings > Retention` |
 | `element` | An HTML element by a simple selector | `table#prices td.amount` |
-| `cell` | A table cell by row and column name | `Basic \| Price` |
+| `cell` | A table cell by row and column name, or the name of a cell in a workbook | `Basic \| Price`, `Prices!B4` |
 | `receipt` | A recorded test or measurement by name | `export.speed` |
-| `inventory` | All `files`, `keys`, `symbols` or `headings` under a path pattern | path `config/*.toml`, key `files` |
+| `inventory` | All `files`, `keys`, `symbols`, `headings` or `operations` under a path pattern | path `config/*.toml`, key `files` |
 | `absence` | Proof that `quote:`, `key:`, `symbol:` or `file:` matches nothing | `file:legacy/**` |
 | `file` | The whole file | |
 | `interface` | A command or an option of a program. Its content is what the code defines, so moved lines or comments change nothing | `records export --days` |
@@ -461,7 +578,7 @@ Optional `severity` (Critical, High, Medium, Low) and `impact` on a claim descri
 | `statement` | A statement of a governing document. Created by `review accept`, not in a claims file | |
 | `counterpart` | A page of a site and the written page behind it. Created from `[[sites]]`, not in a claims file | |
 
-YAML is read as a documented subset: block and flow collections, quoted and plain scalars, literal and folded blocks and comments. Anchors, aliases, tags and merge keys are refused with their position, never guessed. Python values are read only from literals.
+YAML is read as a documented subset: block and flow collections, quoted and plain scalars that may go on in the next lines, literal and folded blocks and comments. A flow collection stands on one line. Anchors, aliases, tags and merge keys are refused with their position, never guessed. Python values are read only from literals.
 
 ## Change report
 

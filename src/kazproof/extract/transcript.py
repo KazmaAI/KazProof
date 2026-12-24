@@ -102,6 +102,8 @@ class Transcript:
     unit: str = ""  # what `page` counts: page, slide or nothing
     pages: int = 0
     failed: str = ""  # why nothing at all could be read
+    pictures: int = 0  # pictures of text that nobody recognized so far
+    recognizer: str = ""  # which program recognized the others, as the operator calls it
 
     # Places ---------------------------------------------------------------------------------
 
@@ -112,7 +114,8 @@ class Transcript:
     def within(self, start: int, end: int) -> list[Place]:
         first = max(0, bisect_right(self._starts, start) - 1)
         found = []
-        for low, high, place in self.places[first:]:
+        for at in range(first, len(self.places)):  # A slice would copy the rest of the file for every part.
+            low, high, place = self.places[at]
             if low >= max(end, start + 1):
                 break
             if high > start:
@@ -145,6 +148,8 @@ class Transcript:
         """The same shape as every other page, so that later steps need not know the format."""
         outline, blocks = Outline(), []
         for part in self.parts:
+            if part.attrs.get("apart"):
+                outline = Outline()
             said = self.text[part.start:part.end]
             chain = outline.enter(part.attrs["level"], squash(said)) if part.form == "heading" else outline.chain
             page = next((p.page for p in self.within(part.start, part.end) if p.page), None)
@@ -166,7 +171,8 @@ class Transcript:
         def place(item: Place) -> list[Any]:
             return [item.where, item.page, list(item.box) if item.box else None, item.confidence]
         return canonical({
-            "format": FORMAT, "schema": SCHEMA, "reader": self.reader, "version": self.version, "unit": self.unit, "pages": self.pages, "failed": self.failed, "text": self.text,
+            "format": FORMAT, "schema": SCHEMA, "reader": self.reader, "version": self.version, "unit": self.unit, "pages": self.pages, "failed": self.failed,
+            "pictures": self.pictures, "recognizer": self.recognizer, "text": self.text,
             "parts": [[p.form, p.start, p.end, dict(p.attrs), [list(c) for c in p.codes]] for p in self.parts],
             "places": [[start, end, *place(item)] for start, end, item in self.places],
             "problems": [[p.reason, p.detail, p.at, *place(p.place)] for p in self.problems], "left_out": dict(self.left_out)}).encode("utf-8")
@@ -185,7 +191,8 @@ class Transcript:
                          tuple(Part(_text(f), _within(s, 0, len(text)), _within(e, s, len(text)), _table(a), tuple((_within(x, 0, e - s), _within(y, x, e - s)) for x, y in c)) for f, s, e, a, c in value["parts"]),
                          tuple((_within(s, 0, len(text)), _within(e, s, len(text)), _place(p)) for s, e, *p in value["places"]),
                          tuple(Problem(_text(reason), _text(detail), _place(p), _within(at, 0, len(text))) for reason, detail, at, *p in value["problems"]),
-                         {_text(k): _within(n, 0, 10**12) for k, n in _table(value["left_out"]).items()}, _text(value["unit"]), _within(value["pages"], 0, 10**9), _text(value["failed"]))
+                         {_text(k): _within(n, 0, 10**12) for k, n in _table(value["left_out"]).items()}, _text(value["unit"]), _within(value["pages"], 0, 10**9), _text(value["failed"]),
+                         _within(value["pictures"], 0, 10**9), _text(value["recognizer"]))
         except (KeyError, TypeError, ValueError):
             raise InvalidInput("the transcript is damaged") from None
         starts = [p.start for p in result.parts], [s for s, _, _ in result.places]
@@ -233,6 +240,8 @@ class Scribe:
     def __init__(self, reader: str, version: str, *, unit: str = ""):
         self.reader, self.version, self.unit = reader, version, unit
         self.length, self.tables, self.lists = 0, 0, 0
+        self.pictures = 0  # that show text which was not recognized
+        self._apart = False
         self.lines: list[str] = []
         self.parts: list[Part] = []
         self.places: list[tuple[int, int, Place]] = []
@@ -281,18 +290,25 @@ class Scribe:
             return False
         if self.length + size > LONGEST or len(self.parts) >= MOST:
             raise TooMuch(f"it holds more than {LONGEST:,} characters or {MOST:,} parts")
+        if self._apart:
+            attrs, self._apart = {**attrs, "apart": True}, False
         self.parts.append(Part(form, begin, begin + size, {k: v for k, v in attrs.items() if v is not None}, tuple(codes)))
         self.lines.append(text)
         self.length += size + 1
         return True
 
-    def heading(self, level: int, pieces: Iterable[Piece]) -> bool:
-        return self.add("heading", pieces, level=max(1, min(level, 9)))
+    def apart(self) -> None:
+        """What follows stands under none of the headings so far, such as a slide without a title."""
+        self._apart = True
 
-    def item(self, pieces: Iterable[Piece], *, group: int, depth: int = 1, number: int | None = None, within: int | None = None) -> int:
-        """One entry of a list. `group` names the list, and `within` is what this returned for the entry around it."""
+    def heading(self, level: int, pieces: Iterable[Piece], *, label: str | None = None) -> bool:
+        """`label` is the number that a program shows in front and that the text does not hold, such as 2.1."""
+        return self.add("heading", pieces, level=max(1, min(level, 9)), label=label)
+
+    def item(self, pieces: Iterable[Piece], *, group: int, depth: int = 1, number: int | None = None, within: int | None = None, label: str | None = None) -> int:
+        """One entry of a list. `group` names the list, and `within` is what this returned for the entry around it. `label` is the whole number as shown, such as 2.1 or b)."""
         at = self.length
-        self.add("list_item", pieces, ordered=number is not None, ordinal=number, list=group, item=at, within=within, depth=depth)
+        self.add("list_item", pieces, ordered=number is not None, ordinal=number, list=group, item=at, within=within, depth=depth, label=label)
         return at
 
     def group(self) -> int:
@@ -341,4 +357,4 @@ class Scribe:
             self.left_out[kind] += count
 
     def done(self, pages: int = 0) -> Transcript:
-        return Transcript(self.reader, self.version, "\n".join(self.lines), tuple(self.parts), tuple(self.places), tuple(self.problems), dict(sorted(self.left_out.items())), self.unit, pages)
+        return Transcript(self.reader, self.version, "\n".join(self.lines), tuple(self.parts), tuple(self.places), tuple(self.problems), dict(sorted(self.left_out.items())), self.unit, pages, pictures=self.pictures)

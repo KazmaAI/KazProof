@@ -33,6 +33,7 @@ from kazproof.sources.address import Place, decoded
 from kazproof.sources.live import Answer
 from kazproof.sources.manifest import Manifest, diff
 from support.project import ProjectCase, source_toml
+from support.rich import transcribed
 from support.web import HTML, Web, moved, page
 
 NOW = datetime(2027, 7, 2, tzinfo=timezone.utc)
@@ -104,6 +105,14 @@ class CrawlTests(LiveCase):
         self.assertEqual(sorted(self.states(found)), ["a/index.html", "b.html", "c", "index.html"])
         self.assertEqual(found.absent, ())
         self.assertFalse([x for x in self.client.asked if not x.startswith("/docs/") and x not in ("/robots.txt", "/sitemap.xml")])
+
+    def test_linked_files_that_have_a_reader(self):
+        """Readers of a site open its PDF files as well. An archive says nothing."""
+        pages = {"/": page("Help", '<a href="/guide.pdf">Guide</a> <a href="/all.zip">All</a> <a href="/gone.pdf">Old</a>'), "/guide.pdf": (200, {"content-type": "application/pdf"}, "%PDF")}
+        with transcribed():
+            found = self.read(pages)
+        self.assertEqual({e.path: e.media_type for e in found.entries}, {"guide.pdf": "application/pdf", "index.html": "text/html"})
+        self.assertEqual(({i.path: i.rule for i in found.ignored}, found.absent), ({"all.zip": "no page"}, ("gone.pdf",)))
 
     def test_a_folder_in_another_alphabet(self):
         """Links spell it as they like."""

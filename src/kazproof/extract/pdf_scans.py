@@ -1,6 +1,6 @@
 """Pictures of a PDF that hold a whole page, ready for a program that recognizes characters.
 
-A JPEG is handed over as it is. Pictures that are only packed get the frame of a PNG file. Everything else is named, because its data cannot be opened here.
+A JPEG is handed over as it is. Fax data get the frame of a TIFF file, and pictures that are only packed that of a PNG file. Everything else is named, because its data cannot be opened here.
 """
 from __future__ import annotations
 
@@ -39,6 +39,15 @@ def png(width: int, height: int, bits: int, color: int, rows: bytes, palette: by
     """`rows` begin with the number of their filter each."""
     head = struct.pack(">IIBBBBB", width, height, bits, color, 0, 0, 0)
     return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", head) + (_chunk(b"PLTE", palette) if palette else b"") + _chunk(b"IDAT", zlib.compress(rows, 1)) + _chunk(b"IEND", b"")
+
+
+def tiff(width: int, height: int, body: bytes, about: dict[str, Any], turned: bool) -> bytes:
+    """Fax data as they are, as the only strip of a file. `turned` exchanges dark and light."""
+    many = about.get("K", 0)
+    entries = [(256, 4, width), (257, 4, height), (258, 3, 1), (259, 3, 4 if many < 0 else 3), (262, 3, int(turned)), (273, 4, 0), (277, 3, 1), (278, 4, height), (279, 4, len(body)), (293 if many < 0 else 292, 4, int(many > 0))]
+    start = 8 + 2 + 12 * len(entries) + 4
+    packed = b"".join(struct.pack("<HHIHH" if kind == 3 else "<HHII", tag, kind, 1, start if tag == 273 else value, *((0,) if kind == 3 else ())) for tag, kind, value in entries)
+    return struct.pack("<2sHIH", b"II", 42, 8, len(entries)) + packed + bytes(4) + body
 
 
 def _colors(file: File, space: Any, resources: Any) -> tuple[int, bytes]:
@@ -92,11 +101,18 @@ def scan(file: File, page: int, shown: Area, source: Any, matrix: Matrix, resour
         return without("its size is not possible")
     names = [name for name, _ in file.filters(about)]
     last = names[-1] if names else ""
-    if last in PICTURES and last != "DCTDecode":
+    if last in PICTURES and last not in ("DCTDecode", "CCITTFaxDecode"):
         return without(f"it is stored as {PICTURES[last]} ({last}), which cannot be opened here")
     body, waiting, fault = file.unpack(picture, LARGEST)
     if fault and not body:
         return without(fault)
+    decode = file.numbers(about.get("Decode", about.get("D")), 2)
+    turned = bool(decode and decode[0] > decode[1])  # Dark and light are exchanged.
+    if last == "CCITTFaxDecode":
+        told = {key: file.resolve(value) for key, value in waiting[0][1].items()}
+        if type(told.setdefault("K", 0)) is not int or told.get("EncodedByteAlign") is True or told.get("Columns", 1728) != width:
+            return without("its fax data are stored in a way that cannot be opened here")
+        return Scan(page, box, "image/tiff", tiff(width, height, body, told, turned != (told.get("BlackIs1") is True)), width, height, turn=turn)
     if waiting:
         return Scan(page, box, "image/jpeg", body, width, height, turn=turn)
     mask = file.resolve(about.get("ImageMask", about.get("IM"))) is True
@@ -108,8 +124,7 @@ def scan(file: File, page: int, shown: Area, source: Any, matrix: Matrix, resour
     if len(body) < wide * height * 0.5:
         return without("its data ends too early")
     body = body[:wide * height].ljust(wide * height, b"\xff")
-    decode = file.numbers(about.get("Decode", about.get("D")), 2)
-    if not palette and decode and decode[0] > decode[1]:  # Dark and light are exchanged.
+    if not palette and turned:
         body = body.translate(bytes(255 - n for n in range(256)))
     file.spend(len(body) * 20)
     rows = b"".join(b"\0" + body[n:n + wide] for n in range(0, len(body), wide))
