@@ -200,6 +200,7 @@ class Project:
     change: Checks = field(default_factory=Checks)
     gate: Gate | None = None
     shown_to: tuple[str, ...] = ()  # the state is a copy that holds only what these people or groups may read
+    apart: bool = False  # somebody said that no page is the version of another one, with `translations = []`
 
     def without(self, closed: Collection[str]) -> Project:
         """The project as somebody sees it who may not know of these sources. What needs one of them is left out as a whole."""
@@ -699,7 +700,7 @@ def _exceptions(rows, loc, languages):
 
 def _translations(data, sources, languages, terms):
     known = {s.id: s for s in sources}
-    for loc, row in _records(data, "translations", ("id", "source"), TRANSLATION_OPTIONS) if "translations" in data else ():
+    for loc, row in _records(data, "translations", ("id", "source"), TRANSLATION_OPTIONS) if data.get("translations", []) != [] else ():
         versions = row.get("versions", row["source"])
         for name, value in (("source", row["source"]), ("versions", versions)):
             if value not in known:
@@ -854,7 +855,7 @@ def _validate(data, base, state_dir):
         raise InvalidInput("figures.max_age_days expected a number of days from 1 to 36500")
     terms = _terms(data, languages)
     return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports, terms, age,
-                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_references(data, ids)), tuple(_examples(data, ids)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)), change=_change(data, ids), gate=_gate(data))
+                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_references(data, ids)), tuple(_examples(data, ids)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)), change=_change(data, ids), gate=_gate(data), apart=data.get("translations") == [])
 
 
 def parse_project(raw: bytes, base: Path, *, state_dir: Path | None = None) -> Project:

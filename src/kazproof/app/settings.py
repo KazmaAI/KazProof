@@ -20,7 +20,9 @@ from ..project import LIMIT, Project, parse_project
 from ..storage import database
 from ..storage.blobs import write_atomic
 from ..storage.store import Clock, Store, system_clock
+from . import pairs
 from .outcome import Outcome, count, table
+from .workspace import made, open_store
 
 BOM = b"\xef\xbb\xbf"
 NOTE = b"# Earlier versions of the project file. KazProof keeps them when it changes the file.\n*\n"
@@ -72,11 +74,20 @@ def change(config: Path, *, new: Path | None = None, edits: str | None = None, w
     if (new is None) == (edits is None):
         raise InvalidInput("name a complete new file with --with, or single changes with --edit")
     path = _place(config)
+    raw = _unchanged(path, was)
+    after = _with_breaks(raw, _read(new)) if new is not None else _changed(raw, edits or "")
+    return _changing(path, raw, after, dry_run, clock)
+
+
+def _unchanged(path: Path, was: str | None) -> bytes:
     raw = _read(path)
     if was is not None and was != digest_bytes(raw):
         raise Conflict(f"{path.name} was changed since you opened it. Nothing was written, so the other change is still there")
+    return raw
+
+
+def _changing(path: Path, raw: bytes, after: bytes, dry_run: bool, clock: Clock) -> Outcome:
     former = _former(raw, path.parent)
-    after = _with_breaks(raw, _read(new)) if new is not None else _changed(raw, edits or "")
     project = checked(after, path.parent)
     _same_history(project)
     effects = _effects(former, project)
@@ -87,6 +98,59 @@ def change(config: Path, *, new: Path | None = None, edits: str | None = None, w
         result |= {"written": True, "kept": _write(path, raw, after, clock)}
     lines = [f"{path.name} can be read as a project. Nothing was written." if dry_run else f"Changed {path.name}. The version before is {result['kept']}"]
     return Outcome("settings change", result, [*lines, "The next check:", *(f"  {EFFECTS[x]}" for x in effects)] if effects else [*lines, "The next check does the same as before."])
+
+
+def pair(config: Path, *, permissions: Path | None = None, state_dir: Path | None = None, take: bool = False, apart: bool = False, edits: str | None = None, was: str | None = None, dry_run: bool = False, clock: Clock = system_clock) -> Outcome:
+    """Which pages are versions of each other: what the file says, and what the names tell besides. `edits` shows what a change would cover. Only `take` and `apart` write something, and they are answers of a person."""
+    if take + apart + (edits is not None) > 1:
+        raise InvalidInput("choose one of --take, --none and --edit")
+    path = _place(config)
+    raw = _unchanged(path, was)
+    allowed = load_permissions(permissions, checked(raw, path.parent).project, path.parent) if permissions else None
+
+    def seen(text: bytes) -> Project:
+        return replace(checked(text, path.parent), permissions=allowed, **({"state": state_dir} if state_dir else {}))
+    project = seen(raw)
+    if made(project):
+        with open_store(project, clock=clock) as store:
+            names = pairs.names_of(project, clock, store)
+    else:
+        names = pairs.names_of(project, clock)
+    found = pairs.proposed(project, names) if len(project.languages) > 1 else pairs.naming.Found()
+    changes = pairs.edits_of(project, names, found)
+    after = _changed(raw, json.dumps(changes)) if changes else raw
+    now, would = pairs.told(project, names), pairs.told(seen(after), names)
+    result: dict[str, Any] = {"file": path.name, "digest": digest_bytes(raw), "project": project.project, "now": now, "found": {"translations": found.rows, "edits": changes, **would} if found.rows else None, "written": False}
+    if edits is not None:
+        return Outcome("settings pairs", {**result, "tried": pairs.told(seen(_changed(raw, edits)), names)}, pairs.lines_of(*_both(pairs.told(seen(_changed(raw, edits)), names))))
+    if take or apart:
+        if take and not found.rows:
+            raise InvalidInput("by their names no further page belongs to a page in another language. Nothing was written")
+        if apart:
+            gone = [{"at": f"translations[{n}]", "remove": True} for n in range(len(project.translations))]
+            without = _changed(raw, json.dumps(gone)) if gone else raw
+            after = without if project.apart else _changed(without, json.dumps([{"at": "translations", "to": []}]))
+        done = _changing(path, raw, after, dry_run, clock)
+        return replace(done, command="settings pairs", result={**result, **done.result}, lines=[*(pairs.lines_of(*_both(would)) if take else ["No page counts as the version of another one"]), "", *done.lines])
+    lines = [_standing(project, now), *pairs.lines_of(*_both(now))]
+    if found.rows:
+        lines += ["", "By their names these belong together" + (" too" if project.translations else ""), *pairs.lines_of(*_both(would)), "Compare them with each other with --take, or say with --none that they do not belong together"]
+    lines += [f"Not every name was read in {x}" for x in now["more"]] + [f"The names in {x} are not known. Name the permission file with --permissions, or capture it first" for x in now["unknown"]]
+    return Outcome("settings pairs", result, lines)
+
+
+def _both(found: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    return found["languages"], found["rows"]
+
+
+def _standing(project: Project, now: Mapping[str, Any]) -> str:
+    if len(project.languages) < 2:
+        return f"All pages are in {project.languages[0]}"
+    if project.apart:
+        return "Somebody said that no page is the version of another one"
+    if not project.translations:
+        return "No page is compared with a page in another language" + ("" if now["languages"] else ", and none in another language was found")
+    return "Compared with each other"
 
 
 # The file ----------------------------------------------------------------------------------

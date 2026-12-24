@@ -1,0 +1,204 @@
+"""Pages in two languages find each other by the names of their files. A person sees the pairs first, and only then they are compared."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+import tomllib
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+
+from kazproof.app import pairs
+from kazproof.project import load_project
+from kazproof.sources.naming import Folder, language_of_folder, propose
+from support.project import ProjectCase
+
+EN, AR = "# Loans\n\nA book is kept for 30 days.\n", "# الإعارة\n\nيُحتفظ بالكتاب لمدة {} يومًا.\n"
+LANG = "{lang}/{page}.md"
+
+
+class LayoutTests(unittest.TestCase):
+    """What the names alone tell."""
+
+    def ways(self, *paths: str, languages: tuple[str, ...] = ("en", "ar")) -> tuple[list[tuple[str, str]], dict[str, str]]:
+        found = propose([Folder("docs", paths)], languages).rows
+        self.assertLessEqual(len(found), 1)
+        return ([(w["from"], w["to"]) for w in found[0]["pages"]], found[0].get("names", {})) if found else ([], {})
+
+    def test_usual_layouts(self):
+        for paths, ways, names in (
+                (("en/x.md", "ar/x.md"), [(LANG, LANG)], {}),
+                (("x.md", "ar/x.md", "b/y.md", "ar/b/y.md"), [("{page}.md", LANG)], {}),
+                (("x.en.md", "x.ar.md"), [("{page}.{lang}.md",) * 2], {}),
+                (("x.md", "x.ar.md"), [("{page}.md", "{page}.{lang}.md")], {}),
+                (("English/x.md", "Arabic/x.md"), [(LANG, LANG)], {"en": "English", "ar": "Arabic"}),
+                (("English/x.md", "عربي/x.md"), [(LANG, LANG)], {"en": "English", "ar": "عربي"}),
+                (("x.md", "العربية/x.md"), [("{page}.md", LANG)], {"ar": "العربية"}),
+                (("a_EN.docx", "a_AR.docx"), [("{page}_{lang}.docx",) * 2], {"en": "EN", "ar": "AR"}),
+                (("a.docx", "a (Arabic).docx"), [("{page}.docx", "{page} ({lang}).docx")], {"ar": "Arabic"}),
+                (("en_a.md", "ar_a.md"), [("{lang}_{name}.md",) * 2], {}),
+                (("docs/a.md", "docs-ar/a.md"), [("docs/{page}.md", "docs-{lang}/{page}.md")], {}),
+                (("en/a.en.md", "ar/a.ar.md"), [("{lang}/{page}.en.md", "{lang}/{page}.ar.md")], {}),
+                (("en-US/a.md", "ar-SA/a.md"), [(LANG, LANG)], {"en": "en-US", "ar": "ar-SA"}),
+                (("g/a.md", "g/ar/a.md", "h/b.md"), [("g/{page}.md", "g/{lang}/{page}.md")], {}),
+                (("help/en/a.md", "help/ar/a.md", "web/en/i.html", "web/ar/i.html"), [("{one}/{lang}/{page}.html",) * 2, ("{one}/{lang}/{page}.md",) * 2], {})):
+            with self.subTest(paths=paths):
+                self.assertEqual(self.ways(*paths), (ways, names))
+
+    def test_what_is_no_pair(self):
+        """Letters at the end of a name are only a language if the other page is there, and another ending is another document."""
+        for paths in (("war_ar.docx", "solar.docx"), ("a.md", "ar/b.md"), ("a.md", "a.ar.docx"), ("a.md", "b.md"), ("ar.md", "a.md"), ()):
+            self.assertEqual(self.ways(*paths), ([], {}), paths)
+
+    def test_other_languages_and_another_main_one(self):
+        self.assertEqual(self.ways("en/x.md", "ar/x.md", languages=("ar", "en")), ([(LANG, LANG)], {}))
+        row, = propose([Folder("docs", ("x.md", "ar/x.md", "French/x.md"))], ("en", "ar", "fr")).rows
+        self.assertEqual((row.get("languages"), row["names"], row["pages"]), (None, {"fr": "French"}, [{"from": "{page}.md", "to": LANG}]))
+        row, = propose([Folder("docs", ("en/x.md", "ar/x.md"))], ("en", "ar", "fr")).rows
+        self.assertEqual(row["languages"], ["ar"])
+
+    def test_two_folders(self):
+        for first, second, way in ((Folder("a", ("x.md", "b/y.md", "z.md")), Folder("b", ("x.md", "b/y.md"), "ar"), "{page}.md"), (Folder("a", ("x.en.md",), "en"), Folder("b", ("x.ar.md",), "ar"), "{page}.{lang}.md")):
+            row, = propose([first, second], ("en", "ar")).rows
+            self.assertEqual((row["source"], row["versions"], row["pages"]), ("a", "b", [{"from": way, "to": way}]))
+        self.assertEqual(propose([Folder("a", ("x.md",)), Folder("b", ("x.md",))], ("en", "ar")).rows, [], "nothing says that one of them is Arabic")
+
+    def test_the_name_of_the_folder_itself(self):
+        for path, tag in (("C:/work/Arabic", "ar"), ("/home/kim/help/ar", "ar"), ("/home/kim/ar/help", "ar"), ("C:/x/كتيبات عربي", "ar"), ("C:/x/English", "en"), ("C:/ar/x/help", ""), ("C:/solar/help", "")):
+            self.assertEqual(language_of_folder(path.split("/")), tag, path)
+
+
+class PairCase(ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.here, self.allowed = self.base / "check", self.base / "allowed.toml"
+        self.config = self.here / "project.toml"
+
+    def pages(self, *paths: str, days: int = 14) -> None:
+        for path in paths:
+            self.write(f"help/{path}", AR.format(days) if "ar" in path or "عربي" in path or "Arabic" in path else EN)
+
+    def new(self, *more: object, documents: tuple[str, ...] = ("",), code: int = 0):
+        given = [x for d in documents for x in ("--documents", f"{d.partition('=')[0]}={self.base / 'help' / d.partition('=')[2]}" if "=" in d else self.base / "help" / d)]
+        return self.run_json("new", self.here, *given, "--language", "en", "--language", "ar", "--permissions", self.allowed, *more, code=code)
+
+    def refused(self, *words: object) -> None:
+        self.cli(*words, code=2)
+
+    def pairs(self, *more: object, code: int = 0) -> dict:
+        return self.run_json("settings", "pairs", self.config, "--permissions", self.allowed, *more, code=code)["result"]
+
+
+class NewTests(PairCase):
+    def test_the_trial_shows_them_and_nothing_is_paired_without_an_answer(self):
+        self.pages("en/a.md", "ar/a.md", "en/b.md", "ar/c.md")
+        found = self.new("--dry-run")["result"]["pairs"]
+        said, = found["languages"]
+        self.assertEqual((found["found"], found["taken"], {k: said[k] for k in ("language", "originals", "paired", "without", "alone", "lacking", "extra")}),
+                         (True, False, {"language": "ar", "originals": 2, "paired": 1, "without": 1, "alone": 1, "lacking": ["documents/en/b.md"], "extra": ["documents/ar/c.md"]}))
+        self.assertEqual(found["rows"][0]["examples"], [{"original": "en/a.md", "version": "ar/a.md"}])
+        self.new()
+        project = load_project(self.config)
+        self.assertEqual((project.translations, project.apart), ((), False))
+        self.assertIn("add --pairs yes", self.cli("new", self.base / "other", "--documents", self.base / "help", "--language", "en", "--language", "ar", "--permissions", self.base / "o.toml"))
+
+    def test_yes_compares_them(self):
+        self.pages("English/a.md", "عربي/a.md")
+        self.assertTrue(self.new("--pairs", "yes")["result"]["pairs"]["taken"])
+        found = self.run_json("audit", self.config, "--permissions", self.allowed, code=1)["result"]["state"]
+        self.assertEqual(found["versions"], {"contradicted": 1})
+        self.assertEqual(self.run_json("compare", self.config, "--permissions", self.allowed, code=None)["diagnostics"], [], "the Arabic page is read as Arabic")
+
+    def test_no_is_kept(self):
+        self.pages("en/a.md", "ar/a.md")
+        self.new("--pairs", "no")
+        project = load_project(self.config)
+        self.assertEqual((project.translations, project.apart), ((), True))
+        self.assertTrue(self.pairs()["now"]["declared"])
+
+    def test_two_folders(self):
+        self.pages("one/a.md", "Arabic/a.md")
+        self.assertIn("ar=", self.cli("new", self.here, "--documents", self.base / "help/one", "--documents", self.base / "help/Arabic", "--language", "en", "--language", "ar", "--permissions", self.allowed, "--dry-run"))
+        self.new("--pairs", "yes", documents=("one", "ar=Arabic"))
+        spec, = load_project(self.config).translations
+        self.assertEqual((spec.source, spec.versions), ("documents", "documents-2"))
+        self.assertEqual(self.run_json("audit", self.config, "--permissions", self.allowed, code=1)["result"]["state"]["versions"], {"contradicted": 1})
+
+    def test_documents_that_decide_are_read_in_their_language_and_not_paired(self):
+        self.pages("a.md")
+        self.write("rules/Arabic/r.md", AR.format(30))
+        self.write("rules/r.md", EN)
+        found = self.new("--decided-by", self.base / "rules")["result"]["pairs"]
+        self.assertFalse(found["found"])
+        self.assertIn("**/Arabic/**", next(s for s in load_project(self.config).sources if s.id == "governing").locales["ar"])
+
+    def test_what_is_refused(self):
+        self.pages("a.md", "ar/b.md")
+        self.refused("new", self.here, "--documents", self.base / "help", "--language", "en", "--language", "ar", "--permissions", self.allowed, "--pairs", "yes")
+        self.assertIn("by its name", self.stderr)
+        self.assertFalse(self.here.exists())
+        self.refused("new", self.here, "--pairs", "yes")
+        self.assertIn("--documents", self.stderr)
+
+
+class SettingsTests(PairCase):
+    def test_a_project_that_exists(self):
+        self.pages("en/a.md", "ar/a.md")
+        self.new()
+        before = self.config.read_bytes()
+        found = self.pairs()
+        self.assertEqual((found["now"]["declared"], found["now"]["languages"][0]["paired"], found["found"]["languages"][0]["paired"], self.config.read_bytes()), (False, 0, 1, before))
+        self.assertTrue(self.pairs("--take", "--dry-run")["changed"])
+        self.assertEqual(self.config.read_bytes(), before)
+        self.assertTrue(self.pairs("--take")["written"])
+        found = self.pairs()
+        self.assertEqual((found["now"]["languages"][0]["paired"], found["found"]), (1, None))
+        self.refused("settings", "pairs", self.config, "--permissions", self.allowed, "--take")
+        self.pairs("--none")
+        self.assertEqual((load_project(self.config).translations, load_project(self.config).apart), ((), True))
+        self.pairs("--take")
+        self.assertEqual([x.id for x in load_project(self.config).translations], ["documents"])
+
+    def test_the_names_of_a_language_come_with_it(self):
+        """A page that was read as English until now is read as Arabic afterwards, and the patterns of the person stay."""
+        self.write("project/docs/English/a.md", EN)
+        self.write("project/docs/Arabic/a.md", AR.format(14))
+        self.config = self.base / "project/project.toml"
+        self.config.write_text('schema = 1\nproject = "p"\nlanguages = ["en", "ar"]\nas_of = "2027-07-01T00:00:00Z"\n\n[[sources]]\nid = "docs"\nkind = "files"\nroot = "docs"\nrole = "publication"\nlocales = { ar = ["old/**"] } # mine\n', encoding="utf-8")
+        self.run_json("settings", "pairs", self.config, "--take")
+        data = tomllib.loads(self.config.read_text(encoding="utf-8"))
+        self.assertEqual((data["sources"][0]["locales"], data["translations"][0]["names"]), ({"ar": ["old/**", "**/Arabic/**"]}, {"en": "English", "ar": "Arabic"}))
+        self.assertIn("# mine", self.config.read_text(encoding="utf-8"))
+
+    def test_a_row_of_a_person_is_measured_before_it_is_written(self):
+        self.pages("en/a.md", "en/b.md", "ar/a.md")
+        self.new()
+        row = {"at": "translations", "add": {"id": "x", "source": "documents", "pages": [{"from": LANG, "to": LANG}]}}
+        tried = self.pairs("--edit", json.dumps([row]))["tried"]["rows"][0]
+        self.assertEqual((tried["originals"], tried["paired"], tried["lacking"]), (2, 1, ["en/b.md"]))
+        self.refused("settings", "pairs", self.config, "--edit", json.dumps([{"at": "translations", "add": {"id": "x", "source": "documents", "pages": [{"from": "{page}.md", "to": "{page}.md"}]}}]))
+
+    def test_only_new_pairs_are_proposed(self):
+        self.pages("en/a.md", "ar/a.md")
+        self.new("--pairs", "yes")
+        self.pages("b.md", "b.ar.md")
+        found = self.pairs()["found"]
+        self.assertEqual(([x["id"] for x in found["translations"]], found["languages"][0]["paired"]), (["documents-2"], 2))
+
+    def test_a_folder_that_nobody_may_open_is_named(self):
+        self.pages("en/a.md", "ar/a.md")
+        self.new()
+        self.assertEqual(self.run_json("settings", "pairs", self.config)["result"]["now"]["unknown"], ["documents"])
+
+    def test_a_large_folder_does_not_end_without_a_word(self):
+        self.pages("en/a.md", "ar/a.md")
+        self.new()
+        with patch.object(pairs, "MOST", 1):
+            self.assertEqual(self.pairs()["now"]["more"], ["documents"])
+
+
+if __name__ == "__main__":
+    unittest.main()
