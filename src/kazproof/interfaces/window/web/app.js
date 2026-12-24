@@ -138,7 +138,7 @@ export const app = {
     const moment = new Date(value);
     if (Number.isNaN(moment.getTime())) return el("span", {}, String(value));
     const exact = `${new Intl.DateTimeFormat(tongue(), { dateStyle: "full", timeStyle: "long" }).format(moment)} (${moment.toISOString().replace(/\.\d+Z$/, "Z")})`;
-    return el("time", { datetime: moment.toISOString(), title: exact, dir: how === "ago" ? undefined : "ltr" }, how === "ago" ? ago(moment) : app.date(moment, how === "day"));
+    return el("time", { datetime: moment.toISOString(), title: exact }, how === "ago" ? ago(moment) : app.date(moment, how === "day"));
   },
 };
 const tongue = () => (app.language === "ar" ? "ar-u-nu-latn-ca-gregory" : "en-GB");
