@@ -12,7 +12,7 @@ from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.wire import digest, plain
 from ..evidence.links import DERIVED, PAIRED, linked
-from ..evidence.stated import METHOD, NEEDS_EVIDENCE, VERSION, Glossary, Stated, align, coverage, merged, other_script, read_page
+from ..evidence.stated import METHOD, VERSION, Glossary, Stated, align, coverage, merged, other_script, read_page
 from ..evidence.view import Unreadable, View
 from ..extract.text import text_digest
 from ..project import Project, Source, load_project
@@ -343,33 +343,3 @@ def extract(config: Path, names: Iterable[str] = (), *, state_dir: Path | None =
         lines.append("Not looked at, because nobody knows their format: " + ", ".join(f"{x['source']} {x['path']}" for x in unknown[:5]) + more)
     return Outcome("extract", {"pages": dict(done.pages), "changes": work, "statements": state, "gaps": gaps, "unknown": unknown}, lines,
                    completeness="partial" if gaps else "complete", diagnostics=gaps, suppressed=max(0, len(gaps) - 20))
-
-
-def statements(config: Path, *, source: str | None = None, path: str | None = None, disposition: str | None = None, state_dir: Path | None = None) -> Outcome:
-    """Everything recorded on the pages, in reading order."""
-    project = load_project(config, state_dir=state_dir)
-    rows = []
-    with open_store(project) as store:
-        for item in pick(project, [source] if source else []):
-            for occurrence in store.referrers(r.named_id("source", item.id), kind="occurrence", role="source"):
-                place = occurrence.locator.path or occurrence.path
-                if occurrence.state == "removed" or occurrence.method in PAIRED or path not in (None, place):
-                    continue
-                claim = store.get(occurrence.claim)
-                if disposition not in (None, claim.disposition):
-                    continue
-                rows.append({"source": item.id, "path": place, "line": occurrence.locator.line, "at": occurrence.locator.inside, "byte": occurrence.locator.start_byte, "occurrence": occurrence.id,
-                             "claim": claim.id, "text": claim.text, "disposition": claim.disposition, "why": (claim.extra or {}).get("why", ""),
-                             "context": list(claim.context), "scope": plain(claim.scope), "predicate": plain(claim.predicate), "modality": claim.modality,
-                             "polarity": claim.polarity, "quantifier": claim.quantifier, "conditions": list(claim.conditions), "exceptions": list(claim.exceptions),
-                             "parent": claim.parent, "order": claim.order, "status": occurrence.status, "state": occurrence.state, "method": occurrence.method,
-                             "evidence": len(linked(store, claim.id))})
-    rows.sort(key=lambda x: (x["source"], x["path"], x["byte"] if x["byte"] is not None else -1, x["occurrence"]))
-    lines, page = [count(len(rows), "statement")], None
-    for row in rows:
-        if page != (row["source"], row["path"]):
-            page = (row["source"], row["path"])
-            lines += ["", f"{row['source']}/{row['path']}"]
-        lines.append(f"  {row['line'] or row['at'] or '-'}  {row['disposition']}  {row['text'][:160]}")
-        lines.append(f"      {row['claim']}  {count(row['evidence'], 'piece') + ' of evidence' if row['evidence'] else 'no evidence' if row['disposition'] in NEEDS_EVIDENCE else row['why']}")
-    return Outcome("statements", {"statements": rows}, lines)

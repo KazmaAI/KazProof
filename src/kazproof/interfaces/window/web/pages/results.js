@@ -1,1 +1,335 @@
-export const pages = [];
+// Overview, checks, documents and what was read from them. What a result means is decided by the commands and only put into words here.
+import { button, card, check, details, el, empty, facts, field, head, input, link, muted, primary, quote, row, select, state, tag, text, to } from "../parts.js";
+
+const ROWS = 50, PARTS = 100;
+const STATES = ["refused", "partly", "unknown", "waiting", "read", "other", "left-out"], MORE = ["changed", "open"];
+const TROUBLE = ["refused", "partly", "unknown"];
+const TONES = { refused: "error", partly: "warn", unknown: "warn", waiting: "off", read: "ok", other: "off", "left-out": "off" };
+const GRADES = { Critical: "critical", High: "high", Medium: "medium" };
+const WHY = ["unreadable", "too_large", "link", "unavailable", "pointer", "submodule", "changed_while_reading", "malformed", "unsupported", "excluded", "not_permitted", "limit", "too_many_files", "unrecognized", "missing", "source_unavailable", "missing_revision", "left_out", "denied", "incomplete_sync", "too_old", "withheld", "unsafe_path", "unrendered", "negotiated", "query", "recognition", "connector"];
+const REASONS = ["unlinked", "undecided", "undocumented"];
+const VERDICTS = ["supported", "contradicted", "partial", "conflict", "insufficient", "out_of_scope"];
+const CHECKS = ["watch", "impact", "compare", "translations", "site", "inventory", "doctor"], ALWAYS = ["watch", "impact", "doctor"], DATED = ["watch", "impact", "compare"];
+let note = null;  // what the last piece of work left to say, shown once on the overview
+let running = "";  // the project of a check that was begun here and has not ended
+let today = false;
+
+// Small parts -------------------------------------------------------------------------------------------------------
+
+// A sentence with pieces of its own, such as a path that keeps its direction.
+const mix = (app, key, pieces, given = {}, kind = "p") => el(kind, given, app.t(key).split(/\{(\w+)\}/).map((x, n) => n % 2 ? pieces[x] : x));
+// Signs that turn the direction or show nothing could make one name look like another.
+const plain = (name) => name.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, (x) => `‹${x.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}›`);
+const named = (value) => el("bdi", { class: "file", dir: "ltr" }, plain(value));
+const file = (x) => named(`${x.source}/${x.path}`);
+// The day in the project, which is the same everywhere on earth.
+const day = (iso) => el("time", { datetime: iso, dir: "ltr" }, iso.slice(0, 10));
+const ends = (main, ...others) => el("div", { class: "foot" }, others, main);
+const counted = (app, key, count) => app.t(key, { count: app.number(count) });
+const list = (rows, kind = "") => el("ul", { class: `plain ${kind}` }, rows.map((x) => el("li", {}, x)));
+const sum = (found) => Object.values(found ?? {}).reduce((a, b) => a + b, 0);
+const why = (app, x) => [app.t(`results.why.${WHY.includes(x.reason) ? x.reason : "other"}`), x.at && x.at !== "page" ? [" ", named(x.at)] : null, x.detail && x.reason !== "left_out" ? el("span", { class: "muted detail", dir: "auto" }, x.detail) : x.detail ? [" ", named(x.detail)] : null];
+const grade = (app, x) => x.kind === "finding" ? tag(app.t(`results.severity.${x.grade}`), GRADES[x.grade]) : x.kind === "comparison" ? tag(app.t(`results.relation.${x.grade}`), "info") : tag(app.t(`results.kind.${x.kind}`), "decide");
+const language = (app, tag_) => { try { return new Intl.DisplayNames(app.language, { type: "language" }).of(tag_); } catch { return tag_; } };
+
+const place = {
+  overview: (app) => `/project/${app.project}`,
+  list: (app, given = {}) => `/project/${app.project}/documents/list/${new URLSearchParams(given)}`,
+  said: (app, given = {}) => `/project/${app.project}/documents/statements/${new URLSearchParams(given)}`,
+  file: (app, x, given = {}) => `/project/${app.project}/documents/file/${encodeURIComponent(x.source)}/${encodeURIComponent(x.path)}/${new URLSearchParams(given)}`,
+  point: (app, x) => `/project/${app.project}/review/${x.kind}/${x.id}`,
+  review: (app) => `/project/${app.project}/review`,
+  runs: (app) => `/project/${app.project}/care`,
+  report: (app) => `/project/${app.project}/reports`,
+};
+
+// What happened, what is kept, what to do. The sentence of the program stands below it, for whoever has to help.
+function broken(app, problem, key = "results.broken") {
+  return card(state("error", app.t(key)), text(app.t(`${key}.kept`)), text(app.t(`${key}.do`)), el("p", { class: "muted detail", dir: "auto" }, problem.message),
+    row(button(app.t("app.again"), () => app.go(location.hash.slice(1))), button(app.t("results.care"), () => app.go(place.runs(app)))));
+}
+
+// Work that takes long. Whatever comes of it is said on the overview, also if somebody looked at another page meanwhile.
+async function work(app, action, given) {
+  const project = app.project, about = place.overview(app);
+  running = project;
+  try {
+    const done = await app.start(`results.${action}`, { project, ...given }, { title: app.t(`results.do.${action}`) });
+    note = { project, tone: "ok", key: "results.done" };
+    return done;
+  } catch (problem) {
+    note = problem.code === 130 ? { project, tone: "warn", key: "results.stopped" } : { project, tone: "error", key: "results.failed", detail: problem.message };
+    return null;
+  } finally {
+    running = "";
+    if (location.hash === `#${about}`) app.go(about);
+    else app.say(app.t(note.key), note.tone);
+  }
+}
+
+// Overview ----------------------------------------------------------------------------------------------------------
+
+function answer(app, seen, act) {
+  const { check: last, interrupted: halted, next } = seen, changed = sum(seen.now?.files), busy = running === app.project || halted?.under_way;
+  const [tone, key] = busy ? ["busy", "running"] : halted ? ["warn", "stopped"] : !last ? seen.begun ? ["warn", "begun"] : ["off", next === "add" ? "empty" : "never"]
+    : changed || seen.outdated.length ? ["warn", "changed"] : seen.complete ? ["ok", "complete"] : ["warn", "incomplete"];
+  const go = {
+    add: () => primary(app.t("results.look"), act.again), wait: () => primary(app.t("results.look"), act.again), check: () => primary(app.t("results.check"), act.check), continue: () => primary(app.t("results.continue"), act.resume),
+    review: () => primary(app.t("results.review"), () => app.go(place.review(app))), documents: () => primary(app.t("results.unread"), () => app.go(place.list(app, { state: TROUBLE.join(" ") }))), report: () => primary(app.t("results.report"), () => app.go(place.report(app))),
+  };
+  const step = busy ? "wait" : next;
+  return card(
+    el("h2", { class: "standing" }, state(tone, app.t(`results.now.${key}`))),
+    last ? mix(app, "results.last", { time: app.time(last.finished), day: day(last.moment) }) : null,
+    text(app.t(`results.now.${key}.about`)),
+    last && !busy && !halted && !seen.complete ? open(app, seen) : null,
+    seen.outdated.includes("statements") && !changed ? muted(app.t("results.outdated.statements")) : null,
+    muted(app.t(`results.step.${step}`)),
+    ends(go[step](), ["check", "wait", "add"].includes(step) ? null : button(app.t("results.check"), act.check)),
+    seen.as_of.slice(0, 10) !== seen.seen_at.slice(0, 10) && !["wait", "add"].includes(step) ? dated(app, seen) : null);
+}
+
+const dated = (app, seen) => check(app.t("results.today"), today, (on) => { today = on; }, mix(app, "results.today.about", { day: day(seen.as_of) }, { class: "below" }, "span"));
+
+// Why a check is not complete. Each line is a number, and none of them says that something is wrong.
+function open(app, seen) {
+  const { standing: found, files } = seen, waits = seen.waiting.total;
+  const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits, "open"], ...REASONS.map((x) => [found[x], x])].filter(([n]) => n);
+  return lines.length ? el("div", {}, text(app.t("results.incomplete")), list(lines.map(([n, key]) => counted(app, `results.incomplete.${key}`, n)))) : null;
+}
+
+function waiting(app, seen) {
+  const { waiting: found } = seen, checked = Boolean(seen.check);
+  const asked = Object.entries(found.kinds).filter(([k]) => ["recheck", "undecided", "uncertain", "unclassified"].includes(k));
+  const causes = sum(Object.fromEntries(Object.entries(found.kinds).filter(([k]) => ["disputed", "correct", "approve", "apply", "record", "verify"].includes(k))));
+  if (!found.total && !found.findings) return card(head(app.t("results.waits")), text(app.t(checked ? "results.waits.none" : "results.waits.unchecked")), checked ? muted(app.t("results.waits.scope")) : null);
+  const part = (key, count, rows, more) => el("div", { class: "part" }, el("h3", {}, counted(app, key, count)), rows, more);
+  const numbers = (group, entries) => el("dl", { class: "numbers" }, entries.map(([k, n]) => el("div", {}, el("dt", {}, app.t(`results.${group}.${k}`)), el("dd", {}, app.number(n)))));
+  return card(head(app.t("results.waits")),
+    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null) : null,
+    found.kinds.comparison ? part("results.differences", found.kinds.comparison, numbers("relation", Object.entries(found.relations))) : null,
+    asked.length ? part("results.questions", asked.reduce((a, [, n]) => a + n, 0), numbers("kind", asked)) : null,
+    row(to(app.t("results.review"), place.review(app))));
+}
+
+function changes(app, rows, total) {
+  const line = (x) => [el("span", { class: "change" }, app.t(`results.change.${x.change}`)), " ", x.change === "gone" ? file(x) : to(file(x), place.file(app, x)), x.before ? [" ", el("span", { class: "muted" }, app.t("results.before"), " ", named(x.before))] : null];
+  return [list(rows.map(line), "lines"), total > rows.length ? muted(counted(app, "results.more", total - rows.length)) : null];
+}
+
+function fresh(app, seen) {
+  const { now, since } = seen, disk = sum(now?.files), parts = [];
+  if (!seen.check) return null;
+  if (disk) parts.push(el("h3", {}, counted(app, "results.new.disk", disk)), muted(app.t("results.new.disk.about")), ...changes(app, now.listed, disk));
+  if (since) {
+    const files = sum(since.files), added = since.listed_points.filter((x) => x.change === "new"), over = since.points.over ?? 0;
+    parts.push(mix(app, "results.new.since", { time: app.time(seen.before.finished) }));
+    if (files) parts.push(el("h3", {}, counted(app, "results.new.files", files)), ...changes(app, since.listed_files, files));
+    if (added.length) parts.push(el("h3", {}, counted(app, "results.new.points", since.points.new)), el("ul", { class: "plain points" }, added.map((x) => el("li", {}, spot(app, x)))), since.points.new > added.length ? muted(counted(app, "results.more", since.points.new - added.length)) : null);
+    if (over) parts.push(text(counted(app, "results.new.over", over)));
+    if (!files && !added.length && !over) parts.push(text(app.t("results.new.none")));
+  } else if (!disk) parts.push(text(app.t("results.new.first")));
+  return card(head(app.t("results.new")), ...parts);
+}
+
+// One thing that waits, with what the document says and what is wrong with it.
+const spot = (app, x) => [row(grade(app, x), x.path ? el("span", {}, file(x), x.line ? el("span", { class: "muted" }, ` · ${app.t("results.line", { line: app.number(x.line) })}`) : null) : null, el("span", { class: "gap" }), button(app.t("results.show"), () => app.go(place.point(app, x)), { "aria-label": `${app.t("results.show")}: ${x.text || x.path || ""}` })),
+  x.text ? quote(x.text) : null, x.told ? el("p", { class: "muted", dir: "auto" }, x.told) : null];
+
+function unread(app, seen) {
+  const silent = seen.now?.not_asked ?? [], gaps = seen.sources.flatMap((s) => s.gaps.map((g) => ({ ...g, source: s.source }))), left = seen.files["left-out"] ?? 0;
+  if (!seen.check && !seen.unread && !gaps.length && !seen.begun) return null;
+  const parts = [];
+  if (gaps.length) parts.push(list(gaps.map((g) => [named(g.source), g.subject !== g.source && g.subject !== "*" ? [" ", named(g.subject)] : null, ": ", why(app, { ...g, at: "" })]), "lines"));
+  if (seen.unread) parts.push(text(counted(app, "results.missed.count", seen.unread)), list(seen.listed.map((x) => [state(TONES[x.state], app.t(`results.state.${x.state}`)), " ", to(file(x), place.file(app, x)), x.why.length ? el("div", {}, why(app, x.why[0])) : null]), "lines"),
+    row(button(app.t("results.unread"), () => app.go(place.list(app, { state: TROUBLE.join(" ") })))));
+  if (seen.never_read.length) parts.push(mix(app, "results.missed.never", { sources: seen.never_read.map((x, n) => [n ? " " : "", named(x)]) }));
+  if (left) parts.push(row(text(counted(app, "results.missed.left", left)), to(app.t("results.show"), place.list(app, { state: "left-out" }), { "aria-label": `${app.t("results.show")}: ${app.t("results.state.left-out")}` })));
+  if (silent.length) parts.push(mix(app, "results.missed.silent", { sources: silent.map((x, n) => [n ? " " : "", named(x)]) }, { class: "muted" }));
+  if (!parts.length) parts.push(text(app.t("results.missed.none")));
+  return card(head(app.t("results.missed")), ...parts);
+}
+
+function sources(app, seen) {
+  const states = (found) => Object.entries(found).filter(([k]) => k !== "left-out").map(([k, n]) => el("div", {}, `${app.t(`results.state.${k}`)}: ${app.number(n)}`));
+  return card(head(app.t("results.sources")), el("ul", { class: "plain sources" }, seen.sources.map((x) => el("li", {},
+    el("div", {}, to(named(x.source), place.list(app, { source: x.source, state: [...STATES].join(" ") })), el("div", { class: "muted" }, app.t(`results.role.${x.role}`))),
+    el("div", {}, sum(x.files) ? states(x.files) : app.t("results.sources.none")),
+    el("div", { class: "muted" }, x.captured ? mix(app, "results.sources.read", { time: app.time(x.captured) }) : app.t("results.sources.never"))))));
+}
+
+function earlier(app, seen) {
+  if (seen.runs.length < 2) return null;
+  return card(head(app.t("results.runs")), list(seen.runs.map((x) => [app.time(x.finished), " · ", app.t(`results.run.${x.operation}`)]), "lines"), row(to(app.t("results.runs.all"), place.runs(app))));
+}
+
+// Checks of their own. Each says in one sentence what it is for, and only those are offered that find something to look at here.
+function checks(app, seen) {
+  const fits = CHECKS.filter((x) => ALWAYS.includes(x) || seen.checks.includes(x));
+  const line = (name) => {
+    const told = el("div", { role: "status", class: "told" });
+    const act = async () => {
+      told.replaceChildren();
+      const given = { project: app.project, ...(today && DATED.includes(name) ? { today } : {}) };
+      try {
+        const found = name === "doctor" ? await app.ask("results.doctor", given) : (await app.start(`results.${name}`, given, { title: app.t(`results.do.${name}`) })).result;
+        told.append(...(name === "doctor" ? settled(app, found) : outcome(app, name, found)));
+      } catch (problem) {
+        told.append(problem.code === 130 ? state("warn", app.t("results.stopped")) : el("div", {}, state("error", app.t("results.failed")), el("p", { class: "muted detail", dir: "auto" }, problem.message)));
+      }
+    };
+    const go = button(app.t(`results.more.${name}`), app.attempt(act), { disabled: !seen.begun && ["watch"].includes(name) });
+    return el("li", {}, el("div", {}, text(app.t(`results.more.${name}.about`)), told), go);
+  };
+  return details(app.t("results.checks"), muted(app.t("results.checks.about")), el("ul", { class: "plain checks" }, fits.map(line)));
+}
+
+function outcome(app, name, found) {
+  const numbers = Object.entries(found.numbers), kept = name !== "impact";
+  return [
+    state(found.completeness === "complete" ? "ok" : "warn", app.t(found.completeness === "complete" ? "results.outcome.complete" : "results.outcome.partial")),
+    numbers.length ? el("dl", { class: "numbers" }, numbers.map(([k, n]) => el("div", {}, el("dt", {}, app.t(`results.number.${k.replaceAll(" ", "_")}`)), el("dd", {}, app.number(n))))) : text(app.t(["watch", "impact"].includes(name) ? "results.outcome.same" : "results.outcome.none")),
+    found.answers?.length ? el("ul", { class: "plain points" }, found.answers.map((x) => el("li", {}, row(file(x), el("span", { class: "muted" }, app.t("results.outcome.answer", { before: verdict(app, x.before), after: verdict(app, x.after) }))), quote(x.text)))) : null,
+    muted(app.t(kept ? "results.outcome.kept" : "results.outcome.lost")),
+    kept ? row(to(app.t("results.look"), place.overview(app))) : null].filter(Boolean);
+}
+const verdict = (app, value) => VERDICTS.includes(value) ? app.t(`results.verdict.${value}`) : app.t("results.verdict.none");
+
+const settled = (app, found) => [state("ok", app.t("results.doctor.read")), list([
+  app.t("results.doctor.languages", { languages: found.languages.map((x) => language(app, x)).join(app.language === "ar" ? "، " : ", ") }), counted(app, "results.doctor.sources", found.sources.length), counted(app, "results.doctor.rules", found.rules.length)])];
+
+async function overview(root, app) {
+  const project = app.project, box = el("div", { class: "overview" }), told = note?.project === project ? note : null;
+  note = null;
+  root.append(el("h1", {}, app.t("results.title")), box);
+  let seen;
+  try { seen = (await app.ask("results.status", { project })).result; }
+  catch (problem) { box.append(broken(app, problem)); return; }
+  const given = () => (today ? { today } : {});
+  const begin = (action, asked) => { const done = work(app, action, asked); draw(seen); return done; };
+  const act = { again: () => app.go(place.overview(app)), check: app.attempt(() => begin("check", given())), resume: app.attempt(() => begin("continue", {})) };
+  const upper = el("div"), lower = el("div", { class: "pair" });
+  const draw = (found) => {
+    seen = found;
+    upper.replaceChildren(answer(app, found, act));
+    lower.replaceChildren(...[waiting(app, found), fresh(app, found), unread(app, found), sources(app, found), earlier(app, found)].filter(Boolean));
+  };
+  if (told) box.append(card(state(told.tone, app.t(told.key)), text(app.t(`${told.key}.about`)), told.detail ? el("p", { class: "muted detail", dir: "auto" }, told.detail) : null));
+  draw(seen);
+  box.append(upper, lower, checks(app, seen));
+  // The files on the disk are looked at beside it, because that takes a moment with thousands of them.
+  const looked = app.ask("results.status", { project, now: true }).then(({ result }) => { if (box.isConnected && !box.contains(document.activeElement)) draw(result); }).catch((problem) => console.warn(problem));
+  await Promise.race([looked, new Promise((go) => setTimeout(go, 900))]);
+}
+
+// Documents and statements -------------------------------------------------------------------------------------------
+
+// The part of a long list stands in the address, so that going back finds it again.
+function pager(app, shown, skip, total, go) {
+  if (total <= shown && !skip) return null;
+  return el("nav", { class: "pages", "aria-label": app.t("app.parts") }, button(app.t("app.earlier.part"), () => go(Math.max(0, skip - ROWS)), { class: "small", disabled: !skip }),
+    muted(app.t("app.part", { from: app.number(shown ? skip + 1 : 0), to: app.number(skip + shown), total: app.number(total) })), button(app.t("app.next.part"), () => go(skip + ROWS), { class: "small", disabled: skip + shown >= total }));
+}
+
+const modes = (app, now) => el("div", { class: "modes" }, [["list", "results.documents"], ["said", "results.statements"]].map(([k, key]) => button(app.t(key), () => app.go(place[k](app)), { "aria-pressed": String(k === now) })));
+
+function search(app, label, asked, extra, go) {
+  const box = input(asked.find ?? "", { type: "search" });
+  const send = (event) => { event?.preventDefault(); go({ find: box.value.trim() }); };
+  return el("form", { role: "search", class: "search", on: { submit: send } }, field(app.t(label), box), extra, el("button", { type: "submit" }, app.t("results.search")));
+}
+const tidy = (given) => Object.fromEntries(Object.entries(given).filter(([k, v]) => v && !(k === "skip" && !Number(v))));
+
+const nothing = (app) => empty(app.t("results.now.never"), app.t("results.waits.unchecked"), primary(app.t("results.overview"), () => app.go(place.overview(app))));
+
+async function documents(root, app, asked) {
+  const skip = Math.max(0, parseInt(asked.skip ?? "0", 10) || 0), states = (asked.state ?? "").split(" ").filter((x) => [...STATES, ...MORE].includes(x));
+  const go = (given) => app.go(place.list(app, tidy({ ...asked, skip: 0, ...given })));
+  root.append(el("h1", {}, app.t("results.documents")), text(app.t("results.documents.about")), modes(app, "list"));
+  let found;
+  try { found = (await app.ask("results.documents", { project: app.project, now: true, limit: ROWS, skip, ...(states.length ? { states } : {}), ...(asked.find ? { find: asked.find } : {}), ...(asked.source ? { source: asked.source } : {}) })).result; }
+  catch (problem) { root.append(broken(app, problem)); return; }
+  const chosen = states.join(" "), usual = [["", app.t("results.filter.usual")], [TROUBLE.join(" "), app.t("results.filter.trouble")]];
+  const choices = [...usual, ...MORE.map((x) => [x, app.t(`results.filter.${x}`)]), ...STATES.map((x) => [x, app.t(`results.state.${x}`)])].map(([k, label]) => [k, k in found.counts ? `${label}: ${app.number(found.counts[k])}` : label]);
+  if (!choices.some(([k]) => k === chosen)) choices.push([chosen, app.t("results.filter.several")]);
+  const which = select(choices, chosen, { on: { change: (e) => go({ state: e.target.value }) } });
+  root.append(search(app, "results.search.documents", asked, field(app.t("results.filter"), which), go));
+  if (asked.source) root.append(row(mix(app, "results.filter.source", { source: named(asked.source) }), link(app.t("results.filter.sources"), () => go({ source: "" }))));
+  const turn = (to) => go({ skip: to });
+  root.append(el("p", { role: "status" }, counted(app, "results.documents.count", found.total)));
+  if (!found.documents.length) {
+    const cut = asked.find || chosen || asked.source || skip;
+    root.append(cut ? empty(app.t("results.nofit"), app.t("results.documents.nofit"), button(app.t("app.allagain"), () => app.go(place.list(app)))) : empty(app.t("results.documents.none"), app.t("results.documents.none.about"), primary(app.t("results.overview"), () => app.go(place.overview(app)))));
+    return;
+  }
+  root.append(el("ul", { class: "plain files" }, found.documents.map((x) => el("li", {},
+    el("div", {}, to(file(x), place.file(app, x)), x.why.length ? el("div", {}, why(app, x.why[0])) : null, x.before ? el("div", { class: "muted" }, app.t("results.before"), " ", named(x.before)) : null),
+    el("div", {}, state(TONES[x.state], app.t(`results.state.${x.state}`)), x.change ? el("div", { class: "muted" }, app.t(`results.change.${x.change}`)) : null),
+    el("div", { class: "muted" }, x.statements ? el("div", {}, counted(app, "results.statements.count", x.statements)) : null, x.open ? el("div", {}, el("strong", {}, counted(app, "results.here", x.open))) : null)))),
+  pager(app, found.documents.length, skip, found.total, turn) ?? "");
+}
+
+// One statement with its place, what was answered and what waits there.
+function statement(app, x, where) {
+  return el("li", {}, row(where ? to(file(x), place.file(app, x)) : null, el("span", { class: "muted" }, x.line ? app.t("results.line", { line: app.number(x.line) }) : x.at ? named(x.at) : null, x.context.at(-1)?.trim() ? [" · ", el("bdi", { dir: "auto" }, x.context.at(-1))] : null), el("span", { class: "gap" }), tag(app.t(`results.sort.${x.disposition}`))),
+    quote(x.text, { lang: x.language }), x.answers.map((a) => el("p", { class: "muted" }, `${app.t(`results.question.${a.question}`)}: ${verdict(app, a.verdict)}`)),
+    x.open.map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p), { "aria-label": `${app.t("results.show")}: ${x.text}` }))));
+}
+
+async function statements(root, app, asked) {
+  const skip = Math.max(0, parseInt(asked.skip ?? "0", 10) || 0), go = (given) => app.go(place.said(app, tidy({ ...asked, skip: 0, ...given })));
+  root.append(el("h1", {}, app.t("results.statements")), text(app.t("results.statements.about")), modes(app, "said"));
+  let found, seen;
+  try { seen = (await app.ask("results.documents", { project: app.project, limit: 1 })).result; found = seen.workspace ? (await app.ask("results.statements", { project: app.project, limit: ROWS, skip, ...(asked.find ? { find: asked.find } : {}) })).result : null; }
+  catch (problem) { root.append(broken(app, problem)); return; }
+  if (!found) { root.append(nothing(app)); return; }
+  root.append(search(app, "results.search.statements", asked, null, go), el("p", { role: "status" }, counted(app, "results.statements.count", found.total)));
+  if (!found.statements.length) root.append(asked.find || skip ? empty(app.t("results.nofit"), app.t("results.statements.nofit"), button(app.t("app.allagain"), () => app.go(place.said(app)))) : empty(app.t("results.statements.none"), app.t("results.statements.none.about"), primary(app.t("results.overview"), () => app.go(place.overview(app)))));
+  else root.append(el("ul", { class: "plain points" }, found.statements.map((x) => statement(app, x, true))), pager(app, found.statements.length, skip, found.total, (to) => go({ skip: to })) ?? "");
+}
+
+async function one(root, app, source, path, asked) {
+  const about = { project: app.project, source, path }, skip = Math.max(0, parseInt(asked.skip ?? "0", 10) || 0);
+  root.append(row(to(app.t("results.documents.back"), place.list(app))), el("h1", { class: "file" }, named(path)));
+  let x, said = null;
+  try {
+    const found = (await app.ask("results.documents", { ...about, now: true })).result;
+    x = found.documents[0];
+    if (found.workspace && x) said = (await app.ask("results.statements", { ...about, limit: ROWS, skip })).result;
+  } catch (problem) { root.append(broken(app, problem)); return; }
+  if (!x) { root.append(empty(app.t("results.document.gone"), app.t("results.document.gone.about"), primary(app.t("results.documents.back"), () => app.go(place.list(app))))); return; }
+  root.append(card(state(TONES[x.state], app.t(`results.state.${x.state}`)), text(app.t(`results.state.${x.state}.about`)), x.why.length ? list(x.why.map((w) => why(app, w)), "lines") : null, x.more ? muted(counted(app, "results.more", x.more)) : null,
+    x.change ? el("p", {}, el("strong", {}, app.t(`results.change.${x.change}`)), " ", app.t("results.change.about")) : null, x.before ? el("p", { class: "muted" }, app.t("results.before"), " ", named(x.before)) : null,
+    facts([[app.t("results.source"), named(x.source)], x.language ? [app.t("results.language"), language(app, x.language)] : null, x.size === null ? null : [app.t("results.size"), app.size(x.size)]]),
+    x.change || x.state === "waiting" ? ends(primary(app.t("results.overview"), () => app.go(place.overview(app)))) : null));
+  const inside = new Set((said?.statements ?? []).flatMap((s) => s.open.map((p) => p.id))), other = x.points.filter((p) => !inside.has(p.id)).slice(0, 20);
+  if (x.open) root.append(card(head(counted(app, "results.here", x.open)), text(app.t("results.here.about")), other.length ? list(other.map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p))))) : null, row(to(app.t("results.review"), place.review(app)))));
+  if (!said || !["read", "partly"].includes(x.state)) return;
+  root.append(head(counted(app, "results.statements.count", said.total)), said.total ? el("ul", { class: "plain points" }, said.statements.map((s) => statement(app, s, false))) : text(app.t("results.statements.nothere")),
+    pager(app, said.statements.length, skip, said.total, (to) => app.go(place.file(app, x, tidy({ skip: to })))) ?? "", parts(app, about));
+}
+
+// Everything that was read, loaded when somebody opens it.
+function parts(app, about) {
+  const rows = el("ul", { class: "plain lines" }), more = button(app.t("results.read.more"), app.attempt(() => next())), count = el("p", { class: "muted" });
+  let skip = 0;
+  const next = async () => {
+    const found = (await app.ask("results.read", { ...about, limit: PARTS, skip })).result;
+    skip += found.parts.length;
+    rows.append(...found.parts.map((p) => el("li", {}, el("span", { class: "muted" }, named(p.at)), " ", el("span", { dir: "auto", class: "said" }, p.text), p.confidence !== undefined ? el("span", { class: "muted" }, " ", app.t("results.read.sure", { part: app.number(p.confidence) })) : null)));
+    count.textContent = app.t("app.part", { from: app.number(skip ? 1 : 0), to: app.number(skip), total: app.number(found.total) });
+    more.hidden = skip >= found.total;
+  };
+  return details(app.t("results.read"), () => { app.attempt(next)(); return [muted(app.t("results.read.about")), rows, count, more]; });
+}
+
+function browse(root, app, rest) {
+  const [mode, ...more] = rest.split("/"), asked = (text_) => Object.fromEntries(new URLSearchParams(text_ ?? ""));
+  if (mode === "file") return one(root, app, decodeURIComponent(more[0] ?? ""), decodeURIComponent(more[1] ?? ""), asked(more[2]));
+  return mode === "statements" ? statements(root, app, asked(more[0])) : documents(root, app, asked(more[0]));
+}
+
+export const pages = [
+  { path: "/project/:project", title: "results.title", project: true, show: overview },
+  { path: "/project/:project/documents", title: "results.documents", project: true, show: browse },
+];

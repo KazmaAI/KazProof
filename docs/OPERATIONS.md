@@ -79,6 +79,10 @@ The scheduler can act on the exit code.
 
 If the computer stops in the middle, the next run finds the last completed step. Only one command writes at a time. A second one waits up to five seconds at each step, and it is refused when it comes to work that the first one is doing. So start one after the other. Commands that only read, such as `report` or `workspace check`, can run beside them. They see one state from beginning to end, and a command that wants to write meanwhile waits for them, five minutes at most.
 
+`kazproof status project.toml` tells at any time where the project stands: when the last check ended, what waits for a person, what changed since the check before it, what was not read, and what to do next. With `--now` it also looks at the files as they are now and names the ones that differ. It stores nothing. If a source lies outside of the project, name the file that permits it with `--permissions`.
+
+`kazproof documents project.toml` lists the files with what became of each. `--state refused` shows only the ones that could not be read, with the reason, and `--state open` only the ones where something waits for a person. `--find` looks for words in the path. It shows 50 files. `--limit` changes that number up to 500, and `--skip` leaves out the files before them.
+
 In a window, a command that takes longer than ten seconds tells from time to time how long it has been working and what it stored last. A scheduler and other programs never get these lines.
 
 ## 2. Save it, and bring it back

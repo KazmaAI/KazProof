@@ -16,11 +16,11 @@ from .workspace import open_store
 SHOWN = 200  # parts, unless somebody wants more
 
 
-def read(config: Path, source: str, path: str, *, limit: int = SHOWN, state_dir: Path | None = None) -> Outcome:
+def read(config: Path, source: str, path: str, *, limit: int = SHOWN, skip: int = 0, state_dir: Path | None = None) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     chosen = pick(project, [source])[0]
-    if limit < 1:
-        raise InvalidInput("--limit expected a number from 1")
+    if limit < 1 or skip < 0:
+        raise InvalidInput("--limit expected a number from 1, and --skip one from 0")
     with open_store(project) as store:
         view = current_view(store, r.named_id("source", chosen.id))
         if view is None:
@@ -43,12 +43,12 @@ def read(config: Path, source: str, path: str, *, limit: int = SHOWN, state_dir:
     lines += [f"  left out: {number} {kind}" for kind, number in document.left_out.items()]
     if unsure:
         lines.append(f"  {count(len(unsure), 'part')} with characters that are not certain, marked with ?")
-    for part in parts[:limit]:
+    for part in parts[skip:skip + limit]:
         doubt = f"  ?{part['confidence']}%" if part in unsure else ""
         lines.append(f"  {part['at']}  {part['form']}{doubt}  {part['text'][:160]}")
-    if len(parts) > limit:
-        lines.append(f"  {len(parts) - limit} more, see --limit and --json")
-    return Outcome("read", result, lines, completeness="partial" if problems else "complete", suppressed=max(0, len(parts) - limit))
+    if left := max(0, len(parts) - skip - limit):
+        lines.append(f"  {left} more, see --skip, --limit and --json")
+    return Outcome("read", result, lines, completeness="partial" if problems else "complete", suppressed=left)
 
 
 def _part(document: Any, transcript: Any, block: Any) -> dict[str, Any]:

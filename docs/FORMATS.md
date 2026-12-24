@@ -407,9 +407,28 @@ The capture of a published site has more. `policy` holds its limits and, if it w
 
 Results that rest on an earlier capture of a site have `not_read` with its source and time.
 
+## Where a project stands
+
+`kazproof status CONFIG --json` puts together what the other commands know. It writes nothing.
+
+| Field | Meaning |
+| --- | --- |
+| `check`, `before` | The last check that reached its end, and the one before it. `null` if there is none |
+| `interrupted` | Work that did not reach its end. `under_way` says that another program still does it |
+| `complete` | `true` only if everything was read and no question is open. It never says that the documents are right |
+| `waiting` | What waits for a person, counted by kind of work, severity and relation |
+| `since` | Files and points that came, changed or went between the two checks |
+| `files`, `unread`, `listed` | Files by state, how many were not read or only in part, and the first of them with the reason |
+| `never_read` | Sources from which no statement was taken |
+| `outdated` | What was decided or changed since the last check |
+| `now` | With `--now`: files that differ from the last capture, and sources that were not asked |
+| `next` | The next step: `add`, `check`, `continue`, `wait`, `review`, `documents` or `report` |
+
+`kazproof documents CONFIG --json` has one row for each file with its `state`: `refused`, `partly`, `unknown` (no reader for this ending), `waiting` (not read by a check yet), `read`, `other` (no document) or `left-out` (by a rule of the project). `why` names every part that is missing. The field `change` is `new`, `changed`, `moved` or `gone` if the file differs from the last capture, and `unsure` if it cannot be read now. It is `null` if nobody looked at the files of today. `open` counts what waits for a person there.
+
 ## Files without lines
 
-PDF files, Office files, answers of recognition programs (`.hocr`) and scans have no lines. They are read once, when they are captured, and their text is stored with the place of every part. [The guide](FILES.md) lists the formats and shows examples. `kazproof read CONFIG SOURCE PATH` prints what was read. It shows files with lines in the same way.
+PDF files, Office files, answers of recognition programs (`.hocr`) and scans have no lines. They are read once, when they are captured, and their text is stored with the place of every part. [The guide](FILES.md) lists the formats and shows examples. `kazproof read CONFIG SOURCE PATH` prints what was read. It shows files with lines in the same way. It prints 200 parts. `--limit` changes that number, and `--skip` leaves out the parts before them. `--json` always holds all parts.
 
 | Field of `read --json` | Meaning |
 | --- | --- |
@@ -466,6 +485,8 @@ The flat ledger from the [preview](PREVIEW.md) is accepted too. It has no pass d
 ## Statements read from pages
 
 `kazproof extract CONFIG` reads every page of the publication, translation and obligation sources, or of the sources named with `--source`. `kazproof statements CONFIG` lists the result with its meaning, scope and place. From then on `audit` and `watch` read new and changed pages of these sources before they evaluate. Reading an unchanged page again writes nothing.
+
+`kazproof statements CONFIG --find TEXT` lists only statements with these words. Case, vowel marks and the forms of an Arabic letter do not matter. `--limit` shows at most 500 of them, and `--skip` leaves out the ones before. In `--json`, `total` counts all statements that fit. Each statement has `answers` with the last answer to each question, and `open` with what waits for a person there.
 
 Every sentence, table cell, list item, caption and image text becomes a claim with a disposition: `checkable`, `procedure` (a step), `narrative`, `example` or `unclassified`. So does every command in a code sample, as an `example` with the form `command`. Text that no language pack describes is `unclassified`. The coverage record of a page counts all of them, together with the regions that hold no statement, such as code samples and comments. Regions that cannot be read are gaps, and the command returns 3, also when it is repeated. The same holds for [documents without a reader](FILES.md#5-what-is-read). `unknown` in the result lists files whose ending says nothing. They are no gap, but they prevent a clean label. A source without any page is named, and if no source has one, the command returns 3.
 

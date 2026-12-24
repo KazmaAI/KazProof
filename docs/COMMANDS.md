@@ -12,7 +12,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 
 ## Contents
 
-- Single commands: [doctor](#kazproof-doctor), [verify](#kazproof-verify), [gate](#kazproof-gate), [find](#kazproof-find), [focus](#kazproof-focus), [impact](#kazproof-impact), [compare](#kazproof-compare), [new](#kazproof-new), [init](#kazproof-init), [snapshot](#kazproof-snapshot), [sources](#kazproof-sources), [extract](#kazproof-extract), [read](#kazproof-read), [statements](#kazproof-statements), [claims](#kazproof-claims), [inventory](#kazproof-inventory), [site](#kazproof-site), [translations](#kazproof-translations), [audit](#kazproof-audit), [watch](#kazproof-watch), [resume](#kazproof-resume), [reference](#kazproof-reference), [next](#kazproof-next), [inbox](#kazproof-inbox), [dashboard](#kazproof-dashboard), [explain](#kazproof-explain), [report](#kazproof-report), [uses](#kazproof-uses), [import](#kazproof-import), [export](#kazproof-export), [access](#kazproof-access), [runs](#kazproof-runs), [app](#kazproof-app)
+- Single commands: [doctor](#kazproof-doctor), [verify](#kazproof-verify), [gate](#kazproof-gate), [find](#kazproof-find), [focus](#kazproof-focus), [impact](#kazproof-impact), [compare](#kazproof-compare), [new](#kazproof-new), [init](#kazproof-init), [snapshot](#kazproof-snapshot), [sources](#kazproof-sources), [extract](#kazproof-extract), [read](#kazproof-read), [documents](#kazproof-documents), [statements](#kazproof-statements), [claims](#kazproof-claims), [inventory](#kazproof-inventory), [site](#kazproof-site), [translations](#kazproof-translations), [status](#kazproof-status), [audit](#kazproof-audit), [watch](#kazproof-watch), [resume](#kazproof-resume), [reference](#kazproof-reference), [next](#kazproof-next), [inbox](#kazproof-inbox), [dashboard](#kazproof-dashboard), [explain](#kazproof-explain), [report](#kazproof-report), [uses](#kazproof-uses), [import](#kazproof-import), [export](#kazproof-export), [access](#kazproof-access), [runs](#kazproof-runs), [app](#kazproof-app)
 - `workspace`: [check](#kazproof-workspace-check), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore)
 - `connector`: [status](#kazproof-connector-status), [check](#kazproof-connector-check)
 - `review`: [list](#kazproof-review-list), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
@@ -301,7 +301,7 @@ kazproof extract CONFIG [--state-dir PATH] [--json] [--source ID…] [--actor NA
 Show what was read out of a captured file, with the place of every part and what is missing
 
 ```sh
-kazproof read CONFIG SOURCE PATH [--as NAME…] [--state-dir PATH] [--json] [--limit N]
+kazproof read CONFIG SOURCE PATH [--as NAME…] [--state-dir PATH] [--json] [--limit N] [--skip N]
 ```
 
 | Argument or option | Meaning | Default |
@@ -311,13 +311,34 @@ kazproof read CONFIG SOURCE PATH [--as NAME…] [--state-dir PATH] [--json] [--l
 | `SOURCE` | Configured source | required |
 | `PATH` | Path of the file inside of the source | required |
 | `--limit` | Number of parts to show, 200 without this | `200` |
+| `--skip` | Number of parts to leave out before them | `0` |
+
+## kazproof documents
+
+List the files of the project with what became of each: read, read in part, refused with the reason, or changed since
+
+```sh
+kazproof documents CONFIG [--state-dir PATH] [--json] [--state VALUE…] [--source ID] [--path PAGE] [--find TEXT] [--limit N] [--skip N] [--permissions FILE] [--now]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--state` | Only files with this state, repeatable. open: something waits for a person there. Default is every document. Allowed: `refused`, `partly`, `unknown`, `waiting`, `read`, `other`, `left-out`, `changed`, `open` |  |
+| `--source` | Only this source | none |
+| `--path` | Only this file | none |
+| `--find` | Only files with these words in their path. Case, vowel marks and the forms of a letter do not matter | none |
+| `--limit` | Show at most this many rows, 1 to 500. Default is 50 | `50` |
+| `--skip` | Number of rows to leave out before them | `0` |
+| `--permissions` | With `--now`: names the folders outside of the project that may be looked at. The file lies outside of the project | none |
+| `--now` | Also look at the files as they are now, and tell which of them differ from the last capture. Nothing is stored | off |
 
 ## kazproof statements
 
-List the recorded statements of a page or source with their meaning
+List the recorded statements of a page or source with their meaning, and what waits for a person there
 
 ```sh
-kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source ID] [--path PAGE] [--disposition VALUE]
+kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source ID] [--path PAGE] [--disposition VALUE] [--find TEXT] [--limit N] [--skip N]
 ```
 
 | Argument or option | Meaning | Default |
@@ -327,6 +348,9 @@ kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source 
 | `--source` | Only statements in this source | none |
 | `--path` | Only statements on this page | none |
 | `--disposition` | Only statements of this kind. Allowed: `checkable`, `procedure`, `narrative`, `example`, `unclassified` | none |
+| `--find` | Only statements with these words. Case, vowel marks and the forms of a letter do not matter | none |
+| `--limit` | Show at most this many rows, 1 to 500. Default is all of them |  |
+| `--skip` | Number of rows to leave out before them | `0` |
 
 ## kazproof claims
 
@@ -392,6 +416,20 @@ kazproof translations CONFIG [--state-dir PATH] [--json] [--translation ID…] [
 | `--no-snapshot` | Use the snapshots that already exist | off |
 | `--permissions` | What this run may do beyond reading local files, such as asking a published site. The file lies outside of the project | none |
 | `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof status
+
+Tell when the last check ran, what waits, what changed since the check before, what was not read, and what to do next
+
+```sh
+kazproof status CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--now]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--permissions` | With `--now`: names the folders outside of the project that may be looked at. The file lies outside of the project | none |
+| `--now` | Also look at the files as they are now, and tell which of them differ from the last capture. Nothing is stored | off |
 
 ## kazproof audit
 

@@ -201,11 +201,16 @@ def _queue(store: Store, worker: Assessor, config: str) -> list[Piece]:
     return [Piece(ident, row["kind"], lambda row=row, ident=ident: _waiting(store, worker, row, ident, config)) for ident, row in queue_rows(store, worker)]
 
 
+def stale(store: Store, project: Project, basis: Mapping[str, Any]) -> list[str]:
+    """Names of the inputs that changed since an evaluation."""
+    now = inputs(store, project, basis["moment"])
+    return sorted(k for k in now if now[k] != basis.get(k))
+
+
 def outdated(store: Store, project: Project, basis: dict[str, Any]) -> list[dict[str, str]]:
     """What the last evaluation does not know yet."""
-    now = inputs(store, project, basis["moment"])
-    stale = sorted(k for k in now if now[k] != basis.get(k))
-    return [{"source": "", "subject": "evaluation", "reason": "outdated", "detail": f"{', '.join(stale)} changed since the last evaluation, run kazproof watch"}] if stale else []
+    found = stale(store, project, basis)
+    return [{"source": "", "subject": "evaluation", "reason": "outdated", "detail": f"{', '.join(found)} changed since the last evaluation, run kazproof watch"}] if found else []
 
 
 def _apart(pair: dict[str, Any] | None) -> list[str]:

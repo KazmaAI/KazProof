@@ -597,6 +597,13 @@ class Store:
         return [row[0] for row in self.db.execute(f"SELECT DISTINCT json_extract(v.body, '$.{field}') AS x FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev"
                                                   f" WHERE h.kind=?{clause} AND x IS NOT NULL ORDER BY x", (kind, *values))]
 
+    def values(self, kind: str, *names: str, **fields: str | tuple[str, ...]) -> Iterator[tuple[Any, ...]]:
+        """ID and these fields of the newest record of a kind, such as `locator.path`, ordered by ID. No record is decoded, so a list of many thousands is there at once. What is shown of one record is read with `get`, which also proves that nobody altered it."""
+        clause, given = _having(fields)
+        _having({part: () for name in names for part in name.split(".")})
+        parts = "".join(f", json_extract(v.body, '$.{name}')" for name in names)
+        yield from self.db.execute(f"SELECT h.id{parts} FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev WHERE h.kind=?{clause} ORDER BY h.id", (kind, *given))
+
     def kinds(self) -> list[str]:
         return [row[0] for row in self.db.execute("SELECT DISTINCT kind FROM head ORDER BY kind")]
 
@@ -719,6 +726,15 @@ class Store:
     def last_event(self) -> tuple[int, str]:
         return self.db.execute("SELECT seq, digest FROM event ORDER BY seq DESC LIMIT 1").fetchone()
 
+    def event_at(self, time: str) -> int:
+        """Number of the newest event that was written until this time."""
+        return self.db.execute("SELECT coalesce(max(seq), 0) FROM event WHERE time<=?", (time,)).fetchone()[0]
+
+    def until(self, ident: str, event: int) -> r.Record | None:
+        """The revision that was the newest one when an event was written, or nothing if the record is younger."""
+        row = self.db.execute("SELECT max(v.rev) FROM revision v JOIN head h ON h.id=v.id AND v.rev<=h.rev WHERE v.id=? AND v.event<=?", (ident, event)).fetchone()
+        return self.get(f"{ident}@{row[0]}") if row[0] else None
+
     def event_digest(self, number: int) -> str | None:
         row = self.db.execute("SELECT digest FROM event WHERE seq=?", (number,)).fetchone()
         return row[0] if row else None
@@ -760,6 +776,16 @@ class Store:
         if lock is None:
             raise Conflict(f"{operation} is already running in another window or for another program. Wait until it has ended, or stop it there")
         self._locks[operation] = lock
+
+    def under_way(self, operation: str) -> bool:
+        """Whether a process works on such a run now. One that was ended by force does not hold its lock any more."""
+        path = self.root / "running" / f"{operation}.lock"
+        if operation in self._locks or not path.is_file():
+            return operation in self._locks
+        if (lock := database.hold(path, 0)) is None:
+            return True
+        lock.close()
+        return False
 
     def let_go(self, operation: str) -> None:
         if operation in self._locks:
