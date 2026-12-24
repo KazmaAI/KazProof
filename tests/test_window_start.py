@@ -881,6 +881,21 @@ class BrowserTests(PageCase):
         self.assertEqual(self.result("workspace", "check", config)["records"]["claim"], 6)
         self.fine()
 
+    def test_an_earlier_audit_without_a_project_that_can_take_it(self):
+        """Somebody who has a project is not sent to a new check, and a project that was never checked is not offered a preview that blames the file."""
+        self.open("/import")
+        self.says("import.none")
+        self.press("open")
+        self.at("/open")
+        config = Path(self.made()["path"])
+        shutil.rmtree(load_project(config).state)
+        self.open("/import")
+        self.says("import.fresh")
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.foot button')].map((x) => x.innerText)"), [self.text("cancel"), self.text("done.overview")])
+        self.press("done.overview", "#page .primary")
+        self.page.wait(f"location.hash === '#/project/{self.home.projects()[0]['id']}'")
+        self.fine()
+
     def test_the_example_in_arabic(self):
         self.open("/example", language="ar")
         self.page.fill(".path input", str(self.mine))
