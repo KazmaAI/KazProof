@@ -15,6 +15,7 @@ import threading
 import time
 import tracemalloc
 import unittest
+from unittest import mock
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,26 +159,31 @@ class DoorTests(WindowCase):
                         time.sleep(0.05)
             self.assertLess(time.monotonic() - began, 15)
 
+    def until(self, true, seconds: float = 60) -> None:
+        end = time.monotonic() + seconds
+        while not true():
+            self.assertLess(time.monotonic(), end, "never true")
+            time.sleep(0.005)
+
+    @patch.object(server, "HEAD", 600.0)
     def test_many_connections(self):
-        lines = [socket.create_connection(("127.0.0.1", self.port), timeout=10) for _ in range(150)]
+        busy = lambda: sum(x.busy for x in list(self.server.lines.values()))  # noqa: E731
+        lines = [socket.create_connection(("127.0.0.1", self.port), timeout=60) for _ in range(150)]
         try:
             for _ in range(3):  # Connections that say nothing make room.
                 self.assertEqual(self.send("POST", "/api/ask/projects.list", b"{}")[0], 200)
             self.assertLessEqual(len(self.server.lines), server.LINES)
-            for _ in range(server.STRANGERS):  # And now all of them are in the middle of a request.
-                lines.append(socket.create_connection(("127.0.0.1", self.port), timeout=10))
+            for n in range(server.STRANGERS):  # And now all of them are in the middle of a request, and none of them runs out of time.
+                lines.append(socket.create_connection(("127.0.0.1", self.port), timeout=60))
                 lines[-1].sendall(b"GET / HTTP/1.1\r\n")
-            until = time.monotonic() + 10
-            while sum(x.busy for x in list(self.server.lines.values())) < server.STRANGERS and time.monotonic() < until:
-                time.sleep(0.01)
+                self.until(lambda n=n: busy() > n)
             answer = self.raw(self.head("GET", "/"))
+            self.assertEqual(busy(), server.STRANGERS)
             self.assertTrue(answer.startswith(b"HTTP/1.1 503 ") and b"try again" in answer, answer)
         finally:
             for line in lines:
                 line.close()
-        until = time.monotonic() + 10
-        while self.server.lines and time.monotonic() < until:
-            time.sleep(0.01)
+        self.until(lambda: not self.server.lines)
         self.assertEqual(self.send("GET", "/")[0], 200)
 
     def test_deep_and_strange_json(self):
@@ -324,6 +330,15 @@ class HomeTests(WindowCase):
         self.assertEqual(home.Home(self.home.place).look, "light")
         self.write("home/window.json", '{"version": 1, "projects": [], "look": 5, "person": "Rana"}')
         self.assertEqual((home.Home(self.home.place).look, home.Home(self.home.place).person), ("system", "Rana"))
+
+    def test_a_file_that_is_held_for_a_moment_is_not_damaged(self):
+        self.home.set(person="Rana")
+        real, held = Path.read_text, [PermissionError(13, "held")] * 3
+        with mock.patch.object(Path, "read_text", lambda path, *args, **more: (_ for _ in ()).throw(held.pop()) if held else real(path, *args, **more)):
+            found = home.Home(self.home.place)
+        self.assertEqual((found.person, found.problem), ("Rana", ""))
+        with mock.patch.object(Path, "read_text", side_effect=PermissionError(13, "held")), mock.patch.object(home.time, "sleep"):
+            self.assertTrue(home.Home(self.home.place).problem)
 
     def test_the_usual_places(self):
         self.assertEqual(home.folder({"KAZPROOF_HOME": "/x"}, "win32"), Path("/x"))
@@ -567,12 +582,18 @@ class HeadTests(unittest.TestCase):
 
 
 class CoreTests(WindowCase, CauseCase):
-    def test_how_much_waits_is_what_the_console_says(self):
+    def test_how_much_waits_is_the_number_of_the_list(self):
+        """The same as in the console and on the page that lists it, also after a decision."""
         self.evaluate()
         project = self.known()
-        told = self.run_json("inbox", self.config, code=(0, 1, 3))["result"]["waiting"]
+        listed = lambda *more: self.result("review", "search", self.config, *more)
+        told = listed("--limit", "0")["waiting"]
         self.assertGreater(told, 0)
         self.assertEqual(self.ask("core.waiting", project=project), {"waiting": told})
+        self.assertEqual(self.ask("review.list", project=project, limit=0)["result"]["waiting"], told)
+        finding = next(x for x in listed("--limit", "200")["items"] if x["kind"] == "finding")
+        self.cli("review", "triage", self.config, finding["id"], "--status", "triaged", "--reason", "Seen", "--actor", "sam")
+        self.assertEqual(self.ask("core.waiting", project=project), {"waiting": told - 1})
         self.assertEqual(self.ask("core.waiting", ok=False, project="0123456789abcdef")["code"], 2)
         self.assertEqual(self.ask("core.waiting", ok=False)["code"], 2)
 
