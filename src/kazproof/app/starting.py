@@ -62,7 +62,7 @@ def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...]
         name = re.sub(r"[^A-Za-z0-9]+", "-", place.name).strip("-").lower()[:128] or "check"
     more = languages[1:]
     places = "# Pages are in the first language. These are in another one.\nlocales = { " + ", ".join(f'{x} = ["**/{x}/**", "**/*.{x}.*"]' for x in more) + " }\n" if more else ""
-    names = ", ".join(f"{x} = {SAMPLES.get(x, '["…"]')}" for x in languages)
+    names = ", ".join(x + " = " + SAMPLES.get(x, '["…"]') for x in languages)
     text = (HEAD + (GOVERNING if governing else "") + (TERMS if more else "")).format(name=canonical(name), languages=canonical(list(languages or ("en",))), moment=canonical(utc_text(clock())), places=places, names=names)
     project = parse_project(text.encode("utf-8"), place)  # A wrong name or language is refused before anything is made.
     for source in project.sources:

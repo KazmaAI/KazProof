@@ -15,21 +15,22 @@ OLDEST = (3, 11)
 
 
 def newer_strings(source: str) -> list[int]:
-    """Lines with an f-string that reuses its quotes, or that has a backslash or a comment in an expression."""
+    """Lines with an f-string that has its own quotes, a backslash or a comment anywhere in an expression, also inside of another string."""
     found, outer = [], []
     for item in tokenize.generate_tokens(io.StringIO(source).readline):
         name = token.tok_name[item.type]
         if name == "FSTRING_START":
             quote = item.string.lstrip("rRfFbBuU")
-            if any(quote[0] == q[0] and len(q) == 1 or quote == q for q in outer):
+            if any(q in quote for q in outer):
                 found.append(item.start[0])
             outer.append(quote)
         elif name == "FSTRING_END":
             outer.pop()
         elif outer and name in ("STRING", "COMMENT"):
-            quote = item.string.lstrip("rRfFbBuU")[:1]
-            if name == "COMMENT" or "\\" in item.string or any(quote == q[0] and len(q) == 1 or item.string.lstrip("rRbBuU").startswith(q) for q in outer):
+            if name == "COMMENT" or "\\" in item.string or any(q in item.string for q in outer):
                 found.append(item.start[0])
+        elif name == "FSTRING_MIDDLE" and len(outer) > 1 and ("\\" in item.string or any(q in item.string for q in outer[:-1])):
+            found.append(item.start[0])
         elif outer and name in ("NL", "NEWLINE") and len(outer[-1]) == 1:
             found.append(item.start[0])
     return found
@@ -62,7 +63,7 @@ class SyntaxTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.version_info >= (3, 12), "older versions refuse these strings themselves")
     def test_newer_strings_are_found(self):
-        for text in ("f'{a[\"x\"]}'", "f\"{a['x']}\"", "f'''{a['x']}'''", "f\"{f'{a}'}\"", "f'\\n{a}'"):
+        for text in ("f'{a[\"x\"]}'", "f\"{a['x']}\"", "f'''{a['x']}'''", "f\"{f'{a}'}\"", "f'\\n{a}'", "f\"\"\"{a['\"']}\"\"\"", "f\"{f'a{b}c'}\\n\""):
             self.assertEqual(newer_strings(text + "\n"), [], text)
-        for text in ("f'{a['x']}'", "f\"{'\\n'.join(a)}\"", "f\"{f\"{a}\"}\"", "f'{a\n}'"):
+        for text in ("f'{a['x']}'", "f\"{'\\n'.join(a)}\"", "f\"{f\"{a}\"}\"", "f'{a\n}'", "f\"{a.get(b, '[\"x\"]')}\"", "f\"{f'a\"{b}'}\"", "f\"{f'a\\n{b}'}\""):
             self.assertEqual(newer_strings(text + "\n"), [1], text)
