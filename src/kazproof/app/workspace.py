@@ -26,7 +26,7 @@ def outside(project: Project, folder: Path) -> Path:
     folder = folder.absolute().resolve()
     if folder.is_file():
         raise InvalidInput(f"{folder.name} is a file, name a folder")
-    for name, root in [("the state", project.state), *((f"the source {s.id}", s.root) for s in project.sources if s.kind in ("files", "html"))]:
+    for name, root in [("the state", project.state), *((f"the source {s.id}", s.root) for s in project.sources if s.kind in ("files", "html") or s.kind == "feed" and not s.by_program)]:
         root = root.resolve()
         if folder == root or folder.is_relative_to(root) or root.is_relative_to(folder):
             raise InvalidInput(f"nothing can be written there, the folder overlaps with {name}")

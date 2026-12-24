@@ -17,8 +17,9 @@ from ..report.share import share
 from ..report.texts import LANGUAGES
 from ..storage.folder import replace_all
 from ..storage.store import Clock, Store, system_clock
-from .auditing import evaluated, inputs
+from .auditing import inputs
 from .baselines import AUDIT, frozen_states, pick, rank, state_of
+from .following import last_evaluation
 from .outcome import Outcome, count, table
 from .projecting import Frame, Projection
 from .workspace import open_store, outside
@@ -40,12 +41,10 @@ WRITERS: dict[str, Callable[[view.Report, Sequence[str], Sequence[Path]], Mappin
 
 def newest(store: Store, project: Project) -> Frame:
     """The last evaluation. It is no longer the current state once anything changed that it rests on."""
-    basis = evaluated(store)
-    if basis is None:
-        raise InvalidInput("nothing was evaluated yet, run kazproof audit first")
+    basis = last_evaluation(store)
     if basis != inputs(store, project, basis["moment"]):
         raise Conflict("sources, statements or rules changed since the last evaluation, run kazproof watch or kazproof audit first")
-    if ages := {s.id: s.max_age_days for s in project.sources if s.kind == "live"}:
+    if ages := {s.id: s.max_age_days for s in project.sources if s.ages}:
         basis["max_ages"] = ages
     return Frame(store, basis, basis["engine"])
 

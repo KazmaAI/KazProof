@@ -136,8 +136,9 @@ def register(commands) -> None:
     cmd.add_argument("source", type=Path)
 
     cmd = _add(commands, "snapshot", "capture configured sources as immutable revisions",
-               lambda a: capture.snapshot(a.config, a.source, state_dir=a.state_dir, actor=a.actor, permissions=a.permissions, retry=a.retry))
+               lambda a: capture.snapshot(a.config, a.source, state_dir=a.state_dir, actor=a.actor, permissions=a.permissions, retry=a.retry, full=a.full))
     cmd.add_argument("--source", action="append", default=[], metavar="ID", help="limit to a source, repeatable")
+    cmd.add_argument("--full", action="store_true", help="other systems: list every document again, although the changes would be enough")
     cmd.add_argument("--retry", action="store_true", help="published sites: only ask for pages that the last capture did not get, and keep the others")
     _permissions(cmd)
     cmd.add_argument("--actor", default="operator")

@@ -9,7 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.domain.wire import digest_bytes, plain
-from kazproof.evidence.past import Past
+from kazproof.evidence.past import SCHEMA, Past
 from kazproof.evidence.site import shared, site_from
 from kazproof.sources import routes
 from kazproof.sources.routes import Omission, Route, Site
@@ -276,7 +276,10 @@ class PastTests(unittest.TestCase):
         self.assertEqual(Past.decode(past.encode()), past)
 
     def test_a_summary_of_another_schema_is_built_again(self):
-        self.assertIsNone(Past.decode(self.history("one").encode().replace(b'"schema":4', b'"schema":3')))
+        said = self.history("one").encode()
+        self.assertEqual(Past.decode(said), self.history("one"))
+        for other in (SCHEMA - 1, SCHEMA + 1):
+            self.assertIsNone(Past.decode(said.replace(b'"schema":%d' % SCHEMA, b'"schema":%d' % other)))
 
 
 if __name__ == "__main__":

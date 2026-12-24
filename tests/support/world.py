@@ -26,6 +26,7 @@ class World:
         self.position = 0
         self.documents: dict[str, Document] = {}
         self.log: list[tuple[int, str, Document]] = []
+        self.events: list[tuple[str, str | None, dict[str, object]]] = []  # everything that was put, to do it again elsewhere
         self.denied: set[str] = set()
         self.oldest = 0  # Cursors before this position have expired.
         self.asked: list[Request] = []
@@ -36,6 +37,7 @@ class World:
     def put(self, ident: str, text: str | None = None, **more: object) -> None:
         """Create or change a document. Without text only its place or its rights change, and the version stays."""
         self.position += 1
+        self.events.append((ident, text, dict(more)))
         old = self.documents.get(ident)
         if old is None:
             new = Document(ident, str(more.pop("path", f"{ident}.md")), text or "", **more)

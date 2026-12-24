@@ -169,7 +169,7 @@ def _basis(store: Store, project: Project) -> dict[str, Any]:
     sources = [s.id for s in project.sources if s.role == linking.QUESTION or any(x.source == s.id for x in project.registries)]
     return {"version": f"{VERSION}.{INTERFACE}", "snapshots": {s: found.id if (found := latest_snapshot(store, r.named_id("source", s))) else None for s in sources},
             "scope": digest([plain(project.registries), plain(project.internal), _readers(store, project)]),
-            "statements": store.last_change(("claim", "occurrence", "binding"), ignoring=affected.EVALUATION)}
+            "statements": store.last_change(("claim", "occurrence", "binding"), ignoring=affected.EVALUATION), "withheld": store.mark}
 
 
 def refresh(store: Store, project: Project, *, actor: str) -> Surface | None:

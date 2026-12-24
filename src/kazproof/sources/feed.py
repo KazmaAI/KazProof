@@ -20,6 +20,8 @@ from .manifest import Entry, Ignored, Manifest, Sink, content_entry, content_rev
 
 VERSION = "1"
 PRESENT = ("present", "conflict")
+CLOSED = ("hidden", "gone")  # What was known of such a document stays withheld, also if it was deleted since
+ABSENT = ("deleted", "gone")
 INCOMPLETE = "incomplete_sync"
 WITHHELD = "withheld"
 # Why a scope was not read to its end. Only these words are kept, because a program can say anything.
@@ -37,10 +39,11 @@ class Known:
 
     version: int
     position: int  # of the system when this was true
-    state: str = "present"  # or deleted, hidden, conflict
+    state: str = "present"  # or deleted, hidden, conflict, and gone for one that was deleted while it was hidden
     entry: Entry | None = None  # None if its content has not been handed over yet
-    path: str = ""  # stays when it is hidden, so that everything that rests on it can be withheld
+    path: str = ""  # stays when it cannot be read any more
     seen: int = 0  # number of the last full list that named it
+    unread: int = 0  # position at which it was last said to be hidden. That a scope lost it since then says nothing about who may read it
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,8 @@ class Keeper(Protocol):
     def waiting(self, scope: str) -> list[str]:
         """Documents without content."""
     def rows(self) -> Iterable[tuple[str, str, Known]]: ...
+    def places(self, ids: Iterable[str]) -> set[str]:
+        """Every path that these documents ever had."""
 
 
 class Stopped(Exception):
@@ -91,13 +96,18 @@ def decide(known: Known | None, item: Item, position: int, entry: Entry | None, 
     """What an item changes. `position` is the state of the system that it speaks about, `entry` its content if the page holds it, and everything up to `floor` is known."""
     seen = known.seen if known else 0
     if item.state != "present":
-        if known is not None and (position < known.position or known.state == item.state):
-            return ("delayed" if position < known.position else "duplicate"), replace(known, position=max(position, known.position))
-        return item.state, Known(max(item.version, known.version if known else 0), position, item.state, path=known.path if known else "", seen=seen)
+        late = known is not None and position < known.position
+        unread = max(known.unread if known else 0, position if item.state == "hidden" and not (late and known.state in PRESENT) else 0)
+        state = "gone" if item.state == "deleted" and known is not None and known.state in CLOSED else item.state
+        if late:  # It was hidden before it was deleted, and only the order of the news was wrong.
+            return "delayed", replace(known, unread=unread, state="gone" if known.state == "deleted" and item.state == "hidden" else known.state)
+        if known is not None and known.state == state:
+            return "duplicate", replace(known, position=position, unread=unread)
+        return item.state, Known(max(item.version, known.version if known else 0), position, state, path=known.path if known else "", seen=seen, unread=unread)
     fresh = Known(item.version, position, "present", entry, item.path or "", seen)
     if known is None:  # One that was not there at a later time was deleted before anybody saw it.
         return ("new", fresh) if position >= floor else ("delayed", None)
-    if known.state in ("deleted", "hidden"):
+    if known.state not in PRESENT:
         return ("back", fresh) if position > max(known.position, floor) else ("delayed", known)
     if item.version < known.version:
         return "delayed", known
@@ -123,9 +133,12 @@ def _described(entry: Entry | None, item: Item) -> Entry | None:
 class Reading:
     """Reads the scopes of one source. Every page is kept before the next one is asked for."""
 
-    def __init__(self, source: Source, language: str, keeper: Keeper, ask: Callable[[Request], Page | None], sink: Sink, now: str, *, looks: bool):
-        """`ask` returns nothing if there is nothing newer. `looks` tells whether single documents can be asked for, and `now` when this capture began."""
-        self.source, self.language, self.keeper, self._ask, self.sink, self.now, self.looks = source, language, keeper, ask, sink, now, looks
+    def __init__(self, source: Source, language: str, keeper: Keeper, ask: Callable[[Request], Page | None], sink: Sink, now: str, *, looks: bool, follows: bool = False):
+        """`ask` returns nothing if there is nothing newer. `looks` tells whether single documents can be asked for, and `now` when this capture began.
+
+        The changes that a system tells reach until now. With `follows` they only reach until somebody wrote them down, and there can be later ones.
+        """
+        self.source, self.language, self.keeper, self._ask, self.sink, self.now, self.looks, self.follows = source, language, keeper, ask, sink, now, looks, follows
         self.counts: Counter[str] = Counter()
         self.told: list[str] = []  # what the operator has to know and what is not kept
 
@@ -203,7 +216,7 @@ class Reading:
     def _passes(self, scope: str, state: Progress, full: bool) -> None:
         if self.looks and not state.denied and (waiting := self.keeper.waiting(scope)):
             self._look(scope, waiting)
-        restarted, cursors = False, set()
+        restarted, cursors, followed = False, set(), set()
         carried = state.phase is not None  # It began in an earlier capture, and much can have happened since.
         while True:
             if state.phase is None:
@@ -213,17 +226,24 @@ class Reading:
             else:
                 ask: Ask = "full" if state.phase == "full" else "changes"
                 begins = state.next is None
+                if begins and ask == "changes":
+                    if self.follows and state.resume in followed:  # Changes that lead to themselves are the last ones.
+                        self.keeper.write(scope, {}, replace(state, phase=None))
+                        return
+                    followed.add(state.resume)
                 page = self._page(Request(scope, ask, cursor=state.next if not begins else state.resume if ask == "changes" else None))
                 if page is None:  # Only a folder of pages answers like this.
                     if ask == "full" or not begins:
                         self._refused(scope, None)
-                    self.keeper.write(scope, {}, replace(state, phase=None, trouble="", not_before=None, denied=False, at=self.now))
+                    self.keeper.write(scope, {}, replace(state, phase=None, trouble="", not_before=None))
                     return
                 if page.error == "expired" and not restarted and not (ask == "full" and begins):
                     state, restarted, full = replace(state, phase=None, next=None, resume=None), True, True
                     continue
                 if page.error:
                     self._refused(scope, page)
+                if not begins and page.position < state.first:
+                    raise self._failed(f"a page of {scope} is older than the one before it")
                 if page.next is not None and (ask, page.next) in cursors:
                     raise self._failed(f"the pages of {scope} go round in a circle")
                 cursors.add((ask, page.next))
@@ -234,7 +254,7 @@ class Reading:
                 full = "again"
             elif state.phase is None:
                 full = False
-                if not (state.moved or carried) or state.resume is None:
+                if not (state.moved or carried or self.follows) or state.resume is None:
                     return
                 state, carried = replace(state, moved=False), False  # What changed while the list was read is in the changes since it began.
 
@@ -242,7 +262,7 @@ class Reading:
         """Keep one page. A stop after it costs nothing."""
         full = state.phase == "full"
         if begins:
-            state = replace(state, first=page.position, moved=False, names_hidden=page.names_hidden, stable=page.stable, number=state.number + 1 if full else state.number)
+            state = replace(state, first=page.position, begun=min(page.at or self.now, self.now), moved=False, names_hidden=page.names_hidden, stable=page.stable, number=state.number + 1 if full else state.number)
         elif full:
             state = replace(state, moved=state.moved or page.position != state.first, names_hidden=state.names_hidden and page.names_hidden, stable=state.stable and page.stable)
         changed = self._apply(scope, page, state.number if full else 0)
@@ -260,7 +280,9 @@ class Reading:
     def _missing(self, scope: str, state: Progress) -> Progress:
         """Decide about documents that the full list did not name. Without a clear word none of them counts as deleted."""
         gone = self.keeper.missing(scope, state.number, state.first)
-        hide = lambda known: replace(known, state="hidden", position=max(known.position, state.first), entry=None)  # noqa: E731
+        after = lambda known, word: replace(known, state=word, position=max(known.position, state.first), entry=None)  # noqa: E731
+        hide = lambda known: replace(now := after(known, "hidden"), unread=now.position)  # noqa: E731
+        drop = lambda known: after(known, "gone" if known.state in CLOSED else "deleted")  # noqa: E731
         if gone and self.looks:
             self._look(scope, gone, hide)
         elif gone:
@@ -268,7 +290,7 @@ class Reading:
             for at in range(0, len(gone), 500):
                 part = self.keeper.known(scope, gone[at:at + 500])
                 self.counts["deleted" if sure else "hidden"] += len(part)
-                self.keeper.write(scope, {k: replace(hide(v), state="deleted") if sure else hide(v) for k, v in part.items()}, state)
+                self.keeper.write(scope, {k: drop(v) if sure else hide(v) for k, v in part.items()}, state)
         if state.moved and not (state.stable and state.then):  # The changes go on from where they were, or there are none until a list is whole.
             state = replace(state, phase=None, then=None, trouble="unsteady")
         else:
@@ -281,21 +303,34 @@ class _Denied(Exception):
     pass
 
 
-def standing(rows: Iterable[tuple[str, str, Known]], denied: Iterable[str]) -> tuple[list[Known], list[Known]]:
-    """The documents that can be read now, and those that cannot. One can be in several scopes, and it is there as long as one of them has it."""
+def withheld_gap(source: str) -> Gap:
+    """It never tells which documents or how many."""
+    return Gap(subject=source, reason=WITHHELD, detail="some documents may not be read, and nothing that rests on them is shown")
+
+
+def as_of(source: Source, keeper: Keeper, now: str) -> str:
+    """Until when everything is known that happened in these scopes. A gap tells about one that was never read to its end."""
+    return min([now, *(p.at for scope in source.scopes if (p := keeper.progress(scope)).at and not p.denied)])
+
+
+def standing(rows: Iterable[tuple[str, str, Known]], denied: Iterable[str]) -> tuple[list[Known], dict[str, bool]]:
+    """The documents that can be read now, and the IDs of those that cannot, with whether they still exist as far as anybody knows.
+
+    A document can be in several scopes, and it is there as long as one of them has it.
+    """
     closed, by_id = set(denied), defaultdict(list)
     for scope, ident, known in rows:
-        by_id[ident].append(replace(known, state="hidden", entry=None, position=-1) if scope in closed and known.state in PRESENT else known)
-    present, hidden = [], []
-    for _, found in sorted(by_id.items()):
+        by_id[ident].append(replace(known, state="hidden", entry=None, unread=-1) if scope in closed and known.state in PRESENT else known)
+    present, hidden = [], {}
+    for ident, found in sorted(by_id.items()):
         here = [k for k in found if k.state in PRESENT]
-        unread = [k for k in found if k.state == "hidden"]
+        unread = [k for k in found if k.state in CLOSED]
         best = max(here, key=lambda k: (k.version, k.position), default=None)
         # Whether it may be read is a matter of the document and not of the scope, so the newer word counts.
-        if best is not None and all(k.position <= best.position for k in unread):
+        if best is not None and all(k.unread <= best.position for k in unread):
             present.append(best)
         elif unread:
-            hidden += [k for k in found if k.path] or unread[:1]
+            hidden[ident] = best is not None or any(k.state == "hidden" for k in unread)
     return present, hidden
 
 
@@ -304,7 +339,7 @@ def compose(source: Source, keeper: Keeper, now: str) -> Manifest:
     states = {scope: keeper.progress(scope) for scope in source.scopes}
     rows = [x for x in keeper.rows() if x[0] in states]
     present, hidden = standing(rows, [s for s, p in states.items() if p.denied])
-    taken = {k.path for k in hidden}
+    taken = keeper.places(hidden)
     places: dict[str, list[Known]] = defaultdict(list)
     ignored = []
     for known in present:
@@ -315,12 +350,9 @@ def compose(source: Source, keeper: Keeper, now: str) -> Manifest:
             places[known.path].append(known)
     entries = [_shown(path, found, path in taken) for path, found in sorted(places.items())]
     gaps = [*entry_gaps(entries), *_open_ends(source, states, now)]
-    if hidden and not source.accept_hidden:
-        gaps.append(Gap(subject=source.id, reason=WITHHELD, detail="some documents may not be read, and nothing that rests on them is shown"))
-    read = [p.at for p in states.values()]
+    if any(hidden.values()) and not source.accept_hidden:
+        gaps.append(withheld_gap(source.id))
     policy = {"scopes": source.scopes, "include": source.include, "exclude": source.exclude, "max_file_bytes": source.max_file_bytes}
-    if any(x != now for x in read) and all(read):
-        policy["since"] = min(read)
     return Manifest(source=source.id, adapter="feed", adapter_version=VERSION, revision=content_revision(entries), policy=policy, entries=tuple(entries),
                     ignored=tuple(sorted(set(ignored), key=lambda x: (x.path, x.rule))), gaps=tuple(sorted(gaps, key=lambda g: (g.subject, g.reason))))
 

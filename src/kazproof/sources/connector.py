@@ -13,7 +13,7 @@ from typing import IO, Any, Literal
 
 from ..domain.errors import InvalidInput, UnsupportedSchema
 from ..domain.records import RelativePath
-from ..domain.wire import Count, Positive, Structure, Text, build, canonical, loads, plain
+from ..domain.wire import Count, Positive, Structure, Text, Time, build, canonical, loads, plain
 
 REQUEST = "kazproof.connector-request"
 PAGE = "kazproof.connector-page"
@@ -93,6 +93,7 @@ class Page(Structure):
     error: Literal["busy", "expired", "denied", "failed"] | None = None  # `expired` is a cursor, `denied` the whole scope
     retry_after: Count | None = None  # seconds, for `busy`
     detail: str = ""  # for the operator. It is shown and never kept
+    at: Time | None = None  # when the system was in this state, if that is not now. A folder of pages needs it, because nobody could tell its age otherwise
 
     def check(self) -> None:
         if self.error is not None:
@@ -118,6 +119,10 @@ class Page(Structure):
             raise InvalidInput(f"the document {late.id} is newer than its page")
 
 
+class Foreign(InvalidInput):
+    """Something else than what was expected, and not a damaged one."""
+
+
 def _open(data: bytes, form: str, what: str) -> dict[str, Any]:
     if len(data) > LARGEST:
         raise InvalidInput(f"{what} is larger than {LARGEST >> 20} MiB")
@@ -126,7 +131,7 @@ def _open(data: bytes, form: str, what: str) -> dict[str, Any]:
     except UnicodeDecodeError:
         raise InvalidInput(f"{what} is no UTF-8") from None
     if not isinstance(value, dict) or value.get("format") != form:
-        raise InvalidInput(f"{what} has not the format {form}")
+        raise Foreign(f"{what} has not the format {form}")
     if value.get("schema") != SCHEMA:
         raise UnsupportedSchema(f"{what} has not the schema {SCHEMA}")
     return {k: v for k, v in value.items() if k not in ("format", "schema")}

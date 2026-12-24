@@ -17,7 +17,7 @@ from ..review import causes
 from ..storage.store import Clock, Store, system_clock
 from . import grouping, reviewing, suggesting
 from .auditing import assessor, inputs, standing, summary_line
-from .following import evaluated
+from .following import last_evaluation
 from .outcome import Outcome, count
 from .tracing import title
 from .workspace import open_store
@@ -197,8 +197,7 @@ def upcoming(config: Path, *, limit: int = SHOWN, after: str | None = None, kind
     chosen = frozenset(kinds)
     project = load_project(config, state_dir=state_dir)
     with open_store(project, clock=clock) as store:
-        if (basis := evaluated(store)) is None:
-            raise Conflict("nothing was evaluated yet, run kazproof audit first")
+        basis = last_evaluation(store)
         worker = assessor(store, project, basis["moment"])
         every = [*_causes(store, worker, config.name), *_queue(store, worker, config.name)]
         pieces = [x for x in every if not chosen or x.kind in chosen]

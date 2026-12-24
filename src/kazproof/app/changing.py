@@ -80,7 +80,7 @@ class Change:
             raise InvalidInput(f"{self.file} does not exist in {self.policy_name}. If the change adds it, name a revision that has it with --policy")
         self.top = folder / "tree"  # It is never written. The paths of the project file are only names in the repository.
         self.project = parse_project(raw, self.top.joinpath(*PurePosixPath(self.file).parts[:-1]), state_dir=folder / "state")
-        self.roots = {s.id: "".join(f"{x}/" for x in s.root.relative_to(self.top).parts) for s in self.project.sources if s.kind != "live"}
+        self.roots = {s.id: "".join(f"{x}/" for x in s.root.relative_to(self.top).parts) for s in self.project.sources if not s.ages}
         above = self.file.rpartition("/")[0]
         self.claims = {f"{above}/{x}" if above else x: x for x in self.project.change.claims}
 

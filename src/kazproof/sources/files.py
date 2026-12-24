@@ -23,7 +23,7 @@ class TooLarge(Exception):
     pass
 
 
-def _is_link(info: os.stat_result) -> bool:
+def is_link(info: os.stat_result) -> bool:
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & 0x400)
 
 
@@ -40,6 +40,20 @@ def _read(path: Path, limit: int) -> bytes:
     if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or len(data) != after.st_size:
         raise Unstable
     return data
+
+
+def plain_file(path: Path, limit: int) -> bytes:
+    """The content of one file, or in words why it cannot be read."""
+    try:
+        if is_link(path.lstat()):
+            raise InvalidInput("it is a link")
+        return _read(path, limit)
+    except TooLarge:
+        raise InvalidInput(f"it is larger than {limit >> 20} MiB") from None
+    except Unstable:
+        raise InvalidInput("it changed while it was read") from None
+    except OSError as error:
+        raise InvalidInput(error.strerror or type(error).__name__) from None
 
 
 def language_of(source: Source, path: str, default: str) -> str:
@@ -69,7 +83,7 @@ def _walk(root: Path, source: Source, ignored: list[Ignored], gaps: list[Gap]):
         for item in found:
             path = f"{folder}/{item.name}" if folder else item.name
             info = item.stat(follow_symlinks=False)
-            if _is_link(info):
+            if is_link(info):
                 rule = select.ignored(path, source.exclude) or select.ignored_directory(path, source.exclude)
                 if rule:
                     ignored.append(Ignored(path=path, rule=rule))
@@ -94,7 +108,7 @@ def capture(source: Source, default_language: str, sink: Sink) -> Manifest:
         info = source.root.lstat()
     except OSError:
         raise Incomplete(f"source {source.id} directory is missing or unreadable") from None
-    if _is_link(info) or not stat.S_ISDIR(info.st_mode):
+    if is_link(info) or not stat.S_ISDIR(info.st_mode):
         raise Incomplete(f"source {source.id} is not a plain directory")
     entries: list[Entry] = []
     ignored: list[Ignored] = []

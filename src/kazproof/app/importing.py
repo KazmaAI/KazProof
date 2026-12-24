@@ -11,7 +11,7 @@ import zipfile
 
 from .. import __version__
 from ..domain import records as r
-from ..domain.errors import Cancelled, InvalidInput, UnsupportedSchema
+from ..domain.errors import Cancelled, InvalidInput, NotPermitted, UnsupportedSchema
 from ..domain.wire import canonical, digest, digest_bytes, loads, plain
 from ..project import Project, load_project
 from ..sources import audit as a
@@ -338,6 +338,8 @@ def export(config: Path, target: Path, *, state_dir: Path | None = None) -> Outc
     if target.exists():
         raise InvalidInput(f"{target.name} already exists, choose a new file")
     with open_store(project) as store:
+        if store.withheld:
+            raise NotPermitted("an export holds everything that was ever recorded, and some documents may not be read any more. A backup is possible, keep it as safe as the workspace")
         members: dict[str, bytes] = {}
         counts: dict[str, int] = {}
         for kind in store.kinds():

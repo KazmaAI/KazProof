@@ -116,7 +116,7 @@ def inputs(store: Store, project: Project, moment: str) -> dict[str, Any]:
     return {"engine": ENGINE, "policy": policy_digest(project), "moment": moment, "snapshots": snapshots,
             "statements": store.last_change(affected.AUTHORED, ignoring=affected.EVALUATION),
             "sources": {s.id: {k: v for k, v in plain(source_record(project, s)).items() if k not in ("id", "rev", "project")} for s in project.sources},
-            "rules": [rule_wire(x) for x in project.rules], **({"pairs": [{"method": method(s), **plain(s)} for s in specs], "captured": pairing.captured(store, project)} if (specs := pairing.specs(project)) else {}), **({"max_age_days": project.max_age_days} if project.max_age_days else {})}
+            "rules": [rule_wire(x) for x in project.rules], **store.mark, **({"pairs": [{"method": method(s), **plain(s)} for s in specs], "captured": pairing.captured(store, project)} if (specs := pairing.specs(project)) else {}), **({"max_age_days": project.max_age_days} if project.max_age_days else {})}
 
 
 def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: bool = False, only: Mapping[str, Any] | None = None,

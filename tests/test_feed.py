@@ -16,7 +16,8 @@ from kazproof.domain.errors import InvalidInput, UnsupportedSchema
 from kazproof.project import Source
 from kazproof.sources import connector
 from kazproof.sources.connector import Item, Page, Request
-from kazproof.sources.feed import Known, Reading, Stopped, compose, decide
+from kazproof.sources.feed import ABSENT, Known, Reading, Stopped, compose, decide
+from kazproof.sources.manifest import Entry
 from kazproof.storage.feeds import Feed
 from kazproof.storage.store import Store
 from support.world import World
@@ -28,11 +29,16 @@ class SyncCase(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="kazproof-tests-")
         self.addCleanup(folder.cleanup)
-        self.store = Store.create(Path(folder.name) / "state", "sample", actor="test")
-        self.addCleanup(self.store.close)
+        self.folder = Path(folder.name)
+        self.store = self.new("state")
         self.source = self.of("help")
         self.world = World()
         self.told: list[str] = []
+
+    def new(self, name: str) -> Store:
+        store = Store.create(self.folder / name, "sample", actor="test")
+        self.addCleanup(store.close)
+        return store
 
     def of(self, *scopes: str, **more: object) -> Source:
         return Source("wiki", "feed", Path("."), "publication", scopes=scopes, **more)
@@ -309,6 +315,52 @@ class RightsTests(SyncCase):
         self.assertEqual(self.sync(T2).entries[0].readers, ("staff", "partners"))
 
 
+class HiddenTests(SyncCase):
+    def state(self, ident: str = "a") -> dict[str, str]:
+        return {scope: known.state for scope, i, known in Feed(self.store, "source:wiki").rows() if i == ident}
+
+    def test_leaving_an_area_is_no_news_about_who_may_read(self):
+        """It was hidden in one area, and now it stands readable in another one. That the first one lost it later does not hide it again."""
+        self.source = self.of("help", "policies")
+        self.world.put("a", "One", scopes=("policies",))
+        self.sync()
+        self.world.hide("a")
+        self.sync()
+        self.assertEqual(self.state(), {"policies": "hidden"})
+        self.world.put("a", scopes=("help",), state="present")
+        self.world.put("b", "Two", scopes=("policies",))
+        found = self.sync(T2, full=True)
+        self.assertEqual((self.state(), self.texts(found), found.gaps), ({"help": "present", "policies": "gone"}, {"a.md": "One", "b.md": "Two"}, ()))
+
+    def test_a_hidden_document_that_another_area_still_shows(self):
+        """The other area was not asked since then, so its word is older."""
+        self.source = self.of("help", "policies")
+        self.world.put("a", "One", scopes=("help", "policies"))
+        self.sync()
+        self.world.hide("a")
+        self.world.trouble = [Stopped("limit")]
+        found = self.sync(T2)
+        self.assertEqual((self.state(), self.texts(found)), ({"help": "present", "policies": "hidden"}, {}))
+        self.world.delete("a")
+        self.world.trouble = [Stopped("limit")]
+        found = self.sync(T2)
+        self.assertEqual((self.state(), self.texts(found)), ({"help": "present", "policies": "gone"}, {}))
+
+    def test_news_in_the_wrong_order(self):
+        entry = Entry(path="a.md", status="captured", blob="a" * 64, size=1, language="en")
+        shown = Known(1, 5, entry=entry, path="a.md")
+        hidden, deleted = Item("a", 1, "hidden"), Item("a", 1, "deleted")
+        ends = []
+        for first, second in (((hidden, 8), (deleted, 10)), ((deleted, 10), (hidden, 8))):
+            known = shown
+            for item, position in (first, second):
+                _, known = decide(known, item, position, None)
+            ends.append((known.state, known.position, known.unread, known.path))
+        self.assertEqual(ends, [("gone", 10, 8, "a.md")] * 2)
+        self.assertEqual(decide(replace(shown, position=9), hidden, 8, None)[1].state, "present")  # It was readable again at 9.
+        self.assertEqual(decide(shown, deleted, 10, None)[1].state, "deleted")
+
+
 class RandomTests(SyncCase):
     SEEDS = range(16)
 
@@ -317,8 +369,7 @@ class RandomTests(SyncCase):
         for seed in self.SEEDS:
             with self.subTest(seed=seed):
                 chance = random.Random(seed)
-                self.source = self.of("help", "policies")
-                Feed(self.store, "source:wiki").forget()
+                self.source, self.store = self.of("help", "policies"), self.new(f"state-{seed}")
                 self.world = world = World(size=chance.randint(1, 4), full_content=chance.random() < 0.5, names_hidden=chance.random() < 0.5, stable=chance.random() < 0.7)
                 world.noise = chance
 
@@ -356,7 +407,7 @@ class RandomTests(SyncCase):
                 self.assertEqual(self.texts(found), world.visible("help", "policies"))
                 self.assertEqual({g.reason for g in found.gaps} - {"withheld"}, set())
                 known = {i: d.state for i, d in world.documents.items()}
-                rows = {i: k.state for _, i, k in Feed(self.store, "source:wiki").rows() if k.state != "deleted"}
+                rows = {i: k.state for _, i, k in Feed(self.store, "source:wiki").rows() if k.state not in ABSENT}
                 self.assertEqual({i for i, s in rows.items() if s == "hidden"}, {i for i in rows if known[i] == "hidden"})
                 self.assertEqual("withheld" in {g.reason for g in found.gaps}, "hidden" in rows.values())  # One that was never known cannot be missed.
 

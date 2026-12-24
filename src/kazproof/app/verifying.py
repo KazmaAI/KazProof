@@ -22,7 +22,7 @@ from . import proving
 from .capture import completeness, dated, take
 from .comparing import at, row
 from .fixing import moved
-from .following import Captures, evaluated
+from .following import Captures, last_evaluation
 from .grouping import active, agreed, editors, fixes, given, put, settle
 from .observing import follow
 from .outcome import Outcome, count
@@ -82,8 +82,7 @@ def _named(store: Store, ident: str) -> tuple[r.Cause, r.Remediation | None]:
 
 def _moment(store: Store, project: Project, as_of: str | None, clock: Clock) -> str:
     """The time of the last evaluation, so that the verification does not answer for another one."""
-    if (last := evaluated(store)) is None:
-        raise Conflict("nothing was evaluated yet, run kazproof audit first")
+    last = last_evaluation(store)
     return last["moment"] if as_of is None else moment_of(project, as_of, clock)
 
 

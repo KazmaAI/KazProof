@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from ..domain import records as r
-from ..domain.errors import InvalidInput
+from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import plain
 from ..evidence.assess import Assessor
 from ..evidence.resolve import quotes
@@ -13,7 +13,7 @@ from ..evidence.view import View
 from ..storage.store import Store
 from .capture import current_view, view_of
 
-INPUTS = ("engine", "policy", "moment", "snapshots", "statements", "sources", "rules", "max_age_days", "pairs", "captured")
+INPUTS = ("engine", "policy", "moment", "snapshots", "statements", "sources", "rules", "max_age_days", "pairs", "captured", "withheld")
 
 
 def evaluated(store: Store) -> dict[str, Any] | None:
@@ -22,6 +22,13 @@ def evaluated(store: Store) -> dict[str, Any] | None:
         if run.status == "completed" and run.operation in ("audit", "watch"):
             return {k: plain(run.stats[k]) for k in INPUTS if k in run.stats}
     return None
+
+
+def last_evaluation(store: Store) -> dict[str, Any]:
+    if (last := evaluated(store)) is None:
+        since = "since some documents may not be read any more" if store.withheld else "yet"
+        raise Conflict(f"nothing was evaluated {since}, run kazproof audit first")
+    return last
 
 
 def looked(store: Store) -> dict[str, str]:
