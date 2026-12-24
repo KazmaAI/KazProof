@@ -259,6 +259,8 @@ def _first(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def _permit(context: Context, given: Mapping[str, Any]) -> Outcome:
     """Say where the folders of a project lie. A permission file that does not fit this project is put aside and not changed."""
+    if wrong := next((x["path"] for x in given["folders"] if not Path(x["path"]).is_absolute()), None):  # It would count from the folder in which KazProof was started, and nobody sees which one that is.
+        raise InvalidInput(str(starting.Obstacle("relative", Path(wrong))))
     try:
         _allowed(context, load_project(context.config))
     except KazProofError:

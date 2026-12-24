@@ -16,6 +16,7 @@ from ..domain.wire import digest, plain
 from ..evidence.authority import Authority, next_boundary
 from ..evidence.links import PAIRED
 from ..evidence.stated import Glossary, passage_of
+from ..extract.statements import LONGEST
 from ..observe import affected
 from ..project import Project, Rule, load_project
 from ..storage.store import Change, Clock, Store, system_clock
@@ -156,7 +157,7 @@ class Collection:
             if name not in self.known:
                 found = list(_passages(self.store, self.project, name, self.glossary, self.followed))
                 self.known[name] = [p for p, _, _ in found if p.said]
-                self.asides[name] = [p for p, _, _ in found if not p.said and p.form != "command"]
+                self.asides[name] = [p for p, _, _ in found if not p.said and p.form != "command" and len(p.text) <= LONGEST]  # Nobody looked into a longer one before either.
                 self.claims.update((p.id, c) for p, c, _ in found)
                 self.replaced.update(p.id for p, _, ended in found if ended)
         return [p for n in names for p in self.known[n]]
