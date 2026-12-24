@@ -33,7 +33,7 @@ winter  full  6 claims, 6 findings, 0 withdrawn
 Imported verdicts are attributed to the earlier audit. They are not verified by this workspace.
 
 $ kazproof snapshot project.toml
-product  changed  1 files  complete  content:232814d174efdb0c
+product  changed  1 file  complete  content:232814d174efdb0c
 guide  changed  4 files  complete  content:6ddcb450b2151076
 site  changed  4 files  complete  content:228f6a2b6cbb4adf
 

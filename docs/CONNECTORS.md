@@ -71,7 +71,7 @@ A rule that failed gives exit code 1. Do not use such a connector: it can miss a
 ```console
 $ kazproof snapshot project.toml --permissions ../allowed.toml
 wiki  changed  3 files  complete  content:9ed87684b6be9c58
-product  changed  1 files  complete  content:aa2d6aca8ff88465
+product  changed  1 file  complete  content:aa2d6aca8ff88465
 
 $ kazproof claims project.toml claims.toml
 2 claims, 2 occurrences, 2 selectors, 8 revisions written
@@ -132,7 +132,7 @@ The rights of a page change in the other system, and the connector says so.
 $ kazproof snapshot project.toml --permissions ../allowed.toml
 wiki  changed  2 files  partial  content:dddcfb467e65a9a3
   not inspected: wiki (withheld) some documents may not be read, and nothing that rests on them is shown
-product  unchanged  1 files  complete  content:aa2d6aca8ff88465
+product  unchanged  1 file  complete  content:aa2d6aca8ff88465
 
 $ kazproof statements project.toml
 1 statement

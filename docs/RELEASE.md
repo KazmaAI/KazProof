@@ -27,9 +27,9 @@ Created workspace for one-release. No source was read. Continue with kazproof sn
 $ kazproof snapshot project.toml
 product  changed  2 files  complete  content:ed2575dfe2e92517
 product-1  changed  2 files  complete  content:429512ddbb7ce980
-policy  changed  1 files  complete  content:366957fd84939463
+policy  changed  1 file  complete  content:366957fd84939463
 guide  changed  9 files  complete  content:cf8323032a9efd2a
-guide-1  changed  1 files  complete  content:fe0e995ad5da31ba
+guide-1  changed  1 file  complete  content:fe0e995ad5da31ba
 site  changed  7 files  complete  content:b4a37b95ad1ddcaf
 
 $ kazproof claims project.toml claims.toml

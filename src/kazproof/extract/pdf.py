@@ -256,11 +256,11 @@ def _recognized(file: File, leaf: Leaf, drawn: Drawn, recognize: Recognize | Non
                 why = "" if sheet else "the program told nothing about it"
             except Unrecognized as error:
                 why = str(error)
+        drawn.pictures.remove(picture)  # What is told below is no picture that only illustrates something.
         if sheet is None:
             leaf.notes.append(Note(ONLY + (f", because {why}" if why else ""), Place(page=leaf.number, box=given.box)))
             scribe.pictures += bool(given.data)  # Nobody has to try the others again.
             continue
-        drawn.pictures.remove(picture)
         drawn.left["pictures in which no text was found"] += not sheet.words
         sure = [w.confidence for w in sheet.words if w.confidence is not None]
         if given.turn and sure and median(sure) < POOR:

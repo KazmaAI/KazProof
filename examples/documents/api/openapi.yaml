@@ -1,0 +1,13 @@
+openapi: 3.1.0
+info:
+  title: Library service
+  version: "4"
+  description: Books are lent for 21 days.
+paths:
+  /loans:
+    post:
+      summary: Lend a book
+      description: A member can borrow 8 books at the same time.
+      responses:
+        "201":
+          description: The loan was written down.

@@ -17,7 +17,7 @@ $ kazproof init project.toml
 Created workspace for assisted-help. No source was read. Continue with kazproof snapshot.
 
 $ kazproof snapshot project.toml
-guide  changed  1 files  complete  content:56b40ae10db0b666
+guide  changed  1 file  complete  content:56b40ae10db0b666
 product  changed  3 files  complete  content:ed5192d0a5ae9739
 
 $ kazproof extract project.toml

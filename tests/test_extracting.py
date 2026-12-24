@@ -15,6 +15,7 @@ from kazproof.app import extracting
 from kazproof.domain import records as r
 from kazproof.project import load_project
 from kazproof.storage.store import Store
+from support import reported
 from support.project import ProjectCase, rule_toml, source_toml
 
 TERMS = """
@@ -416,6 +417,17 @@ class StandingTests(ExtractionCase):
         message = self.cli("baseline", "promote", self.config, "--approver", "sam", code=1)
         self.assertIn("statements that nobody classified", message)
         self.assertNotIn("pages that nobody reviewed", message)
+
+    def test_a_sentence_of_a_policy_that_nobody_understands_is_open_everywhere(self):
+        """It can be a duty that nobody noticed, so the audit, the list for people and the report have to name it."""
+        self.write("policy/rules.md", "# Policy\n\nBasic exports are kept for 30 days.\n\nFast and simple.\n")
+        self.write("help/guide.md", "Welcome!\n")
+        self.read()
+        self.assertEqual(self.result("audit", self.config, code=None)["state"]["unclassified"], 1)
+        self.assertEqual([x["text"] for x in self.result("review", "list", self.config)["items"]], ["Fast and simple."])
+        report = reported.reconcile(self, self.config)
+        self.assertEqual([(x.kind, x.text) for x in report.open], [("unclassified", "Fast and simple.")])
+        self.assertEqual({p.text: p.standing for p in report.places}["Fast and simple."], "governs")
 
     def test_preview_never_stores_anything(self):
         self.read()

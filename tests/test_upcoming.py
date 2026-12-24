@@ -217,8 +217,8 @@ class CommandTests(NextCase):
 
     def test_every_command_exists(self):
         names = {"id": "cause:a", "fix": "fix:a", "occurrence": "occ:a", "claim": "claim:a", "question": "behavior"}
-        self.assertEqual(set(upcoming.COMMANDS) - {"proposal"}, set(upcoming.KINDS))
-        self.assertEqual(set(upcoming.DOES), set(upcoming.KINDS))
+        self.assertEqual(set(upcoming.COMMANDS) - {"proposal", "lone"}, set(upcoming.KINDS))
+        self.assertEqual(set(upcoming.DOES) - {"lone"}, set(upcoming.KINDS))
         for kind in upcoming.COMMANDS:
             for command in upcoming.commands_for(kind, "project.toml", **names):
                 with self.subTest(command):

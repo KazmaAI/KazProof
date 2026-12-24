@@ -135,6 +135,13 @@ class JourneyTests(OfficeCase):
             self.assertIn("intro.pptx", text, name)
             self.assertRegex(text, r"/cSld/spTree/sp\[2\]/txBody/p\[1\]", name)
 
+    def test_evidence_in_a_workbook_is_quoted_with_its_words(self):
+        """For a person, and for a model that is asked. Both see what is written in the cell and nothing of the packed file."""
+        self.write("product/plans.xlsx", plans(40))
+        self.judged()
+        found = [x for item in self.result("next", self.config, code=None)["items"] for x in item["evidence"]]
+        self.assertEqual({(x["at"], x["text"]) for x in found}, {("plans.xlsx Plans!C3", "40"), ("limits.json:1", '"keep_days": 30')})
+
     def test_documents_are_compared_with_each_other(self):
         self.cli("snapshot", self.config)
         self.cli("extract", self.config)

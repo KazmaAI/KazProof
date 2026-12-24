@@ -15,7 +15,7 @@ from ..evidence.points import points_of
 from ..project import Project, load_project
 from ..review import causes
 from ..storage.store import Clock, Store, system_clock
-from . import grouping, reviewing, suggesting
+from . import comparing, grouping, reviewing, suggesting
 from .auditing import assessor, inputs, standing, summary_line
 from .following import last_evaluation
 from .outcome import Outcome, count
@@ -39,6 +39,7 @@ DOES = {
     "recheck": "The evidence changed after somebody decided. A person decides again.",
     "undecided": "No rule can decide this. A person compares the statement with its evidence.",
     "comparison": "Two documents do not say the same. A person says whether that is a mistake.",
+    "lone": "Somebody corrects a document, or a person says why nothing has to change.",  # a comparison without a governing side and its counterpart, so nothing can be accepted
     "uncertain": "Rules could not compare this page completely. A person looks at it.",
     "unclassified": "Nobody knows yet whether this sentence needs evidence. A person says what it is.",
 }
@@ -56,6 +57,7 @@ COMMANDS = {
     "undecided": ("review decide {config} {occurrence} --question {question} --verdict VERDICT --reason REASON --actor NAME",),
     "uncertain": ("review decide {config} {occurrence} --question {question} --verdict VERDICT --reason REASON --actor NAME",),
     "comparison": ("review accept {config} {id} --reason REASON --actor NAME", "review dismiss {config} {id} --reason REASON --actor NAME"),
+    "lone": ("review dismiss {config} {id} --reason REASON --actor NAME",),
     "unclassified": ("review classify {config} {claim} --as KIND --reason REASON --actor NAME",),
 }
 
@@ -172,17 +174,21 @@ def _causes(store: Store, worker: Assessor, config: str) -> list[Piece]:
 
 
 def _waiting(store: Store, worker: Assessor, row: dict[str, Any], ident: str, config: str) -> dict[str, Any]:
-    kind, occurrence = row["kind"], store.get(row["occurrence"])
+    kind, occurrence, told = row["kind"], store.get(row["occurrence"]), _told_as(row)
     pool = Pool(store, worker)
     if kind != "comparison":
         pool.about(occurrence.id, row["question"])
     return {"id": ident, "kind": kind, "question": row["question"], "asks": tasks.ASKS.get(row["question"] or ""), "reason": row["reason"], "earlier": {"verdict": row["earlier"], "by": row["decided_by"]} if row["earlier"] else None,
-            "statement": statement(store, occurrence), **({"comparison": row["comparison"]} if kind == "comparison" else {}), "evidence": pool.rows, "more_evidence": pool.more, "suggestions": row["suggestions"], "disputed": row["disputed"], "for_a_person": DOES[kind],
+            "statement": statement(store, occurrence), **({"comparison": row["comparison"]} if kind == "comparison" else {}), "evidence": pool.rows, "more_evidence": pool.more, "suggestions": row["suggestions"], "disputed": row["disputed"], "for_a_person": DOES[told],
             "commands": row_commands(row, ident, config)}
 
 
+def _told_as(row: dict[str, Any]) -> str:
+    return "lone" if row["kind"] == "comparison" and row["comparison"]["relation"] not in comparing.PAIRED else row["kind"]
+
+
 def row_commands(row: dict[str, Any], ident: str, config: str) -> list[str]:
-    return commands_for(row["kind"], config, id=ident, occurrence=row["occurrence"], claim=row["claim"], question=row["question"] or "")
+    return commands_for(_told_as(row), config, id=ident, occurrence=row["occurrence"], claim=row["claim"], question=row["question"] or "")
 
 
 def queue_rows(store: Store, worker: Assessor) -> Iterator[tuple[str, dict[str, Any]]]:
@@ -202,6 +208,16 @@ def outdated(store: Store, project: Project, basis: dict[str, Any]) -> list[dict
     return [{"source": "", "subject": "evaluation", "reason": "outdated", "detail": f"{', '.join(stale)} changed since the last evaluation, run kazproof watch"}] if stale else []
 
 
+def _apart(pair: dict[str, Any] | None) -> list[str]:
+    """What two documents say differently, with the words of the one that governs or that was found first."""
+    if pair is None:
+        return []
+    if pair["other"] is None:
+        return [f"    {pair['relation']}  {x['other']}" for x in pair["differences"]]
+    side = pair["governing"]
+    return [*([f"    {pair['relation']}  {comparing.at(side)}  {' '.join(side['text'].split())[:160]}"] if side else []), *(f"    {x}" for x in comparing.told(pair))]
+
+
 def _told(item: dict[str, Any]) -> list[str]:
     found = {x["name"]: f"{x['source']}/{x['at']}  {' '.join(x['text'].split())[:160]}" if x["at"] else f"{x['place'][:160]}  {x['status']}" for x in item["evidence"]}
     found |= {x["name"]: f"{found[x['name']]}  (set aside: {x['set_aside']})" for x in item["evidence"] if "set_aside" in x}
@@ -212,7 +228,7 @@ def _told(item: dict[str, Any]) -> list[str]:
         lines += [f"  and {item['more_places']} more places"] if item["more_places"] else []
         lines += [f"    {name}  {x}" for name, x in found.items()]
     else:
-        lines = [f"{item['id']}  {item['kind']}  {item['statement']['place']}", f"  {' '.join(item['statement']['text'].split())[:300]}", f"  {item['reason'][:300]}", *(f"    {name}  {x}" for name, x in found.items())]
+        lines = [f"{item['id']}  {item['kind']}  {item['statement']['place']}", f"  {' '.join(item['statement']['text'].split())[:300]}", *([f"  {item['reason'][:300]}"] if item["reason"] else []), *_apart(item.get("comparison")), *(f"    {name}  {x}" for name, x in found.items())]
     return ["", *lines, f"  {item['for_a_person']}", *(f"  {x}" for x in item["commands"])]
 
 

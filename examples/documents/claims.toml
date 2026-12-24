@@ -1,0 +1,22 @@
+schema = 1
+
+[[selectors]]
+id = "seats"
+source = "product"
+path = "branches.xlsx"
+form = "cell"
+key = "Harbour | Seats"
+
+[[claims]]
+id = "seats"
+text = "The branch at the harbour has 60 seats."
+subject = "branches.harbour.seats"
+operator = "eq"
+value = 60
+unit = "seat"
+question = "behavior"
+evidence = ["seats"]
+
+[[claims.occurrences]]
+source = "help"
+path = "welcome.docx"

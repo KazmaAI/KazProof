@@ -61,7 +61,7 @@ def passage(worker: Assessor, selector: r.Selector, evidence: r.Evidence) -> tas
     whole = selector.form == "statement" or len(text) < EXCERPT
     if selector.form not in ("statement", "inventory", "absence", "page") and at is not None and at.path and evidence.snapshot:
         try:
-            data = worker.old_view(evidence.snapshot).data(at.path)
+            data = worker.old_view(evidence.snapshot).body(at.path)
             if own := data[at.start_byte:at.end_byte].decode("utf-8", errors="replace").strip("\r\n"):
                 text, whole = own, True
         except (NotFound, IntegrityError):

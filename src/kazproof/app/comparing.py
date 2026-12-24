@@ -21,7 +21,8 @@ from ..project import Project, Rule, load_project
 from ..storage.store import Change, Clock, Store, system_clock
 from . import extracting
 from .capture import completeness, dated, source_record, take
-from .outcome import Outcome, count
+from .following import Captures, followed
+from .outcome import Outcome, count, unread_line
 from .policy import moment_of, policy_digest
 from .workspace import open_store
 
@@ -56,11 +57,23 @@ def compared(store: Store) -> r.Run | None:
     return next((x for x in reversed(store.runs()) if x.operation == "compare" and x.status == "completed"), None)
 
 
+def _lost(store: Store, items: Iterable[r.Occurrence]) -> set[str]:
+    """Statements that a person or an import recorded and that their page does not say any more. A person decides what becomes of them, but nothing can disagree with words that are gone."""
+    seen, changed = Captures(store), []
+    for item in items:
+        now, then, path = seen.now(item.source), seen.then(item), item.locator.path or item.path
+        if now is not None and then is not None and getattr(now.entry(path), "content", None) != getattr(then.entry(path), "content", None):
+            changed.append(item)
+    return {x.id for x in followed(store, changed) if x.status == "missing"}
+
+
 def _passages(store: Store, project: Project, name: str, glossary: Glossary) -> Iterator[tuple[Passage, r.Claim, bool]]:
     """`True` marks a statement of a page that has a later edition."""
     source = source_record(project, next(s for s in project.sources if s.id == name))
-    for item in store.referrers(source.id, kind="occurrence", role="source"):
-        if item.state == "removed" or item.status != "resolved" or item.method in PAIRED:
+    items = [x for x in store.referrers(source.id, kind="occurrence", role="source") if x.state != "removed" and x.status == "resolved" and x.method not in PAIRED]
+    lost = _lost(store, (x for x in items if x.method != extracting.METHOD))
+    for item in items:
+        if item.id in lost:
             continue
         claim = store.get(item.claim)
         passage = passage_of(item.id, claim, glossary, source=name, path=item.locator.path or item.path, place=item.locator.start_byte or 0, outer=source.scope, state=item.state)
@@ -328,7 +341,7 @@ def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rul
     lines += ["", *listed] if listed else []
     if hidden:
         lines.append(f"{hidden} more groups in --json")
-    lines += [f"Incomplete: {g['source']} {g['subject']} ({g['reason']}) {g['detail']}".rstrip() for g in gaps[:SHOWN]]
+    lines += [unread_line(g) for g in gaps[:SHOWN]]
     result = {"moment": moment, "totals": {k: v for k, v in done.totals.items() if rule in (None, k)}, "pages": done.pages if rule is None else {}, "skipped": done.skipped, "comparisons": rows, "duplicates": same, **lost}
     return dated(Outcome("compare", result, lines, "findings" if any(x["status"] == "open" and x["relation"] in WORK for x in rows) else "ok",
                          completeness="partial" if gaps or completeness(reports) != "complete" else "complete",

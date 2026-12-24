@@ -30,7 +30,7 @@ from .auditing import ENGINE
 from .baselines import keep
 from .capture import current_view, latest_snapshot, source_record, take
 from .observing import LISTS, Seen, effects
-from .outcome import Outcome, count
+from .outcome import Outcome, count, unread_line
 from .policy import moment_of, policy_digest
 from .reporting import WRITERS, newest, project_view
 from .workspace import open_store
@@ -179,7 +179,7 @@ def _lines(result: dict[str, Any], change: Change, missing: list[dict[str, Any]]
     if result["audience"] is not None:
         lines.append(f"Shown is only what {result['audience']} may see. The exit code also counts the rest")
     lines += [*differing.shortened(result), *gating.lines(result["gate"], change.file, only)]
-    return lines + [f"Incomplete: {x['source']} {x['subject']} ({x['reason']}) {x['detail']}".replace("  ", " ") for x in missing[:GAPS]]
+    return lines + [unread_line(x) for x in missing[:GAPS]]
 
 
 def check(file: str, *, base: str | None = None, head: str = "HEAD", staged: bool = False, policy: str | None = None, repository: Path = Path(), state_dir: Path | None = None, output: Path | None = None,

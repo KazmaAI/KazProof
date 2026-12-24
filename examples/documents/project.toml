@@ -1,0 +1,37 @@
+schema = 1
+project = "sample-library"
+as_of = "2027-07-01T00:00:00Z"
+languages = ["en", "ar"]
+
+[[sources]]
+id = "product"
+kind = "files"
+root = "product"
+role = "behavior"
+owner = "builders"
+
+[[sources]]
+id = "api"
+kind = "files"
+root = "api"
+role = "obligation"
+approval = "approved"
+owner = "builders"
+
+[[sources]]
+id = "help"
+kind = "files"
+root = "help"
+role = "publication"
+owner = "writers"
+
+[sources.locales]
+ar = ["*.ar.docx"]
+
+[[rules]]
+id = "service"
+question = "obligation"
+within = "all"
+authority = ["api"]
+targets = ["help"]
+require_approval = true

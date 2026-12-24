@@ -19,7 +19,7 @@ from ..sources import files, git, routes, transcripts, translations
 from ..sources.manifest import Manifest, Sink
 from ..storage.store import Change, Clock, Store, system_clock
 from . import connecting, recognizing
-from .outcome import Outcome
+from .outcome import Outcome, count
 from .workspace import located, open_store
 
 UNREAD = "capture"  # the method of a mark for a source that could not be read
@@ -266,7 +266,7 @@ def snapshot(config: Path, names: Iterable[str] = (), *, state_dir: Path | None 
     lines = []
     for item in reports:
         state = "changed" if item["changed"] else "not captured" if not item["snapshot"] else "not read, the last capture stands" if "kept" in item else "unchanged"
-        lines.append(f"{item['source']}  {state}  {item['artifacts']} files  {item['completeness']}  {item['revision'] or ''}".rstrip())
+        lines.append(f"{item['source']}  {state}  {count(item['artifacts'], 'file')}  {item['completeness']}  {item['revision'] or ''}".rstrip())
         lines += [f"  not inspected: {g['subject']} ({g['reason']}) {g['detail']}".rstrip() for g in item["gaps"][:20]]
         if len(item["gaps"]) > 20:
             lines.append(f"  {len(item['gaps']) - 20} more in --json")
@@ -290,7 +290,7 @@ def list_sources(config: Path, names: Iterable[str] = (), *, entries: bool = Fal
                 if entries:
                     row.update(entries=plain(manifest.entries), ignored=plain(manifest.ignored), gaps=plain(manifest.gaps))
             rows.append(row)
-            state = f"{found.artifacts} files  {found.completeness}  {found.revision}" if found else "not captured yet"
+            state = f"{count(found.artifacts, 'file')}  {found.completeness}  {found.revision}" if found else "not captured yet"
             lines.append(f"{source.id}  {source.kind}  {source.role}  {state}")
     known = all(row["snapshot"] for row in rows)
     return Outcome("sources", {"sources": rows}, lines, completeness=completeness(rows) if known else "unknown")

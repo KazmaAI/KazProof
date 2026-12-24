@@ -19,7 +19,7 @@ from ..sources.archive import Archive
 from ..storage.blobs import write_atomic
 from ..storage.store import Clock, Store, system_clock
 from .capture import source_record
-from .outcome import Outcome, table
+from .outcome import Outcome, count, table
 from .waiting import stopped
 from .workspace import open_store
 
@@ -211,11 +211,11 @@ class Converter:
             data, name = row.data, row.data["id"]
             present.add(name)
             claim = a.finding_claim(row)
-            count = 1 + len(claims[claim].data.get("also_at", []))
+            places = 1 + len(claims[claim].data.get("also_at", []))
             gone = withdrawn.get(name)
             raw_owner = data.get("fix_in", data.get("owner"))
             yield r.Finding(
-                id=self.id("finding", name), decisions=tuple(self.id("decision", claim, n) for n in range(count)),
+                id=self.id("finding", name), decisions=tuple(self.id("decision", claim, n) for n in range(places)),
                 type=str(data.get("type") or "imported"), severity=a.SEVERITIES[str(data["severity"]).casefold()],
                 title=str(data.get("topic") or claims[claim].data["claim"]),
                 impact=str(data.get("impact") or "Not stated by the earlier audit."), owner=a.owner(self.audit, raw_owner),
@@ -289,7 +289,7 @@ def _finished(report: Mapping[str, Any], run: str, *, repeated: bool = False) ->
              f"Imported {report['archive']}." if report.get("activated") else "Dry run. Nothing was written."]
     lines += table(report["unique"].items())
     for item in report.get("passes", ()):
-        lines.append(f"{item['id']}  {item['scope']}  {item['claims']} claims, {item['findings']} findings, {item['withdrawn']} withdrawn")
+        lines.append(f"{item['id']}  {item['scope']}  {count(item['claims'], 'claim')}, {count(item['findings'], 'finding')}, {item['withdrawn']} withdrawn")
     for name, missing in report.get("not_repeated", {}).items():
         lines.append(f"{name} did not repeat {len(missing)} earlier claims. Their last known result is kept.")
     if report.get("without_finding"):
@@ -317,8 +317,8 @@ def run_import(config: Path, source: Path, *, mapping: Mapping[str, str] | None 
         key = digest([IMPORTER, audit.name, audit.form, sorted(blobs.items()), sorted(converter.mapping.items()), keep_local,
                       plain(archive.read_digests.get("archive.json"))])
         if dry_run:
-            count = sum(1 for _ in converter.records())
-            return _finished({**describe(audit, converter), "activated": False, "records": count}, "")
+            found = sum(1 for _ in converter.records())
+            return _finished({**describe(audit, converter), "activated": False, "records": found}, "")
         if done := store.completed_run("import", key):
             return _finished(done.stats, done.id, repeated=True)
         for data in audit.members.values():
@@ -364,7 +364,7 @@ def export(config: Path, target: Path, *, state_dir: Path | None = None) -> Outc
     write_atomic(target, buffer.getvalue())
     result = {"records": counts, "events": sequence, "content": sum(n.startswith("blobs/") for n in members),
               "sha256": digest_bytes(buffer.getvalue())}
-    return Outcome("export", result, [f"Exported {sum(counts.values())} revisions and {result['content']} content files.",
+    return Outcome("export", result, [f"Exported {count(sum(counts.values()), 'revision')} and {count(result['content'], 'content file')}.",
                                       "The file contains full source text. Share it only with people who may read every source."],
                    artifacts=[target.name])
 

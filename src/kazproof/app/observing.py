@@ -21,7 +21,7 @@ from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, surface
 from .auditing import anchor, audit, evaluate, evaluated, inputs, moment_of, packet_id, standing, summary_line
 from .capture import completeness, current_view, dated, take, view_of
-from .outcome import Outcome, count
+from .outcome import Outcome, count, unread_line
 from .tracing import steps, title
 from .workspace import open_store
 
@@ -363,7 +363,7 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
         result = _cut(result, limit)
     lines, hidden = present(result, seen.affected)
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
-    lines += [f"Incomplete: {x['source']} {x['subject']} ({x['reason']}) {x['detail']}".rstrip() for x in missing[:GAPS]]
+    lines += [unread_line(x) for x in missing[:GAPS]]
     lines.append(f"Standing: {summary_line(result['standing'])}" if record else f"A watch would leave: {summary_line(result['standing'])}. Nothing was recorded")
     return dated(Outcome(command, result, lines, "findings" if seen.worse else "ok", completeness="complete" if seen.complete else "partial", run=seen.run if record else None,
                          revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=missing, suppressed=hidden + max(0, len(missing) - GAPS)), reports)

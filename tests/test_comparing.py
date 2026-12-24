@@ -146,6 +146,10 @@ class ProposalTests(ComparingCase):
     def test_a_missing_statement_can_only_be_dismissed(self):
         self.page("data", HELP[:3])
         ident = self.compared()[POLICY[3]]["comparison"]
+        self.cli("audit", self.config, code=None)
+        shown = self.cli("next", self.config, "--kind", "comparison", "--limit", "9", code=None).partition(ident)[2]
+        self.assertIn(f"  {POLICY[3]}\n    missing  not on help/data.md\n", shown)
+        self.assertEqual((shown.count(POLICY[3]), shown.count("review accept"), shown.count("review dismiss")), (1, 0, 1))
         self.assertIn("no pair", self.failure("review", "accept", self.config, ident, "--reason", "x", "--actor", "rana"))
         self.dismiss(ident)
         self.assertEqual(list(self.compared()), [HELP[1]])
@@ -219,6 +223,32 @@ class ChangeTests(ComparingCase):
         self.policy("retention", [POLICY[0].replace("7", "10"), *POLICY[1:]])
         self.watch()
         self.assertTrue(self.result("baseline", "verify", self.config)["verified"])
+
+
+class RecordedTests(ComparingCase):
+    """Statements that a person recorded stay on record after their page says something else. Nothing can disagree with them then."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("claims.toml", f'schema = 1\n[[claims]]\nid = "chat"\ntext = "{HELP[1]}"\nquestion = "obligation"\n[[claims.occurrences]]\nsource = "help"\npath = "data.md"\n')
+        self.cli("snapshot", self.config)
+        self.cli("claims", self.config, self.base / "claims.toml")
+        self.assertEqual(self.every()[HELP[1]]["relation"], "conflict")
+
+    def now(self, *lines: str) -> set[tuple[str, str]]:
+        self.page("data", [HELP[0], *lines, *HELP[2:]])
+        return {(x["relation"], text) for text, x in self.every().items() if "hat" in text or x["relation"] == "disagreement"}
+
+    def test_a_corrected_sentence_does_not_disagree_with_its_old_words(self):
+        said = "Chat messages are deleted after 30 days."
+        self.assertEqual(self.now(said), {("same", said)})
+        self.assertEqual(self.now(HELP[1]), {("conflict", HELP[1])})  # The old words are there again.
+
+    def test_a_sentence_that_was_removed_is_compared_no_more(self):
+        self.assertEqual({x for x, _ in self.now()}, {"missing"})
+
+    def test_a_sentence_that_only_moved_is_still_compared(self):
+        self.assertEqual(self.now("News come first.", HELP[1]), {("conflict", HELP[1])})
 
 
 class CoverageTests(ComparingCase):

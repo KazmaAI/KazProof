@@ -125,6 +125,20 @@ class JourneyTests(PdfCase):
         found = self.cli("compare", self.config, code=None)
         self.assertIn("value: 14 days, first: 30 days", found)
         self.assertIn("leaflet.pdf page 2 box 20 70 152 84", found)
+        self.cli("audit", self.config, code=None)
+        shown = self.cli("next", self.config, "--kind", "comparison", code=None).split("\n\n")[1]
+        self.assertRegex(shown, r"""^comparison:\w+  comparison  help/leaflet\.pdf page 2 box 20 70 152 84
+  Records are kept for 14 days\.
+    disagreement  help/guide\.pdf page 2 box 20 70 152 84  Records are kept for 30 days\.
+    value: 14 days, first: 30 days
+  Somebody corrects a document, or a person says why nothing has to change\.""")
+
+    def test_evidence_in_a_page_is_quoted_with_its_words(self):
+        self.write("product/limits.pdf", guide(30))
+        self.write("claims.toml", CLAIMS.replace('path = "limits.json"\nkey = "keep_days"', 'path = "limits.pdf"\nquote = "Records are kept for 30 days."'))
+        self.judged()
+        found = [x for item in self.result("next", self.config, code=None)["items"] for x in item["evidence"]]
+        self.assertEqual({(x["at"], x["text"]) for x in found}, {("limits.pdf page 2 box 20 70 152 84", "Records are kept for 30 days.")})
 
     def test_files_that_cannot_be_read_say_why(self):
         paper = Paper()

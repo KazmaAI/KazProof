@@ -264,7 +264,7 @@ class Projection:
                 continue
             if stands == "unlinked":
                 yield self._about("unlinked", item, item.id, "No evidence is linked.")
-            if stands == "unclassified":
+            if claim.disposition == "unclassified" and stands != "decided":  # Also in a governing document: the sentence can be a duty that nobody noticed.
                 yield self._about("unclassified", item, item.id, (claim.extra or {}).get("why") or "Nobody classified the statement.")
             if item.status != "resolved":
                 yield self._about("place", item, item.id, f"The place of the statement is {item.status}.")

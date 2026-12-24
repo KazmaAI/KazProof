@@ -55,6 +55,12 @@ def count(number: int, one: str, many: str | None = None) -> str:
     return f"{number} {one if number == 1 else many or one + 's'}"
 
 
+def unread_line(gap: Mapping[str, Any]) -> str:
+    """What could not be read. A gap that concerns a whole source has the name of the source as its subject."""
+    where = " ".join(dict.fromkeys(x for x in (gap["source"], gap["subject"]) if x))
+    return f"Incomplete: {where} ({gap['reason']}) {gap['detail']}".rstrip()
+
+
 def table(rows: Iterable[tuple[str, object]]) -> list[str]:
     rows = [(k, str(v)) for k, v in rows]
     width = max((len(k) for k, _ in rows), default=0)

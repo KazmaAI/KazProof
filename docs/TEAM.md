@@ -28,13 +28,13 @@ $ kazproof init project.toml
 Created workspace for sample-parcels. No source was read. Continue with kazproof snapshot.
 
 $ kazproof snapshot project.toml
-policy  changed  1 files  complete  content:0ef652df616e99d2
-product  changed  1 files  complete  content:8a5019fd8d2815ab
+policy  changed  1 file  complete  content:0ef652df616e99d2
+product  changed  1 file  complete  content:8a5019fd8d2815ab
 help  changed  2 files  complete  content:c36305d56617d90b
-drafts  changed  1 files  complete  content:4808a26dbf9b6986
+drafts  changed  1 file  complete  content:4808a26dbf9b6986
 
 $ kazproof claims project.toml claims.toml
-1 claims, 1 occurrences, 1 selectors, 4 revisions written
+1 claim, 1 occurrence, 1 selector, 4 revisions written
 
 $ kazproof compare project.toml
 terms  2 conflict

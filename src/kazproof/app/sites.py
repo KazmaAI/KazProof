@@ -9,7 +9,7 @@ from ..domain.errors import InvalidInput
 from ..project import load_project
 from ..storage.store import Clock, system_clock
 from .capture import completeness, dated, take
-from .outcome import Outcome, count
+from .outcome import Outcome, count, unread_line
 from .pairing import Table, grouped, left_out
 from .workspace import open_store
 
@@ -41,7 +41,7 @@ def site(config: Path, names: Iterable[str] = (), *, capture: bool = True, state
         lines.append(f"{'open' if point.get('open') else point['severity']}  {pages[0]}{':' + str(point['line']) if point.get('line') else ''}{more}")
         lines.append(f"    {point['told']}{f' ({address}:{line})' if (line := point.get('shown_line')) and not point.get('view') else ''}")
     lines += left_out(found.rows, found.reasons)
-    lines += [f"Incomplete: {g['source']} {g['subject']} ({g['reason']}) {g['detail']}".rstrip() for g in notes[:10]]
+    lines += [unread_line(g) for g in notes[:10]]
     hidden = max(0, len(groups) - LISTED)
     if hidden:
         lines.append(f"{hidden} more differences in --json")

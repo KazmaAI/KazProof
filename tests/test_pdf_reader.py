@@ -881,7 +881,7 @@ class PictureTests(unittest.TestCase):
 
     def test_a_page_that_holds_only_a_picture_is_told(self):
         found = read_pdf(self.scanned())
-        self.assertEqual((said(found), told(found)), ([SENTENCE], [(1, pdf.ONLY)]))
+        self.assertEqual((said(found), told(found), left(found)), ([SENTENCE], [(1, pdf.ONLY)], {}))
         self.assertEqual(found.problems[0].place.box, (0, 0, 300, 200))
 
     def test_a_number_beside_the_picture_does_not_make_it_read(self):

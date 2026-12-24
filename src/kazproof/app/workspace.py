@@ -12,7 +12,7 @@ from ..review import causes
 from ..storage import database
 from ..storage.recovery import backup, restore
 from ..storage.store import Clock, Store, system_clock
-from .outcome import Outcome, table
+from .outcome import Outcome, count, table
 
 
 def open_store(project: Project, *, readonly: bool = True, clock: Clock = system_clock) -> Store:
@@ -102,7 +102,7 @@ def back_up(config: Path, target: Path, *, state_dir: Path | None = None, clock:
     project = load_project(config, state_dir=state_dir)
     with open_store(project, clock=clock) as store:
         report = backup(store, target.absolute())
-    return Outcome("workspace backup", report, [f"Saved {report['events']} events and {report['blobs']} content files."],
+    return Outcome("workspace backup", report, [f"Saved {count(report['events'], 'event')} and {count(report['blobs'], 'content file')}."],
                    artifacts=[target.name])
 
 
@@ -113,4 +113,4 @@ def recover(config: Path, source: Path, *, state_dir: Path | None = None, clock:
             raise Conflict(f"the restored state belongs to project {store.project}")
         events = store.last_event()[0]
     return Outcome("workspace restore", {"project": project.project, "events": events},
-                   [f"Restored and verified {events} events."])
+                   [f"Restored and verified {count(events, 'event')}."])

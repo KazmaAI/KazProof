@@ -206,7 +206,7 @@ until = "2027-08-31"
 ```toml
 [[recognition]]
 name = "tesseract"
-command = ["/usr/bin/tesseract", "stdin", "stdout", "-l", "eng+ara", "hocr"]
+command = ["/usr/bin/tesseract", "stdin", "stdout", "-l", "eng+ara", "--psm", "1", "hocr"]
 sources = ["archive"]
 until = "2027-08-31"
 ```
@@ -220,7 +220,7 @@ until = "2027-08-31"
 | `seconds` | The longest time for one picture, up to 540 | 60 |
 | `pictures` | The most pictures in one run, up to 100,000. The next capture goes on with the rest. A file with more pictures than that is never read | 100 |
 
-`snapshot` and every command that captures sources read a picture once. The text stays when the permission ends. If the program fails, the picture stays a gap with the reason, and a text that was recognized earlier is kept.
+`snapshot` and every command that captures sources read a picture once. The text stays when the permission ends. The program gets a picture as the file stores it. `--psm 1` lets Tesseract turn pages that a scanner stored on their side. If the program fails, the picture stays a gap with the reason, and a text that was recognized earlier is kept.
 
 #### Connected systems
 
@@ -406,6 +406,32 @@ One capture of one source. `entries` lists every selected file with status, cont
 The capture of a published site has more. `policy` holds its limits and, if it was completed later, `since`, the time of its oldest page. `address` of an entry says where the site shows the page if its path does not. `absent` lists the paths that were asked for and do not exist, `redirects` those that lead elsewhere. A path in neither was not asked for, and nothing is known about it. A missing path only counts as removed if it is in one of them. A site that is read again without a change keeps its snapshot, and `retrieved_at` of the new revision tells the time.
 
 Results that rest on an earlier capture of a site have `not_read` with its source and time.
+
+## Files without lines
+
+PDF files, Office files, answers of recognition programs (`.hocr`) and scans have no lines. They are read once, when they are captured, and their text is stored with the place of every part. [The guide](FILES.md) lists the formats and shows examples. `kazproof read CONFIG SOURCE PATH` prints what was read. It shows files with lines in the same way.
+
+| Field of `read --json` | Meaning |
+| --- | --- |
+| `reader`, `version` | What read the file. A file is read again if this changes, and results that rest on the older text keep it |
+| `recognizer`, `pictures` | The program that recognized characters, and the number of pictures that hold text or can hold it |
+| `parts` | In reading order with `at`, `form` (`heading`, `paragraph`, `item`, `cell` and others), `text`, the headings above it in `under`, and `confidence` in percent if a program recognized it |
+| `left_out` | What was left out on purpose, with its number, such as hidden rows or lines that repeat on every page |
+| `problems` | What could not be read, with its place. The capture or the page is incomplete because of it |
+
+Places have the same form in every result, in the field `at` of JSON output and in `spot.pointer` and `spot.page` of a report:
+
+| Place | Meaning |
+| --- | --- |
+| `:12` or `:12-14` | Lines, in a file that has them |
+| `page 2 box 60 144 191 154` | Left, upper, right and lower edge on the second page. In a PDF these are points (1/72 inch) as the page is shown, in a scan they are pixels of the picture |
+| `word/document.xml /body/p[3]` | The third paragraph of a Word file, by the part of the file and the way through its elements |
+| `Prices!B4` | A cell of a workbook |
+| `page 2 ppt/slides/slide2.xml …` | An element of the second slide |
+
+`line` is null for such a place. A statement is found again by its words, so a box that moved changes nothing. Recognized text below 90 percent is not decided by rules. A picture without a permission for recognition is a gap with the reason `unrecognized`, and a missing or failing program has the reason `recognition`.
+
+A description of a web interface (OpenAPI 3, Swagger 2) has lines, whether it is JSON or YAML. Its titles, summaries and descriptions are read as Markdown, and its operations are an [inventory](#project-file-schema-1). References to other files are counted and not followed.
 
 ## Audit archive, schema 1
 

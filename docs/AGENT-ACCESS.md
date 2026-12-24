@@ -14,13 +14,13 @@ Created workspace for sample-help. No source was read. Continue with kazproof sn
 
 $ kazproof snapshot project.toml
 product  changed  3 files  complete  content:3a65848caaa63cdf
-product-v1  changed  1 files  complete  content:ee0c524c451cb27c
+product-v1  changed  1 file  complete  content:ee0c524c451cb27c
 policy  changed  2 files  complete  content:8cb5eccc4498ecd6
-drafts  changed  1 files  complete  content:3500c0a4593eba0f
+drafts  changed  1 file  complete  content:3500c0a4593eba0f
 help  changed  2 files  complete  content:cc96dafaa87cfb00
-help-v1  changed  1 files  complete  content:2df19910c871d8dd
-site  changed  1 files  complete  content:c590bb3077a6e2f7
-measurements  changed  1 files  complete  content:1cc8531cb64b2ccb
+help-v1  changed  1 file  complete  content:2df19910c871d8dd
+site  changed  1 file  complete  content:c590bb3077a6e2f7
+measurements  changed  1 file  complete  content:1cc8531cb64b2ccb
 
 $ kazproof claims project.toml claims.toml
 8 claims, 9 occurrences, 10 selectors, 49 revisions written

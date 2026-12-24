@@ -14,7 +14,7 @@ from ..extract.text import text_digest
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
 from .capture import current_view, source_record
-from .outcome import Outcome
+from .outcome import Outcome, count
 from .workspace import open_store
 
 
@@ -121,6 +121,6 @@ def record_claims(config: Path, source: Path, *, name: str | None = None, dry_ru
         authored, places, problems, dropped, written = record(store, project, raw, name=name or source.stem, file=source.name, dry_run=dry_run, actor=actor)
     result = {"claims": len(authored.claims), "occurrences": len(places), "selectors": len(authored.selectors),
               "written": written, "removed": [o.id for o in dropped], "unresolved": problems}
-    lines = [f"{len(authored.claims)} claims, {len(places)} occurrences, {len(authored.selectors)} selectors, {written} revisions written"]
+    lines = [f"{count(len(authored.claims), 'claim')}, {count(len(places), 'occurrence')}, {count(len(authored.selectors), 'selector')}, {count(written, 'revision')} written"]
     lines += [f"  {p['status']}  {p['path']}  {p['reason']}" for p in problems]
     return Outcome("claims", result, lines, completeness="partial" if problems else "complete", diagnostics=problems)

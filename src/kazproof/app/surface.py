@@ -20,7 +20,7 @@ from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
 from . import extracting, linking
 from .capture import completeness, current_view, dated, latest_snapshot, take
-from .outcome import Outcome, count
+from .outcome import Outcome, count, unread_line
 from .workspace import open_store
 
 METHOD = "inventory"
@@ -300,7 +300,7 @@ def inventory(config: Path, *, capture: bool = True, status: Iterable[str] = (),
         lines += [f"{x['status']}  {x['name']}  {x['source']}/{x['path']}:{x['line']}{'  ' + x['reason'] if x['reason'] else ''}" for x in surface.rows if x["status"] in wanted]
     if not surface.catalogs:
         lines.append("No program and no registry was found. Name a file that lists the public names with [[registries]].")
-    lines += [f"Incomplete: {g['source']} {g['subject']} ({g['reason']}) {g['detail']}".rstrip() for g in notes[:10]]
+    lines += [unread_line(g) for g in notes[:10]]
     if hidden:
         lines.append(f"{hidden} more lines in --json")
     totals = dict(Counter(x["status"] for x in surface.rows))
