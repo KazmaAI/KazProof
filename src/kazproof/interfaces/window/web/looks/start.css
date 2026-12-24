@@ -7,7 +7,7 @@
 .start .choice { display: flex; align-items: baseline; gap: 9px; padding: 5px 0; cursor: pointer; } .start .choice input { flex: none; }
 .start code, .picker code { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .start .alert:not(:empty) { margin-block: 14px 0; } .start .why p { margin: 6px 0 0; } .start .folder { margin-block: 8px; }
-.start .name { font-size: 16px; } .start .card > .row:first-child { margin-block-start: 0; } .start .card > :last-child, .start .about > :last-child { margin-block-end: 0; }
+.start .name { font-size: 16px; } .start .card > .row:first-child { margin-block-start: 0; } .start .card > :last-child, .start .about > :last-child, .start .card > p:has(+ .about:empty) { margin-block-end: 0; }
 .start .numbers { margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 10px 34px; } .start .numbers div { display: flex; flex-direction: column-reverse; justify-content: flex-end; } .start .numbers dt { color: var(--muted); } .start .numbers dd { margin: 0; font-size: 21px; font-weight: 700; }
 .start details { margin-block: 0 16px; } .start summary { cursor: pointer; font-weight: 700; color: var(--brand); margin-block-end: 8px; }
 .picker { width: min(620px, 94vw); } .picker .field input { width: 100%; } .picker .field { margin-block: 14px 6px; }

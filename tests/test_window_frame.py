@@ -166,6 +166,7 @@ class FrameTests(BrowserCase):
         for path, words in (("/nothing", "There is no such page"), ("/project/0123456789abcdef", "not in your list"), ("/help/more", "Help")):
             self.open(path)
             self.assertIn(words, self.page.text("main"), path)
+            self.assertEqual(self.page.js("document.querySelectorAll('main h1').length"), 1, path)  # what a screen reader looks for
         self.open("/nothing")
         self.page.click("main button", "Go to the start")
         self.page.wait("location.hash === '#/'")

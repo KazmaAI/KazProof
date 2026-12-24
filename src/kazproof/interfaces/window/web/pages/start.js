@@ -216,7 +216,8 @@ async function folders(root, app, id) {
   put(root, title(app.t("start.folders")));
   if (["gone", "broken"].includes(found.problem)) { put(root, state("error", app.t(`start.state.${found.problem}`)), found.detail ? reason(found.detail) : null, foot(primary(app.t("app.home"), () => app.go("/")))); return; }
   const outside = found.folders.filter((x) => x.elsewhere), here = found.folders.filter((x) => !x.elsewhere && x.problem);
-  put(root, text(app.t("start.folders.text")), muted(app.t("start.documents.safe")));
+  if (outside.length) put(root, text(app.t("start.folders.text")), muted(app.t("start.documents.safe")));
+  else if (!here.length) put(root, text(app.t("start.folders.none")));
   if (found.problem === "permissions") put(root, state("warn", app.t("start.state.permissions")), reason(found.detail));
   const rows = outside.map((x) => { const label = `${app.t(x.decides ? "start.decides.yes" : "start.decides.no")} (${x.source})`; const path = chooser(app, label, x.path, { show: "folders", changed: () => alert.replaceChildren() }); return { x, path, node: card(path.node, x.problem ? state("warn", app.t(`start.why.${x.problem}`)) : state("ok", app.t("start.folders.there"))) }; });
   put(root, ...rows.map((x) => x.node), ...here.map((x) => card(state("error", app.t("start.folders.lost")), el("p", {}, where(x.path)))), alert);
@@ -228,7 +229,7 @@ async function folders(root, app, id) {
     app.say(app.t("start.folders.saved"));
     app.go(`/project/${id}`);
   };
-  put(root, foot(button(app.t("start.cancel"), () => app.go("/")), rows.length ? primary(app.t("start.folders.save"), app.attempt(act)) : null));
+  put(root, rows.length ? foot(button(app.t("start.cancel"), () => app.go("/")), primary(app.t("start.folders.save"), app.attempt(act))) : foot(primary(app.t("app.home"), () => app.go("/"))));
 }
 
 // An earlier audit -----------------------------------------------------------------------------

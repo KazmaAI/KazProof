@@ -792,6 +792,22 @@ class BrowserTests(PageCase):
         self.assertEqual({x.source: x.path for x in load_permissions(self.home.permissions(path), "my-check", path.parent).folders}, {"documents": self.base / "moved", "governing": self.rules})
         self.fine()
 
+    def test_folders_of_a_project_that_needs_no_choice(self):
+        """A project whose folders are inside of it asks for none, and one that is lost is only named."""
+        place = self.base / "inside"
+        (place / "docs").mkdir(parents=True)
+        (place / "project.toml").write_text('schema = 1\nproject = "inside"\nas_of = "2027-01-01T00:00:00Z"\nlanguages = ["en"]\n[[sources]]\nid = "docs"\nkind = "files"\nroot = "docs"\nrole = "publication"\n', encoding="utf-8")
+        ident = self.home.remember(place / "project.toml")["id"]
+        self.open(f"/folders/{ident}")
+        self.says("folders.none")
+        self.assertNotIn("so you choose them", self.page.text("main"))
+        (place / "docs").rmdir()
+        self.open("/")
+        self.open(f"/folders/{ident}")
+        self.says("folders.lost")
+        self.assertNotIn("so you choose them", self.page.text("main"))
+        self.assertEqual(self.page.js("[...document.querySelectorAll('main button')].map((x) => x.innerText)"), ["Go to the start"])
+
     def test_the_list_of_projects(self):
         fresh, gone = Path(self.made(name="Fresh")["path"]), Path(self.made(name="Gone")["path"])
         gone.unlink()

@@ -42,7 +42,7 @@ const from = (told) => el("bdi", {}, told);
 // The program writes this word if nobody gave a name.
 const who = (app, name) => (name === "operator" ? app.t("approve.noname") : from(name));
 const facts = (...rows) => pairs(rows);
-const list = (tone, called, items) => el("div", { class: "care-list", data: { tone } }, el("h3", {}, called), el("ul", {}, items.filter(Boolean).map((x) => el("li", {}, x))));
+const list = (tone, called, items) => el("div", { class: "care-list", data: { tone } }, el("h2", {}, called), el("ul", {}, items.filter(Boolean).map((x) => el("li", {}, x))));
 const foot = (...children) => el("div", { class: "foot care-foot" }, ...children);
 const answer = () => el("div", { class: "care-answer", role: "status", tabindex: "-1" });
 const words = (app, kind, known, name) => (known.includes(name) ? app.t(`approve.${kind}.${name}`) : name);

@@ -108,6 +108,7 @@
  "start.open.go": "Open",
  "start.folders": "Folders of the project",
  "start.folders.text": "This project reads folders outside of it. For your safety a project cannot say where they are, so you choose them.",
+ "start.folders.none": "All folders of this project are inside of it, so there is nothing to choose.",
  "start.folders.there": "This folder can be read.",
  "start.folders.lost": "This folder of the project could not be found. Put it back at this place.",
  "start.folders.missing": "A folder is still missing. Choose all of them.",
