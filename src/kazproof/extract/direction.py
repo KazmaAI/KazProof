@@ -73,12 +73,13 @@ class Reader:
 
     # Lines to the left -----------------------------------------------------------------------
 
-    def left(self, low: int, high: int, context: str, onward: bool = False) -> tuple[list[Sign], str]:
+    def left(self, low: int, high: int, context: str, onward: bool = False, inner: bool = False) -> tuple[list[Sign], str]:
         """The signs in the order of reading, and the direction of the last letter. That decides how a number on the next line would stand.
-        `onward` says that the next line begins with a foreign letter. Foreign words that go on from line to line keep the signs at the ends of their lines."""
+        `onward` says that the next line begins with a foreign letter. Foreign words that go on from line to line keep the signs at the ends of their lines. An `inner` part stands in a line to the right."""
         signs, found, at = self.signs, [], high - 1
-        self.come, self.go = high if context == "L" and high == len(signs) and low == 0 else -1, low if onward else -1
-        if (self.come >= 0 or onward) and not any(s.kind in _BACKWARD for s in signs[low:high]) and any(s.kind == "L" for s in signs[low:high]):
+        self.come, self.go = high if context == "L" and high == len(signs) and low == 0 and not inner else -1, low if onward else -1
+        if (self.come >= 0 or onward) and not any(s.kind in _BACKWARD for s in signs[low:high]) and (any(s.kind == "L" for s in signs[low:high]) or self.come >= 0 and self._ended(high)) \
+                and not any(self._against(n) for n in range(low + 1, high - 1)):
             start, stop = low + self._loose(low, high, low), high - self._loose(low, high, high - 1)
             return [*map(self._turn, reversed(signs[stop:high])), *signs[start:stop], *map(self._turn, reversed(signs[low:start]))], "L"
         while at >= low:
@@ -180,6 +181,8 @@ class Reader:
             return False
         for n in range(before, start):
             sign = signs[n].text
+            if self._against(n):
+                return True
             if signs[n - 1].text == signs[n + 1].text == " ":  # It stands alone, as in `a > b`.
                 continue
             if sign in _OPENING and not any(s.text == _CLOSING[_OPENING.index(sign)] for s in signs[start:high]):
@@ -187,6 +190,19 @@ class Reader:
             if sign in _CLOSING and not self._opened(low, before, _OPENING[_CLOSING.index(sign)], sign):
                 return True
         return False
+
+    def _ended(self, high: int) -> bool:
+        """Whether the last sign but for quotation marks can only stand at an end, as in `10).`, so that a line without letters runs to the right."""
+        n = high - 1
+        while n > 0 and self.signs[n].text in _QUOTED + "«»":
+            n -= 1
+        return self.signs[n].text in _CLOSES or self.signs[n].text == "."
+
+    def _against(self, n: int) -> bool:
+        """Whether a quotation mark hugs the words that a line to the right would have on its other side."""
+        opening, closing = "»«" if self.turned else "«»"
+        sign, before, after = self.signs[n].text, self.signs[n - 1].text, self.signs[n + 1].text if n + 1 < len(self.signs) else " "
+        return sign == opening and before != " " and after == " " or sign == closing and before == " " and after != " "
 
     def _together(self, a: int, b: int) -> bool:
         """Whether two signs were drawn in one go to the right."""
@@ -300,13 +316,17 @@ class Reader:
 
     # Lines to the right ----------------------------------------------------------------------
 
-    def right(self, low: int, high: int) -> tuple[list[Sign], str]:
-        """The same for a line to the right with words that run to the left."""
+    def right(self, low: int, high: int, come: bool = False, onward: bool = False) -> tuple[list[Sign], str]:
+        """The same for a line to the right with words that run to the left. A passage of such words can `come` from the line before, or go `onward` in the next one. Then its signs at that end of the line run with it."""
         signs, found, at, context = self.signs, [], low, "L"
+        first = high
+        if come:  # A line without any letter belongs to the passage as well.
+            first = next((n for n in range(low, high) if signs[n].kind in ("L", *_BACKWARD)), next((n for n in range(low, high) if signs[n].kind == "EN"), high))
         while at < high:
             sign = signs[at]
-            start = self._tail(at, high) if sign.kind == "EN" else self._bracket(low, at, high) if sign.text in _BRACKETS else at
-            if signs[start].kind not in _BACKWARD:
+            passage = at == low and first < high and signs[first].kind != "L"
+            start = first if passage else self._tail(at, high) if sign.kind == "EN" else self._bracket(low, at, high) if sign.text in _BRACKETS else self._stop(low, at, high) if sign.text in _CLOSES or sign.text == "." else at
+            if signs[start].kind not in _BACKWARD and not passage:
                 found.append(sign)
                 context = "L" if sign.kind == "L" else context
                 at += 1
@@ -320,7 +340,15 @@ class Reader:
                 n += 1
             if end + 1 < high and signs[end + 1].text in _BRACKETS and self._inside(start, end + 1, high):
                 end += 1
-            inner, context = self.left(at, end + 1, "L")
+            stop = next((k for k in range(end + 1, high) if signs[k].kind == "L"), high)
+            if onward and stop == high:
+                end = high - 1
+            elif passage:  # A number on the right of a passage that began on the line before comes first on this line.
+                number = max((k for k in range(end + 1, stop) if signs[k].kind in _NUMBERS), default=end)
+                if number > end and stop < high:
+                    self.unsure += [signs[end].word, signs[number].word]
+                end = number
+            inner, context = self.left(at, end + 1, "R" if passage else "L", inner=True)
             found += inner
             at = end + 1
         return found, context
@@ -361,6 +389,13 @@ class Reader:
             if signs[n].text == sign.text or signs[n].kind == "L":
                 break
         return at
+
+    def _stop(self, low: int, at: int, high: int) -> int:
+        """The first letter of words to the left that end with this full stop or comma, or the same place. No text begins with one."""
+        signs = self.signs
+        if signs[at].whole or at > low and signs[at - 1].text != " " or at + 1 == high or signs[at + 1].text == " " or signs[at + 1].kind in _NUMBERS:
+            return at
+        return next((n if signs[n].kind != "L" else at for n in range(at + 1, high) if signs[n].kind in ("L", *_BACKWARD)), at)
 
     def _inside(self, low: int, at: int, high: int) -> bool:
         """Whether a bracket among words to the left was drawn with them. Its pair would be behind it, seen from the left."""

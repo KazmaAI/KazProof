@@ -49,6 +49,7 @@ _LOWERED = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
 _HYPHENS = ("-", "\u2010", "\u00ad")
 _ROMAN = re.compile(r"[ivxlc]{1,7}", re.I)
 _LETTER = re.compile(r"[^\W\d_]")
+_FOREIGN = re.compile("(?!" + RIGHT.pattern + r")[^\W\d_]")  # a letter that is read to the right
 _NOTE = re.compile(r"(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|[*†‡§]{1,3}|\d{1,3}|\[\d{1,3}\])$")
 _NAMED = re.compile(r"(?:table|tab\.|figure|fig\.|listing|tabelle|abbildung|الجدول|جدول|الشكل|شكل|الرسم)\s*[\d\u0660-\u0669]+", re.I)
 _TERMINAL = ".،؛:!?؟,;"
@@ -1082,6 +1083,11 @@ def leans(lines: Sequence[Line], right: bool) -> bool:
     leftward, letters = len(RIGHT.findall(text)), len(_LETTER.findall(text))
     if not words or not right and 2 * leftward <= letters:
         return False
+    if 0 < leftward < letters:
+        side = _hugs(lines)
+        side = _straight(lines) if side is None else side
+        if side is not None:
+            return side
     # The full stop shows where the sentence ends. Foreign words can stand on a page that is read to the left, and a sentence can only quote such words.
     last = lines[-1].words
     begin, end = "".join(last[0].drawn).lstrip(_QUOTES)[:1], ("".join(last[-1].drawn) or last[-1].text).rstrip(_QUOTES)[-1:]
@@ -1096,6 +1102,39 @@ def leans(lines: Sequence[Line], right: bool) -> bool:
     if commas:  # They stand at the end of a word, and that is on its right only if the line runs to the right.
         return commas < 0
     return bool(leftward) or sum(bool(_LETTER.search(w.text)) for w in words) < FEW
+
+
+def _hugs(lines: Sequence[Line]) -> bool | None:
+    """On which side a comma or colon hugs a word where the direction changes. There it obeys the block. Nothing if there is none."""
+    found = 0
+    for n, line in enumerate(lines):
+        for i, word in enumerate(line.words):
+            drawn = "".join(word.drawn)
+            if len(drawn) < 2:
+                continue
+            if not RIGHT.search(drawn):
+                if _FOREIGN.search(drawn):
+                    if drawn[-1] in _PAUSES and RIGHT.match(next((x[0] for w in line.words[i + 1:] for x in [_LETTER.search(w.text)] if x), "")):
+                        # Foreign words that go on in the next line can end this one with a comma of their own.
+                        found -= any(RIGHT.search(w.text) for w in line.words[:i]) or n + 1 == len(lines) or not _FOREIGN.search(lines[n + 1].words[-1].text)
+                    elif drawn[0] in _PAUSES and i and RIGHT.search(line.words[i - 1].text):
+                        found += 1
+                continue
+            before, after = line.words[i - 1].text if i else "", line.words[i + 1].text if i + 1 < len(line.words) else ""
+            if drawn[-1] in _PAUSES or drawn[-1] in ".!؟":
+                found -= not after or _FOREIGN.search(after) is not None
+            elif drawn[0] in _PAUSES and (not before or _FOREIGN.search(before)):
+                # A foreign block can quote a passage that goes on in the next line, and then the comma belongs to the passage.
+                passage = n + 1 < len(lines) and not any(_FOREIGN.search(w.text) for w in line.words[i:]) and not _FOREIGN.search(lines[n + 1].words[0].text)
+                found += not passage
+    return found > 0 if found else None
+
+
+def _straight(lines: Sequence[Line]) -> bool | None:
+    """Whether lines of different length end at the same place on the right, or begin so on the left. Nothing if neither edge tells it."""
+    size = max(x.size for x in lines)
+    left, right = max(x.left for x in lines) - min(x.left for x in lines), max(x.right for x in lines) - min(x.right for x in lines)
+    return right < left if min(left, right) < 0.2 * size and max(left, right) > size else None
 
 
 def leftward(lines: Sequence[Sequence[Word]]) -> bool:
@@ -1187,12 +1226,12 @@ def _signs(words: Sequence[Word]) -> list[Sign]:
     return found
 
 
-def _foreign(line: Line) -> bool:
-    """Whether a line to the left begins with a foreign word."""
-    for word in reversed(line.words):
+def _against(line: Line, right: bool) -> bool:
+    """Whether a line begins with a word that runs against the direction of its block."""
+    for word in reversed(line.words) if right else line.words:
         letters = [x for x in ("".join(word.drawn) or word.text) if x.isalpha()]
         if letters:
-            return not RIGHT.match(letters[-1])
+            return bool(RIGHT.match(letters[-1 if right else 0])) != right
     return False
 
 
@@ -1226,7 +1265,7 @@ def ordered(words: Sequence[Word], right: bool, turned: bool, context: str, onwa
     if len(signs) > SIGNS:
         return [(w.text if not n else " " + w.text, w) for n, w in enumerate(words[::-1] if right else words)], context, list(range(len(words)))
     reader = Reader(signs, turned)
-    found, context = reader.left(0, len(signs), context, onward) if right else reader.right(0, len(signs))
+    found, context = reader.left(0, len(signs), context, onward) if right else reader.right(0, len(signs), context != "L", onward)
     pieces: list[tuple[str, Word]] = []
     held, at = "", -1
     for sign in found:
@@ -1268,12 +1307,12 @@ class Speaker:
         for n, line in enumerate(lines):
             page = line.page or page
             words, fresh = line.words, len(found)
-            if right or any(RIGHT.search(w.text) for w in words):
-                pieces, context, unsure = ordered(words, right, turned, context, right and n + 1 < len(lines) and _foreign(lines[n + 1]))
+            if right or context != "L" or any(RIGHT.search(w.text) for w in words):
+                pieces, context, unsure = ordered(words, right, turned, context, n + 1 < len(lines) and _against(lines[n + 1], right))
                 if unsure:
                     self._unsure([words[k] for k in sorted(set(unsure))], page, right)
             else:
-                pieces = [(w.text if w.glued or not k else " " + w.text, w) for k, w in enumerate(words)]
+                pieces, context = [(w.text if w.glued or not k else " " + w.text, w) for k, w in enumerate(words)], "L"
             leads = _leads(line)
             self.scribe.leave("lines of dots before the number of a page", int(leads))
             for text, word in pieces:
@@ -1331,7 +1370,8 @@ class Speaker:
             end = left
             spoken: list[tuple[str, Word]] = [("", w) for w in line.words]
             if any(RIGHT.search(w.text) for w in line.words):  # The order of reading counts more than the blanks.
-                spoken, _, unsure = ordered(line.words, leans([line], block.right), block.turned, "R" if block.right else "L")
+                lean = leans([line], block.right)
+                spoken, _, unsure = ordered(line.words, lean, block.turned, "R" if lean and block.right else "L")
                 if unsure:
                     self._unsure([line.words[k] for k in sorted(set(unsure))], line.page or block.page, block.right)
             for k, (said, word) in enumerate(spoken):
