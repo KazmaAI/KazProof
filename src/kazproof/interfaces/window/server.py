@@ -84,6 +84,8 @@ class Window:
         self.home, self.execute = home, execute
         self.actions = dict(actions) if actions is not None else every()
         self.key = secrets.token_urlsafe(32)
+        # A preview from a blob inherits the policy of the page. With this word the page can let the styles of a report through, and nothing else.
+        self.safe = {**SAFE, "Content-Security-Policy": POLICY.replace("style-src 'self'", f"style-src 'self' 'nonce-{secrets.token_urlsafe(16)}'")}
         self.jobs = Jobs()
         self.files, self.views = Shelf(OFFERED, OFFERED_FOR), Shelf(SHOWN, SHOWN_FOR)
         self.seen = time.monotonic()
@@ -256,7 +258,7 @@ class Handler(BaseHTTPRequestHandler):
         self.answered = True
         self.connection.settimeout(WRITE)
         self.send_response(status)
-        for name, value in {**SAFE, "Content-Type": kind, "Content-Length": str(size), **({"Connection": "close"} if self.close_connection else {}), **more}.items():
+        for name, value in {**self.window.safe, "Content-Type": kind, "Content-Length": str(size), **({"Connection": "close"} if self.close_connection else {}), **more}.items():
             self.send_header(name, value)
 
     def _send(self, status: int, kind: str, data: bytes, more: Mapping[str, str] = {}) -> None:

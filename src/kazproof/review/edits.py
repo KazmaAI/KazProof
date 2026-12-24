@@ -15,6 +15,7 @@ from ..evidence.links import SITE_PAGE, TRANSLATED
 from ..evidence.resolve import wording
 from ..evidence.view import View
 from ..extract.quantities import convert, facts, tidy, unit_name
+from ..extract.text import squash
 from ..storage.store import Store
 from .generated import regions
 from .rewrite import Swap, Unwritable, swap
@@ -84,7 +85,8 @@ def whole(value: Decimal) -> int | Decimal:
     return int(value) if value == value.to_integral_value() else value
 
 
-def _rewritten(store: Store, view: View, item: r.Occurrence, claim: r.Claim, decision: r.Decision) -> tuple[Swap, Decimal]:
+def _standing(view: View, item: r.Occurrence) -> tuple[str, int, int, str]:
+    """The text of a file, where a statement begins and ends in it, and its words as a reader sees them."""
     if item.status != "resolved" or item.locator.start_byte is None:
         raise Unwritable(f"the statement is {item.status}, its place is not known exactly")
     try:
@@ -96,11 +98,16 @@ def _rewritten(store: Store, view: View, item: r.Occurrence, claim: r.Claim, dec
     first = text.position_of(item.locator.start_byte)
     if table := next((x for x in regions(view.document(item.locator.path))[0] if x.start <= first < x.end), None):
         raise Unwritable(f"it stands in the generated table {table.id}, so kazproof reference writes it")
+    return text.text, first, text.position_of(item.locator.end_byte), said
+
+
+def _rewritten(store: Store, view: View, item: r.Occurrence, claim: r.Claim, decision: r.Decision) -> tuple[Swap, Decimal]:
+    raw, first, last, said = _standing(view, item)
     old, unit = _stated(claim, said, item.language)
     new = _right(store, decision, unit, item.language)
     if new == old:
         raise Unwritable("the number is right, something else is wrong")
-    return swap(text.text, first, text.position_of(item.locator.end_byte), said, item.language, old, new), new
+    return swap(raw, first, last, said, item.language, old, new), new
 
 
 def _needed(store: Store, view: View | None, item: r.Occurrence, found: r.Finding, decision: r.Decision, published: Collection[str]) -> tuple[r.Edit, Swap | None]:
@@ -142,6 +149,47 @@ def _apart(places: list[Place]) -> list[Place]:
     clash = {p.occurrence.id for group in by_file.values() for p in group for o in group
              if p.swap.start < o.swap.end and o.swap.start < p.swap.end and (p.swap.start, p.swap.end, p.swap.text) != (o.swap.start, o.swap.end, o.swap.text)}
     return [replace(p, swap=None, edit=replace(p.edit, after="", value=None, note="Two findings ask for different words here.")) if p.occurrence.id in clash else p for p in places]
+
+
+def passage(view: View | None, item: r.Occurrence) -> str:
+    """A statement as its file writes it, with its markup. Empty if nobody can write other words for it here."""
+    try:
+        raw, first, last, _ = _standing(view, item) if view is not None else ("", 0, 0, "")
+    except Unwritable:
+        return ""
+    return raw[first:last]
+
+
+def with_words(places: Iterable[Place], words: Mapping[str, str], current: Mapping[str, View | None]) -> list[Place]:
+    """Places with the words that a person wrote for them, as they have to stand in the file. They count for every finding about the same sentence."""
+    places, own = list(places), {}
+    known = {p.occurrence.id for p in places}
+    if unknown := [x for x in words if x not in known]:
+        raise InvalidInput(f"{unknown[0]} is no place of this correction")
+    for place in places:
+        if place.occurrence.id in words:
+            own[place.occurrence.id] = _worded(place, words[place.occurrence.id], current.get(place.occurrence.source))
+    taken = [(p.file, p.swap) for p in own.values()]
+    covered = lambda p: p.swap and any(p.file == file and p.swap.start < o.end and o.start < p.swap.end for file, o in taken)  # noqa: E731
+    return _apart([own.get(p.occurrence.id) or (replace(p, swap=None, edit=replace(p.edit, after="", value=None)) if covered(p) else p) for p in places])
+
+
+def _worded(place: Place, said: str, view: View | None) -> Place:
+    ident = place.occurrence.id
+    if place.edit.way != "text" or view is None:
+        raise InvalidInput(f"new words do not settle {ident}. {place.edit.note}".strip())
+    try:
+        raw, first, last, seen = _standing(view, place.occurrence)
+    except Unwritable as error:
+        raise InvalidInput(f"no words can be written for {ident}, {error}") from None
+    said = said.replace("\r\n", "\n").strip()
+    if not said:
+        raise InvalidInput(f"write the new words for {ident}. A sentence that has to go is deleted in its document")
+    if "\r\n" in raw:
+        said = said.replace("\n", "\r\n")
+    if said == raw[first:last]:
+        raise InvalidInput(f"the words for {ident} are those that stand there already")
+    return replace(place, swap=Swap(first, last, said, squash(seen), squash(said)), edit=replace(place.edit, before=squash(seen), after=squash(said), value=None, note=""))
 
 
 def written(places: Iterable[Place], current: Mapping[str, View | None]) -> Iterator[tuple[tuple[str, str], bytes]]:

@@ -258,11 +258,13 @@ export function drop(label, build, given = {}) {
   const name = fresh("drop"), { end, ...rest } = given;
   const open = button([label, icon("more")], () => show(inside.hidden), { "aria-expanded": "false", "aria-controls": name, ...rest });
   const show = (yes, focus = yes) => {
+    if (inside.contains(document.activeElement) && !yes) document.activeElement.blur(); // A field tells what was typed into it.
+    if (yes === inside.hidden) inside.replaceChildren(...(yes ? el("div", {}, build(() => { show(false); open.focus(); })).childNodes : [])); // A closed list has no fields that somebody could find.
     inside.hidden = !yes;
     open.setAttribute("aria-expanded", String(yes));
     if (focus) inside.querySelector("a, button, input, select")?.focus();
   };
-  const inside = el("div", { class: "panel", id: name, hidden: true }, build(() => { show(false); open.focus(); }));
+  const inside = el("div", { class: "panel", id: name, hidden: true });
   const node = el("div", { class: "drop", data: end ? { end: "" } : {} }, open, inside);
   node.show = show;
   node.addEventListener("keydown", (event) => {

@@ -57,6 +57,8 @@ A person can decide more about a finding. New evidence does not change these dec
 
 Whoever edits a correction can neither lower the severity of its findings nor accept, defer or withdraw them.
 
+`review search` finds one piece of work among many, by its kind, state, severity, document, language or words, also after somebody answered it. `review show` shows one piece with the words of both sides, the answers that are possible now, why the others are not, and its history. It also names what you looked at. With these names after `--seen`, an answer records nothing if somebody else changed the piece in the meantime.
+
 ## Causes
 
 A mistake in one place is often copied to many. `kazproof group list` proposes which findings one correction settles together. It never records anything on its own.
@@ -72,6 +74,7 @@ Everything else stays apart, also if the sentences are the same. A plan, a versi
 
 | Command | Effect |
 | --- | --- |
+| `group show` | Shows one cause or proposal with each finding, its places and its history |
 | `group confirm` | Records a proposal, or findings of your choice with `--title`, `--mechanism` and `--remedy` |
 | `group join` | Adds a finding, such as a copy that was found later |
 | `group merge`, `group split` | Makes new causes. The earlier ones keep their ID and their findings, and say what became of them |

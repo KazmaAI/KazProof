@@ -172,9 +172,9 @@ def current(store: Store) -> dict[tuple[str, str | None], list[r.Proposal]]:
     return by_place(_open(store))
 
 
-def live(store: Store, worker: Assessor) -> list[r.Proposal]:
+def live(store: Store, worker: Assessor, only: Iterable[str] | None = None) -> list[r.Proposal]:
     """Open suggestions about statements that still wait, and about exactly the evidence that they have now."""
-    items = _open(store)
+    items = [p for p in _open(store) if only is None or r.split_ref(p.occurrence)[0] in only]
     asked = {p: {r.split_ref(x.occurrence)[0] for x in items if x.purpose == p} for p in ("judge", "classify")}
     now = {(x.occurrence.id, x.question, x.key) for x in (*(to_judge(store, worker, asked["judge"])[0] if asked["judge"] else ()), *(to_classify(store, asked["classify"]) if asked["classify"] else ()))}
     return [p for p in items if (r.split_ref(p.occurrence)[0], p.question, p.key) in now]

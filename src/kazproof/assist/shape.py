@@ -7,9 +7,9 @@ from typing import Any
 from ..domain.errors import InvalidInput
 from ..domain.wire import loads
 
-KNOWN = {"type", "properties", "required", "additionalProperties", "items", "enum", "description"}
+KNOWN = {"type", "properties", "required", "additionalProperties", "items", "enum", "description", "maxLength"}
 KINDS = {"object": dict, "array": list, "string": str, "boolean": bool, "integer": int}
-LONGEST = 4000  # characters of one text
+LONGEST = 4000  # characters of one text that names no other limit
 MOST = 200  # members of one list
 
 
@@ -23,8 +23,8 @@ def problem(value: Any, schema: Mapping[str, Any], where: str = "answer") -> str
         return f"{where} is none of {', '.join(schema['enum'])}"
     if isinstance(value, str) and any("\ud800" <= x <= "\udfff" for x in value):
         return f"{where} holds half of a sign"
-    if isinstance(value, str) and len(value) > LONGEST:
-        return f"{where} is longer than {LONGEST} characters"
+    if isinstance(value, str) and len(value) > (longest := schema.get("maxLength", LONGEST)):
+        return f"{where} is longer than {longest} characters"
     if isinstance(value, list):
         if len(value) > MOST:
             return f"{where} has more than {MOST} members"

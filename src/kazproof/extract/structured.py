@@ -266,13 +266,20 @@ def _tree(value: Any, path: tuple[Any, ...], places: dict[tuple[Any, ...], tuple
     return node
 
 
-def parse_toml(text: str) -> Node:
-    text = text.replace("\r\n", " \n")  # Equal length, so positions stay valid.
-    try:
-        data = tomllib.loads(text, parse_float=Decimal)
-    except (tomllib.TOMLDecodeError, RecursionError, InvalidOperation) as error:
-        raise Malformed(str(error)) from None
-    places: dict[tuple[Any, ...], tuple[int, int]] = {}
+@dataclass(frozen=True)
+class Entry:
+    """One place of a TOML text that opens a table or states a value. `path` counts the rows of repeated tables."""
+
+    path: tuple[Any, ...]
+    names: int  # of the path, as many as this place writes itself
+    start: int
+    value: int  # where the value begins, the end for a table
+    end: int
+    table: bool = False
+
+
+def toml_entries(text: str) -> Iterator[Entry]:
+    """The places in their order. The text has to be valid, with one sign for the end of a line."""
     counts: dict[tuple[Any, ...], int] = {}
     table: tuple[Any, ...] = ()
 
@@ -298,15 +305,31 @@ def parse_toml(text: str) -> Node:
             names, end = _toml_name(text, at + 1 + many)
             table = inside(names, many)
             end = text.index("]", end) + 1 + many
-            places[table] = (at, end)
+            yield Entry(table, len(names), at, end, end, True)
         else:
             names, value = _toml_name(text, at)
             end = _toml_end(text, value + 1)
-            for size in range(1, len(names)):
-                places.setdefault((*table, *names[:size]), (at, end))
-            places[(*table, *names)] = (at, end)
+            yield Entry((*table, *names), len(names), at, re.compile(r"[ \t]*").match(text, value + 1).end(), end)
         newline = text.find("\n", end)
         at = len(text) if newline < 0 else newline + 1
+
+
+def has_notes(text: str) -> bool:
+    """Whether a value of a TOML text holds a comment."""
+    return any(found[0].startswith("#") for found in _TOML_SKIP.finditer(text))
+
+
+def parse_toml(text: str) -> Node:
+    text = text.replace("\r\n", " \n")  # Equal length, so positions stay valid.
+    try:
+        data = tomllib.loads(text, parse_float=Decimal)
+    except (tomllib.TOMLDecodeError, RecursionError, InvalidOperation) as error:
+        raise Malformed(str(error)) from None
+    places: dict[tuple[Any, ...], tuple[int, int]] = {}
+    for entry in toml_entries(text):
+        for size in range(1, 1 if entry.table else entry.names):
+            places.setdefault(entry.path[:size - entry.names], (entry.start, entry.end))
+        places[entry.path] = (entry.start, entry.end)
     return _tree(data, (), places, (0, len(text)))
 
 

@@ -242,6 +242,14 @@ class FrameTests(BrowserCase):
         self.page.click("#side a", "Help")
         self.page.wait("!document.querySelector('#side').innerText.includes('second-help')")
 
+    def test_no_two_places_have_one_name(self):
+        for language in ("en", "ar"):
+            self.home.set(language=language)
+            self.sample(self.page, f"/project/{self.project}")
+            names = self.page.js("[...document.querySelectorAll('#side a, #side button, header .drop > button, #menu')].map((x) => (x.querySelector('.count')?.remove(), x.textContent.trim()))")
+            self.assertGreater(len(names), 7)
+            self.assertEqual(sorted(names), sorted(set(names)), language)
+
     def test_how_much_waits(self):
         asked = []
         self.window.actions["core.waiting"] = Action("core.waiting", "", {"project": {"type": "string"}}, lambda context, given: asked.append(1) or {"waiting": 1234})
@@ -257,8 +265,16 @@ class FrameTests(BrowserCase):
     def test_settings(self):
         self.open("/help")
         self.page.click("#own")
-        self.page.fill("#person", "Rana")
+        self.page.js("document.getElementById('person').focus()")
+        self.page.do("Input.insertText", text="Omar")
+        self.page.press("Escape")  # Whatever closes the list, a name that was typed is kept.
         self.page.wait("document.querySelector('#said').innerText.includes('Your name is saved')")
+        self.assertEqual((home.Home(self.home.place).person, self.focus()), ("Omar", "Language and look"))
+        self.assertEqual(self.page.js("document.querySelectorAll('header input, header select').length"), 0)  # A page never meets fields that nobody sees.
+        self.page.click(".note button", "Close")
+        self.page.click("#own")
+        self.page.fill("#person", "Rana")
+        self.page.wait("document.getElementById('person').value === 'Rana' && document.querySelector('#said').innerText.includes('Your name is saved')")
         self.assertEqual(home.Home(self.home.place).person, "Rana")
         self.page.fill("#person", "a\u0001b")
         self.page.wait("document.querySelector('#said [data-tone=error]')")
@@ -288,7 +304,7 @@ class FrameTests(BrowserCase):
         self.page.size(400)
         self.sample(self.page, f"/project/{self.project}")
         self.assertLess(self.page.js("document.querySelector('header').offsetHeight"), 70)  # One row.
-        self.assertEqual(self.page.js("[...document.querySelectorAll('header > a, header .drop > button, #menu')].map((x) => x.innerText.trim())"), ["Menu", "KazProof", "sample-help", "Settings"])
+        self.assertEqual(self.page.js("[...document.querySelectorAll('header > a, header .drop > button, #menu')].map((x) => x.innerText.trim())"), ["Menu", "KazProof", "sample-help", "Language and look"])
         self.begin()
         self.page.wait("document.querySelector('.working')?.checkVisibility()")
         self.page.click("#menu")
@@ -459,11 +475,33 @@ class PartTests(BrowserCase):
                          ["1,234,567.5", "999 byte", "1.5 MB", "1 hr 2 mins", "0 secs", "1 min", "2026-12-25 01:05", "2026-12-25", "never"])
         self.assertRegex(self.page.js(f"app.time('{moment}').title"), r"^Friday,? 25 December 2026 at 01:05:09 .+ \(2026-12-24T22:05:09Z\)$")
         self.page.js("app.language = 'ar'")
-        self.assertEqual(self.page.js(f"[app.date('{moment}'), app.date('{moment}', true)]"), ["\u20662026-12-25 01:05\u2069", "2026-12-25"])  # The day stays before the time.
+        self.assertEqual(self.page.js(f"[app.date('{moment}'), app.date('{moment}', true)]"), ["\u20662026-12-25 01:05\u2069", "\u20662026-12-25\u2069"])
         told = self.page.js(f"[app.number(1234567.5), app.size(1530000), app.lasting(3725), app.time(Date.now() - 7200000, 'ago').innerText, app.time('{moment}').title]")
         self.assertEqual((told[0], told[3]), ("1,234,567.5", "قبل ساعتين"))
         self.assertIn("2026", told[4])  # The calendar of the reports, also where another one is usual.
         self.assertNotRegex("".join(told), "[٠-٩]")
+
+    def test_dates_do_not_turn_around_between_arabic_words(self):
+        """Measured where the browser really puts the first and the last sign."""
+        self.home.set(language="ar")
+        self.sample(self.page)
+        self.page.js('''globalThis.order = (...inside) => {
+          const p = app.parts.el("p", {}, ...inside); document.querySelector(".content").prepend(p);
+          const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT), all = [];
+          for (let n; (n = walk.nextNode());) for (let i = 0; i < n.length; i++) if (/[0-9A-Z]/.test(n.data[i])) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); all.push([r.getBoundingClientRect().left, n.data[i]]); }
+          return all.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join("");
+        }; 1''')
+        for value in ("2099-01-23", "2099-01-23 17:05", "3-5", "10/12", "1.5 MB"):
+            with self.subTest(value):
+                seen = re.sub("[^0-9A-Z]", "", value)
+                self.assertEqual(self.page.js(f"order(app.t('app.now', {{ step: {json.dumps(value)} }}), ' ثم')"), seen)
+        self.assertEqual(self.page.js("order('الآن: 2099-01-23')"), "23012099")  # So it would stand there without this.
+        moment = self.page.js("new Date(2099, 0, 23, 17, 5).toISOString()")
+        for call, seen in ((f"app.date('{moment}')", "209901231705"), (f"app.date('{moment}', true)", "20990123"), (f"app.time('{moment}')", "209901231705"), (f"app.time('{moment}', 'day')", "20990123")):
+            self.assertEqual(self.page.js(f"order('حتى ', {call}, ' ثم')"), seen, call)
+        self.assertEqual(self.page.js("[app.t('app.now', { step: '1,234' }), app.t('app.now', { step: app.lasting(3725) }), app.t('app.now', { step: 7 })].some((x) => /[\u2066-\u2069]/.test(x))"), False)  # One number needs nothing.
+        self.page.js("app.language = 'en'")
+        self.assertEqual(self.page.js("app.t('app.now', { step: '2099-01-23' })"), "Now: 2099-01-23")
 
     def test_steps(self):
         self.page.js("app.go('/sample/steps')")

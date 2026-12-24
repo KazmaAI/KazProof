@@ -79,7 +79,7 @@ export const app = {
   t(name, values = {}) {
     const found = texts[app.language]?.[name] ?? texts.en?.[name];
     if (found === undefined) { console.error(`no text ${name}`); return name; }
-    return found.replace(/\{(\w+)\}/g, (_, k) => values[k] ?? `{${k}}`);
+    return found.replace(/\{(\w+)\}/g, (_, k) => apart(values[k] ?? `{${k}}`));
   },
   async ask(name, body = {}) { const told = await call("POST", `/api/ask/${name}`, body); return told.outcome ?? told.result; },
   // Long work: a box with time, last step and a way to stop. Resolves with the finished job. It goes on if the person opens another page or loads this one again.
@@ -140,18 +140,20 @@ export const app = {
   },
   // 2026-12-24 17:05, as the reports have it. `day` leaves the time out.
   date(value, day = false) {
-    const moment = new Date(value), two = (n) => String(n).padStart(2, "0"), date = `${moment.getFullYear()}-${two(moment.getMonth() + 1)}-${two(moment.getDate())}`;
-    const both = `${date} ${two(moment.getHours())}:${two(moment.getMinutes())}`;
-    return day ? date : app.language === "ar" ? `\u2066${both}\u2069` : both; // Between Arabic words the time would come before the day.
+    return apart(stamp(new Date(value), day));
   },
   // An element with the time in short. The exact time stands in its title. `how` is "time", "day" or "ago".
   time(value, how = "time") {
     const moment = new Date(value);
     if (Number.isNaN(moment.getTime())) return el("span", {}, String(value));
     const exact = `${new Intl.DateTimeFormat(tongue(), { dateStyle: "full", timeStyle: "long" }).format(moment)} (${moment.toISOString().replace(/\.\d+Z$/, "Z")})`;
-    return el("time", { datetime: moment.toISOString(), title: exact }, how === "ago" ? ago(moment) : app.date(moment, how === "day"));
+    return el("time", { datetime: moment.toISOString(), title: exact, dir: how === "ago" ? null : "ltr" }, how === "ago" ? ago(moment) : stamp(moment, how === "day"));
   },
 };
+const two = (n) => String(n).padStart(2, "0");
+const stamp = (moment, day) => `${moment.getFullYear()}-${two(moment.getMonth() + 1)}-${two(moment.getDate())}${day ? "" : ` ${two(moment.getHours())}:${two(moment.getMinutes())}`}`;
+// Behind an Arabic word 2099-01-01 would read 01-01-2099. So a value that begins with a digit and is more than one number keeps its own direction.
+const apart = (value) => (app.language === "ar" && /^\d[\d.,]*[^\d.,]/.test(value) && !/[\u0600-\u06ff]/.test(value) ? `\u2066${value}\u2069` : value);
 const tongue = () => (app.language === "ar" ? "ar-u-nu-latn-ca-gregory" : "en-GB");
 function ago(moment) {
   const seconds = (moment - Date.now()) / 1000, told = new Intl.RelativeTimeFormat(tongue(), { numeric: "auto" });
@@ -283,7 +285,7 @@ function frame(path) {
     ...others.map((x) => el("a", { href: `#/project/${x.id}`, on: { click: close } }, el("span", { dir: "auto" }, x.name), el("span", { class: "muted", dir: "ltr" }, x.path))),
     el("a", { href: "#/", on: { click: close } }, app.t("app.allprojects")),
   ], { id: "projects", title: app.t("app.changeproject") });
-  const own = parts.drop([parts.icon("settings"), el("span", {}, app.t("app.settings"))], () => {
+  const own = parts.drop([parts.icon("language"), el("span", {}, app.t("app.settings"))], () => {
     const person = parts.input(app.person, { id: "person", dir: "auto", autocomplete: "name", maxlength: 200, on: { change: app.attempt(async () => { Object.assign(app, await app.ask("person.set", { person: person.value.trim() }), { language: app.language }); app.say(app.t("app.person.saved")); }) } });
     return [
       parts.field(app.t("app.language"), parts.select([["en", "English"], ["ar", "العربية"]], app.language, { id: "language", on: { change: app.attempt((e) => app.settings({ language: e.target.value })) } })),
@@ -354,7 +356,7 @@ async function show(stay = false, given) {
     else root.append(parts.empty(app.t(unknown ? "app.noproject" : "app.nopage"), app.t(unknown ? "app.noproject.about" : "app.nopage.about"), parts.primary(app.t("app.home"), () => app.go("/"))));
   } catch (problem) {
     console.warn(problem);
-    if (turn === shown) root.replaceChildren(parts.title(app.t("app.failed")), parts.state("error", problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show()), app.project && path.startsWith("/project/") && path !== CARE.replace(":project", app.project) && PAGES.some((x) => x.path === CARE) ? parts.button(app.t("app.care"), () => app.go(CARE.replace(":project", app.project))) : null));
+    if (turn === shown) root.replaceChildren(parts.title(app.t("app.failed")), parts.state("error", problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show()), app.project && path.startsWith("/project/") && path !== CARE.replace(":project", app.project) ? parts.button(app.t("app.care"), () => app.go(CARE.replace(":project", app.project))) : null));
   }
   clearTimeout(late);
   if (turn !== shown) return;

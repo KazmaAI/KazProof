@@ -34,7 +34,7 @@
  "help.version": "Version",
  "help.python": "Python",
  "help.system": "System",
- "help.place": "Your settings",
+ "help.place": "What KazProof remembers",
  "help.place.about": "This file holds the list of your projects, your name, the language and the look. What KazProof stored about a project lies beside the project, in the folder .kazproof.",
  "help.quit": "How to end KazProof",
  "help.quit.about": "KazProof goes on when you close the page, so that long work can end. Use this button to end it, or the same one in the list of places. Everything that was stored is kept.",
