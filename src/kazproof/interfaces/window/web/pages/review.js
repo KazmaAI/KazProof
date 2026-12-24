@@ -132,7 +132,7 @@ async function piece(root, app, ident, chosen, kept = null) {
   try { answer = await app.ask("review.show", { project: app.project, id: ident }); }
   catch (problem) {
     if (problem.kind || problem.code === 4) throw problem;
-    return root.replaceChildren(title(t("review.gone")), text(t("review.gone.about")), row(back()));
+    return root.replaceChildren(title(t("review.title")), empty(t("review.gone"), t("review.gone.about"), back()));
   }
   const now = answer.result, place = (await app.ask("review.list", { ...asked(app, chosen), limit: 0, around: now.id })).result, { at, before, after } = place.around;
   const again = (more = null) => piece(root, app, ident, chosen, more).then(() => root.querySelector("h1")?.focus({ preventScroll: true }));

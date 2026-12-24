@@ -406,7 +406,8 @@ class PageTests(ReviewCase):
         self.assertNotIn(old, self.at())
         for rest in ("/finding/finding:000000000000000000000000", "/finding/nothing", "/statement/..%2F..", "/comparison/%3Cimg%3E", "/nothing/x"):
             self.open(rest)
-            self.assertIn(say("gone"), self.page.text("#page h1"), rest)
+            self.assertIn(say("gone"), self.page.text("#page"), rest)
+            self.assertEqual(self.page.js("document.querySelectorAll('#page h1').length"), 1, rest)
         self.page.click(".empty a")
         self.ready("document.querySelector('.review-open')")
 
