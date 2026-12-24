@@ -147,13 +147,22 @@ class Browser:
         self.js(f"(() => {{ const e = document.querySelector({json.dumps(where)}); e.focus(); e.value = {json.dumps(value)}; e.dispatchEvent(new Event('input', {{bubbles: true}})); e.dispatchEvent(new Event('change', {{bubbles: true}})); }})()")
 
     def press(self, key: str) -> None:
-        code = {"Tab": 9, "Enter": 13, "Escape": 27, "ArrowDown": 40, "ArrowUp": 38, " ": 32}.get(key, 0)
+        """One key, as a person presses it. `Shift+Tab` goes back."""
+        shift, key = key.startswith("Shift+"), key.removeprefix("Shift+")
+        code = {"Tab": 9, "Enter": 13, "Escape": 27, "ArrowDown": 40, "ArrowUp": 38, "ArrowLeft": 37, "ArrowRight": 39, "Home": 36, "End": 35, " ": 32}.get(key, 0)
+        text = {"Enter": "\r", " ": " "}.get(key)
         for kind in ("keyDown", "keyUp"):
-            self.do("Input.dispatchKeyEvent", type=kind, key=key, code=key, windowsVirtualKeyCode=code, **({"text": "\r"} if key == "Enter" and kind == "keyDown" else {}))
+            self.do("Input.dispatchKeyEvent", type=kind, key=key, code="Space" if key == " " else key, windowsVirtualKeyCode=code, modifiers=8 if shift else 0, **({"text": text} if text and kind == "keyDown" else {}))
 
     def picture(self, path: Path | str, *, whole: bool = True) -> None:
-        told = self.do("Page.captureScreenshot", format="png", captureBeyondViewport=whole)
+        """`whole` makes the window as high as the page for a moment. What sticks to an edge then stands where a person sees it."""
+        width, height, needed = self.js("[innerWidth, innerHeight, Math.min(document.documentElement.scrollHeight, 8000)]")
+        if whole and needed > height:
+            self.size(width, needed)
+        told = self.do("Page.captureScreenshot", format="png")
         Path(path).write_bytes(base64.b64decode(told["data"]))
+        if whole and needed > height:
+            self.size(width, height)
 
     def __enter__(self) -> Browser:
         return self
