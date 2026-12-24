@@ -311,8 +311,10 @@ VALUES = {
                  "language": ("Language", "اللغة"), "verdict": ("Answer", "الإجابة")},
 }
 
-# Fixed sentences of the comparisons. Whatever is not here is shown in English and marked as such.
+# Fixed sentences of the comparisons and of an import. Whatever is not here is shown in English and marked as such.
 SENTENCES = {
+    "This earlier audit does not say when it was made. It gives no totals either, so KazProof cannot tell whether something is missing from it.":
+        "لا يذكر هذا التدقيق السابق متى أُجري. ولا يذكر أعدادًا إجمالية أيضًا، لذلك لا يستطيع KazProof معرفة هل ينقص منه شيء.",
     "Readers of this language do not get what the original says.": "لا يصل إلى قرّاء هذه اللغة ما يقوله الأصل.",
     "Readers of this language do not get this page.": "لا تصل هذه الصفحة إلى قرّاء هذه اللغة.",
     "Readers of only one language get a page that is not valid.": "يحصل قرّاء لغة واحدة فقط على صفحة غير سارية.",

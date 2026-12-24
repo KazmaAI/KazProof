@@ -500,7 +500,7 @@ What the import guarantees and what it does not:
 - Imported verdicts have `basis` set to `imported`. Nothing is verified until the evidence is resolved against a snapshot.
 - A group becomes a `cause`. A finding keeps the first group that names it, and `notes` lists the others. A group that a later pass does not repeat keeps the findings that no other group took. If none is left, it is `merged` and keeps its list.
 
-The flat ledger from the [preview](PREVIEW.md) is accepted too. It has no pass date, which stays unknown.
+The flat ledger from the [preview](PREVIEW.md) is accepted too. It does not say when the audit was made, and it gives no totals. A note tells that.
 
 ## Portable export, schema 1
 

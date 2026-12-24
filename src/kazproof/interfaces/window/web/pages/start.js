@@ -261,15 +261,15 @@ async function earlier(root, app, id) {
     again();
   };
   const given = () => ({ project: into.value, archive: archive.value(), ...Object.fromEntries(Object.entries(maps).filter(([, x]) => x.value).map(([k, x]) => [k, x.value])), ...(name.value.trim() ? { name: name.value.trim() } : {}), ...(keep.checked ? { keep: true } : {}) });
-  const show = (r) => [el("dl", { class: "numbers" }, ["claims", "findings", "withdrawn", "documents", "groups"].filter((k) => k in r.unique).map((k) => el("div", {}, el("dt", {}, app.t(`start.import.${k === "documents" ? "pages" : k}`)), el("dd", {}, app.number(r.unique[k]))))),
-    muted(app.t("start.import.trust")), Object.keys(r.not_repeated ?? {}).length ? state("warn", app.t("start.import.gaps")) : null, r.notes?.length ? el("div", {}, muted(app.t("start.import.notes")), el("ul", {}, r.notes.slice(0, 20).map((x) => el("li", {}, el("bdi", { lang: "en" }, plain(x)))))) : null];
+  const show = (r, known) => [el("dl", { class: "numbers" }, ["claims", "findings", "withdrawn", "documents", "groups"].filter((k) => k in r.unique).map((k) => el("div", {}, el("dt", {}, app.t(`start.import.${k === "documents" ? "pages" : k}`)), el("dd", {}, app.number(r.unique[k]))))),
+    muted(app.t("start.import.trust")), Object.keys(r.not_repeated ?? {}).length ? state("warn", app.t("start.import.gaps")) : null, r.notes?.length ? el("div", {}, muted(app.t("start.import.notes")), el("ul", {}, r.notes.slice(0, 20).map((x) => el("li", {}, known(x) || el("bdi", { lang: "en" }, plain(x)))))) : null];
   const attempt = (action, act) => app.attempt(async () => {
     if (!archive.value()) { alert.replaceChildren(state("error", app.t("start.import.missing"))); return; }
     alert.replaceChildren(); told.replaceChildren();
-    try { act((await app.start(action, given(), { title: app.t(action === "import.try" ? "start.import.trying" : "start.import.running") })).outcome.result); } catch (problem) { alert.replaceChildren(state("error", app.t(action === "import.try" ? "start.import.refused" : "start.import.failed")), reason(problem.message)); }
+    try { const r = (await app.start(action, given(), { title: app.t(action === "import.try" ? "start.import.trying" : "start.import.running") })).outcome.result; const known = await app.known(r.notes ?? []).catch(() => () => ""); act(show(r, known).filter(Boolean), r); } catch (problem) { alert.replaceChildren(state("error", app.t(action === "import.try" ? "start.import.refused" : "start.import.failed")), reason(problem.message)); }
   });
-  const run = primary(app.t("start.import.run"), attempt("import.run", (r) => { told.replaceChildren(card(state("ok", app.t(r.already_imported ? "start.import.before" : "start.import.done")), ...show(r).filter(Boolean))); buttons.replaceChildren(primary(app.t("start.done.overview"), () => app.go(`/project/${into.value}`))); }));
-  const look = primary(app.t("start.import.look"), attempt("import.try", (r) => { told.replaceChildren(card(head(app.t("start.import.would")), muted(app.t("start.import.unwritten")), ...show(r).filter(Boolean))); buttons.replaceChildren(cancel, look2, run); }));
+  const run = primary(app.t("start.import.run"), attempt("import.run", (rows, r) => { told.replaceChildren(card(state("ok", app.t(r.already_imported ? "start.import.before" : "start.import.done")), ...rows)); buttons.replaceChildren(primary(app.t("start.done.overview"), () => app.go(`/project/${into.value}`))); }));
+  const look = primary(app.t("start.import.look"), attempt("import.try", (rows) => { told.replaceChildren(card(head(app.t("start.import.would")), muted(app.t("start.import.unwritten")), ...rows)); buttons.replaceChildren(cancel, look2, run); }));
   const look2 = button(app.t("start.import.look"), () => { again(); look.click(); }), cancel = button(app.t("start.cancel"), () => app.go("/")), buttons = foot(cancel, look);
   into.addEventListener("change", draw);
   for (const x of [name, keep]) x.addEventListener("input", again);

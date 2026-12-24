@@ -1016,6 +1016,17 @@ class BrowserTests(PageCase):
         self.assertEqual(self.result("workspace", "check", config)["records"]["claim"], 6)
         self.fine()
 
+    def test_what_was_noticed_is_told_in_the_language_of_the_window(self):
+        self.made()
+        for language, words in (("en", "This earlier audit does not say when it was made."), ("ar", "لا يذكر هذا التدقيق السابق متى أُجري.")):
+            self.open("/import", language=language)
+            self.page.fill(".path input", str(ROOT / "examples/retention"))
+            self.page.click("#page .foot .primary")
+            self.page.wait("!!document.querySelector('.numbers')")
+            self.assertIn(words, self.page.text("#page"))
+        self.assertNotIn("audit does not say", self.page.text("#page"))
+        self.fine()
+
     def test_an_earlier_audit_without_a_project_that_can_take_it(self):
         """Somebody who has a project is not sent to a new check, and a project that was never checked is not offered a preview that blames the file."""
         self.open("/import")
