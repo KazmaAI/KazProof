@@ -539,7 +539,7 @@ Applies to S02-03, S04-02, S08-04, S11-01, S11-03, S11-05, S12-01 and S12-03.
 
 Applies to S13.
 
-## D056 · Two prompts for an agent, made of fixed sentences · owner-directed
+## D055 · Two prompts for an agent, made of fixed sentences · owner-directed
 
 24 December 2026. The owner wants to paste a prepared text into any agent, which then installs KazProof or works with it. The window has a page for it, and `kazproof agent prompt` prints the same text.
 
