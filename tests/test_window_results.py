@@ -26,6 +26,7 @@ from kazproof.sources.transcripts import UNRECOGNIZED
 from kazproof.storage import database, store as stores
 from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
+from support.project import GIT
 from support.window import WindowCase
 
 EXAMPLE = ROOT / "examples" / "journey"
@@ -196,6 +197,49 @@ class OverviewTests(ResultCase):
         self.check()  # Nothing happened in between.
         self.assertEqual((self.status()["since"]["files"], self.status()["since"]["points"]), ({}, {}))
 
+    def more(self) -> str:
+        """The project gets one source more. Returns the project file as it was."""
+        before = self.config.read_text(encoding="utf-8")
+        self.write("extra/cards.md", "# Cards\n\nA card costs 5 euros.\n")
+        self.write("project.toml", before + '\n[[sources]]\nid = "extra"\nkind = "files"\nroot = "extra"\nrole = "publication"\n')
+        return before
+
+    def test_a_source_that_came_later_is_read_by_the_next_check(self):
+        self.check()
+        self.more()
+        self.assertEqual(self.status(now=True)["next"], "check")
+        self.check()
+        told = self.status(now=True)
+        self.assertEqual((told["never_read"], told["files"].get("waiting")), ([], None))
+        self.assertEqual({x["source"]: x["files"] for x in told["sources"]}["extra"], {"read": 1})
+
+    def test_files_of_a_source_that_left_the_project_are_gone(self):
+        self.check()
+        before = self.more()
+        self.check()
+        self.assertEqual(self.status()["since"]["files"], {"new": 1})
+        self.write("project.toml", before)
+        self.check()
+        since = self.status()["since"]
+        self.assertEqual((since["files"], since["listed_files"]), ({"gone": 1}, [{"source": "extra", "path": "cards.md", "change": "gone", "before": None}]))
+
+    def test_other_limits_for_a_source_are_seen_at_once(self):
+        """What this process already read, and a revision that is still the same, say nothing about a rule that changed."""
+        self.write("help/en/long.md", "# Long\n\n" + "A card costs 7 euros. " * 200)
+        before = self.config.read_text(encoding="utf-8")
+        for kind in ("files", *(["git"] if GIT else [])):
+            with self.subTest(kind=kind):
+                now = before.replace('kind = "files"\nroot = "help"', f'kind = "{kind}"\nroot = "help"')
+                self.write("project.toml", now)
+                if kind == "git":
+                    self.commit("help")
+                self.check()
+                self.assertEqual(self.status(now=True)["now"]["files"], {})
+                self.write("project.toml", now.replace('root = "help"', 'root = "help"\nmax_file_bytes = 3000'))
+                told = self.status(now=True)
+                self.assertEqual([(x["path"], x["change"]) for x in told["now"]["listed"]], [("en/long.md", "unsure")])
+                self.assertEqual(told["next"], "check")
+
     def test_a_project_file_that_changed_asks_for_a_check(self):
         self.check()
         self.config.write_text(self.config.read_text(encoding="utf-8").replace("2027-07-01", "2027-07-05").replace("require_approval = true", "require_approval = false"), encoding="utf-8")
@@ -334,6 +378,12 @@ class DocumentTests(ResultCase):
         for row in self.ask_("documents", states=["refused"])["result"]["documents"]:
             self.assertTrue(row["why"][0]["detail"], row)
 
+    def test_a_document_that_changed_since_it_was_read_is_not_complete(self):
+        self.check()
+        self.assertEqual(self.ask_("documents", find="loans", now=True)["completeness"], "complete")
+        self.write("help/en/loans.md", "# Borrow a book\n\nYou can borrow at most 9 books at a time.\n")
+        self.assertEqual(self.ask_("documents", find="loans", now=True)["completeness"], "partial")
+
     def test_a_file_that_was_never_opened_has_its_reason(self):
         self.write("project.toml", self.config.read_text(encoding="utf-8").replace('root = "help"', 'root = "help"\nmax_file_bytes = 3000'))
         self.write("help/en/long.md", "# Long\n\n" + "A card costs 7 euros. " * 200)
@@ -366,6 +416,8 @@ class DocumentTests(ResultCase):
                 self.assertIn("expected a number from 1 to 500", self.stderr)
             self.cli(command, self.config, "--skip", "-1", code=2)  # The console knows no smallest number here, so the command itself refuses.
             self.assertIn("--skip one from 0", self.stderr)
+        with self.assertRaises(InvalidInput):
+            listing.statements(self.config, limit=0)
         said = self.ask_("statements", limit=500)["result"]
         self.assertEqual(self.ask_("statements", limit=10)["result"]["statements"] + self.ask_("statements", limit=490, skip=10)["result"]["statements"], said["statements"])
 

@@ -18,9 +18,19 @@ from .outcome import Outcome, count, table
 from .waiting import stopped
 
 
+def made(project: Project) -> bool:
+    """Whether there is a state. If a computer stopped while one took the place of another, the former one is all that is left, and that is no beginning."""
+    if (project.state / database.FILE).is_file():
+        return True
+    if left := former(project.state):
+        raise InvalidInput(f"no workspace found, but a former state is kept as {', '.join(p.name for p in left)}. kazproof workspace swap puts it back, and kazproof init --aside begins anew")
+    return False
+
+
 def open_store(project: Project, *, readonly: bool = True, clock: Clock = system_clock) -> Store:
     if project.shown_to and not readonly:
         raise NotPermitted("a copy for others is only read. Record this in the workspace itself, without --as")
+    made(project)
     store = Store.open(project.state, readonly=readonly, clock=clock, below=project.state.parent.parent if project.shown_to else None)
     if store.project != project.project:
         name = store.project
@@ -71,7 +81,7 @@ def outside(project: Project, folder: Path) -> Path:
 def init(config: Path, *, aside: bool = False, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
     """`aside` begins anew, for a state that nothing can be done with any more. It is kept beside the new one."""
     project, kept = load_project(config, state_dir=state_dir), None
-    created = aside or not (project.state / database.FILE).is_file()
+    created = aside or not made(project)
     if aside:
         kept = begin_anew(project.state, project.project, actor=actor, clock=clock)
     elif created:
