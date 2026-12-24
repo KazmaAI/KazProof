@@ -193,7 +193,6 @@
  "approve.care": "Care of the project",
  "approve.care.lead": "KazProof keeps answers, decisions and the whole history of a project in one folder. Here you save it, check it and restore it.",
  "approve.care.open": "Show the safe way",
- "approve.care.look": "Check the stored data",
  "approve.form.ready": "The stored data can be opened",
  "approve.form.altered": "The stored data can be opened, but something in it is damaged",
  "approve.form.missing": "Nothing is stored for this project yet",

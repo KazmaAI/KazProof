@@ -835,7 +835,7 @@ class InTheBrowser(ApproveCase):
         with Browser() as page:
             self.go(page, "approve")
             self.assertIn("project.toml", page.text())
-            self.turned(page, lambda: page.click("button", self.t("care.look")))
+            self.turned(page, lambda: page.click("button", json.loads((WEB / "texts/app.en.json").read_text(encoding="utf-8"))["app.care"]))
             self.assertIn(self.t("file"), page.text())
             self.assertIn("project.toml", page.text())
 

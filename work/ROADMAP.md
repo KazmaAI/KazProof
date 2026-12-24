@@ -140,3 +140,16 @@ Each stage ends with an engineering exit and a separate independent acceptance (
 | S12-02 | S12-01 | Packaging and release engineering | Verify artifacts, dependencies, provenance, contents and the disclosure checklist | Clean install, upgrade, uninstall, rollback and archive restoration tested. Every open owner decision is listed with its safe default |
 | S12-04 | S12-02 | Owner decisions for distribution | Present P01, P04 and P06 with the prepared options | License, name clearance, channels, supported versions, disclosure contact and rollback owner are recorded as owner-confirmed decisions |
 | S12-03 | S12-02 S12-04 S09-06 S01-06 S02-06 S03-06 S04-06 S05-06 S06-07 S07-05 S08-06 S09-07 S10-05 S11-06 | Final readiness decision | Obtain independent release review and record the owner's explicit scope decision | Record go or hold with evidence, artifact digests, known limitations and recovery steps. Publishing requires separate authorization |
+
+## S13 · Window
+
+| ID | Needs | Deliverable | First move | Acceptance evidence |
+| --- | --- | --- | --- | --- |
+| S13-01 | S12-02 | Window of this computer | Serve one page to the own browser, with a key for each start and one worker for long work | Requests from other pages, other hosts and without the key get nothing. Work shows progress, stops as Ctrl+C does, and its result is the one of the console |
+| S13-02 | S13-01 | Start, new check and needed parts | Build the first journey without a terminal, and the page that finds missing programs | A person starts a check by clicks. Looking changes nothing. Only programs of a fixed list are installed, after a click that shows the command |
+| S13-03 | S13-01 | Results and review | Show the last check, documents and waiting problems, and record answers | Every answer leaves the same record as the console command. Gaps stay visible, and text of documents never becomes part of the page |
+| S13-04 | S13-03 | Corrections, approved states and care | Show each correction with its next step, approved states, backups and runs | Rules on who may approve or verify hold in the window. Dangerous steps say what changes before the click |
+| S13-05 | S13-01 | Reports and settings of a project | Offer each report, and edit words, sources and limits without losing a comment | A file that does not load is never written. A preview runs nothing. No project gives itself a permission |
+| S13-06 | S13-01 | Program for Windows | Set up, open in an own window and remove without a terminal | Setup, update, failure in the middle and removal tested without touching projects. The same revision gives the same file |
+| S13-07 | S13-02 S13-04 S13-05 S13-06 | Trial and attack of the window | Let newcomers and attackers use it in both languages, and test it on every supported system | Findings are corrected with tests, open limits are written down, and the guide was followed step by step |
+| S13-08 | S13-07 | Independent acceptance of S13 | A reviewer who did not build the stage checks out the commit named by S13-07 and repeats evidence/S13.md | Reviewer identity, revision, scope, own negative controls, findings and an accept or reject decision |
