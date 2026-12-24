@@ -23,6 +23,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 - `fix`: [list](#kazproof-fix-list), [show](#kazproof-fix-show), [propose](#kazproof-fix-propose), [approve](#kazproof-fix-approve), [reject](#kazproof-fix-reject), [applied](#kazproof-fix-applied), [verify](#kazproof-fix-verify)
 - `baseline`: [freeze](#kazproof-baseline-freeze), [verify](#kazproof-baseline-verify), [compare](#kazproof-baseline-compare), [list](#kazproof-baseline-list), [promote](#kazproof-baseline-promote), [rollback](#kazproof-baseline-rollback)
 - `change`: [check](#kazproof-change-check), [comment](#kazproof-change-comment)
+- `settings`: [show](#kazproof-settings-show), [change](#kazproof-settings-change)
 - `agent`: [serve](#kazproof-agent-serve), [skill](#kazproof-agent-skill)
 
 ## kazproof doctor
@@ -1174,7 +1175,7 @@ kazproof report CONFIG [--as NAME…] [--state-dir PATH] [--json] [--font FILE�
 | `CONFIG` | Project configuration file | required |
 | `--font` | A TrueType font for PDF, used before those of this computer. May be repeated | none |
 | `--for` | Write only what the permission file lets this audience see. Needs `--output` | none |
-| `--permissions` | Says what each audience may see, used with `--for`. The file lies outside of the project | none |
+| `--permissions` | Says what each audience may see, used with `--for`. The file lies outside of the project | `False` |
 | `--format` | Kind of file, repeatable. Default is html if a folder is named, otherwise only a summary is shown. Allowed: `html`, `markdown`, `pdf`, `xlsx`, `json`, `jsonl`, `csv`, `sarif` |  |
 | `--in` | Language of the files that people read, repeatable. Default is en. Allowed: `en`, `ar` |  |
 | `--output` | Folder for the files, default is the reports folder of the project |  |
@@ -1364,6 +1365,36 @@ kazproof export CONFIG TARGET [--state-dir PATH] [--json]
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `TARGET` | New ZIP file | required |
+
+## kazproof settings show
+
+Show what the project file says, what it cannot allow itself and which earlier versions are kept
+
+```sh
+kazproof settings show CONFIG [--json] [--permissions FILE] [--earlier NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--permissions` | Also show what this file allows. The file lies outside of the project | none |
+| `--earlier` | Show this earlier version. The file stays as it is | none |
+
+## kazproof settings change
+
+Change the project file and keep the version before. Notes, order and line breaks stay
+
+```sh
+kazproof settings change CONFIG [--json] [--with FILE] [--edit JSON] [--was DIGEST] [--dry-run]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--with` | A complete new project file, which is checked and copied | none |
+| `--edit` | Single changes as a list, such as [{"at": "terms[0]", "remove": true}]. The others have "to" with a new value or "add" with a new row | none |
+| `--was` | Only if the file still has this digest, which settings show tells with `--json` | none |
+| `--dry-run` | Check the change and say what it means, without writing | off |
 
 ## kazproof agent serve
 

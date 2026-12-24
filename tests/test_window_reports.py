@@ -543,10 +543,13 @@ class SettingsPageTests(SettingsCase, WindowCase):
         self.ident = self.known(self.config)
 
     def go(self, page: Browser, part: str, *, first: bool = False) -> None:
-        if not first:
-            page.js("delete document.body.dataset.ready")
-        page.open(self.address(f"/project/{self.ident}/settings{part}") if first else f"http://127.0.0.1:{self.port}/#/project/{self.ident}/settings{part}")
+        """`first` loads the page. Without it only the place changes, as with a link, and what was typed stays."""
+        if first:
+            page.open(self.address(f"/project/{self.ident}/settings{part}"))
+        else:
+            page.js(f"delete document.body.dataset.ready; location.hash = '#/project/{self.ident}/settings{part}'; 1")
         page.wait("document.body.dataset.ready")
+        page.wait("document.querySelectorAll('#page > *').length === 1")
 
     def type(self, page: Browser, where: str, value: str) -> None:
         page.js(f"(() => {{ const e = {where}; e.value = {json.dumps(value)}; e.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
@@ -653,7 +656,7 @@ class SettingsPageTests(SettingsCase, WindowCase):
         with Browser() as page:
             self.go(page, "/words", first=True)
             self.type(page, "document.querySelector('fieldset.entry textarea[lang=en]')", "parcel\nbox")
-            page.fill("header select", "ar")
+            page.fill("#language", "ar")
             page.wait("document.documentElement.dir === 'rtl'")
             page.wait("document.querySelector('fieldset.entry textarea[lang=en]')?.value === 'parcel\\nbox'")
             self.go(page, "/limits")
@@ -822,7 +825,7 @@ class ReportPageTests(WindowCase):
                 self.assertIn(part, told)
             page.js("document.querySelector('details.more').open = true")
             page.js("['High', 'docs', 'help', 'ar'].forEach(x => document.querySelector(`.columns input[value=${x}]`).click())")
-            page.fill("select[id] ", "both")
+            page.fill("select:has(option[value=both])", "both")
             page.js("document.querySelector('input[value=pdf]').click()")
             page.js("[...document.querySelectorAll('.checks input')].pop().click()")
             told = self.made(page)
