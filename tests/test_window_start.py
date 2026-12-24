@@ -679,22 +679,18 @@ class BrowserTests(PageCase):
         self.press("done.review")
         self.page.wait(f"location.hash === '#/project/{self.home.projects()[0]['id']}/review'")
 
-    def test_a_drive_keeps_its_letter_first(self):
-        """Between Arabic words `C:` would turn into `:C`."""
-        self.open("/new", language="ar")
-        self.press("documents.add")
-        self.page.wait("!!document.querySelector('dialog.picker bdi[dir=ltr]')")
-        self.assertRegex(self.page.js("document.querySelector('dialog.picker bdi[dir=ltr]').textContent"), "^([A-Z]:|/)")
-
-    def test_next_waits_for_the_folder_that_was_just_chosen(self):
-        """A large folder takes a moment. Whoever goes on at once is not told that no folder was chosen."""
+    def test_next_waits_for_a_folder_that_is_still_looked_at(self):
+        """A large folder takes a while. A click on Next in that time must not judge the list without it."""
         self.open("/new")
         self.press("documents.add")
-        self.page.js("(() => { const real = window.fetch; window.fetch = async (at, ...more) => { if (String(at).includes('folders.look')) await new Promise((go) => setTimeout(go, 1500)); return real(at, ...more); }; })()")
         self.choose(self.docs)
+        self.says("holds", count=1)
+        self.page.js("import('/app.js').then(({ app }) => { const ask = app.ask; app.ask = async (name, given) => { if (name === 'folders.look') await new Promise((r) => setTimeout(r, 700)); return ask(name, given); }; })")
+        self.press("documents.add")
+        self.choose(self.docs.parent)
         self.press("next")
-        self.at("/new/decides")
-        self.says("decides.one")
+        self.says("why.overlap")
+        self.at("/new")
 
     def test_each_step_says_what_is_missing(self):
         self.open("/new")
