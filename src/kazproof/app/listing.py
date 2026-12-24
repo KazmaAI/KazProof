@@ -10,7 +10,7 @@ from typing import Any, TypeVar
 
 from ..domain import records as r
 from ..domain.errors import Incomplete, InvalidInput, NotPermitted
-from ..domain.wire import digest_bytes, plain, utc_text
+from ..domain.wire import digest, digest_bytes, plain, utc_text
 from ..evidence.links import PAIRED, WITHDRAWN, linked, replaced
 from ..evidence.stated import NEEDS_EVIDENCE
 from ..evidence.view import View
@@ -79,7 +79,7 @@ def look(project: Project, last: Mapping[str, Manifest], at: datetime) -> Now:
             source = located(project, source, at)
             if source.kind != "git":
                 now = files.look(source, project.languages[0], _SEEN)
-            elif old is not None and old.revision == git.resolve(source.root, source.revision or "HEAD"):
+            elif old is not None and old.revision == git.resolve(source.root, source.revision or "HEAD") and digest(plain(old.policy)) == digest(plain(git.policy_of(source))):
                 now = old
             else:
                 now = git.capture(source, project.languages[0], digest_bytes)
@@ -316,7 +316,7 @@ def documents(config: Path, *, source: str | None = None, path: str | None = Non
     if result["left"]:
         lines.append(f"{result['left']} more, go on with --skip {skip + len(result['documents'])}")
     lines += [f"  {x['source']} ({g['reason']}) {g['detail']}".rstrip() for x in result["sources"] for g in x["gaps"]]
-    trouble = any(result["counts"].get(k) for k in ("refused", "partly", "unknown", "waiting")) or any(x["gaps"] for x in result["sources"])
+    trouble = any(result["counts"].get(k) for k in ("refused", "partly", "unknown", "waiting", CHANGED)) or any(x["gaps"] for x in result["sources"])
     return Outcome("documents", result, lines, completeness="unknown" if not result["workspace"] else "partial" if trouble else "complete", suppressed=result["left"])
 
 
@@ -334,7 +334,7 @@ def _answers(store: Store, places: Collection[str]) -> dict[str, list[dict[str, 
 
 def statements(config: Path, *, source: str | None = None, path: str | None = None, disposition: str | None = None, find: str = "", limit: int | None = None, skip: int = 0, state_dir: Path | None = None) -> Outcome:
     """What was recorded on the pages, in reading order. Everything, or one page of a long list."""
-    _page(limit or 1, skip)
+    _page(1 if limit is None else limit, skip)
     project, words = load_project(config, state_dir=state_dir), sought(find)
     names = {r.named_id("source", s.id): s.id for s in pick(project, [source] if source else [])}
     with open_store(project) as store:

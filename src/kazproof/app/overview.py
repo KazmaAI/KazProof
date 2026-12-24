@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,7 @@ def _described(store: Store, item: Any, change: str) -> dict[str, Any]:
 def _since(store: Store, before: r.Run, last: r.Run) -> dict[str, Any]:
     """Files that differ between two checks, and what waits now and did not then, or the other way round."""
     old, new, same = _manifests(store, before), _manifests(store, last), {k for k, v in before.stats["snapshots"].items() if v == last.stats["snapshots"].get(k)}
+    new |= {name: replace(old[name], entries=()) for name in old if name not in last.stats["snapshots"]}  # The project names it no more.
     changed = [{"source": name, "path": path, "change": change, "before": earlier or None} for name in new if name not in same for path, (change, earlier) in sorted(listing.apart(old.get(name), new[name]).items())]
     event = before.stats.get("event") or store.event_at(before.finished_at or before.started_at)
     found = []
