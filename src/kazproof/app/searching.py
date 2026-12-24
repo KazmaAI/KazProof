@@ -6,10 +6,12 @@ from collections.abc import Container, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
+from ..compare.values import show
 from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.wire import digest
 from ..evidence.links import PAIRED, decisions
+from ..evidence.points import key, points_of
 from ..extract.text import fold
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
@@ -85,9 +87,41 @@ def _read_from(store: Any, item: r.Decision) -> Iterator[tuple[str, str]]:
         yield selector.source.partition(":")[2], selector.path
 
 
+def named(evidence: Iterable[r.Evidence], finding: r.Finding | None = None, answer: str = "") -> list[tuple[r.Evidence, Any]]:
+    """The differences of two whole pages, and of them only those that a finding is about."""
+    members = ((finding.extra or {}).get("members") or {}).get(answer) if finding else None
+    return [(e, p) for e in evidence if isinstance(e.observed, Mapping) and "points" in e.observed for p in points_of(e.observed) if members is None or key(p)[:16] in members]
+
+
+def _pages(store: Any, answer: r.Decision, finding: r.Finding | None = None) -> dict[str, Any]:
+    """What the first difference of two pages shows on both sides."""
+    found = named([store.get(e) for e in answer.evidence], finding, answer.id)
+    if not found:
+        return {"page": True}
+    one, first = next(((e, p) for e, p in found if p.kind != "unread"), found[0])
+    said = first.kind != "unread"  # That tells what was not compared, and neither page says it.
+    selector = store.get(one.selector)
+    source, path = selector.source.partition(":")[2], (one.locator.path if one.locator else None) or selector.path
+    return {"page": True, "aspects": list(dict.fromkeys(p.kind for _, p in found)), "shown": first.shown if said else "",
+            "against": {"source": source, "path": path, "language": "", "text": first.text if said else "", "place": f"{source}/{path}{f':{first.line}' if first.line else ''}"}}
+
+
 def _entry(kind: str, ident: str, side: Mapping[str, Any], *, state: str, status: str, question: str | None, reason: str, documents: Iterable[tuple[str, str]] = (), **more: Any) -> dict[str, Any]:
-    return {"id": ident, "kind": kind, "relation": None, "state": state, "status": status, "severity": None, "owner": None, **side, "question": question, "reason": reason, "against": None, "places": 1, "suggestions": 0, "disputed": False, "by": None, "at": None,
+    return {"id": ident, "kind": kind, "relation": None, "state": state, "status": status, "severity": None, "owner": None, **side, "question": question, "reason": reason, "against": None, "places": 1, "suggestions": 0, "disputed": False, "by": None, "at": None, "page": False, "aspects": [], "shown": "",
             "documents": list(dict.fromkeys([f"{side['source']}/{side['path']}", *(f"{s}/{p}" for s, p in documents)])), **more}
+
+
+def _said_by(store: Any, answer: r.Decision) -> dict[str, Any] | None:
+    """What the first evidence says: another statement, or a value with its name."""
+    for ref in answer.evidence:
+        one = store.get(ref)
+        selector = store.get(one.selector)
+        if selector.statement:
+            return {k: v for k, v in _side(store, selector.statement).items() if k != "occurrence"}
+        if selector.form in r.VALUES and one.observed is not None and not isinstance(one.observed, Mapping):
+            source, path = selector.source.partition(":")[2], (one.locator.path if one.locator else None) or selector.path
+            return {"source": source, "path": path, "language": "", "text": f"{selector.key or selector.id} = {show(one.observed)}", "place": f"{source}/{one.locator.label()}" if one.locator and one.locator.path else f"{source}/{path}"}
+    return None
 
 
 def _finding(store: Any, item: r.Finding) -> dict[str, Any]:
@@ -97,19 +131,20 @@ def _finding(store: Any, item: r.Finding) -> dict[str, Any]:
     side = _side(store, r.split_ref(told.occurrence)[0])
     whole = store.get(side["occurrence"]).method in PAIRED  # Such a finding is about a difference of two pages, and nobody wrote the statement that they agree.
     return _entry("finding", item.id, {**side, **({"text": item.title} if whole or item.origin else {})}, state=FINDINGS[item.status], status=item.status, question=told.question, reason=item.actual or told.reason, severity=item.severity, owner=item.owner,
-                  places=len({r.split_ref(a.occurrence)[0] for a in answers}), documents=[*_read_from(store, told), *((s["source"], s["path"]) for a in answers for s in [_side(store, r.split_ref(a.occurrence)[0])])], page=whole)
+                  places=len({r.split_ref(a.occurrence)[0] for a in answers}), documents=[*_read_from(store, told), *((s["source"], s["path"]) for a in answers for s in [_side(store, r.split_ref(a.occurrence)[0])])], **(_pages(store, told, item) if whole else {"against": _said_by(store, told)}))
 
 
 def _question(store: Any, ident: str, row: Mapping[str, Any]) -> dict[str, Any]:
     more: dict[str, Any] = {}
+    side = _side(store, row["occurrence"])
     if pair := row.get("comparison"):
         sides = [pair[n] for n in ("governing", "other", "also") if pair[n]]
         other = pair["governing"] if pair["other"] else None
-        more = {"relation": pair["relation"], "against": {k: other[k] for k in ("source", "path", "language", "text")} | {"place": comparing.at(other)} if other else None, "documents": [(s["source"], s["path"]) for s in sides]}
+        more = {"relation": pair["relation"], "against": {k: other[k] for k in ("source", "path", "language", "text")} | {"place": comparing.at(other)} if other else None, "documents": [(s["source"], s["path"]) for s in sides], "aspects": list(dict.fromkeys(d["aspect"] for d in pair["differences"]))}
     elif row["question"]:
         found = store.find(reviewing.decision_id(row["occurrence"], row["question"]))
-        more = {"documents": list(_read_from(store, found)) if found else []}
-    return _entry(row["kind"], ident, _side(store, row["occurrence"]), state="waiting", status="open", question=row["question"], reason=row["reason"], suggestions=len(row["suggestions"]), disputed=row["disputed"], by=row["decided_by"], **more)
+        more = {"documents": list(_read_from(store, found)) if found else [], **(_pages(store, found) if found and store.get(side["occurrence"]).method in PAIRED else {})}
+    return _entry(row["kind"], ident, side, state="waiting", status="open", question=row["question"], reason=row["reason"], suggestions=len(row["suggestions"]), disputed=row["disputed"], by=row["decided_by"], **more)
 
 
 def _answered(store: Any, known: Container[str]) -> Iterator[dict[str, Any]]:
@@ -117,7 +152,7 @@ def _answered(store: Any, known: Container[str]) -> Iterator[dict[str, Any]]:
     for item in store.heads("comparison", status=("accepted", "dismissed")):
         sides = [_side(store, i) for i in (item.other, item.governing) if i]
         against = {k: sides[1][k] for k in ("source", "path", "language", "text", "place")} if len(sides) > 1 else None
-        yield _entry("comparison", item.id, sides[0], state="answered", status=item.status, question=item.question, reason=item.reason, relation=item.relation, against=against, documents=[(s["source"], s["path"]) for s in sides], by=item.actor, at=store.written(item.ref)[1])
+        yield _entry("comparison", item.id, sides[0], state="answered", status=item.status, question=item.question, reason=item.reason, relation=item.relation, against=against, aspects=list(dict.fromkeys(d.aspect for d in item.differences)), documents=[(s["source"], s["path"]) for s in sides], by=item.actor, at=store.written(item.ref)[1])
     for item in decisions(store):
         if item.method == "review" and item.id not in known:
             yield _entry(DECIDED, item.id, _side(store, r.split_ref(item.occurrence)[0]), state="answered", status=item.verdict, question=item.question, reason=item.reason, documents=_read_from(store, item), by=item.actor, at=item.decided_at)
@@ -141,7 +176,7 @@ def _values(item: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
 
 def _words(item: Mapping[str, Any]) -> str:
     against = item["against"] or {}
-    return fold(" ".join(str(x) for x in (item["id"], item["text"], item["place"], item["reason"], item["by"] or "", against.get("text", ""), against.get("place", ""), *item["documents"])))
+    return fold(" ".join(str(x) for x in (item["id"], item["text"], item["shown"], item["place"], item["reason"], item["by"] or "", against.get("text", ""), against.get("place", ""), *item["documents"])))
 
 
 def all_entries(store: Store, project: Project, moment: str) -> list[dict[str, Any]]:

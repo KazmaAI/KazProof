@@ -15,7 +15,6 @@ from ..domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
 from ..domain.wire import plain, utc_text
 from ..evidence.assess import Assessment, Assessor
 from ..evidence.links import PAIRED
-from ..evidence.points import key, points_of
 from ..extract.regions import PROSE
 from ..extract.text import squash
 from ..project import Project, load_project
@@ -152,8 +151,7 @@ class Desk:
 
     def _listed(self, piece: Piece, found: Iterable[r.Evidence]) -> None:
         """The differences of two whole pages. A finding names those that it is about."""
-        members = ((getattr(piece.record, "extra", None) or {}).get("members") or {}).get(piece.decision.id) if piece.decision and piece.kind == "finding" else None
-        points = [p for e in found if isinstance(e.observed, Mapping) and "points" in e.observed for p in points_of(e.observed) if members is None or key(p)[:16] in members]
+        points = [p for _, p in searching.named(found, piece.record if piece.kind == "finding" else None, piece.decision.id if piece.decision else "")]
         if points:
             piece.more["points"] = [{"kind": p.kind, "severity": p.severity, "told": p.told, "written": p.text, "shown": p.shown, "line": p.line, "shown_line": p.shown_line, "heading": list(p.heading), "open": p.open} for p in points[:DIFFERENCES]]
 
