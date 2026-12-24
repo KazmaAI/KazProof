@@ -67,6 +67,7 @@ LONGEST = 500  # characters of a path in a permission file
 _TAG = re.compile(r"([A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*)=(.+)", re.DOTALL)
 _DEVICE = re.compile(r"(?i)(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)")
 UNNAMED = "check"  # the project in a folder whose name has no letters or figures that an ID can have
+_LETTERS = re.compile("[A-Za-z0-9]")
 OBSTACLES = {
     "written": "{path} holds a sign that cannot stand in a project, such as a line break, or it is too long. Rename the folder or name another one",
     "relative": "{path} is no whole path, such as C:/work/docs or /home/kim/docs",
@@ -102,6 +103,11 @@ class Obstacle:
 
     def __str__(self) -> str:
         return OBSTACLES[self.kind].format(path=self.path, other=self.other)
+
+
+def name_of(project: str, folder: str) -> str:
+    """What people read as the name of a project. An ID cannot hold the letters of every folder, and then the folder says more than the ID."""
+    return folder if project == UNNAMED and folder and not re.search("[A-Za-z0-9]", folder) else project
 
 
 def placed(text: str) -> Place:

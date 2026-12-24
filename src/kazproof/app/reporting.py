@@ -24,6 +24,7 @@ from .baselines import AUDIT, frozen_states, pick, rank, state_of
 from .following import last_evaluation
 from .outcome import Outcome, count, shown_at, table
 from .projecting import Frame, Projection
+from .starting import name_of
 from .workspace import open_store, outside
 
 __all__ = ["FORMATS", "LANGUAGES", "PROPERTIES", "report"]
@@ -78,11 +79,12 @@ def _earlier(store: Store, shown: r.Baseline | None, wanted: str | None) -> r.Ba
     return known[-1] if known else None
 
 
-def project_view(store: Store, project: Project, *, ident: str | None = None, since: str | None = None) -> view.Report:
+def project_view(store: Store, project: Project, *, folder: str = "", ident: str | None = None, since: str | None = None) -> view.Report:
+    """`folder` is the name of the one with the project file, for a project whose ID says nothing to people."""
     shown = pick(store, ident) if ident else None
     older = _earlier(store, shown, since)
     with (frozen(store, shown) if shown else nullcontext(newest(store, project))) as frame, (frozen(store, older) if older else nullcontext(None)) as past:
-        return replace(Projection(frame, past).report(), shown_to=project.shown_to)
+        return replace(Projection(frame, past).report(), shown_to=project.shown_to, name=name if (name := name_of(project.project, folder)) != project.project else "")
 
 
 def _lines(shown: view.Report) -> list[str]:
@@ -111,7 +113,7 @@ def report(config: Path, *, output: Path | None = None, formats: Iterable[str] =
     if given and "pdf" not in chosen:
         raise InvalidInput("a font is only used with --format pdf")
     with open_store(project, clock=clock) as store:
-        shown = project_view(store, project, ident=ident, since=since)
+        shown = project_view(store, project, folder=config.absolute().parent.name, ident=ident, since=since)
         if audience is not None:
             shown = share(shown, project.permissions.to_share(audience, clock()), [(s.id, s.readers) for s in project.sources])
         shown = select(shown, selection or {})

@@ -303,6 +303,11 @@ class Report(Structure):
     totals: tuple[Tally, ...] = ()
     shared: Shared | None = None  # none if it holds everything
     shown_to: tuple[Text, ...] = ()  # the people or groups whose rights decided what was evaluated, or nobody in particular
+    name: str = ""  # what people read in place of `project`, if that ID says nothing to them
+
+    @property
+    def title(self) -> str:
+        return self.name or self.project
 
     def total(self, table: str, by: str) -> Tally:
         return next(t for t in self.totals if (t.table, t.by) == (table, by))
@@ -453,7 +458,7 @@ def verify(report: Report) -> Report:
 
 
 def to_wire(report: Report) -> dict[str, Any]:
-    return {"format": FORMAT, "schema": SCHEMA, **{k: v for k, v in plain(report).items() if v or k != "shown_to"}}
+    return {"format": FORMAT, "schema": SCHEMA, **{k: v for k, v in plain(report).items() if v or k not in ("shown_to", "name")}}
 
 
 def from_wire(data: Any) -> Report:

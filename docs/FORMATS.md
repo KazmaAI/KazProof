@@ -963,6 +963,7 @@ A statement or piece of evidence that disappears keeps its last known place. If 
 | Field | Meaning |
 | --- | --- |
 | `project`, `moment` | The project, and the time at which statements were judged |
+| `name` | What the folder of the project is called, only there if the project has no name of its own: a folder without Latin letters or digits gives the name `check`. Titles show it in place of `project` |
 | `engine`, `release` | The rules that decided, and the release that wrote the report |
 | `complete` | Whether the audit examined everything that it had to. It speaks of the whole audit, also in a narrowed report |
 | `baseline`, `since` | The frozen state that is shown, and the one that it is compared with. Null for the newest evaluation and for no comparison. `created_at` is the time when it was frozen. `approval` has `at`, `until`, `by`, `reason`, `revoked_at` and `standing`, which is `current`, `superseded` or `revoked`. It does not say `expired`, so that the same state always gives the same report |

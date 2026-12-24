@@ -553,4 +553,4 @@ class Composer:
         return Document(self.language, self._title("report"), False, tuple(blocks), self.choices(blocks), w.text("contents"), w.text("skip"))
 
     def _title(self, key: str) -> str:
-        return "".join(x if isinstance(x, str) else x.text for x in self.words(key, project=Name(self.report.project)))
+        return "".join(x if isinstance(x, str) else x.text for x in self.words(key, project=Name(self.report.title)))
