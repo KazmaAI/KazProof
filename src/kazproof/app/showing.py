@@ -9,12 +9,13 @@ from typing import Any
 
 from ..assist import tasks
 from ..compare import marking
+from ..compare.values import open_bound
 from ..compare.values import show as told_value
 from ..domain import records as r
 from ..domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
 from ..domain.wire import plain, utc_text
 from ..evidence.assess import Assessment, Assessor
-from ..evidence.links import PAIRED
+from ..evidence.links import DERIVED, PAIRED, linked
 from ..extract.regions import PROSE
 from ..extract.text import squash
 from ..project import Project, load_project
@@ -32,7 +33,7 @@ VERDICTS = ("supported", "contradicted", "insufficient", "conflict")
 SORTS = ("checkable", "procedure", "narrative", "example")
 TRIAGE = {"confirm": "triaged", "defer": "deferred", "except": "accepted", "reopen": "open"}
 PEOPLE = ("review", "accept", "dismiss", "classify", "triage", "withdraw", "remove", "assist", "group", "evidence", "fix", "verify", "claims", "import")  # operations in which somebody says something. The others are runs of the program.
-FOLLOWED = {"finding": ("status", "severity", "owner", "impact"), "decision": ("verdict",), "comparison": ("status",), "claim": ("disposition",), "packet": ("status",)}
+FOLLOWED = {"finding": ("status", "severity", "owner", "impact"), "decision": ("verdict",), "comparison": ("status",), "claim": ("disposition",), "packet": ("status",), "binding": ("role",)}
 PLACES, STEPS, DIFFERENCES = 50, 100, 200  # that are shown of one piece
 AROUND = 2  # passages before and after a statement
 
@@ -219,7 +220,27 @@ class Desk:
         piece = Piece("unclassified", "waiting" if open_ else "answered", claim.disposition, claim, None, (claim.extra or {}).get("why") or "", item, sides=[self.statement(item.id, "statement")], records=[claim, item])
         found = [a for a in self.worker.assess(item.id) if a.decision and self.store.find(a.decision.id)]
         piece.more["decisions"] = [{"id": a.decision.id, "question": a.question, "verdict": a.decision.verdict} for a in found]
+        self._linked(piece, claim)
         return piece
+
+    def _named(self, selector: r.Selector) -> str:
+        return title(self.store, selector.id) + (f":{'-'.join(map(str, dict.fromkeys(selector.lines)))}" if selector.form == "lines" else "")
+
+    def _linked(self, piece: Piece, claim: r.Claim) -> None:
+        """The evidence that is named for a statement, and what the next check makes of it. The check itself decides with the documents as they are then."""
+        links = []
+        for binding in sorted(linked(self.store, claim.id), key=lambda b: (b.question, b.role != "decisive", b.selector)):
+            selector, found, why = self.worker.evidence(binding.selector)
+            links.append({"selector": selector.id, "question": binding.question, "role": binding.role, "by": "rule" if binding.method == DERIVED else "person", "limit": selector.limit, "unsaid": selector.limit is None and selector.form in r.VALUES and open_bound(claim.predicate, selector.key), "place": self._named(selector), "side": self.evidence(found, "evidence") if found else None, "why": why})
+        outlook = []
+        for one in self.worker.assess(piece.place.id):
+            if one.ruling is None or one.decision is None:
+                continue  # Nothing is linked to this question any more.
+            waits = one.state == "stale" or one.decision.method == "unjudged"
+            outlook.append({"question": one.question, "decision": one.decision.id if self.store.find(one.decision.id) else None, "verdict": one.decision.verdict, "waits": waits, "reason": one.decision.reason, "set_aside": [{"place": c.name, "why": why} for c, why in one.ruling.set_aside]})
+        places = [o for o in self.store.referrers(claim.id, kind="occurrence", role="claim") if o.state != "removed"]
+        piece.more |= {"links": links, "outlook": outlook, "equal": len(places)}
+        piece.records += [b for b in self.store.referrers(claim.id, kind="binding") if b.role != "none" or any(self.store.event_of(x.ref)[2] in PEOPLE for x in self.store.history(b.id))]
 
     def piece(self, ident: str) -> Piece:
         item = self.store.get(r.split_ref(ident)[0])
@@ -291,7 +312,7 @@ class Desk:
                 actor, at, operation, reason = self.store.event_of(old.ref)
                 person = operation in PEOPLE
                 if now != before or person and operation not in ("claims", "import"):
-                    steps.append({"at": at, "actor": actor, "person": person, "operation": operation, "about": item.kind, "id": old.ref, "now": {k: v for k, v in now.items() if v not in (before.get(k), *SILENT)}, "reason": reason if person else getattr(old, "reason", "")})
+                    steps.append({"at": at, "actor": actor, "person": person, "operation": operation, "about": item.kind, "id": old.ref, **({"place": self._named(self.store.get(item.selector))} if item.kind == "binding" else {}), "now": {k: v for k, v in now.items() if v not in (before.get(k), *SILENT)}, "reason": reason if person else getattr(old, "reason", "")})
                 before = now
         steps = [x for x in steps if x["person"] or x["about"] != "claim"]  # That a statement was read is no news.
         steps.sort(key=lambda x: (x["at"], x["id"]), reverse=True)
@@ -342,6 +363,10 @@ def _lines(item: Mapping[str, Any], changed: list[dict[str, str]]) -> list[str]:
     lines += [f"  {p['told'][:300]}" for p in item["points"][:upcoming.PLACES]]
     if len(item["points"]) > upcoming.PLACES:
         lines.append(f"  and {count(len(item['points']) - upcoming.PLACES, 'more difference')}")
+    for link in item.get("links", ()):
+        lines.append(f"linked  {link['question']}: {link['place']}  {link['selector']}{'  only shown' if link['role'] == 'context' else ''}")
+        lines += [reviewing.OPEN.format(key=link["side"]["key"])] if link["unsaid"] and link["side"] else []
+    lines += [f"The next audit or watch answers {x['question']}: {'a person has to decide' if x['waits'] else x['verdict']}. {short(x['reason'])}" for x in item.get("outlook", ())]
     lines += [f"Possible answers: {', '.join(item['answers']) or 'none'}", *(f"  not {name}: {why}" for name, why in item["refused"].items())]
     lines += ["History", *(f"  {x['at'][:16].replace('T', ' ')}  {x['actor']}  {x['about']} {', '.join(str(v) for v in x['now'].values() if v)}  {short(x['reason'])}".rstrip() for x in item["history"])]
     return [*lines, *(f"Incomplete: {x['detail']}" for x in changed)]

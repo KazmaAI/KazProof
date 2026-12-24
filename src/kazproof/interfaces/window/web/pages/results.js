@@ -44,6 +44,7 @@ const place = {
   file: (app, x, given = {}) => `/project/${app.project}/documents/file/${encodeURIComponent(x.source)}/${encodeURIComponent(x.path)}/${new URLSearchParams(given)}`,
   point: (app, x) => `/project/${app.project}/review/${x.kind}/${x.id}`,
   review: (app) => `/project/${app.project}/review`,
+  lacking: (app, what) => `/project/${app.project}/review/evidence/${what}`,
   correct: (app) => `/project/${app.project}/correct`,
   languages: (app) => `/project/${app.project}/settings/limits`,
   runs: (app) => `/project/${app.project}/care`,
@@ -121,9 +122,10 @@ const dated = (app, seen) => check(app.t("results.today"), today, (on) => { toda
 
 // Why a check is not complete. Each line is a number, and none of them says that something is wrong.
 function open(app, seen) {
-  const { standing: found, files, waiting: waits } = seen;
-  const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], [waits.corrected, "corrected"], ...REASONS.map((x) => [found[x], x])].filter(([n]) => n);
-  return lines.length ? el("div", {}, text(app.t("results.incomplete")), list(lines.map(([n, key]) => counted(app, `results.incomplete.${key}`, n)))) : null;
+  const { standing: found, files, waiting: waits } = seen, weak = (found.verdicts.insufficient ?? 0) + (found.verdicts.partial ?? 0) - found.undecided;
+  const lead = { unlinked: "evidence", unproven: "proof" }; // Here a person can do something about it.
+  const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], [waits.corrected, "corrected"], ...REASONS.map((x) => [found[x], x]), [weak, "unproven"]].filter(([n]) => n);
+  return lines.length ? el("div", {}, text(app.t("results.incomplete")), list(lines.map(([n, key]) => { const said = counted(app, `results.incomplete.${key}`, n); return lead[key] ? to(said, place.lacking(app, lead[key])) : said; }))) : null;
 }
 
 function waiting(app, seen) {

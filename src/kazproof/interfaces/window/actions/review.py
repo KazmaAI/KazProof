@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 import re
 from typing import Any
 
+from ....app import listing
 from ....app.outcome import Outcome
 from ....app.searching import KINDS, STATES
 from ....app.showing import SORTS, VERDICTS
 from ....domain.errors import InvalidInput
 from ....domain.records import OWNERS, SEVERITIES
+from ....extract.languages import sought
 from . import IDENT, PROJECT, Action, Context, name, option, words
 
 ID = {**IDENT, "id": words("ID of the piece")}
@@ -53,7 +56,45 @@ def _triage(context: Context, given: Mapping[str, Any]) -> Outcome:
     return _answer(context, given, "triage", *said, *([option("--until", _until(given["until"]))] if "until" in given else []))
 
 
+def _lacking(context: Context, given: Mapping[str, Any]) -> Outcome:
+    return context.run("statements", PROJECT, option("--lacking", given["what"]), *(option(f"--{key}", value) for key, value in {"limit": PAGE, **given}.items() if key in ("find", "limit", "skip") and value not in (None, "")))
+
+
+def _files(context: Context, given: Mapping[str, Any]) -> Outcome:
+    """Every file that was read, also those that are no document, because the evidence often stands in one of them."""
+    return context.run("documents", PROJECT, *(option("--state", x) for x in ("read", "partly", "other")), *(option(f"--{key}", given[key]) for key in ("source", "find", "limit", "skip") if given.get(key) not in (None, "")))
+
+
+def _parts(context: Context, given: Mapping[str, Any]) -> Outcome:
+    """What was read from one file, in parts that somebody can name as evidence."""
+    told = context.run("read", PROJECT, "--", name(given["source"]), given["path"])
+    wanted, skip = sought(given.get("find", "")), max(0, given.get("skip", 0))
+    parts = [x for x in told.result["parts"] if x["text"] and wanted in sought(f"{x.get('key', '')} {x['text']}")]
+    return replace(told, result={**told.result, "parts": parts[skip:skip + PAGE], "total": len(parts)})
+
+
+def _link(context: Context, given: Mapping[str, Any]) -> Outcome:
+    way, what = given.get("way", "file"), given.get("what", "")
+    if way != "file" and not what.strip():
+        raise InvalidInput("say what the evidence is, such as its text or its name")
+    if way == "lines" and not _LINES.fullmatch(what):
+        raise InvalidInput(f"{what} names no lines such as 12 or 12-14")
+    if way != "option" and not given.get("path", ""):
+        raise InvalidInput("choose the file that holds the evidence")
+    said = [option("--source", given["source"]), *([option("--path", given["path"])] if way != "option" else []), *([option(f"--{way}", what)] if way != "file" else []), *(option(f"--{key}", given[key]) for key in ("limit", "question") if key in given)]
+    return _answer(context, given, "link", *said, *(["--context"] if given.get("context") else []))
+
+
+def _unlink(context: Context, given: Mapping[str, Any]) -> Outcome:
+    return _answer(context, given, "unlink", *(option(f"--{key}", given[key]) for key in ("selector", "question") if key in given))
+
+
 NEEDS = ("project", "id", "reason")
+PAGE = 50
+_LINES = re.compile(r"\d+(-\d+)?")
+WAYS = ("key", "quote", "lines", "symbol", "run", "option", "file")  # how a piece of evidence is named, as with `review link`
+QUESTION = {"type": "string", "enum": ["behavior", "obligation", "publication", "measurement"], "description": "Which question the evidence answers"}
+PAGED = {"find": words("Words that have to occur"), "skip": {"type": "integer"}, "limit": {"type": "integer"}}
 ACTIONS: tuple[Action, ...] = (
     Action("review.list", "Find review work by its kind, state, document, language or words", {**IDENT, **MANY, "text": words("Words that all have to occur"), "skip": {"type": "integer"}, "limit": {"type": "integer"}, "around": words("ID whose place in the list is asked for")}, _list, ("project",)),
     Action("review.show", "One piece with both sides, the reason, the possible answers and its history", ID, _show, ("project", "id")),
@@ -65,5 +106,11 @@ ACTIONS: tuple[Action, ...] = (
            "impact": words("What the mistake does to readers"), "until": words("Day on which it opens again")}, _triage, NEEDS, long=True),
     Action("review.withdraw", "The finding was wrong, as another person said before", WHY, lambda c, g: _answer(c, g, "withdraw"), NEEDS, long=True),
     Action("review.remove", "A statement that is no longer found was removed on purpose", WHY, lambda c, g: _answer(c, g, "remove"), NEEDS, long=True),
+    Action("review.lacking", "Statements that kept the last check incomplete: without evidence, or with evidence that does not show enough", {**IDENT, **PAGED, "what": {"type": "string", "enum": list(listing.LACKING)}}, _lacking, ("project", "what")),
+    Action("review.files", "Files in which the evidence can stand, and the sources that hold them", {**IDENT, **PAGED, "source": words("Only this source")}, _files, ("project",)),
+    Action("review.parts", "What was read from one file, part by part", {**IDENT, "source": words("Its source"), "path": words("Its path in the source"), "find": PAGED["find"], "skip": PAGED["skip"]}, _parts, ("project", "source", "path")),
+    Action("review.link", "Say which evidence answers a question about a statement", {**WHY, "source": words("Source that holds the evidence"), "path": words("File in that source"), "way": {"type": "string", "enum": list(WAYS)}, "what": words("The key, the exact words, the lines or the name"),
+           "limit": {"type": "string", "enum": ["maximum", "minimum"]}, "question": QUESTION, "context": {"type": "boolean", "description": "Show it to people, but do not decide with it"}}, _link, (*NEEDS, "source"), long=True),
+    Action("review.unlink", "Say that evidence does not answer the question about a statement", {**WHY, "selector": words("Only this piece of evidence"), "question": QUESTION}, _unlink, NEEDS, long=True),
     Action("review.check", "Take the answers into account, without reading the documents again", IDENT, lambda c, g: c.run("watch", PROJECT, "--no-snapshot", option("--actor", c.actor)), ("project",), long=True),
 )

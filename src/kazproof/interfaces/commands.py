@@ -259,10 +259,11 @@ def register(commands) -> None:
     _paged(cmd, "only files with these words in their path", listing.PAGE)
     _now(cmd)
     cmd = _add(commands, "statements", "list the recorded statements of a page or source with their meaning, and what waits for a person there",
-               lambda a: listing.statements(a.config, source=a.source, path=a.path, disposition=a.disposition, find=a.find, limit=a.limit, skip=a.skip, state_dir=a.state_dir), shared=True)
+               lambda a: listing.statements(a.config, source=a.source, path=a.path, disposition=a.disposition, lacking=a.lacking, find=a.find, limit=a.limit, skip=a.skip, state_dir=a.state_dir), shared=True)
     cmd.add_argument("--source", metavar="ID", help="only statements in this source")
     cmd.add_argument("--path", metavar="PAGE", help="only statements on this page")
     cmd.add_argument("--disposition", choices=["checkable", "procedure", "narrative", "example", "unclassified"], help="only statements of this kind")
+    cmd.add_argument("--lacking", choices=listing.LACKING, help="only statements that kept the last check incomplete. evidence: they need some and had none. proof: their evidence does not show enough")
     _paged(cmd, "only statements with these words", None)
     cmd = _add(commands, "claims", "record hand-written claims, evidence selectors and their locations",
                lambda a: authoring.record_claims(a.config, a.claims, name=a.name, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
@@ -351,7 +352,8 @@ def register(commands) -> None:
     cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who decides")
     cmd = _add(group, "link", "say which evidence answers a question about statements",
                lambda a: reviewing.link(a.config, a.ids, source=a.source, path=a.path, key=a.key, lines=a.lines, quote=a.quote, option=a.option, symbol=a.symbol, run=a.run, limit=a.limit, question=a.question, context=a.context,
-                                        reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+                                        reason=a.reason, seen=a.seen, state_dir=a.state_dir, actor=a.actor))
+    _seen(cmd)
     cmd.add_argument("ids", nargs="+", metavar="id", help="claim or occurrence, or a finding or cause for all of its statements")
     cmd.add_argument("--source", required=True, metavar="ID", help="source that holds the evidence")
     cmd.add_argument("--path", help="file in that source")
@@ -368,7 +370,8 @@ def register(commands) -> None:
     cmd.add_argument("--reason", required=True, metavar="TEXT", help="why, for the history")
     cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who decides")
     cmd = _add(group, "unlink", "say that linked evidence does not answer the question",
-               lambda a: reviewing.unlink(a.config, a.id, question=a.question, selector=a.selector, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+               lambda a: reviewing.unlink(a.config, a.id, question=a.question, selector=a.selector, reason=a.reason, seen=a.seen, state_dir=a.state_dir, actor=a.actor))
+    _seen(cmd)
     cmd.add_argument("id", help="claim or occurrence")
     cmd.add_argument("--question", choices=["behavior", "obligation", "publication", "measurement"], help="only the evidence for this question")
     cmd.add_argument("--selector", metavar="ID", help="only this piece of evidence, as shown by kazproof explain")

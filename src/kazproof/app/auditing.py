@@ -265,6 +265,19 @@ def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]
     return why
 
 
+LACKING = ("evidence", "proof")
+
+
+def lacks(store: Store, what: str) -> set[str]:
+    """The statements that keep a check incomplete, as `standing` counts them. Without `evidence`: they need some, and the last check had no answer for them.
+    Without `proof`: their evidence was compared and does not show enough, or a person said so."""
+    current = [d for d in decisions(store) if store.get(r.split_ref(d.occurrence)[0]).method not in PAIRED]
+    if what == "proof":
+        return {r.split_ref(d.occurrence)[0] for d in current if d.verdict in ("insufficient", "partial") and d.method != "unjudged"}
+    needless, decided = exemption(store, (evaluated(store) or {}).get("moment")), {r.split_ref(d.occurrence)[0] for d in current}
+    return {o.id for o in store.heads("occurrence") if o.state != "removed" and o.method not in PAIRED and o.id not in decided and not needless(o)}
+
+
 def incomplete(state: dict[str, Any]) -> bool:
     """True while something required is unknown, unresolved or waiting for a reviewer, and if there is nothing that could have been examined."""
     return bool(not examined(state) or any(state[k].get(v) for k in ("verdicts", *WHOLE) for v in ("insufficient", "partial")) or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"] or state["unread_pages"] or state["partial_pages"]

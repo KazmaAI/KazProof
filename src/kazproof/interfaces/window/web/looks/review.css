@@ -20,7 +20,9 @@ mark { background: var(--medium); color: var(--medium-ink); font-weight: 700; te
 .review-answer[aria-pressed=true] { background: var(--soft); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); } .review-answer[aria-pressed=true] > strong::before { content: "✓ " / ""; }
 .review-key { display: inline-block; min-width: 20px; margin-inline-end: 7px; padding: 0 5px; border: 1px solid var(--edge); border-radius: 4px; text-align: center; font-weight: 400; }
 .review-form { margin-block: 14px; padding: 16px 18px; border: 1px solid var(--accent); border-radius: 10px; background: var(--shell); } .review-form .field { margin-block-end: 12px; } .review-form h3 { margin-block-end: 10px; font-size: 1.1rem; } .review-form .row { margin-block: -4px 10px; } .review-two { display: flex; flex-wrap: wrap; gap: 0 18px; }
-.review-form textarea { width: min(100%, 640px); }
+.review-form .review-ends { margin-block: 14px 0; } .review-form textarea { width: min(100%, 640px); }
+.review-evidence { margin-block: 18px; } .review-evidence h3 { margin-block: 0 8px; font-size: 1.1rem; } .review-links { list-style: none; margin: 0; padding: 0; } .review-links > li { margin-block-end: 12px; }
+.review-parts { max-height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px; margin-block-end: 12px; background: var(--field); } .review-parts label { overflow-wrap: anywhere; }
 .review-past > li > p { margin: 0; } .review-number { margin-block-start: 20px; }
 @media (max-width: 760px) { .review-form { padding: 14px 12px; } .review-side { padding: 12px; } .foot.sticks:has(.primary:not([hidden])) > button { flex: 1 1 auto; } }
 @media (forced-colors: active) { .review-answer[aria-pressed=true] { border: 3px solid Highlight; } }
