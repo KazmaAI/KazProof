@@ -24,7 +24,6 @@ from .following import evaluated, followed
 from .grouping import active, agreed, editors, fixes, given
 from .outcome import Outcome, count
 from .rehearsing import Rehearsal, rehearse, successor
-from .tracing import title
 from .workspace import open_store, outside
 
 FORMAT, FILES = "kazproof-fix", "kazproof-patches"

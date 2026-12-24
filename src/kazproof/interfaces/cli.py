@@ -9,13 +9,14 @@ import sys
 
 from .. import __version__
 from ..app import find, focus, summary
-from ..app.outcome import printable
+from ..app.outcome import Outcome, printable
+from ..app.workspace import open_store
 from ..compare.pages import compare
 from ..domain.errors import KazProofError
 from ..domain.ledger import Row
 from ..observe.impact import Hunk, impact
-from ..project import doctor
-from . import commands as workspace_commands
+from ..project import doctor, load_project
+from . import agent, commands as workspace_commands
 from ..sources.bundle import read_bundle
 
 
@@ -58,6 +59,8 @@ def parser() -> argparse.ArgumentParser:
                              help="maximum related IDs in the text view only")
             cmd.add_argument("--as-of", metavar="TIME", help="project: evaluation time in UTC, or now")
             workspace_commands.captures(cmd, "project: compare the snapshots that already exist")
+            cmd.add_argument("--keep-nothing", action="store_true", help="project: do not even keep the new captures")
+            cmd.add_argument("--limit", type=int, metavar="N", help="project: only the first N entries of each list, the gravest first, and how many there are besides")
             cmd.add_argument("--full", action="store_true", help="project: recheck everything")
             cmd.add_argument("--state-dir", type=Path, help="project: absolute local state override")
     workspace_commands.register(commands)
@@ -154,12 +157,38 @@ def parse(root: argparse.ArgumentParser, argv: list[str] | None) -> argparse.Nam
     return args
 
 
-def main(argv: list[str] | None = None) -> int:
+def resolve(argv: list[str] | None) -> argparse.Namespace:
+    """The command that these words mean. Two of them work with a ledger or with a project."""
     args = parse(parser(), argv)
     if args.command == "impact" and args.folder.is_file():
         args.handler = workspace_commands.workspace_impact
     if args.command == "compare" and (args.right is None or workspace_commands.compare_uses_project(args)):
         args.handler = workspace_commands.workspace_compare
+    return args
+
+
+def serve(args: argparse.Namespace) -> int:
+    """Every tool of an agent is a command for this one project, with the same words as in the console."""
+    project = [str(args.config), *(["--state-dir", str(args.state_dir)] if args.state_dir else [])]
+
+    def run(words: list[str]) -> Outcome:
+        return workspace_commands.execute(resolve([words[0], *project, *words[1:]]))
+    try:
+        with open_store(load_project(args.config, state_dir=args.state_dir)):
+            pass  # A project that cannot be read is told at once and not to the agent.
+        agent.serve(run)
+    except KazProofError as error:
+        print(printable(f"kazproof: {error}"), file=sys.stderr)
+        return error.exit_code
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = resolve(argv)
+    if args.command == "agent" and args.action == "serve":
+        return serve(args)
     if hasattr(args, "handler"):
         return workspace_main(args)
     try:

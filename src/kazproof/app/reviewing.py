@@ -1,7 +1,7 @@
 """Decisions by people. They rest on the evidence that is current at that moment and nothing else."""
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -10,7 +10,7 @@ from ..compare.values import open_bound
 from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import is_time, plain, utc_text
-from ..evidence.assess import Assessment, decision_id
+from ..evidence.assess import Assessment, Assessor, decision_id
 from ..evidence.links import DERIVED, PAIRED, decisions, linked
 from ..evidence.resolve import Resolution, resolve
 from ..evidence.stated import Glossary, read_page
@@ -44,48 +44,54 @@ def places(store: Store, ident: str) -> tuple[list[str], str | None]:
     raise InvalidInput(f"name a claim, occurrence or decision, {ident} is a {record.kind}")
 
 
+def waiting_rows(store: Store, worker: Callable[[], Assessor]) -> list[dict[str, Any]]:
+    """Everything that waits for a person, in the order in which it is shown. `worker` is only needed if models suggested something."""
+    rows = []
+    for packets in waiting(store).values():
+        for packet in packets:
+            items = dict.fromkeys(packet.items)
+            occurrence = store.get(next(r.split_ref(i)[0] for i in items if i.startswith("occ:")))
+            decision = next((store.get(i) for i in items if i.startswith("decision:")), None)
+            rows.append({"kind": "recheck", "packet": packet.id, "occurrence": occurrence.id, "claim": r.split_ref(occurrence.claim)[0], "place": title(store, occurrence.id),
+                         "text": store.get(occurrence.claim).text, "question": decision.question if decision else None,
+                         "earlier": decision.verdict if decision else None, "decided_by": decision.actor if decision else None, "reason": packet.reason})
+    seen = {(x["occurrence"], x["question"]) for x in rows}
+    current = decisions(store)
+    for decision in current:  # Never decided, because no rule applies to prose.
+        occurrence = store.get(r.split_ref(decision.occurrence)[0])
+        unsure = occurrence.method in PAIRED and decision.verdict == "insufficient" and decision.method != "review"  # A version or page that no rule could compare completely.
+        if (unsure or decision.method == "unjudged") and (occurrence.id, decision.question) not in seen:
+            rows.append({"kind": "uncertain" if unsure else "undecided", "packet": None, "occurrence": occurrence.id, "claim": r.split_ref(occurrence.claim)[0], "place": title(store, occurrence.id),
+                         "text": store.get(occurrence.claim).text, "question": decision.question, "earlier": None, "decided_by": None,
+                         "reason": decision.reason})
+    decided = {r.split_ref(d.occurrence)[0] for d in current}
+    for claim in map(store.get, store.lookup("disposition", "unclassified", kind="claim")):
+        for occurrence in store.referrers(claim.id, kind="occurrence", role="claim"):
+            if occurrence.state != "removed" and occurrence.id not in decided:
+                rows.append({"kind": "unclassified", "packet": None, "occurrence": occurrence.id, "claim": claim.id, "place": title(store, occurrence.id), "text": claim.text,
+                             "question": None, "earlier": None, "decided_by": None, "reason": (claim.extra or {}).get("why") or "Nobody classified the statement."})
+    pairs = [comparing.row(store, c) for c in comparing.work(store)]
+    for pair in pairs:
+        side = pair["other"] or pair["governing"]
+        rows.append({"kind": "comparison", "packet": None, "occurrence": side["occurrence"], "claim": side["claim"], "place": comparing.at(side), "text": side["text"],
+                     "question": pair["question"], "earlier": None, "decided_by": None, "reason": pair["reason"], "comparison": pair})
+    said = suggesting.by_place(suggesting.live(store, worker())) if store.count("proposal") else {}
+    for row in rows:
+        about = said.get((row["occurrence"], row["question"]), ()) if row["kind"] != "comparison" else ()
+        row["suggestions"] = [{"id": p.id, "provider": p.provider, "model": p.model, "simulated": p.simulated, "answer": p.answer, "reason": p.reason, "against": list(p.against)} for p in about]
+        row["disputed"] = suggesting.disputed(about)
+    rows.sort(key=lambda x: (KINDS.index(x["kind"]), not x["disputed"], x["place"], x["question"] or ""))
+    return rows
+
+
 def queue(config: Path, *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     with open_store(project) as store:
-        rows = []
-        for packets in waiting(store).values():
-            for packet in packets:
-                items = dict.fromkeys(packet.items)
-                occurrence = store.get(next(r.split_ref(i)[0] for i in items if i.startswith("occ:")))
-                decision = next((store.get(i) for i in items if i.startswith("decision:")), None)
-                rows.append({"kind": "recheck", "packet": packet.id, "occurrence": occurrence.id, "claim": r.split_ref(occurrence.claim)[0], "place": title(store, occurrence.id),
-                             "text": store.get(occurrence.claim).text, "question": decision.question if decision else None,
-                             "earlier": decision.verdict if decision else None, "decided_by": decision.actor if decision else None, "reason": packet.reason})
-        seen = {(x["occurrence"], x["question"]) for x in rows}
-        current = decisions(store)
-        for decision in current:  # Never decided, because no rule applies to prose.
-            occurrence = store.get(r.split_ref(decision.occurrence)[0])
-            unsure = occurrence.method in PAIRED and decision.verdict == "insufficient" and decision.method != "review"  # A version or page that no rule could compare completely.
-            if (unsure or decision.method == "unjudged") and (occurrence.id, decision.question) not in seen:
-                rows.append({"kind": "uncertain" if unsure else "undecided", "packet": None, "occurrence": occurrence.id, "claim": r.split_ref(occurrence.claim)[0], "place": title(store, occurrence.id),
-                             "text": store.get(occurrence.claim).text, "question": decision.question, "earlier": None, "decided_by": None,
-                             "reason": decision.reason})
-        decided = {r.split_ref(d.occurrence)[0] for d in current}
-        for claim in map(store.get, store.lookup("disposition", "unclassified", kind="claim")):
-            for occurrence in store.referrers(claim.id, kind="occurrence", role="claim"):
-                if occurrence.state != "removed" and occurrence.id not in decided:
-                    rows.append({"kind": "unclassified", "packet": None, "occurrence": occurrence.id, "claim": claim.id, "place": title(store, occurrence.id), "text": claim.text,
-                                 "question": None, "earlier": None, "decided_by": None, "reason": (claim.extra or {}).get("why") or "Nobody classified the statement."})
-        pairs = [comparing.row(store, c) for c in comparing.work(store)]
-        for pair in pairs:
-            side = pair["other"] or pair["governing"]
-            rows.append({"kind": "comparison", "packet": None, "occurrence": side["occurrence"], "claim": side["claim"], "place": comparing.at(side), "text": side["text"],
-                         "question": pair["question"], "earlier": None, "decided_by": None, "reason": pair["reason"], "comparison": pair})
-        said = suggesting.by_place(suggesting.live(store, assessor(store, project, moment_of(project, None, clock)))) if store.count("proposal") else {}
-        for row in rows:
-            about = said.get((row["occurrence"], row["question"]), ()) if row["kind"] != "comparison" else ()
-            row["suggestions"] = [{"id": p.id, "provider": p.provider, "model": p.model, "simulated": p.simulated, "answer": p.answer, "reason": p.reason, "against": list(p.against)} for p in about]
-            row["disputed"] = suggesting.disputed(about)
-    rows.sort(key=lambda x: (KINDS.index(x["kind"]), not x["disputed"], x["place"], x["question"] or ""))
+        rows = waiting_rows(store, lambda: assessor(store, project, moment_of(project, None, clock)))
     kinds = {k: [x for x in rows if x["kind"] == k] for k in KINDS}
     lines = [f"{count(len(kinds['recheck']) + len(kinds['undecided']), 'statement')} waiting for a person"]
     hidden = 0
-    if pairs:
+    if pairs := [x["comparison"] for x in kinds["comparison"]]:
         lines[0] += f", {count(len(pairs), 'point')} in documents"
     if kinds["uncertain"]:
         lines[0] += f", {count(len(kinds['uncertain']), 'page')} not compared completely"

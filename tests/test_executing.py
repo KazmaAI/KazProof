@@ -1,7 +1,6 @@
 """Executing examples: what is needed before, what the place holds back, how a result is judged, and that nothing is left behind."""
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import io

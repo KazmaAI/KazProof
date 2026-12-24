@@ -1,7 +1,7 @@
 """Recheck only what a change can touch. Direct effects come first and are never cut off."""
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -230,7 +230,8 @@ def _direct_lines(rows: list[dict[str, Any]]) -> list[str]:
 
 
 def present(result: dict[str, Any], affected: Affected) -> tuple[list[str], int]:
-    direct, gaps, groups = result["direct"], result["gaps"], result["related"]
+    """The console view, and how many entries it leaves out. What a limit cut off before is counted in every total."""
+    direct, gaps, groups, cut = result["direct"], result["gaps"], result["related"], Counter(result.get("more"))
     if result["quiet"] and not direct and not result["comparisons"] and not result["undocumented"]:
         return [f"No change since the evaluation at {result['base']}."], 0
     now = f", now at {result['moment']}" if result["moment"] != result["base"] else ""
@@ -238,26 +239,29 @@ def present(result: dict[str, Any], affected: Affected) -> tuple[list[str], int]
     if affected.full and result["base"]:
         lines.append(f"Everything was evaluated because {affected.full}.")
     lines += ["", "Changed", *(f"  {x}" for x in _change_lines(affected))] if affected.sources or affected.policy else []
-    lines += ["", f"Direct effects: {len(direct)} of {count(result['assessed'], 'rechecked answer')}", *_direct_lines(direct)]
+    lines += ["", f"Direct effects: {len(direct) + cut['direct']} of {count(result['assessed'], 'rechecked answer')}", *_direct_lines(direct)]
     hidden = 0
     if result["comparisons"]:
         listed, hidden = comparing.grouped(result["comparisons"])
-        lines += ["", f"In documents: {count(len(result['comparisons']), 'new point')}", *(f"  {x}" for x in listed)]
+        lines += ["", f"In documents: {count(len(result['comparisons']) + cut['comparisons'], 'new point')}", *(f"  {x}" for x in listed)]
     if result["undocumented"]:
         rows = surface.told(result["undocumented"])
-        lines += ["", f"In no document: {count(len(result['undocumented']), 'new public name')}", *(f"  {x}" for x in rows[:GAPS])]
+        lines += ["", f"In no document: {count(len(result['undocumented']) + cut['undocumented'], 'new public name')}", *(f"  {x}" for x in rows[:GAPS])]
         hidden += max(0, len(rows) - GAPS)
     if gaps:
-        lines += ["", f"Not covered: {len(gaps)}"]
+        lines += ["", f"Not covered: {len(gaps) + cut['gaps']}"]
         lines += [f"  {x['source']}/{x['path']}{':' + str(x['line']) if x['line'] else ''}  {x['reason']}  {(x['name'] or '')[:60]}".rstrip() for x in gaps[:GAPS]]
         hidden += max(0, len(gaps) - GAPS)
     if groups:
-        lines += ["", f"Related: {count(sum(g['count'] for g in groups), 'statement')} in {count(len(groups), 'group')}, not rechecked"]
+        among = "" if cut["related"] else f"{count(sum(g['count'] for g in groups), 'statement')} in "
+        lines += ["", f"Related: {among}{count(len(groups) + cut['related'], 'group')}, not rechecked"]
         lines += [f"  {g['count']}  {g['reason']}" for g in groups[:GROUPS]]
         hidden += max(0, len(groups) - GROUPS)
     if hidden:
         lines.append(f"{hidden} more entries in --json")
-    return lines, hidden
+    if rest := cut.total() - cut["changes"]:  # Changes are told as totals anyway.
+        lines.append(f"{rest} more entries with a higher --limit")
+    return lines, hidden + cut.total()
 
 
 @dataclass
@@ -296,16 +300,31 @@ def follow(store: Store, project: Project, moment: str, *, actor: str, full: boo
     return result
 
 
-def observe(config: Path, *, as_of: str | None = None, capture: bool = True, full: bool = False, record: bool = True, state_dir: Path | None = None,
+LISTS = ("changes", "direct", "comparisons", "undocumented", "gaps", "related")
+
+
+def _cut(result: dict[str, Any], limit: int) -> dict[str, Any]:
+    """The first entries of each list, which are the gravest, and how many there are besides."""
+    more = {k: len(result[k]) - limit for k in LISTS if len(result[k]) > limit}
+    short = {k: result[k][:limit] for k in LISTS}
+    short["related"] = [{**x, "members": x["members"][:limit], "titles": x["titles"][:limit]} for x in short["related"]]  # `count` tells how many there are.
+    return {**result, **short, "more": more}
+
+
+def observe(config: Path, *, as_of: str | None = None, capture: bool = True, full: bool = False, record: bool = True, keep: bool = True, limit: int | None = None, state_dir: Path | None = None,
             actor: str = "operator", clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:
-    """`record` keeps the new statements and decisions. Without it they are computed the same way and only the new snapshots stay."""
+    """`record` keeps the new statements and decisions. Without it they are computed the same way and only the new snapshots stay, and without `keep` not even those."""
+    if limit is not None and not 1 <= limit <= 100:
+        raise InvalidInput("--limit expects a number from 1 to 100")
     project = load_project(config, state_dir=state_dir, permissions=permissions)
     moment = moment_of(project, as_of, clock)
     command = "watch" if record else "impact"
     with open_store(project, readonly=False, clock=clock) as store, ExitStack() as preview:
         notes = anchor(store, project, actor=actor) if capture and record else []
+        if not keep:
+            preview.enter_context(store.preview())
         reports = take(store, project, project.sources, actor=actor, capture=capture)
-        if not record:
+        if not record and keep:
             preview.enter_context(store.preview())
         done = follow(store, project, moment, actor=actor, full=full)
         base, affected, rows = done.base, done.affected, done.rows
@@ -322,6 +341,8 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
     result = {"base": base["moment"] if base else None, "moment": moment, "full": affected.full or ("requested" if full else ""), "assessed": done.assessed,
               "quiet": affected.quiet, "changes": plain([c for s in affected.sources for c in s.changes]), "policy": affected.policy,
               "direct": rows, "comparisons": done.opened, "undocumented": done.unnamed, "gaps": gaps, "related": groups, "standing": state, "recorded": record}
+    if limit is not None:
+        result = _cut(result, limit)
     lines, hidden = present(result, affected)
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     lines += [f"Incomplete: {x['source']} {x['subject']} ({x['reason']}) {x['detail']}".rstrip() for x in missing[:GAPS]]

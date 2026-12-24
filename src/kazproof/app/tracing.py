@@ -51,7 +51,9 @@ def steps(store: Store, edges: tuple[Edge, ...]) -> list[dict[str, Any]]:
     return [{**plain(e), "title": title(store, e.target)} for e in edges]
 
 
-def uses(config: Path, value: str, *, related: bool = False, state_dir: Path | None = None) -> Outcome:
+def uses(config: Path, value: str, *, related: bool = False, limit: int | None = None, state_dir: Path | None = None) -> Outcome:
+    if limit is not None and limit < 1:
+        raise InvalidInput("--limit expects a positive number")
     project = load_project(config, state_dir=state_dir)
     with open_store(project) as store:
         node = start_node(store, project, value)
@@ -60,9 +62,13 @@ def uses(config: Path, value: str, *, related: bool = False, state_dir: Path | N
         rows = [{"id": n, "title": title(store, n), "distance": len(edges), "direct": all(e.direct for e in edges),
                  "path": steps(store, edges)} for n, edges in found.items() if edges and is_record(n)]
     lines = [f"{title_line(value)} has {len(rows)} dependents"]
+    more = max(0, len(rows) - limit) if limit is not None else 0
+    rows = rows[:limit]
     for row in rows:
         lines.append(f"{'  ' * row['distance']}{row['title']}  {row['id']}  {row['path'][-1]['reason']}")
-    return Outcome("uses", {"start": node, "dependents": rows}, lines)
+    if more:
+        lines.append(f"{more} more with a higher --limit")
+    return Outcome("uses", {"start": node, "dependents": rows, **({"more": more} if limit is not None else {})}, lines, suppressed=more)
 
 
 def title_line(value: str) -> str:

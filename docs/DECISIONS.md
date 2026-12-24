@@ -272,6 +272,21 @@ Applies to S09.
 
 A program inside can write into its own results, so an example that wants to look right can do so. The isolation protects the computer. The review of the example protects the result. Applies to S09.
 
+## D035 · An agent asks the same questions as a person, and only questions · initial design
+
+24 December 2026. Agents change code and documents, and they should know what that does to the documents before a person reads the change. Another way into the data would soon give other answers than the console, and a tool that can write would let an agent settle its own work.
+
+- **A tool is a command.** Each of the four tools builds the words of a command and runs the same code, with the same defaults and limits. So its result is the one that `--json` prints, and there is no second implementation that could differ. A separate interface to the records was rejected for that reason.
+- **Nothing that writes is offered.** There is no option to allow it. The server also gets no permission file, so it cannot reach a network, a model or an example. `impact` runs with `--keep-nothing`, and the whole comparison is forgotten at its end.
+- **One project, chosen by a person.** The project file is an argument of the server and not of a tool. An agent that was told to look somewhere else cannot.
+- **Small answers that say what is missing.** Every list has a limit, the gravest come first, and what a limit leaves out is counted. An answer that is still too long is refused whole and not cut, because a cut answer looks complete.
+- **Findings are no errors, and errors are no findings.** An agent that takes a failure for "nothing found" would report a success. A failure therefore has its own mark, its exit code and no result.
+- **Quoted text stays text.** Words of documents reach the agent as fields, never as instructions. Known patterns are marked. That is a help and no protection, so the real limit is that the tools can do nothing.
+- **The protocol is written here.** The part that a server with four tools needs is small, and the project has no dependency so far. Both ways of the protocol are answered: the one without a handshake, and the earlier one with it.
+- **The instructions are files.** `agent skill` writes them where the operator says. KazProof never looks for the settings of an agent and never changes them.
+
+An agent with a console can still run every command. The history shows a name and cannot prove who typed it. Only the rights on the computer can prevent that. Applies to S10.
+
 ## D036 · A step with several parts is stored whole or not at all · initial design
 
 24 December 2026. `fix applied` and `fix verify` capture the sources, evaluate them and then decide whether the correction can be recorded. When they refused, the captures, the new wording of statements and sometimes new members of the cause stayed. A review of the pull request noticed it.

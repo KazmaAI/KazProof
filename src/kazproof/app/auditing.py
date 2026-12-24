@@ -24,6 +24,7 @@ from .following import Captures, evaluated, looked, silent
 from .outcome import Outcome, count, table
 from .policy import moment_of, policy_digest, rule_wire
 from .tracing import title
+from .waiting import stopped
 from .workspace import open_store
 
 BATCH = 1000
@@ -42,8 +43,8 @@ class Reports(Protocol):
 
 
 def cancelled() -> bool:
-    """Checked between batches. Tests and signal handlers replace it."""
-    return False
+    """Checked between batches."""
+    return stopped()
 
 
 def assessor(store: Store, project: Project, moment: str, *, reuse: bool = False, current: Callable[[str], View | None] | None = None) -> Assessor:

@@ -19,7 +19,7 @@ from ..domain import records as r
 from ..domain.wire import canonical, plain, utc_text
 from ..permissions import Assistance
 from ..storage.store import Change, RunHandle, Store
-from .waiting import attend
+from .waiting import attend, stopped
 
 PATIENCE = 10  # seconds that a busy provider can ask to wait before the run ends
 ENDING = 15  # seconds for a provider that was told to stop
@@ -37,8 +37,8 @@ class Asked:
 
 
 def cancelled() -> bool:
-    """Checked while a provider works. Tests replace it."""
-    return False
+    """Checked while a provider works."""
+    return stopped()
 
 
 def rest(seconds: float) -> None:

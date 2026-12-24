@@ -20,6 +20,7 @@ from ..storage.blobs import write_atomic
 from ..storage.store import Clock, Store, system_clock
 from .capture import source_record
 from .outcome import Outcome, table
+from .waiting import stopped
 from .workspace import open_store
 
 BATCH = 2000
@@ -29,8 +30,8 @@ DOCUMENTS, EVIDENCE = "documents", "evidence"
 
 
 def cancelled() -> bool:
-    """Checked before each batch. Interfaces replace it to stop at a durable boundary."""
-    return False
+    """Checked before each batch, which is a durable boundary."""
+    return stopped()
 
 
 def _activated() -> None:

@@ -20,3 +20,6 @@ version = {attr = "kazproof.__version__"}
 where = ["src"]
 include = ["kazproof*"]
 namespaces = false
+
+[tool.setuptools.package-data]
+"kazproof.app" = ["skill/*.md", "skill/references/*.md"]

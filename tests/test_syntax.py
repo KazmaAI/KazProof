@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import io
 from pathlib import Path
+import re
 import sys
 import token
 import tokenize
@@ -35,16 +36,19 @@ def newer_strings(source: str) -> list[int]:
 
 
 def unused(tree: ast.Module) -> list[str]:
-    """Names that a module imports and never mentions. Annotations are read as text here."""
+    """Names that a module imports and never mentions. A quoted annotation and `__all__` mention them, any other text does not."""
     names = {(a.asname or a.name).split(".")[0] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) and getattr(n, "module", "") != "__future__" for a in n.names}
-    texts = " ".join(n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str))
-    return sorted(names - {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} - {x for x in names if x in texts.split()})
+    told = [a for n in ast.walk(tree) for a in (getattr(n, "annotation", None), getattr(n, "returns", None)) if isinstance(a, ast.AST)]
+    told += [n.value for n in tree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in n.targets)]
+    quoted = {w for a in told for n in ast.walk(a) if isinstance(n, ast.Constant) and isinstance(n.value, str) for w in re.findall(r"\w+", n.value)}
+    return sorted(names - {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} - quoted)
 
 
 class SyntaxTests(unittest.TestCase):
     def test_every_import_is_used(self):
         wrong = [f"{p.relative_to(ROOT).as_posix()} {x}" for folder in ("src", "tools", "tests") for p in sorted((ROOT / folder).rglob("*.py")) if p.name != "__init__.py" for x in unused(ast.parse(p.read_text(encoding="utf-8")))]
         self.assertEqual(wrong, [])
+        self.assertEqual(unused(ast.parse("from x import a, b, c, d\n__all__ = ['d']\ndef f(y: 'a') -> 'list[b]':\n    'Here c is a word.'")), ["c"])
         self.assertEqual(unused(ast.parse("import a, b.c\nfrom d import e as f\nb.c(1)")), ["a", "f"])
 
     def test_every_file_reads_with_the_oldest_python(self):

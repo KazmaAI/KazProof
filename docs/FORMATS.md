@@ -488,9 +488,42 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 
 Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lost answers and new entries about documents, 3 for incomplete input, which outweighs 1. An interrupted run is continued with `kazproof resume CONFIG`, which uses the same snapshots and time.
 
-`kazproof review list` shows what waits for a person: `recheck` (evidence of a reviewed or imported answer changed), `undecided` (no rule can decide it), `comparison` and `unclassified`. `review decide` records an answer with its reason and the person who gave it.
+`kazproof review list` shows what waits for a person: `recheck` (evidence of a reviewed or imported answer changed), `undecided` (no rule can decide it), `comparison`, `uncertain` (rules could not compare a version or page completely) and `unclassified`. `review decide` records an answer with its reason and the person who gave it.
 
 `review triage` and `review withdraw` return the changed `findings` or the IDs in `withdrawn`. Values that a person decided are kept in `extra.decided`, the end of an exception in `extra.until`. The effects are explained under [findings](AUDIT.md#findings).
+
+`--limit N` keeps the first N entries of each list and adds `more`, the number of entries that each list has besides. Totals, `status` and `completeness` stay those of the whole result, and `suppressed` counts what is left out. In `related`, `count` is the size of a group and `members` its first N. `impact --keep-nothing` also forgets the snapshots.
+
+### Pieces of work
+
+`kazproof next CONFIG [--limit N] [--after ID] [--kind KIND]` reads the state of the last evaluation. It captures and evaluates nothing. Without an evaluation it ends with 2.
+
+| Field | Meaning |
+| --- | --- |
+| `items` | At most N pieces, 3 without `--limit` and never more than 10. Fewer if the answer would get longer than 60,000 characters, but always one |
+| `waiting`, `left` | Pieces in this selection, and those after the ones shown |
+| `after` | The ID that leads to the next pieces, or nothing at the end |
+| `kinds` | Number of pieces of every kind, whatever was selected |
+| `moment`, `standing` | Time and totals of the last evaluation |
+
+Causes come first, by severity, owner, number of places and ID, which is the order of the reports. The questions of `review list` follow in their order there. Findings that are closed, accepted or deferred do not wait.
+
+| `kind` | Waits for |
+| --- | --- |
+| `disputed` | A decision about who has to act |
+| `correct`, `approve`, `apply`, `verify` | The next step of a correction. A step that failed or was reopened starts with `correct` again |
+| `recheck`, `undecided`, `comparison`, `uncertain`, `unclassified` | The answers of a person described above |
+
+A statement or piece of evidence has its `text` with at most 2,000 characters, `complete`, and `speaks_to_a_model` with the words that try to instruct a reader. A cause shows five places and counts the others in `more_places`. Its `evidence` lists every passage once under a `name`, and each place names those that belong to it. `set_aside` tells why a passage does not count. If sources, rules or statements changed since the last evaluation, the answer has the diagnostic `outdated` and ends with 3.
+
+### Answers for agents
+
+`kazproof agent serve CONFIG` speaks the Model Context Protocol over standard input and output: version 2026-07-28, where every request names its version, and 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05 after `initialize`. [Let an agent read along](AGENT-ACCESS.md) shows the four tools.
+
+- `structuredContent` is the envelope that the command prints with `--json`, and `content` holds the same as text. `_meta` has `kazproof/exit-code`.
+- `isError` is true for an invalid question (2) and an internal failure (4). The envelope then has `status` `error`, `completeness` `unknown` and `error` with the reason, and no `result`. Findings (1) and incomplete input (3) are no errors.
+- A message has at most 1,000,000 bytes and a result 200,000 characters. A longer result is refused as a whole. At most 32 calls wait, and they run one after the other. `notifications/cancelled` ends a call without an answer.
+- When the input ends, calls under way have two seconds to finish.
 
 ### Suggestions of a model
 

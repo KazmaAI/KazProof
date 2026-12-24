@@ -15,7 +15,7 @@ from kazproof.evidence.reference import Part, Table, table
 from kazproof.evidence.view import View
 from kazproof.extract.documents import read
 from kazproof.project import Internal, Reference
-from kazproof.review import generated, patch
+from kazproof.review import patch
 from kazproof.review.generated import WORDS, fingerprint, regions, words_for, written
 from support.project import ProjectCase, source_toml
 from support.site import capture

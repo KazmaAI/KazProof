@@ -43,7 +43,7 @@ def verify(temp: Path) -> None:
     wheel, = wheelhouse.glob("kazproof-*.whl")
     with zipfile.ZipFile(wheel) as archive:
         for name in archive.namelist():
-            if name.startswith("kazproof/") and name.endswith(".py"):
+            if name.startswith("kazproof/") and (name.endswith(".py") or name.startswith("kazproof/app/skill/") and name.endswith(".md")):
                 continue
             if name.split("/")[0].endswith(".dist-info"):
                 continue
@@ -74,6 +74,9 @@ def verify(temp: Path) -> None:
     if "guide.ar.md" not in run(exe, "find", sample, "الاحتفاظ"):
         raise RuntimeError("Arabic search failed")
     workspace_journey(run, exe, temp)
+    run(exe, "agent", "skill", "--output", temp / "skills")
+    if not (temp / "skills/kazproof/SKILL.md").is_file() or not (temp / "skills/kazproof/references/results.md").is_file():
+        raise RuntimeError("The instructions for agents are not in the package")
     if list(runtime.iterdir()):
         raise RuntimeError("CLI modified the caller's working directory")
     print(f"OK  {wheel.name}  {version}  offline install and external CLI smoke passed")

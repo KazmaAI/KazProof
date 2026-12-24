@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, comparing, executing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, surface, tracing, translations, trialing, verifying, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, comparing, executing, extracting, fixing, grouping, importing, observing, referencing, reporting, reviewing, sites, skills, surface, tracing, translations, trialing, upcoming, verifying, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -66,7 +66,7 @@ def _pairs(values: list[str], option: str) -> dict[str, str]:
 def workspace_impact(args: argparse.Namespace) -> Outcome:
     if args.change or args.lines:
         raise InvalidInput("--change and --lines describe a ledger directory, a project configuration is compared with its sources")
-    return observing.observe(args.folder, as_of=args.as_of, capture=not args.no_snapshot, permissions=args.permissions, full=args.full, record=False, state_dir=args.state_dir)
+    return observing.observe(args.folder, as_of=args.as_of, capture=not args.no_snapshot, permissions=args.permissions, full=args.full, record=False, keep=not args.keep_nothing, limit=args.limit, state_dir=args.state_dir)
 
 
 def captures(cmd: argparse.ArgumentParser, told: str) -> None:
@@ -394,6 +394,11 @@ def register(commands) -> None:
     cmd.set_defaults(rest=rest)
     cmd.add_argument("--edited", action="store_true", help="also replace a table that somebody changed by hand")
     cmd.add_argument("--output", type=Path, metavar="FOLDER", help="write the patches there")
+    cmd = _add(commands, "next", "show the next pieces of work with their evidence, the gravest first",
+               lambda a: upcoming.upcoming(a.config, limit=a.limit, after=a.after, kinds=a.kind, state_dir=a.state_dir))
+    cmd.add_argument("--limit", type=int, default=upcoming.SHOWN, metavar="N", help=f"pieces shown at once, at most {upcoming.MOST}. Default is {upcoming.SHOWN}")
+    cmd.add_argument("--after", metavar="ID", help="go on after this piece")
+    cmd.add_argument("--kind", action="append", default=[], choices=upcoming.KINDS, help="only this kind, repeatable")
     cmd = _add(commands, "explain", "show passages, evidence, alternatives and history of one statement",
                lambda a: auditing.explain(a.config, a.id, as_of=a.as_of, state_dir=a.state_dir))
     cmd.add_argument("id", help="claim, occurrence, decision or finding")
@@ -441,8 +446,9 @@ def register(commands) -> None:
     cmd.set_defaults(rest=rest)
     _decided(cmd)
     cmd = _add(commands, "uses", "show what depends on a file, statement or piece of evidence",
-               lambda a: tracing.uses(a.config, a.item, related=a.related, state_dir=a.state_dir))
+               lambda a: tracing.uses(a.config, a.item, related=a.related, limit=a.limit, state_dir=a.state_dir))
     cmd.add_argument("item", metavar="ITEM", help="SOURCE/PATH or a record ID")
+    cmd.add_argument("--limit", type=int, metavar="N", help="only the first N, the nearest first, and how many there are besides")
     cmd.add_argument("--related", action="store_true", help="follow copies, translations, shared topics and causes too")
     cmd = _add(commands, "import", "stage, reconcile and activate an earlier audit or a portable export",
                lambda a: importing.run_import(a.config, a.archive, mapping=_pairs(a.map, "--map"), name=a.name, dry_run=a.dry_run,
@@ -457,6 +463,11 @@ def register(commands) -> None:
     cmd = _add(commands, "export", "write all history and content to one portable ZIP file",
                lambda a: importing.export(a.config, a.target, state_dir=a.state_dir))
     cmd.add_argument("target", type=Path)
+    group = commands.add_parser("agent", help="let an agent read the same results, without any right to change something",
+                                description="Connect agents that work beside this workspace.").add_subparsers(dest="action", required=True)
+    cmd = _add(group, "serve", "answer an agent over standard input and output (Model Context Protocol) until it disconnects", None)
+    cmd = _add(group, "skill", "write a folder with instructions for agents that can use this console", lambda a: skills.write(a.output), config=False)
+    cmd.add_argument("--output", type=Path, required=True, metavar="FOLDER", help="where the folder kazproof is put. An existing one is only replaced if nobody changed it")
     _add(commands, "runs", "list imports and other resumable work", lambda a: importing.runs(a.config, state_dir=a.state_dir))
 
 

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 import time
@@ -19,7 +18,7 @@ from ..storage.blobs import write_atomic
 from ..storage.store import Clock, Store, system_clock
 from .capture import current_view
 from .outcome import Outcome, count, table
-from .waiting import attend
+from .waiting import attend, stopped
 from .workspace import open_store, outside
 
 METHOD = "example-run"
@@ -29,8 +28,8 @@ TOLD = {"passed": "passed", "failed": "failed", "error": "says nothing"}
 
 
 def cancelled() -> bool:
-    """Checked while an example runs. Tests replace it."""
-    return False
+    """Checked while an example runs."""
+    return stopped()
 
 
 def place_for(rule: Execution, workspace: str) -> Place:
