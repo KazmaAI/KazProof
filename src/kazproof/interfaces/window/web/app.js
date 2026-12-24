@@ -93,9 +93,11 @@ async function show() {
   frame(path);
   const root = el("div", { class: "content" });
   page.replaceChildren(root);
-  if (!found) return root.append(parts.title(app.t("app.nopage")), parts.link(app.t("app.home"), () => app.go("/")));
-  document.title = `${app.t(found[0].title)} · KazProof`;
-  try { await found[0].show(root, app, path.slice(found[1].length + 1)); }
+  document.title = `${app.t(found?.[0].title ?? "app.nopage")} · KazProof`;
+  try {
+    if (found) await found[0].show(root, app, path.slice(found[1].length + 1));
+    else root.append(parts.title(app.t("app.nopage")), parts.link(app.t("app.home"), () => app.go("/")));
+  }
   catch (problem) { console.warn(problem); if (turn === shown) root.replaceChildren(parts.title(app.t("app.failed")), parts.state("error", problem.message), parts.row(parts.button(app.t("app.again"), show))); }
   page.focus({ preventScroll: true });
   document.body.dataset.ready = String(turn);
