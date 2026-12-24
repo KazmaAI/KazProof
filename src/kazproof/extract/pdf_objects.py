@@ -428,8 +428,6 @@ class File:
 
     def _section(self, start: int) -> tuple[dict[str, Any], dict[int, tuple[int, int, int]]]:
         for at in dict.fromkeys((start + self.shift, start)):
-            if not 0 <= at < len(self.data):
-                continue
             head = re.compile(SKIP + rb"xref(?=" + _BLANK + rb")").match(self.data, at)
             if head:
                 return self._classic(head.end())

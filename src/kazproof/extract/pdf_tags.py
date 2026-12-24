@@ -229,7 +229,7 @@ class Tree:
         if not self.entry:
             self.attrs["note"] = text.strip("[]().") or None
             return
-        found = mark(replace(words[0][2], text=text, drawn=(text,))) if words and text else None
+        found = mark(replace(words[0][2], text=text, drawn=(text,))) if words and text and text not in CHECKS else None
         if found:
             self.entry.number = found[1]
         elif text.isdecimal() and len(text) < 10:

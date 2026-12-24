@@ -370,6 +370,24 @@ class LetterTests(unittest.TestCase):
             font.kinds = {(3, 10): {first: 5}, (3, 1): {0x627: 5}}
             self.assertEqual(font.letter, {5: "\u0627"})
 
+    def look(self, font: str, codes: str = "(Keep)", paper: Paper | None = None) -> Word:
+        """The first word as the layout gets it."""
+        with patch.object(pdf, "arrange", wraps=pdf.arrange) as spy:
+            self.drawn(font, codes, paper)
+        return spy.call_args[0][1][0].words[0]
+
+    def test_bold_letters_and_letters_of_one_width(self):
+        for name, bold, code in (("Invented", False, False), ("ABCDEF+Invented-Bold", True, False), ("Courier", False, True), ("Invented-Mono", False, True), ("Barcode", False, False)):
+            word = self.look(f"<</Type/Font/Subtype/Type1/BaseFont/{name}/FirstChar 32/LastChar 122/Widths[{'500 600 ' * 45}]/Encoding/WinAnsiEncoding>>")
+            self.assertEqual((word.bold, word.code), (bold, code), name)
+
+    def test_widths_for_a_range_of_letters(self):
+        paper = Paper()
+        table = paper.letters([(hexes(c), c) for c in "abc"])
+        inner = paper.add("<</Type/Font/Subtype/CIDFontType2/BaseFont/Two/DW 1000/W[97 98 300 99[400]]>>")
+        word = self.look(f"<</Type/Font/Subtype/Type0/BaseFont/Two/Encoding/Identity-H/DescendantFonts[{inner} 0 R]/ToUnicode {table} 0 R>>", f"<{hexes('abc')}>", paper)
+        self.assertAlmostEqual(word.box[2] - word.box[0], 10)
+
     def test_accents_that_are_drawn_over_a_letter(self):
         """Old programs have no letter for `é`, and draw the accent and the letter at one place."""
         found = read(line("caf", 20, 150) + "BT /F1 10 Tf 35 150 Td <B4> Tj ET " + line("e", 35, 150) + line("opens", 45, 150))
@@ -505,6 +523,34 @@ class DrawingTests(unittest.TestCase):
         paper.page(line("Seen", 20, 150) + "/Fm Do", resources=f"/XObject<</Fm {form} 0 R>>")
         self.assertEqual(left(read_pdf(paper.file())), {"pictures outside of the page": 1})
 
+    def test_a_part_that_a_form_does_not_end(self):
+        """What a form leaves open ends with it, also a layer that nobody sees."""
+        paper = Paper()
+        off = paper.add("<</Type/OCG/Name(Off)>>")
+        form = paper.stream("/OC /A BDC " + line("Not shown", 20, 100), f"/Type/XObject/Subtype/Form/BBox[0 0 300 200]/Resources<</Font<</F1 {paper.latin} 0 R>>/Properties<</A {off} 0 R>>>>")
+        paper.page("/Fm Do " + line("Shown", 20, 150), resources=f"/XObject<</Fm {form} 0 R>>")
+        paper.catalog += f"/OCProperties<</OCGs[{off} 0 R]/D<</OFF[{off} 0 R]>>>>"
+        self.assertEqual(said(paper.file()), ["Shown"])
+
+    def test_letters_that_are_clear_are_not_seen(self):
+        for clear, seen in ((0, False), (1, True)):
+            paper = Paper()
+            paper.page(line("Shown", 20, 150) + "/Gs gs " + line("Clear", 20, 100), resources=f"/ExtGState<</Gs<</ca {clear}>>>>")
+            found = read_pdf(paper.file())
+            self.assertEqual((said(found), left(found)), ((["Shown", "Clear"], {}) if seen else (["Shown"], {"words that are drawn without being seen": 1})))
+
+    def test_only_dark_straight_lines_can_divide_a_table(self):
+        for commands, count in (("0 G 20 100 m 200 100 l S", 1), ("1 G 20 100 m 200 100 l S", 0), ("0 G 20 100 m 80 100 140 100 200 100 c S", 0), ("0 g 20 100 180 0.5 re f", 1), ("0 G 20 100 m 200 160 l S", 0)):
+            with patch.object(pdf, "arrange", wraps=pdf.arrange) as spy:
+                read(line("Text", 20, 150) + commands)
+            self.assertEqual(len(spy.call_args[0][1][0].rules), count, commands)
+
+    def test_text_in_another_direction_is_read_on_its_own(self):
+        """A note along the edge of a page is neither lost nor put into a sentence."""
+        found = read(line("This is a long sentence that goes on and on until", 20, 150) + "BT /F1 10 Tf 0 1 -1 0 290 20 Tm (along the edge) Tj ET")
+        self.assertEqual(said(found), ["This is a long sentence that goes on and on until", "along the edge"])
+        self.assertEqual(boxes(found)[-1][1][0:3:2], (280, 294))
+
     def test_groups_of_layers(self):
         """Text can belong to more than one layer, and the group says how many of them have to be seen."""
         for rule, seen in (("", True), ("/P/AnyOn", True), ("/P/AllOn", False), ("/P/AnyOff", True), ("/P/AllOff", False)):
@@ -638,6 +684,50 @@ class TagTests(unittest.TestCase):
     def test_text_of_the_structure_counts_more_than_letters(self):
         found = self.tagged([("P", [0, ("Span", [1], "/ActualText" + spoken("thirty days"))])], marked(0, line("Keep it for", 20, 150)) + marked(1, line("3O d.", 80, 150)))
         self.assertEqual(said(found), ["Keep it for thirty days"])
+
+    def test_a_part_without_text_is_counted(self):
+        found = self.tagged([("P", [0, ("Span", [1], "/ActualText()")])], marked(0, line("Keep it", 20, 150)) + marked(1, line("***", 80, 150)))
+        self.assertEqual((said(found), left(found)), (["Keep it"], {"signs that have no text, as the file says": 1}))
+
+    def test_decoration_inside_of_the_structure(self):
+        found = self.tagged([("P", [0]), ("Artifact", [1])], marked(0, line(SENTENCE, 20, 150)) + marked(1, line("Page 7", 20, 10)))
+        self.assertEqual((said(found), left(found)), ([SENTENCE], {"words that the file marks as decoration": 2}))
+
+    def test_headings_without_a_level_have_the_one_of_their_section(self):
+        found = self.tagged([("Sect", [("H", [0]), ("P", [1]), ("Sect", [("H", [2]), ("P", [3])])])],
+                            marked(0, line("Backups", 20, 170)) + marked(1, line(SENTENCE, 20, 150)) + marked(2, line("Restore", 20, 130)) + marked(3, line("Ask first.", 20, 110)))
+        self.assertEqual([form for form, _ in forms(found)], ["heading1", "paragraph", "heading2", "paragraph"])
+
+    def test_marks_of_entries_that_say_something(self):
+        """A number without a full stop is still the number of its entry, and a tick is text."""
+        paper = Paper()
+        paper.page(marked(0, line("7", 20, 170)) + marked(1, line("Restore it", 40, 170)) + marked(2, paper.say("✓", 20, 150)) + marked(3, line("Checked", 40, 150)))
+        paper.tags([("L", [("LI", [("Lbl", [0]), ("LBody", [1])]), ("LI", [("Lbl", [2]), ("LBody", [3])])])])
+        found = read_pdf(paper.file())
+        self.assertEqual(said(found), ["Restore it", "✓ Checked"])
+        self.assertEqual(found.parts[0].attrs.get("ordinal"), 7)
+
+    def test_a_table_inside_of_a_cell(self):
+        content = "".join(marked(n, line(text, x, y)) for n, (text, x, y) in enumerate((("Plan", 20, 170), ("Users", 100, 170), ("Basic", 20, 150), ("5", 100, 150), ("or 10", 130, 150))))
+        inner = ("Table", [("TR", [("TD", [3]), ("TD", [4])])])
+        found = self.tagged([("Table", [("TR", [("TH", [0]), ("TH", [1])]), ("TR", [("TD", [2]), ("TD", [inner])])])], content)
+        self.assertEqual((said(found), told(found)), (["Plan", "Users", "Basic", "5 or 10"], [(1, "a table inside of a cell was read as text of the cell")]))
+
+    def test_marked_parts_that_stand_in_a_form(self):
+        """Many programs do not tell the structure that a part is drawn by a form."""
+        paper = Paper()
+        form = paper.stream(marked(0, line("Read this last.", 20, 150)) + marked(1, line("Read this first.", 20, 100)), f"/Type/XObject/Subtype/Form/BBox[0 0 300 200]/Resources<</Font<</F1 {paper.latin} 0 R>>>>")
+        paper.page("/Fm Do", resources=f"/XObject<</Fm {form} 0 R>>")
+        paper.tags([("P", [1]), ("P", [0])])
+        self.assertEqual(said(paper.file()), ["Read this first.", "Read this last."])
+
+    def test_the_file_can_say_that_a_part_runs_to_the_left(self):
+        """`3 GB` stands there as `GB 3`, and no letter of the page shows why."""
+        for mode, text in (("RlTb", "3 GB"), ("LrTb", "GB 3")):
+            paper = Paper()
+            paper.page(marked(0, paper.say("3 GB", 280, 150, right=True)))
+            paper.tags([("P", [0], f"/A<</O/Layout/WritingMode/{mode}>>")])
+            self.assertEqual(said(paper.file()), [text], mode)
 
     def test_notes_carry_their_number(self):
         found = self.tagged([("P", [0]), ("Note", [("Lbl", [1]), ("P", [2])])], marked(0, line(SENTENCE, 20, 150)) + marked(1, line("1", 20, 40, 7)) + marked(2, line("Only on weekdays.", 30, 40, 8)))
@@ -838,6 +928,21 @@ class PictureTests(unittest.TestCase):
             plain = zlib.decompress(data) if "Flate" in about else data
             self.assertEqual(b"".join(rows[n + 1:n + wide] for n in range(0, len(rows), wide)), plain, about)
             self.assertEqual(int.from_bytes(found.data[begin + 4 + size:begin + 8 + size], "big"), zlib.crc32(found.data[begin:begin + 4 + size]))
+
+    def test_a_picture_that_was_turned(self):
+        for matrix, turn in (("300 0 0 200 0 0", 0), ("0 200 -300 0 300 0", 270), ("-300 0 0 -200 300 200", 180), ("0 -200 300 0 0 200", 90)):
+            self.assertEqual([x.turn for x in scans(self.scanned(matrix))], [turn], matrix)
+
+    def test_the_colours_of_a_picture(self):
+        """Dark and light can be exchanged, and a colour can have a name that only the page knows."""
+        def first(data: bytes) -> int:
+            found, = scans(data)
+            return zlib.decompress(found.data[found.data.index(b"IDAT") + 4:-16])[1]
+        self.assertEqual((first(self.scanned()), first(self.scanned(about=GRAY + "/Decode[1 0]"))), (0, 255))
+        paper = Paper()
+        number = picture(paper, bytes(800), GRAY.replace("/DeviceGray", "/Own"))
+        paper.page("300 0 0 200 0 0 cm /Im Do", resources=f"/XObject<</Im {number} 0 R>>/ColorSpace<</Own/DeviceGray>>")
+        self.assertEqual(first(paper.file()), 0)
 
     def test_pictures_that_cannot_be_handed_over(self):
         for about, reason in (("/Filter/CCITTFaxDecode", "CCITTFaxDecode"), ("/Filter/JBIG2Decode", "JBIG2Decode"), ("/Filter/JPXDecode", "JPXDecode"), ("/ColorSpace/DeviceCMYK", "its colours are stored in a way"), ("/Width 4000/Height 4000", "its data ends too early"), ("/Width -1", "its size is not possible")):
@@ -1127,10 +1232,20 @@ class HostileTests(unittest.TestCase):
         begin = data.rindex(b"xref\n0")
         self.assertEqual(said(data.replace(b"trailer\n<<", b"trailer\n<</Prev %d" % begin)), [SENTENCE])
 
+    def test_data_is_never_unpacked_beyond_the_limit(self):
+        self.assertEqual(pdf_objects.inflate(zlib.compress(bytes(10_000)), 100), (bytes(100), "it unpacks to more than 100 bytes"))
+
+    def test_a_length_that_leads_to_its_own_object(self):
+        paper = Paper()
+        number = len(paper.objects) + 1
+        paper.page([paper.add(f"<</Length {number} 0 R>>\nstream\n{line(SENTENCE, 20, 150)}\nendstream")])
+        self.assertEqual(said(paper.file()), [SENTENCE])
+
     def test_places_that_no_file_has(self):
         data = simple(line(SENTENCE, 20, 150))
         for number in ("9" * 30, "9" * 400 + ".5", "-5", "(x)"):
-            self.assertEqual(said(data.replace(b"trailer\n<<", b"trailer\n<</Prev " + number.encode())), [SENTENCE], number[:9])
+            for key in (b"Prev", b"XRefStm"):
+                self.assertEqual(said(data.replace(b"trailer\n<<", b"trailer\n<</" + key + b" " + number.encode())), [SENTENCE], (key, number[:9]))
         far = re.sub(rb"(?<=\n)\d{10}(?= 00000 n)", b"9" * 20, data)
         self.assertEqual(said(far), [SENTENCE])
 
