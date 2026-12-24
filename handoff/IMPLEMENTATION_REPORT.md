@@ -1,0 +1,60 @@
+# Implementation report
+
+KazProof finds out which statements in documents are still true, shows why, and follows them when something changes. This report says what was built from S01 to S12 and what is open. The builder wrote it, so it is a claim and not an acceptance.
+
+## Result
+
+- **All 58 tasks of the builder are done.** 14 tasks are open because they need somebody else: eleven independent acceptances, the pilot with a real model, the decisions about distribution and the final decision.
+- Of 185 requirements in plan, design, quality checks and register, 156 are implemented and tested, 5 wait for the judgement of somebody else, 4 are done in part, 19 are blocked and one is left out on purpose. The [matrix](ACCEPTANCE_MATRIX.md) has them all.
+- The package needs only Python 3.11 or later. It opens no connection, starts no other program and asks no model unless a permission names it.
+
+| | |
+| --- | ---: |
+| Lines of the program | 56,659 |
+| Lines of tests and their helpers | 39,539 |
+| Tests | 2,755 |
+| Commands | 99 |
+| Pages for users | 22 |
+| Rules broken on purpose to test the tests | about 2,700 |
+
+## What it can do
+
+| Question of a reader | Answer | Guide |
+| --- | --- | --- |
+| Does the page say what the program does? | Compares statements with settings, code and command lines | [How a verdict is reached](../docs/AUDIT.md) |
+| Does a page exist for everything public? | Lists commands, options and settings that no page names | [Audit](../docs/AUDIT.md) |
+| Do our documents agree with each other and with the policy? | Compares by scope, version and date | [Policy change](../docs/POLICY-CHANGE.md) |
+| Do readers get what was written? | Compares source, built site and published site | [Sites](../docs/SITES.md), [live sites](../docs/LIVE.md) |
+| Does the translation say the same? | Compares numbers, conditions, duties, terms and grammar in English and Arabic | [Translations](../docs/TRANSLATIONS.md) |
+| Our help is a PDF, an office file, a scan or in another system | Reads them and names page and position | [Files](../docs/FILES.md), [connectors](../docs/CONNECTORS.md) |
+| What has to be looked at after a change? | Names the statements that depend on it, and why | [Walkthrough](../docs/WALKTHROUGH.md), [checks of changes](../docs/CHECKS.md) |
+| Who has to do what? | Groups findings by cause and owner | [Team](../docs/TEAM.md) |
+| Is the correction right? | Tries a patch, and somebody else verifies every place | [Correct what was found](../docs/REMEDIATION.md) |
+| Can I give this to others? | Eight formats, two languages, and only what a permission names | [Reports](../docs/REPORTS.md) |
+| Can a model or an agent help? | Suggestions that have to stand up to their sources, and a server that only reads | [Assistance](../docs/ASSISTANCE.md), [agents](../docs/AGENT-ACCESS.md) |
+
+## How it was built
+
+Each task began with tests for the expected result and for a near case that must not be reported. Afterwards the rules were broken one at a time in a copy. Wherever no test failed, one was added or the rule was removed. Failures were recorded and not hidden, and the [evidence](../evidence/README.md) lists the defects of each stage with the way in which they were found.
+
+| Stage | Content | Pull request |
+| --- | --- | --- |
+| S01 | Project, records, storage | 1, 2 |
+| S02 to S08 | Sources, evidence, observer, documents, code and sites, reports, corrections | 3 to 9 |
+| S09 | Models and isolated examples | 10 |
+| S10 | Agents, checks of changes, limits | 11 |
+| S11, and the sample, guides and release tool of S12 | Files, connectors, rights, size, operation | 12 |
+| S12 | This handoff and the one command that checks everything | 13 |
+
+All of them are drafts, stacked on each other. `main` was not changed.
+
+## What the last stages found
+
+The three most useful tests were not planned as tests. **KazProof read its own guides** and found that a new project could be told "no findings" although nothing had been read, that 81 options stood in no guide, and that its own rules raised false alarms on correct sentences. **A collection of 1,000 pages** showed thousands of false disagreements between similar rules. **Two language models** that the builder let review the finished program found 33 defects, among them contradictions that were called agreement. All of it lies now in the suite. It also says what to expect from the first real documents and the first independent reviewer: more of the same.
+
+## What is open
+
+- [Known limitations](KNOWN_LIMITATIONS.md)
+- [Measurements](PERFORMANCE_REPORT.md)
+- [Decisions of the owner and the state of the release](RELEASE_READINESS.md)
+- [How to audit it](INDEPENDENT_AUDIT_HANDOFF.md)

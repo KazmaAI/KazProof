@@ -34,6 +34,8 @@ The fictional ledger has two open findings and one withdrawn finding. The change
 | Read or write the data | [Formats](docs/FORMATS.md) |
 | Build a release and check it as a stranger would | [Verification and release plan](docs/QUALITY.md#build-and-check-a-release) |
 | Understand the product, priorities and delivery stages | [Comprehensive plan](docs/PLAN.md) |
+| Review the finished program independently | [Handoff for the audit](handoff/INDEPENDENT_AUDIT_HANDOFF.md) |
+| Know what is built, what is limited and what is open | [Implementation report](handoff/IMPLEMENTATION_REPORT.md) and [known limitations](handoff/KNOWN_LIMITATIONS.md) |
 | Build or resume work | [Agent rules](AGENTS.md) and [handoff procedure](work/README.md) |
 | Continue development in a new session | [Foundation handoff](work/FOUNDATION.md) |
 | Choose an implementation task | [Stage and task register](work/ROADMAP.md) |
