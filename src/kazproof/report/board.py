@@ -203,7 +203,7 @@ class BoardComposer(Composer):
         w, board = self.words, self.board
         made = Name(f"{board.made_at[:10]} {board.made_at[11:16]} UTC")
         blocks = self.opening()
-        blocks.insert(1, Paragraph((*w("made", moment=made), " ", *w("make again", command=Code(board.again))), "note"))
+        blocks.insert(1, Paragraph((*w("made", moment=made), " ", *w("make again", command=self.command(board.again, "reports"))), "note"))
         return blocks
 
     def tiles(self) -> Tiles:
@@ -246,6 +246,8 @@ class BoardComposer(Composer):
             rows.append(Row(((self.side(name),), (str(len(items)),), self.days(oldest), joined(grave, " · ") or ("–",), joined(kinds, " · ")), tags={"responsible": (name,)}))
         blocks += [Paragraph(w("waits intro"), "note"), Table((w("who acts"), w("number"), w("waiting for"), w("severity"), w("to do")), tuple(rows), numbers=(1,))]
         commands = not self.report.shown_to  # They write into the workspace itself, which only its operator has.
+        if commands:
+            blocks.append(Paragraph(w("waits window"), "note"))
         rows = [self.task(x, commands) for x in tasks[:MOST]]
         blocks.append(Table((w("severity"), w("to do"), w("statement"), w("who acts"), w("waiting for"), *((w("command"),) if commands else ())), tuple(rows)))
         if len(tasks) > MOST:
@@ -276,7 +278,7 @@ class BoardComposer(Composer):
             yield Paragraph(w("history none"))
         yield Heading(3, w("kept states"))
         if not self.board.kept:
-            yield Paragraph(w("kept none", command=Code("kazproof baseline freeze")))
+            yield Paragraph(w("kept none", command=self.command("kazproof baseline freeze", "approve")))
             return
         rows = tuple(Row(((self.date(x.at),), (self.named("kept", x.label),), (self.date(x.state),), (Name(x.by),) if x.by else ("–",), (self.date(x.until),), self._standing_of(x), (str(x.findings),) if x.findings is not None else ("–",))) for x in self.board.kept[:DATES])
         yield Table((w("date"), w("kind"), w("frozen on"), w("person"), w("valid until"), w("status"), w("outstanding then")), rows, numbers=(6,))

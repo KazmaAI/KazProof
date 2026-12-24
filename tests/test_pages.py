@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from hashlib import sha256
 from html.parser import HTMLParser
+import json
 from pathlib import Path
 import re
 import sys
@@ -464,6 +465,26 @@ class WordTests(unittest.TestCase):
             self.assertGreater(len(re.findall(f'"{re.escape(name)}"', code)), 1, name)
         for first, second in texts.TEXTS.values():
             self.assertEqual(Counter(re.findall(r"\{\w+\}", first)), Counter(re.findall(r"\{\w+\}", second)))
+
+    def test_the_window_has_what_a_report_sends_people_to(self):
+        """A report names the button or the page beside a command, in the words that stand there."""
+        folder = ROOT / "src/kazproof/interfaces/window/web/texts"
+        for column, language in enumerate(texts.LANGUAGES):
+            shown = {k: v for file in folder.glob(f"*.{language}.json") for k, v in json.loads(file.read_text(encoding="utf-8")).items()}
+            page = {x: shown[f"{x}.title"] for x in ("review", "correct", "approve", "reports")}
+            wanted = {**{k: [v] for k, v in page.items()}, "check": [shown["results.check"], shown["results.title"]]}
+            quoted = lambda text: re.findall("“(.+?)”|«(.+?)»", text)  # noqa: E731
+            self.assertEqual({k: ["".join(x) for x in quoted(v[column])] for k, v in texts.VALUES["window"].items()}, wanted)
+            self.assertEqual(["".join(x) for x in quoted(texts.TEXTS["waits window"][column])], [page["review"], page["correct"]])
+
+    def test_no_command_stands_alone(self):
+        """Whoever only knows the window cannot type a command."""
+        report = invented.report(48)
+        for language, said in (("en", " (in the window: "), ("ar", " (في النافذة: ")):
+            page = pages.markdown(report, (language,))[f"report.{language}.md"].translate({0x2068: None, 0x2069: None})
+            found = re.findall(r"`kazproof [a-z ]+`(.{0,20})", page)
+            self.assertGreater(len(found), 4)
+            self.assertEqual({x[:len(said)] for x in found}, {said})
 
     def test_every_value_has_a_name(self):
         for group, values in (("owner", r.OWNERS), ("severity", r.SEVERITIES), ("status", r.STATUSES), ("question", r.QUESTIONS), ("role", r.QUESTIONS), ("since", view.SINCE), ("work", upcoming.KINDS), ("side", (board.REVIEW,)), ("kept", ("audit", *LABELS)), ("kept standing", ("current", "expired", "superseded", "revoked")), ("open", view.OPEN_KINDS), ("settles", view.OPEN_KINDS), ("action", r.OWNERS)):

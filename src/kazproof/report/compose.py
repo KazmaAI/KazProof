@@ -18,7 +18,8 @@ URGENT, FEW_SOURCES, FEW = 5, 6, 12  # problems and sources that a page of paper
 VERDICTS = ("contradicted", "conflict", "partial", "insufficient", "out_of_scope", "supported")
 STANDINGS = ("unlinked", "unclassified", "set aside", "governs", "asserts nothing")
 APPROVED = {"clean": "approved clean", "exceptions": "approved exceptions", "provisional": "approved provisional"}
-STEPS = {"dispute": ("decide owner", "kazproof group assign"), "approve": ("decide words", "kazproof fix approve"), "verify": ("decide closing", "kazproof fix verify"), "triage": ("decide finding", "kazproof group confirm")}
+STEPS = {"dispute": ("decide owner", "kazproof group assign", "correct"), "approve": ("decide words", "kazproof fix approve", "correct"), "verify": ("decide closing", "kazproof fix verify", "correct"),
+         "triage": ("decide finding", "kazproof group confirm", "review")}  # what to do, the command, and the page of the window
 TONES = {"Critical": "critical", "High": "high", "Medium": "medium", "Low": "low"}
 FILTERS = ("severity", "owner", "status", "since", "verdict", "question", "source", "language")
 
@@ -91,6 +92,10 @@ class Composer:
         if self.language == "en":
             return (Name(text),)
         return pieces(text) or (Quote(text, "en"),)
+
+    def command(self, typed: str, page: str) -> Text:
+        """A command, and beside it where the window does the same. Who reads a report may never have seen a terminal."""
+        return (Code(typed), " (", *self.words("in the window", page=self.named("window", page)), ")")
 
     def date(self, moment: str | None) -> Inline:
         return Name(moment[:10]) if moment else "–"
@@ -327,7 +332,7 @@ class Composer:
         for step in sorted(steps, key=lambda s: (DECISIONS.index(s.kind), min(map(self._order, s.findings)))):
             found = sorted(step.findings, key=self._order)
             title = (Name(shorten(step.cause.title, 140)),) if step.cause else self.title(found, 110)
-            rows.append(Row(((self.named("decision", step.kind),), self.link(title, anchor("f", found[0].id), False), (str(len(found)),), (self.named("owner", step.owner),), w(STEPS[step.kind][0], command=Code(STEPS[step.kind][1]))),
+            rows.append(Row(((self.named("decision", step.kind),), self.link(title, anchor("f", found[0].id), False), (str(len(found)),), (self.named("owner", step.owner),), w(STEPS[step.kind][0], command=self.command(*STEPS[step.kind][1:]))),
                             tags=self.tags(found, places=[p for f in found for p in f.places]), ident=found[0].id))
         return [*blocks, drop(Table((w("decision"), w("problem"), w("findings"), w("who acts"), w("to do")), tuple(rows), widths=(16, 34, 9, 13, 28), numbers=(2,)), self.hides("owners", 3))]
 
@@ -397,7 +402,7 @@ class Composer:
         blocks.append(Facts(tuple(facts)))
         blocks += self._also(topic) + self._evidence(topic) + self._history(topic)
         advise = first.outstanding and not any(map(self.report.hides, ("owners", "explanations")))
-        settle = w("verify") if first.status == "awaiting_verification" else ((self.named("action", first.owner), " ") + w("check again", command=Code("kazproof watch")))
+        settle = w("verify") if first.status == "awaiting_verification" else ((self.named("action", first.owner), " ") + w("check again", command=self.command("kazproof watch", "check")))
         blocks.append(Facts((*(((w("next"), settle),) if advise else ()), (w("reference"), joined(((Code(f.id),) for f in topic.findings), " ")))))
         return Card(self.title(topic.findings), tuple(blocks), anchor("c", first.id), TONES[first.severity], tuple(f.id for f in topic.findings), self.tags(topic.findings, places=topic.places))
 
