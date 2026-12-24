@@ -251,12 +251,16 @@ class LookTests(NeedsCase):
     def test_a_program_that_hangs_is_ended(self):
         beat = self.here.folder / "beat.txt"
         for name, question, answers in (("git", "--version", GIT), ("tesseract", "--list-langs", SCANS), ("docker", "context inspect --format {{.Endpoints.docker.Host}}", DOCKER)):
-            with self.subTest(name), patch.object(needs, "PATIENCE", 1.5):
+            with self.subTest(name):
                 beat.unlink(missing_ok=True)
                 self.whole().put(name, {**answers, question: {"seconds": 40}})
-                began = time.monotonic()
-                self.assertEqual(self.parts()[name]["why"], "silent")
-                self.assertLess(time.monotonic() - began, 20)
+                for patience in (1.5, 10):  # On a busy computer a program can be ended before it did anything, and that shows nothing.
+                    with patch.object(needs, "PATIENCE", patience):
+                        began = time.monotonic()
+                        self.assertEqual(self.parts()[name]["why"], "silent")
+                        self.assertLess(time.monotonic() - began, patience + 18.5)
+                    if beat.is_file():
+                        break
                 size = beat.stat().st_size
                 time.sleep(0.4)
                 self.assertEqual(beat.stat().st_size, size)
