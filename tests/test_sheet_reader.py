@@ -131,7 +131,7 @@ class NumberTests(SheetCase):
             "#,##0": {"1234567": "1,234,567", "999": "999", "-1234.5": "-1,235"}, "#,##0.00": {"1234.5": "1,234.50", "0": "0.00"}, "0.0%": {"0.125": "12.5%", "1": "100.0%"}, "0%": {"0.075": "8%"}, "$#,##0.00": {"-1234.5": "-$1,234.50"},
             "#,##0.00\\ [$\u20ac-407]": {"5": "5.00 \u20ac"}, "0.0,\"k\"": {"1234": "1.2k"}, "0.00,,\"M\"": {"2500000": "2.50M"}, "0\" GB\"": {"10": "10 GB"}, "#.##": {"5": "5.", "0.5": ".5"}, "#": {"0": "", "7": "7"},
             "0.00E+00": {"12345": "1.23E+04", "0": "0.00E+00", "0.00099999": "1.00E-03"}, "##0.0E+0": {"12345": "12.3E+3", "0.0001235": "123.5E-6"}, "000-000": {"5551234": "5551-234", "12": "000-012"},
-            "#,##0;(#,##0)": {"-5": "(5)", "5": "5"}, '#,##0;-#,##0;"none"': {"0": "none", "-7": "-7"}, "0.0;-0.0;;@": {"0": ""}, ";;;": {"5": ""}, '[>=1000]0.0,"k";0': {"1500": "1.5k", "12": "12", "-3": "-3"}, "[Red]0": {"5": "5"},
+            "#,##0;(#,##0)": {"-5": "(5)", "5": "5"}, '#,##0;-#,##0;"none"': {"0": "none", "-7": "-7"}, "0.0;-0.0;;@": {"0": ""}, ";;;": {"5": ""}, '[>=1000]0.0,"k";0': {"1500": "1.5k", "12": "12", "-3": "-3"}, "[Red]0": {"5": "5"}, "[>100]0.0": {"150": "150.0", "5": "5", "-5": "-5"}, "[<5]0;0.0": {"-5": "-5", "7": "7.0"}, "[<0]0;0.0": {"-5": "5"}, "[<=0]0;0.0": {"-10": "-10"},
             '[=1]0 "day";0 "days"': {"1": "1 day", "7": "7 days", "-7": "-7 days"}, "[<1]0%;0.0": {"0.25": "25%", "1.5": "1.5"}, '[>=1000000]0.0,,"M";[>=1000]0.0,"K";0': {"2500000": "2.5M", "1500": "1.5K", "150": "150", "-5": "-5"},
             "# ?/?": {"0.5": "1/2", "5.25": "5 1/4", "-12.75": "-12 3/4", "5": "5", "0.01": "0"}, "# ??/??": {"3.14159": "3 1/7"}, "# ?/8": {"0.5": "4/8", "12.875": "12 7/8"}, "# ??/100": {"5.25": "5 25/100"}, "?/?": {"1.5": "3/2"}, "# 0/8": {"5": "5 0/8"},
             "yyyy-mm-dd": {"46000": "2025-12-09", "60": "1900-02-29", "59": "1900-02-28", "61": "1900-03-01", "1": "1900-01-01"}, "d mmm yyyy": {"46000.75": "9 Dec 2025"}, "dddd, mmmm d": {"46000": "Tuesday, December 9", "1": "Sunday, January 1"},
@@ -157,6 +157,8 @@ class NumberTests(SheetCase):
                                         ("0%E+0", "5", "5"), ("d [h]", "46000", "2025-12-09"), ("[$-1E000401]0", "5", "5"), ("[$-2000401]0.\"5\"", "3", "3"), ("[$-es-MX]mmmm", "46000", "2025-12-09"), ("q0", "5", "5"), ("0;[>5]0", "-5", "-5"), ("0/4", "46000", "46000")):
             found = compiled(code).show(stored_as)
             self.assertEqual((found.text, found.certain), (wanted, False), code)
+        found = self.read(line(1, value("A1", 46000, 1), value("B1", 5, 2)), styles=looks("[$-419]mmmm", "0"))
+        self.assertEqual((self.cells(found), problems(found)), ([["2025-12-09", "5"]], [("the format of 1 value is not certain, the stored one is shown", "Sheet1!A1")]))
         for text in ("x", "", "nan", "1_000", "\u0663", "1e999", "inf"):
             self.assertEqual((compiled("0.00").show(text).text, compiled("0.00").show(text).certain), (text, False))
 
@@ -256,6 +258,13 @@ class BookTests(SheetCase):
         found = read_sheets(pack({k: v for k, v in unpack(data).items() if not k.endswith("sheet2.xml")}))
         self.assertEqual((problems(found), found.text), ([("a sheet is missing", "Sheet2")], "Sheet1\na\nSheet2"))
 
+    def test_a_sheet_outside_of_the_file_is_not_opened(self):
+        """The address leads to a part that exists, but the file says that it means something outside."""
+        parts = unpack(xlsx(lines(["a"]), lines(["b"])))
+        parts["xl/_rels/workbook.xml.rels"] = parts["xl/_rels/workbook.xml.rels"].replace(b'Target="worksheets/sheet2.xml"', b'Target="worksheets/sheet2.xml" TargetMode="External"')
+        found = read_sheets(pack(parts))
+        self.assertEqual((problems(found), found.text), ([("a sheet is missing", "Sheet2")], "Sheet1\na\nSheet2"))
+
     def test_cells_without_their_own_place_follow_each_other(self):
         found = read_sheets(xlsx("<row><c><v>1</v></c><c><v>2</v></c></row><row><c><v>3</v></c><c><v>4</v></c></row>"))
         self.assertEqual([p.where for _, _, p in found.places][1:], ["Sheet1!A1", "Sheet1!B1", "Sheet1!A2", "Sheet1!B2"])
@@ -315,6 +324,10 @@ class TableTests(SheetCase):
         found = self.read(rows)
         self.assertEqual([self.cells(found, n) for n in (1, 2, 3)], [[["Plan", "Price"], ["Basic", "5"], ["Pro", "9"]], [["Limit", "Value"], ["Files", "10"]], [["Key", "Text"], ["a", "b"]]])
         self.assertEqual([self.headers(found, n) for n in (1, 2, 3)], [1, 1, 0])
+
+    def test_tables_side_by_side_without_an_empty_row(self):
+        found = self.read(lines(["Plan", 1, None, "Other", 2], ["Basic", 3, None, "More", 4]))
+        self.assertEqual([self.cells(found, n) for n in (1, 2)], [[["Plan", "1"], ["Basic", "3"]], [["Other", "2"], ["More", "4"]]])
 
     def test_one_column_is_a_text_and_no_table(self):
         found = self.read(lines(["First sentence."], ["Second sentence."], [], [7]))
@@ -448,6 +461,15 @@ class HostileTests(SheetCase):
             finally:
                 setattr(office, name, before)
 
+    def test_the_size_of_the_texts_is_counted_before_they_are_kept(self):
+        data = xlsx("".join(line(n, "x" * 90) for n in range(1, 13)))
+        before, sheets.LONGEST = sheets.LONGEST, 1000
+        try:
+            with self.assertRaises(TooMuch):
+                read_sheets(data)
+        finally:
+            sheets.LONGEST = before
+
     def test_one_long_text_in_many_cells_needs_no_memory(self):
         """A shared text of a few kilobytes can stand in a million cells. The format makes a new text of each one."""
         many = "".join(f'<row r="{n}"><c r="A{n}" t="s" s="1"><v>0</v></c></row>' for n in range(1, 3000))
@@ -465,7 +487,8 @@ class HostileTests(SheetCase):
         steps = "".join(f'<mergeCell ref="{sheets.letters(120 - n)}{n + 1}:{sheets.letters(120)}120"/>' for n in range(119))
         corner = "".join(line(n + 1, *["x"] * (120 - n)) for n in range(119))
         begin = time.perf_counter()
-        read_sheets(xlsx(sheet(corner, after=f"<mergeCells>{steps}</mergeCells>")))
+        found = read_sheets(xlsx(sheet(corner, after=f"<mergeCells>{steps}</mergeCells>")))
+        self.assertLess(int(problems(found)[0][0].split()[0]), 60)  # The rest would lie on each other, so it is read as single cells.
         self.assertLess(time.perf_counter() - begin, 6)
 
     def test_the_places_of_many_cells_cost_no_square_of_time(self):

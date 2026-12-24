@@ -545,6 +545,25 @@ class RefusalTests(WordCase):
                               (pack({**parts, "word/document.xml": parts["word/document.xml"][:-40]}), "damaged"), (pack({**parts, "word/document.xml": parts["word/document.xml"].replace(b"w:body", b"w:nobody")}), "no text")):
             self.refused(broken, words)
 
+    def test_a_locked_part_asks_for_the_password(self):
+        """Some programs lock the parts one by one and not the file as a whole."""
+        data = bytearray(docx(par("A")))
+        at = data.find(b"PK\x01\x02")
+        while at >= 0:
+            data[at + 8] |= 1
+            at = data.find(b"PK\x01\x02", at + 4)
+        self.refused(bytes(data), "password")
+
+    def test_a_table_that_is_too_large_is_read_as_text(self):
+        """A few cells can claim a place far to the right, and each empty place in between costs memory."""
+        before, word.GRID = word.GRID, 20
+        try:
+            small, large = read_word(docx(table(*[row("A", "B")] * 10))), read_word(docx(table(*[row("A", "B")] * 11)))
+        finally:
+            word.GRID = before
+        self.assertEqual((problems(small), {x for x, _ in shown(small)}), ([], {"cell"}))
+        self.assertEqual((problems(large), {x for x, _ in shown(large)}), ([("a table is too large and is read as text", "word/document.xml /body/tbl[1]")], {"paragraph"}))
+
     def test_names_of_parts_have_to_be_safe_and_single(self):
         parts = unpack(docx(par("A")))
         for name in ("../evil.xml", "/evil.xml", "a\\b.xml", "c:evil.xml", "a/./b.xml", "a//b.xml", "a\x01.xml"):

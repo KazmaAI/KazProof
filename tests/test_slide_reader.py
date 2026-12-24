@@ -208,6 +208,8 @@ class TextTests(SlideCase):
         self.assertEqual([found.parts[1].codes], [((4, 9),)])
         rules = '<a:lvl1pPr><a:defRPr><a:latin typeface="Courier New"/></a:defRPr></a:lvl1pPr>'
         self.assertEqual(shown(self.read(item("run it", rules=rules))), [("code", "run it")])
+        both = '<a:rPr><a:latin typeface="Consolas"/><a:cs typeface="Arial"/></a:rPr>'  # Arabic letters use the second font.
+        self.assertEqual([x for x, _ in shown(self.read(item(text("\u0646\u0635", look=both), text("text", look=both))))], ["paragraph", "code"])
         self.assertEqual(shown(self.read(item(text("run it", look='<a:rPr><a:latin typeface="Arial"/></a:rPr>'), rules=rules))), [("paragraph", "run it")])
 
     def test_a_date_in_a_sentence_is_told(self):
@@ -268,12 +270,23 @@ class ShapeTests(SlideCase):
         self.assertEqual(shown(found), [("alt", "Two boxes"), ("paragraph", "Inside"), ("paragraph", "Deeper"), ("paragraph", "New")])
         self.assertEqual([p.where.partition("spTree")[2] for _, _, p in found.places], ["/grpSp[1]/nvGrpSpPr[1]/cNvPr[1]/@descr", "/grpSp[1]/sp[1]/txBody/p[1]", "/grpSp[1]/grpSp[1]/sp[1]/txBody/p[1]", "/AlternateContent[1]/Choice[1]/sp[1]/txBody/p[1]"])
 
+    def test_a_version_for_other_programs_is_not_the_one_that_is_shown(self):
+        """PowerPoint itself writes objects in a version that needs the old language for drawings."""
+        both = '<mc:AlternateContent><mc:Choice{} Requires="{}">' + item("New") + "</mc:Choice><mc:Fallback>" + item("Old") + "</mc:Fallback></mc:AlternateContent>"
+        for declared, needed, wanted in ((' xmlns:v="urn:schemas-microsoft-com:vml"', "v", "New"), (' xmlns:n="http://schemas.microsoft.com/office/powerpoint/2099/new"', "a14 n", "New"), (' xmlns:z="urn:example:own"', "z", "Old"), (' xmlns:z="urn:example:own"', "a14 z", "Old"), ("", "", "Old")):
+            self.assertEqual(self.read(both.format(declared, needed)).text, wanted, needed)
+
     def test_pictures(self):
         quiet = picture(inside="").replace('name="Picture"/>', 'name="Picture"><a:extLst><a:ext uri="x"><adec:decorative val="1"/></a:ext></a:extLst></p:cNvPr>')
         found = self.read(picture(' descr="A red valve"') + picture() + quiet + picture(inside='<a:videoFile r:link="rId9"/>') + picture(' hidden="1" descr="gone"'))
         self.assertEqual(shown(found), [("alt", "A red valve")])
         self.assertEqual(found.left_out, {"pictures without an alternative text": 1, "pictures that only decorate": 1, "hidden pictures and shapes": 1})
         self.assertEqual(problems(found), [("a video or a sound is not read", "ppt/slides/slide1.xml /cSld/spTree/pic[4]")])
+
+    def test_a_slide_that_is_only_a_picture_is_told(self):
+        found = self.read(picture(), title("Text") + picture(), item("", kind="title"), picture(' descr="A red valve"'))
+        self.assertEqual(problems(found), [("a slide holds only pictures", "ppt/slides/slide1.xml")])
+        self.assertEqual((found.problems[0].place.page, found.left_out), (1, {"pictures without an alternative text": 2}))
 
     def test_charts_and_other_objects_are_told(self):
         found = self.read(frame('<c:chart r:id="rId5"/>', about=' descr="Sales by year"') + frame('<p:oleObj r:id="rId6" progId="Excel.Sheet.12"><p:embed/></p:oleObj>') + frame("<x9:thing/>") + '<p:contentPart r:id="rId7"/>' + '<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="9" name="Line"/></p:nvCxnSpPr></p:cxnSp>')
@@ -324,6 +337,9 @@ class HostileTests(SlideCase):
         self.assertEqual((found.text, [p.place.page for p in found.problems]), ("a\nc", [2]))
         data = unpack(self.data)
         found = read_slides(pack({k: v for k, v in data.items() if not k.endswith("slides/slide3.xml")}))
+        self.assertEqual((found.text, [(p.detail, p.place.page) for p in found.problems][1]), ("a", ("a slide is missing", 3)))
+        data["ppt/_rels/presentation.xml.rels"] = data["ppt/_rels/presentation.xml.rels"].replace(b"slide3.xml", b"slide1.xml")
+        found = read_slides(pack(data))  # The same slide twice would say everything twice.
         self.assertEqual((found.text, [(p.detail, p.place.page) for p in found.problems][1]), ("a", ("a slide is missing", 3)))
 
     def test_sizes_are_counted_and_not_believed(self):

@@ -153,6 +153,7 @@ class _Slide:
         tree = self.root.first("p:cSld", "p:spTree")
         shapes = list(_shapes(tree, "/cSld/spTree")) if tree is not None else []
         titles = [(node, path) for node, path in shapes if self.kind(node) in TITLES and self.seen(node, _Frame())]
+        parts, pictures = len(self.scribe.parts), self.scribe.left_out[PLAIN]
         named = [self.title(node, path) for node, path in titles]  # Everything on a slide belongs to its title, also what stands in front of it in the file.
         if not any(named):
             self.scribe.apart()
@@ -160,6 +161,8 @@ class _Slide:
         for node, path in shapes:
             if id(node) not in done:
                 self.shape(node, path, _Frame())
+        if len(self.scribe.parts) == parts and self.scribe.left_out[PLAIN] > pictures:
+            self.problem("unsupported", "a slide holds only pictures", Place(self.part, self.page))
         self._count()
 
     # Placeholders ---------------------------------------------------------------------------
@@ -190,7 +193,7 @@ class _Slide:
         tag = f"a:lvl{level + 1}pPr"
         lists = [body.first("a:lstStyle"), *(x.first("p:txBody", "a:lstStyle") for x in above)]
         if kind and self.master is not None:
-            lists.append(self.master.root.first("p:txStyles", "p:titleStyle" if kind in TITLES else "p:otherStyle" if kind in ("dt", "ftr", "sldNum") else "p:bodyStyle"))
+            lists.append(self.master.root.first("p:txStyles", "p:bodyStyle"))
         elif not kind:
             lists.append(self.deck.root.first("p:defaultTextStyle"))
         for rules in lists:
