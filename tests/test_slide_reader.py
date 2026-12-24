@@ -258,6 +258,11 @@ class TableTests(SlideCase):
         self.assertEqual(self.rows(found)[0][1][0], "one two")
         self.assertEqual(found.left_out, {"numbers of lists in tables": 2})
 
+    def test_a_table_without_cells_says_nothing(self):
+        for rows in ((), ([],), ([], [])):
+            self.assertEqual(shown(self.read(table(*rows, first=False) + item("after"))), [("paragraph", "after")])
+        self.assertEqual(self.rows(self.read(table([], ["a", "b"], [], ["c"], first=False))), [[("", False, "")] * 2, [("a", False, ""), ("b", False, "")], [("", False, "")] * 2, [("c", False, ""), ("", False, "")]])
+
     def test_one_column_is_a_frame_around_text(self):
         self.assertEqual(shown(self.read(table(["One"], ["Two"]))), [("paragraph", "One"), ("paragraph", "Two")])
 
@@ -337,10 +342,10 @@ class HostileTests(SlideCase):
         self.assertEqual((found.text, [p.place.page for p in found.problems]), ("a\nc", [2]))
         data = unpack(self.data)
         found = read_slides(pack({k: v for k, v in data.items() if not k.endswith("slides/slide3.xml")}))
-        self.assertEqual((found.text, [(p.detail, p.place.page) for p in found.problems][1]), ("a", ("a slide is missing", 3)))
+        self.assertEqual((found.text, [(p.detail, p.place.where, p.place.page) for p in found.problems][1]), ("a", ("a slide is missing", "ppt/presentation.xml /sldIdLst[1]/sldId[3]", 3)))
         data["ppt/_rels/presentation.xml.rels"] = data["ppt/_rels/presentation.xml.rels"].replace(b"slide3.xml", b"slide1.xml")
         found = read_slides(pack(data))  # The same slide twice would say everything twice.
-        self.assertEqual((found.text, [(p.detail, p.place.page) for p in found.problems][1]), ("a", ("a slide is missing", 3)))
+        self.assertEqual((found.text, [(p.detail, p.place.where, p.place.page) for p in found.problems][1]), ("a", ("a slide is missing", "ppt/presentation.xml /sldIdLst[1]/sldId[3]", 3)))
 
     def test_sizes_are_counted_and_not_believed(self):
         data = pptx(item("x", item("y")), item("z" * 50_000), layout=LAYOUT + " " * 100_000)

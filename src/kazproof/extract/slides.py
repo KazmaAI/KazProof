@@ -60,7 +60,7 @@ class _Deck:
     def __init__(self, data: bytes):
         self.package = Package(data)
         main = self.package.main("PowerPoint")
-        self.links = self.package.relations(main)
+        self.main, self.links = main, self.package.relations(main)
         self.root = self.package.tree(main, "p:presentation")
         self.scribe = Scribe("powerpoint", VERSION, unit="slide")
         self.leave, self.problem = self.scribe.leave, self.scribe.problem
@@ -81,7 +81,7 @@ class _Deck:
             page = number or None
             link = self.links.get(node.attrs.get("r:id", ""))
             if link is None or link.outside or link.kind != "slide" or not self.package.has(link.target) or link.target in read:
-                self.problem("malformed", "a slide is missing", Place("", page))
+                self.problem("malformed", "a slide is missing", Place(f"{self.main} /{listed.step}/{node.step}", page))
                 continue
             read.add(link.target)
             try:
@@ -359,6 +359,8 @@ class _Slide:
         about, rows = node.first("a:tblPr"), node.all("a:tr")
         cells = [row.all("a:tc") for row in rows]
         width = max((len(x) for x in cells), default=0)
+        if not width:
+            return
         self.deck.grid += width * len(rows)
         if self.deck.grid > GRID:
             self.problem("unsupported", "a table is too large and is not read", self.place(path))
