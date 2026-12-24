@@ -454,10 +454,20 @@ class SilentTests(Folder):
                     got, said, log = self.main(answer, language)
                     self.assertEqual((got, len(said), said[0][0]), (code, 1, title))
                     self.assertIn(words, said[0][1])
+                    if language == "ar":  # The reason itself has Arabic words before the English ones.
+                        self.assertRegex(said[0][1].split(words)[0], "[\u0600-\u06ff]{3}")
                     self.assertIn(str(self.base / program.LOG), said[0][1])
                     self.assertIn(words, log)
                     self.assertIn(f"ended with {code}", log)
                     self.assertNotIn("SECRET", log + said[0][1])
+
+    def test_a_known_reason_is_arabic(self):
+        def refused(words):
+            print("kazproof: no browser could be started", file=sys.stderr)
+            return 2
+        said = self.main(refused, "ar")[1][0][1]
+        self.assertTrue(said.startswith("تعذّر تشغيل متصفح على هذا الجهاز.\n\u2066no browser could be started\u2069"), said)
+        self.assertTrue(self.main(refused, "en")[1][0][1].startswith("no browser could be started\n\nYour projects"))
 
     def test_the_log_stays_small_and_ends_nothing(self):
         path = self.base / "x.log"

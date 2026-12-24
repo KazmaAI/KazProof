@@ -226,6 +226,16 @@ def language(place: Path) -> str:
         return "en"
 
 
+def _arabic(reason: str) -> str:
+    """The reason in Arabic with the English one below. What reads it may be the part that is broken, and then only the English one has details."""
+    try:
+        from ...report.arabic import sentence
+        said = sentence(reason)
+    except Exception:  # noqa: BLE001 - The box has to appear in any case.
+        said = None
+    return f"{said or 'حدث خطأ في البرنامج نفسه، وهذا وصفه بالإنجليزية:'}\n\u2066{reason}\u2069"
+
+
 def main(argv: list[str] | None = None, *, tell: Any = box) -> int:
     """What the Start menu starts. The same as `kazproof app --window`, for somebody who sees no console."""
     place, log = settings(), Log(settings() / LOG)
@@ -239,8 +249,9 @@ def main(argv: list[str] | None = None, *, tell: Any = box) -> int:
             log.write(traceback.format_exc())
         if code:
             log.write(f"ended with {code} at {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
-            title, text = BOX[language(place)]
-            tell(title, text.format(reason=reason[-600:], file=log.path))
+            chosen, reason = language(place), reason[-600:]
+            title, text = BOX[chosen]
+            tell(title, text.format(reason=_arabic(reason) if chosen == "ar" and reason else reason, file=log.path))
     return code
 
 
