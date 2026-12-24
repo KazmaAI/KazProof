@@ -7,20 +7,25 @@ from pathlib import Path
 import random
 import re
 import sys
+import tempfile
 import time
+import unicodedata
 import unittest
+from unittest.mock import patch
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.extract import pdf
+from kazproof.extract import pdf, pdf_objects
 from kazproof.extract.layout import Sheet, Word
 from kazproof.extract.pdf import read_pdf, scans
 from kazproof.extract.structured import Malformed
 from kazproof.extract.transcript import Transcript
-from support import typeface
-from support.paper import HIGH, WIDE, Paper, hexes, line, marked, simple, spoken, step, update
+from kazproof.report import document as d, fonts, pages
+from kazproof.report.compose import Composer
+from support import invented, typeface
+from support.paper import HIGH, WIDE, Paper, hexes, line, marked, simple, spoken, update
 
 SENTENCE = "Keep every copy for 30 days."
 
@@ -750,6 +755,230 @@ class AttachedTests(unittest.TestCase):
         found = self.field("/Subtype/Link/A<</S/URI/URI(http://example.invalid/)>>", "/Subtype/Text/Contents(Is this right?)", "/Subtype/Highlight", "/Subtype/FileAttachment", "/Subtype/Popup", "/Subtype/Invented", paper=paper)
         self.assertEqual(said(found), ["Name of the server"])
         self.assertEqual(left(found), {"links": 1, "comments": 2, "attached files": 3, "other annotations": 1, "scripts": 2})
+
+
+TEXTS = ("Every copy {} is kept for 30 days (not 10).", "يحفظ النظام النسخة {} لمدة 30 يومًا (وليس 10).", "Les données {} sont conservées.", "Open Settings > Backups and press Save {} times.", "The limit of plan-{} is 99.5% for each month.",
+         "Set KEEP_DAYS={} in config/app.yaml first.", "الحد الأقصى للخطة {} هو 1,000 طلب في الساعة.", "La copie numéro {} reste sur le serveur.", "Ask the owner of server {} before you start.", "Version {} replaces the one before it.")
+
+
+class ReportTests(unittest.TestCase):
+    """The reports that KazProof writes itself say what they said before they became paper."""
+
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as folder:
+            shelf = fonts.Shelf(typeface.save(Path(folder)), [])
+            with patch.object(invented, "text", lambda number, word="row": TEXTS[number % 10].format(number + 40)):
+                cls.report = invented.report(12)
+            cls.files = pages.pdf(cls.report, ("en", "ar"), shelf)
+            cls.strange = pages.pdf(invented.report(12), ("en", "ar"), shelf)
+
+    @classmethod
+    def texts(cls, blocks) -> list[str]:
+        """Everything that the report says, part by part."""
+        def plain(text) -> str:
+            return "".join(x if isinstance(x, str) else plain(x.parts) if hasattr(x, "parts") else x.text for x in text)
+        found = []
+        for block in blocks:
+            if isinstance(block, (d.Heading, d.Paragraph)):
+                found.append(plain(block.text))
+            elif isinstance(block, d.Items):
+                found += map(plain, block.rows)
+            elif isinstance(block, d.Facts):
+                found += [plain(x) for row in block.rows for x in row]
+            elif isinstance(block, d.Excerpt):
+                found += block.text.split("\n")
+            elif isinstance(block, d.Table):
+                found += [plain(x) for x in (*block.columns, *(cell for row in block.rows for cell in row.cells))]
+            else:
+                found += [plain(block.title), *cls.texts(block.blocks)]
+        return found
+
+    @staticmethod
+    def bare(text: str) -> str:
+        """Without blanks and quotation marks, which the paper sets itself. A mark over two joined letters can stand behind either of them."""
+        text = re.sub("[\u2066-\u2069\u200b-\u200f“”«»\\s]+", "", unicodedata.normalize("NFC", text))
+        return re.sub("ل([\u064b-\u0652]*)([اأإآ])([\u064b-\u0652]*)", r"ل\2\1\3", text)
+
+    def test_what_the_report_says(self):
+        """A few cells put an address and a value of another direction beside each other, and paper does not tell which came first."""
+        for language, allowed in (("en", 5), ("ar", 28)):
+            composer = Composer(self.report, language)
+            for name, document in (("brief", composer.brief()), ("report", composer.detailed())):
+                with self.subTest(name, language=language):
+                    found = read_pdf(self.files[f"{name}.{language}.pdf"])
+                    text = self.bare(found.text)
+                    expected = [x for x in dict.fromkeys(map(self.bare, self.texts(document.blocks))) if x]
+                    self.assertGreater(len(expected), 60)
+                    self.assertLessEqual(len([x for x in expected if x not in text]), allowed)
+                    letters = Counter(text)
+                    self.assertFalse(Counter("".join(x for x in expected if x not in text)) - letters)
+                    headings = [self.bare(found.text[p.start:p.end]) for p in found.parts if p.form == "heading"]
+                    for block in document.blocks:
+                        if isinstance(block, d.Heading):
+                            self.assertIn(self.bare(self.texts([block])[0]), headings)
+
+    def test_order_that_paper_does_not_tell_is_a_problem(self):
+        found = read_pdf(self.files["report.ar.pdf"])
+        self.assertTrue(any("is not certain" in p.detail for p in found.problems))
+        self.assertLess(len(found.problems), 40)
+
+    def test_text_that_tries_to_be_more_than_text(self):
+        for name, data in self.strange.items():
+            with self.subTest(name):
+                found = read_pdf(data)
+                self.assertGreater(found.pages, 0)
+                self.assertIn("invented <b>&| project", found.text)
+                self.assertGreater(left(found)["links"], 10)
+
+
+class HostileTests(unittest.TestCase):
+    """Whatever a file holds, reading it ends soon, and with text or with `Malformed`."""
+
+    @staticmethod
+    def sample() -> bytes:
+        paper = Paper()
+        picture_ = picture(paper, bytes(800), GRAY)
+        form = paper.stream(line("In a form", 20, 60), f"/Type/XObject/Subtype/Form/BBox[0 0 300 200]/Resources<</Font<</F1 {paper.latin} 0 R>>>>")
+        note = paper.add("<</Type/Annot/Subtype/Widget/FT/Tx/V(value)/Rect[150 20 250 40]>>")
+        paper.page(marked(0, line("Title", 20, 170, 16), "H1") + marked(1, paper.say("نص عربي (رقم 5) هنا", 280, 140, right=True)) + marked(2, line(SENTENCE, 20, 120)) + "/Fo Do q 40 0 0 20 200 60 cm /Im Do Q",
+                   f"/Annots[{note} 0 R]", resources=f"/XObject<</Im {picture_} 0 R/Fo {form} 0 R>>")
+        paper.page([paper.stream(line("Second page", 20, 150), packed=True)], "/Rotate 90")
+        paper.tags([("H1", [0]), ("P", [1]), ("Table", [("TR", [("TD", [2])])])])
+        return paper.file()
+
+    def tried(self, data: bytes) -> bool:
+        """Whether it could be read. Anything but `Malformed` fails the test."""
+        try:
+            found = read_pdf(data)
+            scans(data)
+        except Malformed:
+            return False
+        self.assertLessEqual(len(found.text), 100_000)
+        return True
+
+    def test_files_that_end_too_early(self):
+        for data in (self.sample(), HostileTests.packed()):
+            for stop in range(0, len(data), max(1, len(data) // 120)):
+                self.tried(data[:stop])
+            self.assertTrue(self.tried(data))
+
+    @staticmethod
+    def packed() -> bytes:
+        paper = Paper()
+        paper.page(line(SENTENCE, 20, 150) + paper.say("نص عربي", 280, 100, right=True))
+        return paper.packed()
+
+    def test_damaged_bytes(self):
+        """Always the same damage, so that a failure can be repeated."""
+        random_ = random.Random(20270110)
+        words = [b"null", b"-1", b"99999999999", b"[", b"]", b"<<", b">>", b"(", b")", b"/", b"1 0 R", b"0", b"stream", b"endobj", b"1e9", b"true", b"/Type", b"\xff"]
+        samples = (self.sample(), self.packed())
+        read_ = 0
+        for turn in range(400):
+            data = bytearray(samples[turn % 2])
+            for _ in range(random_.choice((1, 1, 2, 8, 40))):
+                at = random_.randrange(len(data))
+                kind = random_.randrange(4)
+                if kind == 0:
+                    data[at] = random_.randrange(256)
+                elif kind == 1:
+                    data[at:at + random_.randrange(1, 9)] = random_.choice(words)
+                elif kind == 2:
+                    del data[at:at + random_.randrange(1, 30)]
+                else:
+                    other = random_.randrange(len(data))
+                    data[at:at] = data[other:other + random_.randrange(1, 60)]
+            read_ += self.tried(bytes(data))
+        self.assertGreater(read_, 200)
+
+    def test_values_of_the_wrong_kind(self):
+        """Every value of a good file is replaced by every kind of value."""
+        data = self.sample()
+        places = [m for m in re.finditer(rb"/(?:Type|Pages|Kids|Count|Parent|MediaBox|Contents|Resources|Font|XObject|Annots|Rotate|Subtype|Encoding|Widths|FirstChar|ToUnicode|DescendantFonts|W|DW|Filter|Length|Root|Size|BBox|K|S|Pg|P|StructTreeRoot|MarkInfo|Rect|FT|V|Width|Height|BitsPerComponent|ColorSpace|DecodeParms)\s*(\[[^\[\]]*\]|\d+ 0 R|/\w+|\([^)]*\)|-?[\d.]+)", data)]
+        self.assertGreater(len(places), 60)
+        for n, found in enumerate(places):
+            for value in (b"null", b"(x)", b"[]", b"<<>>", b"-7", b"1e400"[n % 2:], b"1 0 R", b"[[[1]]]"):
+                self.tried(data[:found.start(1)] + value + data[found.end(1):])
+
+    def quick(self, data: bytes, seconds: float = 4) -> str:
+        """The problem that is told, or the reason why nothing can be read. Both have to come soon. The files are allowed a tenth of the usual work."""
+        start = time.perf_counter()
+        try:
+            with patch.object(pdf_objects, "BUDGET", pdf_objects.BUDGET // 10):
+                found = read_pdf(data)
+            result = " ".join(p.detail for p in found.problems)
+        except Malformed as error:
+            result = str(error)
+        self.assertLess(time.perf_counter() - start, seconds)
+        return result
+
+    def test_bombs(self):
+        bomb = zlib.compress(bytes(300_000_000), 9)
+        paper = Paper()
+        paper.page([paper.stream(bomb, "/Filter/FlateDecode")])
+        self.assertTrue(self.quick(paper.file()))
+        paper = Paper()
+        paper.page([paper.stream(line(SENTENCE, 20, 150) + " " * 2_000_000), paper.stream(line("More text.", 20, 100) + "%" * 2_000_000)])
+        self.quick(paper.file())
+        self.assertEqual(said(paper.file()), [SENTENCE, "More text."])
+        paper = Paper()
+        twice = zlib.compress(zlib.compress(zlib.compress(bytes(50_000_000), 9), 9), 9)
+        paper.page([paper.stream(twice, "/Filter[/FlateDecode/FlateDecode/FlateDecode]")] * 200)
+        self.assertTrue(self.quick(paper.file()))
+
+    def test_forms_that_call_many_others(self):
+        """Each form draws the next one ten times, which would be a billion letters."""
+        paper = Paper()
+        inner = paper.stream(line("x", 20, 150), f"/Type/XObject/Subtype/Form/BBox[0 0 300 200]/Resources<</Font<</F1 {paper.latin} 0 R>>>>")
+        for _ in range(9):
+            inner = paper.stream("/X Do " * 10, f"/Type/XObject/Subtype/Form/BBox[0 0 300 200]/Resources<</XObject<</X {inner} 0 R>>>>")
+        paper.page("/X Do", resources=f"/XObject<</X {inner} 0 R>>")
+        self.assertIn("never end", self.quick(paper.file(), 10))
+
+    def test_values_nested_without_an_end(self):
+        for data in (b"%PDF-1.7\n1 0 obj\n" + b"[" * 500_000, b"%PDF-1.7\n1 0 obj\n" + b"<</A" * 200_000, b"%PDF-1.7\n1 0 obj\n(" + b"(" * 500_000, b"%PDF-1.7\n" + b"1 0 obj " * 100_000, b"%PDF-1.7\n" + b"trailer<<" * 10_000):
+            self.assertTrue(self.quick(data), data[:30])
+
+    def test_references_that_lead_in_a_circle(self):
+        paper = Paper()
+        first = paper.keep()
+        second = paper.add(f"{first} 0 R")
+        paper.put(first, f"{second} 0 R")
+        paper.page([first])
+        self.quick(paper.file())
+        data = simple(line(SENTENCE, 20, 150))
+        begin = data.rindex(b"xref\n0")
+        self.assertEqual(said(data.replace(b"trailer\n<<", b"trailer\n<</Prev %d" % begin)), [SENTENCE])
+
+    def test_places_that_no_file_has(self):
+        data = simple(line(SENTENCE, 20, 150))
+        for number in ("9" * 30, "9" * 400 + ".5", "-5", "(x)"):
+            self.assertEqual(said(data.replace(b"trailer\n<<", b"trailer\n<</Prev " + number.encode())), [SENTENCE], number[:9])
+        far = re.sub(rb"(?<=\n)\d{10}(?= 00000 n)", b"9" * 20, data)
+        self.assertEqual(said(far), [SENTENCE])
+
+    def test_parts_that_are_not_what_they_say(self):
+        data = simple(line(SENTENCE, 20, 150))
+        self.assertEqual(said(data[:data.rindex(b"startxref")] + b"\n90 0 obj\n<</Type/ObjStm/N 3/First 10>>\nendobj\n"), [SENTENCE])
+        for role in ("[/P]", "7", "null", "<</S/P>>"):
+            paper = Paper()
+            paper.page(marked(0, line(SENTENCE, 20, 150)))
+            paper.tags([("Strange", [0])], roles=f"/Strange {role}")
+            self.assertEqual(said(paper.file()), [SENTENCE], role)
+        paper = Paper()
+        paper.page(marked(0, line("One", 20, 150)) + marked(1, line("Two", 120, 150)))
+        paper.tags([("Table", [("TR", []), ("TR", [("TD", [0]), ("TD", [1])])])])
+        self.assertEqual(said(paper.file())[-2:], ["One", "Two"])
+
+    def test_a_page_with_very_many_words(self):
+        content = "".join(f"BT /F1 4 Tf {10 + n % 40 * 7} {195 - n // 40 % 45 * 4} Td (w{n}) Tj ET\n" for n in range(40_000))
+        self.quick(simple(content), 10)
+
+    def test_numbers_that_no_page_has(self):
+        for content in ("BT /F1 1e30 Tf 20 150 Td (Text) Tj ET", "BT /F1 10 Tf 1e300 1e300 Td (Text) Tj ET", "1e200 0 0 1e200 0 0 cm 1e200 0 0 1e200 0 0 cm BT /F1 10 Tf (Text) Tj ET", "BT /F1 10 Tf 0 0 0 0 0 0 Tm (Text) Tj ET", "BT /F1 -10 Tf 20 150 Td (Text) Tj ET",
+                        "9" * 5000 + " 0 Td", "." + "1" * 5000 + " w", "BT /F1 10 Tf 20 150 Td [" + "-99999999999 " * 50 + "(Text)] TJ ET"):
+            self.assertTrue(self.tried(simple(content)), content[:40])
 
 
 def lzw(data: bytes, early: int = 1) -> bytes:

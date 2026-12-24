@@ -300,6 +300,7 @@ def _read(file: File, painter: Painter, leaf: Leaf, recognize: Recognize | None,
     _unseen(leaf, drawn)
     extra = _recognized(file, leaf, drawn, recognize, scribe)
     leaf.levels = words(drawn, leaf.width, leaf.height)
+    file.spend(8000 * sum(len(x.words) for x in leaf.levels))
     if extra:
         flat = next((x for x in leaf.levels if not x.angle), None)
         if flat is None:

@@ -166,7 +166,7 @@ class Painter:
         """The commands of a page or a form. `owner` is the number of the form, because numbers of marked parts count for themselves there."""
         before = self.resources if depth else None, self.owner if depth else 0
         self.resources, self.owner = resources, owner
-        self.file.spend(len(data) * 60)
+        self.file.spend(len(data) * 250 + 15_000)
         args: list[Any] = []
         array: list[Any] | None = None
         steps, at, end = self.steps, 0, len(data)

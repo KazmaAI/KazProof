@@ -442,12 +442,18 @@ def ladders(flat: Sequence[tuple[float, float, float]], words: list[Word], unit:
         def alike(a: int, b: int) -> bool:
             """Whether the words of two rows keep the same distance to their lines."""
             return all(abs(x - y) < 0.25 * unit for x, y in zip(shares[a], shares[b]))
+
+        def title(a: int, b: int) -> bool:
+            """Whether a row begins with one text in larger letters than its neighbour has. It is the heading of the next table."""
+            first = rows(parts[a])[0]
+            return first[0].size > 1.2 * median_low(w.size for w in parts[b]) and not any(y.box[0] - x.box[2] > y.size for x, y in zip(first, first[1:]))
         n = 0
         while n < len(parts):
             stop = n + 1
-            while parts[n] and stop < len(parts) and parts[stop] and (alike(stop - 1, stop) or stop == n + 1 and (stop + 1 == len(parts) or not parts[stop + 1] or alike(stop, stop + 1))):
+            while parts[n] and stop < len(parts) and parts[stop] and (alike(stop - 1, stop) or stop == n + 1 and (stop + 1 == len(parts) or not parts[stop + 1] or alike(stop, stop + 1))) \
+                    and not title(stop, stop - 1):
                 stop += 1
-            tried = [_ladder(chain[begin:stop + 1], parts[begin:stop], inside, middles, left, right) for begin in (n, n + 1) if stop - begin > 1]
+            tried = [_ladder(chain[begin:stop + 1], parts[begin:stop], inside, middles, left, right) for begin in (n, n + 1) if stop - begin > 1 and (begin > n or not title(n, n + 1))]
             grid, taken = max(tried, key=lambda x: len(x[0].columns) if x[0] else 0, default=(None, []))  # The first row can have more room, or it is something else.
             if grid:
                 found.append(grid)
@@ -782,7 +788,7 @@ class _Page:
         first = [cell for cell in table[0] if cell]
         if any(sum(len(x.words) for x in cell[2]) > 8 and not bold(cell) for cell in first):  # Names of columns are short.
             return 0
-        if len(table) > 1 and bold(table[0][0]) and all(bold(row[0]) for row in table if row[0]) and not any(bold(cell) for row in table for cell in row[1:]):
+        if len(table) > 1 and first and bold(table[0][0]) and all(bold(row[0]) for row in table if row and row[0]) and not any(bold(cell) for row in table for cell in row[1:]):
             return 0
         if any(cell[1] > 1 for cell in first) and len(table) > 2:
             return max(2, max(cell[0] for cell in first))

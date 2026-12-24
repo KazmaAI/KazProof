@@ -84,7 +84,7 @@ class Codes:
         held: list[Any] = []
         inner: list[Any] | None = None
         at = 0
-        while found := TOKEN.match(data, at):
+        while (found := TOKEN.match(data, at)) and found.lastindex:
             at, kind = found.end(), found.lastindex
             value: Any
             if kind == HEX:

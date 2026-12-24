@@ -18,7 +18,8 @@ DEEP = 100  # arrays and tables inside of each other
 MANY = 2_000_000  # values in one object
 HOPS = 20  # references that lead to references
 LARGEST = 64_000_000  # bytes of one stream after its filters
-BUDGET = 30_000_000_000  # about one for each nanosecond of work, so an honest file never comes near
+BUDGET = 10_000_000_000  # about one for each nanosecond of work
+SHARE = 30_000  # and so much more for each byte of the file. An honest page needs a tenth of it.
 HELD = 100_000_000  # bytes behind the values that are kept for later
 PICTURES = {"DCTDecode": "JPEG", "JPXDecode": "JPEG 2000", "CCITTFaxDecode": "fax", "JBIG2Decode": "JBIG2"}
 SHORT = {"AHx": "ASCIIHexDecode", "A85": "ASCII85Decode", "LZW": "LZWDecode", "Fl": "FlateDecode", "RL": "RunLengthDecode", "CCF": "CCITTFaxDecode", "DCT": "DCTDecode"}
@@ -27,7 +28,7 @@ _BLANK = rb"[\0\t\n\f\r ]"
 _REGULAR = rb"[^\0\t\n\f\r ()<>\[\]{}/%]"
 SKIP = _BLANK + rb"*+(?:%[^\r\n]*+" + _BLANK + rb"*+)*+"
 # Number, name, simple string, hex string, table, end of table, array, end of array, word, other string, anything else.
-TOKEN = re.compile(SKIP + rb"(?:([+-]*+(?:\d++\.?+\d*+|\.\d++))|/(" + _REGULAR + rb"*+)|\(([^()\\\r]*+)\)|<([0-9A-Fa-f]*+)>|(<<)|(>>)|(\[)|(\])|(" + _REGULAR + rb"++)|(\()|(.))", re.S)
+TOKEN = re.compile(SKIP + rb"(?:([+-]*+(?:\d++\.?+\d*+|\.\d++))|/(" + _REGULAR + rb"*+)|\(([^()\\\r]*+)\)|<([0-9A-Fa-f]*+)>|(<<)|(>>)|(\[)|(\])|(" + _REGULAR + rb"++)|(\()|(.)|\Z)", re.S)  # The end counts as one, or many blanks before it would be tried again from each of them.
 NUMBER, NAME, STRING, HEX, TABLE, TABLE_END, ARRAY, ARRAY_END, WORD, OPEN, OTHER = range(1, 12)
 _HEADER = re.compile(SKIP + rb"(\d{1,10})" + _BLANK + rb"++(\d{1,10})" + _BLANK + rb"*+obj")
 _REFERENCE = re.compile(_BLANK + rb"++(\d{1,10})" + _BLANK + rb"++R(?!" + _REGULAR + rb")")
@@ -134,7 +135,7 @@ def parse(data: bytes, at: int = 0) -> tuple[Any, int]:
     match = TOKEN.match
     while True:
         found = match(data, at)
-        if not found:
+        if not found or not found.lastindex:
             raise Malformed("a value has no end", len(data))
         at = found.end()
         kind = found.lastindex
@@ -366,7 +367,7 @@ class File:
         self.data, self.shift = data, data.find(b"%PDF-", 0, 1024)
         if self.shift < 0:
             raise Malformed("it does not begin like a PDF file")
-        self.budget = BUDGET
+        self.budget = BUDGET + SHARE * len(data)
         self.places: dict[int, tuple[int, int, int]] = {}  # 0 is free, 1 has a position and a generation, 2 a container and an index
         self.trailer: dict[str, Any] = {}
         self.repaired = False  # whether the list of objects had to be made by searching
@@ -421,11 +422,14 @@ class File:
                 places = {**more, **{n: p for n, p in places.items() if p[0] or n not in more}}
             for number, place in places.items():
                 self.places.setdefault(number, place)
-            if type(about.get("Prev")) in (int, float):
-                waiting.append(int(about["Prev"]))
+            before = about.get("Prev")
+            if type(before) in (int, float) and 0 <= before < len(self.data):
+                waiting.append(int(before))
 
     def _section(self, start: int) -> tuple[dict[str, Any], dict[int, tuple[int, int, int]]]:
         for at in dict.fromkeys((start + self.shift, start)):
+            if not 0 <= at < len(self.data):
+                continue
             head = re.compile(SKIP + rb"xref(?=" + _BLANK + rb")").match(self.data, at)
             if head:
                 return self._classic(head.end())
@@ -509,7 +513,7 @@ class File:
                 roots.append(Ref(number))
             elif kind == "XRef":
                 self.trailer.update({k: v for k, v in about.items() if k in ("Root", "Encrypt", "Info", "ID")})
-            elif kind == "ObjStm":
+            elif kind == "ObjStm" and isinstance(value, Stream):
                 for inner in self._box(number, value)[1]:
                     self.places[inner] = (2, number, 0)
                     self._known.pop(inner, None)
@@ -573,7 +577,7 @@ class File:
     def _load(self, number: int, place: tuple[int, int, int]) -> Any:
         if place[0] == 1:
             for at in dict.fromkeys((place[1] + self.shift, place[1])):
-                head = _HEADER.match(self.data, at)
+                head = _HEADER.match(self.data, at) if at < len(self.data) else None
                 if head and int(head[1]) == number:
                     return self._object(at)[1]
         elif place[0] == 2:

@@ -89,7 +89,7 @@ class Tree:
     def _role(self, about: dict[str, Any]) -> str:
         name = self.file.resolve(about.get("S"))
         for _ in range(20):
-            if name in _KINDS or not isinstance(name, str) or _HEADING.fullmatch(name):
+            if not isinstance(name, str) or name in _KINDS or _HEADING.fullmatch(name):
                 break
             name = self.file.at(self.roles, name)
         return name if isinstance(name, str) else ""
