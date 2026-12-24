@@ -1311,6 +1311,22 @@ class SetupWindowTests(SetupCase):
             self.assertEqual(self.stand.ran, [])
         desktop.unseen(look)
 
+    def test_no_line_in_arabic_falls_apart(self):
+        """Tk draws a line in pieces of 200 bytes. The end of a longer one stood before its beginning."""
+        def look():
+            window = self.shown()
+            window.speak("ar")
+            texts = setup.texts("ar")
+            for scale in (1.0, 2.0):  # Twice as wide with the same letters is more than any screen has.
+                window.scale = scale
+                for name, text in texts.items():
+                    lines = str(window.label(window.body, text).cget("text")).split("\n")
+                    self.assertLessEqual(max(len(x.encode("utf-8")) for x in lines), 200, name)
+                    self.assertEqual(" ".join(x.strip("\u202b\u202c") for x in lines), " ".join(text.split()))
+            self.assertGreater(max(len(x.encode("utf-8")) for x in texts.values()), 200)
+            self.press(window, "windows.cancel")
+        desktop.unseen(look)
+
     def test_a_low_screen(self):
         """What does not fit can be reached, and the buttons stay in sight."""
         def look():

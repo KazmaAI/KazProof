@@ -35,6 +35,7 @@ THEMES = {
 PERSONAL = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 LANGUAGES = (("en", "English"), ("ar", "العربية"))
 WIDTH = 720
+PIECE = 196  # bytes. Tk draws a longer line in pieces of 200, and Windows then puts the letters of each piece in order alone, so the end of an Arabic line would stand at its beginning
 STEPS = ("folder", "env", "package", "try", "keep", "menu", "desktop", "command", "entry")
 
 
@@ -125,7 +126,8 @@ class Window:
             return text
         done, line, measure = [], "", self.fonts[kind].measure
         for word in text.split():
-            if line and measure(f"{line} {word}") > width:
+            longer = f"{line} {word}"
+            if line and (measure(longer) > width or len(self.turned(longer).encode("utf-8")) > PIECE):
                 done.append(line)
                 line = word
             else:
