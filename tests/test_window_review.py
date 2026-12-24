@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import threading
 import time
 import unittest
 
@@ -185,8 +186,15 @@ class TextTests(unittest.TestCase):
 class PageTests(ReviewCase):
     def setUp(self):
         super().setUp()
+        self.addCleanup(self.quiet)
         self.page = Browser()
         self.addCleanup(self.page.__exit__, None, None, None)
+
+    def quiet(self) -> None:
+        """A page that was left may still have asked something. The folder can go when nobody reads the store any more."""
+        until = time.monotonic() + 20
+        while any("process_request_thread" in x.name for x in threading.enumerate()) and time.monotonic() < until:
+            time.sleep(0.05)
 
     def open(self, rest: str = "", language: str = "en") -> None:
         self.home.set(language=language)
@@ -217,7 +225,6 @@ class PageTests(ReviewCase):
             self.page.click(".foot button", say(button, language))
 
     def tearDown(self):
-        self.page.wait("performance.getEntriesByType('resource').some(x => x.name.includes('core.waiting'))")  # The number beside the menu is asked last, and it reads the store.
         self.assertEqual(self.page.errors, [])
         self.assertEqual([x for x in self.page.asked if not x.startswith((f"http://127.0.0.1:{self.port}/", "about:", "data:", "blob:"))], [])
 
