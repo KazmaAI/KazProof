@@ -455,6 +455,15 @@ class ConnectionTests(unittest.TestCase):
         self.addCleanup(client.close)
         return client
 
+    def test_the_work_can_end_before_each_request(self):
+        web = self.serve({"/a": "<p>One</p>"})
+        left = [None, None]
+        client = self.client(web, before=lambda: left.pop())
+        for _ in range(2):
+            self.assertEqual(client.ask("/a", limit=100).status, 200)
+        with self.assertRaises(IndexError):
+            client.ask("/a", limit=100)
+
     def test_an_ordinary_answer(self):
         web = self.serve({"/a": "<p>One</p>"})
         client = self.client(web)

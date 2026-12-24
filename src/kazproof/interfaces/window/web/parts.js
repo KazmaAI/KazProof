@@ -30,6 +30,8 @@ export const unseen = (value, given = {}) => el("span", { ...given, class: "unse
 // Words of a document. They keep their own direction and stand apart from what KazProof says.
 export const quote = (value, given = {}) => el("blockquote", { dir: "auto", ...given }, value);
 export const code = (value) => el("code", { dir: "ltr" }, value);
+// Signs that nobody sees can make a passage look like another one. They become readable, in the same way as in a report.
+export const visible = (value) => value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ufeff\ufffe\uffff]/g, (x) => `[U+${x.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
 // A drawing beside words. `turns` is for arrows that follow the direction of the text.
 export function icon(name, { turns = false } = {}) {
   const space = "http:" + "//www.w3.org/2000/svg", node = document.createElementNS(space, "svg"), path = document.createElementNS(space, "path");

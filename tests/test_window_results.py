@@ -552,6 +552,24 @@ class DefectTests(ResultCase):
         self.cli("audit", self.config, code=None)
         self.assertIn("There is no Arabic version of en/evil.md", self.cli("translations", self.config, code=None))
 
+    def test_a_look_while_a_check_begins(self):
+        """Another window can begin one between two questions to the store."""
+        self.check()
+        real = Store.runs
+
+        def runs(store, *words, **given):
+            found = real(store, *words, **given)
+            if not started:
+                with Store.open(self.config.parent / ".kazproof") as other:
+                    started.append(other.start_run("audit", "f" * 64, owner="kim").id)
+            return found
+        started: list[str] = []
+        Store.runs = runs
+        self.addCleanup(setattr, Store, "runs", real)
+        self.assertIsNotNone(self.status()["check"])
+        self.assertTrue(started)
+        self.assertEqual(self.status()["interrupted"]["operation"], "audit")
+
     def test_a_folder_in_place_of_a_file_is_refused(self):
         self.assertRaises(InvalidInput, plain_file, self.base / "help", 100)
         self.assertRaises(InvalidInput, plain_file, self.base / "help/en/loans.md", 10)

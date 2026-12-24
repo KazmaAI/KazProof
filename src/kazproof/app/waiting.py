@@ -5,15 +5,33 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 import threading
+import time
 from typing import Any
 
+from ..domain.errors import Cancelled
+
 NAP = 0.1
+ENDED = "stopped, everything that was stored until now is kept"
 _STOP: ContextVar[Callable[[], bool]] = ContextVar("stop", default=lambda: False)
 
 
 def stopped() -> bool:
     """Whether an interface wants the work of this thread to end. It is asked where nothing is lost by ending."""
     return _STOP.get()()
+
+
+def go_on() -> None:
+    """Asked before each step that may take long. It ends the work if an interface wants that."""
+    if stopped():
+        raise Cancelled(ENDED)
+
+
+def rest(seconds: float) -> None:
+    """Wait without missing a stop."""
+    until = time.monotonic() + seconds
+    while (left := until - time.monotonic()) > 0:
+        go_on()
+        time.sleep(min(NAP, left))
 
 
 @contextmanager

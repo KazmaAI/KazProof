@@ -18,9 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
+from kazproof.domain.wire import digest_bytes
 from kazproof.storage import database
 from kazproof.storage.blobs import BlobStore, write_atomic
-from kazproof.storage.recovery import backup, restore
+from kazproof.storage.recovery import backup, looked_at, restore
 from kazproof.storage.store import Store
 from support.records import PROJECT, Clock, claim, occurrence, source
 
@@ -328,6 +329,33 @@ class StoreTests(Workspace):
             change.save(claim("half"))
         self.assertEqual(self.store.get("claim:half").rev, 1)
 
+    def test_a_look_after_a_writer_was_killed_while_it_saved(self):
+        """The half of a change that reached the file has to be undone first, and a look that may not write cannot do that."""
+        self.seed()
+        before = self.store.last_event()
+        self.store.close()
+        script = (
+            "import os, sqlite3, sys\n"
+            "db = sqlite3.connect(sys.argv[1], isolation_level=None)\n"
+            "db.execute('PRAGMA cache_size=5')\n"  # So the change reaches the file before it is complete.
+            "db.execute('BEGIN IMMEDIATE')\n"
+            "db.execute('CREATE TABLE half(x)')\n"
+            "db.executemany('INSERT INTO half VALUES(?)', [('a' * 900,)] * 400)\n"
+            "os._exit(9)\n")
+        path = self.root / "kazproof.sqlite3"
+        result = subprocess.run([sys.executable, "-B", "-c", script, str(path)], capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 9, result.stderr)
+        journal = path.with_name(path.name + "-journal")
+        self.assertTrue(journal.stat().st_size)
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as raw, self.assertRaises(sqlite3.OperationalError):
+            raw.execute("SELECT count(*) FROM event").fetchone()  # The state that this test is about.
+        with Store.open(self.root, readonly=True) as store:
+            self.assertEqual(store.last_event(), before)
+            self.assertFalse(store.problems())
+            with self.assertRaises(sqlite3.OperationalError):
+                store.db.execute("DELETE FROM lookup")  # It is still a look.
+        self.assertFalse(journal.exists())
+
     def test_simultaneous_writers_are_serialized(self):
         self.seed()
         failures, barrier = [], threading.Barrier(4)
@@ -618,6 +646,34 @@ class MigrationTests(Workspace):
         sqlite3.connect(other / "kazproof.sqlite3").execute("CREATE TABLE a(b)").connection.close()
         with self.assertRaises(InvalidInput):
             Store.open(other)
+
+    def test_a_database_that_would_do_more_than_it_is_told(self):
+        """The rules and the views in a database act inside of this program. It accepts only its own."""
+        self.seed()
+        good = self.base / "good"
+        backup(self.store, good)
+        for name, script in {
+            "trigger": "CREATE TRIGGER quiet AFTER INSERT ON run BEGIN DELETE FROM head; END",
+            "own name": "DROP TRIGGER event_update; CREATE TRIGGER event_update AFTER INSERT ON run BEGIN DELETE FROM head; END",
+            "view": "ALTER TABLE run RENAME TO other; CREATE VIEW run AS SELECT * FROM other",
+            "column": "ALTER TABLE head ADD COLUMN more TEXT",
+            "missing": "DROP TABLE lookup",
+        }.items():
+            with self.subTest(name=name):
+                copy = self.base / name
+                shutil.copytree(good, copy)
+                with closing(sqlite3.connect(copy / database.FILE)) as db:
+                    db.executescript(script)
+                meta = json.loads((copy / "backup.json").read_text(encoding="utf-8"))  # Whoever changes a copy can also write its digest.
+                meta["database"] = digest_bytes((copy / database.FILE).read_bytes())
+                (copy / "backup.json").write_text(json.dumps(meta), encoding="utf-8")
+                for readonly in (True, False):
+                    with self.assertRaisesRegex(IntegrityError, "not by this program"):
+                        Store.open(copy, readonly=readonly).close()
+                self.assertEqual(looked_at(copy)["problems"], ["backup database is damaged"])
+                with self.assertRaisesRegex(IntegrityError, "damaged"):
+                    restore(copy, self.base / f"{name}-state")
+                self.assertFalse((self.base / f"{name}-state").exists())
 
 
 class InitTests(unittest.TestCase):
