@@ -15,6 +15,7 @@ from ...domain.errors import Cancelled, Conflict, KazProofError, NotFound
 from ...storage import store
 
 WAITING, KEPT = 16, 100
+RESULTS = 20  # So many of the last results are held. A result of a large project takes many megabytes.
 
 
 @dataclass
@@ -22,23 +23,35 @@ class Job:
     ident: str
     title: str
     work: Callable[[], Any]
+    label: str = ""  # what the page called it, in the language of the person
+    place: str = ""  # address of the page that began it
+    project: str = ""
     state: str = "waiting"
     began: float = 0.0
     ended: float = 0.0
     steps: int = 0
     last: str = ""
+    done: int | None = None
+    whole: int | None = None
     result: Any = None
+    forgotten: bool = False
     error: str = ""
     code: int = 0
     stop: threading.Event = field(default_factory=threading.Event)
 
-    def told(self) -> dict[str, Any]:
+    def brief(self) -> dict[str, Any]:
+        """Everything but the result."""
         seconds = (self.ended or time.monotonic()) - self.began if self.began else 0.0
-        told: dict[str, Any] = {"id": self.ident, "title": self.title, "state": self.state, "seconds": round(seconds, 1), "steps": self.steps, "last": self.last}
-        if self.state == "done":
-            told |= shown(self.result)
+        told: dict[str, Any] = {"id": self.ident, "title": self.title, "label": self.label, "place": self.place, "project": self.project, "state": self.state, "seconds": round(seconds, 1),
+                                "steps": self.steps, "last": self.last, "done": self.done, "whole": self.whole, "stopping": self.stop.is_set() and not self.ended}
         if self.error:
             told |= {"error": self.error, "code": self.code}
+        return told
+
+    def told(self) -> dict[str, Any]:
+        told = self.brief()
+        if told["state"] == "done":
+            told |= {"result": None, "code": self.code, "forgotten": True} if self.forgotten else shown(self.result)
         return told
 
 
@@ -80,13 +93,19 @@ class Jobs:
         if job.stop.is_set():
             raise Cancelled("stopped, everything that was stored until now is kept")
 
-    def start(self, title: str, work: Callable[[], Any]) -> Job:
+    def tell(self, text: str, done: int | None = None, whole: int | None = None) -> None:
+        """What the work does now, and how much of it is done if that is known. Only the work itself can say it."""
+        job = self.current
+        if job is not None and threading.current_thread() is self.worker:
+            job.last, job.done, job.whole = text, done, whole
+
+    def start(self, title: str, work: Callable[[], Any], *, label: str = "", place: str = "", project: str = "") -> Job:
         with self.change:
             if self.closed:
                 raise Conflict("the window is closing")
             if len(self.queue) >= WAITING:
                 raise Conflict(f"{WAITING} pieces of work wait already, wait until one of them has ended")
-            job = Job(secrets.token_urlsafe(9), title, work)
+            job = Job(secrets.token_urlsafe(9), title, work, label, place, project)
             self.jobs[job.ident] = job
             for ident in [k for k, v in self.jobs.items() if v.ended][:max(0, len(self.jobs) - KEPT)]:
                 del self.jobs[ident]
@@ -100,14 +119,25 @@ class Jobs:
                 raise NotFound("this piece of work is not known any more")
             return self.jobs[ident]
 
+    def every(self) -> list[dict[str, Any]]:
+        """All known pieces of work without their results, the oldest first. A page that was loaded again finds its own among them."""
+        with self.change:
+            return [x.brief() for x in self.jobs.values()]
+
+    @staticmethod
+    def _drop(job: Job) -> None:
+        job.stop.set()
+        job.began = job.ended = time.monotonic()
+        job.error, job.code = "stopped before it began", 130
+        job.state = "stopped"
+
     def stop(self, ident: str) -> Job:
         job = self.find(ident)
         with self.change:
             job.stop.set()
             if job in self.queue:
                 self.queue.remove(job)
-                job.state, job.error, job.code = "stopped", "stopped before it began", 130
-                job.began = job.ended = time.monotonic()
+                self._drop(job)
         return job
 
     def busy(self) -> bool:
@@ -127,22 +157,35 @@ class Jobs:
             try:
                 with stoppable(job.stop.is_set):
                     result = job.work()
-            except Cancelled as problem:
-                state, error, code = "stopped", str(problem), 130
-            except (Exception, SystemExit) as problem:  # Any other failure is a defect and must never look like a pass.
+                code = shown(result)["code"]
+            except (Cancelled, KeyboardInterrupt) as problem:
+                state, error, code = "stopped", str(problem) or "stopped", 130
+            except BaseException as problem:  # noqa: BLE001 - any other failure is a defect and must never look like a pass, nor end the worker
                 state, (error, code) = "failed", failure(problem)
             with self.change:
+                job.work = _nothing  # It holds what the request brought.
                 job.result, job.error, job.code, job.ended, job.state = result, error, code, time.monotonic(), state
+                for old in [x for x in self.jobs.values() if x.state == "done" and not x.forgotten][:-RESULTS]:
+                    old.result, old.forgotten = None, True
                 self.current = None
                 self.change.notify_all()
 
-    def close(self, wait: float = 5.0) -> None:
+    def close(self, wait: float = 5.0) -> bool:
+        """Whether all work has ended. What waits never begins, and what runs ends after its next stored step."""
         with self.change:
             self.closed = True
-            self.queue.clear()
+            while self.queue:
+                self._drop(self.queue.popleft())
             if self.current:
                 self.current.stop.set()
             self.change.notify_all()
         self.worker.join(wait)
+        if self.worker.is_alive():
+            return False  # It still listens, so that it ends after its step.
         if self._step in store.LISTENERS:
             store.LISTENERS.remove(self._step)
+        return True
+
+
+def _nothing() -> None:
+    return None
