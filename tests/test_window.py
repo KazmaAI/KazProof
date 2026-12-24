@@ -177,14 +177,35 @@ class DoorTests(WindowCase):
                 lines.append(socket.create_connection(("127.0.0.1", self.port), timeout=60))
                 lines[-1].sendall(b"GET / HTTP/1.1\r\n")
                 self.until(lambda n=n: busy() > n)
-            answer = self.raw(self.head("GET", "/"))
-            self.assertEqual(busy(), server.STRANGERS)
-            self.assertTrue(answer.startswith(b"HTTP/1.1 503 ") and b"try again" in answer, answer)
+            for _ in range(3):  # Whoever has no key cannot keep the person out with requests that never end.
+                self.assertEqual(self.send("POST", "/api/ask/projects.list", b"{}")[0], 200)
+            self.assertGreaterEqual(busy(), server.STRANGERS - 3)
+            self.assertLessEqual(len(self.server.lines), server.LINES)
         finally:
             for line in lines:
                 line.close()
         self.until(lambda: not self.server.lines)
         self.assertEqual(self.send("GET", "/")[0], 200)
+
+    def test_all_places_in_use_by_the_page(self):
+        """Whoever knows the key is never interrupted. The next one is told to come back."""
+        begun, go = threading.Semaphore(0), threading.Event()
+        self.window.actions["wait"] = Action("wait", "", {}, lambda *_: (begun.release(), go.wait(60)) and {})
+        lines = []
+        try:
+            for _ in range(server.LINES):
+                lines.append(socket.create_connection(("127.0.0.1", self.port), timeout=60))
+                lines[-1].sendall(self.head("POST", "/api/ask/wait", "Content-Length: 2", "Connection: close") + b"{}")
+                self.assertTrue(begun.acquire(timeout=60))
+            answer = self.raw(self.head("GET", "/"))
+            self.assertTrue(answer.startswith(b"HTTP/1.1 503 ") and b"try again" in answer, answer)
+            go.set()
+            for line in lines:
+                self.assertTrue(line.recv(1 << 16).startswith(b"HTTP/1.1 200 "))
+        finally:
+            go.set()
+            for line in lines:
+                line.close()
 
     def test_deep_and_strange_json(self):
         for body in (b"[" * 3_000_000, b'{"a":' * 500_000, b'{"project": "a", "project": "b"}', b'{"a": NaN}', b"1" * 100_000, b"\xff\xfe", b"\xef\xbb\xbf{}", b"{} {}"):

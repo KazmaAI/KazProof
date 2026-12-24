@@ -493,11 +493,11 @@ class Local(ThreadingHTTPServer):
                 found.known = found.known or bool(known)
 
     def process_request(self, request: socket.socket, client_address: Any) -> None:
-        """A new caller gets the place of a connection that only waits. If all of them are in use, it is told to come back."""
+        """A new caller gets the place of a connection that only waits, or else of the oldest one that is still asking without the key. Otherwise any program of this computer could keep the person out with requests that never end. If all of them know the key and are in use, it is told to come back."""
         with self.lock:
             strangers = [x for x, line in self.lines.items() if not line.known]
             full = len(strangers) >= STRANGERS or len(self.lines) >= LINES
-            waits = next((x for x in [*strangers, *self.lines] if not self.lines[x].busy), None) if full else None
+            waits = next((x for x in [*strangers, *self.lines] if not self.lines[x].busy), next(iter(strangers), None)) if full else None
             if waits is not None:
                 del self.lines[waits]
                 try:
