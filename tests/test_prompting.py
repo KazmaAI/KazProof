@@ -183,6 +183,11 @@ class ValueTests(PromptCase):
         own.parent.mkdir(parents=True)
         shutil.copyfile(outside, own)
         self.assertIn(own.as_posix(), self.prompt("work", place / "project.toml"))
+        for more in ([], ["--permissions", outside]):  # To explain, nothing is read anew. So the agent does not get to know the file, also if there is one.
+            explained = self.prompt("work", place / "project.toml", "--task", "explain", *more)
+            self.assertNotIn("--permissions", explained)
+            self.assertNotIn(own.as_posix(), explained)
+            self.assertNotIn(outside.as_posix(), explained)
 
     def test_choices_that_do_not_fit(self):
         for words in (["work"], ["work", self.project, "--documents", self.base / "old/guide"], ["work", self.project, "--place", self.base / "n"], ["work", self.project, "--task", "earlier"], ["work", self.project, "--earlier", self.audit],
