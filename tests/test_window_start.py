@@ -679,6 +679,13 @@ class BrowserTests(PageCase):
         self.press("done.review")
         self.page.wait(f"location.hash === '#/project/{self.home.projects()[0]['id']}/review'")
 
+    def test_a_drive_keeps_its_letter_first(self):
+        """Between Arabic words `C:` would turn into `:C`."""
+        self.open("/new", language="ar")
+        self.press("documents.add")
+        self.page.wait("!!document.querySelector('dialog.picker bdi[dir=ltr]')")
+        self.assertRegex(self.page.js("document.querySelector('dialog.picker bdi[dir=ltr]').textContent"), "^([A-Z]:|/)")
+
     def test_next_waits_for_a_folder_that_is_still_looked_at(self):
         """A large folder takes a while. A click on Next in that time must not judge the list without it."""
         self.open("/new")
