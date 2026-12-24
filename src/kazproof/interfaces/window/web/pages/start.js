@@ -179,15 +179,16 @@ function finished(root, app) {
   const { id, folder, found, failed } = done, again = button(app.t("start.done.again"), app.attempt(() => first(app)));
   put(root, title(app.t(failed ? `start.done.${failed}` : "start.done")), el("p", { class: "muted" }, el("bdi", {}, plain(folder))));
   if (failed) { put(root, text(app.t(failed === "stopped" ? "start.done.halted" : "start.done.kept")), failed === "failed" ? reason(done.why) : null, foot(button(app.t("start.done.overview"), () => app.go(`/project/${id}`)), primary(app.t("start.done.again"), app.attempt(() => first(app))))); return; }
-  const points = Object.values(found.points).reduce((a, b) => a + b, 0) + found.findings;
-  const lines = [["start.done.statements", found.statements], ["start.done.points", points], ["start.done.unread", found.unread]];
+  const points = found.findings + found.differences + found.questions; // as many as Review lists
+  const lines = [["start.done.statements", found.statements], ["start.done.points", found.differences], ...[["start.done.findings", found.findings], ["start.done.questions", found.questions]].filter(([, n]) => n), ["start.done.unread", found.unread]];
   put(root, card(el("dl", { class: "numbers" }, lines.map(([key, n]) => el("div", {}, el("dt", {}, app.t(key)), el("dd", {}, app.number(n)))))));
-  put(root, found.statements ? (points ? text(app.t("start.done.look")) : text(app.t("start.done.nothing"))) : el("p", {}, state("warn", app.t("start.done.empty"))));
-  const misfit = found.gaps.some((x) => x.reason === "language"), others = found.gaps.some((x) => x.reason !== "language") || found.unread > found.gaps.length;
+  put(root, found.statements ? (points ? text(app.t(found.differences ? "start.done.look" : "start.done.decide")) : text(app.t("start.done.nothing"))) : el("p", {}, state("warn", app.t("start.done.empty"))));
+  const said = [...found.files.flatMap((x) => (x.why.length ? x.why : [{ reason: "" }])), ...found.gaps], misfit = said.some((x) => x.reason === "language"), others = said.some((x) => x.reason !== "language") || found.unread > found.files.length;
+  const told = (x) => cause(app, { ...x, detail: plain(x.detail) });
   if (misfit) put(root, card(state("warn", app.t("start.done.language")), text(app.t("start.done.language.fix"))));
-  if (found.unread) put(root, card(head(app.t("start.done.gaps")), el("ul", {}, found.gaps.map((x) => el("li", {}, where([x.source, x.subject].filter((y) => y && y !== "*").join(" ")), " ", ...cause(app, { ...x, detail: plain(x.detail) })))), found.unread > found.gaps.length ? muted(app.t("start.done.more", { count: app.number(found.unread - found.gaps.length) })) : null, others ? muted(app.t("start.done.fix")) : null));
+  if (found.unread || found.gaps.length) put(root, card(head(app.t("start.done.gaps")), el("ul", {}, found.files.map((x) => el("li", {}, where(`${x.source}/${x.path}`), " ", x.why.length ? x.why.map((y) => el("div", {}, told(y))) : app.t(`results.state.${x.state}`))), found.gaps.map((x) => el("li", {}, where([x.source, x.subject].filter((y) => y && y !== "*").join(" ")), " ", told(x)))), found.unread > found.files.length ? muted(app.t("start.done.more", { count: app.number(found.unread - found.files.length) })) : null, others ? muted(app.t("start.done.fix")) : null));
   const languages = () => app.go(`/project/${id}/settings/limits`), look = misfit ? button : primary;
-  put(root, foot(again, button(app.t("start.done.overview"), () => app.go(`/project/${id}`)), misfit ? primary(app.t("start.done.languages"), languages) : null, points ? look(app.t("start.done.review"), () => app.go(`/project/${id}/review`)) : null));
+  put(root, foot(again, button(app.t("start.done.overview"), () => app.go(`/project/${id}`)), misfit ? primary(app.t("start.done.languages"), languages) : null, points ? look(app.t(found.differences ? "start.done.review" : "results.review"), () => app.go(`/project/${id}/review`)) : null));
   if (!points && !misfit) { const last = root.lastElementChild.lastElementChild; last.classList.add("primary"); }
 }
 

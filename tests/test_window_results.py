@@ -835,6 +835,23 @@ class PageTests(ResultCase):
         self.assertIn("Go to the corrections", self.page.text(PAGE))
         self.assertNotIn("Show what waits", self.page.text(PAGE))
 
+    def test_the_first_result_counts_as_review_and_the_overview_do(self):
+        """The page said 14 differences and four parts that were not read, Review had other numbers, and the four parts were two files."""
+        self.spoil()
+        self.write("help/en/two.html", "<p>Return a book within 44 days.</p><iframe src='a.html'></iframe><iframe src='b.html'></iframe><img src='c.png'>")
+        for n in range(4):
+            self.write(f"help/en/more-{n}.md", f"# Borrow a book\n\nReturn a book within {40 + n} days.\n")
+        found, told = self.job("projects.first", project=self.id)["result"], self.status()
+        counts = self.ask("review.list", project=self.id, limit=0)["result"]["counts"]
+        self.assertEqual((found["findings"], found["differences"]), (counts["kind"]["finding"], counts["kind"]["comparison"]))
+        self.assertEqual(found["findings"] + found["differences"] + found["questions"], counts["state"]["waiting"])
+        self.assertEqual((found["points"], found["unread"]), (told["waiting"]["relations"], told["unread"]))
+        files = [(x["source"], x["path"]) for x in found["files"]]
+        self.assertEqual((len(files), len(set(files))), (told["unread"],) * 2)
+        self.assertEqual(found["gaps"], [])
+        for x in found["files"]:
+            self.assertEqual([y for n, y in enumerate(x["why"]) if y in x["why"][:n]], [], x["path"])  # Two frames of one line are one reason.
+
     def test_findings_that_wait_are_named_apart_from_the_corrections(self):
         for n in range(3):
             self.write(f"help/en/more-{n}.md", f"# Borrow a book\n\nReturn a book within {40 + n} days.\n")

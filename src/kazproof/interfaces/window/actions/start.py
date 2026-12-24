@@ -8,9 +8,10 @@ import stat
 import sys
 from typing import Any
 
-from ....app import comparing, starting
+from ....app import listing, starting
 from ....app.following import evaluated
 from ....app.outcome import Outcome
+from ....app.overview import TROUBLE
 from ....app.workspace import open_store
 from ....domain.errors import InvalidInput, KazProofError
 from ....permissions import Permissions, load_permissions
@@ -20,7 +21,7 @@ from . import IDENT, PROJECT, Action, Context, name, option, words
 
 SHOWN = 1000  # entries of one folder
 ENDINGS = {"folders": (), "projects": (".toml",), "archives": (".zip",)}  # files that the picker names besides folders
-GAPS = 8  # what could not be read, as examples
+GAPS, REASONS = 8, 3  # what could not be read, as examples, and why for each of them
 
 
 def _projects(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -249,12 +250,15 @@ def _first(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     actor = option("--actor", context.actor)
     context.run("init", PROJECT, actor)
     compared = context.run("compare", PROJECT, actor)
-    audited = context.run("audit", PROJECT, "--no-snapshot", actor)
-    points = {k: sum(x.get(k, 0) for x in compared.result["totals"].values()) for k in comparing.WORK}
-    gaps = [x for x in compared.diagnostics if x.get("reason")]
-    state = audited.result["state"]
-    return {"points": {k: n for k, n in points.items() if n}, "repeated": len(compared.result["duplicates"]), "statements": sum(state["occurrences"].values()), "findings": state["findings"].get("open", 0),
-            "gaps": [{k: str(x.get(k, "")) for k in ("source", "subject", "reason", "detail")} for x in gaps[:GAPS]], "unread": len(gaps)}
+    state = context.run("audit", PROJECT, "--no-snapshot", actor).result["state"]
+    waits = context.run("status", PROJECT).result["waiting"]  # The numbers of the overview and of the list in Review.
+    differences = waits["kinds"].get("comparison", 0)
+    found = context.run("documents", PROJECT, *(option("--state", x) for x in TROUBLE), option("--limit", listing.MOST)).result
+    files = [{"source": x["source"], "path": x["path"], "state": x["state"], "why": [y for n, y in enumerate(x["why"]) if y not in x["why"][:n]][:REASONS]} for x in found["documents"]]
+    own = lambda x: any(x["source"] == f["source"] and (x["subject"] == f["path"] or x["subject"].startswith(f"{f['path']} ")) for f in files)  # noqa: E731
+    gaps = [x for x in ({k: str(x.get(k, "")) for k in ("source", "subject", "reason", "detail")} for x in compared.diagnostics if x.get("reason")) if not own(x)]
+    return {"points": waits["relations"], "repeated": len(compared.result["duplicates"]), "statements": sum(state["occurrences"].values()), "findings": waits["findings"], "differences": differences,
+            "questions": waits["decide"] - waits["findings"] - differences, "files": files[:GAPS], "unread": found["total"], "gaps": [] if found["left"] else gaps[:GAPS]}
 
 
 def _permit(context: Context, given: Mapping[str, Any]) -> Outcome:
