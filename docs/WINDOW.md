@@ -108,7 +108,7 @@ Now you have a state on which two people agreed. When a document has changed, ch
 
 - Text, web pages, PDF, Word, Excel and PowerPoint files can be read. [What KazProof reads in them](FILES.md) says more.
 - Two languages. Tick both at **Languages of the documents**. Put Arabic documents into a folder with the name `ar`, or give a file a name such as `page.ar.docx`. Then list your own names for things in **Settings** under **Words in several languages**. KazProof does not know them, and it finds more pairs with them.
-- The check stays incomplete. This is usual, and the page **Overview** names the reasons. One of them is **Statements without evidence**. Nobody has confirmed yet what these statements rest on, so KazProof does not count them as right. In the window you can only see them. To name their evidence, somebody uses [a command](FIRST-STEPS.md#3-compare-the-documents).
+- The check stays incomplete. This is usual, and the page **Overview** names the reasons. One of them is **Statements without evidence**. Nobody has confirmed yet what these statements rest on, so KazProof does not count them as right. Choose this line, open a statement and choose **Name the evidence**. Then choose the file and the place that shows it. The page says what the next check makes of it.
 - You want to approve although something is open. Choose **Approved provisionally**, a last day and a reason. The approval then says what was open.
 - Another day. Some rules begin or end on a date. KazProof judges for the day on which you made the project. On a later day, tick **Judge the documents for today** before you choose **Check now**.
 
@@ -134,7 +134,7 @@ The first two are always there. The next eight belong to the open project.
 
 ### Review
 
-**Review** shows what waits for a decision, one piece after the other. You confirm a finding, choose **Postpone** or choose **Accept for a time**. **Other decisions** and **Not possible now** show the rest, with the reasons. Each decision needs a reason and stays in the history. Your documents stay as they are.
+**Review** shows what waits for a decision, one piece after the other. You confirm a finding, choose **Postpone** or choose **Accept for a time**. **Other decisions** and **Not possible now** show the rest, with the reasons. Each decision needs a reason and stays in the history. Under **Show or change the evidence** you see what a statement rests on, name more or remove it. Your documents stay as they are.
 
 ### Corrections
 
@@ -239,6 +239,7 @@ The buttons run the commands of the console, so both give the same answers and f
 | --- | --- |
 | **Check now** | `kazproof audit` |
 | **Confirm the difference** | `kazproof review accept` |
+| **Save the evidence** | `kazproof review link` |
 | **Propose a correction** | `kazproof fix propose` |
 | **Freeze this state** | `kazproof baseline freeze` |
 | **Make the report** | `kazproof report` |
