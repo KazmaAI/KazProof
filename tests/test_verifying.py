@@ -160,6 +160,15 @@ class ClosingTests(VerifyCase):
         self.assertIn("Old and new words of the correction: Approved\n", english)
         self.assertEqual({(x["words_before"], x["words_after"]) for x in rows}, {(DAYS, NEW)})
         self.assertEqual([(w["before"], w["after"]) for x in sarif for w in x["words"]], [(DAYS, NEW)] * 3)
+        left = ("This place still has to follow.", "ما زال هذا الموضع بحاجة إلى التصحيح.")
+        self.assertEqual([page.count(x) for page, x in zip((english, arabic), left)], [0, 0])  # Nobody has begun.
+        self.corrected(self.names[0])
+        self.fix("applied", cause)
+        self.cli("watch", self.config, code=None)
+        _, english, arabic, _, _ = told()
+        for page, x in zip((english, arabic), left):
+            lines = [line for line in page.splitlines() if NEW in line and DAYS in line]
+            self.assertEqual({name: [x in line for line in lines if name in line] for name in self.names}, {name: [name != self.names[0]] for name in self.names})
         self.corrected()
         self.fix("applied", cause)
         self.fix("verify", cause)

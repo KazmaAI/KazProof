@@ -194,6 +194,22 @@ class DetailTests(unittest.TestCase):
         some = share(self.report, rule(self.names[1:], DETAILS))  # Whoever may not know one of the sources gets no word about it.
         self.assertLess(sum(bool(c.correction and c.correction.words) for c in some.causes), len(full))
 
+    def test_the_words_of_a_correction_name_nobody(self):
+        """New words are a text like every other: a name, an ID or another source in them is not told."""
+        cause = next(c for c in self.report.causes if c.correction and c.correction.words)
+        person, hidden = cause.correction.editor, self.names[1]
+
+        def words(text: str, sources: list[str], *without: str) -> list[str]:
+            fix = replace(cause.correction, words=(replace(cause.correction.words[0], after=text),))
+            changed = replace(self.report, causes=tuple(replace(c, correction=fix) if c is cause else c for c in self.report.causes))
+            shown = share(changed, rule(sources, [x for x in DETAILS if x not in without]))
+            return [x.after for c in shown.causes if c.correction for x in c.correction.words if x.after.startswith("Ask")]
+        self.assertEqual((words(f"Ask {person}.", self.names), words(f"Ask {person}.", self.names, "people")), ([f"Ask {person}."], []))
+        self.assertEqual(words("Ask finding:0123456789ab.", self.names), ["Ask finding:0123456789ab."])
+        self.assertNotIn("finding:0123456789ab", " ".join(words("Ask finding:0123456789ab.", self.names, "ids")))
+        others = [x for x in self.names if x != hidden]
+        self.assertEqual((words("Ask.", others), words(f"Ask {hidden}/a.md.", others)), (["Ask."], []))
+
     def test_the_name_of_the_folder_stays_inside(self):
         self.assertNotIn("folder-inside", everything(share(replace(self.report, name="folder-inside"), rule(self.names, DETAILS))))
 
