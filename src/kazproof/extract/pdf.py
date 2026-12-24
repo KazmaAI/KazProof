@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .direction import RIGHT
-from .layout import Block, Note, Sheet, Word, arrange, write
+from .layout import Block, Note, Sheet, Word, arrange, write, leftward, rows
 from .pdf_content import ARTIFACT, Area, Drawn, Matrix, Painter, Picture, Run, around, spoken
 from .pdf_fonts import UNKNOWN
 from .pdf_objects import File, Ref, Stream
@@ -366,8 +366,9 @@ def _structure(file: File, leaves: list[Leaf], left: Counter[str]) -> tuple[list
 
 
 def _leftward(leaf: Leaf) -> bool:
-    text = "".join(w.text for level in leaf.levels for w, mark in zip(level.words, level.marks) if mark != ARTIFACT)
-    return 2 * len(RIGHT.findall(text)) > sum(map(str.isalpha, text))
+    """Whether the page is read to the left."""
+    words = [w for level in leaf.levels for w, mark in zip(level.words, level.marks) if mark != ARTIFACT]
+    return any(RIGHT.search(w.text) for w in words) and leftward(rows(words))
 
 
 def _rest(leaf: Leaf, parts: dict[Key, Part], covered: bool, left: Counter[str]) -> list[Sheet]:

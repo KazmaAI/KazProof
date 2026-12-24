@@ -636,9 +636,9 @@ class _Page:
         return Place(page=self.number, box=_around(boxes) if boxes else None)
 
     def blocks(self) -> list[Block]:
-        letters = "".join(w.text for w in [*(w for x in self.lines for w in x.words), *(w for g in self.grids for _, _, cell in g.cells.values() for w in cell)])
-        leftward = len(RIGHT.findall(letters))
-        self.mixed, self.right = leftward > 0, 2 * leftward > len(_LETTER.findall(letters))
+        lines_ = [x.words for x in self.lines] + [line for g in self.grids for line in rows(w for _, _, cell in g.cells.values() for w in cell)]
+        self.mixed = any(RIGHT.search(w.text) for line in lines_ for w in line)
+        self.right = self.mixed and leftward(lines_)
         lines = self.lines + [Line((), g) for g in self.grids]
         lines.sort(key=lambda x: x.base if not x.solid else x.top + 0.8 * x.size)
         found = self._flow(lines, 0)
@@ -758,6 +758,8 @@ class _Page:
             if max(b - a for a, b in gutters) < 3 * lines[0].size:
                 return None
             return [b for c in order for b in self._column(parts[c])]
+        if both == 1 and max(b - a for a, b in gutters) < 1.5 * self.unit:  # One wide blank above or below lines that are shorter.
+            return None
         flats = [y for y, a, b in self.flat if lines[0].top - self.unit < y < lines[-1].bottom + self.unit and b - a > 0.6 * (max(x.right for x in lines) - min(x.left for x in lines))]
         inside = any(all(b <= low or a >= high for low, high in gutters) for line in lines for a, b in _gaps(line))  # A gap that other rows do not have.
         groups = None if inside else self._table_rows(lines, cells, flats, order[0])
@@ -906,7 +908,7 @@ class _Page:
         return line.words[-1] if self.right and (self.mixed and self._leans([line]) or not self.mixed) else line.words[0]
 
     def _start(self, line: Line) -> float:
-        return -line.right if self.right else line.left
+        return -line.right if self.right and not line.code else line.left
 
     @staticmethod
     def _mark(word: Word) -> tuple[str, int | None] | None:
@@ -1085,20 +1087,44 @@ def leans(lines: Sequence[Line], right: bool) -> bool:
     begin, end = "".join(last[0].drawn).lstrip(_QUOTES)[:1], ("".join(last[-1].drawn) or last[-1].text).rstrip(_QUOTES)[-1:]
     if 2 * leftward > letters:
         return not (end and end in _TERMINAL and last[-1].drawn and begin not in _TERMINAL and not _starts_mark(last[-1].text))
-    if begin and begin in _TERMINAL and not (end and end in _TERMINAL):
-        return True
-    if all(w.code for w in words) or end and end in _TERMINAL and last[-1].drawn or len(words) > 1 and all(w.tied == 3 for x in lines for w in x.words[1:]):
-        return False
     drawn = ["".join(w.drawn) or w.text for w in words]
+    if begin and begin in _TERMINAL and not (end and end in _TERMINAL) or _crossed(["".join("".join(w.drawn) or w.text for w in x.words) for x in lines]):
+        return True
+    if all(w.code for w in words) or end and end in _TERMINAL and last[-1].drawn or not leftward and len(words) > 1 and all(w.tied == 3 for x in lines for w in x.words[1:]):
+        return False
     commas = sum(x[-1:] in _PAUSES for x in drawn) - sum(x[:1] in _PAUSES for x in drawn)
     if commas:  # They stand at the end of a word, and that is on its right only if the line runs to the right.
         return commas < 0
     return bool(leftward) or sum(bool(_LETTER.search(w.text)) for w in words) < FEW
 
 
+def leftward(lines: Sequence[Sequence[Word]]) -> bool:
+    """Whether a page is read to the left. A manual can hold more foreign letters than its own, and then the side on which its lines begin tells it."""
+    text = "".join(w.text for line in lines for w in line if not w.code)
+    own, letters = len(RIGHT.findall(text)), len(_LETTER.findall(text))
+    if 2 * own > letters or 8 * own < letters:
+        return 2 * own > letters
+    spans = [(line[0].box[0], line[-1].box[2], max(w.size for w in line)) for line in lines if line and not all(w.code for w in line)]
+    left, right = min(x[0] for x in spans), max(x[1] for x in spans)
+    ragged = [(a - left < 1.5 * size, right - b < 1.5 * size) for a, b, size in spans]
+    return sum(b and not a for a, b in ragged) > sum(a and not b for a, b in ragged)
+
+
+def _crossed(lines: Sequence[str]) -> bool:
+    """Whether a pair of brackets is closed before it is opened, seen from the left. That happens only in a line to the left."""
+    for opening, closing in ("«»", "()", "[]"):
+        for drawn in lines:
+            at = drawn.find(closing)
+            if at >= 0 and opening not in drawn[:at] and opening in drawn[at:] and drawn.count(opening) == drawn.count(closing):
+                return True
+    begin = next((n for n, x in enumerate(lines) if x.endswith("«") and x.count("«") > x.count("»")), len(lines))
+    return any(x.startswith("»") and x.count("»") > x.count("«") for x in lines[begin + 1:])
+
+
 def _leads(line: Line) -> bool:
     """Whether dots lead from the text of a line to the number of a page."""
-    return any(_DOTS.search(w.text) for w in line.words) or sum(w.text in (".", "·", "…") for w in line.words) > 3
+    alone = [w.text in (".", "·", "…") for w in line.words]
+    return any(_DOTS.search(w.text) for w in line.words) or any(all(alone[n:n + 4]) for n in range(len(alone) - 3))
 
 
 def _roman(text: str) -> int:
@@ -1125,9 +1151,20 @@ def _around(boxes: Sequence[Area]) -> Box:
 
 
 def _signs(words: Sequence[Word]) -> list[Sign]:
+    """Code runs to the right as a whole, so it counts as drawn in one go."""
     found: list[Sign] = []
     part = 1
+    code = [w.code and bool(w.drawn) and not RIGHT.search(w.text) for w in words]
     for n, word in enumerate(words):
+        if code[n]:
+            if n and code[n - 1] and word.tied in (0, 3):
+                found.append(Sign(" ", "WS", n, -part)) if not word.glued else None
+            else:
+                part += 1
+                if n and not word.glued:
+                    found.append(Sign(" ", "WS", n))
+            found += [Sign(sign, kind(sign), n, -part) for piece in word.drawn for sign in piece]
+            continue
         if n:
             if not word.glued:
                 own = 0
@@ -1136,7 +1173,7 @@ def _signs(words: Sequence[Word]) -> list[Sign]:
                     own = part
                 elif word.tied:
                     own = part if word.tied & 1 else part + 1
-                own = 0 if word.loose else own
+                own = 0 if word.loose or code[n - 1] else own
                 found.append(Sign(" ", "WS", n, own))
             if word.tied != 3:
                 part += 1
@@ -1149,13 +1186,46 @@ def _signs(words: Sequence[Word]) -> list[Sign]:
     return found
 
 
-def ordered(words: Sequence[Word], right: bool, turned: bool, context: str) -> tuple[list[tuple[str, Word]], str, list[int]]:
+def _foreign(line: Line) -> bool:
+    """Whether a line to the left begins with a foreign word."""
+    for word in reversed(line.words):
+        letters = [x for x in ("".join(word.drawn) or word.text) if x.isalpha()]
+        if letters:
+            return not RIGHT.match(letters[-1])
+    return False
+
+
+def _quoted(lines: Sequence[Line], right: bool, turned: bool) -> tuple[Sequence[Line], str, str]:
+    """A quotation can run in another direction than its marks. Then the marks do not stand where its lines would have them, and are read on their own."""
+    if not lines or not all(line.words and line.words[0].drawn and line.words[-1].drawn for line in (lines[0], lines[-1])):
+        return lines, "", ""
+    first, last = lines[0].words, lines[-1].words
+    if right:
+        begin, end, marks = first[0].drawn[0][:1], last[-1].drawn[-1][-1:], ("“", "”")
+    else:
+        begin, end, marks = first[-1].drawn[-1][-1:], last[0].drawn[0][:1], ("»", "«") if turned else ("«", "»")
+    if (begin, end) != marks or not any(RIGHT.search(w.text) for line in lines for w in line.words) or sum(x in piece for line in lines for w in line.words for piece in w.drawn for x in marks) > 2:
+        return lines, "", ""
+    kept = [list(line.words) for line in lines]
+    for row, at, side in ((0, 0 if right else -1, right), (-1, -1 if right else 0, not right)):
+        word = kept[row][at]
+        drawn = (word.drawn[0][1:], *word.drawn[1:]) if side else (*word.drawn[:-1], word.drawn[-1][:-1])
+        if not "".join(drawn):
+            return lines, "", ""
+        kept[row][at] = replace(word, drawn=tuple(x for x in drawn if x), text=word.text.replace(marks[row], "", 1))
+    found = [Line(words) for words in kept]
+    for new, old in zip(found, lines):
+        new.page = old.page
+    return found, "«" if not right else "“", "»" if not right else "”"
+
+
+def ordered(words: Sequence[Word], right: bool, turned: bool, context: str, onward: bool = False) -> tuple[list[tuple[str, Word]], str, list[int]]:
     """The words of one line in the order of reading, with their blanks. A word whose signs do not stand together is given in parts."""
     signs = _signs(words)
     if len(signs) > SIGNS:
         return [(w.text if not n else " " + w.text, w) for n, w in enumerate(words[::-1] if right else words)], context, list(range(len(words)))
     reader = Reader(signs, turned)
-    found, context = reader.left(0, len(signs), context) if right else reader.right(0, len(signs))
+    found, context = reader.left(0, len(signs), context, onward) if right else reader.right(0, len(signs))
     pieces: list[tuple[str, Word]] = []
     held, at = "", -1
     for sign in found:
@@ -1193,15 +1263,16 @@ class Speaker:
         """The text of lines that belong together. `before` is what they go on from, on another page or in another column."""
         found = before if before is not None else []
         context = "R" if right else "L"
-        for line in lines:
+        lines, opened, closed = _quoted(lines, right, turned)
+        for n, line in enumerate(lines):
             page = line.page or page
             words, fresh = line.words, len(found)
             if right or any(RIGHT.search(w.text) for w in words):
-                pieces, context, unsure = ordered(words, right, turned, context)
+                pieces, context, unsure = ordered(words, right, turned, context, right and n + 1 < len(lines) and _foreign(lines[n + 1]))
                 if unsure:
-                    self._unsure([words[n] for n in sorted(set(unsure))], page, right)
+                    self._unsure([words[k] for k in sorted(set(unsure))], page, right)
             else:
-                pieces = [(w.text if w.glued or not n else " " + w.text, w) for n, w in enumerate(words)]
+                pieces = [(w.text if w.glued or not k else " " + w.text, w) for k, w in enumerate(words)]
             leads = _leads(line)
             self.scribe.leave("lines of dots before the number of a page", int(leads))
             for text, word in pieces:
@@ -1211,8 +1282,12 @@ class Speaker:
                     text = _small(text, word, line, found)
                 box = word.place or word.box
                 found.append(Piece(text, Place("", page, (round(box[0]), round(box[1]), round(box[2]), round(box[3])), word.confidence), word.code))
+            if opened and not n and fresh < len(found):
+                found[fresh] = replace(found[fresh], text=opened + found[fresh].text)
             if fresh and fresh < len(found):
                 self._join(found, fresh)
+        if closed and found:
+            found[-1] = replace(found[-1], text=found[-1].text + closed)
         return found
 
     def _unsure(self, words: Sequence[Word], page: int, right: bool) -> None:

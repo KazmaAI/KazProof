@@ -20,6 +20,11 @@ bytes requests users x""".split())
 _OPENING, _CLOSING = "([{<«‹⟨", ")]}>»›⟩"
 TURNED = str.maketrans(_OPENING + _CLOSING, _CLOSING + _OPENING)
 _AFTER = "%٪‰"
+_QUOTED = "\"'"
+_BEFORE = "-@$~="  # They begin a name or an option, and never end one.
+_CLOSES = "…,;:!?"
+_STOPS = (",", ";", ":", "،", "؛", "؟")
+_DOTTED = re.compile("[A-Z]+|[a-z]{1,12}")  # .NET, .env
 _SIGNS = ("-", "\u2212", "+")
 _BRACKETS = frozenset(_OPENING + _CLOSING)
 _NUMBERS = ("EN", "AN")
@@ -61,15 +66,21 @@ class Reader:
     def __init__(self, signs: Sequence[Sign], turned: bool = False):
         self.signs, self.turned = signs, turned
         self.unsure: list[int] = []
+        self.come = self.go = -1  # where foreign words come from the line before, and where they go on
         self.mixed = {s.part for s in signs if s.kind in _LEFTWARD}  # A whole line in one go says nothing about its order.
         parts = Counter(s.part for s in signs)
         self.single = {part for part, count in parts.items() if count == 1}  # Nor do signs that were all drawn one by one.
 
     # Lines to the left -----------------------------------------------------------------------
 
-    def left(self, low: int, high: int, context: str) -> tuple[list[Sign], str]:
-        """The signs in the order of reading, and the direction of the last letter. That decides how a number on the next line would stand."""
+    def left(self, low: int, high: int, context: str, onward: bool = False) -> tuple[list[Sign], str]:
+        """The signs in the order of reading, and the direction of the last letter. That decides how a number on the next line would stand.
+        `onward` says that the next line begins with a foreign letter. Foreign words that go on from line to line keep the signs at the ends of their lines."""
         signs, found, at = self.signs, [], high - 1
+        self.come, self.go = high if context == "L" and high == len(signs) and low == 0 else -1, low if onward else -1
+        if (self.come >= 0 or onward) and not any(s.kind in _BACKWARD for s in signs[low:high]) and any(s.kind == "L" for s in signs[low:high]):
+            start, stop = low + self._loose(low, high, low), high - self._loose(low, high, high - 1)
+            return [*map(self._turn, reversed(signs[stop:high])), *signs[start:stop], *map(self._turn, reversed(signs[low:start]))], "L"
         while at >= low:
             if signs[at].kind in _LEFTWARD:
                 found.append(signs[at])
@@ -94,13 +105,16 @@ class Reader:
                     atoms[-1] = (atoms[-1][0], n + 1)
                 else:
                     atoms.append((n, n + 1))
-        joins, foreign = self._joins(atoms, high)
+        joins, foreign = self._joins(atoms, low, high)
         at, last = high, len(atoms) - 1
         while last >= 0:
             first = last
             while first and (joins[first - 1] if joins[first - 1] is not None else self._number(atoms[first - 1][1], atoms[first][0], context)):
                 first -= 1
             start, stop = self._edges(atoms[first - 1][1] if first else low, atoms[first][0], atoms[last][1], at, context, bool(first))
+            if foreign[last] or any(foreign[first:last]):
+                stop = at - self._loose(low, high, at - 1) if at == self.come else stop
+                start = low + self._loose(low, high, low) if not first and low == self.go else start
             found += [self._turn(s) for s in reversed(signs[stop:at])]
             found += signs[start:stop]
             if foreign[last] or any(foreign[first:last]):
@@ -108,7 +122,15 @@ class Reader:
             at, last = start, first - 1
         return found + [self._turn(s) for s in reversed(signs[low:at])], context
 
-    def _joins(self, atoms: Sequence[tuple[int, int]], high: int) -> tuple[list[bool | None], list[bool]]:
+    def _loose(self, low: int, high: int, at: int) -> bool:
+        """Whether a bracket at the end of foreign words has no partner among them. Then it belongs to the text around them."""
+        sign = self.signs[at].text
+        if self.signs[at].whole or sign not in _BRACKETS or sign in "<>" or not self.turned and sign in (_OPENING if at == low else _CLOSING):
+            return False
+        texts = [s.text for s in self.signs[low:high]]
+        return texts.count(sign) > texts.count(sign.translate(TURNED))
+
+    def _joins(self, atoms: Sequence[tuple[int, int]], low: int, high: int) -> tuple[list[bool | None], list[bool]]:
         """Whether each foreign word or number comes before its right neighbour. `None` leaves two numbers to the sign between them. Also, which of them stand among foreign letters."""
         signs = self.signs
         joins: list[bool | None] = []
@@ -120,7 +142,13 @@ class Reader:
                 continue
             before = atoms[n - 1][1]
             here, there = signs[start].kind, signs[before - 1].kind
-            split = self._split(atoms[0][0], before, start, high)
+            split = self._split(atoms[0][0] if self.turned else low, before, start, high)
+            gap = "".join(s.text for s in signs[before:start])
+            if here == "L" and gap[-2:-1] == " " and gap[-1] in _STOPS and not self._together(start - 1, start):
+                split = True  # The end of a sentence to the left, and what follows it stands on its left.
+            elif here == "L" and gap[-2:] == " ." and self._apart(before - 1, start) is None and not _DOTTED.fullmatch(self._ahead(start)):
+                self.unsure += [signs[before - 1].word, signs[start].word]
+            more = high == self.come or any(s.kind == "L" for s in signs[start:atoms[-1][1]])
             joined: bool | None
             if all(self._together(k, k + 1) for k in range(before - 1, start)):
                 joined = True
@@ -129,6 +157,8 @@ class Reader:
             elif here == "L":
                 apart = self._apart(before - 1, start)
                 joined = not split if apart is None else not apart
+            elif more and not split and self._apart(before - 1, start) is None:
+                joined = True  # A number with foreign words on its right runs with them.
             elif foreign[-1]:
                 apart = self._apart(before - 1, start)
                 near = not any(s.text == " " for s in signs[before:start])  # One name, such as `plan-7`.
@@ -146,8 +176,12 @@ class Reader:
         signs, word = self.signs, self.signs[start]
         if word.whole:
             return any(word.text.count(b) > word.text.count(a) for a, b in zip(_OPENING, _CLOSING))
+        if not any(s.text == " " for s in signs[before:start]):  # One word, such as `<b>/docs`.
+            return False
         for n in range(before, start):
             sign = signs[n].text
+            if signs[n - 1].text == signs[n + 1].text == " ":  # It stands alone, as in `a > b`.
+                continue
             if sign in _OPENING and not any(s.text == _CLOSING[_OPENING.index(sign)] for s in signs[start:high]):
                 return True
             if sign in _CLOSING and not self._opened(low, before, _OPENING[_CLOSING.index(sign)], sign):
@@ -167,11 +201,23 @@ class Reader:
             return None
         return any(s.part not in (parts[0], parts[-1]) for s in [x for x in between if x.text == " "] or between)
 
+    def _other(self, a: int, b: int) -> bool:
+        """Whether two signs were surely drawn in different goes."""
+        a, b = self.signs[a].part, self.signs[b].part
+        return a != b and 0 not in (a, b) and not self.mixed.intersection((a, b))
+
     def _word(self, stop: int) -> str:
         signs, start = self.signs, stop - 1
         while not signs[start].whole and start and signs[start - 1].kind == "L":
             start -= 1
         return "".join(s.text for s in signs[start:stop]).strip(".,;:()،؛")
+
+    def _ahead(self, start: int) -> str:
+        """The word that begins here."""
+        stop = start
+        while stop < len(self.signs) and self.signs[stop].text != " ":
+            stop += 1
+        return "".join(s.text for s in self.signs[start:stop]).strip(".,;:()،؛")
 
     def _unit(self, stop: int) -> bool:
         """Whether the word that ends here is a unit, such as `GB`."""
@@ -195,15 +241,30 @@ class Reader:
         first, last = signs[start].kind, signs[stop - 1].kind
         while stop < high and self._together(stop - 1, stop):
             stop += 1
+        while start > low and not self.turned and signs[start - 1].text in _OPENING:  # In a text to the left, such a pair would be closed first.
+            end = self._closed(start, high, signs[start - 1].text)
+            if end > stop:
+                break
+            start, stop = start - 1, max(stop, end + 1)
         while stop < high:
             text = signs[stop].text
             opening = _OPENING[_CLOSING.index(text)] if text in _CLOSING else ""
+            if text in _QUOTED and stop + 1 < high and signs[stop + 1].text in _CLOSING and self._opened(start, stop, _OPENING[_CLOSING.index(signs[stop + 1].text)], signs[stop + 1].text):
+                stop += 2
+                continue
             if text in _AFTER and last in _NUMBERS or opening and self._opened(start, stop, opening, text) or kind(text[:1]) == "ET" and last == "EN" and context != "AL":
                 stop += 1
+            elif last == "L" and (text in _CLOSES or text == "." and sum(s.text == " " for s in signs[start:stop]) > 1) and (stop + 1 == high or signs[stop + 1].text == " " or signs[stop + 1].text in _BRACKETS) \
+                    and not self._other(stop - 1, stop):  # No text begins with it, so it ends the foreign words.
+                stop += 1
+                break
             else:
                 break
         while start > low and self._together(start - 1, start):
             start -= 1
+        if first == "L" or any(s.kind == "L" for s in signs[start:stop]):
+            while start > low and signs[start - 1].text in _BEFORE and not self._other(start - 1, start):
+                start -= 1
         while start > low and first in _NUMBERS:
             text = signs[start - 1].text
             alone = start - 1 == low and not more or start - 1 > low and signs[start - 2].text == " "
@@ -214,9 +275,18 @@ class Reader:
                 break
         return start, stop
 
+    def _closed(self, start: int, high: int, opening: str) -> int:
+        """Where a bracket ends that stands before this sign. Without an end, the answer is far away."""
+        closing, depth = _CLOSING[_OPENING.index(opening)], 1
+        for n in range(start, min(high, start + 200)):
+            depth += (self.signs[n].text == opening) - (self.signs[n].text == closing)
+            if not depth:
+                return n
+        return high + 1
+
     def _opened(self, start: int, stop: int, opening: str, closing: str) -> bool:
-        """Whether a bracket was opened among these signs, behind the first letter."""
-        depth, letters = 0, False
+        """Whether a bracket was opened among these signs. If only its shape is known, it counts behind the first letter."""
+        depth, letters = 0, not self.turned
         for sign in self.signs[start:stop]:
             letters = letters or sign.kind == "L"
             if letters:
