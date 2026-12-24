@@ -73,12 +73,18 @@ class Browser:
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         told = Path(self.profile, "DevToolsActivePort")
         for _ in range(300):
-            if told.is_file() and told.read_text().count("\n"):
-                break
+            try:
+                if told.read_text().count("\n"):
+                    break
+            except OSError:
+                pass  # It is not there yet, or the browser still writes it.
             time.sleep(0.1)
-        port = told.read_text().split("\n")[0]
-        self.port = port
-        self._begin(width, height, dark)
+        try:
+            self.port = told.read_text().split("\n")[0]
+            self._begin(width, height, dark)
+        except BaseException:
+            self.process.kill()  # Nobody can close what never began.
+            raise
 
     def _begin(self, width: int, height: int, dark: bool) -> None:
         with urlopen(Request(f"http://127.0.0.1:{self.port}/json/new?about:blank", method="PUT"), timeout=30) as answer:

@@ -53,7 +53,7 @@ def console(*args: object) -> tuple[int, dict]:
 def linked(config: Path) -> None:
     """Every statement gets its setting. No rule can compare all of them, so a person did it once."""
     for said in console("statements", config)[1]["statements"]:
-        key = DAYS if "Records are kept" in said["text"] or "تُحفظ" in said["text"] else ROWS if "500" in said["text"] else SIZE if "MB" in said["text"] else ""
+        key = DAYS if "are kept for" in said["text"] or "تُحفظ" in said["text"] else ROWS if "500" in said["text"] else SIZE if "MB" in said["text"] else ""
         if key:
             code, told = console("review", "link", config, said["claim"], "--question", "behavior", "--source", "product", "--path", "settings.toml", "--key", key, *(["--limit", "maximum"] if key != DAYS else []), "--reason", "The setting", "--actor", "sam")
             assert code != 4, told
@@ -564,8 +564,8 @@ class PageTests(CorrectCase):
         page.click("button.primary", "Verify the correction")
         self.says("The same check finds the mistake there")
         self.says("What was not checked")
-        page.click(".crumb button")
-        page.click(".steps button[data-step=done]")
+        page.click(".crumb a")
+        page.click(".stages button[data-step=done]")
         self.says("Records are kept for 30 days.")
         self.assertEqual({m["status"] for m in self.see("cause", cause=self.see("list")["causes"][0]["id"])["cause"]["members"]}, {"closed"})
         self.calm()
@@ -616,18 +616,43 @@ class PageTests(CorrectCase):
         self.assertIn(["new", "+", "تُحفظ السجلات لمدة 14 يومًا.", "rtl"], lines)
         self.assertIn(["old", "−", "Records are kept for **30** days.", "ltr"], lines)
 
-    def test_the_comparison_of_words(self):
-        """What is shown is always the whole text of both sides, also for texts that are too long to compare word by word."""
-        self.open()
-        self.page.js("import('/pages/correct.js').then(m => { window.difference = m.difference; })")
-        for before, now, gone, new in (("Records are kept for 30 days.", "Records are kept for 14 days.", ["30"], ["14"]), ("لمدة 30 يومًا", "لمدة 7 أيام", ["30 يومًا"], ["7 أيام"]), ("", "a b", [], ["a b"]), ("a", "", ["a"], []), ("a b", "a b", [], []),
-                                       ("a\nb", "a c\nb", [], [" c"]), ("<b>x</b>", "<i>x</i>", ["b", "b"], ["i", "i"])):
-            told = self.page.js(f"window.difference({json.dumps(before)}, {json.dumps(now)})")
-            self.assertEqual(["".join(x["text"] for x in side) for side in told], [before, now])
-            self.assertEqual([[x["text"] for x in side if not x["kept"]] for side in told], [gone, new], before)
-        long = self.page.js("(() => { const a = Array.from({length: 20000}, (_, i) => `w${i * 7 % 1000}`), b = [...a]; b[5] = 'x'; b[19990] = 'y'; const t = performance.now(), d = window.difference(a.join(' '), b.join(' ')); return [performance.now() - t, d[0].map(p => p.text).join('') === a.join(' '), d[1].map(p => p.text).join('') === b.join(' ')]; })()")
-        self.assertEqual(long[1:], [True, True])
-        self.assertLess(long[0], 3000)
+    def test_what_a_verification_proves(self):
+        """A check that finds the old mistake proves something. The page says so for the former state, and never the opposite."""
+        fix = self.approved()
+        self.change()
+        self.edit("help/en/keep.md", "**14**", "**15**")
+        self.do("applied", id=fix["id"])
+        self.open(f"/fix/{fix['id']}")
+        bad = "[...document.querySelectorAll('.item')].find(x => x.innerText.includes('help/en/keep.md')).innerText"
+        self.assertNotIn("Not changed", self.page.js(bad))  # It was changed, and not well.
+        self.assertIn("Still open", self.page.js(bad))
+        told = "[...document.querySelectorAll('details dt')].filter(x => ['New state', 'Former state'].includes(x.textContent)).map(x => [x.textContent, x.nextElementSibling.firstChild.textContent])"
+        self.person("Ann")
+        self.do("verify", fix=fix["id"], reason="Read")
+        self.open(f"/fix/{fix['id']}")
+        self.assertEqual(self.page.js(told), [["New state", "Did not pass its verification"], ["Former state", "The same check finds the mistake there"]])
+        self.edit("help/en/keep.md", "**15**", "**14**")
+        self.person("Lee")
+        again = self.do("applied", id=fix["cause"], summary="Now right")["fix"]
+        self.person("Ann")
+        self.assertTrue(self.do("verify", fix=again["id"], reason="Read")["verified"])
+        self.open(f"/fix/{again['id']}")
+        self.assertEqual(self.page.js(told)[:2], [["New state", "Verified"], ["Former state", "The same check finds the mistake there"]])
+
+    def test_a_long_text_is_folded_and_not_cut(self):
+        """What stays the same in a very long sentence is folded, and one click shows all of it."""
+        said = f"Records of {'very ' * 200}old customers are kept for 30 days."
+        self.write("help/en/long.md", f"# Old customers\n\n{said}\n")
+        for command in ("snapshot", "extract"):
+            console(command, self.config)
+        linked(self.config)
+        console("audit", self.config)
+        fix = self.fix()
+        self.open(f"/fix/{fix['id']}")
+        side = "[...document.querySelectorAll('.side[data-kind=old] .words')].find(w => w.innerText.includes('old customers'))"
+        self.assertLess(len(self.page.js(f"{side}.innerText")), 120)
+        self.assertEqual(self.page.js(f"(() => {{ const w = {side}; w.querySelector('button').click(); return w.textContent; }})()"), said)
+        self.assertLessEqual(self.page.js("document.documentElement.scrollWidth"), 1280)
 
     def test_download_and_copy(self):
         fix, folder = self.approved(ROWS), self.base / "down"
@@ -643,7 +668,7 @@ class PageTests(CorrectCase):
             time.sleep(0.05)
         self.assertEqual((folder / "help.patch").read_text(encoding="utf-8"), self.see("fix", fix=fix["id"])["fix"]["patches"]["help"])
         self.page.click("button", "Copy the new words")
-        self.assertIn(self.page.wait("document.querySelector('.item [role=status]').innerText"), ("The words are copied.", "The words are marked. Copy them with Ctrl+C."))
+        self.page.wait("[...document.querySelectorAll('.item button')].some(b => ['Copied', 'Not copied'].includes(b.innerText.trim()))")
         self.calm()
 
     def test_words_of_a_person(self):
@@ -663,12 +688,12 @@ class PageTests(CorrectCase):
         self.fix()
         self.open()
         page = self.page
-        self.assertEqual(page.js("[...document.querySelectorAll('.steps button')].map(b => b.querySelector('strong').innerText)"), ["3", "0", "1", "0", "0"])
-        page.click(".steps button[data-step=approve]")
+        self.assertEqual(page.js("[...document.querySelectorAll('.stages button')].map(b => b.querySelector('strong').innerText)"), ["3", "0", "1", "0", "0"])
+        page.click(".stages button[data-step=approve]")
         self.assertEqual(page.js("[document.querySelectorAll('.item').length, document.activeElement.dataset.step, document.activeElement.ariaPressed]"), [1, "approve", "true"])
         page.click(".filters input")  # Lee wrote it, so there is nothing for Lee in this step.
         self.says("Nothing here fits what you chose.")
-        page.click("#page button", "Show everything")
+        page.click(".card button", "Show everything")
         page.wait("document.querySelectorAll('.item').length === 4")
         self.calm()
 

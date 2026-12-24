@@ -1,5 +1,5 @@
 // Causes and corrections. The program decides who may do what, and the page says it before the click.
-import { el, button, primary, link, row, card, tag, state, quote, code, title, head, muted, text, field, input, select } from "../parts.js";
+import { el, button, primary, link, to, row, card, tag, state, quote, code, title, head, muted, text, field, input, area, select, details, empty, filters, copy, differ, lost } from "../parts.js";
 
 const STEPS = ["group", "words", "approve", "change", "check"];
 const OPEN = ["candidate", "confirmed", "disputed", "proposal"];
@@ -26,15 +26,13 @@ function mine(cause) {
   return key === "disputed" ? !cause.partial : ["approve", "check"].includes(step) ? !cause.fix.own : true;
 }
 
-const to = (app, kind, id) => `/project/${app.project}/correct/${kind}/${id}`;
+const front = (app) => `/project/${app.project}/correct`;
+const at = (app, kind, id) => `${front(app)}/${kind}/${id}`;
 const own = (value, given = {}) => el("p", { dir: "auto", ...given }, value);
 const sides = (app, values = SIDES) => values.map((x) => [x, app.t(`correct.owner.${x}`)]);
 const severity = (app, value) => tag(app.t(`correct.severity.${value}`), value.toLowerCase());
-const day = (value) => value.slice(0, 10);
-// A moment on the clock of this person, written as the reports write a date.
-const moment = (value) => new Intl.DateTimeFormat("sv-SE", { dateStyle: "short", timeStyle: "short" }).format(new Date(value));
-const more = (label, ...children) => el("details", {}, el("summary", {}, label), el("div", { class: "inside" }, children));
-const tail = (app, value) => (value ? el("time", { class: "muted", dateTime: value }, app.t("correct.on", { date: moment(value) })) : null);
+const day = (value) => value.slice(0, 10); // The program ends a wait at the begin of this day in UTC.
+const tail = (app, value) => (value ? el("span", { class: "muted" }, app.time(value)) : null);
 
 // A long list begins with its first members. The rest is one click away and is never left out silently.
 function many(app, items, show, count = MANY) {
@@ -49,23 +47,24 @@ function many(app, items, show, count = MANY) {
 class Missing extends Error {} // Something is not chosen or written yet. Nothing was sent.
 // A refusal is shown in the words of the program, at the place of the click. What somebody typed stays.
 function refused(app, problem) {
+  if (problem.kind === "gone" || problem.kind === "earlier") return state("error", problem.message); // Nobody can say whether it was done.
   const kind = problem.code === 130 ? "stopped" : problem.code === 4 ? "broken" : "refused";
-  return el("div", { class: "refused" }, state(kind === "stopped" ? "warn" : "error", app.t(`correct.${kind}`)), quote(problem.message), muted(app.t(`correct.${kind}.next`)), link(app.t("correct.overview"), () => app.go(`/project/${app.project}`)));
+  return el("div", { class: "refused" }, state(kind === "stopped" ? "warn" : "error", app.t(`correct.${kind}`)), quote(problem.message, { lang: "en", dir: "ltr" }), muted(app.t(`correct.${kind}.next`)), to(app.t("correct.overview"), `/project/${app.project}`));
 }
 // Fields, one button, and the answer below it. The button stays off after a success, until the page shows the new state, so a second click does nothing.
 function decision(app, { fields = [], needs = [], label, act, main = true, off = false }) {
   const told = el("div", { role: "alert" });
   const send = (main ? primary : button)(label, async () => {
-    const empty = needs.filter((x) => !x.value.trim());
-    for (const x of needs) x.setAttribute("aria-invalid", String(empty.includes(x)));
-    if (empty.length) { told.replaceChildren(state("warn", app.t("correct.fill"))); empty[0].focus(); return; }
+    const gaps = needs.filter((x) => !x.value.trim());
+    for (const x of needs) x.setAttribute("aria-invalid", String(gaps.includes(x)));
+    if (gaps.length) { told.replaceChildren(state("warn", app.t("correct.fill"))); gaps[0].focus(); return; }
     send.disabled = true;
     told.replaceChildren();
-    try { await act(); } catch (problem) { console.warn(problem); told.replaceChildren(problem instanceof Missing ? state("warn", problem.message) : refused(app, problem)); send.disabled = false; }
+    try { await act(); } catch (problem) { console.warn(problem); told.replaceChildren(problem instanceof Missing ? state("warn", problem.message) : refused(app, problem)); send.disabled = false; if (lost()) send.focus(); }
   }, { disabled: off });
   return el("div", { class: "decision" }, fields, row(send), told);
 }
-const words = (value = "", rows = 2) => { const box = el("textarea", { rows, dir: "auto" }); box.value = value; return box; };
+const words = (value = "", rows = 2) => area(value, { rows });
 function why(app, hint = app.t("correct.reason.hint")) { const box = words(); return [box, field(app.t("correct.reason"), box, hint)]; }
 const run = (app, name, given, told) => app.start(`correct.${name}`, { project: app.project, ...given }, { title: app.t(told) });
 const after = (app, path, told) => { app.go(path); app.say(app.t(told)); };
@@ -79,51 +78,22 @@ const elsewhere = (app, told) => el("div", {}, state("off", app.t(told)), muted(
 
 // The difference --------------------------------------------------------------------------------------------------
 
-const PIECES = /\s+|[\p{L}\p{M}\p{N}_]+|[^\s\p{L}\p{M}\p{N}_]/gu;
-// Which words of two texts are not in the other one. Very long texts are only compared at their edges.
-export function difference(before, now) {
-  const a = before.match(PIECES) ?? [], b = now.match(PIECES) ?? [];
-  let first = 0, last = 0;
-  while (first < a.length && first < b.length && a[first] === b[first]) first++;
-  while (last < a.length - first && last < b.length - first && a[a.length - 1 - last] === b[b.length - 1 - last]) last++;
-  const x = a.slice(first, a.length - last), y = b.slice(first, b.length - last), wide = y.length + 1;
-  const same = [new Set(), new Set()];
-  if (x.length * y.length <= 250000) {
-    const best = new Uint32Array((x.length + 1) * wide);
-    for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) best[i * wide + j] = x[i] === y[j] ? best[(i + 1) * wide + j + 1] + 1 : Math.max(best[(i + 1) * wide + j], best[i * wide + j + 1]);
-    for (let i = 0, j = 0; i < x.length && j < y.length;) {
-      if (x[i] === y[j]) { same[0].add(i++); same[1].add(j++); } else if (best[(i + 1) * wide + j] >= best[i * wide + j + 1]) i++; else j++;
-    }
-  }
-  return [a, b].map((all, side) => {
-    const parts = [];
-    all.forEach((piece, n) => {
-      const kept = n < first || n >= all.length - last || same[side].has(n - first);
-      if (parts.at(-1)?.kept === kept) parts.at(-1).text += piece; else parts.push({ kept, text: piece });
-    });
-    // A blank between two changed words belongs to them, or every word gets a mark of its own.
-    return parts.reduce((done, part, n) => {
-      const joins = part.kept && !part.text.trim() && done.length && n < parts.length - 1;
-      if (done.length && (joins || part.kept === done.at(-1).kept)) done.at(-1).text += part.text; else done.push({ ...part });
-      return done;
-    }, []);
-  });
-}
 const LONG = 320;
-function marked(app, parts, mark) {
-  return parts.map((part, n) => {
-    if (!part.kept) return el(mark, {}, part.text);
-    if (part.text.length <= LONG) return part.text;
-    const [start, end] = [n ? part.text.slice(0, 80) : "", n < parts.length - 1 ? part.text.slice(-80) : ""];
-    const box = el("span", {}, start, el("button", { type: "button", class: "gapped", "aria-label": app.t("correct.whole"), title: app.t("correct.whole"), on: { click: () => box.replaceChildren(part.text) } }, "…"), end);
+// The words of one side. A long stretch that stays the same is folded, and one click shows it.
+function marked(app, found, kind) {
+  const parts = found.filter(([x]) => x === "same" || x === kind);
+  return parts.map(([x, value], n) => {
+    if (x !== "same") return el(kind === "gone" ? "del" : "ins", {}, value);
+    if (value.length <= LONG) return value;
+    const box = el("span", {}, n ? value.slice(0, 80) : "", el("button", { type: "button", class: "small gapped", "aria-label": app.t("correct.whole"), title: app.t("correct.whole"), on: { click: () => box.replaceChildren(value) } }, "…"), n < parts.length - 1 ? value.slice(-80) : "");
     return box;
   });
 }
 // Old and new, each with a sign, a word and its own direction.
 function change(app, before, now) {
-  const [old, fresh] = difference(before, now);
+  const found = differ(before, now);
   const side = (sign, label, kind, body) => el("div", { class: "side", data: { kind } }, el("span", { class: "sign", "aria-hidden": "true" }, sign), el("span", { class: "label" }, app.t(label)), el("div", { class: "words", dir: "auto" }, body));
-  return el("div", { class: "change" }, side("−", "correct.before", "old", now ? marked(app, old, "del") : before), now ? side("+", "correct.after", "new", marked(app, fresh, "ins")) : null);
+  return el("div", { class: "change" }, side("−", "correct.before", "old", now ? marked(app, found, "gone") : before), now ? side("+", "correct.after", "new", marked(app, found, "new")) : null);
 }
 // The lines of a patch. Every line keeps its own direction, and its sign stands apart from it.
 function lines(app, patch) {
@@ -156,10 +126,10 @@ async function overview(root, app) {
   all.sort((a, b) => RANK.indexOf(a.severity) - RANK.indexOf(b.severity) || b.findings.length - a.findings.length);
   root.append(title(app.t("correct.title")), muted(app.t("correct.about")), never(app));
   if (!all.length) {
-    root.append(card(head(app.t("correct.empty")), text(app.t("correct.empty.why")), row(primary(app.t("correct.overview"), () => app.go(`/project/${app.project}`)))));
+    root.append(empty(app.t("correct.empty"), app.t("correct.empty.why"), primary(app.t("correct.overview"), () => app.go(`/project/${app.project}`))));
     return;
   }
-  const list = el("div", {}), top = el("div", { class: "steps", role: "group", "aria-label": app.t("correct.way") });
+  const list = el("div", {}), top = el("div", { class: "stages", role: "group", "aria-label": app.t("correct.way") });
   const owners = [...new Set(all.map((x) => x.owner))];
   if (chosen.owner && !owners.includes(chosen.owner)) chosen.owner = "";
   const fill = () => {
@@ -171,31 +141,30 @@ async function overview(root, app) {
       el("span", { class: "dot", "aria-hidden": "true" }, STEPS.includes(x) ? String(n + 1) : x === "done" ? "✓" : "○"), el("span", {}, app.t(`correct.step.${x}`)), el("strong", {}, app.number(parts[x]?.length ?? 0)))));
     const shown = chosen.step ? [chosen.step] : [...STEPS, "later"];
     const found = shown.filter((x) => parts[x]);
-    list.replaceChildren(...(found.length ? found.map((x) => el("section", {}, head(app.t(`correct.step.${x}`)), muted(app.t(`correct.step.${x}.about`)), many(app, parts[x], (c) => short(app, c), 30))) : [card(text(app.t(chosen.step || chosen.owner || chosen.mine ? "correct.nothing" : "correct.nothing.open")), chosen.step || chosen.owner || chosen.mine ? row(button(app.t("correct.all"), () => { Object.assign(chosen, { step: "", owner: "", mine: false }); app.go(`/project/${app.project}/correct`); })) : null)]));
+    list.replaceChildren(...(found.length ? found.map((x) => el("section", {}, head(app.t(`correct.step.${x}`)), muted(app.t(`correct.step.${x}.about`)), many(app, parts[x], (c) => short(app, c), 30))) : [card(text(app.t(chosen.step || chosen.owner || chosen.mine ? "correct.nothing" : "correct.nothing.open")), chosen.step || chosen.owner || chosen.mine ? row(button(app.t("correct.all"), () => { Object.assign(chosen, { step: "", owner: "", mine: false }); app.go(front(app)); })) : null)]));
   };
-  const who = select([["", app.t("correct.owner.all")], ...sides(app, owners)], chosen.owner, { on: { change: (e) => { chosen.owner = e.target.value; fill(); } } });
-  const only = el("input", { type: "checkbox", checked: chosen.mine, on: { change: (e) => { chosen.mine = e.target.checked; fill(); } } });
-  root.append(top, el("div", { class: "filters" }, field(app.t("correct.owner"), who), el("label", { class: "tick" }, only, app.t("correct.mine"))), list);
+  const who = { name: "owner", label: app.t("correct.owner"), all: app.t("correct.owner.all"), choices: sides(app, owners) }, only = { name: "mine", label: app.t("correct.mine"), tick: true };
+  root.append(top, filters([who, only], (now) => { Object.assign(chosen, now); fill(); }, chosen), list);
   fill();
 }
 
 function short(app, cause) {
-  const [step, key] = standing(cause), open = () => app.go(to(app, "cause", cause.id));
+  const [step, key] = standing(cause), open = () => app.go(at(app, "cause", cause.id));
   const fix = cause.fix && !["group", "words"].includes(step);
   return el("div", { class: "card item" }, row(severity(app, cause.severity), el("span", { class: "muted" }, app.t("correct.counts", { findings: app.number(cause.findings.length), places: app.number(cause.places.length) })), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) }))),
     el("h3", { dir: "auto" }, cause.title), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null,
     text(app.t(`correct.next.${key}`)), ["approve", "check"].includes(step) && cause.fix.own ? state("off", app.t("correct.other")) : null,
-    row(button(app.t(fix ? "correct.open.fix" : "correct.open.cause"), fix ? () => app.go(to(app, "fix", cause.fix.id)) : open), fix ? link(app.t("correct.open.cause"), open) : null));
+    row(button(app.t(fix ? "correct.open.fix" : "correct.open.cause"), fix ? () => app.go(at(app, "fix", cause.fix.id)) : open), fix ? to(app.t("correct.open.cause"), at(app, "cause", cause.id)) : null));
 }
 
 // One cause -------------------------------------------------------------------------------------------------------
 
-const back = (app) => el("div", { class: "crumb" }, link(app.t("correct.back"), () => app.go(`/project/${app.project}/correct`)));
-const past = (app, rows, kind) => more(app.t("correct.history"), el("ol", { class: "past" }, [...rows].reverse().map((x) => el("li", {}, el("strong", {}, app.t(`correct.${kind}.${x.status}`)), " · ", el("bdi", {}, x.actor), " · ", tail(app, x.at), x.reason ? own(x.reason, { class: "muted" }) : null))));
+const back = (app) => el("div", { class: "crumb" }, to(app.t("correct.back"), front(app)));
+const past = (app, rows, kind) => details(app.t("correct.history"), el("ol", { class: "past" }, [...rows].reverse().map((x) => el("li", {}, el("strong", {}, app.t(`correct.${kind}.${x.status}`)), " · ", el("bdi", {}, x.actor), " · ", tail(app, x.at), x.reason ? own(x.reason, { class: "muted" }) : null))));
 
 async function oneCause(root, app, id) {
   const [{ cause }, { causes, proposals }] = await Promise.all([app.ask("correct.cause", { project: app.project, cause: id }), app.ask("correct.list", { project: app.project })]);
-  const [step, key] = standing(cause), here = to(app, "cause", cause.id);
+  const [step, key] = standing(cause), here = at(app, "cause", cause.id);
   const next = card(head(app.t("correct.next")), text(app.t(`correct.next.${key}`)));
   root.append(back(app), el("h1", { dir: "auto" }, cause.title), row(severity(app, cause.severity), tag(app.t(`correct.cause.${cause.status}`), "info"), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) })), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null),
     step === "done" && key !== "resolved" ? "" : way(app, step), next);
@@ -203,7 +172,7 @@ async function oneCause(root, app, id) {
   else if (["proposal", "one"].includes(key)) next.append(agree(app, cause, here));
   else if (key === "disputed") next.append(settle(app, cause, here));
   else if (step === "words") next.append(prepare(app, cause));
-  else if (cause.fix) next.append(row(primary(app.t("correct.open.fix"), () => app.go(to(app, "fix", cause.fix.id)))));
+  else if (cause.fix) next.append(row(primary(app.t("correct.open.fix"), () => app.go(at(app, "fix", cause.fix.id)))));
   if (step === "done" && cause.reason) next.append(own(cause.reason, { class: "muted" }));
   root.append(card(head(app.t("correct.why")), own(cause.mechanism), head(app.t("correct.remedy")), own(cause.remedy)));
   if (cause.same.length && OPEN.includes(cause.status)) root.append(card(state("warn", app.t("correct.same")), app.person ? joining(app, cause.id, cause.same, here, "correct.same.join") : null));
@@ -214,7 +183,7 @@ async function oneCause(root, app, id) {
   }
 }
 
-const seeing = (app, finding) => link(app.t("correct.problem.open"), () => app.go(`/project/${app.project}/review/finding/${finding}`));
+const seeing = (app, finding) => to(app.t("correct.problem.open"), `/project/${app.project}/review/finding/${finding}`);
 const problem = (app, found) => el("div", { class: "card item" }, row(severity(app, found.severity), el("span", { class: "muted" }, app.t(`correct.finding.${found.status}`)), found.until ? el("span", { class: "muted" }, app.t("correct.until", { day: day(found.until) })) : null),
   many(app, found.places, (p) => [code(p.place), p.text ? quote(p.text) : null], 5), found.places.every((p) => !p.text) && found.actual ? own(found.actual) : null, seeing(app, found.id));
 
@@ -237,14 +206,14 @@ function described(app, cause, fresh = false) {
 }
 
 function agree(app, cause, here) {
-  if (cause.joins) return el("div", {}, text(app.t("correct.joins")), row(link(app.t("correct.joins.see"), () => app.go(to(app, "cause", cause.joins)))), joining(app, cause.joins, [cause.id], to(app, "cause", cause.joins), "correct.joins.do"));
+  if (cause.joins) return el("div", {}, text(app.t("correct.joins")), row(to(app.t("correct.joins.see"), at(app, "cause", cause.joins))), joining(app, cause.joins, [cause.id], at(app, "cause", cause.joins), "correct.joins.do"));
   const [box, asked] = why(app), told = described(app, cause), other = el("div", { hidden: true }, muted(app.t("correct.part.words")), told.fields);
   const [boxes, list] = choice(app, cause.members, () => { other.hidden = boxes.every((x) => x.checked); }, true);
   return decision(app, { fields: [cause.status === "proposal" && cause.members.length > 1 ? el("fieldset", {}, el("legend", {}, app.t("correct.part")), list) : null, other, asked], needs: [box], label: app.t(cause.members.length > 1 ? "correct.agree" : "correct.agree.one"),
     act: async () => {
       const taken = some(app, boxes), whole = taken.length === boxes.length;
       const done = await run(app, "confirm", { ids: whole ? [cause.id] : taken, ...(whole ? {} : told.given()), reason: box.value }, "correct.doing.save");
-      after(app, to(app, "cause", done.outcome.result.causes[0].id), "correct.done.agree");
+      after(app, at(app, "cause", done.outcome.result.causes[0].id), "correct.done.agree");
     } });
 }
 
@@ -262,45 +231,45 @@ function prepare(app, cause, first = true) {
   const go = async (name, given, told) => {
     const done = await run(app, name, given, told), fix = done.outcome.result.fix;
     if (name === "applied") results.set(fix.id, fix);
-    after(app, to(app, "fix", fix.id), name === "applied" ? "correct.done.applied" : "correct.done.propose");
+    after(app, at(app, "fix", fix.id), name === "applied" ? "correct.done.applied" : "correct.done.propose");
   };
   return el("div", {}, muted(app.t("correct.prepare.duty", { person: app.person })),
     decision(app, { label: app.t(cause.fix ? "correct.prepare.again" : "correct.prepare"), main: first, act: () => go("propose", { cause: cause.id }, "correct.doing.propose") }),
-    first && more(app.t("correct.already"), muted(app.t("correct.already.how", { person: app.person })), decision(app, { label: app.t("correct.already.do"), main: false, act: () => go("applied", { id: cause.id }, "correct.doing.look") })));
+    first && details(app.t("correct.already"), muted(app.t("correct.already.how", { person: app.person })), decision(app, { label: app.t("correct.already.do"), main: false, act: () => go("applied", { id: cause.id }, "correct.doing.look") })));
 }
 
 function alterations(app, cause, causes, proposals, here) {
   const save = (name, given, told) => async () => { await run(app, name, { cause: cause.id, ...given() }, "correct.doing.save"); after(app, here, told); };
   const parts = [], busy = () => state("warn", app.t("correct.busy"));
-  if (cause.status !== "disputed") parts.push(more(app.t("correct.assign"), muted(app.t("correct.assign.about")), owner(app, cause, here, false), head(app.t("correct.dispute")), muted(app.t("correct.dispute.about")), owner(app, cause, here, true)));
+  if (cause.status !== "disputed") parts.push(details(app.t("correct.assign"), muted(app.t("correct.assign.about")), owner(app, cause, here, false), head(app.t("correct.dispute")), muted(app.t("correct.dispute.about")), owner(app, cause, here, true)));
   // A date: the findings open again on that day.
   const [late, askedLate] = why(app), until = el("input", { type: "date", min: new Date(Date.now() + 864e5).toISOString().slice(0, 10) });
-  if (cause.own) parts.push(more(app.t("correct.wait"), elsewhere(app, "correct.wait.own")));
-  else parts.push(more(app.t("correct.wait"), muted(app.t("correct.wait.about")), decision(app, { fields: [field(app.t("correct.wait.day"), until), askedLate], needs: [until, late], main: false, label: app.t("correct.wait.do"), act: save("wait", () => ({ until: until.value, reason: late.value }), "correct.done.wait") }),
+  if (cause.own) parts.push(details(app.t("correct.wait"), elsewhere(app, "correct.wait.own")));
+  else parts.push(details(app.t("correct.wait"), muted(app.t("correct.wait.about")), decision(app, { fields: [field(app.t("correct.wait.day"), until), askedLate], needs: [until, late], main: false, label: app.t("correct.wait.do"), act: save("wait", () => ({ until: until.value, reason: late.value }), "correct.done.wait") }),
     cause.until ? (() => { const [box, asked] = why(app); return decision(app, { fields: [asked], needs: [box], main: false, label: app.t("correct.wait.end"), act: save("wait", () => ({ reason: box.value }), "correct.done.on") }); })() : null));
   if (cause.status === "confirmed") {
     const told = described(app, cause), [box, asked] = why(app);
-    parts.push(more(app.t("correct.reword"), decision(app, { fields: [told.fields, asked], needs: [...told.needs, box], main: false, label: app.t("correct.save"), act: async () => { await run(app, "confirm", { ids: [cause.id], ...told.given(), reason: box.value }, "correct.doing.save"); after(app, here, "correct.done.save"); } })));
+    parts.push(details(app.t("correct.reword"), decision(app, { fields: [told.fields, asked], needs: [...told.needs, box], main: false, label: app.t("correct.save"), act: async () => { await run(app, "confirm", { ids: [cause.id], ...told.given(), reason: box.value }, "correct.doing.save"); after(app, here, "correct.done.save"); } })));
   }
   const free = proposals.filter((x) => !cause.same.includes(x.id));
   if (free.length) {
     const pick = select(free.map((x) => [x.id, `${x.title.slice(0, 90)} (${app.number(x.findings.length)})`]), free[0].id), [box, asked] = why(app);
-    parts.push(more(app.t("correct.add"), muted(app.t("correct.add.about")), decision(app, { fields: [field(app.t("correct.add.which"), pick), asked], needs: [box], main: false, label: app.t("correct.same.join"), act: save("join", () => ({ findings: [pick.value], reason: box.value }), "correct.done.join") })));
+    parts.push(details(app.t("correct.add"), muted(app.t("correct.add.about")), decision(app, { fields: [field(app.t("correct.add.which"), pick), asked], needs: [box], main: false, label: app.t("correct.same.join"), act: save("join", () => ({ findings: [pick.value], reason: box.value }), "correct.done.join") })));
   }
   if (cause.status === "disputed") return parts;
   const others = causes.filter((x) => x.id !== cause.id && x.status === "confirmed");
   if (others.length) {
     const pick = select(others.map((x) => [x.id, x.title.slice(0, 90)]), others[0].id), [box, asked] = why(app), told = described(app, cause);
-    parts.push(more(app.t("correct.merge"), cause.busy ? busy() : [muted(app.t("correct.merge.about")), decision(app, { fields: [field(app.t("correct.merge.which"), pick), told.fields, asked], needs: [...told.needs, box], main: false, label: app.t("correct.merge.do"),
-      act: async () => { const done = await run(app, "merge", { causes: [cause.id, pick.value], ...told.given(), reason: box.value }, "correct.doing.save"); after(app, to(app, "cause", done.outcome.result.causes[0].id), "correct.done.merge"); } })]));
+    parts.push(details(app.t("correct.merge"), cause.busy ? busy() : [muted(app.t("correct.merge.about")), decision(app, { fields: [field(app.t("correct.merge.which"), pick), told.fields, asked], needs: [...told.needs, box], main: false, label: app.t("correct.merge.do"),
+      act: async () => { const done = await run(app, "merge", { causes: [cause.id, pick.value], ...told.given(), reason: box.value }, "correct.doing.save"); after(app, at(app, "cause", done.outcome.result.causes[0].id), "correct.done.merge"); } })]));
   }
   if (cause.members.length > 1) {
     const [boxes, list] = choice(app, cause.members, null, false), told = described(app, cause, true), [box, asked] = why(app);
-    parts.push(more(app.t("correct.split"), cause.busy ? busy() : [muted(app.t("correct.split.about")), decision(app, { fields: [el("fieldset", {}, el("legend", {}, app.t("correct.split.which")), list), told.fields, asked], needs: [...told.needs, box], main: false, label: app.t("correct.split.do"),
-      act: async () => { const done = await run(app, "split", { cause: cause.id, findings: some(app, boxes), ...told.given(), reason: box.value }, "correct.doing.save"); after(app, to(app, "cause", done.outcome.result.causes[0].id), "correct.done.split"); } })]));
+    parts.push(details(app.t("correct.split"), cause.busy ? busy() : [muted(app.t("correct.split.about")), decision(app, { fields: [el("fieldset", {}, el("legend", {}, app.t("correct.split.which")), list), told.fields, asked], needs: [...told.needs, box], main: false, label: app.t("correct.split.do"),
+      act: async () => { const done = await run(app, "split", { cause: cause.id, findings: some(app, boxes), ...told.given(), reason: box.value }, "correct.doing.save"); after(app, at(app, "cause", done.outcome.result.causes[0].id), "correct.done.split"); } })]));
   }
   const [box, asked] = why(app);
-  parts.push(more(app.t("correct.apart"), cause.busy ? busy() : [muted(app.t("correct.apart.about")), decision(app, { fields: [asked], needs: [box], main: false, label: app.t("correct.apart"), act: async () => { await run(app, "withdraw", { cause: cause.id, reason: box.value }, "correct.doing.save"); after(app, `/project/${app.project}/correct`, "correct.done.apart"); } })]));
+  parts.push(details(app.t("correct.apart"), cause.busy ? busy() : [muted(app.t("correct.apart.about")), decision(app, { fields: [asked], needs: [box], main: false, label: app.t("correct.apart"), act: async () => { await run(app, "withdraw", { cause: cause.id, reason: box.value }, "correct.doing.save"); after(app, front(app), "correct.done.apart"); } })]));
   return parts;
 }
 
@@ -309,11 +278,11 @@ function alterations(app, cause, causes, proposals, here) {
 async function oneFix(root, app, id) {
   const { fix } = await app.ask("correct.fix", { project: app.project, fix: id });
   const { cause } = await app.ask("correct.cause", { project: app.project, cause: fix.cause });
-  const [step] = standing({ ...cause, fix }), here = to(app, "fix", fix.id), seen = results.get(fix.id);
+  const [step] = standing({ ...cause, fix }), here = at(app, "fix", fix.id), seen = results.get(fix.id);
   const found = seen?.revision === fix.revision ? seen : null;
   const next = card(head(app.t("correct.next")), text(app.t(`correct.next.${fix.status === "verified" ? "verified" : fix.status}`)));
   root.append(back(app), el("h1", { dir: "auto" }, fix.title), row(severity(app, cause.severity), tag(app.t(`correct.fix.${fix.status}`), { verified: "good", failed: "high", reopened: "high" }[fix.status] ?? "info"), el("span", { class: "muted" }, app.t("correct.by"), " ", el("bdi", {}, fix.editor)),
-    fix.approved_by ? el("span", { class: "muted" }, app.t("correct.approved"), " ", el("bdi", {}, fix.approved_by)) : null, fix.verifier ? el("span", { class: "muted" }, app.t("correct.verified"), " ", el("bdi", {}, fix.verifier)) : null, link(app.t("correct.open.cause"), () => app.go(to(app, "cause", cause.id)))),
+    fix.approved_by ? el("span", { class: "muted" }, app.t("correct.approved"), " ", el("bdi", {}, fix.approved_by)) : null, fix.verifier ? el("span", { class: "muted" }, app.t("correct.verified"), " ", el("bdi", {}, fix.verifier)) : null, to(app.t("correct.open.cause"), at(app, "cause", cause.id))),
     way(app, step), next);
   if (["rejected", "failed", "reopened"].includes(fix.status) && fix.reason) next.append(quote(fix.reason));
   if (step !== "done" && !app.person) next.append(unnamed(app));
@@ -335,7 +304,7 @@ async function oneFix(root, app, id) {
   if (worse.length) root.append(card(state("warn", app.t("correct.worse")), muted(app.t("correct.worse.about")), many(app, worse, (x) => [x.places.map((p) => code(p)), own(x.title), x.reason !== x.title ? own(x.reason, { class: "muted" }) : null])));
   if (late.length) root.append(card(state("off", app.t("correct.late")), many(app, late.flatMap((x) => x.places), (x) => code(x))));
   if (fix.claims.length) root.append(card(state("warn", app.t("correct.claims")), muted(app.t("correct.claims.about")), many(app, fix.claims, (x) => [code(x.file), x.after ? change(app, x.before, x.after) : own(x.before), x.note ? own(x.note, { class: "muted" }) : null])));
-  if (Object.keys(fix.patches).length) root.append(more(app.t("correct.files"), muted(app.t("correct.files.about")), row(download(app, fix)), Object.values(fix.patches).map((x) => lines(app, x))));
+  if (Object.keys(fix.patches).length) root.append(details(app.t("correct.files"), muted(app.t("correct.files.about")), row(download(app, fix)), Object.values(fix.patches).map((x) => lines(app, x))));
   for (const x of [...fix.verifications].reverse()) root.append(proof(app, x));
   root.append(past(app, fix.history, "fix"));
 }
@@ -351,18 +320,15 @@ function alike(places) {
 }
 const TONES = { settled: "ok", changed: "ok", right: "ok", gone: "ok", wrong: "error", open: "off", publish: "off" };
 function place(app, group, texts, trial) {
-  const one = group[0], told = el("span", { role: "status", class: "muted" });
+  const one = group[0];
   const box = el("div", { class: "card item" }, row(state(TONES[one.state] ?? "warn", app.t(`correct.place.${one.state}`))), many(app, group, (x) => code(x.place), 8), one.before || one.after ? change(app, one.before, one.after) : null, one.note ? own(one.note, { class: "muted" }) : null);
   if (trial && !one.after) box.append(text(app.t(`correct.place.${one.state}.next`)));
-  if (one.after) box.append(row(button(app.t("correct.copy"), async () => {
-    try { await navigator.clipboard.writeText(one.after); told.textContent = app.t("correct.copied"); }
-    catch { getSelection().selectAllChildren(box.querySelector('.side[data-kind="new"] .words')); told.textContent = app.t("correct.marked"); }
-  }), told));
+  if (one.after) box.append(row(copy(one.after, app.t("correct.copy"))));
   if (texts && one.passage) {
-    const area = words(one.words || one.passage, 3);
-    area.dataset.passage = one.passage.replace(/\r\n/g, "\n");
-    for (const x of group) texts.set(x.occurrence.split("@")[0], area);
-    const part = more(app.t("correct.own"), field(app.t("correct.own.field"), area, app.t("correct.own.hint")));
+    const mine = words(one.words || one.passage, 3);
+    mine.dataset.passage = one.passage.replace(/\r\n/g, "\n");
+    for (const x of group) texts.set(x.occurrence.split("@")[0], mine);
+    const part = details(app.t("correct.own"), field(app.t("correct.own.field"), mine, app.t("correct.own.hint")));
     part.open = ["unwritten", "wrong"].includes(one.state);
     box.append(part);
   }
@@ -372,14 +338,7 @@ function place(app, group, texts, trial) {
 function download(app, fix) {
   return button(app.t("correct.download"), app.attempt(async () => {
     const { files } = await app.ask("correct.files", { project: app.project, fix: fix.id, revision: fix.revision });
-    for (const file of files) {
-      const url = URL.createObjectURL(await app.file(file.token)), a = el("a", { href: url, download: file.name });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-    }
-    app.say(app.t("correct.downloaded", { files: files.map((x) => x.name).join(", ") }));
+    for (const file of files) await app.save(file.token, file.name);
   }));
 }
 
@@ -389,7 +348,7 @@ function approval(app, fix, here, again) {
   const say = (name, reason, told) => async () => { await run(app, name, { fix: fix.id, revision: fix.revision, reason: reason.value }, "correct.doing.save"); after(app, here, told); };
   return el("div", {}, fix.own ? elsewhere(app, "correct.approve.own") : muted(app.t("correct.approve.about")), bare ? state("warn", app.t("correct.approve.bare", { count: app.number(bare) })) : null,
     fix.own ? null : decision(app, { fields: [asked], needs: [box], label: app.t("correct.approve.do"), act: say("approve", box, "correct.done.approve") }),
-    more(app.t("correct.reject"), muted(app.t("correct.reject.about")), decision(app, { fields: [askedBad], needs: [bad], main: false, label: app.t("correct.reject"), act: say("reject", bad, "correct.done.reject") })), more(app.t("correct.prepare.again"), again()));
+    details(app.t("correct.reject"), muted(app.t("correct.reject.about")), decision(app, { fields: [askedBad], needs: [bad], main: false, label: app.t("correct.reject"), act: say("reject", bad, "correct.done.reject") })), details(app.t("correct.prepare.again"), again()));
 }
 
 function applying(app, fix, here) {
@@ -400,7 +359,7 @@ function applying(app, fix, here) {
       results.set(fix.id, done.outcome.result.fix);
       after(app, here, "correct.done.applied");
     } }),
-    more(app.t("correct.reject"), muted(app.t("correct.reject.about")), decision(app, { fields: [asked], needs: [bad], main: false, label: app.t("correct.reject"), act: async () => { await run(app, "reject", { fix: fix.id, revision: fix.revision, reason: bad.value }, "correct.doing.save"); after(app, here, "correct.done.reject"); } })));
+    details(app.t("correct.reject"), muted(app.t("correct.reject.about")), decision(app, { fields: [asked], needs: [bad], main: false, label: app.t("correct.reject"), act: async () => { await run(app, "reject", { fix: fix.id, revision: fix.revision, reason: bad.value }, "correct.doing.save"); after(app, here, "correct.done.reject"); } })));
 }
 
 function checking(app, fix, found, here) {
@@ -427,6 +386,7 @@ function report(app, fix, cause, found, here) {
 }
 
 // A verification: what was looked at, what was not, and what proves it.
+// The check of the former text passes when it finds the old mistake there. Otherwise it would prove nothing about the new text.
 function proof(app, x) {
   const good = x.outcome === "verified", rows = x.places, notes = x.receipts.flatMap((y) => y.limitations), read = rows.filter((y) => y.verdict === "inspected").length;
   const former = (y) => state(y.control === "contradicted" ? "ok" : "warn", app.t(y.witness ? "correct.proof.witness" : y.control === "contradicted" ? "correct.proof.finds" : "correct.proof.blind"));
@@ -436,7 +396,7 @@ function proof(app, x) {
     x.withheld ? state("warn", app.t("correct.proof.withheld")) : [
       el("h3", {}, app.t("correct.proof.was")), many(app, rows, show, 8),
       el("h3", {}, app.t("correct.proof.not")), el("ul", {}, el("li", {}, app.t("correct.proof.only")), read ? el("li", {}, app.t("correct.proof.read", { count: app.number(read) })) : null, notes.map((y) => el("li", { dir: "auto" }, y))),
-      more(app.t("correct.proof.evidence"), el("dl", {}, x.receipts.map((y, n) => [el("dt", {}, app.t(n ? "correct.proof.then" : "correct.proof.today")), el("dd", {}, app.t(`correct.outcome.${y.outcome}`), " · ", code(y.revision ?? ""), " ", code(y.id))]), el("dt", {}, app.t("correct.proof.by")), el("dd", {}, code(x.receipts[0]?.environment ?? ""))))]);
+      details(app.t("correct.proof.evidence"), el("dl", {}, x.receipts.map((y, n) => [el("dt", {}, app.t(n ? "correct.proof.then" : "correct.proof.today")), el("dd", {}, app.t(n ? `correct.proof.${y.outcome === "passed" ? "finds" : "blind"}` : `correct.fix.${x.outcome}`), " · ", code(y.revision ?? ""), " ", code(y.id))]), el("dt", {}, app.t("correct.proof.by")), el("dd", {}, code(x.receipts[0]?.environment ?? ""))))]);
 }
 
 async function show(page, app, rest) {
