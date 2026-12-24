@@ -258,6 +258,18 @@ class ElsewhereTests(WindowCase):
         told = self.ask("results.status", project=self.id)["result"]
         self.assertEqual((told["outdated"], told["next"], told["waiting"]["findings"]), ([], "review", 1))
 
+    def test_what_was_confirmed_waits_for_its_correction(self):
+        """Nobody is sent to an empty list of decisions while the corrections are open."""
+        self.allow()
+        self.job("results.check", project=self.id)
+        self.cli("review", "accept", self.config, "--relation", "conflict", "--reason", "The same records", "--actor", "rana", code=None)
+        self.job("results.check", project=self.id)
+        found, = self.ask("review.list", project=self.id, state=["waiting"])["result"]["items"]
+        self.cli("review", "triage", self.config, found["id"], "--status", "triaged", "--reason", "It is wrong", "--actor", "rana", code=None)
+        told = self.ask("results.status", project=self.id)["result"]
+        self.assertEqual((told["waiting"]["decide"], self.ask("review.list", project=self.id)["result"]["waiting"]), (0, 0))
+        self.assertEqual((told["waiting"]["findings"], told["next"]), (1, "correct"))
+
 
 class StopTests(ResultCase):
     def test_a_stopped_check_is_continued(self):
@@ -507,7 +519,7 @@ class TextTests(unittest.TestCase):
             self.assertEqual(missing, [], language)
 
     def test_every_reason_for_a_gap_has_a_sentence(self):
-        reasons = {x for folder in ("sources", "app/capture.py") for p in ([PACKAGE / folder] if folder.endswith(".py") else (PACKAGE / folder).glob("*.py")) for x in re.findall(r'Gap\([^\n]*reason="(\w+)"', p.read_text(encoding="utf-8"))}
+        reasons = {x for folder in ("sources", "app/capture.py", "app/extracting.py") for p in ([PACKAGE / folder] if folder.endswith(".py") else (PACKAGE / folder).glob("*.py")) for x in re.findall(r'Gap\([^\n]*reason="(\w+)"', p.read_text(encoding="utf-8"))}
         self.assertIn("too_many_files", reasons)
         reasons |= {INCOMPLETE, WITHHELD, UNRECOGNIZED, *get_args(get_type_hints(r.Artifact)["status"])} - {"captured", "binary"}
         reasons |= set(get_args(get_type_hints(r.Region)["status"])) - {"parsed"}
