@@ -270,7 +270,7 @@ class PageTests(ReviewCase):
                 self.assertIn({"en": "Judged for the day 2", "ar": "التقييم على أساس يوم "}[language], self.page.text("#page"))  # Not the day on which somebody checked.
                 self.open(f"/finding/{found[name]}", language)
                 told = self.page.text(".content")
-                for part in ("A chair costs 9 EUR.", "A chair costs 7 EUR.", "policy:lending.md:3", say("side.earlier", language), say("earlier.unverified", language), say("why.earlier", language)):
+                for part in ("A chair costs 9 EUR.", "A chair costs 7 EUR.", {"en": "policy:lending.md, line 3", "ar": "policy:lending.md، السطر 3"}[language], say("side.earlier", language), say("earlier.unverified", language), say("why.earlier", language)):
                     self.assertIn(part, told)
                 for part in (say("noevidence", language), say("type.contradicted", language), say("why.contradicted", language)):
                     self.assertNotIn(part, told.partition(say("history", language, count=3))[0])
@@ -292,7 +292,7 @@ class PageTests(ReviewCase):
         one, other = self.page.js("[...document.querySelectorAll('.review-side')].map(x => { const b = x.getBoundingClientRect(); return [b.x, b.y, b.width] })")
         self.assertEqual(one[1], other[1])
         self.assertLess(one[0], other[0])
-        for word in ("policy/lending.md:3", "approved", "Board", say("side.governing"), say("why.unclear"), "at most 21 days"):
+        for word in ("policy/lending.md, line 3", "approved", "Board", say("side.governing"), say("why.unclear"), "at most 21 days"):
             self.assertIn(word, self.page.text("#page"))
         self.page.size(400)
         one, other = self.page.js("[...document.querySelectorAll('.review-side')].map(x => { const b = x.getBoundingClientRect(); return [b.x, b.y, b.width] })")

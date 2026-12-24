@@ -186,6 +186,9 @@ REFUSALS = {
     "this permission file is written in a way that only you can change. Write the folders into it yourself": "كُتب ملف الأذونات بطريقة لا يستطيع KazProof تغييرها. اكتب المجلدات فيه بنفسك.",
     "cannot read the permission file": "تعذّرت قراءة ملف الأذونات.",
     # The window itself
+    "no browser could be started": "تعذّر تشغيل متصفح على هذا الجهاز.",
+    "KazProof runs already and gives no answer. Wait two minutes and start it again. If that does not help, sign out of the computer and in again": "KazProof يعمل من قبل ولا يستجيب. انتظر دقيقتين ثم شغّله من جديد. وإن لم يفد ذلك، فسجّل الخروج من الجهاز ثم الدخول إليه.",
+    "the window could not be opened ({x})": "تعذّر فتح نافذة KazProof.",
     "open a project first": "افتح مشروعًا أولًا.",
     "{x} is no name": "لا يمكن أن يكون «{0}» اسمًا.",
     "choose the folder with its whole path on this computer": "اختر المجلد بمساره الكامل على هذا الجهاز.",

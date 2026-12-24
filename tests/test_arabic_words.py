@@ -61,13 +61,13 @@ class SentenceTests(unittest.TestCase):
 
 
 # Code whose sentences reach somebody in the window or a report: what is refused there, what is stored as a reason, and what is told about files that could not be read.
-REFUSING = [f"app/{x}.py" for x in "answering approving auditing baselines fixing grouping keeping linking listing proving reading reporting reviewing searching settings showing starting verifying workspace".split()] + ["review/edits.py", "review/recorded.py", "review/rewrite.py"] \
+REFUSING = [f"app/{x}.py" for x in "answering approving auditing baselines fixing grouping keeping linking listing proving reading reporting reviewing searching settings showing starting verifying workspace".split()] + ["review/edits.py", "review/recorded.py", "review/rewrite.py", "interfaces/cli.py"] \
     + [f"interfaces/window/{x}.py" for x in ("home", "jobs", "needs", "server", *(f"actions/{y}" for y in "__init__ approve correct needs reports results review start".split()))]
 STORING = [f"app/{x}.py" for x in "auditing authoring capture comparing extracting findings fixing grouping importing linking observing pairing projecting proving rehearsing reviewing surface verifying".split()] + ["evidence/assess.py", "evidence/authority.py", "storage/store.py"]
 READING = [f"extract/{x}.py" for x in "documents drawing layout markdown office pdf scans sheets slides transcript word".split()] + [f"sources/{x}.py" for x in "files live manifest transcripts".split()] + ["evidence/stated.py"]
 TOLD = ("problem", "Note", "Malformed", "Gap", "_Gap", "Entry", "Unwritable", "Problem")
 # Not for people in the window: requests that a page never sends, defects, and words that are no sentence.
-ELSEWHERE = {"there is no action {}", "{} takes long and has to be started", "the request is no JSON", "a name stands twice", "{} is no number", "two actions are called {}", "another form", "too slow", "this is no second start of KazProof", "looking never starts {} {}",
+ELSEWHERE = {"related limit must be non-negative", "there is no action {}", "{} takes long and has to be started", "the request is no JSON", "a name stands twice", "{} is no number", "two actions are called {}", "another form", "too slow", "this is no second start of KazProof", "looking never starts {} {}",
              "explain expects a claim, occurrence, decision or finding ID", "remaining work", "commit {}", "{} {}", "{}: {}", "{}{}. {}", "{}. {}", "{}/{}: {}", "{}{}", "a layout", "the file", "the request", "described for {}", "the example brings its own documents and languages, name nothing else for it"}
 
 

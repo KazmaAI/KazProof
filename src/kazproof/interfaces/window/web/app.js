@@ -64,6 +64,7 @@ async function send(method, path, body, heads = {}) {
 }
 async function call(method, path, body, heads) {
   const told = await (await send(method, path, body, heads)).json();
+  parts.learn(told.words);
   if (!told.ok) throw new Failure(told.error, told.code);
   return told;
 }
@@ -96,7 +97,7 @@ export const app = {
     if (!quiet) mine([...mine(), job]);
     return new Promise((resolve, reject) => { work.set(job, { told: { id: job, label: title, state: "waiting", seconds: 0, steps: 0, last: "" }, quiet, resolve, reject }); draw(); soon(FIRST); });
   },
-  async file(token) { const answer = await send("GET", `/api/files/${token}`); if (!answer.ok) throw new Failure((await answer.json()).error, 2); return answer.blob(); },
+  async file(token) { const answer = await send("GET", `/api/files/${token}`); if (!answer.ok) { const told = await answer.json(); parts.learn(told.words); throw new Failure(told.error, 2); } return answer.blob(); },
   // Gives a file that an action made to the person, under this name.
   async save(token, name) {
     const place = URL.createObjectURL(await app.file(token)), way = el("a", { href: place, download: name });
@@ -111,6 +112,7 @@ export const app = {
   go(path) { if (location.hash === `#${path}`) show(); else location.hash = path; },
   // A note at the lower edge. A good one leaves by itself, a failure stays until it is closed. Whoever had the time to read it and opens another page takes it away.
   say(message, tone = "ok") {
+    message = parts.sentence(message);
     const close = () => note.remove();
     const note = el("div", { class: "note", data: { tone } }, parts.state(tone, message), parts.link(app.t("app.close"), close));
     at("said").replaceChildren(note);
@@ -218,7 +220,7 @@ async function look() {
 }
 function finished(told) {
   const good = told.state === "done", name = told.label || told.title;
-  app.say(good ? app.t("app.ended", { name }) : `${name}: ${told.error}`, good ? "ok" : told.state === "stopped" ? "warn" : "error");
+  app.say(good ? app.t("app.ended", { name }) : `${name}: ${parts.sentence(told.error)}`, good ? "ok" : told.state === "stopped" ? "warn" : "error");
   if (good && told.place.startsWith("/")) at("said").firstChild.lastChild.before(parts.link(app.t("app.show"), () => { at("said").replaceChildren(); app.go(told.place); }));
 }
 // The boxes of what runs. They are kept while they change, so that the button to stop stays under the finger.

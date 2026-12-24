@@ -9,7 +9,7 @@ export const day = (time) => time.slice(0, 10);
 const minute = (time) => `${time.slice(0, 10)} ${time.slice(11, 16)} UTC`;
 // A sentence of the program. It is always in English, so words of the window stand above it.
 export const elsewhere = (problem) => ["gone", "earlier", "stopped"].includes(problem.kind); // The window says these itself.
-export const program = (app, message) => app.parts.el("p", { class: "muted", dir: "ltr", lang: "en" }, message);
+export const program = (app, message) => app.parts.program(message);
 export const listed = (app, values) => new Intl.ListFormat(app.language, { type: "conjunction" }).format(values);
 export const tongue = (app, tag) => { try { return new Intl.DisplayNames([app.language], { type: "language" }).of(tag); } catch { return tag; } };
 const lines = (text) => [...new Set((text ?? "").split("\n").map((x) => x.trim()).filter(Boolean))];

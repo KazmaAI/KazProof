@@ -125,19 +125,31 @@ BLANKS: dict[str, tuple[str, Callable[[str], str]]] = {
     "day": (r"\d{4}-\d\d-\d\d(?:[T ][\d:.]+Z?)?", _apart), "name": (r"[^\s]+(?:, [^\s]+)*", _quoted), "said": (r".+?", _quoted), "x": (r".*?", _quoted)}
 
 
+NAMES = {"fix": "correction", "occ": "statement", "claim": "statement", "decision": "answer", "comparison": "difference", "selector": "evidence", "proposal": "suggestion", "packet": "piece of work"}
+
+
+def nameless(text: str) -> str:
+    """An English sentence that says "this correction" instead of the number of the record."""
+    kinds = "|".join(RECORDS)
+    said = re.sub(rf"(?<![\w:/])({kinds}):[0-9a-f]{{24}}(?:@\d+)?(?![\w@])", lambda x: f"this {NAMES.get(x[1], x[1])}", text)
+    return said if said == text else said[0].upper() + said[1:]
+
+
 def _compiled(english: str) -> re.Pattern[str]:
     parts = re.split(r"\{(\w+)\}", english)
     return re.compile("".join(f"({BLANKS[x][0]})" if n % 2 else re.escape(x) for n, x in enumerate(parts)), re.S)
 
 
 # The longest first, so that a sentence with few words of its own never takes one that has more.
-_FIXED = [(_compiled(x), [BLANKS[k][1] for k in re.findall(r"\{(\w+)\}", x)], said) for x, said in sorted(ALL.items(), key=lambda x: -len(re.sub(r"\{\w+\}", "", x[0]))) if "{" in x]
+@lru_cache(1)
+def _all() -> list[tuple[re.Pattern[str], list[Callable[[str], str]], str]]:
+    return [(_compiled(x), [BLANKS[k][1] for k in re.findall(r"\{(\w+)\}", x)], said) for x, said in sorted(ALL.items(), key=lambda x: -len(re.sub(r"\{\w+\}", "", x[0]))) if "{" in x]
 
 
 def _fixed(text: str) -> str | None:
     if (said := ALL.get(text)) is not None:
         return said
-    for pattern, blanks, said in _FIXED:
+    for pattern, blanks, said in _all():
         if match := pattern.fullmatch(text):
             return said.format(*(read(x) for read, x in zip(blanks, match.groups(), strict=True)))
     return None

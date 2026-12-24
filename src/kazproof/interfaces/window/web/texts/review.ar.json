@@ -70,6 +70,8 @@
  "review.notext": "لا يوجد نص هنا.",
  "review.notfound": "لم يُعثر عليها مجددًا",
  "review.ends": "تنتهي بتاريخ {date}",
+ "review.exact": "الموضع الدقيق",
+ "review.line": "السطر {line}",
  "review.version": "النسخة",
  "review.type.contradicted": "تخالفها الأدلة",
  "review.type.conflict": "الأدلة متعارضة",

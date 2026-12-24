@@ -112,7 +112,7 @@ def split(label: str, language: str) -> tuple[str, str] | None:
         return "", said
     if "://" in label or "\n" in label:
         return None
-    if (match := re.search(r":\d+(?:-\d+)?$", label)) and "/" in label[:match.start()]:
+    if (match := re.search(r":\d+(?:-\d+)?$", label)) and re.search(r"/|\.[A-Za-z]\w*$", label[:match.start()]):
         return label[:match.start()], inside(match[0], language) or ""
     for match in _FILES.finditer(label):
         if (said := inside(label[match.end() + 1:], language)) is not None:

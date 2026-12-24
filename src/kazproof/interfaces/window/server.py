@@ -27,6 +27,7 @@ from ...domain.errors import Conflict, InvalidInput, KazProofError, NotFound, No
 from .actions import Action, Context, every
 from .home import Home
 from .jobs import Jobs, failure, shown
+from .plain import words
 
 HOST = "127.0.0.1"
 WEB = Path(__file__).with_name("web")
@@ -325,6 +326,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def _json(self, value: Mapping[str, Any], status: int = 200) -> None:
+        if found := words(value):
+            value = {**value, "words": found}
         self._send(status, "application/json; charset=utf-8", json.dumps(value, ensure_ascii=False).encode("utf-8", "replace"))
 
     def _refuse(self, status: int, text: str, more: Mapping[str, str] = {}) -> None:

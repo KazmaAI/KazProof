@@ -25,6 +25,21 @@ export function el(tag, given = {}, ...children) {
   node.append(...children.flat(Infinity).filter((x) => x !== undefined && x !== null && x !== false).map((x) => (typeof x === "string" && DAY.test(x) && !BARE.includes(tag) ? whole(x) : x)));
   return node;
 }
+// What the program says beside its answers: words for places in documents, and for its own fixed sentences. See plain.py.
+const learnt = { places: new Map(), said: new Map() };
+export function learn(told) { for (const [kind, all] of Object.entries(learnt)) { if (all.size > 5000) all.clear(); for (const [name, value] of Object.entries(told?.[kind] ?? {})) all.set(name, value); } }
+const arabic = () => document.documentElement.lang === "ar";
+// A sentence of the program in the language of the window, as far as it has words there.
+export const sentence = (value) => { const known = learnt.said.get(value); return (arabic() && known?.[1]) || known?.[0] || value; };
+// The same with the English words below, for whoever has to help.
+export const program = (value, given = {}) => { const known = learnt.said.get(value); return el("div", { class: "k-program" }, arabic() && known?.[1] ? el("p", {}, known[1]) : null, el("p", { class: "muted", lang: "en", dir: "ltr", ...given }, known?.[0] ?? value)); };
+// Where something stands: the document and "page 3" or "paragraph 6". The exact place is its title. `line` is a line that the page knows by itself.
+export const known = (value) => learnt.places.has(value);
+export function spot(value, given = {}, line = null) {
+  const [file, ...said] = learnt.places.get(value) ?? [value], where = said[Number(arabic())], comma = arabic() ? "، " : ", ";
+  const plain = (x) => x.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u061c\u2028-\u202e]/g, "\ufffd"); // A name with a hidden sign must not turn the rest around.
+  return el("span", { ...given, title: where ? value : undefined }, file ? el("bdi", { dir: "ltr" }, plain(file)) : null, where ? [file ? comma : "", el("bdi", {}, plain(where))] : null, line ? [comma, line] : null);
+}
 export const text = (value, given = {}) => el("p", given, value);
 export const title = (value) => el("h1", {}, value);
 export const head = (value) => el("h2", {}, value);

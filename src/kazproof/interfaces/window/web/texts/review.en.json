@@ -70,6 +70,8 @@
  "review.notext": "There is no text here.",
  "review.notfound": "Not found again",
  "review.ends": "Ends on {date}",
+ "review.exact": "Exact place",
+ "review.line": "line {line}",
  "review.version": "Version",
  "review.type.contradicted": "The evidence contradicts it",
  "review.type.conflict": "The evidence disagrees",
