@@ -21,6 +21,19 @@ These rules apply to work in this repository. Use them with [the handoff procedu
 - Test locally by default with temporary storage, fixed clocks and mock services. No CI workflow, new external integration, publication or paid call is implied by this plan. Apply the owner's current permissions.
 - Update the relevant register row and decisions when scope changes. Document user-visible changes with their implementation. Keep history append-only. Record unresolved decisions and their impact.
 
+## Work folders
+
+These are rules of the owner of 24 December 2026.
+
+- Never create folders in random places on the drives.
+- If you need a folder for your work, such as a worktree, a demo, a test, screenshots or temporary files, create one folder next to the repository with the name `<repository name>-Works`, here `KazProof-Works`. Put everything you create inside it, in subfolders with clear names. Point `TEMP` and `TMP` to a subfolder of it when you run tests.
+- When you are done with a subfolder, remove it yourself. Folders that you created there need no question.
+- Before you remove one, make sure that nothing exists only there. Work that is not committed and pushed is not safe yet. Keep the folder and tell the owner.
+- Remove a Git worktree with `git worktree remove`, and move one with `git worktree move`.
+- Never remove or move a folder that you did not create. Ask the owner first.
+- If you already made folders in other places, list them for the owner and say what is in each one. Move them into the work folder only if you made them and nothing is using them.
+- When you finish, tell the owner which folders you removed, which are still there, and why.
+
 ## Before stopping for any reason
 
 1. Run the smallest relevant tests, the tracker suite and the repository checks in [the workflow](work/README.md). Say which tests were skipped and why. Never claim completion if evidence or a required review is missing.
