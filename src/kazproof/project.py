@@ -661,17 +661,17 @@ def _captured(row, loc, address):
     return base, content
 
 
-def _ways(rows, loc, *, alone):
-    """`alone` allows a file that holds its original itself."""
+def _ways(rows, loc, *, alone, apart):
+    """`alone` allows a file that holds its original itself, `apart` the same path on both sides, because the versions lie in a folder of their own."""
     if not isinstance(rows, list) or not 1 <= len(rows) <= 1024:
         raise InvalidInput(f"{loc} expected 1 to 1024 tables with from and to")
     for index, row in enumerate(rows):
         where = f"{loc}[{index}]"
         _table(row, where, ("to",) if alone else ("from", "to"), ("from",) if alone else ())
         way = Way(_routed(row["to"], f"{where}.to"), _routed(row["from"], f"{where}.from") if "from" in row else "")
-        if apart := missing_fields(way):
-            raise InvalidInput(f"{where} uses {{{min(apart)}}} on one side only, so a version could not be matched with its original")
-        if way.version == way.written and "lang" not in routes.fields(way.version):
+        if single := missing_fields(way):
+            raise InvalidInput(f"{where} uses {{{min(single)}}} on one side only, so a version could not be matched with its original")
+        if not apart and way.version == way.written and "lang" not in routes.fields(way.version):
             raise InvalidInput(f"{where} names the same file twice, use {{lang}} where the paths differ")
         yield way
 
@@ -715,7 +715,7 @@ def _translations(data, sources, languages, terms):
             raise InvalidInput(f"{loc}.languages expected a second language of the project")
         if not row.keys() & {"pages", "catalogs"}:
             raise InvalidInput(f"{loc} expected pages or catalogs")
-        pages, catalogs = (tuple(_ways(row[k], f"{loc}.{k}", alone=k == "catalogs")) if k in row else () for k in ("pages", "catalogs"))
+        pages, catalogs = (tuple(_ways(row[k], f"{loc}.{k}", alone=k == "catalogs", apart=versions != row["source"])) if k in row else () for k in ("pages", "catalogs"))
         if len(chosen) > 1 and (same := next((w.version for w in (*pages, *catalogs) if "lang" not in routes.fields(w.version)), None)):
             raise InvalidInput(f"{loc} {same} would hold {' and '.join(chosen[:2])}, use {{lang}} in it")
         names = _pairs(row.get("names", {}), f"{loc}.names", languages)

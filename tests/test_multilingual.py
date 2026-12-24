@@ -212,6 +212,42 @@ class AuditTests(TranslationCase):
         self.assertEqual(self.verdicts(), {"delete.md": "supported", "start.md": "supported"})
 
 
+class FolderTests(ProjectCase):
+    """English and Arabic lie in two folders with the same names in them."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure(source_toml("english"), source_toml("arabic", extra='language = "ar"'), rules='\n[[translations]]\nid = "help"\nsource = "english"\nversions = "arabic"\npages = [{from = "{page}.md", to = "{page}.md"}]\n')
+        self.write("english/guide/delete.md", EN)
+        self.write("arabic/guide/delete.md", AR.replace("30", "14"))
+        self.write("english/start.md", "# Start\n\nOpen the list.\n")
+        self.write("arabic/more.md", "# المزيد\n\nافتح القائمة.\n")
+        self.cli("init", self.config)
+
+    def test_the_same_names_in_two_folders(self):
+        found = self.run_json("audit", self.config, code=1)["result"]["state"]
+        self.assertEqual(found["versions"], {"contradicted": 3})
+        rows = {(x["page"], x["address"]): x["status"] for x in self.run_json("translations", self.config, code=1)["result"]["versions"]}
+        self.assertEqual(rows, {("arabic/guide/delete.md", "guide/delete.md"): "different", ("arabic/start.md", "start.md"): "different", ("arabic/more.md", "more.md"): "different"})
+        self.write("arabic/guide/delete.md", AR)
+        self.write("arabic/start.md", "# البداية\n\nافتح القائمة.\n")
+        (self.base / "arabic/more.md").unlink()
+        self.assertEqual(self.run_json("audit", self.config, code=None)["result"]["state"]["versions"], {"supported": 2})
+
+    def test_an_original_that_cannot_be_read_is_not_gone(self):
+        self.cli("audit", self.config, code=1)
+
+        def refuse(path, limit, read=files._read):
+            if Path(path).parts[-3:] == ("english", "guide", "delete.md"):
+                raise PermissionError(13, "Permission denied")
+            return read(path, limit)
+        with patch.object(files, "_read", refuse):
+            self.cli("audit", self.config, code=None)
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            page, = (o for o in store.heads("occurrence", method="translation") if o.path == "guide/delete.md")
+            self.assertEqual((page.state, store.find(next(d for d in store.heads("decision") if d.occurrence.startswith(page.id)).id).verdict), ("current", "insufficient"))
+
+
 class CommandTests(TranslationCase):
     def test_versions_now(self):
         self.swap("docs/ar/delete.md", "30", "14")

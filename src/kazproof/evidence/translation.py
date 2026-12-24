@@ -122,7 +122,8 @@ class Translated:
         place = origin(self.spec, self.spec.pages if kind == PAGE else self.spec.catalogs, path)
         if place is None or path in (self.pages if kind == PAGE else self.catalogs):
             return ""
-        return (self.versions if place.original == path else self.source).unread(place.original)
+        holds = kind == CATALOG and next(alone(self.spec, self.spec.catalogs, (path,)), None) is not None  # Two folders of their own can use the same names.
+        return (self.versions if holds and place.original == path else self.source).unread(place.original)
 
     def _unknown(self, kind: str, path: str) -> Examined:
         """A known pair whose original cannot be seen any more."""

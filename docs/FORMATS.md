@@ -369,7 +369,7 @@ reason = "Only for the support team"
 | `versions` | The source with the versions | the same source |
 | `original` | Language of the originals | first project language |
 | `languages` | Languages that need a version | all others of the project |
-| `pages`, `catalogs` | Tables with `from` and `to`, at least one of both keys. `{lang}` is a language, `{page}` a path with any number of folders, every other name one part of a path. Both sides use the same names. The first line that fits decides. A catalog that holds the original texts itself, such as XLIFF or gettext, only needs `to` | required |
+| `pages`, `catalogs` | Tables with `from` and `to`, at least one of both keys. `{lang}` is a language, `{page}` a path with any number of folders, every other name one part of a path. Both sides use the same names. They may be the same path if `versions` is a source of its own, such as `{page}.md` in a folder for each language. The first line that fits decides. A catalog that holds the original texts itself, such as XLIFF or gettext, only needs `to` | required |
 | `names` | How paths write a language, such as `pt-BR = "br"` | the language itself |
 | `fallback` | Language that readers get if a page or the texts of the program are missing, such as `fr = "en"` | none, so a missing page is a gap |
 | `labels` | Tables with `source` and `path`, the catalogs of the program that the pages describe. Names of folders from `from` can be used in the path, so that each edition is compared with its own release | none |
