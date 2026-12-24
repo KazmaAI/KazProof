@@ -420,9 +420,9 @@ Applies to S08 and S11.
 
 24 December 2026. Somebody with two documents had to write a table with sources, roles, languages and a time before anything could be compared, and a missing file was told as "cannot read project file".
 
-- **`kazproof new FOLDER` makes the folder, the project file and the workspace.** It writes only into a folder that is new or empty, refuses a wrong name or language before it makes anything, and names the commands that follow. `--governing` adds a place for the documents that decide.
+- **`kazproof new FOLDER` makes the folder, the project file and the workspace.** It writes only into a folder that is new or empty, refuses a wrong name or language before it makes anything, and names the commands that follow. `--governing` adds a place for the documents that decide, `--dry-run` only says what would be made, and `--example` makes a project with invented documents.
 - **The file is an ordinary one.** Nothing depends on how it was made. It holds the time of its making as `as_of`, because every evaluation is repeatable, and says how to use the present instead.
-- **It copies nothing and asks nothing.** The person copies the documents, so that no path of another place gets into the project. Folders elsewhere stay possible with a [permission file](FORMATS.md#folders-outside-of-the-project).
+- **It copies no document of the person and asks nothing.** Either the person copies the documents into the project, or they stay where they are and `--documents` and `--decided-by` name their folders. Then `new` also writes the new [permission file](FORMATS.md#folders-outside-of-the-project) that `--permissions` names, outside of the project. So no path of another place gets into the project, and it never gives itself a right (D009). `kazproof permit` does the same for a project that exists already.
 - **Two words around an amount of time are one direction.** Arabic says "before 3 days from the end" for "3 days before the end". The second word alone means "after", so a correct translation was reported as wrong.
 
 Applies to S05-04, S06-04 and S12-01.

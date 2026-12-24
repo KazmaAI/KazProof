@@ -23,9 +23,10 @@ def show() -> Outcome:
     parts = {word: found["parts"][part] for word, part in WHAT.items()}
     away = f"{quoted(Path(sys.executable))} -m pip uninstall kazproof" if found["way"] == setup.PIP else ""
     result = {"version": __version__, "installed": found["way"], "windows": here.windows, "python": found["python"], "folder": found["folder"], "settings": found["settings"],
-              "parts": parts, "places": places, "command": found["found"], "removal": away}
+              "parts": parts, "places": places, "command": found["found"], "another": found["another"], "removal": away}
     lines = [f"KazProof {__version__}, installed {WAYS[found['way']]}", f"Program   {found['folder']}", f"Settings  {found['settings']}", f"Python    {found['python']}"]
     lines += [f"{'Yes' if there else 'No ':<3}  {NAMES[word]}" for word, there in parts.items()] if here.windows else ["Start it with: kazproof app --window"]
+    lines += [f"The command kazproof starts another KazProof: {found['found']}"] if found["another"] else []
     lines += [f"Remove it with: {away}"] if away else ["Remove it in Installed apps of the Windows settings"] if found["way"] == setup.SETUP else []
     return Outcome("setup show", result, lines)
 

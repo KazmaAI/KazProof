@@ -13,12 +13,14 @@ from ..project import Project, load_project
 from ..storage import database
 from ..storage.recovery import condition, size
 from ..storage.store import Clock, Store, system_clock
+from .listing import moment_of
 from .outcome import Outcome, count, table
 from .viewing import FOLDER, remove_copies
 from .workspace import former
 
 OLD = 86400  # seconds after which nobody is at work on a half finished folder any more
 UNFINISHED = (".kazproof-restore-*", ".kazproof-init-*", ".kazproof-backup-*")  # beside the state, left by a computer that stopped
+LOST, PAST = ("missing", "damaged"), ("former", "database")  # Without a present state nobody removes what holds an earlier one.
 CONDITIONS = {"ready": "The state can be used", "missing": "There is no state yet, or it is not where the project file says", "older": "The state has an older format. kazproof workspace upgrade converts it and keeps the old database",
               "newer": "A newer release of KazProof wrote this state. Install that one", "damaged": "The state cannot be read. kazproof workspace restore --aside puts a backup in its place",
               "another": "The state belongs to another project or program"}
@@ -42,16 +44,6 @@ def _needless(project: Project, now: datetime) -> Iterator[dict[str, Any]]:
             yield {"name": path.name, "kind": "unfinished", "bytes": size(path), "made_at": _when(path)}
 
 
-def _evaluated(store: Store) -> str | None:
-    """The time that the last evaluation speaks about. Runs are read one by one, because their results can be large."""
-    before = None
-    while found := store.runs(before=before, limit=1):
-        if found[0].status == "completed" and found[0].operation in ("audit", "watch"):
-            return found[0].stats["moment"]
-        before = found[0].id
-    return None
-
-
 def status(config: Path, *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """A quick look. It answers for every state, also for one that no other command can open."""
     project = load_project(config, state_dir=state_dir)
@@ -66,7 +58,7 @@ def status(config: Path, *, state_dir: Path | None = None, clock: Clock = system
                 else:
                     event, = store.newest_events()
                     last = {"number": event.sequence, "time": event.time, "actor": event.actor, "operation": event.operation, "reason": event.reason}
-                    moment = _evaluated(store)
+                    moment = moment_of(store)
         except Conflict:  # Somebody else holds it. That says nothing about its form.
             raise
         except (ValueError, TypeError, KeyError) as error:
@@ -77,7 +69,8 @@ def status(config: Path, *, state_dir: Path | None = None, clock: Clock = system
               "last": last, "evaluated": moment, "bytes": held, "needless": rest}
     lines = [CONDITIONS[form], *([detail] if detail else []), *table([("Format", number or "unknown"), ("Database", f"{held['database']} bytes"), ("Content", f"{held['content']} bytes"), *([("Last change", f"{last['time']}  {last['actor']}  {last['operation']}")] if last else []),
                                                                      *([("Last evaluation", moment)] if moment else [])])]
-    lines += [f"Can be removed: {x['name']}  {x['bytes']} bytes, from {x['made_at'][:10]}" for x in rest]
+    offers = {"former": "Can be put back with kazproof workspace swap", "database": "Is kept until the state can be read again"} if form in LOST else {}
+    lines += [f"{offers.get(x['kind'], 'Can be removed')}: {x['name']}  {x['bytes']} bytes, from {x['made_at'][:10]}" for x in rest]
     return Outcome("workspace status", result, lines, "ok" if form == "ready" else "findings")
 
 
@@ -87,6 +80,8 @@ def tidy(config: Path, names: Iterable[str], *, state_dir: Path | None = None, c
     known = {x["name"]: x for x in _needless(project, clock())}
     if not wanted or (wrong := [x for x in wanted if x not in known]):
         raise InvalidInput(f"{wrong[0]!r} is nothing that can be removed. kazproof workspace status names what can" if wanted else "name what to remove. kazproof workspace status names what can be")
+    if (needed := [x for x in wanted if known[x]["kind"] in PAST]) and condition(project.state)[0] in LOST:
+        raise Conflict(f"the present state cannot be opened, so what is left of its history stays: {needed[0]}. Put a former state back with kazproof workspace swap, or restore a backup")
     left = []
     for name in wanted:
         kind, path = known[name]["kind"], (project.state if "/" in name or name == FOLDER else project.state.parent) / name

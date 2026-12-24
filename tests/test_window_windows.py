@@ -618,11 +618,11 @@ class InstallTests(SetupCase):
         for link in self.at.links.values():
             target, arguments, picture, _ = json.loads(link.read_bytes())
             self.assertEqual((target, arguments, picture), (str(self.at.windowed), f"-E -P -m {program.MODULE}", str(self.at.icon)))
-        self.assertEqual(self.stand.registry.read("Environment", "Path"), (f"{PATH};{self.at.bin}", computer.EXPANDED))
+        self.assertEqual(self.stand.registry.read("Environment", "Path"), (f"{self.at.bin};{PATH}", computer.EXPANDED))
         self.assertEqual([p.name for p in self.at.bin.iterdir()], ["kazproof.exe"])
         entry = {k: v for k, (v, _) in self.stand.registry.values(setup.KEY).items()}
         self.assertEqual((entry["DisplayName"], entry["DisplayVersion"], entry["InstallLocation"]), ("KazProof", VERSION, str(self.at.root)))
-        self.assertEqual(entry["UninstallString"], f'"{self.stand.computer.python.with_name("pythonw.exe")}" -I "{self.at.keep}" --remove')
+        self.assertTrue(entry["UninstallString"].endswith(f'\\System32\\cmd.exe" /d /c ""{self.at.keep}" --remove"'), entry["UninstallString"])
         self.assertEqual(self.at.keep.read_bytes(), PACK.whole)
         self.assertEqual(self.stand.told, 1)
         self.assertEqual([p.name for p in self.at.root.iterdir() if p.name.startswith("env-")], [])
@@ -695,6 +695,41 @@ class InstallTests(SetupCase):
         self.assertTrue(any(str(self.at.env) in x for x in caught.exception.left))
         self.assertFalse(self.at.links["menu"].exists())
 
+    def test_what_could_not_be_undone_is_no_dead_end(self):
+        """A virus scanner held a file for longer than the setup waits. The next setup puts it in order, and does not take the rest for somebody else's files."""
+        real = setup.away
+        for old in (None, OLD):
+            with self.subTest(old=old):
+                if old:
+                    self.put(old)
+                self.stand.registry.fails = "EstimatedSize"
+                with patch.object(setup, "away", lambda path: real(path) if path != self.at.env else (_ for _ in ()).throw(PermissionError(13, "in use"))), self.assertRaises(setup.Failed) as caught:
+                    self.put()
+                self.assertTrue(caught.exception.left)
+                self.assertFalse(setup.listing(self.stand.computer).done)
+                self.stand.fails = "venv"  # If the next try goes wrong as well, the older version is back.
+                self.assertRaises(setup.Failed, self.put)
+                self.stand.fails = ""
+                if old:
+                    self.assertEqual((self.at.env / "Scripts/kazproof.exe").read_bytes(), old.data[:40])
+                self.put()
+                self.assertEqual(setup.listing(self.stand.computer), setup.Listing("setup", VERSION, setup.PARTS, True))
+                self.assertEqual(sorted(p.name for p in self.at.root.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.cmd"])
+                self.assertEqual(setup.remove(self.stand.computer), [])
+
+    @unittest.skipUnless(WINDOWS, "elsewhere a file that is open can be deleted")
+    def test_a_virus_scanner_looks_at_the_package(self):
+        held, real = [], self.stand.run
+
+        def run(words, **given):
+            if "install" in map(str, words):
+                held.append(open(words[-1], "rb"))
+            return real(words, **given)
+        self.stand.computer.run = run
+        self.addCleanup(lambda: [shutil.rmtree(Path(x.name).parent) for x in held if not x.close()])
+        self.put()
+        self.assertTrue(setup.listing(self.stand.computer).done)
+
     def test_a_newer_version_keeps_projects_and_settings(self):
         self.put(OLD, setup.Wish(False, True))
         (self.base / "settings/browser").mkdir()
@@ -733,7 +768,7 @@ class InstallTests(SetupCase):
         self.assertEqual((self.at.env / "Scripts/kazproof.exe").read_bytes(), good["Programs/KazProof/env/Scripts/kazproof.exe"])
         self.put()
         self.assertTrue(setup.listing(self.stand.computer).done)
-        self.assertEqual(sorted(p.name for p in self.at.root.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.pyzw"])
+        self.assertEqual(sorted(p.name for p in self.at.root.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.cmd"])
 
     def test_the_power_goes_at_any_step(self):
         """Whatever is there then, the setup can begin again, and the removal finds everything."""
@@ -757,7 +792,7 @@ class InstallTests(SetupCase):
                     again, gone = kept
                     setup.install(again.computer, PACK, setup.Wish(True, True))
                     self.assertEqual(setup.listing(again.computer), setup.Listing("setup", VERSION, setup.PARTS, True))
-                    self.assertEqual(sorted(p.name for p in again.computer.programs.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.pyzw"])
+                    self.assertEqual(sorted(p.name for p in again.computer.programs.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.cmd"])
                     self.assertEqual(setup.remove(gone.computer), [])
                     self.assertEqual({k: v for k, v in gone.everything().items() if k not in ("Programs", "registry")}, {k: v for k, v in self.stand.everything().items() if not k.startswith(("Programs", "menu/", "desktop/", "registry")) and k != "settings/window.lock"})
                     self.assertEqual(gone.registry.held, {("Environment", "Path"): (PATH, computer.EXPANDED)})
@@ -826,14 +861,52 @@ class PathTests(SetupCase):
 
     def test_forms_of_the_path(self):
         own = str(self.at.bin)
-        for held, after, removed in ((None, (own, 2), ("", 2)), (("", 1), (own, 1), ("", 1)), (("C:\\A;", 1), (f"C:\\A;{own}", 1), ("C:\\A", 1)), ((f"C:\\A;{own}\\;C:\\B", 2), (f"C:\\A;{own}\\;C:\\B", 2), ("C:\\A;C:\\B", 2)),
-                                     (('"C:\\With;Sign";%X%', 2), (f'"C:\\With;Sign";%X%;{own}', 2), ('"C:\\With;Sign";%X%', 2))):
+        for held, after, removed in ((None, (own, 2), ("", 2)), (("", 1), (own, 1), ("", 1)), (("C:\\A;", 1), (f"{own};C:\\A", 1), ("C:\\A", 1)), ((f"C:\\A;{own}\\;C:\\B", 2), (f"C:\\A;{own}\\;C:\\B", 2), ("C:\\A;C:\\B", 2)),
+                                     (('"C:\\With;Sign";%X%', 2), (f'{own};"C:\\With;Sign";%X%', 2), ('"C:\\With;Sign";%X%', 2))):
             with self.subTest(held):
                 self.stand.registry.held = {("Environment", "Path"): held} if held else {}
                 self.put(PACK, setup.Wish(False, True))
                 self.assertEqual(self.stand.registry.read("Environment", "Path"), after)
                 self.assertEqual(setup.remove(self.stand.computer), [])
                 self.assertEqual(self.stand.registry.read("Environment", "Path"), removed)
+
+
+    def older(self, *more, everybody=False):
+        """A KazProof that came with pip into a Python whose folder is on the Path."""
+        path = self.base / "Python/Scripts/kazproof.exe"
+        desktop.put(path, b"an older one")
+        held = (f"{path.parent}\\;C:\\A", computer.EXPANDED)
+        if everybody:
+            self.stand.registry.everyone[setup.EVERYBODY, "Path"] = held
+        else:
+            self.stand.registry.held["Environment", "Path"] = held
+        return path
+
+    def test_over_a_kazproof_that_came_with_pip(self):
+        """The command has to start the new one, as the setup says. After the removal the older one answers again, and nothing of it was touched."""
+        older, here = self.older(), self.stand.computer
+        self.assertEqual(setup.answers(here), older)
+        self.assertIn(("windows.plan.other", str(older)), setup.plan(here, setup.Wish(False, True))["stays"])
+        self.assertIn(("windows.plan.otherstays", str(older)), setup.plan(here, setup.Wish(False, False))["stays"])
+        self.put(PACK, setup.Wish(False, True))
+        self.assertEqual(setup.answers(here), self.at.command)
+        self.assertNotIn("windows.plan.other", [n for n, _ in setup.plan(here, setup.Wish(False, True))["stays"]])
+        self.stand.registry.held["Environment", "Path"] = (f"{older.parent};{self.at.bin}", computer.EXPANDED)  # Another installer put its folder first.
+        self.put(PACK, setup.Wish(False, True))
+        self.assertEqual(setup.answers(here), self.at.command)
+        self.assertEqual(setup.remove(here), [])
+        self.assertEqual((setup.answers(here), older.read_bytes()), (older, b"an older one"))
+
+    def test_one_that_everybody_has_comes_first(self):
+        """Windows looks there before it looks into the folders of a person, and only an administrator can change that. The setup has to say so."""
+        older, here = self.older(everybody=True), self.stand.computer
+        self.assertIn(("windows.plan.otherstays", str(older)), setup.plan(here, setup.Wish(False, True))["stays"])
+        self.put(PACK, setup.Wish(False, True))
+        self.assertEqual(setup.answers(here), older)
+        with patch.object(setup, "running", lambda computer: (setup.SETUP, setup.Running(self.at.windowed, self.at.env / "Scripts/kazproof.exe", self.at.icon))):
+            self.assertEqual({k: v for k, v in setup.state(here).items() if k in ("found", "another")}, {"found": str(older), "another": True})
+            del self.stand.registry.everyone[setup.EVERYBODY, "Path"]
+            self.assertEqual({k: v for k, v in setup.state(here).items() if k in ("found", "another")}, {"found": str(self.at.command), "another": False})
 
 
 class RemovalTests(SetupCase):
@@ -974,7 +1047,7 @@ class PartTests(SetupCase):
             self.assertEqual(self.run_console("add", what)[0], 0)  # Once more changes nothing.
         self.assertEqual(json.loads(self.at.links["menu"].read_bytes())[0], str(self.runs.windowed))
         self.assertEqual(self.at.command.read_bytes(), b"kazproof.exe")
-        self.assertEqual(self.stand.registry.read("Environment", "Path")[0], f"{PATH};{self.at.bin}")
+        self.assertEqual(self.stand.registry.read("Environment", "Path")[0], f"{self.at.bin};{PATH}")
         self.assertEqual(setup.listing(self.stand.computer), setup.Listing("pip", "", ("menu", "desktop", "command"), True))
         for what in ("command", "start-menu", "desktop"):
             code, told, _ = self.run_console("remove", what)
@@ -1034,7 +1107,7 @@ class PageTests(WindowCase):
             desktop.put(scripts / name, name.encode())
         self.runs = setup.Running(scripts / "pythonw.exe", scripts / "kazproof.exe", self.base / "pip/kazproof.ico")
         self.way = setup.PIP
-        for one in (patch.object(setup, "running", lambda here: (self.way, self.runs)), patch.object(computer, "here", lambda: self.stand.computer), patch.object(setup.sys, "base_prefix", "C:/Python"), patch.object(setup.shutil, "which", lambda name: None)):
+        for one in (patch.object(setup, "running", lambda here: (self.way, self.runs)), patch.object(computer, "here", lambda: self.stand.computer), patch.object(setup.sys, "base_prefix", "C:/Python"), patch.object(setup, "find", lambda name: None)):
             one.start()
             self.addCleanup(one.stop)
 
@@ -1095,6 +1168,13 @@ class PageTests(WindowCase):
                     if place := os.environ.get("KAZPROOF_PICTURES"):
                         b.picture(Path(place, f"page-{language}-{width}.png"))
                 b.size(1280)
+            older = self.base / "older/kazproof.exe"
+            desktop.put(older, b"")
+            self.stand.registry.everyone[setup.EVERYBODY, "Path"] = (str(older.parent), 1)
+            b.js("location.hash = '/'")
+            b.js("location.hash = '/needs/program'")
+            b.wait(f"document.querySelector('[data-part=command]')?.innerText.includes({json.dumps(str(older))})")
+            self.assertIn(json.loads((server.WEB / "texts/windows.ar.json").read_text(encoding="utf-8"))["windows.here.command.another"], b.text("[data-part=command]"))
             self.way = setup.SETUP
             b.js("location.hash = '/'")
             b.js("location.hash = '/needs/program'")
@@ -1213,6 +1293,126 @@ class SetupWindowTests(SetupCase):
     def test_in_arabic(self):
         desktop.unseen(lambda: self.walk("ar"))
 
+    def shown(self, removing=False):
+        import tkinter as tk
+        from kazproof.interfaces.window import setup_window
+        return setup_window.Window(tk.Tk(), self.stand.computer, setup.Package(VERSION, PACKAGE, b"the package", (server.WEB / "kazproof.ico").read_bytes(), b"the whole file"), removing=removing, threaded=False)
+
+    def test_the_keyboard_stays_at_the_box(self):
+        """Somebody who ticks a box with the space bar and presses it again must not begin the installation."""
+        def look():
+            window = self.shown()
+            for name, variable in (("windows.wish.desktop", window.desktop), ("windows.wish.command", window.command)):
+                before = variable.get()
+                window.boxes[name].invoke()
+                window.root.update()
+                self.assertEqual((variable.get(), str(window.root.tk.call("focus", "-lastfor", window.root))), (not before, str(window.boxes[name])))
+            self.press(window, "windows.cancel")
+            self.assertEqual(self.stand.ran, [])
+        desktop.unseen(look)
+
+    def test_no_line_in_arabic_falls_apart(self):
+        """Tk draws a line in pieces of 200 bytes. The end of a longer one stood before its beginning."""
+        def look():
+            window = self.shown()
+            window.speak("ar")
+            texts = setup.texts("ar")
+            for scale in (1.0, 2.0):  # Twice as wide with the same letters is more than any screen has.
+                window.scale = scale
+                for name, text in texts.items():
+                    lines = str(window.label(window.body, text).cget("text")).split("\n")
+                    self.assertLessEqual(max(len(x.encode("utf-8")) for x in lines), 200, name)
+                    self.assertEqual(" ".join(x.strip("\u202b\u202c") for x in lines), " ".join(text.split()))
+            self.assertGreater(max(len(x.encode("utf-8")) for x in texts.values()), 200)
+            self.press(window, "windows.cancel")
+        desktop.unseen(look)
+
+    def test_a_low_screen(self):
+        """What does not fit can be reached, and the buttons stay in sight."""
+        def look():
+            from kazproof.interfaces.window import setup_window
+            with patch.object(setup_window.Window, "most", lambda self: 420):
+                for language in ("en", "ar"):
+                    window = self.shown()
+                    window.speak(language)
+                    root = window.root
+                    root.update()
+                    last = [w for text, w in self.words(root) if w.winfo_class() == "Label"][-1]
+                    button, = [w for text, w in self.words(root) if text == window.t("windows.go.install")]
+                    self.assertEqual(root.winfo_height(), 420)
+                    self.assertLessEqual(button.winfo_rooty() + button.winfo_height(), root.winfo_rooty() + 420)
+                    self.assertGreater(last.winfo_rooty(), button.winfo_rooty())
+                    root.focus_force()
+                    root.update()
+                    for _ in range(3):
+                        button.event_generate("<Next>")
+                    root.update()
+                    self.assertLess(last.winfo_rooty() + last.winfo_height(), button.winfo_rooty())
+                    self.told(window, "windows.plan.offline")
+                    window.boxes["windows.wish.desktop"].invoke()
+                    window.go(window.installed)  # A short page needs no bar.
+                    self.assertFalse([w for w in window.body.master.winfo_children() if w.winfo_class() == "TScrollbar"])
+                    self.press(window, "windows.close")
+        desktop.unseen(look)
+
+    def test_a_virus_scanner_took_the_command(self):
+        """KazProof works without it, so the setup says how to go on."""
+        real = self.stand.run
+
+        def run(words, **given):
+            done = real(words, **given)
+            (self.at.env / "Scripts/kazproof.exe").unlink(missing_ok=True)
+            return done
+        self.stand.computer.run = run
+
+        def look():
+            window = self.shown()
+            self.press(window, "windows.go.install")
+            self.told(window, "windows.nocommand")
+            self.press(window, "windows.go.again")
+            window.boxes["windows.wish.command"].invoke()
+            self.press(window, "windows.go.install")
+            self.told(window, "windows.done.title")
+            self.press(window, "windows.close")
+        desktop.unseen(look)
+
+    def test_a_removal_that_did_not_end_offers_the_next_try(self):
+        def look():
+            import tkinter as tk
+            from kazproof.interfaces.window import setup_window
+            self.put()
+            pack = setup.Package(VERSION, PACKAGE, b"the package", (server.WEB / "kazproof.ico").read_bytes(), b"the whole file")
+            real = setup.away
+            window = setup_window.Window(tk.Tk(), self.stand.computer, pack, removing=True, threaded=False)
+            with patch.object(setup, "away", lambda path: real(path) if path != self.at.gone or not path.exists() else (_ for _ in ()).throw(PermissionError(13, "in use"))):
+                self.press(window, "windows.go.delete")
+            self.told(window, "windows.left.used")
+            desktop.put(self.at.root / "letter.txt", b"mine")
+            self.press(window, "windows.go.again")
+            self.press(window, "windows.go.delete")
+            self.told(window, "windows.left")
+            self.assertNotIn(window.t("windows.go.again"), [text for text, _ in self.words(window.root)])
+            self.assertEqual([p.name for p in self.at.root.iterdir()], ["letter.txt"])
+            self.press(window, "windows.close")
+        desktop.unseen(look)
+
+    def test_another_kazproof_that_answers(self):
+        """The last page tells what was found and not what was hoped."""
+        def look():
+            import tkinter as tk
+            from kazproof.interfaces.window import setup_window
+            pack = setup.Package(VERSION, PACKAGE, b"the package", (server.WEB / "kazproof.ico").read_bytes(), b"the whole file")
+            older = self.base / "Python/Scripts/kazproof.exe"
+            desktop.put(older, b"")
+            for held, before, after in ((self.stand.registry.held, "windows.plan.other", "windows.done.command"), (self.stand.registry.everyone, "windows.plan.otherstays", "windows.done.other")):
+                held["Environment" if held is self.stand.registry.held else setup.EVERYBODY, "Path"] = (str(older.parent), 1)
+                window = setup_window.Window(tk.Tk(), self.stand.computer, pack, threaded=False)
+                self.told(window, before)
+                self.press(window, "windows.go.install" if after == "windows.done.command" else "windows.go.repair")
+                self.told(window, after)
+                self.press(window, "windows.close")
+        desktop.unseen(look)
+
     def test_work_beside_the_window(self):
         """The window answers while the setup works, and cannot be closed in the middle of a step."""
         def look():
@@ -1291,6 +1491,34 @@ class WholeTests(Folder):
                 finally:
                     script.stop()
         self.assertEqual(sorted(p.name for p in self.base.iterdir()), ["KazProof-Setup.cmd"])
+
+    def test_a_second_click(self):
+        """Two windows of the setup would take each other's files away. The second one brings the first one forward and ends."""
+        path = self.base / "KazProof-Setup.cmd"
+        path.write_bytes(made())
+        env = desktop.surroundings(LOCALAPPDATA=str(self.base / "local"), APPDATA=str(self.base / "roaming"), USERPROFILE=str(self.base))
+        words = [Path(sys.base_prefix) / "pythonw.exe", "-I", path]
+        first, second = Unseen(words, env), Unseen(words, env)
+        third = None
+
+        def there():
+            return [w for w in first.windows() if w[1].strip("\u202b\u202c") in (setup.say("en", "windows.setup"), setup.say("ar", "windows.setup"))]
+        try:
+            until(lambda: 0 in (first.ended(), second.ended()), 60)
+            (number, _, window), = there()
+            self.assertEqual({first.ended(), second.ended()}, {0, None})
+            other = Unseen(words, {**env, "LOCALAPPDATA": str(self.base / "another account")})  # That one is not in the way of anybody.
+            third = other
+            until(lambda: len(there()) == 2, 60)
+            self.assertIsNone(other.ended())
+            other.stop()
+            first.close(window)
+            until(lambda: None not in (first.ended(), second.ended()))
+            third = Unseen(words, env)
+            until(lambda: [w for w in there() if w[0] != number], 60)  # The first one is gone, so this one opens.
+        finally:
+            for one in filter(None, (first, second, third)):
+                one.stop()
 
     def window(self, target, arguments, env, own, at):
         """The real browser, twice, on a desktop that nobody sees. It is closed as with the mouse. That the program then ends by itself is tested without a browser, because it takes a while."""
@@ -1409,6 +1637,7 @@ class FileTests(Folder):
         text = script.decode("utf-8")
         self.assertEqual(text.count(setup_file.GET), 1)  # the command that is shown is the command that runs
         self.assertEqual(text.count("%GET%"), 4)
+        self.assertEqual(len(re.findall(r'^set "GET=', text, re.M)), 1)
         self.assertNotRegex(text, r"(?i)https?://|bitsadmin|curl|invoke-webrequest|downloadstring|encodedcommand|runas|executionpolicy")
         labels = set(re.findall(r"^:(\w+)", text, re.M))
         self.assertEqual({x for x in re.findall(r"(?:goto|call) :?(\w+)", text) if x not in ("powershell",)} - labels, set())
@@ -1441,15 +1670,21 @@ class ScriptTests(Folder):
     def link(self):
         return f'mklink /J "{self.python}" "{sys.base_prefix}" >nul'
 
+    def beginning(self):
+        """Writes down how it was started, instead of the window."""
+        return f"import sys, pathlib; new = pathlib.Path({ascii(str(self.began))} + '.new'); new.write_text(ascii([sys.argv, sys.executable, sys.flags.isolated]), encoding='utf-8'); new.replace({ascii(str(self.began))})"
+
+    def run_(self, line, folder=None):
+        env = {**desktop.surroundings(), "PATH": f"{self.bin};{os.environ['SYSTEMROOT']}\\System32", "LOCALAPPDATA": str(self.local), "ProgramFiles": str(self.base / "none"), "PATHEXT": ".COM;.EXE;.BAT;.CMD"}
+        env = {k: v for k, v in env.items() if k.lower() != "nodefaultcurrentdirectoryinexepath"}  # A double click has no such protection.
+        return subprocess.run(line, capture_output=True, env=env, cwd=folder, stdin=subprocess.DEVNULL, creationflags=0x08000000, timeout=120)
+
     def start(self, *words, name="KazProof-Setup.cmd"):
         path = self.base / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        begin = f"import sys, pathlib; new = pathlib.Path({ascii(str(self.began))} + '.new'); new.write_text(ascii([sys.argv, sys.executable, sys.flags.isolated]), encoding='utf-8'); new.replace({ascii(str(self.began))})"
-        with patch.object(setup_file, "BEGIN", begin):
+        with patch.object(setup_file, "BEGIN", self.beginning()):
             path.write_bytes(setup_file.build(PACKAGE, desktop.wheel(), 1_700_000_000, "0" * 40))
-        env = {**desktop.surroundings(), "PATH": f"{self.bin};{os.environ['SYSTEMROOT']}\\System32", "LOCALAPPDATA": str(self.local), "ProgramFiles": str(self.base / "none"), "PATHEXT": ".COM;.EXE;.BAT;.CMD"}
-        env = {k: v for k, v in env.items() if k.lower() != "nodefaultcurrentdirectoryinexepath"}  # A double click has no such protection.
-        done = subprocess.run(["cmd", "/d", "/c", "call", str(path), *words], capture_output=True, env=env, cwd=path.parent, stdin=subprocess.DEVNULL, creationflags=0x08000000, timeout=120)
+        done = self.run_(f'cmd /d /c ""{path}" {" ".join(words)}"', path.parent)
         return path, done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
 
     def test_a_python_that_is_there(self):
@@ -1488,6 +1723,57 @@ class ScriptTests(Folder):
                 until(self.began.exists)
         self.assertEqual(self.got.read_text().strip(), setup_file.GET.removeprefix("winget "))  # Once, and it was the real one.
 
+    def test_a_user_name_with_signs_of_the_script(self):
+        """Python lies below the folder of the person, and nothing else tells where it is."""
+        import _winapi
+        self.answer(7)
+        for name in ("أحمد علي", "A & B", "100% Kim", "a^b", "Hey! (x86)", "O'Brien"):
+            with self.subTest(name):
+                self.began.unlink(missing_ok=True)
+                self.local = self.base / name / "AppData/Local"
+                self.python = self.local / "Programs/Python/Python315"
+                self.python.parent.mkdir(parents=True)
+                _winapi.CreateJunction(sys.base_prefix, str(self.python))
+                self.addCleanup(self.python.rmdir)
+                path, code, _, err = self.start(name=f"{name}/Downloads/KazProof-Setup (1).cmd")
+                self.assertEqual((code, err), (0, ""))
+                argv, program_, _ = eval(until(lambda: self.began.exists() and self.began.read_text(encoding="utf-8")))
+                self.assertEqual((os.path.normcase(argv[0]), os.path.normcase(program_)), (os.path.normcase(str(path)), os.path.normcase(str(self.python / "pythonw.exe"))))
+        self.assertFalse(self.asked.exists())
+
+    def test_the_question_fits_a_python_that_cannot_be_used(self):
+        """Somebody with an older Python, or one from the Store, must not read that there is none."""
+        said = self.said()
+        for language, words in (("EN", ("An older Python, or one from the Microsoft Store, cannot be used", "Leave it open")), ("AR", ("إصدار أقدم", "Microsoft Store", "اتركها مفتوحة"))):
+            for word in words:
+                self.assertIn(word, said[language])
+
+    @staticmethod
+    def said():
+        """The first question, as the box gets it."""
+        held = {}
+        for name, text in re.findall(r'^set "(WHY|WHY_AR|EN|AR)=(.*)"$', setup_file.script(VERSION).decode("utf-8").replace("\r", ""), re.M):
+            held.setdefault(name, re.sub(r"%(\w+)%", lambda m: {**held, "GET": setup_file.GET}[m[1]], text) if len(held) < 4 else "")
+        return held
+
+    def test_a_removal_after_python_was_removed(self):
+        """Windows starts what the setup wrote into its list. The Python of that time is gone, and the file looks for another one, or says for what it needs one."""
+        stand = Stand(self.base / "100% A & B")
+        with patch.object(setup_file, "BEGIN", self.beginning()):
+            whole = setup_file.build(PACKAGE, desktop.wheel(), 1_700_000_000, "0" * 40)
+        setup.install(stand.computer, setup.Package(VERSION, PACKAGE, b"the package", b"the icon", whole))
+        self.assertFalse(stand.computer.python.exists())
+        line = stand.registry.read(setup.KEY, "UninstallString")[0]
+        self.answer(7)
+        self.winget()
+        self.assertEqual(self.run_(line).returncode, 1)
+        self.assertIn("The removal of KazProof needs Python", self.asked.read_text())
+        self.assertFalse(self.began.exists())
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(self.python), sys.base_prefix], check=True, capture_output=True)
+        self.assertEqual(self.run_(line).returncode, 0)
+        argv = eval(until(lambda: self.began.exists() and self.began.read_text(encoding="utf-8")))[0]
+        self.assertEqual((os.path.normcase(argv[0]), argv[1:]), (os.path.normcase(str(setup.Layout(stand.computer).keep)), ["--remove"]))
+
     def test_no_python_and_yes(self):
         self.answer(6)
         self.winget(self.link())
@@ -1523,7 +1809,7 @@ class ScriptTests(Folder):
     def test_without_winget(self):
         self.answer(1)
         self.assertEqual(self.start()[1], 1)
-        self.assertIn("Install Python from python.org", self.asked.read_text())
+        self.assertIn("choose a file with the name Windows installer", self.asked.read_text())
         self.assertFalse(self.began.exists())
 
     def test_a_python_that_does_not_fit(self):
@@ -1536,8 +1822,8 @@ class ScriptTests(Folder):
     def test_the_question_itself(self):
         """The real PowerShell with everything but the box, in both languages."""
         line = next(x for x in setup_file.SCRIPT.splitlines() if x.startswith("call powershell")).removeprefix("call powershell -NoProfile -Command ").strip('"').replace("%~1", "YesNo")
-        said = dict(re.findall(r'^set "(EN|AR)=(.*)"$', setup_file.SCRIPT, re.M)[:2])
-        env = desktop.surroundings(EN=said["EN"].replace("%GET%", setup_file.GET), AR=said["AR"].replace("%GET%", setup_file.GET))
+        said = self.said()
+        env = desktop.surroundings(EN=said["EN"], AR=said["AR"])
         for language, words in (("en", "Download and install Python now?"), ("ar", "هل تريد تنزيل Python وتثبيته الآن؟")):
             code = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; function Get-UICulture { [Globalization.CultureInfo]'%s' }; function Ask { $args -join '~' | Write-Host; 6 }; " % language
             code += line.replace("[System.Windows.Forms.MessageBox]::Show($text, 'KazProof Setup', 'YesNo', 'Information', 'Button1', $way)", "(Ask $text 'KazProof Setup' 'YesNo' 'Information' 'Button1' ([System.Windows.Forms.MessageBoxOptions]$way))")
