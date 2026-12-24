@@ -18,8 +18,10 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.domain import records as r
 from kazproof.domain.errors import Conflict
 from kazproof.project import load_project
+from kazproof.sources.manifest import Entry, Ignored, Manifest
 from kazproof.storage import database
 from kazproof.storage.store import Store
+from kazproof.storage.withheld import Withheld
 from test_connecting import ConnectedCase
 
 SECRET = "# Nightjar plan\n\nNightjar records are kept for 90 days.\n\nNightjar lists can be shared with 8 people.\n\nRecords are kept for 30 days.\n"
@@ -362,6 +364,50 @@ quote = "A list can be shared with 5 people."
         self.judge()
         self.assertEqual(len(proof()), 1)
         self.assertGreater(proof()[0].rev, 1)
+
+    def test_what_was_found_out_about_names_of_the_product(self):
+        """That a setting is described somewhere tells something about the page that describes it."""
+        self.config.write_text(self.config.read_text(encoding="utf-8") + '\n[[registries]]\nid = "settings"\nsource = "product"\npath = "limits.json"\n', encoding="utf-8")
+        self.world.put("s1", SECRET + "\nSet `ring_days` to change it.\n")
+        self.begin()
+        described = lambda: {x.path: x for x in self.store.heads("coverage") if x.method == "inventory"}  # noqa: E731
+        self.cli("inventory", self.config, "--permissions", self.allowed, code=None)
+        self.assertIn("documented", str(described()))
+        self.hide()
+        self.assertEqual(described(), {})
+        self.cli("inventory", self.config, "--permissions", self.allowed, code=None)
+        self.assertTrue(described())
+        self.assertNotIn("nightjar", str(described()))
+
+    def test_what_waits_for_a_person_and_what_a_person_said(self):
+        praised = SECRET + "\nNightjar is better than any other list.\n"
+        self.world.put("s1", praised)
+        self.begin()
+        praise = next(x for x in self.store.heads("claim") if "better than" in x.text)
+        for kind in ("narrative", "checkable"):
+            self.cli("review", "classify", self.config, praise.id, "--as", kind, "--reason", "Nightjar only", "--actor", "mona")
+        self.world.put("s1", praised.replace("Nightjar records are kept for 90 days.", ""))
+        self.sync(code=0)
+        self.judge()  # Somebody has to say what became of the sentence.
+        waiting = lambda: list(self.store.heads("packet"))  # noqa: E731
+        self.assertTrue(waiting())
+        with Store.open(load_project(self.config).state) as store, store.change("review", actor="test") as change:
+            last = change.save(replace(store.get(praise.id), order=7))  # A revision that no place names yet.
+        self.assertGreater(last.rev, praise.rev + 2)
+        self.hide()
+        self.assertEqual(waiting(), [])
+        self.assertIsNone(self.store.find(praise.id))
+        self.assertEqual([x for x in range(1, last.rev + 1) if self.store.find(f"{praise.id}@{x}")], [])
+
+    def test_former_captures_name_nothing_in_any_part(self):
+        found = Withheld({"source:wiki": frozenset({"plans/a.md", "plans/b.bin", "plans/c.pdf"})}, {"source:wiki": 1}, 0, "x")
+        entry = lambda path: Entry(path=path, status="unreadable", detail="broken")  # noqa: E731
+        whole = Manifest(source="wiki", adapter="feed", adapter_version="1", revision="content:0", policy={}, entries=(entry("keep.md"), entry("plans/a.md")),
+                         ignored=(Ignored("other.bin", "*.bin"), Ignored("plans/b.bin", "*.bin")), gaps=(r.Gap("keep.md", "unreadable", "broken"), r.Gap("plans/c.pdf", "unreadable", "broken")))
+        left = found.without(whole, "source:wiki")
+        self.assertNotIn("plans", str(left))
+        self.assertEqual(([x.path for x in left.entries], [x.path for x in left.ignored], [(g.subject, g.reason) for g in left.gaps]), (["keep.md"], ["other.bin"], [("keep.md", "unreadable"), ("wiki", "withheld")]))
+        self.assertEqual(replace(found.without(whole, "source:other"), gaps=whole.gaps), whole)
 
     def test_an_evaluation_that_began_before(self):
         """Another process withdraws the document while this one is at work."""

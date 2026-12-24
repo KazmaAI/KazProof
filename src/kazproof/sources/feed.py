@@ -216,7 +216,7 @@ class Reading:
     def _passes(self, scope: str, state: Progress, full: bool) -> None:
         if self.looks and not state.denied and (waiting := self.keeper.waiting(scope)):
             self._look(scope, waiting)
-        restarted, cursors, followed = False, set(), set()
+        restarted, cursors, followed = False, set(), set()  # `cursors` of this pass. Another one may use the same again.
         carried = state.phase is not None  # It began in an earlier capture, and much can have happened since.
         while True:
             if state.phase is None:
@@ -231,6 +231,8 @@ class Reading:
                         self.keeper.write(scope, {}, replace(state, phase=None))
                         return
                     followed.add(state.resume)
+                if begins:
+                    cursors.clear()
                 page = self._page(Request(scope, ask, cursor=state.next if not begins else state.resume if ask == "changes" else None))
                 if page is None:  # Only a folder of pages answers like this.
                     if ask == "full" or not begins:
@@ -244,9 +246,9 @@ class Reading:
                     self._refused(scope, page)
                 if not begins and page.position < state.first:
                     raise self._failed(f"a page of {scope} is older than the one before it")
-                if page.next is not None and (ask, page.next) in cursors:
+                if page.next is not None and page.next in cursors:
                     raise self._failed(f"the pages of {scope} go round in a circle")
-                cursors.add((ask, page.next))
+                cursors.add(page.next)
                 state = self._turn(scope, state, page, begins)
             if state.phase is None and state.trouble:  # A second list is often read in a quieter moment.
                 if full == "again":

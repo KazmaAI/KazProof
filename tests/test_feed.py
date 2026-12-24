@@ -100,6 +100,23 @@ class OrderTests(SyncCase):
         self.world.put("a", "Third")
         self.assertEqual(self.texts(self.sync(T3)), {"a.md": "Third"})
 
+    def test_single_news_in_an_unusual_order(self):
+        shown, item = Known(2, 10, path="a.md"), Item("a", 2, path="a.md")
+        self.assertEqual(decide(shown, Item("a", 2, "hidden"), 8, None), ("delayed", shown))  # It could be read again since.
+        gone = replace(shown, state="deleted", position=5)
+        self.assertEqual(decide(gone, item, 8, None, floor=20), ("delayed", gone))  # Everything until 20 is known, so it was deleted once more.
+        self.assertEqual(decide(gone, item, 21, None, floor=20)[0], "back")
+        unclear = replace(shown, state="conflict")
+        self.assertEqual(decide(unclear, item, 11, None)[1].state, "present")  # What the system says later counts.
+        self.assertEqual(decide(unclear, item, 10, None)[1].state, "conflict")
+
+    def test_large_documents_are_not_kept(self):
+        self.source = self.of("help", max_file_bytes=20)
+        self.world.put("a", "Short")
+        self.world.put("b", "This text has more than twenty bytes")
+        entries = {e.path: e for e in self.sync().entries}
+        self.assertEqual((entries["b.md"].status, entries["b.md"].blob, entries["a.md"].status), ("too_large", None, "captured"))
+
     def test_two_documents_with_one_path(self):
         self.world.put("a", "One", path="x.md")
         self.world.put("b", "Two", path="x.md")
@@ -242,6 +259,48 @@ class PartialTests(SyncCase):
         self.world.asked.clear()
         self.sync(T3, full=True)
         self.assertEqual([x.ask for x in self.world.asked], ["full", "full"])  # What did not change is not asked for again.
+
+
+class PromiseTests(SyncCase):
+    """A list of two pages that leaves out the document b, which was there before."""
+
+    def listed(self, first: dict[str, object], last: dict[str, object], positions: tuple[int, int] = (10, 10)) -> str:
+        store, asked = self.new(f"state-{len(list(self.folder.iterdir()))}"), []
+        self.store = store
+        a, b = (Item(x, 1, path=f"{x}.md", text=x) for x in "ab")
+        self.sync(world=lambda q: Page(q.scope, q.ask, q.cursor, 1, (a, b), resume="r1"), looks=False)
+
+        def ask(q: Request) -> Page:
+            asked.append(q.ask)
+            if q.ask == "changes":
+                return Page(q.scope, q.ask, q.cursor, positions[1], resume="r3")
+            return Page(q.scope, q.ask, q.cursor, positions[1], (), resume="r2", **last) if q.cursor else Page(q.scope, q.ask, q.cursor, positions[0], (a,), next="n", **first)
+        self.manifest = self.sync(T2, full=True, world=ask, looks=False)
+        self.asked = asked
+        return next(known.state for _, ident, known in Feed(store, "source:wiki").rows() if ident == "b")
+
+    def test_every_page_has_to_promise_that_hidden_documents_are_named(self):
+        yes, no = {"names_hidden": True}, {}
+        self.assertEqual([self.listed(*x) for x in ((yes, yes), (yes, no), (no, yes), (no, no))], ["deleted", "hidden", "hidden", "hidden"])
+
+    def test_a_list_that_moved_proves_no_deletion(self):
+        whole = {"names_hidden": True, "stable": True}
+        self.assertEqual(self.listed(whole, whole, (10, 12)), "hidden")
+        self.assertIn("changes", self.asked)
+
+    def test_every_page_has_to_promise_that_the_list_is_stable(self):
+        yes, no = {"stable": True}, {}
+        found = []
+        for first, last in ((yes, yes), (yes, no), (no, yes)):
+            self.listed(first, last, (10, 12))
+            found.append("the system changed while it was listed" in str(self.manifest.gaps))
+            self.assertEqual(self.told, [])  # A second list may have the same cursors as the first one.
+        self.assertEqual(found, [False, True, True])
+
+    def test_a_page_that_is_older_than_the_one_before_it(self):
+        self.listed({}, {}, (10, 9))
+        self.assertIn(("help", "incomplete_sync"), self.gaps(self.manifest))
+        self.assertEqual(self.told, ["a page of help is older than the one before it"])
 
 
 class RightsTests(SyncCase):
