@@ -17,8 +17,10 @@ import zipfile
 from ....app.dashboard import FOLDER
 from ....app.outcome import Outcome
 from ....app.reporting import FORMATS, LANGUAGES
+from ....app.workspace import open_store
 from ....domain import records as r
 from ....domain.errors import KazProofError
+from ....domain.wire import digest_bytes
 from ....project import LIMIT, load_project
 from ....report.view import SINCE
 from ....storage.folder import LIST
@@ -57,21 +59,38 @@ SHELF = Shelf()
 
 # Reports -----------------------------------------------------------------------------------
 
+_KNOWN: dict[Path, tuple[tuple[Any, ...], dict[str, Any]]] = {}  # by project, what `_shown` said last
+
+
+def _state(context: Context) -> tuple[Any, ...]:
+    """Whatever decides what a report shows: the history, the rules, and the hour, because captures grow too old."""
+    with open_store(load_project(context.config)) as store:
+        return store.last_event(), str(store.mark), digest_bytes(context.config.read_bytes()), int(time.time() // 3600)
+
+
 def _about(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     """What a report would show now, and what can be chosen for it. Without a result that still holds, the reason."""
     try:
-        shown = context.run("report", PROJECT).result["report"]
+        state, known = _state(context), _KNOWN.get(context.config)
+        if known is None or known[0] != state:
+            known = _KNOWN[context.config] = state, _shown(context)
     except KazProofError as error:
         return {"ready": False, "reason": str(error)}
-    frozen = context.run("baseline", "list", PROJECT).result["baselines"]
-    outstanding = next((t["total"] for t in shown["totals"] if t["table"] == "outstanding"), 0)
-    told = {"ready": True, "moment": shown["moment"], "complete": shown["complete"], "outstanding": outstanding, "open": len(shown["open"]), "since": shown["since"] and {k: shown["since"][k] for k in ("id", "created_at")},
-            "not_read": Counter(x["detail"] or x["kind"] for x in shown["open"] if x["kind"] in ("gap", "unread")), "sources": [{k: x[k] for k in ("name", "role", "readers")} for x in shown["sources"]],
-            "languages": sorted({x["language"] for x in shown["places"]}), "readers": sorted({x for s in shown["sources"] for x in s["readers"]}), "states": [{k: b.get(k) for k in ("id", "label", "created_at", "withheld")} for b in reversed(frozen)]}
+    told = dict(known[1])
     if context.home.permissions(context.config):
         allowed = context.run("settings", "show", PROJECT).result.get("allowed", {})  # What is wrong with it is told by the settings.
         told["audiences"] = [x["name"] for x in allowed.get("sharing", []) if not x["ended"]]
     return told
+
+
+def _shown(context: Context) -> dict[str, Any]:
+    """The summary of the whole report, which takes long in a large project."""
+    shown = context.run("report", PROJECT).result["report"]
+    frozen = context.run("baseline", "list", PROJECT).result["baselines"]
+    outstanding = next((t["total"] for t in shown["totals"] if t["table"] == "outstanding"), 0)
+    return {"ready": True, "moment": shown["moment"], "complete": shown["complete"], "outstanding": outstanding, "open": len(shown["open"]), "since": shown["since"] and {k: shown["since"][k] for k in ("id", "created_at")},
+            "not_read": Counter(x["detail"] or x["kind"] for x in shown["open"] if x["kind"] in ("gap", "unread")), "sources": [{k: x[k] for k in ("name", "role", "readers")} for x in shown["sources"]],
+            "languages": sorted({x["language"] for x in shown["places"]}), "readers": sorted({x for s in shown["sources"] for x in s["readers"]}), "states": [{k: b.get(k) for k in ("id", "label", "created_at", "withheld")} for b in reversed(frozen)]}
 
 
 def _make(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:

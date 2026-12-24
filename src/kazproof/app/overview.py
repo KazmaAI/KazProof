@@ -101,7 +101,7 @@ def _checked(store: Store, project: Project) -> tuple[dict[str, Any], Open]:
     done = [x for x in runs if x.status == "completed" and x.operation in CHECKS]
     if halted is not None and done and runs.index(halted) < runs.index(done[-1]):
         halted = None  # A later check came to its end.
-    state, waits, reports = listing.once("standing", store, lambda: standing(store)), listing.waiting(store, project), take(store, project, project.sources, actor="", capture=False)
+    state, waits, reports = listing.once("standing", store, standing), listing.waiting(store, project), take(store, project, project.sources, actor="", capture=False)
     corrected = sum(p.kind == "finding" and p.status == "awaiting_verification" for p in waits.points)  # Counted apart from what is still wrong, as `kazproof review search` does.
     severity, relations = waits.grades("finding", r.SEVERITIES), waits.grades("comparison", comparing.WORK)
     return {"begun": store.count("snapshot") > 0, "compared": store.ran("compare"), "check": _run(done[-1]) if done else None, "before": _run(done[-2]) if len(done) > 1 else None, "runs": [_run(x) for x in reversed(done[-RUNS:])],

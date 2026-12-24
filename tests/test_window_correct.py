@@ -811,6 +811,26 @@ class PageTests(CorrectCase):
         self.assertEqual(place["words"], "A file <b>of any kind</b> has at most 20 MB.")
         self.calm()
 
+    def test_a_new_name_beside_words_that_were_typed(self):
+        """What somebody typed stays, and the sentence that names the writer follows the name."""
+        fix, page = self.fix("MB"), self.page
+        for language, saved in (("en", "What you typed is still here."), ("ar", "ما كتبته ما زال هنا.")):
+            self.home.set(person="Lee", language=language)
+            self.open(f"/fix/{fix['id']}")
+            self.assertIn("Lee", page.text(".content [data-person]"))
+            page.fill(".item textarea", "Words of my own")
+            page.click("#own")
+            page.fill("#person", "Rana <b>")
+            self.says("Rana <b>")
+            self.assertNotIn("Lee", page.text(".content [data-person]"))
+            self.assertIn(saved, page.text("#said"))
+            self.assertEqual(page.js("document.querySelector('.item textarea').value"), "Words of my own")
+            page.fill("#person", "")
+            page.wait("[...document.querySelectorAll('.content [data-person]')].every((x) => x.offsetParent === null)")  # No sentence about a person without a name.
+            page.fill("#person", "Mona")
+            page.wait("document.querySelector('.content [data-person]').innerText.includes('Mona')")
+            self.calm()
+
     def test_signs_that_turn_a_text_around(self):
         """Whoever agrees with a change has to see what it writes, and not what a hidden sign makes of it."""
         fix = self.fix("MB")
@@ -924,8 +944,11 @@ class BeforeTests(WindowCase, DeskCase):
         told = open_()
         self.assertIn("Differences that wait in Review: 3.", told)
         self.assertIn("Somebody decided something since the last check.", told)
-        self.cli("audit", self.config, code=None)
-        self.assertNotIn("since the last check", open_())
+        before = self.ask("correct.list", project=self.project)["proposals"]
+        page.click(".card button", "Check again")  # The way to the correction leads over no other page.
+        page.wait("!document.querySelector('#page').innerText.includes('since the last check') && !!document.querySelector('.item')", 60)
+        self.assertGreater(len(self.ask("correct.list", project=self.project)["proposals"]), len(before))
+        self.assertIn(f"/project/{self.project}/correct", page.js("location.hash"))
         for item in self.search("--limit", "50")["items"]:
             if item["kind"] == "comparison":
                 self.say("dismiss", item["id"])

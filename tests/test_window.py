@@ -370,6 +370,38 @@ class HomeTests(WindowCase):
             (self.base / folder / "project.toml").write_text(re.sub('(?m)^project = .*$', 'project = "check"', text), encoding="utf-8")
             self.assertEqual(self.home.remember(self.base / folder / "project.toml")["name"], shown)
 
+    def test_two_windows_keep_what_the_other_one_wrote(self):
+        self.configure(source_toml("policy"))
+        text, other, ids = (self.base / "project.toml").read_text(encoding="utf-8"), home.Home(self.home.place), []
+        for n, who in enumerate((self.home, other, self.home)):
+            place = self.base / f"p{n}" / "project.toml"
+            place.parent.mkdir()
+            place.write_text(text, encoding="utf-8")
+            ids.append(who.remember(place)["id"])
+        other.set(person="Rana")
+        self.home.set(look="dark")
+        for who in (self.home, other, home.Home(self.home.place)):
+            self.assertEqual(([x["id"] for x in who.projects()], who.person, who.look), (ids[::-1], "Rana", "dark"))
+            self.assertEqual(who.path(ids[1]).parent.name, "p1")
+        other.forget(ids[0])
+        self.home.set(language="ar")
+        self.assertEqual([x["id"] for x in home.Home(self.home.place).projects()], [ids[2], ids[1]])
+        (self.home.place / "window.json").write_text("{", encoding="utf-8")  # Damaged while a window is open, which still knows the list.
+        self.home.set(look="light")
+        self.assertEqual([x["id"] for x in home.Home(self.home.place).projects()], [ids[2], ids[1]])
+
+    def test_two_programs_write_at_the_same_time(self):
+        self.configure(source_toml("policy"))
+        text = (self.base / "project.toml").read_text(encoding="utf-8")
+        for n in range(40):
+            (self.base / f"p{n}").mkdir()
+            (self.base / f"p{n}/project.toml").write_text(text, encoding="utf-8")
+        work = "import sys, pathlib\nfrom kazproof.interfaces.window.home import Home\nown = Home(pathlib.Path(sys.argv[1]))\nfor x in sys.argv[2:]: own.remember(pathlib.Path(x))"
+        env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+        both = [subprocess.Popen([sys.executable, "-B", "-c", work, str(self.home.place), *(str(self.base / f"p{n}/project.toml") for n in range(first, 40, 2))], env=env, stderr=subprocess.PIPE) for first in (0, 1)]
+        self.assertEqual([(x.communicate(timeout=120)[1], x.returncode) for x in both], [(b"", 0)] * 2)
+        self.assertEqual({x["folder"] for x in home.Home(self.home.place).projects()}, {f"p{n}" for n in range(40)})
+
     def test_only_a_project_gets_into_the_list(self):
         self.write("other.toml", "a = 1")
         self.assertEqual(self.ask("projects.open", ok=False, path=str(self.base / "other.toml"))["code"], 2)

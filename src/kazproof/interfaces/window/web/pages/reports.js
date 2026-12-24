@@ -147,7 +147,7 @@ async function show(root, app) {
   root.append(title(app.t("reports.title")), muted(app.t("reports.intro")));
   if (!about.ready) {
     root.append(el("section", { class: "card" }, el("p", {}, state("warn", app.t("reports.none"))), el("p", {}, app.t("reports.none.next")), el("details", { class: "more" }, el("summary", {}, app.t("reports.said")), program(app, about.reason))),
-      el("div", { class: "foot" }, primary(app.t("reports.tocheck"), () => app.go(`/project/${app.project}`))));
+      el("div", { class: "foot" }, primary(app.t("reports.tocheck"), () => app.check())));
     return;
   }
   const wish = wishes.get(app.project) ?? { kind: "html", language: app.language, readers: [], only: {}, baseline: "", compared: "", audience: "" };

@@ -22,7 +22,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import settings
+from kazproof.app import reporting, settings
 from kazproof.assist import shape
 from kazproof.domain.errors import Conflict, InvalidInput, KazProofError
 from kazproof.extract import rewrite
@@ -487,6 +487,18 @@ class ReportActionTests(ReportCase):
         about = self.ask("reports.about", project=self.ident)
         self.assertEqual((about["ready"], "audit" in about["reason"]), (False, True))
 
+    def test_the_page_makes_the_whole_report_only_once(self):
+        """With tens of thousands of differences that takes long, and nothing has changed when somebody comes back to the page."""
+        about = lambda: self.ask("reports.about", project=self.ident)
+        with patch.object(reporting, "project_view", side_effect=reporting.project_view) as made:
+            first = about()
+            self.assertEqual((about(), made.call_count), (first, 1))
+            frozen = self.result("baseline", "freeze", self.config, "--reason", "Once more")["baseline"]["id"]
+            self.assertIn(frozen, [x["id"] for x in about()["states"]])
+            self.assertEqual(made.call_count, 2)
+            self.config.write_text(edited(self.config.read_text(encoding="utf-8"), [{"at": "sources[2].readers", "to": ["legal"]}]), encoding="utf-8", newline="\n")
+            self.assertFalse(about()["ready"])  # The rules changed, so nothing that was known holds.
+
     def test_the_files_can_stay_in_the_project(self):
         self.write("release/reports/own.txt", "mine")
         done, files = self.make("markdown", keep=True)
@@ -612,6 +624,28 @@ class SettingsPageTests(SettingsCase, WindowCase):
             self.assertEqual(page.js("document.querySelectorAll('main img').length"), 0)
             page.click(".card.done .primary")
             page.wait(f"location.hash === '#/project/{self.ident}'")
+            self.assertEqual(page.errors, [])
+
+    def test_check_now_begins_the_check_once(self):
+        checks = lambda: len([x for x in self.window.jobs.jobs.values() if x.title == "results.check"])
+        with Browser() as page:
+            self.go(page, "/words", first=True)
+            self.type(page, "document.querySelectorAll('fieldset.entry textarea[lang=en]')[1]", "refund\nmy money")
+            self.saved(page)
+            page.click(".card.done .primary", "Check now")
+            page.wait("document.querySelector('main').innerText.includes('The check has ended')", 60)
+            self.assertEqual((page.js("location.hash"), checks()), (f"#/project/{self.ident}", 1))
+            self.go(page, "/words")
+            page.js(f"delete document.body.dataset.ready; location.hash = '#/project/{self.ident}'; 1")
+            page.wait("document.body.dataset.ready")
+            page.wait("!!document.querySelector('.results-standing')")
+            self.assertEqual(checks(), 1)  # The address alone never begins anything.
+            page.js(f"(async () => {{ const {{ app }} = await import('/app.js'); app.check(); location.hash = '#/project/{self.ident}/settings/words'; }})()")  # Somebody went on before the overview was there.
+            page.wait("!!document.querySelector('fieldset.entry')")
+            page.js(f"delete document.body.dataset.ready; location.hash = '#/project/{self.ident}'; 1")
+            page.wait("document.body.dataset.ready && !!document.querySelector('.results-standing')")
+            time.sleep(1)
+            self.assertEqual(checks(), 1)
             self.assertEqual(page.errors, [])
 
     def test_an_entry_without_a_word_is_not_sent(self):

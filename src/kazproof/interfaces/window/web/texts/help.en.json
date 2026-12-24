@@ -37,6 +37,7 @@
  "help.place": "What KazProof remembers",
  "help.place.about": "This file holds the list of your projects, your name, the language and the look. What KazProof stored about a project lies beside the project, in the folder .kazproof.",
  "help.quit": "How to end KazProof",
- "help.quit.about": "KazProof goes on when you close the page, so that long work can end. Use this button to end it, or the same one in the list of places. Everything that was stored is kept.",
- "help.quit.keys": "If you started it by typing a command, Ctrl+C in that window ends it too."
+ "help.quit.alone": "When you close the page, work that has begun goes on to its end. A few minutes later KazProof ends by itself.",
+ "help.quit.about": "Use this button to end KazProof at once, or the same one in the list of places. Everything that was stored is kept.",
+ "help.quit.keys": "If you started it by typing a command, it does not end by itself. Use this button, or press Ctrl+C in that window."
 }

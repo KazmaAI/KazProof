@@ -98,21 +98,25 @@ async function work(app, action, given) {
 
 // Overview ----------------------------------------------------------------------------------------------------------
 
+// A check on the console can leave documents for later, and has an answer to everything that it looked at. Then the page may not say that every document was read.
+const whole = (seen) => seen.complete && !seen.files.waiting;
+
 function answer(app, seen, act) {
   const { check: last, interrupted: halted, next } = seen, changed = sum(seen.now?.files), busy = running === app.project || halted?.under_way;
   const [tone, key] = busy ? ["busy", "running"] : halted ? ["warn", "stopped"] : !last ? seen.begun ? ["warn", "begun"] : ["off", next === "add" ? "empty" : "never"]
-    : changed || seen.outdated.length ? ["warn", "changed"] : seen.complete ? ["ok", "complete"] : ["warn", "incomplete"];
+    : changed || seen.outdated.length ? ["warn", "changed"] : whole(seen) ? ["ok", "complete"] : ["warn", "incomplete"];
   const go = {
     add: () => primary(app.t("results.look"), act.again), wait: () => primary(app.t("results.look"), act.again), check: () => primary(app.t("results.check"), act.check), continue: () => primary(app.t("results.continue"), act.resume),
     review: () => primary(app.t("results.review"), () => app.go(place.review(app))), correct: () => primary(app.t("results.correct"), () => app.go(place.correct(app))), languages: () => primary(app.t("results.languages"), () => app.go(place.languages(app))), documents: () => primary(app.t("results.unread"), () => app.go(place.list(app, { state: TROUBLE.join(" ") }))), report: () => primary(app.t("results.report"), () => app.go(place.report(app))),
     evidence: () => primary(app.t("results.evidence"), () => app.go(place.lacking(app, seen.standing.unlinked ? "evidence" : "proof"))),
   };
   const step = busy ? "wait" : ["review", "documents"].includes(next) && seen.listed.some((x) => x.why.some(misfit)) ? "languages" : next === "report" && !seen.complete && (seen.standing.unlinked || weak(seen)) ? "evidence" : next; // A report settles nothing that is still open.
+  const about = busy && !last ? "running.first" : key === "complete" && (seen.waiting.total || seen.waiting.findings) ? "complete.findings" : `${key}.about`;
   return card(
     el("h2", { class: "results-standing" }, state(tone, app.t(`results.now.${key}`))),
     last ? mix(app, "results.last", { time: app.time(last.finished), day: day(last.moment) }) : null,
-    text(app.t(busy && !last ? "results.now.running.first" : `results.now.${key}.about`)),
-    last && !busy && !halted && !seen.complete ? open(app, seen) : null,
+    text(app.t(`results.now.${about}`)),
+    last && !busy && !halted && !whole(seen) ? open(app, seen) : null,
     seen.outdated.includes("statements") && !changed ? muted(app.t("results.outdated.statements")) : null,
     muted(app.t(`results.step.${step}`)),
     ends(go[step](), ["check", "wait", "add"].includes(step) ? null : button(app.t("results.check"), act.check)),
@@ -123,13 +127,18 @@ const dated = (app, seen) => check(app.t("results.today"), today, (on) => { toda
 
 // Statements whose evidence was compared and does not show enough.
 const weak = ({ standing: x }) => (x.verdicts.insufficient ?? 0) + (x.verdicts.partial ?? 0) - x.undecided;
+// Findings are listed until somebody verified their correction. These are the ones that nobody has decided yet.
+const undecided = (waits) => waits.findings - waits.correct - waits.corrected;
 
 // Why a check is not complete. Each line is a number, and none of them says that something is wrong.
 function open(app, seen) {
   const { standing: found, files, waiting: waits } = seen;
   const lead = { unlinked: "evidence", unproven: "proof" }; // Here a person can do something about it.
   const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], [waits.corrected, "corrected"], ...REASONS.map((x) => [found[x], x]), [weak(seen), "unproven"]].filter(([n]) => n);
-  return lines.length ? el("div", {}, text(app.t("results.incomplete")), list(lines.map(([n, key]) => { const said = counted(app, `results.incomplete.${key}`, n); return lead[key] ? to(said, place.lacking(app, lead[key])) : said; }))) : null;
+  const kinds = { findings: undecided(waits), differences: waits.kinds.comparison ?? 0 };
+  kinds.questions = waits.decide - kinds.findings - kinds.differences;
+  const of = Object.values(kinds).filter((n) => n > 0).length > 1 ? muted(app.t("results.incomplete.open.of", Object.fromEntries(Object.entries(kinds).map(([k, n]) => [k, app.number(Math.max(0, n))])))) : null;
+  return lines.length ? el("div", {}, text(app.t("results.incomplete")), list(lines.map(([n, key]) => { const said = counted(app, `results.incomplete.${key}`, n); return lead[key] ? to(said, place.lacking(app, lead[key])) : [said, key === "open" ? of : null]; }))) : null;
 }
 
 function waiting(app, seen) {
@@ -140,7 +149,7 @@ function waiting(app, seen) {
   const part = (key, count, rows, more) => el("div", { class: "results-part" }, el("h3", {}, counted(app, key, count)), rows, more);
   const numbers = (group, entries) => el("dl", { class: "results-numbers" }, entries.map(([k, n]) => el("div", {}, el("dt", {}, app.t(`results.${group}.${k}`)), el("dd", {}, app.number(n)))));
   return card(head(app.t("results.waits")),
-    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), [found.correct ? text(counted(app, "results.incomplete.correct", found.correct)) : null, found.corrected ? text(counted(app, "results.incomplete.corrected", found.corrected)) : null, causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null]) : null,
+    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), [found.correct || found.corrected ? text(counted(app, "results.findings.open", undecided(found))) : null, found.correct ? text(counted(app, "results.incomplete.correct", found.correct)) : null, found.corrected ? text(counted(app, "results.incomplete.corrected", found.corrected)) : null, causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null]) : null,
     found.kinds.comparison ? part("results.differences", found.kinds.comparison, numbers("relation", Object.entries(found.relations))) : null,
     asked.length ? part("results.questions", asked.reduce((a, [, n]) => a + n, 0), numbers("kind", asked)) : null,
     row(found.decide ? to(app.t("results.review"), place.review(app)) : null, found.correct || found.corrected ? to(app.t("results.correct"), place.correct(app)) : null));
@@ -233,8 +242,8 @@ const settled = (app, found) => [state("ok", app.t("results.doctor.read")), list
   app.t("results.doctor.languages", { languages: found.languages.map((x) => language(app, x)).join(app.language === "ar" ? "، " : ", ") }), counted(app, "results.doctor.sources", found.sources.length), counted(app, "results.doctor.rules", found.rules.length)])];
 
 async function overview(root, app) {
-  const project = app.project, left = note?.project === project ? note : null, given = () => (today ? { today } : {});
-  note = null;
+  const project = app.project, asked = app.begin === project, left = note?.project === project ? note : null, given = () => (today ? { today } : {});
+  note = app.begin = null;
   let seen, upper;
   const begin = (action, asked) => { const done = work(app, action, asked); upper.replaceChildren(answer(app, seen, act)); return done; };
   const act = { again: () => app.go(place.overview(app)), check: app.attempt(() => begin("check", given())), resume: app.attempt(() => begin("continue", {})) };
@@ -248,6 +257,7 @@ async function overview(root, app) {
   try { await looking(app, root, async (now) => (await app.ask("results.status", { project, now })).result, draw, { above, same: (found, first) => !sum(found.now.files) && !found.now.not_asked.length && found.next === first.next }); }
   catch (problem) { root.querySelector(".results-looking").remove(); root.append(broken(app, problem)); return; }
   root.append(checks(app, seen));
+  if (asked && running !== project && !seen.interrupted?.under_way) act.check(); // Somebody pressed “Check now” on another page.
 }
 
 // Documents and statements -------------------------------------------------------------------------------------------

@@ -168,10 +168,13 @@ def _told(row: dict[str, Any]) -> list[str]:
 
 def listing(config: Path, *, old: bool = False, state_dir: Path | None = None) -> Outcome:
     """`old` also shows causes that were merged, split, withdrawn or resolved."""
+    from .searching import Reader  # It needs this module itself.
     project = load_project(config, state_dir=state_dir)
-    with open_store(project) as store:
+    with open_store(project) as opened:
+        store = Reader(opened)
         found = rows(store)
         total = sum(1 for _ in causes.outstanding(store))
+        store.share()
     active = [c for c in found["causes"] if c["status"] in causes.ACTIVE]
     past = [c for c in found["causes"] if c["status"] not in causes.ACTIVE]
     held = sum(n for c in active for k, n in c["statuses"].items() if k not in r.CLOSED)

@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import time
 import tomllib
@@ -17,6 +18,7 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.assist import process
 from kazproof.assist.process import Done
 from kazproof.domain.errors import NotPermitted
 from kazproof.interfaces.window import needs, server
@@ -30,8 +32,8 @@ from support.window import WindowCase
 PROGRAM = """import base64, json, os, subprocess, sys, time
 from pathlib import Path
 own = Path(sys.argv[0])
-with open(own.with_name("asked.txt"), "a", encoding="utf-8") as file:
-    file.write(json.dumps([own.stem, sys.argv[1:], sorted(os.environ)]) + "\\n")
+with open(own.with_name(f"{time.time_ns():020}-{os.getpid()}.asked"), "w", encoding="utf-8") as file:  # Three of them start at once, and Windows mixes what they add to one file.
+    file.write(json.dumps([own.stem, sys.argv[1:], sorted(os.environ)]))
 plan = json.loads(own.with_suffix(".json").read_text(encoding="utf-8"))
 told = plan.get(" ".join(sys.argv[1:])) or plan.get("*") or {"code": 1}
 if "starts" in told:
@@ -104,8 +106,7 @@ class StandIn(needs.Computer):
 
     def asked(self) -> list[list]:
         """Every start of a program: name, words, names of the variables that it got."""
-        file = self.folder / "asked.txt"
-        return [json.loads(x) for x in file.read_text(encoding="utf-8").splitlines()] if file.is_file() else []
+        return [json.loads(x.read_text(encoding="utf-8")) for x in sorted(self.folder.glob("*.asked"))]
 
 
 class NeedsCase(WindowCase):
@@ -266,6 +267,14 @@ class LookTests(NeedsCase):
                 size = beat.stat().st_size
                 time.sleep(0.4)
                 self.assertEqual(beat.stat().st_size, size)
+
+    @unittest.skipUnless(sys.platform == "win32", "taskkill belongs to Windows")
+    def test_a_program_that_ended_is_not_ended_again(self):
+        """`taskkill` takes most of a second and finds nothing of a program that is gone. The page asks six such questions."""
+        for words, seconds, ends in (("print('done')", 30, 0), ("import time; time.sleep(60)", 0.5, 1)):
+            with patch.object(process.subprocess, "run", side_effect=subprocess.run) as run:
+                done = process.Program([sys.executable, "-c", words], seconds=seconds, limit=1000, env=process.environment(), cwd=Path(sys.executable).parent).run()
+            self.assertEqual((run.call_count, done.stopped), (ends, "time" if ends else ""))
 
     def test_strange_answers_do_no_harm(self):
         evil = "\u202e\x1b]0;x\x07\x1b[31mgit version 2.51.0\x00\x08<img src=x onerror=alert(1)>"

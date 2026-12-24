@@ -15,7 +15,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import comparing, listing, overview, reviewing, surface
+from kazproof.app import comparing, listing, overview, reviewing, searching, surface
 from kazproof.domain import records as r
 from kazproof.domain.errors import InvalidInput
 from kazproof.interfaces.window.actions import results
@@ -592,6 +592,27 @@ class SpeedTests(ResultCase):
         self.assertEqual(len(calls), 2)
 
 
+    def test_after_a_decision_only_what_is_new_is_read_again(self):
+        """With tens of thousands of differences the overview took as long after every decision as the first time."""
+        for n in range(20):
+            self.write(f"help/en/more-{n}.md", f"# Borrow a book\n\nReturn a book within {40 + n} days.\n")
+        self.check()
+        read, real = [], stores.Store._checked
+        self.addCleanup(setattr, stores.Store, "_checked", staticmethod(real))
+        stores.Store._checked = staticmethod(lambda body, checksum, ref: read.append(ref) or real(body, checksum, ref))
+        listing._HELD.clear()
+        searching.Reader._known.clear()
+        first = self.status()["waiting"]
+        before = len(read)
+        self.assertLess(before, 2 * len(set(read)))  # A record was read up to five times.
+        item = next(x for x in self.ask("review.list", project=self.id, limit=200)["result"]["items"] if x["kind"] == "comparison")
+        self.cli("review", "dismiss", self.config, item["id"], "--reason", "Both are right", "--actor", "rana")
+        read.clear()
+        again = self.status()["waiting"]
+        self.assertLess(len(read), before / 3)
+        self.assertEqual((again["decide"], again["kinds"]["comparison"]), (first["decide"] - 1, first["kinds"]["comparison"] - 1))
+
+
 class TextTests(unittest.TestCase):
     """Whatever a command can say has its words in both languages."""
 
@@ -831,6 +852,91 @@ class PageTests(ResultCase):
         self.visit(f"/documents/file/{where['source']}/{where['path'].replace('/', '%2F')}/")
         self.assertIn("Go to the corrections", self.page.text(PAGE))
         self.assertNotIn("Show what waits", self.page.text(PAGE))
+
+    def test_the_first_result_counts_as_review_and_the_overview_do(self):
+        """The page said 14 differences and four parts that were not read, Review had other numbers, and the four parts were two files."""
+        self.spoil()
+        self.write("help/en/two.html", "<p>Return a book within 44 days.</p><iframe src='a.html'></iframe><iframe src='b.html'></iframe><img src='c.png'>")
+        for n in range(4):
+            self.write(f"help/en/more-{n}.md", f"# Borrow a book\n\nReturn a book within {40 + n} days.\n")
+        found, told = self.job("projects.first", project=self.id)["result"], self.status()
+        counts = self.ask("review.list", project=self.id, limit=0)["result"]["counts"]
+        self.assertEqual((found["findings"], found["differences"]), (counts["kind"]["finding"], counts["kind"]["comparison"]))
+        self.assertEqual(found["findings"] + found["differences"] + found["questions"], counts["state"]["waiting"])
+        self.assertEqual((found["points"], found["unread"]), (told["waiting"]["relations"], told["unread"]))
+        files = [(x["source"], x["path"]) for x in found["files"]]
+        self.assertEqual((len(files), len(set(files))), (told["unread"],) * 2)
+        self.assertEqual(found["gaps"], [])
+        for item in self.ask("review.list", project=self.id, limit=200)["result"]["items"]:
+            if item["kind"] == "finding":
+                self.cli("review", "triage", self.config, item["id"], "--status", "triaged", "--reason", "Seen", "--actor", "rana")
+        again, counts = self.job("projects.first", project=self.id)["result"], self.ask("review.list", project=self.id, limit=0)["result"]["counts"]  # “Check again” on the same page, after some decisions.
+        self.assertEqual((again["decide"], again["questions"], again["findings"]), (counts["state"]["waiting"], found["questions"], found["findings"]))
+        for x in found["files"]:
+            self.assertEqual([y for n, y in enumerate(x["why"]) if y in x["why"][:n]], [], x["path"])  # Two frames of one line are one reason.
+
+    def test_findings_that_wait_are_named_apart_from_the_corrections(self):
+        for n in range(3):
+            self.write(f"help/en/more-{n}.md", f"# Borrow a book\n\nReturn a book within {40 + n} days.\n")
+        self.check()
+        items = self.ask("review.list", project=self.id, limit=200)["result"]["items"]
+        found = [x["id"] for x in items if x["kind"] == "finding"]
+        self.assertGreater(len(found), 1)
+        self.cli("review", "triage", self.config, found[0], "--status", "triaged", "--reason", "Seen", "--actor", "rana")
+        waits = self.status()["waiting"]
+        open_, differences = waits["findings"] - waits["correct"] - waits["corrected"], waits["kinds"]["comparison"]
+        self.assertGreater(min(open_, differences, waits["correct"]), 0)
+        others = waits["decide"] - open_ - differences
+        for language, part, above in (("en", "Findings waiting for a decision: {}", "Of these, findings: {}, differences: {}, other questions: {}"), ("ar", "الملاحظات التي تنتظر قرارًا: {}", "منها الملاحظات: {}، والاختلافات: {}، والأسئلة الأخرى: {}")):
+            self.home.set(language=language)
+            self.visit(anew=True)
+            self.assertIn(part.format(open_), self.page.text(PAGE).splitlines())
+            self.assertIn(above.format(open_, differences, others), self.page.text(PAGE).splitlines())
+
+    def test_a_complete_check_does_not_hide_its_findings(self):
+        """Every question can have an answer while a finding still waits for somebody."""
+        for name in ("policy", "product", "help"):
+            shutil.rmtree(self.base / name)
+        self.write("policy/loans.md", "# Loans\n\nReturn a book within 21 days.\n")
+        self.write("help/en/loans.md", "# Loans\n\nReturn a book within 30 days.\n")
+        shutil.copytree(EXAMPLE / "product", self.base / "product")
+        self.check()
+        for item in self.ask("review.list", project=self.id, limit=200)["result"]["items"]:
+            if item["kind"] == "comparison":
+                self.cli("review", "accept", self.config, item["id"], "--reason", "The rule counts", "--actor", "rana")
+        self.check()
+        told = self.status()
+        self.assertEqual((told["complete"], told["waiting"]["findings"], told["files"].get("waiting", 0)), (True, 2, 0))
+        words = lambda: self.page.text(PAGE)
+        for language, wrong, right, plain in (("en", "no question is open", "The findings below wait for a person.", "The last check is complete"), ("ar", "ولا يوجد سؤال مفتوح", "تنتظر الملاحظات أدناه المتابعة.", "آخر فحص مكتمل")):
+            self.home.set(language=language)
+            self.visit(anew=True)
+            self.assertIn(plain, words())
+            self.assertIn(right, words())
+            self.assertNotIn(wrong, words())
+        for item in self.ask("review.list", project=self.id, limit=200)["result"]["items"]:
+            self.cli("review", "triage", self.config, item["id"], "--status", "deferred", "--until", "2099-01-01T00:00:00Z", "--reason", "Both are right", "--actor", "rana")
+        self.visit(anew=True)
+        self.assertNotIn("تنتظر الملاحظات أدناه المتابعة.", words())
+
+    def test_documents_that_wait_for_the_next_check_were_not_read(self):
+        """`kazproof audit` alone reads no statement out of them. The program calls that complete, and the page said that every document was read."""
+        for name in ("policy", "product", "help"):
+            shutil.rmtree(self.base / name)
+        shutil.copytree(ROOT / "examples/journey", self.base, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".kazproof"))
+        self.id = self.known()
+        self.cli("init", self.config)
+        self.cli("audit", self.config, code=None)
+        told = self.status()
+        self.assertEqual((told["complete"], told["files"]["waiting"]), (True, 5))
+        for language in ("en", "ar"):
+            self.home.set(language=language)
+            self.visit(anew=True)
+            said, own = self.page.text(PAGE), json.loads((WEB / f"texts/results.{language}.json").read_text(encoding="utf-8"))
+            for key in ("now.complete", "now.complete.about", "now.complete.findings"):
+                self.assertNotIn(own[f"results.{key}"], said)
+            self.assertIn(own["results.now.incomplete"], said)
+            self.assertIn(own["results.incomplete.waiting"].format(count=5), said)
 
     def hurt(self) -> None:
         self.write("help/en/evil.md", f"# {HOSTILE}\n\nReturn a <b>book</b> within 45 days.\n\nThe {LONG} is \u202egnol\u202c for 3 days.\n")

@@ -29,7 +29,7 @@ from ...sources.programs import find
 from .computer import APPS, Computer, settings
 
 LOCK, NOTE, LOG, PROFILE = "window.lock", "running.json", "window.log", "browser"
-FILES = ("window.json", "window.json.unread", "backups.json", "permissions", LOCK, NOTE, LOG, PROFILE)  # everything that the window keeps in its settings folder. The removal leaves any other file there.
+FILES = ("window.json", "window.json.unread", "window.json.lock", "backups.json", "permissions", LOCK, NOTE, LOG, PROFILE)  # everything that the window keeps in its settings folder. The removal leaves any other file there.
 IDLE = "5"  # minutes that the server waits for a page after the window was closed
 COMING = 10.0  # seconds in which a browser usually shows its window
 HERE = "127.0.0.1"

@@ -626,7 +626,7 @@ class Words(unittest.TestCase):
         known = {f"did.{x}" for x in self.table("DID")} | {f"kind.{x}" for x in self.table("KINDS")} | {f"question.{x}" for x in self.table("QUESTIONS")}
         known |= {f"open.{x}" for x in re.findall(r': "(\w+)"', re.search(r"^const OPEN = \{(.*?)\};$", PAGE, re.S | re.M)[1])}
         known |= {f"form.{x}" for x in keeping.CONDITIONS} | {f"form.{x}.about" for x in keeping.CONDITIONS if x not in ("ready", "older")} | {f"advice.{x}{y}" for x in workspace.ADVICE for y in ("", ".about")}
-        known |= {f"needless.{x}{y}" for x in ("former", "database", "copies", "unfinished") for y in ("", ".cost")} | {f"label.{x}{y}" for x in approve.LABELS for y in ("", ".about")} | {f"approve.refused.{x}" for x in approve.LABELS}
+        known |= {f"needless.{x}{y}" for x in ("former", "database", "copies", "unfinished") for y in ("", ".cost")} | {f"needless.{x}.needed" for x in keeping.PAST} | {f"label.{x}{y}" for x in approve.LABELS for y in ("", ".about")} | {f"approve.refused.{x}" for x in approve.LABELS}
         known |= {f"since.{x}" for x in (*VALUES["since"], "none")} | {f"standing.{x}" for x in VALUES["kept standing"]} | {f"severity.{x}" for x in VALUES["severity"]} | {f"gate.{x}" for x in ("passed", "failed", "undecided")}
         known |= {f"run.{x}" for x in ("completed", "running", "staged", "failed", "cancelled", "abandoned")} | {f"compare.{x}" for x in ("new", "changed", "settled", "questions")} | {f"step.{x}{y}" for x in ("freeze", "approve", "compare") for y in ("", ".about")}
         known |= {f"{x}{y}" for x in ("backup", "restore", "check", "clean", "history") for y in ("", ".about")} | {f"{x}.{y}" for x in ("history", "runs") for y in ("title", "tab", "none", "open")} | {"said.stopped", "said.defect", "said.other"}
@@ -808,6 +808,51 @@ class InTheBrowser(ApproveCase):
             self.assertIn(self.t("form.ready"), page.text())
             self.assertTrue((self.base / ".kazproof-before-restore-1").is_dir())
             self.fine(page)
+
+    def test_what_is_needed_is_not_offered_for_removal(self):
+        """Without present data nothing took the place of the former one, and the program refuses to remove it."""
+        self.told("care.restore", backup=str(self.saved()))
+        kept, broken = ".kazproof-before-restore-1", self.state.with_name("broken")
+        ticks = "document.querySelectorAll('.content input[type=checkbox]').length"
+        with Browser() as page:
+            for language in ("en", "ar"):
+                self.ask("person.set", language=language)
+                self.words = texts(language)
+                page.open("about:blank")
+                self.go(page, "care/clean")
+                self.assertEqual((page.js(ticks), self.t("needless.former.cost") in page.text()), (1, True))
+                for ruin in (lambda: recovery._patient_move(self.state, broken), lambda: (shutil.copytree(broken, self.state), self.ruin())):
+                    ruin()
+                    page.open("about:blank")
+                    self.go(page, "care/clean")
+                    self.assertIn(kept, page.text(".content"))
+                    self.assertEqual((page.js(ticks), self.t("needless.former.cost") in page.text(), self.t("clean.do") in page.text(".content .foot")), (0, False, False))
+                    self.assertIn(self.t("needless.former.needed"), page.text())
+                    self.assertIn(self.t("swap"), page.text())
+                    self.fine(page)
+                recovery._patient_move(self.state, self.saves / f"ruined-{language}")
+                recovery._patient_move(broken, self.state)
+
+    def test_former_data_comes_back_where_no_present_data_is(self):
+        """Nothing is kept beside it then, and the page named an empty name."""
+        self.told("care.restore", backup=str(self.saved()))
+        kept = self.base / ".kazproof-before-restore-1"
+        with Browser() as page:
+            for language in ("en", "ar"):
+                self.ask("person.set", language=language)
+                self.words = texts(language)
+                recovery._patient_move(self.state, kept if not kept.exists() else self.saves / "away")
+                page.open("about:blank")
+                self.go(page, "care/clean")
+                page.click(".content button", self.t("swap"))
+                page.wait("!!document.querySelector('dialog')")
+                self.assertIn(self.t("swap.alone"), page.text("dialog"))
+                self.assertNotIn(self.t("swap.what"), page.text("dialog"))
+                page.click("dialog button.primary", self.t("swap.do"))
+                page.wait("document.querySelector('#said').innerText.trim()")
+                self.assertIn(self.t("swap.back"), page.text("#said"))
+                self.assertTrue(self.state.is_dir())
+                self.fine(page)
 
     def test_damage_names_the_smallest_step_and_repairs_it(self):
         self.audit(code=0)

@@ -981,6 +981,20 @@ class BrowserTests(PageCase):
         self.says("done.look")
         self.fine()
 
+    def test_the_result_says_what_each_number_counts(self):
+        self.docs.joinpath("scan.pdf").write_bytes(b"%PDF-1.4\n%broken\n")
+        self.docs.joinpath("notes.zzz").write_bytes(b"\x01\x02\x03")
+        self.made()
+        self.open()
+        self.press("state.run")
+        self.at("/new/done")
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.numbers > div')].map((x) => [x.querySelector('dt').innerText, x.querySelector('dd').innerText])"),
+                         [[self.text(f"done.{x}"), n] for x, n in (("statements", "2"), ("points", "1"), ("unread", "2"))])
+        listed = self.page.js("[...document.querySelectorAll('#page .card ul > li')].map((x) => x.innerText)")
+        self.assertEqual((len(listed), "notes.zzz" in listed[0], "scan.pdf" in listed[1]), (2, True, True))
+        self.assertIn(OVERVIEW["en"]["results.state.unknown"], listed[0])
+        self.fine()
+
     def test_documents_in_another_language_lead_to_the_languages(self):
         """Nothing is wrong with the files, and what seems to differ in them is no result."""
         for path in (*self.docs.glob("*.md"), *self.rules.glob("*.md")):

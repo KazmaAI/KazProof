@@ -956,7 +956,7 @@ class RemovalTests(SetupCase):
         desktop.put(own.permissions_place(project), b"version = 1")
         own.set_aside(project)
         desktop.put(own.permissions_place(project), b"version = 1")
-        self.assertEqual(sorted(p.name for p in place.iterdir()), ["permissions", "window.json", "window.json.unread"])
+        self.assertEqual(sorted(p.name for p in place.iterdir()), ["permissions", "window.json", "window.json.lock", "window.json.unread"])
         self.assertEqual(setup.remove(self.stand.computer, True), [])
         self.assertFalse(place.exists())
         self.assertTrue(project.is_file())

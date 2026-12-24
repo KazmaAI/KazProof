@@ -72,6 +72,11 @@ class Reader:
     def heads(self, kind: str, *, without: Container[str] = (), **fields: Any) -> Iterator[Any]:
         return (self.get(i) for i in self._store.ids(kind, **fields) if i not in without)
 
+    def share(self) -> None:
+        """Keep what was read for the next look, beside what another page read. Of each record only the revisions that were used last."""
+        used = {name.partition("@")[0] for name in self._used}
+        self.kept.update(records={**{k: v for k, v in self.kept.get("records", {}).items() if k.partition("@")[0] not in used}, **self._used}, until=self._store.last_event())
+
     def keep(self, **found: Any) -> None:
         """Older revisions are forgotten with this."""
         self.kept.update(records=self._used, until=self._store.last_event(), **found)

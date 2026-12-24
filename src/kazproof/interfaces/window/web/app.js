@@ -109,6 +109,8 @@ export const app = {
   },
   // A report inside of the page. It runs no script and reaches nobody.
   async view(token, title) { const { address } = await call("POST", `/api/files/${token}/show`); return el("iframe", { class: "view", src: address, title }); },
+  // Opens the overview and begins the check there, for a button of another page. The address alone never begins anything.
+  check() { app.begin = app.project; app.go(`/project/${app.project}`); },
   go(path) { if (location.hash === `#${path}`) show(); else location.hash = path; },
   // A note at the lower edge. A good one leaves by itself, a failure stays until it is closed. Whoever had the time to read it and opens another page takes it away.
   say(message, tone = "ok") {
@@ -295,7 +297,7 @@ function frame(path) {
     el("a", { href: "#/", on: { click: close } }, app.t("app.allprojects")),
   ], { id: "projects", title: app.t("app.changeproject") });
   const own = parts.drop([parts.icon("language"), el("span", {}, app.t("app.settings"))], () => {
-    const person = parts.input(app.person, { id: "person", dir: "auto", autocomplete: "name", maxlength: 200, on: { change: app.attempt(async () => { Object.assign(app, await app.ask("person.set", { person: person.value.trim() }), { language: app.language }); app.say(app.t("app.person.saved")); if (!typed) await show(true); }) } }); // The page names who acts. Words that somebody typed there would be lost with it.
+    const person = parts.input(app.person, { id: "person", dir: "auto", autocomplete: "name", maxlength: 200, on: { change: app.attempt(async () => { Object.assign(app, await app.ask("person.set", { person: person.value.trim() }), { language: app.language }); app.say(app.t(typed ? "app.person.typed" : "app.person.saved")); if (typed) named(); else await show(true); }) } }); // The page names who acts. Words that somebody typed there would be lost with it.
     return [
       parts.field(app.t("app.language"), parts.select([["en", "English"], ["ar", "العربية"]], app.language, { id: "language", on: { change: app.attempt((e) => app.settings({ language: e.target.value })) } })),
       parts.field(app.t("app.look"), parts.select(["system", "dark", "light"].map((x) => [x, app.t(`app.look.${x}`)]), app.look, { id: "look", on: { change: app.attempt((e) => app.settings({ look: e.target.value })) } })),
@@ -329,6 +331,8 @@ function open(yes) {
 
 // Pages -------------------------------------------------------------------------------------------------
 const heights = new Map();
+const named = () => { for (const x of at("page").querySelectorAll("[data-person]")) { x.textContent = app.t(x.dataset.person, { person: app.person }); x.hidden = !app.person; } };
+
 let last = null, read = 0, typed = false; // typed: whether somebody has written something on this page
 // The boxes at the lower edge cover nothing for good. The page and the buttons that stay at the edge get as much room below them as the boxes take.
 const room = new ResizeObserver((all) => { for (const { target: x } of all) document.documentElement.style.setProperty(`--${x.id}`, x.offsetHeight ? `${x.offsetHeight + 24}px` : "0px"); });
@@ -343,6 +347,7 @@ async function show(stay = false, given) {
   if (!stay && !same && Date.now() > read) at("said").replaceChildren();
   page.setAttribute("aria-busy", "true");
   typed = false;
+  if (path !== `/project/${app.begin}`) app.begin = null; // Whoever went elsewhere at once finds no check that begins later.
   for (const x of page.children) x.inert = true; // Nobody presses a button of a page that is leaving.
   let found, unknown = false;
   try {
