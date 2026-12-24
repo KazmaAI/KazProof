@@ -478,7 +478,9 @@ class GroupTests(unittest.TestCase):
                 ("يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا."),
                 ("يستطيع العملاء إرجاع المنتج خلال 30 يومًا.", "يستطيع العملاء التجاريون إرجاع المنتج خلال 14 يومًا."),
                 ("يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن للعملاء الأفراد إرجاع المنتج خلال 14 يومًا."),
-                ("يحصل الموظفون على 30 يومًا من الإجازة.", "يحصل الموظفون الجدد على 14 يومًا من الإجازة.")):
+                ("يحصل الموظفون على 30 يومًا من الإجازة.", "يحصل الموظفون الجدد على 14 يومًا من الإجازة."),
+                ("يمكن للعميل إرجاع المنتج خلال 30 يومًا.", "يمكن للعميل التجاري إرجاع المنتج خلال 14 يومًا."),
+                ("يحصل الموظف على 30 يومًا من الإجازة.", "يحصل الموظف الجديد على 14 يومًا من الإجازة.")):
             for pair in ((first, second), (second, first)):
                 with self.subTest(pair):
                     self.assertEqual(self.found(*pair), 0)
@@ -548,6 +550,34 @@ class GroupTests(unittest.TestCase):
         for line in ("تسري هذه الشروط على عملاء الشركات.", "هذه الصفحة مخصصة للشركات."):
             self.assertEqual(self.found(*arabic, line), 1, line)
         self.assertEqual(self.found(*arabic, "يحصل عملاء الشركات على فاتورة."), 0)
+
+    def test_a_page_can_name_the_group_with_another_word(self):
+        """Who reads `Returns for companies` knows that its customers are companies."""
+        rules = {"en": ("Customers can return a product within 30 days.", "Business customers can return a product within 14 days."),
+                 "ar": ("يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا.")}
+        for tag, heads in (("en", ("Returns for companies", "Information for firms", "B2B returns", "Commercial returns")), ("ar", ("الإرجاع للشركات", "معلومات للتجار"))):
+            for head in heads:
+                with self.subTest(head):
+                    self.assertEqual(self.found(*rules[tag], head=head), 1)
+                    self.assertEqual(self.found("## Periods" if tag == "en" else "## المدة", *rules[tag], head=head), 1)  # Also above another heading.
+        private = rules["en"][0], "Private customers can return a product within 14 days."
+        self.assertEqual((self.found(*private), self.found(*private, head="Returns for consumers")), (0, 1))
+        for path in ("companies/returns.md", "corporate/returns.md", "b2b/returns.md", "شركات/returns.md"):
+            for tag in rules:
+                self.assertEqual(self.found(*rules[tag], path=path), 1, path)
+
+    def test_a_sentence_about_the_page_can_have_a_number_or_another_form(self):
+        rules = "Customers can return a product within 30 days.", "Business customers can return a product within 14 days."
+        for line in ("These terms apply to business customers from 1 January 2026.", "These terms apply only to companies with more than 10 employees.", "Audience: business customers", "We serve business customers.", "All prices are for business customers.",
+                     "In this policy, customers are companies.", "Customers in the sense of this page are companies.", "A customer is a company that has an account."):
+            self.assertEqual(self.found(line, *rules), 1, line)
+        for line in ("The company was founded in 1990.", "Companies pay by invoice.", "Customers are informed by the company.", "Business is closed on public holidays.", "This price is valid for 5 days."):
+            self.assertEqual(self.found(line, *rules), 0, line)
+        arabic = "يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا."
+        for line in ("تسري هذه الشروط على عملاء الشركات من 1 يناير 2026.", "تنطبق هذه السياسة على الشركات التي لديها أكثر من 10 موظفين.", "عملاؤنا شركات.", "نخدم عملاء الشركات."):
+            self.assertEqual(self.found(line, *arabic), 1, line)
+        for line in ("تأسست الشركة عام 1990.", "تدفع الشركات بالفاتورة.", "شركتنا في مسقط."):
+            self.assertEqual(self.found(line, *arabic), 0, line)
 
     def test_another_document_or_language_with_the_same_exception(self):
         def told(first: str, second: str, tag: str) -> list[tuple[int, int]]:

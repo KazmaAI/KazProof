@@ -25,22 +25,23 @@ class Kind:
 
 
 _KINDS = (
-    Kind("business", _BUYERS, {"en": "business corporate commercial", "ar": "الشركات التجاريون التجاريين الأعمال"}, frozenset(("company", "firm", "trader", "شرك"))),
-    Kind("enterprise", _BUYERS, {"en": "enterprise", "ar": "المؤسسات"}, frozenset(("company",))),
-    Kind("private", _BUYERS, {"en": "private", "ar": "الأفراد"}, frozenset(("person", "consumer"))),
-    Kind("premium", _BUYERS | {"member", "user"}, {"en": "premium", "ar": "المميزون المميزين"}),
+    Kind("business", _BUYERS, {"en": "business corporate commercial", "ar": "الشركات التجاريون التجاريين التجاري الأعمال"}, frozenset(("company", "firm", "trader", "b2b", "شرك", "تجار"))),
+    Kind("enterprise", _BUYERS, {"en": "enterprise", "ar": "المؤسسات"}, frozenset(("company", "شرك", "موسس"))),
+    Kind("private", _BUYERS, {"en": "private", "ar": "الأفراد"}, frozenset(("person", "consumer", "b2c", "مستهلك"))),
+    Kind("premium", _BUYERS | {"member", "user"}, {"en": "premium", "ar": "المميزون المميزين المميز"}),
     Kind("student", _BUYERS | {"member", "user"}, {"en": "student", "ar": "الطلاب"}),
-    Kind("new", _PEOPLE, {"en": "new", "ar": "الجدد"}),
-    Kind("temporary", _STAFF, {"en": "temporary", "ar": "المؤقتون المؤقتين"}),
+    Kind("new", _PEOPLE, {"en": "new", "ar": "الجدد الجديد"}),
+    Kind("temporary", _STAFF, {"en": "temporary", "ar": "المؤقتون المؤقتين المؤقت"}),
 )
 _KIND = {tag: {key(w): k for k in _KINDS for w in k.words[tag].split()} for tag in ("en", "ar")}
-_WORD = re.compile(r"[^\W\d_]+")
+_WORD, _NAME = re.compile(r"[^\W\d_]+"), re.compile(r"[^\W_]+")
 # `New and existing customers` are all of them.
 _JOINED = {"en": (re.compile(r"(?:\b(?:and|or|nor)|[,/&-])\s*\Z"), re.compile(r"\s*(?:,\s*)?(?:(?:and|or|nor)\b|[/&])")),
            "ar": (re.compile(r"(?:(?<!\w)او|[،,/])\s*\Z"), re.compile(r"\s*(?:[،,/]|و|او(?!\w))"))}
 # A page can say that all of it is about one group, or whom it means with a word.
-_LIMITS = {"en": re.compile(r"\b(?:appl(?:y|ies)|valid|only|solely|exclusively|means?|refers?|defined?|covers?|concerns?|governs?|intended|addressed)\b|^(?:this|these)\b.*\bfor\b|^(?:(?:our|the|all) )?\w+ (?:are|is)\b"),
-           "ar": re.compile(r"(?<!\w)(?:و?[تي]سري|و?[تي]نطبق|و?[تي]طبق|فقط|حصرا|[تي]قصد|نقصد|المقصود|[تين]عني|[تي]خص|موجهة?|مخصصة?|خاصة?|[تي]قتصر|هم)(?!\w)")}
+_LIMITS = {"en": re.compile(r"\b(?:appl(?:y|ies)|valid|only|solely|exclusively|means?|refers?|defined?|covers?|concerns?|governs?|intended|addressed|audience|serves?|sells?)\b|^(?:this|these)\b.*\bfor\b|\b(?:is|are) for\b"),
+           "ar": re.compile(r"(?<!\w)(?:و?[تي]سري|و?[تي]نطبق|و?[تي]طبق|فقط|حصرا|[تي]قصد|نقصد|المقصود|[تين]عني|[تي]خص|موجهة?|مخصصة?|خاصة?|[تي]قتصر|هم|الجمهور|الفية|نخدم|نبيع)(?!\w)|^(?:(?:جميع|كل) )?\w+نا \w+\W*\Z")}
+_IS = re.compile(r"\b(?:is|are) (?:(?:an?|all|always|only|mostly|mainly|usually) )*(\w+)(?: (\w+))?")
 
 
 @dataclass(frozen=True)
@@ -73,11 +74,23 @@ def groups(text: str, tag: str) -> tuple[Group, ...]:
     return tuple(found)
 
 
+def mentions(label: str, tag: str, kind: Kind) -> bool:
+    """Whether a heading, a path or a sentence names this group, as `customers` do that are `business`, `corporate` or `companies`."""
+    short = tag.casefold().partition("-")[0]
+    return not _names(kind, short).isdisjoint(language(tag).concept(w) for w in _NAME.findall(folded(label)[0]))
+
+
+def _names(kind: Kind, tag: str) -> frozenset[str]:
+    return kind.hints | {kind.name} | {language(tag).concept(key(w)) for w in kind.words.get(tag, "").split()}
+
+
 def limits(text: str, tag: str, kind: Kind) -> bool:
     """Whether a sentence may say that everything around it is about this group."""
     short = tag.casefold().partition("-")[0]
-    if short not in _LIMITS:
+    if short not in _LIMITS or not mentions(text, tag, kind):
         return False
     plain = folded(text)[0].strip()
-    names = {language(tag).concept(w) for w in _WORD.findall(plain)}
-    return bool(names & (kind.hints | {language(tag).concept(key(w)) for w in kind.words[short].split()})) and _LIMITS[short].search(plain) is not None
+    if _LIMITS[short].search(plain):
+        return True
+    pack = language(tag)  # `Our customers are companies`.
+    return short == "en" and any({pack.concept(w) for w in m.groups("")} & _names(kind, short) and any(pack.concept(w) in kind.of for w in _WORD.findall(plain[:m.start()])) for m in _IS.finditer(plain))
