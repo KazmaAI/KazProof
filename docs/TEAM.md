@@ -138,7 +138,7 @@ legal  1 waiting, the oldest since 2027-07-01, 0 days  (comparison 1)
 
 With `--as`, the audit is decided again without everything that these people may not read. The conflict in the draft is gone, together with every number that would tell of it. For these readers no page repeats the sentence about lost parcels, so it is listed as one that a page may lack. Asking for it by its ID gets the same answer as asking for something that never existed. Several names count together, for example a person and their groups: `--as kim --as writers`.
 
-These commands take `--as`: `sources`, `statements`, `read`, `uses`, `next`, `inbox`, `explain`, `report`, `dashboard`, `review list`, `group list`, `fix list`, `fix show`, `baseline list` and `agent serve`. All of them only read.
+These commands take `--as`: `sources`, `statements`, `read`, `uses`, `next`, `inbox`, `explain`, `report`, `dashboard`, `review list`, `review search`, `review show`, `group list`, `group show`, `fix list`, `fix show`, `baseline list` and `agent serve`. All of them only read.
 
 An answer can differ for somebody who may read less. If the only source that proves a mistake is closed, the page is an open question for them and no mistake. The first line always says for whom a result was made.
 
@@ -167,7 +167,7 @@ Add `--open` to see it at once in your browser. The files lie in `reports/dashbo
 | History | How many findings were outstanding at the end of each day, and every state that was frozen or approved |
 | Sources | Who owns each source, how old its last reading is and whether it was complete |
 
-The page is a file. It holds no program, contacts nothing and changes nothing. It shows the moment in which it was made and says how to make it again, so run the command after each audit. To correct, decide or approve something, use the commands that stand in it.
+The page is a file. It holds no program, contacts nothing and changes nothing. It shows the moment in which it was made and says how to make it again, so run the command after each audit. To correct, decide or approve something, use the commands that stand in it, or do it in [the window](WINDOW.md).
 
 A page for others needs a folder of its own, so that it never replaces yours.
 

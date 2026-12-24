@@ -196,9 +196,12 @@ class Setter:
             if n + 1 < len(text) and shape != text[n] and "\ufef5" <= shape <= "\ufefc":  # A lam that stands for the alef as well.
                 letters += next(text[m] for m in range(n + 1, len(text)) if shapes[m] == "")
             glyphs.append(self.press.glyph(shape, letters, items[owner[n]].style.face))
+        found = levels(text, base)
+        for n, sign in enumerate(text):  # Before anything is measured: a font can give the two signs of a pair different widths.
+            if found[n] % 2 and sign in MIRRORED:
+                glyphs[n] = self.press.glyph(MIRRORED[sign], sign, items[owner[n]].style.face)
         sizes = [x.style.size for x in items]
         ends = [0.0, *accumulate(g.width * sizes[o] for g, o in zip(glyphs, owner))]
-        found = levels(text, base)
         mixed = base == 1 or any(found)
         breaks = _breaks(text, [items[o].code for o in owner])
         lines, start = [], 0
@@ -235,13 +238,7 @@ class Setter:
 
     def _line(self, text: str, glyphs: list[Glyph], items: list[Span], owner: list[int], found: list[int], start: int, stop: int) -> Line:
         mine = found[start:_last(text, start, stop)]
-        placed = []
-        for place in order(mine):
-            n = place + start
-            glyph = glyphs[n]
-            if mine[place] % 2 and text[n] in MIRRORED:
-                glyph = self.press.glyph(MIRRORED[text[n]], text[n], items[owner[n]].style.face)
-            placed.append((n, glyph))
+        placed = [(place + start, glyphs[place + start]) for place in order(mine)]
         return self._place(text, placed, items, owner, sum(g.width * items[owner[n]].style.size for n, g in placed))
 
     @staticmethod

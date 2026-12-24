@@ -1,6 +1,6 @@
 # Write a report
 
-`audit` and `watch` decide what is right. `report` shows it to somebody else: what is wrong and where, what nobody knows, and what happened since an earlier state. It reads the workspace and changes nothing in it.
+`audit` and `watch` decide what is right. `report` shows it to somebody else: what is wrong and where, what nobody knows, and what happened since an earlier state. It reads the workspace and changes nothing in it. In [the window](WINDOW.md#reports), the page Reports makes the same files.
 
 The example is the release from [One release on all its surfaces](RELEASE.md). The output below is the real one, `tests/test_walkthrough.py` runs it.
 
@@ -123,12 +123,13 @@ Each language has two files that belong together.
 | File | Content |
 | --- | --- |
 | `brief.en.html` | One screen or one printed page: is the audit complete, how many findings has each side and how severe are they, what is most urgent, what changed, what nobody knows, which sources were read in which revision, and how many decisions wait for a person |
-| `report.en.html` | The decisions that wait for a person, with the command for each of them, and the causes that findings share, with their corrections. All findings with the exact passages, what was found instead, the lines on both sides, the evidence, other answers about the same place, and what closes them. Then open questions, changes, every statement by answer, all evidence, sources and limits |
+| `report.en.html` | The decisions that wait for a person, with the command for each of them and the page of the window that does the same, and the causes that findings share, with their corrections. All findings with the exact passages, what was found instead, the old and the new words of a correction, the lines on both sides, the evidence, other answers about the same place, and what closes them. Then open questions, changes, every statement by answer, all evidence, sources and limits |
 
 Every number in both files is a link to the rows that it counts. Copies of one mistake share one explanation if the same side has to act and the same evidence decides.
 
 - **Next decisions** are the steps that only a person can take: who is responsible for a disputed cause, whether proposed words are right, whether a correction can be closed, and what a new finding means. A place that somebody still has to change is work and no decision, so a correction only asks for its verification once no place is left. Findings that are read together count as one decision.
-- **Common causes** show who wrote a [correction](REMEDIATION.md), who approved and who verified it, and how many places are left. A cause that was split, merged or given up is not listed, its history stays in the workspace.
+- **Common causes** show who wrote a [correction](REMEDIATION.md), who approved and who verified it, and how many places are left. The old and the new words stand with the finding, also after the correction was verified. A cause that was split, merged or given up is not listed, its history stays in the workspace.
+- **The title** names the project. An ID only holds Latin letters and digits. So a project that got its ID from a folder with other letters shows the name of the folder instead.
 - **Languages.** `--in` chooses the language of the report, `en` or `ar`, and can be repeated. Quotations keep their own language and direction, commands and paths always run from left to right. Explanations are written by the rules in English. An Arabic report shows them as quotations, everything else is Arabic.
 - **HTML** is one file without scripts. It loads nothing, so it can be read offline and sent as it is. The filters need no script either, only a browser that knows `:has()` (Chrome 105, Safari 15.4, Firefox 121). An older one shows everything. There are styles for paper, dark screens and phones.
 - **Markdown** uses tables and named anchors, as GitHub and GitLab show them. Text from sources is escaped, so it creates no link, mention or heading.
@@ -247,7 +248,7 @@ Wrote 9 files to shared
 | --- | --- |
 | `conclusions` | Answers that rest on a source that is not listed. Readers then learn that a statement is wrong, and nothing about the reason |
 | `explanations`, `evidence` | Reasons that rules wrote, how an answer was found and what closes a finding. Passages with values. Both only from the listed sources |
-| `remarks`, `people` | What persons wrote, and who decided what and when |
+| `remarks`, `people` | What persons wrote, and who decided what and when. The words of a correction need `remarks` and `open` |
 | `owners`, `scopes`, `revisions` | Who has to act, for which edition, plan or time a statement holds, and which revision was read when |
 | `ids` | The IDs of the records. Otherwise they are numbered, because an ID can contain a name |
 | `open`, `settled` | Open questions, and findings that are closed, withdrawn or accepted |

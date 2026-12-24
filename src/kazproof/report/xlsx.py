@@ -165,7 +165,7 @@ def write(report: Report, language: str) -> bytes:
     words = Words(language)
     pages = list(sheets(report, words))
     rtl = language == "ar"
-    title = words.text("report").replace("{project}", visible(report.project))
+    title = words.text("report").replace("{project}", visible(report.title))
     parts: list[tuple[str, Iterable[str]]] = [
         ("[Content_Types].xml", [f'{_HEAD}<Types xmlns="{_TYPES}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
                                  f'<Override PartName="/xl/workbook.xml" ContentType="{_KIND}sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="{_KIND}styles+xml"/>',

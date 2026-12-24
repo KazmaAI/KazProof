@@ -2,7 +2,9 @@
 
 KazProof compares what documents say with what decides it: rules, programs, settings, published pages and versions in other languages. It shows the evidence, says what needs another look after a change, and leaves the decisions to people. It runs on your computer, needs no account, and reads your files without changing them.
 
-**Begin with [your first audit](FIRST-STEPS.md).** It installs KazProof and goes the whole way with a small sample in English and Arabic. The samples of all guides lie in the folder `examples` beside this one, and everything in them is invented.
+**If you never used a terminal, begin with [the window](WINDOW.md)** ([بالعربية](WINDOW.ar.md)). It needs no commands. That guide installs KazProof on Windows and leads through a first check.
+
+**If you use the console, begin with [your first audit](FIRST-STEPS.md).** It installs KazProof and goes the whole way with a small sample in English and Arabic. All other guides show commands. The window runs the same commands, so what they explain counts there too. The samples of all guides lie in the folder `examples` beside this one, and everything in them is invented.
 
 ## Learn by example
 
@@ -33,6 +35,7 @@ KazProof compares what documents say with what decides it: rules, programs, sett
 | If you want to… | Read |
 | --- | --- |
 | check a proposed change before it is accepted, and set limits that can stop it | [Checks of changes](CHECKS.md) |
+| have an agent install KazProof, or check documents with it | [Begin with an agent](AGENT-START.md) |
 | let an agent ask what its change does | [Agent access](AGENT-ACCESS.md) |
 | let a model suggest answers, or execute the examples of a page | [Assistance](ASSISTANCE.md) |
 | look up a command or an option | [Every command](COMMANDS.md) |

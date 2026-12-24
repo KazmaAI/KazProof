@@ -50,7 +50,7 @@ class LayerTests(unittest.TestCase):
         self.assertEqual(wrong, [])
 
     def test_two_modules_open_a_connection(self):
-        """Any import of a network module counts, also of a part such as `http.client`. Each of the two is imported in one place, behind the check of the permission. The window opens none, it only listens."""
+        """Any import of a network module counts, also of a part such as `http.client`. Each of the two is imported in one place, behind the check of the permission. The window listens, and a second start asks the first one at 127.0.0.1."""
         found = [(p.relative_to(PACKAGE).as_posix(), name) for p in PACKAGE.rglob("*.py") for name, _ in imports(p)]
         self.assertEqual({p for p, name in found if name in NETWORK or name.partition(".")[0] in NETWORK if name != "webbrowser"}, {READER, MODEL, WINDOW})
         self.assertEqual({p for p, name in found if name == "webbrowser"}, {CONSOLE})

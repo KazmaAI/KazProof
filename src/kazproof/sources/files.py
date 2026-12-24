@@ -1,12 +1,15 @@
 """Read an explicitly selected directory. Never follows links and never writes to it."""
 from __future__ import annotations
 
+from collections.abc import Callable, MutableMapping
+from dataclasses import replace
 import os
 from pathlib import Path
 import stat
 
-from ..domain.errors import Incomplete
+from ..domain.errors import Incomplete, InvalidInput
 from ..domain.records import Gap
+from ..domain.wire import digest_bytes
 from ..project import Source
 from . import select
 from .manifest import Entry, Ignored, Manifest, Sink, content_entry, content_revision, entry_gaps
@@ -103,7 +106,26 @@ def _walk(root: Path, source: Source, ignored: list[Ignored], gaps: list[Gap]):
                 yield path, "file" if stat.S_ISREG(info.st_mode) else "special"
 
 
-def capture(source: Source, default_language: str, sink: Sink) -> Manifest:
+def _entry(source: Source, path: str, default_language: str, sink: Sink) -> Entry:
+    try:
+        for attempt in (1, 2):
+            try:
+                data = _read(source.root / path, source.max_file_bytes)
+                break
+            except Unstable:
+                if attempt == 2:
+                    raise
+        return content_entry(path, data, language_of(source, path, default_language), sink)
+    except Unstable:
+        return Entry(path=path, status="changed_while_reading", detail="changed during two reads")
+    except TooLarge:
+        return Entry(path=path, status="too_large", detail=f"limit {source.max_file_bytes} bytes")
+    except OSError as error:
+        return Entry(path=path, status="unreadable", detail=error.strerror or "")
+
+
+def capture(source: Source, default_language: str, sink: Sink, *, read: Callable[[str], Entry] | None = None) -> Manifest:
+    """`read` replaces how one file is read."""
     try:
         info = source.root.lstat()
     except OSError:
@@ -120,23 +142,26 @@ def capture(source: Source, default_language: str, sink: Sink) -> Manifest:
         if form != "file":
             entries.append(Entry(path=path, status="link" if form == "link" else "unreadable", detail="not a regular file"))
             continue
-        try:
-            for attempt in (1, 2):
-                try:
-                    data = _read(source.root / path, source.max_file_bytes)
-                    break
-                except Unstable:
-                    if attempt == 2:
-                        raise
-            entries.append(content_entry(path, data, language_of(source, path, default_language), sink))
-        except Unstable:
-            entries.append(Entry(path=path, status="changed_while_reading", detail="changed during two reads"))
-        except TooLarge:
-            entries.append(Entry(path=path, status="too_large", detail=f"limit {source.max_file_bytes} bytes"))
-        except OSError as error:
-            entries.append(Entry(path=path, status="unreadable", detail=error.strerror or ""))
+        entries.append(read(path) if read else _entry(source, path, default_language, sink))
     entries.sort(key=lambda e: e.path)
     ignored.sort(key=lambda e: e.path)
     gaps = sorted([*gaps, *entry_gaps(entries)], key=lambda g: (g.subject, g.reason))
     return Manifest(source=source.id, adapter="files", adapter_version=VERSION, revision=content_revision(entries),
                     policy=policy_of(source), entries=tuple(entries), ignored=tuple(ignored), gaps=tuple(gaps))
+
+
+def look(source: Source, default_language: str, seen: MutableMapping[tuple[str, int, int], Entry]) -> Manifest:
+    """What a capture would hold now. Nothing is stored. A file with the size and the time of a file that was `seen` before is not read again."""
+    def read(path: str) -> Entry:
+        try:
+            info = (source.root / path).lstat()
+        except OSError as error:
+            return Entry(path=path, status="unreadable", detail=error.strerror or "")
+        key = str(source.root / path), info.st_size, info.st_mtime_ns
+        if key not in seen or info.st_size > source.max_file_bytes:  # The limit can be another one than before.
+            found = _entry(source, path, default_language, digest_bytes)
+            if found.blob is None:
+                return found
+            seen[key] = found
+        return replace(seen[key], path=path, language=language_of(source, path, default_language))
+    return capture(source, default_language, digest_bytes, read=read)

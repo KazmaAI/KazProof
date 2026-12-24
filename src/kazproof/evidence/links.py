@@ -17,12 +17,16 @@ def linked(store: Store, claim: str, question: str | None = None) -> list[r.Bind
     return [b for b in store.referrers(claim, kind="binding") if b.role != "none" and question in (None, b.question)]
 
 
-def decisions(store: Store) -> list[r.Decision]:
-    """Current answers. A decision that a newer one replaces, or whose question or statement is gone, is history."""
+def replaced(store: Store) -> set[str]:
+    """Decisions that a newer one replaces, or whose statement is gone. They are history."""
     removed = set(store.ids("occurrence", state="removed"))
     gone = {ident for ident, place in store.pointing("decision", "occurrence") if place in removed}
-    replaced = {older for ident, older in store.pointing("decision", "supersedes") if older != ident and ident not in gone}
-    return [d for d in store.heads("decision", without=gone | replaced) if d.method != WITHDRAWN]
+    return gone | {older for ident, older in store.pointing("decision", "supersedes") if older != ident and ident not in gone}
+
+
+def decisions(store: Store) -> list[r.Decision]:
+    """Current answers. A decision that a newer one replaces, or whose question or statement is gone, is history."""
+    return [d for d in store.heads("decision", without=replaced(store)) if d.method != WITHDRAWN]
 
 
 def unclassified(store: Store, decided: Container[str]) -> list[tuple[str, str]]:

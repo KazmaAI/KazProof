@@ -26,6 +26,7 @@ Clock = Callable[[], datetime]
 LEASE = timedelta(minutes=10)
 LISTENERS: list[Callable[[str], None]] = []  # Hear the reason of every change after it was stored.
 ACTIVE = ("running", "staged")
+NUMBERS = "stored_from_to"  # where a run keeps the newest event before it and the last one of its time, beside its results
 
 
 def system_clock() -> datetime:
@@ -75,7 +76,7 @@ class RunHandle:
         until = utc_text(self.store.clock() + LEASE)
         with self.store.writing():
             self._update("cursor=?, status=?, lease_until=?, stats=?",
-                         (cursor, status, until, canonical({} if stats is None else stats)))
+                         (cursor, status, until, self._with_numbers(stats)))
         self.cursor = cursor
 
     def stage(self, items: Iterable[tuple[int, r.Record]], cursor: int, stats: Any = None) -> None:
@@ -95,11 +96,21 @@ class RunHandle:
     def finish(self, status: str, stats: Any = None, diagnostics: Iterable[r.Gap] = ()) -> None:
         if status not in ("completed", "failed", "cancelled"):
             raise InvalidInput("a run finishes as completed, failed or cancelled")
+        inside = self.store.changing  # The event of a change that is still open comes next.
         with self.store.writing():
             self._update("status=?, finished_at=?, lease_until=NULL, owner=NULL, stats=?, diagnostics=?",
-                         (status, utc_text(self.store.clock()), canonical({} if stats is None else stats),
+                         (status, utc_text(self.store.clock()), self._with_numbers(stats, last=self.store.last_event()[0] + inside),
                           canonical(list(diagnostics))))
+        if inside:
+            self.store._ended.append(self.id)
         self.store.let_go(self.operation)
+
+    def _with_numbers(self, stats: Any, last: int | None = None) -> str:
+        """The results, and beside them which events belong to the time of this run. Times have only whole seconds."""
+        stats, first = {} if stats is None else stats, self.store.numbers(self.id)[0]
+        if first is None or not isinstance(stats, Mapping):
+            return canonical(stats)
+        return canonical({**stats, NUMBERS: [first, last]})
 
 
 class Change:
@@ -258,6 +269,8 @@ class Store:
         self.below = below
         self.blobs = BlobStore(root / "blobs") if below is None else Layered(root / "blobs", below)
         self._depth = 0
+        self.changing = False  # A change is open and has no event yet.
+        self._ended: list[str] = []  # Runs that ended in it.
         self._outer = False  # Changes are parts of a longer transaction.
         self._within = False  # A trial is under way.
         self.wait = wait
@@ -490,13 +503,14 @@ class Store:
                 raise Conflict("some documents may not be read any more since this began, so its results are not kept. Start it again")
             row = self.db.execute("SELECT seq, digest FROM event ORDER BY seq DESC LIMIT 1").fetchone()
             sequence, previous = (row[0] + 1, row[1]) if row else (1, None)
-            change = Change(self, sequence)
+            change, self.changing, self._ended = Change(self, sequence), True, []
             try:
                 yield change
             finally:
-                change.open = False
+                change.open = self.changing = False
             change.check()
             if not change.written and sequence > 1:
+                self.db.executemany(f"UPDATE run SET stats=json_set(stats, '$.{NUMBERS}[1]', ?1 - 1) WHERE id=?2 AND json_extract(stats, '$.{NUMBERS}[1]')=?1", [(sequence, x) for x in self._ended])  # They counted on this number.
                 return
             self.db.execute("INSERT INTO lookup " + database.lookup_rows(event=True), (sequence,))
             time = utc_text(self.clock())
@@ -597,6 +611,13 @@ class Store:
         return [row[0] for row in self.db.execute(f"SELECT DISTINCT json_extract(v.body, '$.{field}') AS x FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev"
                                                   f" WHERE h.kind=?{clause} AND x IS NOT NULL ORDER BY x", (kind, *values))]
 
+    def values(self, kind: str, *names: str, **fields: str | tuple[str, ...]) -> Iterator[tuple[Any, ...]]:
+        """ID and these fields of the newest record of a kind, such as `locator.path`, ordered by ID. No record is decoded, so a list of many thousands is there at once. What is shown of one record is read with `get`, which also proves that nobody altered it."""
+        clause, given = _having(fields)
+        _having({part: () for name in names for part in name.split(".")})
+        parts = "".join(f", json_extract(v.body, '$.{name}')" for name in names)
+        yield from self.db.execute(f"SELECT h.id{parts} FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev WHERE h.kind=?{clause} ORDER BY h.id", (kind, *given))
+
     def kinds(self) -> list[str]:
         return [row[0] for row in self.db.execute("SELECT DISTINCT kind FROM head ORDER BY kind")]
 
@@ -634,6 +655,11 @@ class Store:
         """Actor and time of the event that wrote a revision."""
         ident, rev = r.split_ref(ref)
         return self.db.execute("SELECT e.actor, e.time FROM revision v JOIN event e ON e.seq=v.event WHERE v.id=? AND v.rev=?", (ident, rev or 1)).fetchone()
+
+    def event_of(self, ref: str) -> tuple[str, str, str, str]:
+        """Actor, time, operation and reason of the event that wrote a revision. The record itself does not always hold the words of the person. For the reason see `newest_events`."""
+        ident, rev = r.split_ref(ref)
+        return self.db.execute("SELECT e.actor, e.time, e.operation, CASE WHEN e.seq<=? THEN '' ELSE e.reason END FROM revision v JOIN event e ON e.seq=v.event WHERE v.id=? AND v.rev=?", (self._until_hidden, ident, rev or 1)).fetchone()
 
     def order(self, ref: str) -> int:
         """Number of the event that wrote a revision. Everything in one event happened at once."""
@@ -716,8 +742,43 @@ class Store:
             yield r.Event(id=f"event:{seq}", rev=1, project=self.project, sequence=seq, operation=operation, actor=actor,
                           time=time, content=content, subjects=subjects, reason=reason, previous=previous)
 
+    @property
+    def _until_hidden(self) -> int:
+        """Number of the last event from the time when hidden documents could still be read, 0 if nothing is hidden."""
+        return max(self.withheld.events.values()) if self.withheld else 0
+
+    def newest_events(self, *, before: int | None = None, limit: int = 1) -> list[r.Event]:
+        """The newest events, or those before a number, newest first. Reasons from the time when hidden documents could still be read are left out, because they can name them. Only what can be seen is counted there, or the difference would tell how much is hidden."""
+        rows = self.db.execute("SELECT seq, time, actor, operation, CASE WHEN seq<=?3 THEN '' ELSE reason END, CASE WHEN seq<=?3 THEN (SELECT count(*) FROM revision v WHERE v.event=seq) ELSE subjects END, content, previous"
+                               " FROM event WHERE ?1 IS NULL OR seq<?1 ORDER BY seq DESC LIMIT ?2", (before, limit, self._until_hidden))
+        return [r.Event(id=f"event:{seq}", rev=1, project=self.project, sequence=seq, operation=operation, actor=actor, time=time, content=content, subjects=subjects, reason=reason, previous=previous)
+                for seq, time, actor, operation, reason, subjects, content, previous in rows]
+
+    def written_by(self, number: int, limit: int) -> list[tuple[str, int, str]]:
+        """ID, revision and kind of what an event wrote and what can be seen, in the order it was written."""
+        return self.db.execute("SELECT v.id, v.rev, i.kind FROM revision v JOIN identity i ON i.id=v.id WHERE v.event=? ORDER BY v.rowid LIMIT ?", (number, limit)).fetchall()
+
+    def events_of(self, ident: str) -> list[int]:
+        """Numbers of the events that were stored while a run was under way. One of an earlier version, or from another workspace, knows only its times."""
+        run, (first, last) = self.run(ident), self.numbers(ident)
+        return [row[0] for row in self.db.execute("SELECT seq FROM event WHERE CASE WHEN ?1 IS NULL THEN time>=?2 ELSE seq>?1 END AND CASE WHEN ?3 IS NULL THEN ?4 IS NULL OR time<=?4 ELSE seq<=?3 END ORDER BY seq",
+                                                  (first, run.started_at, last, run.finished_at))]
+
+    def numbers(self, ident: str) -> tuple[int | None, int | None]:
+        """The newest event before a run and the last one of its time, as far as they are known."""
+        return self.db.execute(f"SELECT json_extract(stats, '$.{NUMBERS}[0]'), json_extract(stats, '$.{NUMBERS}[1]') FROM run WHERE id=?", (ident,)).fetchone()
+
     def last_event(self) -> tuple[int, str]:
         return self.db.execute("SELECT seq, digest FROM event ORDER BY seq DESC LIMIT 1").fetchone()
+
+    def event_at(self, time: str) -> int:
+        """Number of the newest event that was written until this time."""
+        return self.db.execute("SELECT coalesce(max(seq), 0) FROM event WHERE time<=?", (time,)).fetchone()[0]
+
+    def until(self, ident: str, event: int) -> r.Record | None:
+        """The revision that was the newest one when an event was written, or nothing if the record is younger."""
+        row = self.db.execute("SELECT max(v.rev) FROM revision v JOIN head h ON h.id=v.id AND v.rev<=h.rev WHERE v.id=? AND v.event<=?", (ident, event)).fetchone()
+        return self.get(f"{ident}@{row[0]}") if row[0] else None
 
     def event_digest(self, number: int) -> str | None:
         row = self.db.execute("SELECT digest FROM event WHERE seq=?", (number,)).fetchone()
@@ -731,6 +792,7 @@ class Store:
         now = utc_text(self.clock())
         until = utc_text(self.clock() + LEASE)
         with self.writing():
+            newest = self.last_event()[0]
             for ident, found, attempt, cursor, holder, lease, count in self.db.execute(
                     "SELECT id, input_digest, attempt, cursor, owner, lease_until, number FROM run"
                     " WHERE operation=? AND status IN ('running','staged') ORDER BY number", (operation,)).fetchall():
@@ -742,13 +804,13 @@ class Store:
                     return RunHandle(self, ident, attempt + 1, cursor, operation)
                 self.db.execute("DELETE FROM stage_reference WHERE run=?", (ident,))
                 self.db.execute("DELETE FROM stage WHERE run=?", (ident,))
-                self.db.execute("UPDATE run SET status='abandoned', finished_at=?, owner=NULL, lease_until=NULL WHERE id=?",
-                                (now, ident))
+                self.db.execute(f"UPDATE run SET status='abandoned', finished_at=?, owner=NULL, lease_until=NULL, stats=CASE WHEN json_valid(stats) AND stats LIKE '%{NUMBERS}%' THEN json_set(stats, '$.{NUMBERS}[1]', ?) ELSE stats END WHERE id=?",
+                                (now, newest, ident))
                 predecessor = predecessor or ident
             number = self.db.execute("SELECT count(*) FROM run").fetchone()[0] + 1
             ident = r.make_id("run", operation, input_digest, number)
-            self.db.execute("INSERT INTO run VALUES(?,?,?,?,'running',1,0,?,?,?,?,NULL,'{}','[]',?)",
-                            (ident, operation, input_digest, __version__, predecessor, owner, until, now, number))
+            self.db.execute("INSERT INTO run VALUES(?,?,?,?,'running',1,0,?,?,?,?,NULL,?,'[]',?)",
+                            (ident, operation, input_digest, __version__, predecessor, owner, until, now, canonical({NUMBERS: [newest, None]}), number))
         return RunHandle(self, ident, 1, 0, operation)
 
     def _hold(self, operation: str) -> None:
@@ -760,6 +822,16 @@ class Store:
         if lock is None:
             raise Conflict(f"{operation} is already running in another window or for another program. Wait until it has ended, or stop it there")
         self._locks[operation] = lock
+
+    def under_way(self, operation: str) -> bool:
+        """Whether a process works on such a run now. One that was ended by force does not hold its lock any more."""
+        path = self.root / "running" / f"{operation}.lock"
+        if operation in self._locks or not path.is_file():
+            return operation in self._locks
+        if (lock := database.hold(path, 0)) is None:
+            return True
+        lock.close()
+        return False
 
     def let_go(self, operation: str) -> None:
         if operation in self._locks:
@@ -773,9 +845,12 @@ class Store:
         operation, source, engine, status, attempt, cursor, predecessor, started, finished, stats, diagnostics, number = row
         if self._before(number):  # What it counted and noted can speak about documents that are hidden now.
             stats, diagnostics = "{}", "[]"
+        results = loads(stats)
+        if isinstance(results, dict):
+            results.pop(NUMBERS, None)
         return r.Run(id=ident, rev=1, project=self.project, operation=operation, input_digest=source, engine=engine,
                      status=status, started_at=started, attempt=attempt, cursor=cursor, finished_at=finished,
-                     predecessor=predecessor, stats=loads(stats),
+                     predecessor=predecessor, stats=results,
                      diagnostics=tuple(r.Gap(**d) for d in json.loads(diagnostics)))
 
     def _before(self, number: int) -> bool:
@@ -800,10 +875,11 @@ class Store:
                               " ORDER BY number DESC LIMIT 1", (operation, input_digest, self.withheld.run if self.withheld else -1)).fetchone()
         return self.run(row[0]) if row else None
 
-    def runs(self, operation: str | None = None) -> list[r.Run]:
-        """Oldest first. Runs from the time when hidden documents could still be read are left out, so that nobody goes on from their results."""
-        rows = self.db.execute("SELECT id FROM run WHERE (?1 IS NULL OR operation=?1) AND number>?2 ORDER BY number", (operation, self.withheld.run if self.withheld else -1))
-        return [self.run(row[0]) for row in rows.fetchall()]
+    def runs(self, operation: str | None = None, *, before: str | None = None, limit: int = -1) -> list[r.Run]:
+        """Oldest first, with a `limit` the newest ones. Runs from the time when hidden documents could still be read are left out, so that nobody goes on from their results."""
+        rows = self.db.execute("SELECT id FROM run WHERE (?1 IS NULL OR operation=?1) AND number>?2 AND (?3 IS NULL OR number<(SELECT number FROM run WHERE id=?3)) ORDER BY number DESC, id DESC LIMIT ?4",
+                               (operation, self.withheld.run if self.withheld else -1, before, limit)).fetchall()
+        return [self.run(row[0]) for row in reversed(rows)]
 
     def ran(self, operation: str) -> bool:
         """Whether such a run was ever completed, also before documents were withdrawn. What it found is not told."""

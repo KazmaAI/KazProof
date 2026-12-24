@@ -2,6 +2,8 @@
 
 An agent that edits code or documents can ask KazProof what its change does to the documents, why an answer is what it is, and which finding comes next. It gets the same results as you do in the console. It has no way to decide, correct, close or publish anything.
 
+If KazProof is not installed yet, or if the agent should do a whole check and explain it to you, take one of the two texts in [Begin with an agent](AGENT-START.md).
+
 ## 1. Ask what a change does
 
 ```sh

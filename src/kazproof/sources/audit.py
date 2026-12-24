@@ -239,7 +239,7 @@ def read_flat(source: Archive, name: str) -> Audit:
         getattr(item, target).extend(rows(member, content[member], problems))
     problems.stop()
     audit = Audit(name, "flat-ledger", {}, VERDICTS, {}, [item], content,
-                  ["The flat ledger has no pass date and no declared totals."])
+                  ["This earlier audit does not say when it was made. It gives no totals either, so KazProof cannot tell whether something is missing from it."])
     validate(audit)
     return audit
 

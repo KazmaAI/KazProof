@@ -16,11 +16,11 @@ from .workspace import open_store
 SHOWN = 200  # parts, unless somebody wants more
 
 
-def read(config: Path, source: str, path: str, *, limit: int = SHOWN, state_dir: Path | None = None) -> Outcome:
+def read(config: Path, source: str, path: str, *, limit: int = SHOWN, skip: int = 0, state_dir: Path | None = None) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     chosen = pick(project, [source])[0]
-    if limit < 1:
-        raise InvalidInput("--limit expected a number from 1")
+    if limit < 1 or skip < 0:
+        raise InvalidInput("--limit expected a number from 1, and --skip one from 0")
     with open_store(project) as store:
         view = current_view(store, r.named_id("source", chosen.id))
         if view is None:
@@ -43,18 +43,26 @@ def read(config: Path, source: str, path: str, *, limit: int = SHOWN, state_dir:
     lines += [f"  left out: {number} {kind}" for kind, number in document.left_out.items()]
     if unsure:
         lines.append(f"  {count(len(unsure), 'part')} with characters that are not certain, marked with ?")
-    for part in parts[:limit]:
+    for part in parts[skip:skip + limit]:
         doubt = f"  ?{part['confidence']}%" if part in unsure else ""
         lines.append(f"  {part['at']}  {part['form']}{doubt}  {part['text'][:160]}")
-    if len(parts) > limit:
-        lines.append(f"  {len(parts) - limit} more, see --limit and --json")
-    return Outcome("read", result, lines, completeness="partial" if problems else "complete", suppressed=max(0, len(parts) - limit))
+    if left := max(0, len(parts) - skip - limit):
+        lines.append(f"  {left} more, see --skip, --limit and --json")
+    return Outcome("read", result, lines, completeness="partial" if problems else "complete", suppressed=left)
+
+
+def _code(document: Any, block: Any) -> str:
+    """The line of a program that defines a name, without what decorates it."""
+    lines = [squash(x) for x in document.text.text[block.start:block.end].splitlines()]
+    return next((x for x in lines if x and not x.startswith("@")), "")
 
 
 def _part(document: Any, transcript: Any, block: Any) -> dict[str, Any]:
     attrs = block.attrs
-    row = {"at": document.where(block.start, block.end), "form": block.form, "text": squash(block.text) or ("" if block.form != "value" else str(attrs.get("value"))), "under": list(block.heading)}
-    row |= {k: attrs[k] for k in ("level", "row", "column", "key") if attrs.get(k) is not None}
+    row = {"at": document.where(block.start, block.end), "form": block.form, "text": squash(block.text) or (_code(document, block) if "symbol" in attrs else "" if block.form != "value" else str(attrs.get("value"))), "under": list(block.heading)}
+    row |= {k: attrs[k] for k in ("level", "row", "column", "key", "symbol") if attrs.get(k) is not None}
+    if document.place is None:
+        row["lines"] = [document.text.line_of(x) for x in (block.start, max(block.start, block.end - 1))]
     if transcript is not None and (sure := transcript.area(block.start, block.end).confidence) is not None:
         row["confidence"] = sure
     return row

@@ -50,6 +50,8 @@ Format 5 added lookups for interface selectors and for the files behind a piece 
 
 `views/` holds the copies for [results for others](#results-for-others). They can be removed at any time and are not a part of a backup.
 
+`workspace restore --aside`, `workspace swap` and `init --aside` never remove a state. They move it beside the new one as `<state>-before-restore-N`, with the first number that is free. If the move is interrupted by an error, the former state is where it was. If the computer stops between the two moves, the state stands only under its new name. Then every command says so and names `workspace swap`, which puts it back. Only `init --aside` begins anew then.
+
 The event chain detects edits and gaps. It cannot detect that the newest events were cut off together with their index, unless you compare with an earlier backup, `kazproof workspace check --saved COPY`. The chain is not a signature, so somebody with write access could rebuild all of it.
 
 ## Project file, schema 1
@@ -71,6 +73,21 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 
 A `git` source may use the root `.`, because it reads committed objects and never the working copy.
 
+### Changes with a command
+
+`kazproof settings show CONFIG` says what the project file asks for and which earlier versions are kept. A damaged file is shown as well, with the line of the mistake. `kazproof settings change CONFIG` writes a new version, from a whole file (`--with FILE`) or from single changes (`--edit JSON`). The window uses the same two commands.
+
+| Part of `--edit` | Meaning |
+| --- | --- |
+| `at` | The place, such as `terms[0].names.en`, `gate.new.High` or `sources`. Rows are counted from 0, as they stand in the file before the change |
+| `to` | The new value of this place. A table or a list is replaced as a whole |
+| `add` | A new row behind the last one of this list. A row of `terms` without an `id` gets one from its first word |
+| `remove` | Always `true`. The key or the row goes away |
+
+Notes, order and line breaks of everything else stay as they are. A value that holds a note itself is refused, because the note would be lost. A version that does not load as a project is never written, and neither is another project name once the history has begun. `--was DIGEST` refuses the change if the file is not the one that `settings show --json` described. `--dry-run` only checks.
+
+The version before is kept as `<name of the project file>.earlier/<time>-<digest>.toml` beside the project file, and Git ignores that folder. `effects` says which parts the next check sees differently.
+
 ### Folders outside of the project
 
 A `root` always lies below the project file. Documents and products often have their own place, so a source of the kind `files`, `html` or `git` can say `elsewhere = true` instead. A project can come from anybody, so it cannot say where that is. You do, in a [permission file](#published-sites-and-permissions) that lies outside of the project:
@@ -89,6 +106,13 @@ path = "C:/work/help/docs"
 | `source` | The source that lies there | required |
 | `path` | The whole path of the folder, on Windows with `/` or in single quotes | required |
 | `until` | The last day in UTC, or an exact time | no end |
+
+Nobody has to write either file by hand. `kazproof new` makes both for documents that stay where they are, and `kazproof permit` names the folders of a project that exists already, such as one that you got from somebody else or moved. It changes nothing else in the permission file, and an `until` of such a folder that is still ahead stays.
+
+```sh
+kazproof new my-check --documents C:/work/help/docs --decided-by C:/work/policy --permissions C:/work/allowed.toml
+kazproof permit project.toml --folder docs=C:/work/help/docs --permissions C:/work/allowed.toml
+```
 
 Commands that read sources then need `--permissions FILE`. Without it the last capture counts until it is older than `max_age_days`, which is 7 unless you choose a number up to 3,650. The folder is only read. Its path stands in no record and no report. It cannot hold the state or the reports of the project or overlap with another source, except for a `git` source, which reads only committed content.
 
@@ -201,7 +225,7 @@ until = "2027-08-31"
 
 #### Recognition of scanned pages
 
-`[[recognition]]` names a program that may recognize the text in pictures: files that match `scans` of their source, and pages of a document that hold only a picture. KazProof brings no such program and never looks for one.
+`[[recognition]]` names a program that may recognize the text in pictures: files that match `scans` of their source, and pages of a document that hold only a picture. KazProof brings no such program, and it gives a picture only to one that this file names. The page “What KazProof needs” of the window looks whether Tesseract is installed and can install it, but that alone lets it read nothing.
 
 ```toml
 [[recognition]]
@@ -407,9 +431,38 @@ The capture of a published site has more. `policy` holds its limits and, if it w
 
 Results that rest on an earlier capture of a site have `not_read` with its source and time.
 
+## Where a project stands
+
+`kazproof status CONFIG --json` puts together what the other commands know. It writes nothing.
+
+| Field | Meaning |
+| --- | --- |
+| `check`, `before` | The last check that reached its end, and the one before it. `null` if there is none |
+| `interrupted` | Work that did not reach its end. `under_way` says that another program still does it |
+| `complete` | `true` only if everything was read and no question is open. It never says that the documents are right |
+| `waiting` | What waits for a person, counted by kind of work, severity and relation. `decide` counts what nobody has decided yet, `correct` the findings that somebody confirmed and that wait for their correction, `corrected` those that the last check found no more and that nobody has verified |
+| `since` | Files and points that came, changed or went between the two checks |
+| `files`, `unread`, `listed` | Files by state, how many were not read or only in part, and the first of them with the reason |
+| `never_read` | Sources from which no statement was taken |
+| `outdated` | What was decided or changed since the last check |
+| `now` | With `--now`: files that differ from the last capture, and sources that were not asked |
+| `next` | The next step: `add`, `check`, `continue`, `wait`, `review`, `correct`, `documents` or `report` |
+
+`kazproof documents CONFIG --json` has one row for each file with its `state`: `refused`, `partly`, `unknown` (no reader for this ending), `waiting` (not read by a check yet), `read`, `other` (no document) or `left-out` (by a rule of the project). `why` names every part that is missing. The field `change` is `new`, `changed`, `moved` or `gone` if the file differs from the last capture, and `unsure` if it cannot be read now. It is `null` if nobody looked at the files of today. `open` counts what waits for a person there.
+
+`kazproof runs CONFIG --json` lists work that took a while in `runs`. `kazproof runs CONFIG ID --json` returns one `run`, and in `changes` what was stored between its beginning and its end, also by others. `more` counts the changes that are not listed.
+
+| Field of a run | Meaning |
+| --- | --- |
+| `operation`, `status`, `attempt`, `cursor` | What was done, how it ended, how often it was begun, and how far it came |
+| `started_at`, `finished_at` | Its time in whole seconds. `changes` goes by the numbers in the history. Only a run of an earlier version is told by its time |
+| `stats` | The results of the work, with other keys for each `operation`. Keys can be added, so ignore those that you do not know |
+| `stats.event` | Only in a completed `audit`: the number of the newest change when it ended. A later check tells with it what is new since. It fits `kazproof history CONFIG NUMBER` |
+| `diagnostics` | What stayed incomplete |
+
 ## Files without lines
 
-PDF files, Office files, answers of recognition programs (`.hocr`) and scans have no lines. They are read once, when they are captured, and their text is stored with the place of every part. [The guide](FILES.md) lists the formats and shows examples. `kazproof read CONFIG SOURCE PATH` prints what was read. It shows files with lines in the same way.
+PDF files, Office files, answers of recognition programs (`.hocr`) and scans have no lines. They are read once, when they are captured, and their text is stored with the place of every part. [The guide](FILES.md) lists the formats and shows examples. `kazproof read CONFIG SOURCE PATH` prints what was read. It shows files with lines in the same way. It prints 200 parts. `--limit` changes that number, and `--skip` leaves out the parts before them. `--json` always holds all parts. There, `lines` holds the first and the last line of a part, and `symbol` its name in a Python file.
 
 | Field of `read --json` | Meaning |
 | --- | --- |
@@ -457,7 +510,7 @@ What the import guarantees and what it does not:
 - Imported verdicts have `basis` set to `imported`. Nothing is verified until the evidence is resolved against a snapshot.
 - A group becomes a `cause`. A finding keeps the first group that names it, and `notes` lists the others. A group that a later pass does not repeat keeps the findings that no other group took. If none is left, it is `merged` and keeps its list.
 
-The flat ledger from the [preview](PREVIEW.md) is accepted too. It has no pass date, which stays unknown.
+The flat ledger from the [preview](PREVIEW.md) is accepted too. It does not say when the audit was made, and it gives no totals. A note tells that.
 
 ## Portable export, schema 1
 
@@ -466,6 +519,8 @@ The flat ledger from the [preview](PREVIEW.md) is accepted too. It has no pass d
 ## Statements read from pages
 
 `kazproof extract CONFIG` reads every page of the publication, translation and obligation sources, or of the sources named with `--source`. `kazproof statements CONFIG` lists the result with its meaning, scope and place. From then on `audit` and `watch` read new and changed pages of these sources before they evaluate. Reading an unchanged page again writes nothing.
+
+`kazproof statements CONFIG --find TEXT` lists only statements with these words. Case, vowel marks and the forms of an Arabic letter do not matter. `--limit` shows at most 500 of them, and `--skip` leaves out the ones before. In `--json`, `total` counts all statements that fit. Each statement has `answers` with the last answer to each question, and `open` with what waits for a person there. `--lacking evidence` lists the statements that had no evidence in the last evaluation, and `--lacking proof` those whose evidence does not show enough.
 
 Every sentence, table cell, list item, caption and image text becomes a claim with a disposition: `checkable`, `procedure` (a step), `narrative`, `example` or `unclassified`. So does every command in a code sample, as an `example` with the form `command`. Text that no language pack describes is `unclassified`. The coverage record of a page counts all of them, together with the regions that hold no statement, such as code samples and comments. Regions that cannot be read are gaps, and the command returns 3, also when it is repeated. The same holds for [documents without a reader](FILES.md#5-what-is-read). `unknown` in the result lists files whose ending says nothing. They are no gap, but they prevent a clean label. A source without any page is named, and if no source has one, the command returns 3.
 
@@ -540,6 +595,8 @@ A name of a registry is found in the text and headings of a statement as a whole
 | `stale` | A statement that reads as current although its date has passed, or a figure that is too old |
 
 Rules of the same form for different things are told apart. Where at least four different statements differ in one word only, such as the name of a warehouse, this word names a thing, and a sentence about another thing is not compared with them. The same holds for things with a number, such as room 12 and room 15, and for the two sides of an action, such as import and export. Two pages or two governing documents contradict each other only if at least one of them names nothing that the other one lacks.
+
+A rule for a narrower group in the same section is an exception to the general rule and no `disagreement`: `customers` have 30 days, `business customers` 14. The same holds for a page in another document or language that repeats this exception. This holds only for groups that KazProof knows in English and Arabic: business, enterprise, private, premium, student, new and temporary, each beside the people that it narrows. `Corporate customers` and `business customers` are the same group, so two rules for them disagree. The pair is still reported if the general rule says `all` or `always`, if a heading, the path or a sentence of the page says that the page is about the narrower group, or if the word is not one of these. Then dismiss it with a reason.
 
 **Two languages meet in words.** A sentence finds its counterpart in another language only by numbers, codes and words that KazProof knows in both: common words of offices and software, and every name in [`[[terms]]`](#translations). Your products, places and things belong there, each with all of its forms, such as `names = { en = ["parcel", "parcels"], ar = ["طرد", "طرود"] }`. Attached Arabic particles are recognized. `foreign` counts for each rule the statements without a counterpart in a language that no governing document of the rule uses, and `compare` prints this number. A page that is the translation of another one is checked more completely by [`[[translations]]`](#translations), because its place says which sentences belong together.
 
@@ -870,7 +927,9 @@ Every outcome becomes a receipt with the method `example-run`. Its file, `kazpro
 
 ### Causes
 
-`kazproof group list CONFIG` returns `causes`, `proposals`, and the totals `open`, `in_causes` and `in_proposals`, where the first is the sum of the others. `--all` prints the causes that were merged, split, withdrawn or resolved too, which JSON always holds. A row has `id`, `status`, `severity` of the gravest finding, `owner`, `title`, `mechanism`, `remedy`, `findings`, `statuses` with counts, and `places`. A proposal has `joins`, the recorded cause that it continues. A cause has `reason`, `lineage` with the pinned causes it was made from, `positions` of a dispute, and `fixes`.
+`kazproof group list CONFIG` returns `causes`, `proposals`, and the totals `open`, `in_causes` and `in_proposals`, where the first is the sum of the others. `--all` prints the causes that were merged, split, withdrawn or resolved too, which JSON always holds. A row has `id`, `status`, `severity` of the gravest finding, `owner`, `title`, `mechanism`, `remedy`, `findings`, `statuses` with counts, `places`, and `until`, the earliest end of a postponed finding. A proposal has `joins`, the recorded cause that it continues. A cause has `reason`, `lineage` with the pinned causes it was made from, `positions` of a dispute, and `fixes`.
+
+`kazproof group show CONFIG ID` returns one row in `cause`. It adds `members` with each finding and what is said at its `places`, `same` with the proposals that continue this cause, and `history`.
 
 The other `group` commands return the changed rows in `causes`. They need `--reason` and `--actor`. Exit codes: 0 when recorded, 2 if the request does not fit the recorded state.
 
@@ -883,15 +942,19 @@ A statement or piece of evidence that disappears keeps its last known place. If 
 | Field | Meaning |
 | --- | --- |
 | `id`, `revision`, `status`, `cause`, `title` | `proposed`, `approved`, `rejected`, and the later states up to `verified` |
-| `editor`, `approved_by`, `verifier`, `summary`, `reason` | Who answers for what. The editor can be neither of the others |
+| `editor`, `editors`, `approved_by`, `verifier`, `summary`, `reason` | Who answers for what. `editors` has everybody who wrote a part, in lower case. None of them can approve or verify |
 | `before`, `after` | Snapshots from which the correction started, and those that show it |
-| `places` | One row for each place as it was: `occurrence` with its revision, `place`, `decision` that said what is wrong, `way` (`text`, `publish`, `product` or `policy`), `before`, `after`, `value`, `note`, and `state` in the trial (`settled`, `wrong`, `review`, `unwritten`, `publish`, `product`, `policy`), or `changed` and `open` once it was applied |
+| `places` | One row for each place as it was: `occurrence` with its revision, `place`, `decision` that said what is wrong, `way` (`text`, `publish`, `product` or `policy`), `before`, `after`, `value`, `note`, and `state` in the trial (`settled`, `wrong`, `review`, `unwritten`, `publish`, `product`, `policy`), or `changed` and `open` once it was applied. `words` is what a person wrote for the place |
+| `places[].passage` | Only with `fix show`: the statement as its file has it, with markup. Empty if nobody can write other words for it there |
+| `verifications` | Only with `fix show`: every verification with `outcome`, `verifier`, `at`, `reason`, `receipts`, and what it said about each of the `places`. `withheld` is true if these readers may not see the details |
 | `opened` | What would be wrong elsewhere. `kind` is `finding`, `comparison`, or `unpublished` for pages that only wait for the site to be built |
 | `files` | Digest of every file before and after, and whether a person wrote the patch |
 | `patches` | A unified diff for each source, as Git writes and reads it |
 | `claims` | Hand-written claims that have to follow, with their file |
 
-Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request does not fit the recorded state. Patches describe UTF-8 files, and keep the line ends and a byte order mark. `--output` writes a folder with one file for each source and `manifest.json`. A folder that KazProof did not write is never replaced.
+`fix approve` and `fix reject` take `--revision N`, the one that you have read. If the correction has another one by now, they refuse. Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request does not fit the recorded state. Patches describe UTF-8 files, and keep the line ends and a byte order mark. `--output` writes a folder with one file for each source and `manifest.json`. A folder that KazProof did not write is never replaced.
+
+The workspace keeps the content of a correction as one file, `kazproof-fix` schema 1, with `patches`, `states` of the places in the trial, `opened`, `claims`, `files` and `words`. The last one has the words of a person by the ID of the occurrence, and is empty if all words come from the evidence. It is missing in corrections of earlier versions, and then nobody can tell who wrote them.
 
 `kazproof fix applied` and `kazproof fix verify` return `fix` with other fields. `fix verify` adds `verified`:
 
@@ -914,6 +977,7 @@ Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request d
 | Field | Meaning |
 | --- | --- |
 | `project`, `moment` | The project, and the time at which statements were judged |
+| `name` | What the folder of the project is called, only there if the project got its ID from a folder with letters that an ID cannot hold: «عملاء 2026» gives `2026`, and a folder without Latin letters or digits gives `check`. Titles show it in place of `project` |
 | `engine`, `release` | The rules that decided, and the release that wrote the report |
 | `complete` | Whether the audit examined everything that it had to. It speaks of the whole audit, also in a narrowed report |
 | `baseline`, `since` | The frozen state that is shown, and the one that it is compared with. Null for the newest evaluation and for no comparison. `created_at` is the time when it was frozen. `approval` has `at`, `until`, `by`, `reason`, `revoked_at` and `standing`, which is `current`, `superseded` or `revoked`. It does not say `expired`, so that the same state always gives the same report |
@@ -924,7 +988,7 @@ Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request d
 | `answers` | Verdict, basis, reason and evidence for one question at one place. `current` is false for an answer that only explains an old finding. `before` is the verdict in the earlier state |
 | `proofs` | The evidence: place, status, observed value, excerpt and capture |
 | `open` | What nobody knows yet, see below |
-| `causes` | Causes that findings share, with their status, `owner`, `remedy` and `findings`. `since` is `new`, `reopened` or `resolved` compared with the earlier state. `correction` has the status, `editor`, `approved_by`, `verifier` and `reason` of the newest correction, and in `outstanding` the places that still have to follow |
+| `causes` | Causes that findings share, with their status, `owner`, `remedy` and `findings`. `since` is `new`, `reopened` or `resolved` compared with the earlier state. `correction` has the status, `editor`, `approved_by`, `verifier` and `reason` of the newest correction, and in `outstanding` the places that still have to follow. `words` lists `place`, `before` and `after` for each place of the report with new words. A page that only has to be made again has none |
 | `totals` | `table`, `by`, `total` and `counts`. The tables are `findings`, `outstanding`, `affected`, `places`, `answers`, its parts `statements`, `pages` and `versions`, `open`, `changes`, `causes` and `decisions`. The last one counts what a person has to decide next, by `dispute`, `approve`, `verify` and `triage`. A cause that was split, merged or withdrawn is not counted |
 
 `owner` is the side that has to act. `impact` is empty if nobody rated the effect, the severity is then only the default. `stated` and `observed` hold a value with `form`, `unit` and `relation`, which is `le` for "at most 30 days". `since` of a finding is `new`, `reopened`, `corrected` (nobody has verified it), `closed`, `withdrawn`, `accepted`, or `passed` if it came and went between the two states. `person` marks a reason that somebody wrote. `rests_on` lists every source that a row can quote, over all its revisions. If the comparison behind an old finding is no longer configured, all sources are listed.
@@ -944,7 +1008,7 @@ Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request d
 
 `shared` names the `audience` of a [prepared report](REPORTS.md#7-a-report-for-others) and lists under `hidden` the details that its permission does not show. In such a report a hidden text is empty, an owner is `unassigned`, and records are numbered, for example `finding:3`. It is null in every other report.
 
-The CSV files are flat extracts in UTF-8 with a byte order mark. `findings.csv` has one line for each place of a finding, so count different values of `finding` for the number of findings. A cell that a spreadsheet would run as a formula starts with an apostrophe. Control characters and marks that reorder text are written as `[U+202E]`. Columns are only added at the end of a file.
+The CSV files are flat extracts in UTF-8 with a byte order mark. `findings.csv` has one line for each place of a finding, so count different values of `finding` for the number of findings. `words_before` and `words_after` hold the old and the new words of the newest correction of its cause, also before anybody approved it. `causes.csv` tells how far it got. A cell that a spreadsheet would run as a formula starts with an apostrophe. Control characters and marks that reorder text are written as `[U+202E]`. Columns are only added at the end of a file.
 
 `report.LANGUAGE.xlsx` has the sheets Summary, Findings, Statements, Evidence, Common causes, Open questions and Sources. Rows and columns are those of the CSV files, heads and fixed values are translated. All cells are texts or whole numbers. A cell holds at most 32,767 characters, a longer text ends with a note.
 
@@ -957,9 +1021,12 @@ The CSV files are flat extracts in UTF-8 with a byte order mark. `findings.csv` 
 | `artifactLocation` | The path inside of the source, and as `uriBaseId` the name of the source. Where that source lies is not written, only described |
 | `partialFingerprints` | `kazproofFinding/v1` is the ID of the finding. It stays the same as long as the finding does |
 | `baselineState` | `new`, `unchanged` or `updated` compared with the baseline |
+| `properties` of a result | Among others `correction`, if new words were proposed: its `status`, and in `words` the `statement`, `before` and `after` of each place |
 | `properties` of the run | `notInThisFile`, `selection`, `leftOutBySelection`, `leftOutForAudience` |
 
 The PDF files are of version 1.7 with embedded fonts and an outline. They have no script, form, attachment or web link. They are not tagged for screen readers, use the HTML files for that.
+
+The result of the command names what the files leave out: `left_out` because of the selection, `hidden` because of the audience, and `not_read` with the reasons why documents were not examined.
 
 `manifest.json` names the project, moment, baseline and selection, and lists each file with size and SHA-256. It is replaced last. As long as `manifest.next.json` exists, writing was interrupted, and repeating the command finishes it.
 

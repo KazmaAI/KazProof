@@ -5,6 +5,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -18,9 +19,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
+from kazproof.domain.wire import digest_bytes
 from kazproof.storage import database
 from kazproof.storage.blobs import BlobStore, write_atomic
-from kazproof.storage.recovery import backup, restore
+from kazproof.storage.recovery import backup, looked_at, restore
 from kazproof.storage.store import Store
 from support.records import PROJECT, Clock, claim, occurrence, source
 
@@ -328,6 +330,33 @@ class StoreTests(Workspace):
             change.save(claim("half"))
         self.assertEqual(self.store.get("claim:half").rev, 1)
 
+    def test_a_look_after_a_writer_was_killed_while_it_saved(self):
+        """The half of a change that reached the file has to be undone first, and a look that may not write cannot do that."""
+        self.seed()
+        before = self.store.last_event()
+        self.store.close()
+        script = (
+            "import os, sqlite3, sys\n"
+            "db = sqlite3.connect(sys.argv[1], isolation_level=None)\n"
+            "db.execute('PRAGMA cache_size=5')\n"  # So the change reaches the file before it is complete.
+            "db.execute('BEGIN IMMEDIATE')\n"
+            "db.execute('CREATE TABLE half(x)')\n"
+            "db.executemany('INSERT INTO half VALUES(?)', [('a' * 900,)] * 400)\n"
+            "os._exit(9)\n")
+        path = self.root / "kazproof.sqlite3"
+        result = subprocess.run([sys.executable, "-B", "-c", script, str(path)], capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 9, result.stderr)
+        journal = path.with_name(path.name + "-journal")
+        self.assertTrue(journal.stat().st_size)
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as raw, self.assertRaises(sqlite3.OperationalError):
+            raw.execute("SELECT count(*) FROM event").fetchone()  # The state that this test is about.
+        with Store.open(self.root, readonly=True) as store:
+            self.assertEqual(store.last_event(), before)
+            self.assertFalse(store.problems())
+            with self.assertRaises(sqlite3.OperationalError):
+                store.db.execute("DELETE FROM lookup")  # It is still a look.
+        self.assertFalse(journal.exists())
+
     def test_simultaneous_writers_are_serialized(self):
         self.seed()
         failures, barrier = [], threading.Barrier(4)
@@ -410,6 +439,79 @@ class RunTests(Workspace):
                 raise RuntimeError("cancelled")
         self.assertEqual(self.store.run(run.id).cursor, 0)
         self.assertEqual(list(self.store.heads("claim")), [])
+
+    def write(self, name: str, operation: str = "other") -> int:
+        with self.store.change(operation, actor="tester") as change:
+            change.save(claim(name))
+        return self.store.last_event()[0]
+
+    def test_what_was_stored_meanwhile_is_told_by_number(self):
+        """The clock stands still, so the times say nothing."""
+        self.write("before")
+        run = self.store.start_run("audit", "a" * 64, owner="job")
+        mine = [self.write("one")]
+        run.advance(1, {"rows": 1})
+        self.assertEqual(self.store.events_of(run.id), mine)  # It is still under way.
+        mine.append(self.write("two"))
+        run.finish("completed", {"rows": 2})
+        after = self.write("after")
+        self.assertEqual(self.store.events_of(run.id), mine)
+        self.assertEqual(self.store.run(run.id).stats, {"rows": 2})  # The results hold nothing of it.
+        empty = self.store.start_run("audit", "b" * 64, owner="job")
+        empty.finish("completed")
+        self.assertEqual((self.store.events_of(empty.id), self.store.run(empty.id).stats), ([], {}))
+        inside = self.store.start_run("import", "c" * 64, owner="job")
+        with self.store.change("import", actor="tester") as change:
+            change.save(claim("three"))
+            inside.finish("completed", {"rows": 3})
+        self.write("four")
+        self.assertEqual(self.store.events_of(inside.id), [after + 1])
+        idle = self.store.start_run("import", "d" * 64, owner="job")
+        with self.store.change("import", actor="tester"):
+            idle.finish("completed")
+        self.write("five")
+        self.assertEqual(self.store.events_of(idle.id), [])
+
+    def test_a_change_that_wrote_nothing_reads_no_results_of_other_runs(self):
+        """Results of a large check have some megabytes, and there is one more with each check."""
+        self.write("before")
+        self.store.start_run("audit", "a" * 64, owner="job").finish("completed", {"rows": 1})
+        asked = []
+        self.store.db.set_trace_callback(asked.append)
+        with self.store.change("other", actor="tester"):
+            pass
+        self.store.db.set_trace_callback(None)
+        self.assertTrue(asked)
+        self.assertEqual([x for x in asked if re.search(r"\b(FROM|UPDATE) run\b", x)], [])
+
+    def test_a_run_that_was_given_up_or_continued_keeps_its_place(self):
+        run = self.store.start_run("audit", "a" * 64, owner="job")
+        mine = [self.write("one")]
+        run = self.store.start_run("audit", "a" * 64, owner="job")
+        mine.append(self.write("two"))
+        self.store.start_run("audit", "b" * 64, owner="job")
+        self.write("three")
+        self.assertEqual((self.store.run(run.id).status, self.store.events_of(run.id)), ("abandoned", mine))
+
+    def test_damaged_results_stop_no_new_run(self):
+        run = self.store.start_run("audit", "a" * 64, owner="job")
+        self.store.db.execute("UPDATE run SET stats='{' WHERE id=?", (run.id,))
+        self.assertNotEqual(self.store.start_run("audit", "b" * 64, owner="job").id, run.id)
+        with closing(Store.open(self.root)) as other:  # It has changed nothing yet.
+            other.start_run("site", "b" * 64, owner="job").finish("completed")
+
+    def test_an_older_run_is_told_by_time(self):
+        """An earlier version kept no number."""
+        first = self.write("before")
+        self.clock.advance(seconds=5)
+        run = self.store.start_run("audit", "a" * 64, owner="job")
+        mine = self.write("one")
+        run.finish("completed", {"rows": 1})
+        self.store.db.execute("UPDATE run SET stats=? WHERE id=?", ('{"rows":1}', run.id))
+        self.clock.advance(seconds=5)
+        self.write("after")
+        self.assertEqual((self.store.events_of(run.id), self.store.run(run.id).stats), ([mine], {"rows": 1}))
+        self.assertGreater(mine, first)
 
     def test_changed_input_abandons_the_interrupted_run(self):
         run = self.store.start_run("import", "a" * 64, owner="job")
@@ -557,6 +659,34 @@ class MigrationTests(Workspace):
         sqlite3.connect(other / "kazproof.sqlite3").execute("CREATE TABLE a(b)").connection.close()
         with self.assertRaises(InvalidInput):
             Store.open(other)
+
+    def test_a_database_that_would_do_more_than_it_is_told(self):
+        """The rules and the views in a database act inside of this program. It accepts only its own."""
+        self.seed()
+        good = self.base / "good"
+        backup(self.store, good)
+        for name, script in {
+            "trigger": "CREATE TRIGGER quiet AFTER INSERT ON run BEGIN DELETE FROM head; END",
+            "own name": "DROP TRIGGER event_update; CREATE TRIGGER event_update AFTER INSERT ON run BEGIN DELETE FROM head; END",
+            "view": "ALTER TABLE run RENAME TO other; CREATE VIEW run AS SELECT * FROM other",
+            "column": "ALTER TABLE head ADD COLUMN more TEXT",
+            "missing": "DROP TABLE lookup",
+        }.items():
+            with self.subTest(name=name):
+                copy = self.base / name
+                shutil.copytree(good, copy)
+                with closing(sqlite3.connect(copy / database.FILE)) as db:
+                    db.executescript(script)
+                meta = json.loads((copy / "backup.json").read_text(encoding="utf-8"))  # Whoever changes a copy can also write its digest.
+                meta["database"] = digest_bytes((copy / database.FILE).read_bytes())
+                (copy / "backup.json").write_text(json.dumps(meta), encoding="utf-8")
+                for readonly in (True, False):
+                    with self.assertRaisesRegex(IntegrityError, "not by this program"):
+                        Store.open(copy, readonly=readonly).close()
+                self.assertEqual(looked_at(copy)["problems"], ["backup database is damaged"])
+                with self.assertRaisesRegex(IntegrityError, "damaged"):
+                    restore(copy, self.base / f"{name}-state")
+                self.assertFalse((self.base / f"{name}-state").exists())
 
 
 class InitTests(unittest.TestCase):

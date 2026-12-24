@@ -22,6 +22,7 @@ class Context:
     execute: Callable[[list[str]], Outcome]
     offer: Callable[[Path, str], str]  # makes a file readable for the page and returns the token of its address
     project: Path | None = None
+    tell: Callable[..., None] = lambda text, done=None, whole=None: None  # says what started work does now: `context.tell("Reading b.md", 2, 7)`
 
     @property
     def config(self) -> Path:
@@ -79,9 +80,9 @@ IDENT = {"project": words("ID of the open project")}  # every action for a proje
 
 
 def every() -> dict[str, Action]:
-    from . import approve, correct, needs, reports, results, review, start, windows
+    from . import agents, approve, core, correct, needs, reports, results, review, start, windows
     found: dict[str, Action] = {}
-    for area in (start, needs, results, review, correct, approve, reports, windows):
+    for area in (core, start, needs, results, review, correct, approve, reports, windows, agents):
         for action in area.ACTIONS:
             if action.name in found:
                 raise ValueError(f"two actions are called {action.name}")

@@ -45,7 +45,7 @@ def call(root: Path, *args: str, answers: Collection[int] = (0,), **environment:
     """Exit code and output. `answers` are the codes that are an answer and not a failure."""
     try:
         done = subprocess.run(_command(root, *args), env=_environment(**environment), stdin=subprocess.DEVNULL, capture_output=True,
-                              timeout=TIMEOUT, check=False)
+                              timeout=TIMEOUT, check=False, creationflags=programs.unseen())
     except subprocess.TimeoutExpired:
         raise Incomplete(f"git {args[0]} did not finish in {TIMEOUT} seconds") from None
     if done.returncode not in answers:
@@ -80,7 +80,7 @@ def _tree(listing: bytes) -> Iterator[tuple[str, str, str, int | None, bytes]]:
         if row:
             meta, _, path = row.partition(b"\t")
             mode, form, name, size = meta.decode("ascii").split()
-            yield mode, form, name, None if size == "-" else int(size), path
+            yield mode, form, name, int(size) if size.isdigit() else None, path  # A clone that is incomplete has no size for what is missing.
 
 
 def read_objects(root: Path, names: list[str]) -> Iterator[bytes]:
@@ -88,7 +88,7 @@ def read_objects(root: Path, names: list[str]) -> Iterator[bytes]:
     if not names:
         return
     with subprocess.Popen(_command(root, "cat-file", "--batch"), env=_environment(), stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=programs.unseen()) as process:
         assert process.stdin and process.stdout
         try:
             for name in names:
@@ -279,7 +279,7 @@ class Trees:
             return None
         for mode, form, ident, size, raw in self._rows(above[1], recursive=False):
             if raw == name.encode("utf-8") and form == "blob" and mode != "120000":
-                if size is None or size > limit:
+                if size is not None and size > limit:
                     raise InvalidInput(f"{path} exceeds {limit} bytes")
                 return next(read_objects(self.folder, [ident]))
         return None

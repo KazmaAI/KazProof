@@ -477,9 +477,20 @@ class PageTests(PaperCase):
         self.assertIn("/Direction/R2L", self.read["report.ar.pdf"].root)
         self.assertIn("/CreationDate(D:20270110080000Z)", paper.info)
 
+    def test_a_bracket_is_measured_as_it_is_painted(self):
+        """In a line to the left it is turned around, and in a font the other one of the pair can be wider."""
+        setter = Setter(Press(self.shelf()), "rtl", {})
+        style, text = Style("regular", 10, "0 0 0"), "ا>" * 12
+        whole = setter.lines((text,), style, 10000)[0].width
+        self.assertEqual([len(setter.lines((f"{text} {text}",), style, whole + room)) for room in (0.1, 30)], [2, 2])
+        for line in setter.lines((f"{text} ا",), style, whole + 1):
+            self.assertLessEqual(line.width, whole + 1)
+
     def test_nothing_in_it_can_act(self):
         for name, data in self.files.items():
-            text = data.decode("latin-1") + "".join(about + content.decode("latin-1") for about, content in papers.Paper(data).objects.values())
+            plain = re.sub(rb"(?s)\bstream\r?\n.*?\r?\nendstream", b"stream endstream", data)  # Packed bytes can look like any word. What they hold is looked at unpacked.
+            self.assertLess(len(plain), len(data))
+            text = plain.decode("latin-1") + "".join(about + content.decode("latin-1") for about, content in papers.Paper(data).objects.values())
             for word in ("/JavaScript", "/JS", "/Launch", "/URI", "/OpenAction", "/AA", "/EmbeddedFile", "/SubmitForm", "/RichMedia", "http"):
                 self.assertNotIn(word, text, name)
 
@@ -556,6 +567,13 @@ class FileTests(PaperCase):
     def test_code_runs_to_the_right_in_every_language(self):
         data = pdf.write(d.Document("ar", "T", False, (d.Excerpt("سنة a\nsecond"),)), words=Words("ar"), shelf=self.shelf(), moment=invented.MOMENT)
         self.assertIn("ةنس a", papers.Paper(data).text)
+
+    def test_arabic_prose_begins_at_the_right(self):
+        """A passage in Arabic is not code, also in an English report."""
+        for language in ("ar", "en"):
+            leaf = papers.Paper(pdf.write(d.Document(language, "T", False, (d.Excerpt("سنة\nسنة سنة سنة"),)), words=Words(language), shelf=self.shelf(), moment=invented.MOMENT)).leaves[0]
+            ends = {round(max(s.x + s.width for s in leaf.shows if round(s.y) == y)) for y in {round(s.y) for s in leaf.shows if "ةنس" in s.text}}
+            self.assertEqual(len(ends), 1, ends)
 
     def test_a_very_wide_sign(self):
         """Numbers of a PDF have no exponent."""

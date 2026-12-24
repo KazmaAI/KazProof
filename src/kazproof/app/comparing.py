@@ -16,12 +16,14 @@ from ..domain.wire import digest, plain
 from ..evidence.authority import Authority, next_boundary
 from ..evidence.links import PAIRED
 from ..evidence.stated import Glossary, passage_of
+from ..extract.statements import LONGEST
 from ..observe import affected
 from ..project import Project, Rule, load_project
 from ..storage.store import Change, Clock, Store, system_clock
 from . import extracting
 from .capture import completeness, current_view, dated, latest_snapshot, source_record, take
 from .following import Captures, followed
+from .meanwhile import untouched
 from .outcome import Outcome, count, unread_line
 from .policy import moment_of, policy_digest
 from .workspace import open_store
@@ -155,7 +157,7 @@ class Collection:
             if name not in self.known:
                 found = list(_passages(self.store, self.project, name, self.glossary, self.followed))
                 self.known[name] = [p for p, _, _ in found if p.said]
-                self.asides[name] = [p for p, _, _ in found if not p.said and p.form != "command"]
+                self.asides[name] = [p for p, _, _ in found if not p.said and p.form != "command" and len(p.text) <= LONGEST]  # Nobody looked into a longer one before either.
                 self.claims.update((p.id, c) for p, c, _ in found)
                 self.replaced.update(p.id for p, _, ended in found if ended)
         return [p for n in names for p in self.known[n]]
@@ -171,6 +173,13 @@ def _silent(store: Store, name: str) -> str:
     return "no statement was found on its pages" if ident in extracting.extracted(store) else "its pages were not read yet, run kazproof extract"
 
 
+def _misread(store: Store, relation: Relation) -> bool:
+    """Whether one of the two pages is not written in the language that it was read in. Then nobody knows what it lacks."""
+    places = ((relation.governing.source, relation.governing.path), relation.page) if relation.governing and relation.page else ()
+    found = (store.find(r.make_id("coverage", extracting.METHOD_COVERAGE, r.named_id("source", name), path)) for name, path in places)
+    return any(g.reason == "language" for x in found if x is not None for g in x.inaccessible)
+
+
 def _apply(rule: Rule, pages: Collection, result: Compared, moment: str) -> tuple[list[Relation], set[str]]:
     """The relations under one rule, and the statements of its targets that no document covers."""
     sources = {s.id: s for s in pages.project.sources}
@@ -184,11 +193,14 @@ def _apply(rule: Rule, pages: Collection, result: Compared, moment: str) -> tupl
     mine, theirs = pages.of([n for n in rule.authority if n not in barred]), pages.of(rule.targets)
     covered = {p.id for p in (*mine, *theirs) if Authority.covers(rule, pages.claims[p.id])}
     found = match(mine, theirs, moment)
+    lost = [x for x in found.relations if x.kind == "missing" and _misread(pages.store, x)]
+    found = replace(found, relations=[x for x in found.relations if x not in lost], uncovered=[*found.uncovered, *(x.governing for x in lost if x.governing)])
     alike = [x for x in found.relations if x.kind == "similar"]  # Words in common are no counterpart, so both sides count as having none.
     paired = {x.governing.id for x in found.relations if x.kind != "similar" and x.governing}
     unmatched = sorted([*found.unmatched, *(x.other for x in alike if x.other)], key=lambda p: p.at)
     uncovered = sorted({p.id: p for p in (*found.uncovered, *(x.governing for x in alike if x.governing and x.governing.id not in paired))}.values(), key=lambda p: p.at)
-    relations = [*(x for x in found.relations if x.kind != "similar"), *(replace(x, kind="disagreement") for x in (*peers(mine, moment), *peers(unmatched, moment)))]
+    beside = [p for n in (*rule.authority, *rule.targets) for p in (*pages.of([n]), *pages.asides[n])]
+    relations = [*(x for x in found.relations if x.kind != "similar"), *(replace(x, kind="disagreement") for x in (*peers(mine, moment, beside), *peers(unmatched, moment, beside)))]
     relations = [x for x in relations if any(p and p.id in covered for p in (x.governing, x.other))]
     result.unmatched[rule.id] = [p.id for p in unmatched if p.id in covered]
     result.uncovered[rule.id] = [p.id for p in uncovered if p.id in covered]
@@ -204,7 +216,7 @@ def _alone(pages: Collection, result: Compared, moment: str, governed_: list[tup
     store, project, names = pages.store, pages.project, published(pages.project)
     ruling = {n for rule, _ in governed_ for n in rule.authority}
     loose = [p for n in names if n not in ruling for p in pages.of([n]) if all(p.id in open_ for rule, open_ in governed_ if n in rule.targets)]
-    relations = [replace(x, kind="disagreement") for x in peers(loose, moment) if frozenset((x.governing.id, x.other.id)) not in paired]
+    relations = [replace(x, kind="disagreement") for x in peers(loose, moment, [p for n in names for p in (*pages.of([n]), *pages.asides[n])]) if frozenset((x.governing.id, x.other.id)) not in paired]
     measured = {b.claim for b in store.heads("binding") if b.role == "decisive" and store.get(b.selector).form == "receipt"}
     everything = [*pages.of(names), *(p for n in names for p in pages.asides[n])]
     doubts, until = figures.inspect(everything, moment, max_age=project.max_age_days, replaced=frozenset(pages.replaced),
@@ -413,7 +425,7 @@ def _unlink(store: Store, change: Change, item: r.Comparison) -> None:
             change.save(replace(binding, role="context", agreed=None))
 
 
-def _same(store: Store, item: r.Comparison) -> list[r.Comparison]:
+def alike(store: Store, item: r.Comparison) -> list[r.Comparison]:
     """The same pair at the other places of an identical statement. Evidence belongs to the statement, so all of them get one answer."""
     if item.other is None:
         return [item]
@@ -422,7 +434,14 @@ def _same(store: Store, item: r.Comparison) -> list[r.Comparison]:
     return [c for o in places for c in store.referrers(o.id, kind="comparison", role="other") if (c.governing, c.rule) == (item.governing, item.rule) and c.status != "closed"]
 
 
-def answer(config: Path, idents: Iterable[str], *, accept: bool, reason: str, actor: str, relations: Iterable[str] = (), rule: str | None = None,
+def answerable(item: r.Comparison, *, accept: bool) -> None:
+    if item.status == "closed":
+        raise Conflict(f"{item.id} no longer exists, its statements changed")
+    if accept and item.relation not in PAIRED:
+        raise Conflict(f"{item.id} has no pair of statements to link. Correct a document, or dismiss it")
+
+
+def answer(config: Path, idents: Iterable[str], *, accept: bool, reason: str, actor: str, relations: Iterable[str] = (), rule: str | None = None, seen: Iterable[str] = (),
            state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """Accept pairs as being about the same subject, or dismiss them until one of their statements changes."""
     project = load_project(config, state_dir=state_dir)
@@ -431,7 +450,7 @@ def answer(config: Path, idents: Iterable[str], *, accept: bool, reason: str, ac
         raise InvalidInput(f"to {name} a comparison needs a reason")
     if bool(idents) == bool(relations):
         raise InvalidInput("name comparisons, or choose them with --relation")
-    with open_store(project, readonly=False, clock=clock) as store:
+    with open_store(project, readonly=False, clock=clock) as store, untouched(store, seen):
         if idents:
             items = [store.get(i) for i in dict.fromkeys(idents)]
         else:
@@ -439,10 +458,7 @@ def answer(config: Path, idents: Iterable[str], *, accept: bool, reason: str, ac
         for item in items:
             if item.kind != "comparison":
                 raise InvalidInput(f"{item.id} is no comparison")
-            if item.status == "closed":
-                raise Conflict(f"{item.id} no longer exists, its statements changed")
-            if accept and item.relation not in PAIRED:
-                raise Conflict(f"{item.id} has no pair of statements to link. Correct a document, or dismiss it")
+            answerable(item, accept=accept)
         done = "accepted" if accept else "dismissed"
         with store.change(name, actor=actor, reason=reason.strip()) as change:
             for item in items:
@@ -450,7 +466,7 @@ def answer(config: Path, idents: Iterable[str], *, accept: bool, reason: str, ac
                     _link(store, change, item)
                 elif item.status == "accepted" and item.other:
                     _unlink(store, change, item)
-                for place_ in _same(store, item) if accept or item.status == "accepted" else [item]:
+                for place_ in alike(store, item) if accept or item.status == "accepted" else [item]:
                     change.save(replace(place_, status=done, actor=actor, reason=reason.strip()))
         rows = [row(store, store.get(i.id)) for i in items]
     lines = [f"{done}  {x['comparison']}  {at(x['other'] or x['governing'])}  {(x['other'] or x['governing'])['text'][:120]}" for x in rows[:20]]

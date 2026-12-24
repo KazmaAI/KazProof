@@ -99,7 +99,7 @@ class Export:
         proofs = {p.id for p in found.proofs if "evidence" in self.show and covers((p.spot.source, *p.rests_on))}
         answers = tuple(replace(a, evidence=tuple(e for e in a.evidence if e in proofs)) for a in found.answers)
         told = {p.id for p in places}
-        causes = tuple(replace(c, correction=c.correction and replace(c.correction, outstanding=tuple(p for p in c.correction.outstanding if p in told))) for c in found.causes if "remarks" in self.show and covers(c.rests_on))
+        causes = tuple(replace(c, correction=c.correction and c.correction.among(told)) for c in found.causes if "remarks" in self.show and covers(c.rests_on))
         named = {c.id for c in causes}
         first = {p.id: (p.spot.source, p.spot.path, p.spot.start_line or 0, p.id) for p in places}
         findings = sorted((f if f.cause in named else replace(f, cause=None) for f in found.findings), key=lambda f: (not f.outstanding, SEVERITIES.index(f.severity), min(first[p] for p in f.places), f.type, f.id))
@@ -163,7 +163,9 @@ class Export:
 
     def correction(self, cause: Cause, item: Correction) -> Correction:
         names = {k: getattr(item, k) if "people" in self.show else "" for k in PARTS}
-        return only(item, "status", id=self.number(item.id), outstanding=tuple(map(self.number, item.outstanding)), summary=self.words(item.summary, cause.rests_on, True), reason=self.words(item.reason, cause.rests_on, True), **names)
+        told = lambda text: self.words(text, cause.rests_on, True)  # noqa: E731
+        words = tuple(only(x, "", place=self.number(x.place), before=told(x.before), after=after) for x in item.words if (after := told(x.after)))
+        return only(item, "status", words=words, id=self.number(item.id), outstanding=tuple(map(self.number, item.outstanding)), summary=self.words(item.summary, cause.rests_on, True), reason=self.words(item.reason, cause.rests_on, True), **names)
 
     def state(self, item: State | None) -> State | None:
         return only(item, "label created_at moment", id=self.number(item.id), approval=self.approval(item.approval)) if item else None
@@ -179,7 +181,7 @@ class Export:
         return verify(counted(only(
             rows, "engine release moment complete selection left_out", project=self.rule.title, baseline=self.state(rows.baseline), since=self.state(rows.since), findings=tuple(self.finding(f, places) for f in rows.findings),
             places=tuple(self.place(p, places) for p in rows.places), answers=tuple(map(self.answer, rows.answers)), proofs=tuple(map(self.proof, rows.proofs)), open=tuple(map(self.open, rows.open)), causes=tuple(map(self.cause, rows.causes)),
-            sources=tuple(map(self.source, rows.sources)), shared=shared, shown_to=(), totals=())))  # The names of groups inside are nothing for others.
+            sources=tuple(map(self.source, rows.sources)), shared=shared, shown_to=(), name="", totals=())))  # The names of groups inside are nothing for others, and `title` of the permission names the project.
 
 
 def share(report: Report, rule: Sharing, readers: Iterable[tuple[str, Collection[str]]] = ()) -> Report:

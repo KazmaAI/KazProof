@@ -5,7 +5,7 @@ A total is never stored on its own. It is counted from the rows, and `verify` co
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 import json
 from typing import Any, Literal
@@ -214,6 +214,15 @@ class Open(Structure):
 
 
 @dataclass(frozen=True)
+class Rewording(Structure):
+    """What a correction writes at one place. Its `status` tells whether somebody has agreed to it, applied it or verified it."""
+
+    place: Text
+    before: str
+    after: Text
+
+
+@dataclass(frozen=True)
 class Correction(Structure):
     """What people do about a cause. Whoever wrote a part of it can neither approve nor verify it."""
 
@@ -225,6 +234,15 @@ class Correction(Structure):
     approved_by: str = ""
     verifier: str = ""
     reason: str = ""
+    words: tuple[Rewording, ...] = ()  # only for places whose new words are known
+
+    @property
+    def rewritten(self) -> tuple[str, ...]:
+        return tuple(x.place for x in self.words)
+
+    def among(self, places: Collection[str]) -> Correction:
+        """The same without what concerns other places."""
+        return replace(self, outstanding=tuple(p for p in self.outstanding if p in places), words=tuple(x for x in self.words if x.place in places))
 
 
 @dataclass(frozen=True)
@@ -303,6 +321,11 @@ class Report(Structure):
     totals: tuple[Tally, ...] = ()
     shared: Shared | None = None  # none if it holds everything
     shown_to: tuple[Text, ...] = ()  # the people or groups whose rights decided what was evaluated, or nobody in particular
+    name: str = ""  # what people read in place of `project`, if that ID says nothing to them
+
+    @property
+    def title(self) -> str:
+        return self.name or self.project
 
     def total(self, table: str, by: str) -> Tally:
         return next(t for t in self.totals if (t.table, t.by) == (table, by))
@@ -433,6 +456,7 @@ def problems(report: Report) -> list[str]:
     linked(report.findings, "places", "places")
     linked(report.findings, "causes", "cause")
     linked([c.correction for c in report.causes if c.correction], "places", "outstanding")
+    linked([c.correction for c in report.causes if c.correction], "places", "rewritten")
     linked(report.answers, "places", "place")
     linked(report.answers, "proofs", "evidence")
     linked(report.open, "places", "place")
@@ -453,7 +477,7 @@ def verify(report: Report) -> Report:
 
 
 def to_wire(report: Report) -> dict[str, Any]:
-    return {"format": FORMAT, "schema": SCHEMA, **{k: v for k, v in plain(report).items() if v or k != "shown_to"}}
+    return {"format": FORMAT, "schema": SCHEMA, **{k: v for k, v in plain(report).items() if v or k not in ("shown_to", "name")}}
 
 
 def from_wire(data: Any) -> Report:

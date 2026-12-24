@@ -19,7 +19,7 @@ TEXTS = {
     "summary": ("Summary", "الملخص"),
     "state": ("State of {moment}", "الحالة في {moment}"),
     "kept": ("This is the state that {baseline} keeps. It was frozen on {date}.", "هذه هي الحالة التي يحفظها {baseline}. جُمِّدت بتاريخ {date}."),
-    "approved clean": ("It was approved as clean on {date}, with nothing left open.", "اعتُمدت بتاريخ {date} حالةً سليمة لم يبقَ فيها شيء مفتوح."),
+    "approved clean": ("It was approved on {date}, with nothing open at that time.", "اعتُمدت بتاريخ {date}، ولم يكن فيها حينها شيء مفتوح."),
     "approved exceptions": ("It was approved with exceptions on {date}. Only accepted findings were left, and the approval ends on {until}.",
                             "اعتُمدت مع استثناءات بتاريخ {date}. لم تبقَ فيها سوى ملاحظات مقبولة، وينتهي الاعتماد بتاريخ {until}."),
     "approved provisional": ("It was approved provisionally on {date}. Not everything was settled, and the approval ends on {until}.",
@@ -104,6 +104,10 @@ TEXTS = {
     "version": ("Version", "النسخة"),
     "line": ("line {line}", "السطر {line}"),
     "view": ("only {view}", "فقط: {view}"),
+    "reworded": ("Old and new words of the correction", "الصياغة السابقة والجديدة في التصحيح"),
+    "words before": ("Before", "قبل"),
+    "words after": ("After", "بعد"),
+    "still left": ("This place still has to follow.", "ما زال هذا الموضع بحاجة إلى التصحيح."),
     "also decided": ("Also decided about this statement", "ما تقرر أيضًا بشأن هذه العبارة"),
     "question": ("Question", "السؤال"),
     "answer": ("Answer", "الإجابة"),
@@ -186,6 +190,8 @@ TEXTS = {
     "kept none": ("No state was kept so far. This keeps the present one: {command}", "لم تُحفظ أي حالة حتى الآن. لحفظ الحالة الحاضرة: {command}"),
     "valid until": ("Valid until", "سارية حتى"),
     "read before": ("Age", "العمر"),
+    "in the window": ("in the window: {page}", "في النافذة: {page}"),
+    "waits window": ("In the window, this work stands on the pages “Review” and “Corrections”.", "في النافذة، تجد هذه الأعمال في صفحتي «المراجعة» و«التصحيحات»."),
     "limit moment": ("This page shows one moment. A source that changed later, or that nobody read since, is not judged here.", "تعرض هذه الصفحة لحظة واحدة. ولا يُحكم هنا على مصدر تغيّر بعدها أو لم يقرأه أحد منذئذ."),
     "filter": ("Filter the tables", "تصفية الجداول"),
     "filter note": ("Lines shown", "الأسطر المعروضة"),
@@ -240,30 +246,32 @@ VALUES = {
              "record": ("Record a correction that was already made", "تسجيل تصحيح تم بالفعل"), "verify": ("Verify a correction", "التحقق من تصحيح"), "recheck": ("Confirm an answer again", "تأكيد إجابة من جديد"), "undecided": ("Compare with the evidence", "المقارنة بالأدلة"),
              "comparison": ("Judge a difference between documents", "البت في اختلاف بين المستندات"), "uncertain": ("Look at a page that was only compared in part", "مراجعة صفحة لم تُقارن إلا جزئيًا"),
              "unclassified": ("Say whether it needs evidence", "تحديد هل تحتاج إلى دليل")},
+    "window": {"check": ("“Check now” on the page “Overview”", "«الفحص الآن» في صفحة «نظرة عامة»"), "review": ("the page “Review”", "صفحة «المراجعة»"), "correct": ("the page “Corrections”", "صفحة «التصحيحات»"),
+               "approve": ("the page “Approved states”", "صفحة «الحالات المعتمدة»"), "reports": ("the page “Reports”", "صفحة «التقارير»")},
     "side": {"review": ("Somebody who decides", "شخص يقرر")},
-    "kept": {"audit": ("Frozen", "مجمّدة"), "provisional": ("Approved provisionally", "معتمدة مؤقتًا"), "exceptions": ("Approved with exceptions", "معتمدة مع استثناءات"), "clean": ("Approved as clean", "معتمدة وسليمة")},
+    "kept": {"audit": ("Frozen", "مجمّدة"), "provisional": ("Approved provisionally", "معتمدة مؤقتًا"), "exceptions": ("Approved with exceptions", "معتمدة مع استثناءات"), "clean": ("Approved, nothing open", "معتمدة ولا شيء مفتوح")},
     "kept standing": {"current": ("Valid", "سارٍ"), "expired": ("Ended", "انتهى"), "superseded": ("Replaced by a later one", "حلّ محله اعتماد لاحق"), "revoked": ("Taken back", "سُحب")},
     "decision": {"dispute": ("Settle a dispute", "حسم خلاف"), "approve": ("Approve a correction", "الموافقة على تصحيح"), "verify": ("Verify a correction", "التحقق من تصحيح"), "triage": ("Confirm a finding", "تأكيد ملاحظة")},
-    "question": {"behavior": ("What the product does", "ما يفعله المنتج"), "obligation": ("What was promised", "ما جرى التعهد به"), "publication": ("What readers get", "ما يصل إلى القرّاء"),
+    "question": {"behavior": ("What the product does", "ما يفعله المنتج"), "obligation": ("What was promised", "ما وُعد به"), "publication": ("What readers get", "ما يصل إلى القرّاء"),
                  "measurement": ("What was measured", "ما جرى قياسه"), "translation": ("What the other language says", "ما تقوله اللغة الأخرى")},
     "verdict": {"supported": ("Supported", "مدعومة"), "contradicted": ("Contradicted", "تخالفها الأدلة"), "partial": ("Partly supported", "مدعومة جزئيًا"), "conflict": ("The evidence disagrees", "الأدلة متعارضة"),
                 "insufficient": ("Not proven", "غير مثبتة"), "out_of_scope": ("Out of scope", "خارج النطاق")},
     "basis": {"verified": ("by a rule", "بقاعدة"), "imported": ("in an earlier audit", "في تدقيق سابق"), "reviewed": ("by a person", "بقرار شخص")},
     "standing": {"decided": ("Decided", "حُسمت"), "unlinked": ("No evidence is linked", "لا دليل مرتبط بها"), "unclassified": ("Not classified", "غير مصنّفة"), "set aside": ("Set aside", "مستبعدة"),
                  "governs": ("A rule that other statements are held against", "قاعدة تُقاس بها عبارات أخرى"), "asserts nothing": ("Asserts nothing", "لا تقرر شيئًا"), "removed": ("Removed", "أُزيلت")},
-    "role": {"behavior": ("What the product does", "ما يفعله المنتج"), "obligation": ("What was promised", "ما جرى التعهد به"), "publication": ("What readers are told", "ما يُقال للقرّاء"),
+    "role": {"behavior": ("What the product does", "ما يفعله المنتج"), "obligation": ("What was promised", "ما وُعد به"), "publication": ("What readers are told", "ما يُقال للقرّاء"),
              "measurement": ("What was measured", "ما جرى قياسه"), "translation": ("What the other language says", "ما تقوله اللغة الأخرى")},
     "completeness": {"complete": ("complete", "مكتمل"), "partial": ("in part", "جزئي"), "unknown": ("unknown", "غير معروف"), "missing": ("not captured", "لم يُلتقط")},
     "approval": {"approved": ("approved", "معتمد"), "draft": ("draft", "مسودة"), "unstated": ("not stated", "غير مذكور")},
     "state": {"current": ("current", "حالي"), "archived": ("archived", "مؤرشف"), "draft": ("draft", "مسودة"), "removed": ("removed", "محذوف"), "unknown": ("unknown", "غير معروف")},
     "truth": {"true": ("yes", "نعم"), "false": ("no", "لا")},
     "open": {"recheck": ("Answers to confirm again", "إجابات تحتاج إلى تأكيد جديد"), "undecided": ("No rule can decide", "لا قاعدة تحسمها"), "insufficient": ("Not proven", "غير مثبتة"), "partial": ("Compared only in part", "قورنت جزئيًا فقط"),
-             "comparison": ("Documents that disagree", "وثائق متعارضة"), "unlinked": ("Statements without evidence", "عبارات بلا أدلة"), "unclassified": ("Statements nobody classified", "عبارات لم يصنّفها أحد"),
+             "comparison": ("Documents that disagree", "مستندات متعارضة"), "unlinked": ("Statements without evidence", "عبارات بلا أدلة"), "unclassified": ("Statements that may need evidence", "عبارات قد تحتاج إلى أدلة"),
              "place": ("Statements that were not found again", "عبارات لم يُعثر عليها مجددًا"), "evidence": ("Evidence that was not found", "أدلة لم يُعثر عليها"), "undocumented": ("Public names that no page explains", "أسماء عامة لا تشرحها أي صفحة"),
-             "unread": ("Parts that could not be examined", "أجزاء تعذّر فحصها"), "gap": ("Sources and files that were not captured", "مصادر وملفات لم تُلتقط"), "duty": ("Obligations nobody compared with the product", "التزامات لم يقارنها أحد بالمنتج")},
+             "unread": ("Parts that could not be examined", "أجزاء تعذّر فحصها"), "gap": ("Sources and files that were not captured", "مصادر وملفات لم تُقرأ"), "duty": ("Obligations nobody compared with the product", "التزامات لم يقارنها أحد بالمنتج")},
     "settles": {"recheck": ("The evidence behind an earlier answer changed. Somebody has to decide again.", "تغيّر الدليل الذي استندت إليه إجابة سابقة. يجب أن يبتّ شخص فيها من جديد."),
                 "undecided": ("Read the evidence and record an answer.", "اقرأ الأدلة وسجّل إجابة."), "insufficient": ("Name evidence that answers the question, or record an answer.", "حدّد دليلًا يجيب عن السؤال، أو سجّل إجابة."),
-                "partial": ("Read what was not compared and record an answer.", "اقرأ ما لم يُقارَن وسجّل إجابة."), "comparison": ("Accept or dismiss the difference.", "اقبل الاختلاف أو استبعده."),
+                "partial": ("Read what was not compared and record an answer.", "اقرأ ما لم يُقارَن وسجّل إجابة."), "comparison": ("Confirm or dismiss the difference.", "أكّد الاختلاف أو استبعده."),
                 "unlinked": ("Link evidence, or say that none is needed.", "اربط دليلًا، أو بيّن أنه لا حاجة إليه."), "unclassified": ("Say what kind of statement it is.", "بيّن نوع العبارة."),
                 "place": ("Confirm that the statement is gone, or name its new place.", "أكّد أن العبارة أُزيلت، أو حدّد موضعها الجديد."), "evidence": ("Name other evidence, or restore what was removed.", "حدّد دليلًا آخر، أو أعد ما أُزيل."),
                 "undocumented": ("Describe the name, or list it as internal.", "اشرح الاسم، أو أدرجه ضمن الأسماء الداخلية."), "unread": ("See the reason of each line.", "راجع السبب المذكور في كل سطر."),
@@ -300,7 +308,7 @@ VALUES = {
                "finding": ("Finding", "الملاحظة"), "status": ("Status", "الحالة"), "severity": ("Severity", "الخطورة"), "owner": ("Responsible", "الجهة المسؤولة"), "type": ("Kind of problem", "نوع المشكلة"), "question": ("Question", "السؤال"),
                "title": ("Title", "العنوان"), "statement": ("Statement", "العبارة"), "source": ("Source", "المصدر"), "path": ("File", "الملف"), "line": ("Line", "السطر"), "position": ("Position in the file", "الموضع في الملف"), "language": ("Language", "اللغة"), "edition": ("Edition", "الطبعة"),
                "state": ("State of the page", "حالة الصفحة"), "scope": ("Scope", "النطاق"), "stated": ("Stated", "المذكور"), "observed": ("Found", "الموجود"), "detail": ("Explanation", "الشرح"), "impact": ("Effect", "الأثر"),
-               "fix": ("Suggested correction", "التصحيح المقترح"), "reason": ("Reason", "السبب"), "cause": ("Cause", "أصل المشكلة"), "since": ("Change", "التغيير"), "evidence": ("Evidence", "الدليل"), "places": ("Number of places", "عدد المواضع"),
+               "fix": ("Suggested correction", "التصحيح المقترح"), "reason": ("Reason", "السبب"), "cause": ("Cause", "أصل المشكلة"), "words_before": ("Words before the correction", "الصياغة قبل التصحيح"), "words_after": ("Words of the correction", "الصياغة في التصحيح"), "since": ("Change", "التغيير"), "evidence": ("Evidence", "الدليل"), "places": ("Number of places", "عدد المواضع"),
                "place": ("Reference of the place", "مرجع الموضع"), "answers": ("Reference of the answers", "مرجع الإجابات"), "evidence_ids": ("Reference of the evidence", "مرجع الأدلة"), "kind": ("Kind", "النوع"), "standing": ("Standing", "الوضع"),
                "found": ("Place", "الموضع"), "verdict": ("Answer", "الإجابة"), "before": ("Answer before", "الإجابة السابقة"), "basis": ("Decided", "طريقة القرار"), "actor": ("By", "بواسطة"), "decided_at": ("At", "الوقت"),
                "answer": ("Reference of the answer", "مرجع الإجابة"), "text": ("Text", "النص"), "id": ("Reference", "المرجع"), "role": ("Role", "الدور"), "approval": ("Approval", "الاعتماد"), "languages": ("Languages", "اللغات"),
@@ -311,8 +319,10 @@ VALUES = {
                  "language": ("Language", "اللغة"), "verdict": ("Answer", "الإجابة")},
 }
 
-# Fixed sentences of the comparisons. Whatever is not here is shown in English and marked as such.
+# Fixed sentences of the comparisons and of an import. Whatever is not here is shown in English and marked as such.
 SENTENCES = {
+    "This earlier audit does not say when it was made. It gives no totals either, so KazProof cannot tell whether something is missing from it.":
+        "لا يذكر هذا التدقيق السابق متى أُجري. ولا يذكر أعدادًا إجمالية أيضًا، لذلك لا يستطيع KazProof معرفة هل ينقص منه شيء.",
     "Readers of this language do not get what the original says.": "لا يصل إلى قرّاء هذه اللغة ما يقوله الأصل.",
     "Readers of this language do not get this page.": "لا تصل هذه الصفحة إلى قرّاء هذه اللغة.",
     "Readers of only one language get a page that is not valid.": "يحصل قرّاء لغة واحدة فقط على صفحة غير سارية.",
@@ -392,6 +402,8 @@ ARABIC_UNITS = {
     "centimeter": ("سنتيمتر", "سنتيمترات", "سنتيمترًا"), "millimeter": ("مليمتر", "مليمترات", "مليمترًا"), "kilometer": ("كيلومتر", "كيلومترات", "كيلومترًا"),
     "user": ("مستخدم", "مستخدمين", "مستخدمًا"), "seat": ("مقعد", "مقاعد", "مقعدًا"), "file": ("ملف", "ملفات", "ملفًا"), "page": ("صفحة", "صفحات", "صفحة"), "record": ("سجل", "سجلات", "سجلًا"),
 }
+# Two of them are one word, which ends in another way behind `more than`. Other units keep the figure.
+ARABIC_TWO = {"second": "ثانيت", "minute": "دقيقت", "hour": "ساعت", "day": "يوم", "workday": "يوم عمل", "week": "أسبوع", "month": "شهر", "year": "سنت", "meter": "متر", "file": "ملف", "page": "صفحت", "record": "سجل", "user": "مستخدم", "seat": "مقعد"}
 _FIELD = re.compile(r"\{(\w+)\}")
 
 
@@ -404,6 +416,18 @@ def fill(pattern: str, **values: Inline | Text | int) -> Text:
         elif piece:
             parts.append(piece)
     return tuple(parts)
+
+
+def amount(number: str, unit: str, *, after: bool = False) -> str:
+    """A figure with its unit as Arabic counts it: `يوم واحد`, `يومان`, `3 أيام`, `11 يومًا`. `after` stands behind a word such as `أقل من`."""
+    one, few, many = ARABIC_UNITS[unit]
+    if number == "1":
+        return f"{one} {'واحدة' if one.split()[0].endswith('ة') else 'واحد'}" if unit in ARABIC_TWO else f"{number} {one}"
+    if number == "2" and unit in ARABIC_TWO:
+        first, _, rest = ARABIC_TWO[unit].partition(" ")
+        return f"{first}{'ي' if after else 'ا'} {rest}" if rest else first + ("ين" if after else "ان")
+    count = int(number) % 100 if number.isdecimal() else 0
+    return f"{number} {few if 3 <= count <= 10 else many if count > 10 else one}"
 
 
 def shorten(text: str, size: int = 140) -> str:
@@ -443,11 +467,9 @@ class Words:
         if item.unit and self.language == "ar" and (forms := ARABIC_UNITS.get(item.unit)):
             count = int(item.value) % 100 if item.value.isdecimal() else 0
             said = (*said, " " + forms[1 if 3 <= count <= 10 else 2 if count > 10 else 0])
+            if item.value in ("1", "2") and item.unit in ARABIC_TWO:  # One word says both.
+                said = (amount(item.value, item.unit, after=item.relation in ("ne", "lt", "gt", "in")),)
         elif item.unit:
             said = (Name(show(Decimal(item.value) if item.form == "number" else item.value, item.unit)),)
         around = VALUES["relation"].get(item.relation)
         return fill(around[self.column], value=said) if around else said
-
-    def sentence(self, text: str) -> str | None:
-        """The same fixed sentence in this language."""
-        return text if self.language == "en" else SENTENCES.get(text)

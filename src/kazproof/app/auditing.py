@@ -160,8 +160,8 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
             write(store, change, items, run.id, start + 1, pending)
             rows += [reporter.settle(row) for row in changed] if reporter else []
             run.advance(start + len(batch), {**basis, "assessed": total, "rows": rows})
-    # The inputs are kept with the result, so a later run can tell which of them changed.
-    run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents), **(noted or {})})
+    # The inputs are kept with the result, so a later run can tell which of them changed. So is the place in the history, to tell what is new since.
+    run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents), "event": store.last_event()[0], **(noted or {})})
     return store.run(run.id)
 
 
@@ -265,6 +265,19 @@ def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]
     return why
 
 
+LACKING = ("evidence", "proof")
+
+
+def lacks(store: Store, what: str) -> set[str]:
+    """The statements that keep a check incomplete, as `standing` counts them. Without `evidence`: they need some, and the last check had no answer for them.
+    Without `proof`: their evidence was compared and does not show enough, or a person said so."""
+    current = [d for d in decisions(store) if store.get(r.split_ref(d.occurrence)[0]).method not in PAIRED]
+    if what == "proof":
+        return {r.split_ref(d.occurrence)[0] for d in current if d.verdict in ("insufficient", "partial") and d.method != "unjudged"}
+    needless, decided = exemption(store, (evaluated(store) or {}).get("moment")), {r.split_ref(d.occurrence)[0] for d in current}
+    return {o.id for o in store.heads("occurrence") if o.state != "removed" and o.method not in PAIRED and o.id not in decided and not needless(o)}
+
+
 def incomplete(state: dict[str, Any]) -> bool:
     """True while something required is unknown, unresolved or waiting for a reviewer, and if there is nothing that could have been examined."""
     return bool(not examined(state) or any(state[k].get(v) for k in ("verdicts", *WHOLE) for v in ("insufficient", "partial")) or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"] or state["unread_pages"] or state["partial_pages"]
@@ -365,6 +378,8 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
     """Passages, evidence, alternatives and history behind the current answer."""
     project = load_project(config, state_dir=state_dir)
     moment = moment_of(project, as_of, clock)
+    if ident.startswith(("comparison:", "cause:")):  # Both stand in the lists beside the others.
+        raise InvalidInput("explain expects a claim, occurrence, decision or finding ID. For a comparison or a cause, kazproof next shows both sides and the evidence")
     with open_store(project, clock=clock) as store:
         record, about = store.get(ident), []
         if record.kind == "finding":
@@ -390,6 +405,8 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
                 if item.decision is None:
                     continue
                 lines.append(f"  {item.question}: {item.decision.verdict}{'' if item.state == 'fresh' else f' ({item.state})'}  {item.decision.reason}")
+                if item.decision.basis == "imported":
+                    lines.append(f"    from the earlier audit{f', {item.decision.decided_at[:10]}' if item.decision.decided_at else ''}, not judged again here")
                 lines += [f"    changed: {x}" for x in item.reasons]
                 if "suggested" in (item.decision.extra or {}):
                     lines.append(f"    {item.decision.actor} took over what a model suggested, {item.decision.extra['model']}{' (simulated)' if item.decision.extra['simulated'] else ''}")

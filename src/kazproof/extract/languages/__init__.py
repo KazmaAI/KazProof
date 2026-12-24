@@ -12,13 +12,22 @@ from ...domain.errors import InvalidInput
 _ARABIC = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي", "ـ": None, **{chr(c): None for c in (0x200B, 0x200E, 0x200F, 0x061C, *range(0x202A, 0x202F), *range(0x2066, 0x206A), 0xFEFF)}})  # and marks that only steer the direction
 
 
-@lru_cache(maxsize=65536)
-def key(word: str) -> str:
-    """Compare words without case, vowel marks and spelling variants of the same letter."""
+def sought(text: str) -> str:
+    """A text as somebody searches it: without case, vowel marks and spelling variants of the same letter, and with single spaces."""
+    return " ".join(_plain(text).split())
+
+
+def _plain(word: str) -> str:
     if word.isascii():
         return word.lower()
     plain = "".join(c for c in unicodedata.normalize("NFKD", word.translate(_ARABIC)) if not unicodedata.combining(c))
     return plain.translate(_ARABIC).casefold()
+
+
+@lru_cache(maxsize=65536)
+def key(word: str) -> str:
+    """Compare words without case, vowel marks and spelling variants of the same letter."""
+    return _plain(word)
 
 
 def folded(text: str) -> tuple[str, Sequence[int]]:

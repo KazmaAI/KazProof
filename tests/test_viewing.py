@@ -60,7 +60,7 @@ class ViewCase(WithheldCase):
     def shared(self, *names: str) -> dict[str, tuple]:
         """Every command that takes --as."""
         c, who = self.config, [x for n in names for x in ("--as", n)]
-        return {"sources": ("sources", c, *who), "entries": ("sources", c, "--entries", *who), "statements": ("statements", c, *who), "read": ("read", c, "wiki", "keep.md", *who), "review list": ("review", "list", c, *who),
+        return {"sources": ("sources", c, *who), "entries": ("sources", c, "--entries", *who), "statements": ("statements", c, *who), "read": ("read", c, "wiki", "keep.md", *who), "review list": ("review", "list", c, *who), "review search": ("review", "search", c, "--state", "all", "--limit", "200", *who),
                 "group list": ("group", "list", c, "--all", *who), "fix list": ("fix", "list", c, "--all", *who), "next": ("next", c, "--limit", "10", *who), "inbox": ("inbox", c, *who), "dashboard": ("dashboard", c, "--output", self.base / f"page-{'-'.join(names)}", *who), "report": ("report", c, *who),
                 "baseline list": ("baseline", "list", c, *who), "uses": ("uses", c, "product/limits.json", "--related", *who)}
 
@@ -95,7 +95,12 @@ class SightTests(ViewCase):
             gone = ids - {x.id for kind in store.kinds() for x in store.heads(kind)}
             self.assertGreater(len(gone), 15)
             answers = self.said(name)
+            answers |= {f"lacking {x}": self.cli("statements", self.config, "--lacking", x, "--json", "--as", name, code=None) for x in ("evidence", "proof")}
             answers |= {f"explain {x}": self.cli("explain", self.config, x, "--json", "--as", name, code=None) for x in sorted(ids - gone) if x.partition(":")[0] in ("claim", "occ", "finding", "decision")}
+            answers |= {f"review show {x}": self.cli("review", "show", self.config, x, "--json", "--as", name, code=(0, 2, 3)) for x in sorted(ids - gone) if x.partition(":")[0] in ("claim", "occ", "finding", "decision")}
+            listed = self.result("group", "list", self.config, "--all", "--as", name)
+            answers |= {f"group show {x['id']}": self.cli("group", "show", self.config, x["id"], *form, "--as", name) for x in (*listed["causes"], *listed["proposals"]) for form in ((), ("--json",))}
+            answers |= {f"fix show {x['id']}": self.cli("fix", "show", self.config, x["id"], "--json", "--as", name, code=None) for x in self.result("fix", "list", self.config, "--all", "--as", name)["fixes"]}
             folder = self.outside / name
             self.cli("report", self.config, "--as", name, "--output", folder, *(x for f in ("html", "markdown", "xlsx", "json", "jsonl", "csv", "sarif") for x in ("--format", f)), code=None)
             answers |= {f"file {p.name}": p.read_bytes() for p in folder.iterdir() if p.suffix != ".xlsx"}
@@ -108,6 +113,11 @@ class SightTests(ViewCase):
             for ident in sorted(x for x in gone if x.partition(":")[0] in ("claim", "finding", "decision"))[:6]:
                 told = [(self.cli("explain", self.config, x, "--as", name, code=2), self.stderr.replace(x, "ID")) for x in (ident, f"{ident.partition(':')[0]}:{'0' * 24}")]
                 self.assertEqual(told[0], told[1])
+                told = [(self.cli("review", "show", self.config, x, "--as", name, code=2), self.stderr.replace(x, "ID")) for x in (ident, f"{ident.partition(':')[0]}:{'0' * 24}")]
+                self.assertEqual(told[0], told[1])
+            for ident in sorted(x for x in gone if x.startswith("cause:")):
+                told = [(self.cli("group", "show", self.config, x, "--as", name, code=2), self.stderr.replace(x, "ID")) for x in (ident, f"cause:{'0' * 24}")]
+                self.assertEqual(told[0], told[1])
             self.cli("report", self.config, "--as", name, "--baseline", baseline, code=2)
         self.assertIn("cuckoo", self.said("sales")["statements"].lower())
 
@@ -116,7 +126,7 @@ class SightTests(ViewCase):
         self.begin()
         for command, name, unknown in (("read wiki {}", "plans/nightjar.md", "plans/nothing.md"), ("uses {}", "wiki/plans/nightjar.md", "wiki/plans/nothing.md"), ("uses {}", "nightjar/plan.md", "nothing/plan.md"), ("read {} plan.md", "nightjar", "nothing"),
                                        ("sources {}", "nightjar", "nothing"), ("sources {}", "source:nightjar", "source:nothing"), ("statements --source {}", "nightjar", "nothing"), ("statements --path {}", "plans/nightjar.md", "plans/nothing.md"),
-                                       ("report --source {}", "nightjar", "nothing"), ("next --after {}", next(x.id for x in self.store.heads("finding") if "days" in x.title), "finding:" + "0" * 24)):
+                                       ("report --source {}", "nightjar", "nothing"), ("review search --document {}", "wiki/plans/nightjar.md", "wiki/plans/nothing.md"), ("review search --text {}", "nightjar", "nothing"), ("next --after {}", next(x.id for x in self.store.heads("finding") if "days" in x.title), "finding:" + "0" * 24)):
             with self.subTest(command, name=name):
                 first, *rest = command.split()
                 told = []
@@ -517,7 +527,7 @@ class AccessTests(ViewCase):
                 for word, child in group.choices.items():
                     yield from commands(child, f"{name} {word}".strip())
         found = {name for name, one in commands(parser()) if any("--as" in a.option_strings for a in one._actions if a.dest == "shown_to")}
-        self.assertEqual(found, set(self.shared("x")) - {"entries"} | {"explain", "fix show", "agent serve"})
+        self.assertEqual(found, set(self.shared("x")) - {"entries"} | {"explain", "review show", "group show", "fix show", "agent serve"})
 
 
 if __name__ == "__main__":

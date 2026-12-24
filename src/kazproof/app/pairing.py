@@ -192,7 +192,7 @@ def grouped(rows: Iterable[dict[str, Any]]) -> list[tuple[dict[str, Any], list[s
     for row in rows:
         group = next(row[m] for m in PAIRED if m in row)
         for point in row["points"]:
-            name = (group, point["cause"]) if point.get("cause") else (group, row["page"], point["kind"], point.get("view", ""), point["text"], point.get("shown", ""))
+            name = (group, point["cause"]) if point.get("cause") else (group, row["page"], point["kind"], point.get("view", ""), point.get("text", ""), point.get("shown", ""))
             entry = groups.setdefault(name, (point, [], row["address"]))
             if row["page"] not in entry[1]:
                 entry[1].append(row["page"])

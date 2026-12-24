@@ -1,1 +1,32 @@
-/* What only the pages of the area results need. Colors come from look.css. */
+/* The overview, the documents and what was read from them. Colors come from look.css. */
+.results-plain { list-style: none; margin: 0 0 10px; padding: 0; }
+.results-plain > li { padding: 8px 0; border-block-end: 1px solid var(--line); }
+.results-plain > li:last-child { border-block-end: 0; }
+.results-kept { min-height: calc(1.5rem + 6px); }
+.results-looking > * { margin-block: 0 6px; }
+.results-standing { margin-block: 0 6px; font-size: 1.2rem; }
+.results-pair { columns: 2 400px; column-gap: 12px; }
+.results-pair > .card { break-inside: avoid; margin-block: 0 12px; }
+.results-part { margin-block-end: 14px; }
+.results-pair h3 { margin-block: 12px 4px; }
+.results-numbers { margin: 0 0 8px; }
+.results-numbers div { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; border-block-end: 1px solid var(--line); }
+.results-numbers div:last-child { border-block-end: 0; }
+.results-numbers dd { margin: 0; font-weight: 700; }
+.results-file { overflow-wrap: anywhere; }
+.results-said { white-space: pre-wrap; }
+.results-detail { display: block; font-size: .93rem; }
+.results-change { display: inline-block; min-width: 7em; color: var(--muted); }
+.results-sources > li { display: grid; grid-template-columns: 1.3fr 1fr 1.2fr; gap: 4px 14px; }
+.results-sources p { margin: 0; }
+.results-files > li { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1.2fr) minmax(0, 1fr); gap: 4px 18px; }
+.results-checks > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 6px 20px; }
+.results-checks > li > div { flex: 1 1 320px; min-width: 0; }
+.results-checks > li > button { flex: none; }
+.results-told:not(:empty) { margin-block: 6px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
+.results-search { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; margin-block: 14px; }
+.results-search .field { margin: 0; }
+.results-search .field label { font-weight: 400; color: var(--muted); }
+.results-search .field:first-child { flex: 1 1 260px; max-width: 460px; }
+.results-search input { width: 100%; }
+@media (max-width: 760px) { .results-files > li, .results-sources > li { grid-template-columns: 1fr; } .results-checks > li > button { width: 100%; } }

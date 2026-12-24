@@ -249,6 +249,27 @@ class ChangeTests(ComparingCase):
         self.assertTrue(self.result("baseline", "verify", self.config)["verified"])
 
 
+class GroupTests(ComparingCase):
+    """A general rule with a rule for a narrower group in the same section."""
+
+    RULES = ["Customers can return a product within 30 days.", "Business customers can return a product within 14 days."]
+
+    def disagree(self, *lines: str) -> int:
+        self.policy("returns", [*lines])
+        return len([x for x in self.result("compare", self.config, "--relation", "disagreement", code=None)["comparisons"]])
+
+    def test_only_two_rules_for_the_same_group_disagree(self):
+        self.assertEqual(self.disagree(*self.RULES), 0)
+        self.assertEqual(self.disagree(self.RULES[0], self.RULES[1].replace("Business customers", "Clients")), 1)
+        self.assertEqual(self.disagree("This policy is for companies.", *self.RULES), 1)
+        self.assertEqual(self.disagree(*self.RULES), 0)
+
+    def test_a_page_is_still_held_against_the_rule_for_its_group(self):
+        self.policy("returns", self.RULES)
+        self.page("data", [self.RULES[0], self.RULES[1].replace("14", "30")])
+        self.assertEqual({k: x["relation"] for k, x in self.every().items() if "return" in k}, {self.RULES[0]: "same", self.RULES[1].replace("14", "30"): "conflict"})
+
+
 class RecordedTests(ComparingCase):
     """Statements that a person recorded stay on record after their page says something else. Nothing can disagree with them then."""
 

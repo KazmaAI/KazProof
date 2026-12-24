@@ -260,6 +260,18 @@ class GitCaptureTests(ProjectCase):
         self.assertIn("v9", report[0]["gaps"][0]["detail"])
         self.assertEqual(report[1]["completeness"], "complete")
 
+    def test_an_object_that_is_missing(self):
+        """An incomplete clone knows the name of a file and not its size."""
+        self.prepare()
+        self.configure(*self.sources("main"))
+        name = self.git("product", "rev-parse", "main:docs/new.md")
+        path = self.base / "product/.git/objects" / name[:2] / name[2:]
+        path.chmod(0o666)
+        path.unlink()
+        self.cli("init", self.config)
+        report = self.result("snapshot", self.config, code=3)["sources"]
+        self.assertIn(f"git object {name} is missing, the clone is incomplete", report[0]["gaps"][0]["detail"])
+
     def test_option_like_revision_is_rejected(self):
         self.prepare()
         self.configure(*self.sources("--output=x"))

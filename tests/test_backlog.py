@@ -480,7 +480,7 @@ class ReleaseTests(BacklogCase):
         self.cli("baseline", "promote", self.config, "--approver", "rita", "--reason", "The old findings are settled")
         self.cli("report", self.config, "--baseline", "approved", "--format", "markdown", "--output", self.base / "out", "--in", "en")
         page = (self.base / "out/report.en.md").read_text(encoding="utf-8")
-        for text in ("It was approved as clean on", "How long export files are kept", "Size of an export", "Speed of an export"):
+        for text in ("with nothing open at that time", "How long export files are kept", "Size of an export", "Speed of an export"):
             self.assertIn(text, page)
 
 

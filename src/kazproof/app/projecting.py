@@ -194,7 +194,7 @@ class Projection:
             rests |= {s for i in old.decisions for s in self.answer_rests(self.decisions[i])}
             rests |= {self.proof_source(self.store.get(x)) for x in (old.extra or {}).get("product", ())}  # what the product did when the finding was opened
         written = {old.reason for a in item.decisions for old in self.store.history(a) if old.basis != "verified"}  # A correction takes over the reason of the answer.
-        return v.Finding(id=item.id, revision=item.rev, status=item.status, severity=item.severity, type=item.type, title=item.title, detail=item.actual, impact=item.impact if item.impact != findings.UNRATED else "", fix=item.suggested_fix,
+        return v.Finding(id=item.id, revision=item.rev, status=item.status, severity=item.severity, type=item.type, title=item.title, detail=item.actual, impact=item.impact if item.impact not in findings.SILENT else "", fix=item.suggested_fix,
                          reason=item.reason, owner=item.owner, cause=item.cause, answers=item.decisions, places=places, questions=tuple(sorted({a.question for a in answers})), rests_on=tuple(sorted(rests)),
                          differences=tuple(self._differences(item)), since=None if before is None else _since(before.get(item.id), item.status), supersedes=item.supersedes,
                          origin=item.origin.id if item.origin else None, person=item.origin is not None or bool(item.reason) and (item.reason in written or item.status in ("accepted", "withdrawn", "deferred", "closed")),
@@ -211,10 +211,15 @@ class Projection:
                     todo.append(self.store.get(ident))
         return found
 
-    def cause_row(self, item: r.Cause, rests: Mapping[str, Iterable[str]], before: Mapping[str, str] | None) -> v.Cause:
+    @staticmethod
+    def rewordings(item: r.Remediation, shown: Collection[str]) -> tuple[v.Rewording, ...]:
+        """What the correction writes, as far as it says it. A page that only has to follow or a place that nobody has written has no new words."""
+        return tuple(v.Rewording(place=e.occurrence, before=e.before, after=e.after) for e in item.places if e.way == "text" and e.after.strip() and e.occurrence in shown)
+
+    def cause_row(self, item: r.Cause, rests: Mapping[str, Iterable[str]], before: Mapping[str, str] | None, shown: Collection[str]) -> v.Cause:
         fix = self.store.find(r.make_id("remediation", item.id))
         correction = v.Correction(id=fix.id, status=fix.status, summary=fix.summary, outstanding=tuple(sorted({r.split_ref(o)[0] for o in fix.outstanding})), editor=fix.editor, approved_by=fix.approved_by or "",
-                                  verifier=fix.verifier or "", reason=fix.reason) if fix else None
+                                  verifier=fix.verifier or "", reason=fix.reason, words=self.rewordings(fix, shown)) if fix else None
         since = None
         if before is not None and item.status != before.get(item.id):
             if item.status == "resolved":
@@ -348,7 +353,7 @@ class Projection:
         opened = self.open_rows()
         rests = {f.id: f.rests_on for f in findings}
         before = {c.id: c.status for c in self.since.store.heads("cause")} if self.since else None
-        grouped = tuple(self.cause_row(c, rests, before) for c in self.store.heads("cause"))
+        grouped = tuple(self.cause_row(c, rests, before, shown) for c in self.store.heads("cause"))
         used = {x.spot.source for table in (places, proofs_, opened) for x in table}
         sources = tuple(self.source_rows(used))
         complete = not incomplete(standing(self.store, self.frame.basis["moment"])) and not any(x.kind == "gap" for x in opened)

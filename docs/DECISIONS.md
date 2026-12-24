@@ -420,9 +420,9 @@ Applies to S08 and S11.
 
 24 December 2026. Somebody with two documents had to write a table with sources, roles, languages and a time before anything could be compared, and a missing file was told as "cannot read project file".
 
-- **`kazproof new FOLDER` makes the folder, the project file and the workspace.** It writes only into a folder that is new or empty, refuses a wrong name or language before it makes anything, and names the commands that follow. `--governing` adds a place for the documents that decide.
+- **`kazproof new FOLDER` makes the folder, the project file and the workspace.** It writes only into a folder that is new or empty, refuses a wrong name or language before it makes anything, and names the commands that follow. `--governing` adds a place for the documents that decide, `--dry-run` only says what would be made, and `--example` makes a project with invented documents.
 - **The file is an ordinary one.** Nothing depends on how it was made. It holds the time of its making as `as_of`, because every evaluation is repeatable, and says how to use the present instead.
-- **It copies nothing and asks nothing.** The person copies the documents, so that no path of another place gets into the project. Folders elsewhere stay possible with a [permission file](FORMATS.md#folders-outside-of-the-project).
+- **It copies no document of the person and asks nothing.** Either the person copies the documents into the project, or they stay where they are and `--documents` and `--decided-by` name their folders. Then `new` also writes the new [permission file](FORMATS.md#folders-outside-of-the-project) that `--permissions` names, outside of the project. So no path of another place gets into the project, and it never gives itself a right (D009). `kazproof permit` does the same for a project that exists already.
 - **Two words around an amount of time are one direction.** Arabic says "before 3 days from the end" for "3 days before the end". The second word alone means "after", so a correct translation was reported as wrong.
 
 Applies to S05-04, S06-04 and S12-01.
@@ -501,6 +501,7 @@ Applies to S02-01, S05-01 and S11-01.
 - **Arabic words need both boundaries.** A pattern without them found `limit` inside `one` and `usually` inside `return`. A word without a listed translation makes a difference `unclear`, because nobody knows what it says.
 - **A list cannot say something else than its sentence.** If the words of a statement name another amount than the value beside it, evidence for that value decides nothing.
 - **Languages meet in known words, and the rest is told.** A dictionary of every noun does not exist here, and guessing would make false pairs. A project lists its own words, and `compare` counts what found nothing in the other language. If only a few words of two sentences are known, their difference is `unclear`. In the measured collections this held for every Arabic sentence that has a rule. One without a rule can still be called a contradiction of its neighbor's rule.
+- **A rule for a narrower group contradicts nothing.** The first person who used the window in Arabic was shown `customers: 30 days` and `business customers: 14 days` as a disagreement. Only a short list of words narrows a group, only in the same section, and only if nothing says that the page means this group everywhere. `Valued customers` are all customers, and nobody can list every such word, so an unknown one leaves the pair in the list. A false alarm costs a look, and a missed contradiction is never seen again.
 - **Both sets stay as tests.** `tests/fixtures/pairs.txt` is the one that the rules were written for, and `pairs-unseen.txt` the other one. No pair may mislead. Both were made up by a language model that worked for the builder, so they are no independent proof.
 
 Applies to S05-03, S05-04, S06-04 and S12-03.
@@ -535,8 +536,24 @@ Applies to S02-03, S04-02, S08-04, S11-01, S11-03, S11-05, S12-01 and S12-03.
 - **The person at the window is the operator.** So the window may write a permission file, after it said which folders will be read. It lies in the settings of the person and not in the project, because D009 still holds: a project never gives itself a right.
 - **One piece of work at a time.** A workspace has one writer. Reading goes on beside it, and stopping keeps what was stored.
 - **Standard library and plain modules.** No framework, no build step and nothing from the internet, so the package stays as small to review as before.
+- **The version with the window is 0.1.0rc2.** An installation can tell it from the first candidate. The format of the stored data is the same.
 
 Applies to S13.
+
+## D055 · Two prompts for an agent, made of fixed sentences · owner-directed
+
+24 December 2026. The owner wants to paste a prepared text into any agent, which then installs KazProof or works with it. The window has a page for it, and `kazproof agent prompt` prints the same text.
+
+- **The installation and the work are two prompts.** They need different rights. An agent that installs has no reason to read documents, and one that checks has none to install. The person looks at the first result before the second one begins.
+- **Only fixed sentences and paths.** A path that the person chose is checked and stands between quotation marks. It is refused if it could end the quotation, start something in a terminal or deceive the reader. The name of a project, a document or anything in an archive never gets into a prompt, because a file could then give orders to the agent. The key of the window and the content of a permission file do not get into it either.
+- **The package comes from a folder.** Nothing is published. The prompt names the SHA-256 that was calculated when it was made, only if both lists of the release agree, and it says that this number does not show who made the file. Pip gets the same number and refuses another file. The guide for a person without KazProof has marked places instead, and there the checksum comes from the same folder as the file. That finds a damaged file and not a forged one.
+- **An agent reads, runs checks and explains.** It never decides, approves, verifies, closes, publishes or corrects, and it runs its checks under the name `agent`, so that no person stands for them in the history. Every command that records what a person answers for refuses this name. An agent can still lie about its name. An earlier audit is brought in only after a trial run and a yes of the person.
+- **The person permits, and the agent only carries it out.** For folders without a project, the exact command that makes the project and its permission file stands in the prompt. The file allows reading these folders and nothing else. D009 holds, because the person named them.
+- **Nothing runs from the folder in which the agent works.** The commands name the whole path of the program, and `-P` keeps Python from loading modules out of a folder with documents or downloads.
+- **The key of the window is not printed.** `kazproof app --window` prints no address, because an agent that opens the window would get the key and could decide in the name of the person. `--no-browser` still prints it for a person who asks for it.
+- **A prompt is a request and no lock.** Nothing forces an agent to follow it. Only the rights on the computer and the agent's own questions can stop it, as D035 says. So the window starts no agent and sends the text nowhere.
+
+Applies to S13. Adds to D035 and D054.
 
 ## Pending owner choices
 

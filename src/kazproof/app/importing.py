@@ -19,6 +19,7 @@ from ..sources.archive import Archive
 from ..storage.blobs import write_atomic
 from ..storage.store import Clock, Store, system_clock
 from .capture import source_record
+from .findings import UNTOLD
 from .outcome import Outcome, count, table
 from .waiting import stopped
 from .workspace import open_store
@@ -178,7 +179,7 @@ class Converter:
             yield r.Cause(id=self.id("cause", data["id"]), title=str(data.get("title") or data["id"]),
                           mechanism=str(data.get("mechanism") or "Grouped by the earlier audit without a stated mechanism."),
                           **self._members(data["id"], data["members"]),
-                          remedy=str(data.get("remedy") or "Not stated by the earlier audit."),
+                          remedy=str(data.get("remedy") or UNTOLD),
                           owner=a.owner(self.audit, data.get("owner")), origin=self.origin(row, data["id"], item), **common), True
         yield from self._moved(item)
         for row in item.coverage:
@@ -218,7 +219,7 @@ class Converter:
                 id=self.id("finding", name), decisions=tuple(self.id("decision", claim, n) for n in range(places)),
                 type=str(data.get("type") or "imported"), severity=a.SEVERITIES[str(data["severity"]).casefold()],
                 title=str(data.get("topic") or claims[claim].data["claim"]),
-                impact=str(data.get("impact") or "Not stated by the earlier audit."), owner=a.owner(self.audit, raw_owner),
+                impact=str(data.get("impact") or UNTOLD), owner=a.owner(self.audit, raw_owner),
                 status="withdrawn" if gone else "open", reason=str(gone.data["reason"]) if gone else "",
                 actual=str(data.get("actual") or ""), suggested_fix=str(data.get("suggested_fix") or ""),
                 cause=self.id("cause", groups[name]) if name in groups else None, origin=self.origin(row, name, item),
@@ -428,11 +429,3 @@ def _import_export(store: Store, archive: Archive, *, dry_run: bool, actor: str)
     run = store.start_run("import", key, owner=actor)
     _pull(store, run, records())
     return _finished(_activate(store, run, report, (), actor=actor, keep_local=False), run.id)
-
-
-def runs(config: Path, *, state_dir: Path | None = None) -> Outcome:
-    project = load_project(config, state_dir=state_dir)
-    with open_store(project) as store:
-        found = store.runs()
-    lines = [f"{x.id}  {x.operation}  {x.status}  attempt {x.attempt}  cursor {x.cursor}  {x.started_at}" for x in found]
-    return Outcome("runs", {"runs": [r.to_wire(x) for x in found]}, lines or ["No runs yet."])

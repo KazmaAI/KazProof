@@ -2,11 +2,30 @@
 
 A small library tells its members in English and Arabic how long they can keep a book. One page is wrong, one translation lost a word, and then the rules change. This guide goes the whole way: find the mistakes, correct them, have somebody else confirm it, approve the result, and follow the next release. It takes about half an hour, needs no account and no connection, and ends with your own documents.
 
+This guide types commands. If you want to work with a window and a mouse, read [the guide to the window](WINDOW.md) ([بالعربية](WINDOW.ar.md)) instead.
+
 Everything in the boxes that begin with `$` is run by `tests/test_walkthrough.py`, so the output is the real one. Type what follows the `$`. Dates of your own computer and the codes behind `baseline:` differ from those below. All other codes are the same for everybody.
 
 ## 1. Install
 
-You need Python 3.11 or later and the two files of a release: `kazproof-VERSION-py3-none-any.whl` is the program, and `kazproof-VERSION-guides.zip` holds these guides and the samples. Put both in a new folder and unpack the second one there. Nothing else is installed, and nothing is downloaded. In PowerShell, in this folder:
+On Windows, one file does it without typing anything. The next part is about that file, and [the guide to the window](WINDOW.md) goes on from there. This guide needs the lines after it, because it also uses the samples.
+
+### Windows, with the setup file
+
+`KazProof-Setup-VERSION.cmd` holds the whole program. Open it with a double click. It shows first what it will add, and it changes nothing before you choose Install. After half a minute KazProof is in the Start menu and opens in a window of its own.
+
+- **Windows warns you.** The file has no signature, because a certificate costs money. The browser can ask whether you want to keep the file, and Windows then says that it does not know the publisher. Compare the checksum before you choose Run: `Get-FileHash KazProof-Setup-VERSION.cmd` in PowerShell has to give the line of the file `SHA256SUMS`. The beginning of the file can be read with any editor.
+- **Smart App Control does not let it start.** It allows no exception for one program. Turning it off takes this protection from every program, so rather use the lines with `pip` below.
+- **A black window appears for a moment.** It looks for Python 3.11 or later. If there is none, a box shows the command that downloads and installs Python from python.org through `winget`, and asks. Nothing is downloaded before you agree. An older Python and one from the Microsoft Store cannot be used, and they can stay. If Python is there already, you can also rename the file so that it ends with `.pyzw`. Then no black window appears.
+- **It needs no administrator.** Do not start it as one, because KazProof would then belong to the account of the administrator. Everything belongs to your account: the folder `%LOCALAPPDATA%\Programs\KazProof`, the entry in the Start menu, the entry in the list of installed apps and, if you want them, a link on the desktop and the command `kazproof`. If a step does not work, everything is taken back. If somebody typed the password of another account anyway, the setup says so and adds nothing.
+- **A newer version** comes with its own setup file. Quit KazProof and open it. Your projects and settings stay.
+- **If somebody removed the Python that KazProof uses,** open KazProof in the Start menu as always. The setup opens instead, says so and offers to install KazProof again. If there is no other Python, it asks first whether it may download one. A small black window can appear in the taskbar for a moment at every start. It looks whether everything is there.
+- **A KazProof that came with `pip`** stays beside the new one, and both can open the same projects. The command `kazproof` then starts the new one. To remove the older one, use `python -m pip uninstall kazproof`.
+- **To remove it,** open the settings of Windows, choose Installed apps and then KazProof. It deletes what the setup added, and never a project, a document or Python. It asks whether the settings of the window should go as well.
+
+### With Python
+
+You need Python 3.11 or later and two files of a release: `kazproof-VERSION-py3-none-any.whl` is the program, and `kazproof-VERSION-guides.zip` holds these guides and the samples. Put both in a new folder and unpack the second one there. Nothing else is installed, and nothing is downloaded. In PowerShell, in this folder:
 
 ```powershell
 python -m venv kazproof-env
@@ -27,6 +46,10 @@ kazproof --version
 The line with `Path` counts for this window only. If a new window does not know `kazproof`, enter it again. Without a release, use the program from a checkout as the [preview guide](PREVIEW.md#run-from-source) shows, and write `python -m kazproof` instead of `kazproof`.
 
 A newer version is installed into the same environment, with `--upgrade` after `--no-index`. If it needs the stored data in another form, it says so and names the command, and it keeps a copy of the old data. To remove KazProof, delete the folder `kazproof-env`. Your projects stay as they are.
+
+`kazproof app` opens KazProof in the browser, and [the guide to the window](WINDOW.md) shows what is there. With `--window` it gets a window of its own, if Chrome or Edge is installed. On Windows, `kazproof setup add start-menu` puts it into the Start menu, `kazproof setup add desktop` puts it on the desktop, and `kazproof setup add command` lets every new terminal know `kazproof`. `kazproof setup remove` takes each of them away again, which you do before you remove KazProof. `kazproof setup show` tells what is there.
+
+The address of the page opens KazProof for whoever knows it, and only on this computer. A browser that KazProof starts gets an address that works once, because other programs of your account can read the command line of the browser. On Linux, all accounts can read it. The address in the terminal works until KazProof ends, so do not pass it on.
 
 ## 2. Copy the sample
 
@@ -401,7 +424,7 @@ Now counts baseline:91c07d35be2246f8a03d61b2  provisional, current, approved by 
 
 ## 8. Your own documents
 
-This makes a folder with a project file, so that you need not write one:
+The window does this in five steps, and the documents stay where they are: [choose the documents](WINDOW.md#choose-the-documents). In the console, this command makes a folder with a project file, so that you need not write one:
 
 ```console
 $ kazproof new ../my-check --governing --language en --language ar
@@ -419,6 +442,8 @@ Made my-check with a project file and a folder for the documents.
 ```
 
 Copy the documents that you want to check into `documents`, and those that decide what is right into `governing`. Leave out `--governing` if there are none: then your documents are compared with each other. Your originals stay where they are, and KazProof changes neither them nor the copies. Text, Markdown, web pages, [PDF, Word, Excel and PowerPoint files](FILES.md) can be read.
+
+Documents can also stay where they are. [Folders outside of the project](FORMATS.md#folders-outside-of-the-project) shows the options for it. To try something without documents of your own, make a second library with `kazproof new FOLDER --example`.
 
 Arabic documents belong into the folder `ar` inside each of them, because KazProof reads a page in the first language if nobody says otherwise. It notices when the letters do not fit and says so. Between two languages, sentences find each other by the words that KazProof knows. It cannot know your products and things, so list them: the last lines of `project.toml` show how. `compare` says how many sentences found nothing in the other language.
 

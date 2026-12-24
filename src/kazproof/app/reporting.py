@@ -1,6 +1,7 @@
 """Write reports for people and programs from one projection of the audit state."""
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
@@ -23,6 +24,8 @@ from .baselines import AUDIT, frozen_states, pick, rank, state_of
 from .following import last_evaluation
 from .outcome import Outcome, count, shown_at, table
 from .projecting import Frame, Projection
+from .searching import Reader
+from .starting import name_of
 from .workspace import open_store, outside
 
 __all__ = ["FORMATS", "LANGUAGES", "PROPERTIES", "report"]
@@ -77,11 +80,15 @@ def _earlier(store: Store, shown: r.Baseline | None, wanted: str | None) -> r.Ba
     return known[-1] if known else None
 
 
-def project_view(store: Store, project: Project, *, ident: str | None = None, since: str | None = None) -> view.Report:
+def project_view(store: Store, project: Project, *, folder: str = "", ident: str | None = None, since: str | None = None) -> view.Report:
+    """`folder` is the name of the one with the project file, for a project whose ID says nothing to people."""
     shown = pick(store, ident) if ident else None
     older = _earlier(store, shown, since)
-    with (frozen(store, shown) if shown else nullcontext(newest(store, project))) as frame, (frozen(store, older) if older else nullcontext(None)) as past:
-        return replace(Projection(frame, past).report(), shown_to=project.shown_to)
+    now = Reader(store)  # The present state is asked for the same records again and again, and the window has read most of them for the page before.
+    with (frozen(store, shown) if shown else nullcontext(newest(now, project))) as frame, (frozen(store, older) if older else nullcontext(None)) as past:
+        found = replace(Projection(frame, past).report(), shown_to=project.shown_to, name=name if (name := name_of(project.project, folder)) != project.project else "")
+    now.share()
+    return found
 
 
 def _lines(shown: view.Report) -> list[str]:
@@ -110,7 +117,7 @@ def report(config: Path, *, output: Path | None = None, formats: Iterable[str] =
     if given and "pdf" not in chosen:
         raise InvalidInput("a font is only used with --format pdf")
     with open_store(project, clock=clock) as store:
-        shown = project_view(store, project, ident=ident, since=since)
+        shown = project_view(store, project, folder=config.absolute().parent.name, ident=ident, since=since)
         if audience is not None:
             shown = share(shown, project.permissions.to_share(audience, clock()), [(s.id, s.readers) for s in project.sources])
         shown = select(shown, selection or {})
@@ -123,4 +130,5 @@ def report(config: Path, *, output: Path | None = None, formats: Iterable[str] =
              **({"shown_to": list(shown.shown_to)} if shown.shown_to else {}), "selection": {k: list(x) for k, x in shown.selection.items()}, "release": shown.release, "view": digest_bytes(canonical(wire).encode("utf-8"))}
     manifest = replace_all(folder, FILES, files, about)
     lines += ["", f"Wrote {count(len(files), 'file')} to {shown_at(folder)}", *(f"  {name}" for name in manifest["files"])]
-    return Outcome("report", {"folder": folder.name, "manifest": manifest, "totals": wire["totals"]}, lines, artifacts=[*manifest["files"]])
+    missing = {"left_out": wire["left_out"], "hidden": list(shown.shared.hidden) if shown.shared else [], "not_read": dict(Counter(x.detail or x.kind for x in shown.open if x.kind in ("gap", "unread")))}
+    return Outcome("report", {"folder": folder.name, "manifest": manifest, "totals": wire["totals"], **missing}, lines, artifacts=[*manifest["files"]])

@@ -2,7 +2,7 @@
 
 An audit that is repeated every day needs a little care: somebody starts it, keeps a copy of what it knows, notices when an exception is over, and closes a source for people who leave. This page plays one month of that. At the end it says how large a collection may be and what is not solved.
 
-The example is the invented parcel service of [Work in a team](TEAM.md). Everything here is run by `tests/test_walkthrough.py`, with the calendar set to the days that are named, so the output below is the real one. [Install KazProof](FIRST-STEPS.md#1-install) first, so that the command `kazproof` exists.
+The example is the invented parcel service of [Work in a team](TEAM.md). Everything here is run by `tests/test_walkthrough.py`, with the calendar set to the days that are named, so the output below is the real one. [Install KazProof](FIRST-STEPS.md#1-install) first, so that the command `kazproof` exists. To save a project and bring it back without commands, use [the window](WINDOW.md#care-of-the-project).
 
 ```sh
 cp -r examples/team sample
@@ -79,6 +79,10 @@ The scheduler can act on the exit code.
 
 If the computer stops in the middle, the next run finds the last completed step. Only one command writes at a time. A second one waits up to five seconds at each step, and it is refused when it comes to work that the first one is doing. So start one after the other. Commands that only read, such as `report` or `workspace check`, can run beside them. They see one state from beginning to end, and a command that wants to write meanwhile waits for them, five minutes at most.
 
+`kazproof status project.toml` tells at any time where the project stands: when the last check ended, what waits for a person, what changed since the check before it, what was not read, and what to do next. With `--now` it also looks at the files as they are now and names the ones that differ. It stores nothing. If a source lies outside of the project, name the file that permits it with `--permissions`.
+
+`kazproof documents project.toml` lists the files with what became of each. `--state refused` shows only the ones that could not be read, with the reason, and `--state open` only the ones where something waits for a person. `--find` looks for words in the path. It shows 50 files. `--limit` changes that number up to 500, and `--skip` leaves out the files before them.
+
 In a window, a command that takes longer than ten seconds tells from time to time how long it has been working and what it stored last. A scheduler and other programs never get these lines.
 
 ## 2. Save it, and bring it back
@@ -126,12 +130,23 @@ If only one part is damaged, `workspace check` names it, and there is often a sm
 
 | What the check says | What helps |
 | --- | --- |
-| `content 0d6e… was altered on disk` or `missing content 0d6e…` | The name of a file is the digest of what it holds. Copy `blobs/0d/6e…` from a saved copy into the same place below `.kazproof`, and check again. Decisions made since then stay |
+| `content 0d6e… was altered on disk` or `missing content 0d6e…` | `kazproof workspace repair project.toml ../saved` brings the files back from a saved copy. The name of a file is the digest of what it holds, so nothing wrong can come in that way. Decisions made since then stay |
 | `the lookup index differs from history` | `kazproof workspace rebuild project.toml` |
-| `claim:…@1` is damaged, an event does not match, or `the workspace database is damaged` | The history itself is damaged. Move the state away and restore the last copy. The check still looks at everything that can be read, so it can name more than one place |
+| `claim:…@1` is damaged, an event does not match, or `the workspace database is damaged` | The history itself is damaged. `kazproof workspace restore project.toml ../saved --aside` puts the last copy in its place and keeps the damaged state beside it. The check still looks at everything that can be read, so it can name more than one place |
 | With `--saved`: the copy ends later, or an event is another one | Somebody put an older state back, or wrote the history anew. The copy is the better one |
 
 After a new version of KazProof, a command can ask for `kazproof workspace upgrade project.toml`. It keeps the old database in `.kazproof/backups`, so the older version can still be used with it.
+
+These commands help before and after such a day:
+
+| Command | What it tells or does |
+| --- | --- |
+| `kazproof workspace status project.toml` | Whether the state can be used, its format and size, the last change, and what can be removed. It answers for a damaged or older state too |
+| `kazproof workspace saved project.toml ../saved` | What a saved copy holds, whether it is complete, and how much came later here |
+| `kazproof workspace swap project.toml .kazproof-before-restore-1` | Puts a state back that made room for another one. The present one is kept in the same way |
+| `kazproof workspace tidy project.toml NAME` | Removes what `status` names: former states, old databases from before an upgrade, copies for others, and folders that a stopped computer left half finished. Nothing else has a name there. This cannot be undone. As long as the present state is missing or damaged, former states and old databases stay |
+| `kazproof init project.toml --aside` | Begins with an empty state if there is no saved copy. The damaged one is kept |
+| `kazproof history project.toml` | Every stored change with its person, time and reason, the newest first. With a number it shows what one change wrote. `kazproof runs project.toml ID` does this for a run |
 
 ## 3. What ends by itself
 

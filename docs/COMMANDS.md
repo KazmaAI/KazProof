@@ -12,18 +12,20 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 
 ## Contents
 
-- Single commands: [doctor](#kazproof-doctor), [verify](#kazproof-verify), [gate](#kazproof-gate), [find](#kazproof-find), [focus](#kazproof-focus), [impact](#kazproof-impact), [compare](#kazproof-compare), [new](#kazproof-new), [init](#kazproof-init), [snapshot](#kazproof-snapshot), [sources](#kazproof-sources), [extract](#kazproof-extract), [read](#kazproof-read), [statements](#kazproof-statements), [claims](#kazproof-claims), [inventory](#kazproof-inventory), [site](#kazproof-site), [translations](#kazproof-translations), [audit](#kazproof-audit), [watch](#kazproof-watch), [resume](#kazproof-resume), [reference](#kazproof-reference), [next](#kazproof-next), [inbox](#kazproof-inbox), [dashboard](#kazproof-dashboard), [explain](#kazproof-explain), [report](#kazproof-report), [uses](#kazproof-uses), [import](#kazproof-import), [export](#kazproof-export), [access](#kazproof-access), [runs](#kazproof-runs), [app](#kazproof-app)
-- `workspace`: [check](#kazproof-workspace-check), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore)
+- Single commands: [doctor](#kazproof-doctor), [verify](#kazproof-verify), [gate](#kazproof-gate), [find](#kazproof-find), [focus](#kazproof-focus), [impact](#kazproof-impact), [compare](#kazproof-compare), [new](#kazproof-new), [permit](#kazproof-permit), [init](#kazproof-init), [snapshot](#kazproof-snapshot), [sources](#kazproof-sources), [extract](#kazproof-extract), [read](#kazproof-read), [documents](#kazproof-documents), [statements](#kazproof-statements), [claims](#kazproof-claims), [inventory](#kazproof-inventory), [site](#kazproof-site), [translations](#kazproof-translations), [status](#kazproof-status), [audit](#kazproof-audit), [watch](#kazproof-watch), [resume](#kazproof-resume), [reference](#kazproof-reference), [next](#kazproof-next), [inbox](#kazproof-inbox), [dashboard](#kazproof-dashboard), [explain](#kazproof-explain), [report](#kazproof-report), [uses](#kazproof-uses), [import](#kazproof-import), [export](#kazproof-export), [access](#kazproof-access), [runs](#kazproof-runs), [history](#kazproof-history), [app](#kazproof-app)
+- `workspace`: [check](#kazproof-workspace-check), [status](#kazproof-workspace-status), [tidy](#kazproof-workspace-tidy), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore), [saved](#kazproof-workspace-saved), [repair](#kazproof-workspace-repair), [swap](#kazproof-workspace-swap)
 - `connector`: [status](#kazproof-connector-status), [check](#kazproof-connector-check)
-- `review`: [list](#kazproof-review-list), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
+- `review`: [list](#kazproof-review-list), [search](#kazproof-review-search), [show](#kazproof-review-show), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
 - `assist`: [check](#kazproof-assist-check), [show](#kazproof-assist-show), [run](#kazproof-assist-run), [list](#kazproof-assist-list), [accept](#kazproof-assist-accept), [dismiss](#kazproof-assist-dismiss), [usage](#kazproof-assist-usage)
 - `trial`: [lock](#kazproof-trial-lock), [run](#kazproof-trial-run), [score](#kazproof-trial-score)
 - `example`: [list](#kazproof-example-list), [show](#kazproof-example-show), [run](#kazproof-example-run)
-- `group`: [list](#kazproof-group-list), [confirm](#kazproof-group-confirm), [join](#kazproof-group-join), [merge](#kazproof-group-merge), [split](#kazproof-group-split), [withdraw](#kazproof-group-withdraw), [dispute](#kazproof-group-dispute), [assign](#kazproof-group-assign)
+- `group`: [list](#kazproof-group-list), [show](#kazproof-group-show), [confirm](#kazproof-group-confirm), [join](#kazproof-group-join), [merge](#kazproof-group-merge), [split](#kazproof-group-split), [withdraw](#kazproof-group-withdraw), [dispute](#kazproof-group-dispute), [assign](#kazproof-group-assign)
 - `fix`: [list](#kazproof-fix-list), [show](#kazproof-fix-show), [propose](#kazproof-fix-propose), [approve](#kazproof-fix-approve), [reject](#kazproof-fix-reject), [applied](#kazproof-fix-applied), [verify](#kazproof-fix-verify)
 - `baseline`: [freeze](#kazproof-baseline-freeze), [verify](#kazproof-baseline-verify), [compare](#kazproof-baseline-compare), [list](#kazproof-baseline-list), [promote](#kazproof-baseline-promote), [rollback](#kazproof-baseline-rollback)
 - `change`: [check](#kazproof-change-check), [comment](#kazproof-change-comment)
-- `agent`: [serve](#kazproof-agent-serve), [skill](#kazproof-agent-skill)
+- `settings`: [show](#kazproof-settings-show), [change](#kazproof-settings-change)
+- `agent`: [serve](#kazproof-agent-serve), [skill](#kazproof-agent-skill), [prompt install](#kazproof-agent-prompt-install), [prompt work](#kazproof-agent-prompt-work)
+- `setup`: [show](#kazproof-setup-show), [add](#kazproof-setup-add), [remove](#kazproof-setup-remove)
 
 ## kazproof doctor
 
@@ -133,28 +135,48 @@ kazproof compare LEFT [RIGHT] [--json] [--rule RULE] [--relation VALUE…] [--no
 Make a folder with a project file for a first check
 
 ```sh
-kazproof new FOLDER [--json] [--governing] [--language TAG…] [--name NAME] [--actor NAME]
+kazproof new FOLDER [--json] [--governing] [--documents PATH…] [--decided-by PATH…] [--permissions FILE] [--language TAG…] [--name NAME] [--example] [--dry-run] [--actor NAME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `FOLDER` | A folder that does not exist yet | required |
 | `--governing` | Also a folder for documents that decide what is right, such as a policy | off |
+| `--documents` | A folder with documents to check that stays where it is, repeatable. Write ar=PATH if everything in it is in this language | none |
+| `--decided-by` | The same for a folder with documents that decide what is right, such as a policy, repeatable | none |
+| `--permissions` | A new permission file outside of the project, which says where `--documents` and `--decided-by` lie. Later commands need it | none |
 | `--language` | Language of the documents such as en or ar, the main one first, repeatable | none |
 | `--name` | Name of the project, otherwise made from the name of the folder | none |
+| `--example` | Fill the folder with an invented library, to try everything without documents of your own | off |
+| `--dry-run` | Check everything and say what would be made, without writing | off |
 | `--actor` | Name recorded in the event history | `operator` |
+
+## kazproof permit
+
+Say in a permission file where the sources outside of the project lie
+
+```sh
+kazproof permit CONFIG --permissions FILE [--state-dir PATH] [--json] [--folder SOURCE=PATH…]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--folder` | The folder of a source with elsewhere = true, repeatable | none |
+| `--permissions` | The permission file. A new one is made, and in an existing one everything else stays as it is. The file lies outside of the project | required |
 
 ## kazproof init
 
 Create or confirm the local workspace without reading sources
 
 ```sh
-kazproof init CONFIG [--state-dir PATH] [--json] [--actor NAME]
+kazproof init CONFIG [--state-dir PATH] [--json] [--aside] [--actor NAME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--aside` | Begin anew although there is a state, for one that nothing can be done with any more. It is kept beside the new one | off |
 | `--actor` | Name recorded in the event history | `operator` |
 
 ## kazproof workspace check
@@ -169,6 +191,31 @@ kazproof workspace check CONFIG [--state-dir PATH] [--json] [--saved COPY]
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `--saved` | An earlier backup. The history has to go on from where it ends | none |
+
+## kazproof workspace status
+
+Tell in which form the stored state is, how large, and what can be removed. For the result of the last check use kazproof status
+
+```sh
+kazproof workspace status CONFIG [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+
+## kazproof workspace tidy
+
+Remove former states, old databases, copies for others or half finished folders, by the names that status tells
+
+```sh
+kazproof workspace tidy CONFIG [NAME…] [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `NAME` | What to remove, at least one | none |
 
 ## kazproof workspace rebuild
 
@@ -212,13 +259,53 @@ kazproof workspace backup CONFIG TARGET [--state-dir PATH] [--json]
 Rebuild missing state from a backup
 
 ```sh
-kazproof workspace restore CONFIG SOURCE [--state-dir PATH] [--json]
+kazproof workspace restore CONFIG SOURCE [--state-dir PATH] [--json] [--aside]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `SOURCE` | Directory of a backup | required |
+| `--aside` | Put the backup in the place of the present state, which is kept beside it. Without this option a restore replaces nothing | off |
+
+## kazproof workspace saved
+
+Tell what a backup holds, whether it is complete, and what came later here
+
+```sh
+kazproof workspace saved CONFIG SOURCE [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `SOURCE` | Directory of a backup | required |
+
+## kazproof workspace repair
+
+Bring missing or altered content back from a backup. The history is not touched
+
+```sh
+kazproof workspace repair CONFIG SOURCE [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `SOURCE` | Directory of a backup | required |
+
+## kazproof workspace swap
+
+Put a former state back that made room for another one, and keep the present one in the same way
+
+```sh
+kazproof workspace swap CONFIG NAME [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `NAME` | Name of the former state, as status tells it | required |
 
 ## kazproof snapshot
 
@@ -239,7 +326,7 @@ kazproof snapshot CONFIG [--state-dir PATH] [--json] [--source ID…] [--full] [
 
 ## kazproof sources
 
-List sources with their newest capture and gaps
+List each source as a whole, with its newest capture and gaps. For single files and what became of them use kazproof documents
 
 ```sh
 kazproof sources CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source ID…] [--entries]
@@ -250,7 +337,7 @@ kazproof sources CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source ID�
 | `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
 | `CONFIG` | Project configuration file | required |
 | `--source` | Only this source, repeatable | none |
-| `--entries` | Include every file, ignored path and gap in the JSON result | off |
+| `--entries` | With `--json`: every file as it was captured, every ignored path and every gap. What was read from a file tells kazproof documents | off |
 
 ## kazproof connector status
 
@@ -301,7 +388,7 @@ kazproof extract CONFIG [--state-dir PATH] [--json] [--source ID…] [--actor NA
 Show what was read out of a captured file, with the place of every part and what is missing
 
 ```sh
-kazproof read CONFIG SOURCE PATH [--as NAME…] [--state-dir PATH] [--json] [--limit N]
+kazproof read CONFIG SOURCE PATH [--as NAME…] [--state-dir PATH] [--json] [--limit N] [--skip N]
 ```
 
 | Argument or option | Meaning | Default |
@@ -311,13 +398,34 @@ kazproof read CONFIG SOURCE PATH [--as NAME…] [--state-dir PATH] [--json] [--l
 | `SOURCE` | Configured source | required |
 | `PATH` | Path of the file inside of the source | required |
 | `--limit` | Number of parts to show, 200 without this | `200` |
+| `--skip` | Number of parts to leave out before them | `0` |
+
+## kazproof documents
+
+List single files with what became of each: read, read in part, refused with the reason, or changed since. For the captures of whole sources use kazproof sources
+
+```sh
+kazproof documents CONFIG [--state-dir PATH] [--json] [--state VALUE…] [--source ID] [--path PAGE] [--find TEXT] [--limit N] [--skip N] [--permissions FILE] [--now]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--state` | Only files with this state, repeatable. open: something waits for a person there. Default is every document. Allowed: `refused`, `partly`, `unknown`, `waiting`, `read`, `other`, `left-out`, `changed`, `open` |  |
+| `--source` | Only this source | none |
+| `--path` | Only this file | none |
+| `--find` | Only files with these words in their path. Case, vowel marks and the forms of a letter do not matter | none |
+| `--limit` | Show at most this many rows, 1 to 500. Default is 50 | `50` |
+| `--skip` | Number of rows to leave out before them | `0` |
+| `--permissions` | With `--now`: names the folders outside of the project that may be looked at. The file lies outside of the project | none |
+| `--now` | Also look at the files as they are now, and tell which of them differ from the last capture. Nothing is stored | off |
 
 ## kazproof statements
 
-List the recorded statements of a page or source with their meaning
+List the recorded statements of a page or source with their meaning, and what waits for a person there
 
 ```sh
-kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source ID] [--path PAGE] [--disposition VALUE]
+kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source ID] [--path PAGE] [--disposition VALUE] [--lacking VALUE] [--find TEXT] [--limit N] [--skip N]
 ```
 
 | Argument or option | Meaning | Default |
@@ -327,6 +435,10 @@ kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source 
 | `--source` | Only statements in this source | none |
 | `--path` | Only statements on this page | none |
 | `--disposition` | Only statements of this kind. Allowed: `checkable`, `procedure`, `narrative`, `example`, `unclassified` | none |
+| `--lacking` | Only statements that kept the last check incomplete. evidence: they need some and had none. proof: their evidence does not show enough. Allowed: `evidence`, `proof` | none |
+| `--find` | Only statements with these words. Case, vowel marks and the forms of a letter do not matter | none |
+| `--limit` | Show at most this many rows, 1 to 500. Default is all of them |  |
+| `--skip` | Number of rows to leave out before them | `0` |
 
 ## kazproof claims
 
@@ -393,6 +505,20 @@ kazproof translations CONFIG [--state-dir PATH] [--json] [--translation ID…] [
 | `--permissions` | What this run may do beyond reading local files, such as asking a published site. The file lies outside of the project | none |
 | `--actor` | Who runs this, for the history | `operator` |
 
+## kazproof status
+
+Tell when the last check ran, what waits, what changed since the check before, what was not read, and what to do next. For the stored state itself use kazproof workspace status
+
+```sh
+kazproof status CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--now]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--permissions` | With `--now`: names the folders outside of the project that may be looked at. The file lies outside of the project | none |
+| `--now` | Also look at the files as they are now, and tell which of them differ from the last capture. Nothing is stored | off |
+
 ## kazproof audit
 
 Capture sources, evaluate every linked statement and record decisions
@@ -452,17 +578,57 @@ kazproof review list CONFIG [--as NAME…] [--state-dir PATH] [--json]
 | `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
 | `CONFIG` | Project configuration file | required |
 
+## kazproof review search
+
+Find review work by its kind, state, document, language or words
+
+```sh
+kazproof review search CONFIG [--as NAME…] [--state-dir PATH] [--json] [--kind VALUE…] [--state VALUE…] [--severity VALUE…] [--owner VALUE…] [--source ID…] [--document SOURCE/PATH…] [--language TAG…] [--text WORDS] [--skip N] [--limit N] [--around ID]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `--kind` | Only this kind, repeatable. A finding is a statement that its evidence contradicts. Allowed: `finding`, `recheck`, `undecided`, `comparison`, `uncertain`, `unclassified`, `decided`, `conflict`, `outdated`, `disagreement`, `stale`, `upcoming`, `unclear`, `qualifier`, `basis`, `missing`, `extra`, `order` | none |
+| `--state` | Only what is in this state, repeatable. Default is what waits. Allowed: `waiting`, `confirmed`, `corrected`, `deferred`, `accepted`, `answered`, `closed`, `all` |  |
+| `--severity` | Only findings that are this grave, repeatable. Allowed: `Critical`, `High`, `Medium`, `Low` | none |
+| `--owner` | Only findings on which this side has to act, repeatable. Allowed: `docs`, `product`, `publication`, `translation`, `policy`, `unassigned` | none |
+| `--source` | Only what concerns this source, repeatable | none |
+| `--document` | Only what concerns this document, on either side, repeatable | none |
+| `--language` | Only statements in this language, repeatable | none |
+| `--text` | Only what holds all of these words, in the statements, the places or the reasons | none |
+| `--skip` | Leave out the first ones | `0` |
+| `--limit` | How many to show, at most 200 | `20` |
+| `--around` | Also tell where this one stands, and which ones are before and after it | none |
+
+## kazproof review show
+
+Show one piece of review work with both sides, the reason, the possible answers and its history
+
+```sh
+kazproof review show CONFIG ID [--as NAME…] [--state-dir PATH] [--json] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Finding, comparison, decision, statement or recheck, as review search and next name it | required |
+| `--actor` | Who would answer. Some answers need another person than the one before | `operator` |
+
 ## kazproof review decide
 
 Record a decision on the current evidence of a claim or one of its places
 
 ```sh
-kazproof review decide CONFIG ID --verdict VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json] [--question VALUE] [--as-of TIME]
+kazproof review decide CONFIG ID --verdict VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--question VALUE] [--as-of TIME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Claim, occurrence or decision | required |
 | `--verdict` | What the evidence says about the statement. Allowed: `supported`, `contradicted`, `insufficient`, `conflict` | required |
 | `--reason` | Why, for the history | required |
@@ -475,12 +641,13 @@ kazproof review decide CONFIG ID --verdict VALUE --reason TEXT --actor NAME [--s
 Confirm that two statements are about the same subject, so that the governing one decides from then on
 
 ```sh
-kazproof review accept CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PATH] [--json] [--relation VALUE…] [--rule RULE]
+kazproof review accept CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--relation VALUE…] [--rule RULE]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Comparison | none |
 | `--relation` | All open comparisons of this kind, repeatable. Allowed: `same`, `agrees`, `conflict`, `outdated`, `upcoming`, `unclear`, `qualifier` | none |
 | `--rule` | With `--relation`, only comparisons under this rule | none |
@@ -492,12 +659,13 @@ kazproof review accept CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PA
 Set a difference between documents aside until one of its statements changes
 
 ```sh
-kazproof review dismiss CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PATH] [--json] [--relation VALUE…] [--rule RULE]
+kazproof review dismiss CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--relation VALUE…] [--rule RULE]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Comparison | none |
 | `--relation` | All open comparisons of this kind, repeatable. Allowed: `conflict`, `outdated`, `disagreement`, `stale`, `upcoming`, `unclear`, `qualifier`, `basis`, `missing`, `extra`, `order`, `agrees`, `same` | none |
 | `--rule` | With `--relation`, only comparisons under this rule | none |
@@ -509,12 +677,13 @@ kazproof review dismiss CONFIG [ID…] --reason TEXT --actor NAME [--state-dir P
 Say whether a statement needs evidence, such as after a reading left it open
 
 ```sh
-kazproof review classify CONFIG ID… --as VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json]
+kazproof review classify CONFIG ID… --as VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Claim or occurrence | required |
 | `--as` | Checkable statements need evidence, the others do not. Allowed: `checkable`, `procedure`, `narrative`, `example` | required |
 | `--reason` | Why, for the history | required |
@@ -525,12 +694,13 @@ kazproof review classify CONFIG ID… --as VALUE --reason TEXT --actor NAME [--s
 Say which evidence answers a question about statements
 
 ```sh
-kazproof review link CONFIG ID… --source ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--path PATH] [--key KEY | --symbol NAME | --run NAME | --lines FIRST-LAST | --quote TEXT | --option COMMAND] [--limit VALUE] [--question VALUE] [--context]
+kazproof review link CONFIG ID… --source ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--path PATH] [--key KEY | --symbol NAME | --run NAME | --lines FIRST-LAST | --quote TEXT | --option COMMAND] [--limit VALUE] [--question VALUE] [--context]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Claim or occurrence, or a finding or cause for all of its statements | required |
 | `--source` | Source that holds the evidence | required |
 | `--path` | File in that source | none |
@@ -551,12 +721,13 @@ kazproof review link CONFIG ID… --source ID --reason TEXT --actor NAME [--stat
 Say that linked evidence does not answer the question
 
 ```sh
-kazproof review unlink CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--question VALUE] [--selector ID]
+kazproof review unlink CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--question VALUE] [--selector ID]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Claim or occurrence | required |
 | `--question` | Only the evidence for this question. Allowed: `behavior`, `obligation`, `publication`, `measurement` | none |
 | `--selector` | Only this piece of evidence, as shown by kazproof explain | none |
@@ -568,12 +739,13 @@ kazproof review unlink CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [
 Confirm that a statement which is no longer found was removed on purpose
 
 ```sh
-kazproof review remove CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json]
+kazproof review remove CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Claim or occurrence | required |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who confirms it | required |
@@ -583,12 +755,13 @@ kazproof review remove CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH
 Decide who acts on a finding, how grave it is or whether it can wait
 
 ```sh
-kazproof review triage CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--status VALUE] [--owner VALUE] [--severity VALUE] [--impact TEXT] [--until TIME]
+kazproof review triage CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--status VALUE] [--owner VALUE] [--severity VALUE] [--impact TEXT] [--until TIME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Finding, or a cause for all of its findings | required |
 | `--status` | Deferred work stays open, an accepted finding is an exception. Allowed: `open`, `triaged`, `deferred`, `accepted` | none |
 | `--owner` | Who has to act. Allowed: `docs`, `product`, `publication`, `translation`, `policy`, `unassigned` | none |
@@ -603,12 +776,13 @@ kazproof review triage CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH
 Say that a finding was wrong, after another person looked at its evidence with review decide
 
 ```sh
-kazproof review withdraw CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json]
+kazproof review withdraw CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
 | `ID` | Finding, or a cause for all of its findings | required |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
@@ -831,6 +1005,20 @@ kazproof group list CONFIG [--as NAME…] [--state-dir PATH] [--json] [--all]
 | `CONFIG` | Project configuration file | required |
 | `--all` | Also show causes that were merged, split, withdrawn or resolved | off |
 
+## kazproof group show
+
+Show a cause or a proposal with each finding, its places and its history
+
+```sh
+kazproof group show CONFIG ID [--as NAME…] [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Cause or proposal | required |
+
 ## kazproof group confirm
 
 Record a proposed cause, or one that you see in findings of your choice
@@ -986,7 +1174,7 @@ kazproof fix show CONFIG ID [--as NAME…] [--state-dir PATH] [--json] [--output
 Write the correction that the evidence asks for and try it on a copy of the state
 
 ```sh
-kazproof fix propose CONFIG ID --actor NAME [--state-dir PATH] [--json] [--summary TEXT] [--patch SOURCE=FILE…] [--claims FILE] [--output FOLDER] [--dry-run]
+kazproof fix propose CONFIG ID --actor NAME [--state-dir PATH] [--json] [--summary TEXT] [--patch SOURCE=FILE…] [--words PLACE=TEXT…] [--claims FILE] [--output FOLDER] [--dry-run]
 ```
 
 | Argument or option | Meaning | Default |
@@ -995,6 +1183,7 @@ kazproof fix propose CONFIG ID --actor NAME [--state-dir PATH] [--json] [--summa
 | `ID` | Confirmed cause | required |
 | `--summary` | What the correction does. Default is the remedy of the cause |  |
 | `--patch` | A patch that you wrote for a source, repeatable | none |
+| `--words` | Your own words for one place, with its markup as fix show gives it in passage, repeatable. The rules write the others | none |
 | `--claims` | Also write a patch for this file of claims | none |
 | `--output` | Write the patches there | none |
 | `--dry-run` | Show the correction without recording it | off |
@@ -1005,13 +1194,14 @@ kazproof fix propose CONFIG ID --actor NAME [--state-dir PATH] [--json] [--summa
 Agree with a proposal that somebody else wrote
 
 ```sh
-kazproof fix approve CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json]
+kazproof fix approve CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--revision N]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `ID` | Correction, or its cause | required |
+| `--revision` | The revision that you have read. If the correction has another one by now, nothing is decided | none |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
 
@@ -1020,13 +1210,14 @@ kazproof fix approve CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--
 Give a correction up, so that its findings wait for another one
 
 ```sh
-kazproof fix reject CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json]
+kazproof fix reject CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--revision N]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `ID` | Correction, or its cause | required |
+| `--revision` | The revision that you have read. If the correction has another one by now, nothing is decided | none |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
 
@@ -1155,7 +1346,7 @@ kazproof report CONFIG [--as NAME…] [--state-dir PATH] [--json] [--font FILE�
 | `CONFIG` | Project configuration file | required |
 | `--font` | A TrueType font for PDF, used before those of this computer. May be repeated | none |
 | `--for` | Write only what the permission file lets this audience see. Needs `--output` | none |
-| `--permissions` | Says what each audience may see, used with `--for`. The file lies outside of the project | none |
+| `--permissions` | Says what each audience may see, used with `--for`. The file lies outside of the project | `False` |
 | `--format` | Kind of file, repeatable. Default is html if a folder is named, otherwise only a summary is shown. Allowed: `html`, `markdown`, `pdf`, `xlsx`, `json`, `jsonl`, `csv`, `sarif` |  |
 | `--in` | Language of the files that people read, repeatable. Default is en. Allowed: `en`, `ar` |  |
 | `--output` | Folder for the files, default is the reports folder of the project |  |
@@ -1228,7 +1419,7 @@ kazproof baseline list CONFIG [--as NAME…] [--state-dir PATH] [--json]
 
 ## kazproof baseline promote
 
-Approve a verified baseline as clean, with its exceptions, or for a limited time
+Approve a verified baseline with nothing open, with its exceptions, or for a limited time
 
 ```sh
 kazproof baseline promote CONFIG [ID] --approver APPROVER [--state-dir PATH] [--json] [--label VALUE] [--until TIME] [--reason TEXT]
@@ -1346,6 +1537,36 @@ kazproof export CONFIG TARGET [--state-dir PATH] [--json]
 | `CONFIG` | Project configuration file | required |
 | `TARGET` | New ZIP file | required |
 
+## kazproof settings show
+
+Show what the project file says, what it cannot allow itself and which earlier versions are kept
+
+```sh
+kazproof settings show CONFIG [--json] [--permissions FILE] [--earlier NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--permissions` | Also show what this file allows. The file lies outside of the project | none |
+| `--earlier` | Show this earlier version. The file stays as it is | none |
+
+## kazproof settings change
+
+Change the project file and keep the version before. Notes, order and line breaks stay
+
+```sh
+kazproof settings change CONFIG [--json] [--with FILE] [--edit JSON] [--was DIGEST] [--dry-run]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--with` | A complete new project file, which is checked and copied | none |
+| `--edit` | Single changes as a list, such as [{"at": "terms[0]", "remove": true}]. The others have "to" with a new value or "add" with a new row | none |
+| `--was` | Only if the file still has this digest, which settings show tells with `--json` | none |
+| `--dry-run` | Check the change and say what it means, without writing | off |
+
 ## kazproof agent serve
 
 Answer an agent over standard input and output (Model Context Protocol) until it disconnects
@@ -1371,6 +1592,39 @@ kazproof agent skill --output FOLDER [--json]
 | --- | --- | --- |
 | `--output` | Where the folder kazproof is put. An existing one is only replaced if nobody changed it | required |
 
+## kazproof agent prompt install
+
+Print the prompt with which an agent installs KazProof from the files of a release
+
+```sh
+kazproof agent prompt install [FOLDER] [--json] [--in VALUE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `FOLDER` | Folder with the files of a release on this computer. Without it the prompt has marked places to fill in | none |
+| `--in` | Language of the prompt. The agent answers in the language of the person. Allowed: `en`, `ar` | `en` |
+
+## kazproof agent prompt work
+
+Print the prompt with which an agent checks documents and explains the result
+
+```sh
+kazproof agent prompt work [PROJECT] [--json] [--task VALUE] [--documents PATH…] [--decided-by PATH…] [--language TAG…] [--place FOLDER] [--earlier PATH] [--permissions FILE] [--in VALUE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `PROJECT` | Project file. Leave it out and name folders with `--documents` for a new check | none |
+| `--task` | First: a first check. explain: what the last check found and what waits for a person. earlier: take over an earlier audit, first as a trial run. Allowed: `first`, `explain`, `earlier` | `first` |
+| `--documents` | A folder with documents to check, repeatable | none |
+| `--decided-by` | A folder with documents that decide what is right, repeatable | none |
+| `--language` | Language of the documents such as en or ar, the main one first, repeatable | none |
+| `--place` | The new folder that the agent makes for the check of `--documents` | none |
+| `--earlier` | Folder or ZIP file of the earlier audit, for `--task` earlier | none |
+| `--permissions` | The permission file that the commands of the prompt name. Default is the one that the window uses for this project. The file lies outside of the project |  |
+| `--in` | Language of the prompt. The agent answers in the language of the person. Allowed: `en`, `ar` | `en` |
+
 ## kazproof access
 
 Show who may read which sources, and the copies that were made for others
@@ -1387,27 +1641,78 @@ kazproof access CONFIG [NAME…] [--state-dir PATH] [--json] [--clear]
 
 ## kazproof runs
 
-List imports and other resumable work
+List work that took a while, such as checks and imports, with its beginning and end. For single changes use kazproof history
 
 ```sh
-kazproof runs CONFIG [--state-dir PATH] [--json]
+kazproof runs CONFIG [ID] [--state-dir PATH] [--json] [--limit N] [--before ID]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `ID` | Show this run and all changes that were stored between its beginning and its end, also by others | none |
+| `--limit` | Only the newest N, 1 to 200 | none |
+| `--before` | Only what began before this run | none |
+
+## kazproof history
+
+List every stored change with its person, time and reason, the newest first. For whole checks and imports use kazproof runs
+
+```sh
+kazproof history CONFIG [NUMBER] [--state-dir PATH] [--json] [--limit N] [--before NUMBER]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `NUMBER` | Show this single change and the records that it wrote | none |
+| `--limit` | At most N changes, 1 to 200. Default is 20 | `20` |
+| `--before` | Only changes before this one | none |
+
+## kazproof setup show
+
+Show how KazProof was installed here, where it lies and what starts it
+
+```sh
+kazproof setup show [--json]
+```
+
+## kazproof setup add
+
+Put KazProof into the Start menu or on the desktop of Windows, or make the command kazproof work everywhere
+
+```sh
+kazproof setup add VALUE [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `VALUE` | What to change, for this account only. Allowed: `start-menu`, `desktop`, `command` | required |
+
+## kazproof setup remove
+
+Take one of these away again. KazProof itself stays
+
+```sh
+kazproof setup remove VALUE [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `VALUE` | What to change, for this account only. Allowed: `start-menu`, `desktop`, `command` | required |
 
 ## kazproof app
 
 Open the window of KazProof in the browser, only for this computer
 
 ```sh
-kazproof app [PROJECT] [--port N] [--no-browser] [--idle MINUTES]
+kazproof app [PROJECT] [--port N] [--window | --no-browser] [--idle MINUTES]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `PROJECT` | Project file to open first. Default is the list of projects |  |
 | `--port` | Port on this computer. Default is a free one | `0` |
+| `--window` | Open it as a window of its own, with an installed Chrome or Edge. Without one of them it opens in the usual browser | off |
 | `--no-browser` | Only print the address | off |
 | `--idle` | End by itself if the page was closed for so long and no work is left. Without it the window stays until Ctrl+C | none |

@@ -15,6 +15,7 @@ from ..domain.scope import Scope
 from ..extract.languages import folded, key, language
 from ..extract.quantities import Fact, counted, facts, label_unit, named, numbered, rhythms
 from ..extract.text import squash
+from .groups import groups
 
 NEAR = 0.42  # below this, two statements are not about the same subject
 SURE = 0.6
@@ -83,6 +84,12 @@ def concepts(text: str, tag: str) -> tuple[frozenset[str], int, frozenset[str]]:
         if pack is not english and not pack.shared(word):
             foreign.add(name)
     return frozenset(found), denied, frozenset(foreign)
+
+
+def _grouped(words: frozenset[str], text: str, tag: str) -> frozenset[str]:
+    """`Corporate customers` and `business customers` are the same people."""
+    names = {g.stem: g.kind.name for g in groups(text, tag) if g.kind}
+    return frozenset(names.get(w, w) for w in words)
 
 
 def _blank(text: str, start: int, end: int) -> str:
@@ -208,6 +215,7 @@ class Passage:
     def words(self) -> Mapping[str, float]:
         """Weight of each word. Conditions and exceptions count less, because a page may leave them out."""
         body, _, foreign = concepts(unvalued(self.main, self.tag), self.tag)
+        body = _grouped(body, self.main, self.tag)
         result = {w: _FOREIGN if w in foreign else 1.0 for w in sorted(body)}
         for kind in self.measures:  # What is measured identifies a statement. How much is what gets compared.
             result = {w: v for w, v in result.items() if w not in _IMPLIED.get(kind, ())} | {f"unit:{kind}": _MEASURE}
@@ -271,7 +279,7 @@ class Passage:
     def around(self) -> frozenset[str]:
         found = {f"term:{t}" for t in self.headed.values()}
         for label in self.context:
-            found |= concepts(label, self.tag)[0]
+            found |= _grouped(concepts(label, self.tag)[0], label, self.tag)
         return frozenset(found) - self.words.keys()
 
     def alone(self, other: Passage) -> set[str]:

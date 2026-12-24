@@ -15,6 +15,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.app import listing
 from kazproof.domain import records as r
 from kazproof.domain.errors import Conflict
 from kazproof.observe import baseline
@@ -126,21 +127,26 @@ class WithheldCase(ConnectedCase):
                 "review": ("review", "list", c), "groups": ("group", "list", c), "fixes": ("fix", "list", c), "next": ("next", c, "--limit", "10"), "usage": ("assist", "usage", c), "impact": ("impact", c, "--no-snapshot"),
                 "compared": ("compare", c, "--no-snapshot"), "translations": ("translations", c, "--no-snapshot"), "check": ("workspace", "check", c), "doctor": ("doctor", c),
                 "product": ("uses", c, "product/limits.json"), "resume": ("resume", c), "snapshot": ("snapshot", c, "--permissions", self.allowed), "extract": ("extract", c), "audit": ("audit", c, "--no-snapshot"),
-                "watch": ("watch", c, "--no-snapshot", "--full"), **(frozen if baseline else {})}
+                "watch": ("watch", c, "--no-snapshot", "--full"), **(frozen if baseline else {}),
+                "status": ("status", c), "status now": ("status", c, "--now"), "documents": ("documents", c), "every document": ("documents", c, *(x for s in listing.STATES for x in ("--state", s)))}
 
     def answers(self, baseline: str = "") -> dict[str, str]:
         """What every command says, for people and for programs."""
         found = {}
-        for name, words in self.commands(baseline).items():
+        store, c = self.store, self.config
+        past = {"history": ("history", c, "--limit", "200"), **{f"change {n}": ("history", c, n) for n in range(1, store.last_event()[0] + 1)}, **{f"run {x.id}": ("runs", c, x.id) for x in store.runs()}}
+        for name, words in {**self.commands(baseline), "search": ("review", "search", c, "--state", "all", "--limit", "200"), "state": ("workspace", "status", c), **past}.items():
             for form in ((), ("--json",)):
                 found[" ".join((name, *form))] = self.cli(*words, *form, code=(0, 1, 2, 3)) + self.stderr
-        store = self.store
         for kind in ("claim", "occurrence", "finding", "cause", "decision", "remediation"):
             for record in store.heads(kind):
                 if kind == "remediation":
                     found[f"show {record.id}"] = self.cli("fix", "show", self.config, record.id, code=None)
-                elif kind != "cause":
+                elif kind == "cause":
+                    found[f"group {record.id}"] = self.cli("group", "show", self.config, record.id, "--json", code=None)
+                else:
                     found[f"explain {record.id}"] = self.cli("explain", self.config, record.id, "--json", code=None)
+                    found[f"piece {record.id}"] = self.cli("review", "show", self.config, record.id, "--json", code=(0, 2, 3)) + self.stderr
         return found
 
     def files(self, name: str, *args: object) -> dict[str, bytes]:
@@ -191,6 +197,18 @@ class LeakTests(WithheldCase):
             self.assertEqual(said[0], said[1])  # It is as unknown as one that never was.
         self.assertGreater(len(ids & gone), 8)
 
+    def test_a_change_does_not_tell_how_much_is_hidden(self):
+        self.work()
+        whole = [self.result("history", self.config, n) for n in range(1, self.store.last_event()[0] + 1)]
+        self.assertEqual({x["more"] for x in whole}, {0})
+        self.hide()
+        told = [self.result("history", self.config, n) for n in range(1, len(whole) + 1)]
+        self.assertEqual([(x["change"]["records"], x["more"]) for x in told], [(len(x["records"]), 0) for x in told])
+        self.assertLess(sum(len(x["records"]) for x in told), sum(len(x["records"]) for x in whole))
+        self.assertEqual([x["records"] for x in self.result("history", self.config, "--limit", "200")["changes"]][-len(told):], [len(x["records"]) for x in reversed(told)])
+        self.show()
+        self.assertEqual([self.result("history", self.config, n) for n in range(1, len(whole) + 1)], whole)
+
     def test_it_looks_as_if_it_had_never_been_there(self):
         """The same work without the document, compared with this workspace after the withdrawal."""
         self.work()
@@ -219,7 +237,7 @@ class LeakTests(WithheldCase):
             with self.subTest(name):
                 added = Counter(plain(self, mine[name])) - Counter(plain(twin, other[name]))
                 gap = {'"detail": "some documents may not be read, and nothing that rests on them is shown"', '"reason": "withheld"', '"source": "wiki"', '"subject": "wiki"', '"completeness": "partial"', '"gaps": 1', '"gaps": ['}
-                self.assertEqual({x for x in added if x not in "[]{}" and x not in gap} - {'"triaged": 1', '"status": "triaged"'}, set())  # People had already looked at one finding.
+                self.assertEqual({x for x in added if x not in "[]{}" and x not in gap} - {'"triaged": 1', '"status": "triaged"', '"decide": 0', '"correct": 1', '"next": "correct"'}, set())  # People had already looked at one finding, so it waits for its correction and no longer for a decision.
         counts = [json.loads(x.cli("workspace", "check", x.config, "--json"))["result"]["records"] for x in (self, twin)]
         self.assertEqual(*({k: v for k, v in x.items() if k not in ("selector", "snapshot", "baseline")} for x in counts))
 

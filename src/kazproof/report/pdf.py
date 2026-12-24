@@ -10,7 +10,7 @@ from hashlib import sha256
 import zlib
 
 from ..domain.errors import InvalidInput
-from .document import Block, Card, Code, Document, Excerpt, Facts, Heading, Items, Link, Mark, Name, Paragraph, Quote, Row, Table, Text, inlines, spoken, texts, visible
+from .document import Block, Card, Code, Document, Excerpt, Facts, Heading, Items, Link, Mark, Name, Paragraph, Quote, Row, Table, Text, inlines, reading, spoken, texts, visible
 from .fonts import Shelf
 from .texts import Words
 from .typeset import INK, SOFT, TONES, Line, Press, Setter, Span, Style, Used, clean, complex_script
@@ -108,12 +108,12 @@ class Layout:
                 yield replace(strip, bar=color, keep=strip.keep or n == 0 and isinstance(block, Paragraph))  # A title and what belongs to it never stand alone at the end of a page.
 
     def _excerpt(self, block: Excerpt, x: float, width: float) -> Iterator[Strip]:
-        style = Style("mono", 7.8 * self.scale)
-        lines = [line for row in block.text.splitlines() or [""] for line in self.setter.set([Span(clean(row).translate(self.setter.codes), style, code=True)], width - 12, 0)]
+        style, rtl = Style("mono", 7.8 * self.scale), reading(block.text) == "rtl"
+        lines = [line for row in block.text.splitlines() or [""] for line in self.setter.set([Span(clean(row).translate(self.setter.codes), style, code=True)], width - 12, int(rtl))]
         step = style.size * 1.42
         for n, line in enumerate(lines):
             above, below = 3.0 if n == 0 else 0.0, 3.0 if n == len(lines) - 1 else 0.0
-            yield Strip(step + above + below, [(x + 6, above + style.size * 1.06, line)], [(x, 0, width, step + above + below, BAND)], gap=4 * self.scale if n == 0 else 0.0, keep=len(lines) > 1 and n in (0, len(lines) - 2))
+            yield Strip(step + above + below, [(x + (width - 6 - line.width if rtl else 6), above + style.size * 1.06, line)], [(x, 0, width, step + above + below, BAND)], gap=4 * self.scale if n == 0 else 0.0, keep=len(lines) > 1 and n in (0, len(lines) - 2))
 
     def _columns(self, table: Table, width: float, pad: float, size: int, facts: bool) -> list[float]:
         """The shares of the table, except that no column is too narrow for its longest word if others have room to spare."""

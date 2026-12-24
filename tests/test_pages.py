@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from hashlib import sha256
 from html.parser import HTMLParser
+import json
 from pathlib import Path
 import re
 import sys
@@ -212,6 +213,15 @@ class ToldTests(unittest.TestCase):
         self.assertEqual(told("Stated 30.", "Stated 30."), ["Stated 30."])
         self.assertEqual(told("Stated 30.", "Stated 31."), ["Stated 30.", "Stated 31."])
 
+    def test_a_cause_does_not_repeat_the_explanation(self):
+        for mechanism, told in (("Stated 30.", "A cause"), ("Something else.", "A cause. Something else.")):
+            alone = self.alike({"detail": "Stated 30."})
+            found = next(f for f in alone.findings if f.detail == "Stated 30.")
+            composer = Composer(alone, "en")
+            composer.causes = {"cause:1": view.Cause("cause:1", "A cause", mechanism, "Correct it", "docs", "confirmed", (found.id,), ("evidence:1",))}
+            card = composer.card(replace(composer._topics([replace(found, cause="cause:1")])[0]))
+            self.assertEqual([v for k, v in self.facts(card) if k == "Common cause"], [told])
+
     def test_an_imported_finding_keeps_its_title(self):
         for origin, expected in ((None, False), ("origin:1", True)):
             card = self.cards(self.alike({"type": "contradiction", "origin": origin, "title": "A title of its own"}))[0]
@@ -230,6 +240,15 @@ class ToldTests(unittest.TestCase):
         self.assertEqual([said(x.cells[0]) for x in urgent.rows], ["Critical"] * 5)
         order = [r.SEVERITIES.index(x.tags["severity"][0]) for t in tables(Composer(report, "en").detailed().blocks) for x in t.rows if any(a.startswith("f-") for a in x.anchors) and x.tags["status"][0] not in r.CLOSED]
         self.assertEqual(order, sorted(order))
+
+    def test_what_was_corrected_is_not_told_as_a_mistake(self):
+        """The documents are right already. Only the verification is missing, and it is not the gravest thing to do."""
+        report = self.alike({"severity": "Critical", "status": "awaiting_verification", "title": "Done", "origin": "origin:1"}, {"severity": "Low", "title": "Left", "origin": "origin:2"})
+        for language, corrected in (("en", "Corrected, not verified"), ("ar", "مصحَّحة ولم يُتحقق منها")):
+            brief = Composer(report, language).brief()
+            rows = [said(x.cells[1]) for x in list(tables(brief.blocks))[1].rows]
+            self.assertEqual((rows[0], rows[1].startswith("Done"), rows[1].endswith(corrected)), ("Left", True, True))
+            self.assertIn(said(Composer(report, language).words("corrected of these", number="1")), [said(b.text) for b in brief.blocks if isinstance(b, d.Paragraph)])
 
     def lines(self, report: view.Report, brief: bool = True) -> str:
         composer = Composer(report, "en")
@@ -447,6 +466,26 @@ class WordTests(unittest.TestCase):
         for first, second in texts.TEXTS.values():
             self.assertEqual(Counter(re.findall(r"\{\w+\}", first)), Counter(re.findall(r"\{\w+\}", second)))
 
+    def test_the_window_has_what_a_report_sends_people_to(self):
+        """A report names the button or the page beside a command, in the words that stand there."""
+        folder = ROOT / "src/kazproof/interfaces/window/web/texts"
+        for column, language in enumerate(texts.LANGUAGES):
+            shown = {k: v for file in folder.glob(f"*.{language}.json") for k, v in json.loads(file.read_text(encoding="utf-8")).items()}
+            page = {x: shown[f"{x}.title"] for x in ("review", "correct", "approve", "reports")}
+            wanted = {**{k: [v] for k, v in page.items()}, "check": [shown["results.check"], shown["results.title"]]}
+            quoted = lambda text: re.findall("“(.+?)”|«(.+?)»", text)  # noqa: E731
+            self.assertEqual({k: ["".join(x) for x in quoted(v[column])] for k, v in texts.VALUES["window"].items()}, wanted)
+            self.assertEqual(["".join(x) for x in quoted(texts.TEXTS["waits window"][column])], [page["review"], page["correct"]])
+
+    def test_no_command_stands_alone(self):
+        """Whoever only knows the window cannot type a command."""
+        report = invented.report(48)
+        for language, said in (("en", " (in the window: "), ("ar", " (في النافذة: ")):
+            page = pages.markdown(report, (language,))[f"report.{language}.md"].translate({0x2068: None, 0x2069: None})
+            found = re.findall(r"`kazproof [a-z ]+`(.{0,20})", page)
+            self.assertGreater(len(found), 4)
+            self.assertEqual({x[:len(said)] for x in found}, {said})
+
     def test_every_value_has_a_name(self):
         for group, values in (("owner", r.OWNERS), ("severity", r.SEVERITIES), ("status", r.STATUSES), ("question", r.QUESTIONS), ("role", r.QUESTIONS), ("since", view.SINCE), ("work", upcoming.KINDS), ("side", (board.REVIEW,)), ("kept", ("audit", *LABELS)), ("kept standing", ("current", "expired", "superseded", "revoked")), ("open", view.OPEN_KINDS), ("settles", view.OPEN_KINDS), ("action", r.OWNERS)):
             self.assertEqual(set(texts.VALUES[group]), set(values), group)
@@ -462,6 +501,17 @@ class WordTests(unittest.TestCase):
         composer = Composer(invented.report(1), "ar")
         self.assertEqual(composer.told("Readers meet two names for one thing."), ("يجد القرّاء اسمين لشيء واحد.",))
         self.assertEqual(composer.told("Something else."), (d.Quote("Something else.", "en"),))
+
+    def test_fixed_sentences_keep_the_words_of_documents_apart(self):
+        told = Composer(invented.report(1), "ar").told("The passage “Refunds take 2 days” says at most 2 days, the Arabic version says at most 8 days")
+        self.assertEqual(told, ("في الأصل «", d.Name("Refunds take 2 days"), "»: يومان كحد أقصى. وفي النسخة العربية: 8 أيام كحد أقصى"))
+        self.assertEqual(Composer(invented.report(1), "en").told("Decide which of the sources is right."), (d.Name("Decide which of the sources is right."),))
+
+    def test_arabic_passages_run_to_the_left(self):
+        """Code and tables do not, whatever words are in them."""
+        for text, side in (("تُعاد الكتب خلال 14 يومًا.\n\n- من تاريخ الاستعارة", "rtl"), ("name = 1\nسنة", "ltr"), ("| الاسم | 1 |", "ltr"), ('"اسم": {"a": 1}', "ltr"), ("Two days", "ltr"), ("14", "ltr")):
+            self.assertEqual(d.reading(text), side, text)
+            self.assertIn(f'<pre dir="{side}">', html.Writer(d.Document("ar", "T", False, ()), "", "").block(d.Excerpt(text)))
 
     def test_values_are_counted_as_the_language_does(self):
         for language, item, expected in (
@@ -515,3 +565,7 @@ class RealTests(Cases):
         for language, expected in (("en", "This is only a part of the audit: Responsible: Product; Language: English. Left out:"), ("ar", "هذا جزء من التدقيق فقط: الجهة المسؤولة: المنتج؛ اللغة: الإنجليزية.")):
             for document in (Composer(report, language).brief(), Composer(report, language).detailed()):
                 self.assertTrue(any(isinstance(b, d.Paragraph) and b.tone == "warning" and said(b.text).startswith(expected) for b in document.blocks))
+
+
+if __name__ == "__main__":
+    unittest.main()

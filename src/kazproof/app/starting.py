@@ -1,15 +1,29 @@
 """A folder for a first check, so that nobody has to write a project file from nothing."""
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+import os
 from pathlib import Path
 import re
+import stat
+import time
+import tomllib
+from typing import Any
+import unicodedata
 
-from ..domain.errors import InvalidInput
+from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import canonical, utc_text
-from ..project import parse_project
+from ..extract.documents import FOREIGN, PAGES, TRANSCRIBERS
+from ..permissions import apart, ending, parse_permissions
+from ..project import Project, load_project, parse_project
+from ..sources import select
+from ..sources.files import is_link
+from ..sources.manifest import media_type
+from ..storage.blobs import write_atomic
 from ..storage.store import Clock, system_clock
-from . import workspace
-from .outcome import Outcome, quoted
+from . import sample, workspace
+from .outcome import Outcome, count, quoted
 
 FILE = "project.toml"
 HEAD = """# What is checked, and against what. docs/FORMATS.md explains every key.
@@ -19,29 +33,17 @@ languages = {languages}
 
 # Everything is evaluated for this time. Add --as-of now to a command to use the present instead.
 as_of = {moment}
-
-# The documents to check. They are only read, never changed.
-[[sources]]
-id = "documents"
-kind = "files"
-root = "documents"
-role = "publication"
-{places}"""
-GOVERNING = """
-# The documents that decide what is right, such as a policy or a contract.
-[[sources]]
-id = "governing"
-kind = "files"
-root = "governing"
-role = "obligation"
-approval = "approved"
-{places}
+"""
+DOCUMENTS = "# The documents to check. They are only read, never changed."
+DECIDING = "# The documents that decide what is right, such as a policy or a contract."
+OUTSIDE = " They lie outside of this folder, and only a permission file says where."
+RULE = """
 [[rules]]
 id = "governing"
 question = "obligation"
 within = "all"
-authority = ["governing"]
-targets = ["documents"]
+authority = {authority}
+targets = {targets}
 require_approval = true
 """
 TERMS = """
@@ -51,34 +53,368 @@ TERMS = """
 # names = {{ {names} }}
 """
 SAMPLES = {"en": '["parcel", "parcels"]', "ar": '["طرد", "طرود"]'}
+PERMISSIONS = """# Which folders KazProof may read for the project {name}. It never writes there.
+# This file belongs to you and not to the project. docs/FORMATS.md explains every key.
+schema = 1
+project = {name}
+"""
+FOLDER = """
+[[folder]]
+source = {source}
+path = {path}
+"""
+LONGEST = 500  # characters of a path in a permission file
+_TAG = re.compile(r"([A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*)=(.+)", re.DOTALL)
+_DEVICE = re.compile(r"(?i)(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)")
+UNNAMED = "check"  # the project in a folder whose name has no letters or figures that an ID can have
+OBSTACLES = {
+    "written": "{path} holds a sign that cannot stand in a project, such as a line break, or it is too long. Rename the folder or name another one",
+    "relative": "{path} is no whole path, such as C:/work/docs or /home/kim/docs",
+    "network": "{path} lies on another computer. Name a folder on a drive of this one, a connected drive with a letter counts",
+    "missing": "there is no folder {path}",
+    "file": "{path} is a file, name the folder that holds it",
+    "closed": "{path} cannot be read by you, the system does not allow it",
+    "twice": "{path} is named twice",
+    "overlap": "{path} and {other} lie in each other. Every folder with documents needs a place of its own",
+    "around": "the new folder {other} would lie in {path}. KazProof writes there, so it needs a place outside of the documents",
+    "inside": "{path} lies in the new folder {other}. Name another place for the new folder",
+    "settings": "the permission file {other} would lie in {path}. Name a folder that holds only the documents",
+    "name": "{path} cannot be the name of a folder on every computer. Use letters, numbers, spaces and dashes",
+    "full": "{path} already holds something, name a new folder",
+}
 
 
-def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...] = (), governing: bool = False, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
-    """Make the folder with its project file, a place for the documents and an empty workspace."""
-    place = folder.absolute()
-    if place.is_file() or place.is_dir() and any(place.iterdir()):
-        raise InvalidInput(f"{folder.name} already holds something, name a new folder")
+@dataclass(frozen=True)
+class Place:
+    """A folder with documents that stays where it is. Without a language, the names of folders and files in it tell the language."""
+
+    path: Path
+    language: str | None = None
+
+
+@dataclass(frozen=True)
+class Obstacle:
+    """Why a folder cannot be used. `kind` is one of OBSTACLES, so that a page can say it in its own language."""
+
+    kind: str
+    path: Path
+    other: Path | None = None
+
+    def __str__(self) -> str:
+        return OBSTACLES[self.kind].format(path=self.path, other=self.other)
+
+
+def _ident(folder: str) -> str:
+    """The ID of a project that got no name: what an ID can hold of the name of its folder."""
+    return re.sub(r"[^A-Za-z0-9]+", "-", folder).strip("-").lower()[:128] or UNNAMED
+
+
+def name_of(project: str, folder: str) -> str:
+    """What people read as the name of a project. An ID cannot hold the letters of every folder, and then the folder says more than what is left of it."""
+    whole = folder.isascii() and re.search("[A-Za-z0-9]", folder)
+    return folder if folder and not whole and project == _ident(folder) else project
+
+
+def placed(text: str) -> Place:
+    """`PATH`, or `LANGUAGE=PATH` if everything in the folder is in one language."""
+    found = _TAG.fullmatch(text)
+    return Place(Path(found[2]), found[1]) if found else Place(Path(text))
+
+
+def reached(given: Path) -> Path | Obstacle:
+    """The folder that this path leads to, or why nothing can be read there. Nothing on another computer is asked, not even whether it exists."""
+    path = given.absolute()
+    if not _writable(path):
+        return Obstacle("written", given)
+    if path.drive.startswith("\\"):
+        return Obstacle("network", given)
+    try:
+        if ".." in path.parts or is_link(path.lstat()):  # A source is never a link itself, so the folder behind it is named.
+            path = path.resolve(strict=True)
+            if path.drive.startswith("\\"):
+                return Obstacle("network", given)
+        if not path.is_dir():
+            path.lstat()
+            return Obstacle("file", given)
+        with os.scandir(path) as listing:
+            next(listing, None)
+    except (FileNotFoundError, NotADirectoryError):
+        return Obstacle("missing", given)
+    except (OSError, RuntimeError, ValueError):
+        return Obstacle("closed", given)
+    return path
+
+
+def _straight(path: Path) -> Path:
+    """The whole path, without a step back in it."""
+    path = path.absolute()
+    return path.resolve() if ".." in path.parts and not path.drive.startswith("\\") else path
+
+
+def _writable(path: Path) -> bool:
+    """Whether it can stand in one line of a file."""
+    return len(str(path)) <= LONGEST and not any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in str(path))
+
+
+def obstacles(folders: Sequence[Path], place: Path | None = None, permissions: Path | None = None) -> list[Obstacle]:
+    """What speaks against reading these folders for a check in `place`. An empty list means that nothing does."""
+    found: list[Obstacle] = []
+    seen: list[tuple[Path, Path]] = []
+    if place is not None and (wrong := _new(place)):
+        found.append(wrong)
+        place = None if wrong.kind in ("network", "written", "name") else place
+    for given in folders:
+        path = reached(given)
+        if isinstance(path, Obstacle):
+            found.append(path)
+            continue
+        real = path.resolve()
+        for other, known in seen:
+            if real == known:
+                found.append(Obstacle("twice", given))
+            elif workspace.overlap(real, known):
+                found.append(Obstacle("overlap", given, other))
+        seen.append((given, real))
+        if place is not None and workspace.overlap(real, home := place.resolve()):
+            found.append(Obstacle("around" if home.is_relative_to(real) else "inside", given, place))
+        elif permissions is not None and permissions.resolve().is_relative_to(real):
+            found.append(Obstacle("settings", given, permissions))
+    return found
+
+
+def counted(path: Path, most: int = 20_000, seconds: float = 2.0) -> dict[str, Any]:
+    """How many files of a folder can be read as documents, by their names alone, and which languages these names tell. `more` tells that not everything was looked at."""
+    told, until, pending = {"documents": 0, "foreign": 0, "other": 0}, time.monotonic() + seconds, [path]
+    found: set[str] = set()
+    result = lambda more: {**told, "languages": sorted(found), "more": more}  # noqa: E731
+    while pending:
+        try:
+            with os.scandir(folder := pending.pop()) as listing:
+                within = {x.casefold() for x in folder.relative_to(path).parts}
+                for item in listing:
+                    info = item.stat(follow_symlinks=False)
+                    if stat.S_ISDIR(info.st_mode) and not is_link(info) and not select.ignored_directory(item.name, ()):
+                        pending.append(Path(item.path))
+                    elif stat.S_ISREG(info.st_mode) and not is_link(info):
+                        kind = media_type(item.name)
+                        told["documents" if kind in PAGES or kind in TRANSCRIBERS else "foreign" if kind in FOREIGN else "other"] += 1
+                        if kind in PAGES or kind in TRANSCRIBERS:
+                            found |= {x for x in SAMPLES if x in within or x in item.name.casefold().split(".")[1:-1]}  # As in the patterns of a new project.
+                    if sum(told.values()) >= most or time.monotonic() > until:
+                        return result(True)
+        except OSError:
+            continue  # The capture names every folder that it cannot read.
+    return result(False)
+
+
+def _new(place: Path) -> Obstacle | None:
+    """A folder that is empty or does not exist yet, with a name that every system can hold."""
+    if not _writable(place):
+        return Obstacle("written", place)
+    if place.drive.startswith("\\"):
+        return Obstacle("network", place)
+    if place.name != place.name.rstrip(" .") or re.search(r'[\\/:*?"<>|]', place.name) or _DEVICE.fullmatch(place.name.partition(".")[0].rstrip()):
+        return Obstacle("name", Path(place.name))
+    try:
+        if place.is_dir():
+            return Obstacle("full", place) if any(place.iterdir()) else None
+        if os.path.lexists(place):
+            return Obstacle("full", place)
+        above = next((p for p in place.parents if p.exists()), None)
+        return Obstacle("missing", place.parent) if above is None else Obstacle("file", above) if above.is_file() else None
+    except OSError:
+        return Obstacle("closed", place)
+
+
+def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...] = (), governing: bool = False, documents: Sequence[Place] = (), deciding: Sequence[Place] = (), permissions: Path | None = None,
+            example: bool = False, dry_run: bool = False, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
+    """Make the folder with its project file, a place for the documents and an empty workspace. Folders in `documents` and `deciding` stay where they are, and a permission file says where."""
+    place, named = _straight(folder), [*documents, *deciding]
+    if example and (named or languages or governing):
+        raise InvalidInput("the example brings its own documents and languages, name nothing else for it")
+    if bool(named) != (permissions is not None):
+        raise InvalidInput("name a new file with --permissions, outside of the project. It says where the folders lie, because a project may not say it" if named else "--permissions belongs to folders that stay where they are, name them with --documents or --decided-by")
+    permissions = _straight(permissions) if permissions else None
+    if found := obstacles([x.path for x in named], place, permissions):
+        raise InvalidInput(str(found[0]) if found[0].kind != "full" else f"{folder.name} already holds something, name a new folder")
+    if permissions is not None and os.path.lexists(permissions):
+        raise InvalidInput(f"{permissions.name} exists already, name a new permission file")
     if name is None:
-        name = re.sub(r"[^A-Za-z0-9]+", "-", place.name).strip("-").lower()[:128] or "check"
+        name = _ident(place.name)
+    moment = canonical(utc_text(clock()))
+    sources = [*_sources("documents", documents, True), *_sources("governing", deciding, governing)]
+    text = sample.PROJECT.format(name=canonical(name), moment=moment) if example else _project(name, tuple(languages) or ("en",), moment, sources)
+    project = parse_project(text.encode("utf-8"), place)  # A wrong name or language is refused before anything is made.
+    allowed = ""
+    if permissions is not None:
+        apart(permissions, place)
+        allowed = PERMISSIONS.format(name=canonical(name)) + "".join(_folder(ident, reached(x.path)) for ident, x in sources if x)
+        _readable(replace(project, permissions=parse_permissions(allowed.encode("utf-8"), name, place)), clock)
+    told = {"project": project.project, "folder": folder.name, "sources": [s.id for s in project.sources], "outside": [ident for ident, x in sources if x], "dry_run": dry_run}
+    if dry_run:
+        return Outcome("new", told, [f"Would make {folder.name} with a project file and an empty workspace. Nothing was written.", *_reading(sources)])
+    if permissions is not None:
+        permissions.parent.mkdir(parents=True, exist_ok=True)
+        _write(permissions, allowed)
+    try:
+        for source in project.sources:
+            if source.root is not None:
+                source.root.mkdir(parents=True)
+                for language in () if example else languages[1:]:
+                    (source.root / language).mkdir()
+        place.mkdir(parents=True, exist_ok=True)
+        for path, content in sample.FILES.items() if example else ():
+            (place / path).parent.mkdir(parents=True, exist_ok=True)
+            _write(place / path, content)
+        _write(place / FILE, text)
+    except BaseException:
+        if permissions is not None:
+            permissions.unlink(missing_ok=True)  # It allows something for a project that does not exist.
+        raise
+    workspace.init(place / FILE, actor=actor, clock=clock)
+    return Outcome("new", told, _next(folder, sources, languages, governing, permissions, example))
+
+
+def _write(path: Path, content: str) -> None:
+    """Only as a new file, and whole or not at all. Whatever appeared there in the meantime stays as it is."""
+    stream = path.open("x", encoding="utf-8", newline="\n")
+    try:
+        with stream:
+            stream.write(content)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+
+
+def _sources(name: str, given: Sequence[Place], here: bool) -> list[tuple[str, Place | None]]:
+    """IDs of sources. They say nothing about the names of the folders, because an ID stands in every report."""
+    return [(name if n == 1 else f"{name}-{n}", x) for n, x in enumerate(given, 1)] or ([(name, None)] if here else [])
+
+
+def _project(name: str, languages: tuple[str, ...], moment: str, sources: Sequence[tuple[str, Place | None]]) -> str:
     more = languages[1:]
     places = "# Pages are in the first language. These are in another one.\nlocales = { " + ", ".join(f'{x} = ["**/{x}/**", "**/*.{x}.*"]' for x in more) + " }\n" if more else ""
-    names = ", ".join(x + " = " + SAMPLES.get(x, '["…"]') for x in languages)
-    text = (HEAD + (GOVERNING if governing else "") + (TERMS if more else "")).format(name=canonical(name), languages=canonical(list(languages or ("en",))), moment=canonical(utc_text(clock())), places=places, names=names)
-    project = parse_project(text.encode("utf-8"), place)  # A wrong name or language is refused before anything is made.
+    text, told = HEAD.format(name=canonical(name), languages=canonical(list(languages)), moment=moment), ""
+    for ident, place in sources:
+        decides = ident.startswith("governing")
+        about = (DECIDING if decides else DOCUMENTS) + (OUTSIDE if place else "")
+        text += ("\n" + about if about != told else "") + f'\n[[sources]]\nid = "{ident}"\nkind = "files"\n' + ("elsewhere = true" if place else f'root = "{ident}"') + "\n"
+        text += 'role = "obligation"\napproval = "approved"\n' if decides else 'role = "publication"\n'
+        text += f"language = {canonical(place.language)}\n" if place and place.language else places
+        told = about
+    if authority := [x for x, _ in sources if x.startswith("governing")]:
+        text += RULE.format(authority=canonical(authority), targets=canonical([x for x, _ in sources if x not in authority]))
+    return text + (TERMS.format(names=", ".join(x + " = " + SAMPLES.get(x, '["…"]') for x in languages)) if more else "")
+
+
+def _folder(source: str, path: Path | Obstacle) -> str:
+    if isinstance(path, Obstacle):
+        raise InvalidInput(str(path))
+    return FOLDER.format(source=canonical(source), path=canonical(path.as_posix()))
+
+
+def _readable(project: Project, clock: Clock) -> None:
+    """The same question that a capture asks first."""
     for source in project.sources:
-        source.root.mkdir(parents=True)
-        for language in more:
-            (source.root / language).mkdir()
-    (place / FILE).write_text(text, encoding="utf-8", newline="\n")
-    workspace.init(place / FILE, actor=actor, clock=clock)
-    lines = [f"Made {folder.name} with a project file and a folder for the documents.", "", f"1. Copy the documents to check into {folder / 'documents'}"]
-    if governing:
-        lines.append(f"   and those that decide what is right into {folder / 'governing'}")
-    if more:
-        lines.append(f"   Those in {' and '.join(more)} belong into {'the folder' if len(more) == 1 else 'folders'} of that name inside. Everything else counts as {languages[0]}")
-    lines += ["2. Compare what they say:", f"   {_command('compare', folder)}", "3. Evaluate it:", f"   {_command('audit', folder)}", "4. See the result in your browser:", f"   {_command('dashboard', folder)} --open"]
-    return Outcome("new", {"project": project.project, "folder": folder.name, "sources": [s.id for s in project.sources]}, lines)
+        workspace.located(project, source, clock())
+
+
+def _reading(sources: Iterable[tuple[str, Place | None]]) -> list[str]:
+    return [f"{ident} is read in {x.path} and never changed" for ident, x in sources if x]
+
+
+def _next(folder: Path, sources: Sequence[tuple[str, Place | None]], languages: tuple[str, ...], governing: bool, permissions: Path | None, example: bool) -> list[str]:
+    more, allowed = languages[1:], f" --permissions {quoted(permissions)}" if permissions else ""
+    lines = [f"Made {folder.name} with " + ("an invented library and its project file." if example else "a project file." if all(x for _, x in sources) else "a project file and a folder for the documents."), ""]
+    steps = []
+    if not example and (here := [ident for ident, x in sources if x is None]):
+        steps.append(f"Copy the {'documents to check' if here[0] == 'documents' else 'documents that decide what is right'} into {folder / here[0]}")
+        if here[1:]:
+            steps[0] += f"\n   and those that decide what is right into {folder / 'governing'}"
+        if more:
+            steps[0] += f"\n   Those in {' and '.join(more)} belong into {'the folder' if len(more) == 1 else 'folders'} of that name inside. Everything else counts as {languages[0]}"
+    steps += [f"Compare what they say:\n   {_command('compare', folder)}{allowed}", f"Evaluate it:\n   {_command('audit', folder)}{allowed}", f"See the result in your browser:\n   {_command('dashboard', folder)} --open"]
+    return lines + _reading(sources) + [line for n, step in enumerate(steps, 1) for line in f"{n}. {step}".split("\n")]
 
 
 def _command(name: str, folder: Path) -> str:
     return f"kazproof {name} {quoted(folder / FILE)}"
+
+
+def permit(config: Path, folders: Mapping[str, Path], permissions: Path, *, clock: Clock = system_clock) -> Outcome:
+    """Say in a permission file where sources lie. An end that is still ahead stays, and everything else that the file allows stays word by word."""
+    project = load_project(config)
+    base, outside = config.resolve().parent, {s.id for s in project.sources if s.elsewhere}
+    if not folders:
+        raise InvalidInput("name at least one folder with --folder SOURCE=PATH")
+    if unknown := next((x for x in folders if x not in outside), None):
+        raise InvalidInput(f"{unknown} is no source with elsewhere = true" + (f", those are {', '.join(sorted(outside))}" if outside else ". This project has none"))
+    places: dict[str, Path] = {}
+    for source, given in folders.items():
+        path = reached(given)
+        if isinstance(path, Obstacle):
+            raise InvalidInput(str(path))
+        places[source] = path
+    permissions = _straight(permissions)
+    apart(permissions, base)
+    raw = _stands(permissions)
+    try:
+        before = PERMISSIONS.format(name=canonical(project.project)) if raw is None else raw.decode("utf-8-sig")
+    except ValueError:
+        raise InvalidInput("cannot read the permission file") from None
+    ends = {x.source: ending(x.until) for x in parse_permissions(before.encode("utf-8"), project.project, base).folders if x.source in places and x.until is not None and x.until > clock()}
+    after = _without(before, places).rstrip("\n") + "\n" + "".join(_folder(k, v) + (f"until = {canonical(ends[k])}\n" if k in ends else "") for k, v in places.items())
+    allowed = parse_permissions(after.encode("utf-8"), project.project, base)
+    for inside in places.values():
+        if permissions.resolve().is_relative_to(inside.resolve()):
+            raise InvalidInput(str(Obstacle("settings", inside, permissions)))
+    if missing := outside - {x.source for x in allowed.folders}:  # The others can be named later. Until then only these are looked at.
+        project = replace(project, sources=tuple(s for s in project.sources if s.id not in missing))
+    _readable(replace(project, permissions=allowed), clock)
+    permissions.parent.mkdir(parents=True, exist_ok=True)
+    if _stands(permissions) != raw:
+        raise Conflict("the permission file was changed by somebody else at the same time. Nothing was written, try again")
+    write_atomic(permissions, after.encode("utf-8"))
+    return Outcome("permit", {"project": project.project, "sources": sorted(places), "missing": sorted(missing)},
+                   [f"{count(len(places), 'folder')} may be read now, never changed.", *(f"The permission for {k} ends on {v}, as before" for k, v in sorted(ends.items())), *(f"{x} has no folder yet" for x in sorted(missing))])
+
+
+def _stands(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise InvalidInput("cannot read the permission file") from None
+
+
+def _without(text: str, sources: Iterable[str]) -> str:
+    """The file without the folders of these sources. If it is written in a way that this cannot take apart, nothing is changed."""
+    kept, sources = [], set(sources)
+    for part in re.split(r"(?m)^(?=[ \t]*\[)", text):
+        if part.lstrip().startswith("[[") and _sources_of(part) & sources:
+            lines = part.splitlines(keepends=True)
+            last = max(n for n, x in enumerate(lines) if x.strip() and not x.lstrip().startswith("#"))
+            rest = "".join(lines[last + 1:])  # Remarks behind it belong to what follows.
+            part = rest if rest.strip() else ""
+        kept.append(part)
+    left = "".join(kept)
+    wanted = tomllib.loads(text)
+    if "folder" in wanted:
+        wanted["folder"] = [x for x in wanted["folder"] if x["source"] not in sources]
+    found = _loaded(left)
+    if found is None or {"folder": [], **found} != {"folder": [], **wanted}:
+        raise InvalidInput("this permission file is written in a way that only you can change. Write the folders into it yourself")
+    return left
+
+
+def _loaded(text: str) -> dict | None:
+    try:
+        return tomllib.loads(text)
+    except ValueError:
+        return None
+
+
+def _sources_of(part: str) -> set[str]:
+    rows = (_loaded(part) or {}).get("folder")
+    return {x["source"] for x in rows if isinstance(x.get("source"), str)} if isinstance(rows, list) else set()

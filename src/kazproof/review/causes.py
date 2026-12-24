@@ -96,7 +96,14 @@ def stated(store: Store, found: r.Finding, first: r.Decision) -> Mechanism:
     unit = claim.predicate.unit if claim.predicate else None
     seen = {_seen(store, e, unit) for e in evidence} if all(_valued(e.observed) for e in evidence) else set()
     remedy = found.suggested_fix or _remedy(found, seen)
-    return Mechanism(digest(["statement", rests, said, fix, case]), found.title, first.reason, remedy, claim.scope)
+    return Mechanism(digest(["statement", rests, said, fix, case]), found.title, _wrong(store, found, first), remedy, claim.scope)
+
+
+def _wrong(store: Store, found: r.Finding, answer: r.Decision) -> str:
+    """What was wrong. When the newest answer agrees, its reason tells nothing about the mistake, and the last one that disagreed does."""
+    if answer.verdict in ("contradicted", "conflict"):
+        return answer.reason
+    return next((x.reason for x in reversed(list(store.history(answer.id))) if x.verdict in ("contradicted", "conflict")), found.actual or answer.reason)
 
 
 def _alone(found: r.Finding, claim: r.Claim | None = None) -> Mechanism:

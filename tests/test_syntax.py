@@ -45,7 +45,19 @@ def unused(tree: ast.Module) -> list[str]:
     return sorted(names - {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} - quoted)
 
 
+def starts(source: str) -> bool:
+    """Whether a test file runs its tests when somebody starts it by its path, after everything in it is defined."""
+    last = ast.parse(source).body[-1:]
+    return bool(last) and ast.unparse(last[0]).startswith("if __name__ == '__main__':\n") and "unittest.main()" in ast.unparse(last[0])
+
+
 class SyntaxTests(unittest.TestCase):
+    def test_every_test_file_runs_by_its_path(self):
+        self.assertEqual([p.name for p in sorted((ROOT / "tests").glob("test_*.py")) if not starts(p.read_text(encoding="utf-8"))], [])
+        self.assertTrue(starts("import unittest\nif __name__ == \"__main__\":\n    unittest.main()\n"))
+        for wrong in ("", "import unittest\n", "if __name__ == '__main__':\n    pass\n", "if __name__ == '__main__':\n    unittest.main()\nclass Later: pass\n"):
+            self.assertFalse(starts(wrong), wrong)
+
     def test_every_import_is_used(self):
         wrong = [f"{p.relative_to(ROOT).as_posix()} {x}" for folder in ("src", "tools", "tests") for p in sorted((ROOT / folder).rglob("*.py")) if p.name != "__init__.py" for x in unused(ast.parse(p.read_text(encoding="utf-8")))]
         self.assertEqual(wrong, [])
@@ -67,3 +79,7 @@ class SyntaxTests(unittest.TestCase):
             self.assertEqual(newer_strings(text + "\n"), [], text)
         for text in ("f'{a['x']}'", "f\"{'\\n'.join(a)}\"", "f\"{f\"{a}\"}\"", "f'{a\n}'", "f\"{a.get(b, '[\"x\"]')}\"", "f\"{f'a\"{b}'}\"", "f\"{f'a\\n{b}'}\""):
             self.assertEqual(newer_strings(text + "\n"), [1], text)
+
+
+if __name__ == "__main__":
+    unittest.main()

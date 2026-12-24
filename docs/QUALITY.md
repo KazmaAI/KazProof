@@ -98,6 +98,7 @@ This builds a release from the last commit in a temporary folder and tries it th
 | build, same bytes again | Only committed files are used, and a second build gives the same bytes |
 | checksums, origin | `SHA256SUMS` and `release.json` fit the files, and every file is the one of the commit |
 | package | It holds only files of KazProof, imports only the standard library, requires no package, and carries the mark that makes a public index refuse it |
+| setup for Windows | It begins with the script of this version, holds the package of this release, and nothing else that runs but files of that package |
 | guides | They hold only pages and samples, and every link leads to a place in them |
 | private texts | No keys, addresses, personal paths, internal hosts or names of authors, users or computers |
 | installation, first guide | The lines of [Your first audit](FIRST-STEPS.md) install it into an environment of its own, and every command there gives the output of the page |
@@ -105,7 +106,7 @@ This builds a release from the last commit in a temporary folder and tries it th
 | upgrade and return | A workspace of the previous version is upgraded. The older program refuses the newer data and goes on with the backup |
 | removal | Nothing is left behind, and the project and its history stay |
 
-`python -B tools/release.py build --output FOLDER` writes the four files of a release: the package, the guides with their samples, `release.json` with the commit, and `SHA256SUMS`. `python -B tools/release.py check FOLDER --previous OLDER` repeats the checks on another computer, without Git or setuptools.
+`python -B tools/release.py build --output FOLDER` writes the five files of a release: the package, the setup for Windows, the guides with their samples, `release.json` with the commit, and `SHA256SUMS`. `python -B tools/setup_file.py --output FOLDER` writes only the setup for Windows and its checksum. `python -B tools/icon.py` draws its icon after a change of the mark. `python -B tools/release.py check FOLDER --previous OLDER` repeats the checks on another computer, without Git or setuptools.
 
 ## Release checklist
 

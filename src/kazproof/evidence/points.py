@@ -119,7 +119,7 @@ def key(point: Point) -> str:
 
 
 def point_from(data: Mapping[str, Any]) -> Point:
-    return Point(**{**data, **{k: tuple(data.get(k, ())) for k in ("heading", "rests")}})
+    return Point(**{"text": "", **data, **{k: tuple(data.get(k, ())) for k in ("heading", "rests")}})
 
 
 def points_of(observed: Mapping[str, Any]) -> list[Point]:

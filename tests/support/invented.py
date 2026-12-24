@@ -83,7 +83,7 @@ def report(findings: int = 72, places: int = 2, sources: int = 3, *, complete: b
         mine = [f for f in built["findings"] if f.cause == ident]
         status, state = (("confirmed", "awaiting_verification"), ("disputed", ""), ("confirmed", "proposed"), ("confirmed", "applied"), ("resolved", "verified"))[number - 1]
         done = view.Correction(f"fix:{number}", state, text(number, "summary"), (mine[0].places[0],) if state == "applied" else (), text(number, "editor"), text(number, "approver") if number != 3 else "", text(number, "verifier") if state == "verified" else "",
-                               text(number, "found")) if state else None
+                               text(number, "found"), tuple(view.Rewording(p, text(k, "before"), text(k, "after")) for k, p in enumerate(mine[0].places, number * 10))) if state else None
         built["causes"].append(view.Cause(ident, text(1, "cause") if number == 1 else text(number, "cause"), text(2, "mechanism"), text(3, "remedy"), "docs", status, tuple(f.id for f in mine), (names[0],), (None, "new", "reopened", None, "resolved")[number - 1] if compared else None, done))
     if findings:
         for n, verdict in enumerate(VERDICTS):
