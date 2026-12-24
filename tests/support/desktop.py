@@ -122,7 +122,7 @@ def wheel(more: bytes = b"") -> bytes:
 
 # A desktop that nobody sees --------------------------------------------------------------------
 
-HIDDEN = "kazproof-tests"
+HIDDEN = f"kazproof-tests-{os.getpid()}"  # one for each run, so that no test finds the window of another
 
 
 def _desktop() -> ctypes.c_void_p:
