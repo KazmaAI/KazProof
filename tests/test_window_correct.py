@@ -821,6 +821,10 @@ class PageTests(CorrectCase):
             self.assertNotIn("Lee", page.text(".content [data-person]"))
             self.assertIn(saved, page.text("#said"))
             self.assertEqual(page.js("document.querySelector('.item textarea').value"), "Words of my own")
+            page.fill("#person", "")
+            page.wait("[...document.querySelectorAll('.content [data-person]')].every((x) => x.offsetParent === null)")  # No sentence about a person without a name.
+            page.fill("#person", "Mona")
+            page.wait("document.querySelector('.content [data-person]').innerText.includes('Mona')")
             self.calm()
 
     def test_signs_that_turn_a_text_around(self):

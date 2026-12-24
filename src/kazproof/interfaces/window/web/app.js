@@ -331,7 +331,7 @@ function open(yes) {
 
 // Pages -------------------------------------------------------------------------------------------------
 const heights = new Map();
-const named = () => { for (const x of at("page").querySelectorAll("[data-person]")) x.textContent = app.t(x.dataset.person, { person: app.person }); };
+const named = () => { for (const x of at("page").querySelectorAll("[data-person]")) { x.textContent = app.t(x.dataset.person, { person: app.person }); x.hidden = !app.person; } };
 
 let last = null, read = 0, typed = false; // typed: whether somebody has written something on this page
 // The boxes at the lower edge cover nothing for good. The page and the buttons that stay at the edge get as much room below them as the boxes take.

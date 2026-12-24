@@ -29,7 +29,7 @@
  "app.person": "Your name",
  "app.person.about": "It stays beside each of your decisions.",
  "app.person.saved": "Your name is saved.",
- "app.person.typed": "Your name is saved. What you typed is still here. Open the page again after that, so that every button follows the new name.",
+ "app.person.typed": "Your name is saved. What you typed is still here. When you are done with it, open the page again. Then every button follows the new name.",
  "app.places": "Places",
  "app.project": "Open project",
  "app.changeproject": "Change the project",
