@@ -12,12 +12,17 @@ import queue
 import struct
 import sys
 import threading
-import tkinter as tk
-from tkinter import font, messagebox, ttk
+import zipfile
 from typing import Any
 
 from . import program, setup
 from .computer import Computer, here
+
+try:
+    import tkinter as tk
+    from tkinter import font, messagebox, ttk
+except ImportError:  # Some systems bring Python without it. Only Windows needs this window, and `__main__` of the setup file has looked.
+    pass
 
 THEMES = {
     "dark": {"INK": "#EEF3FB", "MUTED": "#9FB0C9", "ACCENT": "#2563EB", "ACCENT_DARK": "#1D4ED8", "BRAND": "#8AB8FF", "PAGE": "#0E1626", "SHELL": "#121B2E", "LINE": "#1E2D4A", "SOFT": "#1B2945",
@@ -108,8 +113,12 @@ class Window:
     def end(self) -> str:
         return "left" if self.language == "ar" else "right"
 
+    def turned(self, text: str) -> str:
+        """Each line in Arabic has to say that it runs from right to left, or a word in Latin letters would stand in the wrong place."""
+        return f"\u202b{text}\u202c" if self.language == "ar" else text
+
     def lines(self, text: str, kind: str, width: int) -> str:
-        """Broken into lines here and not by Tk. Each line in Arabic has to say that it runs from right to left, or a word in Latin letters would stand in the wrong place."""
+        """Broken here and not by Tk, so that every line can say its direction. A sign from another font does not belong into a text, because Tk draws it as a piece of its own."""
         if self.language != "ar" or kind == "mono":
             return text
         done, line, measure = [], "", self.fonts[kind].measure
@@ -119,7 +128,7 @@ class Window:
                 line = word
             else:
                 line = f"{line} {word}".strip()
-        return "\n".join(f"\u202b{x}\u202c" for x in (*done, line))
+        return "\n".join(map(self.turned, (*done, line)))
 
     def label(self, parent: tk.Misc, text: str, kind: str = "text", ink: str = "INK", shell: bool = False, room: int = 0, **pack: Any) -> tk.Label:
         width = int(WIDTH * self.scale) - 56 - room
@@ -133,7 +142,7 @@ class Window:
         for child in self.root.winfo_children():
             child.destroy()
         self.style()
-        self.root.title(self.t("windows.setup"))
+        self.root.title(self.turned(self.t("windows.setup")))
         head = tk.Frame(self.root, background=self.colors["SHELL"])
         head.pack(fill="x")
         icon = self.package.icon if self.package else b""
@@ -173,7 +182,7 @@ class Window:
         self.draw()
 
     def button(self, name: str, act: Callable[[], None], *, primary: bool = False, at_start: bool = False) -> ttk.Button:
-        made = ttk.Button(self.foot, text=self.t(name), command=act, style="Primary.TButton" if primary else "TButton")
+        made = ttk.Button(self.foot, text=self.turned(self.t(name)), command=act, style="Primary.TButton" if primary else "TButton")
         made.pack(side=self.start if at_start else self.end, padx=(8, 0) if self.end == "right" and not at_start else (0, 8))
         if primary:
             made.focus_set()
@@ -297,7 +306,10 @@ class Window:
 
     def refused(self, problem: setup.Refused, title: str, again: Callable[[], None] | None) -> None:
         self.heading(self.t(title))
-        self.label(self.body, f"✕ {problem.told(self.language)}", ink="ERROR", pady=(8, 2))
+        line = tk.Frame(self.body, background=self.colors["PAGE"])
+        line.pack(fill="x", pady=(8, 2))
+        self.label(line, "✕", "head", "ERROR", side=self.start, fill="none", anchor="n", padx=(0, 8) if self.start == "left" else (8, 0))
+        self.label(line, problem.told(self.language), ink="ERROR", side=self.start, room=30)
         if problem.detail:
             self.label(self.body, problem.detail, "mono")
         left = getattr(problem, "left", [])
@@ -359,13 +371,21 @@ def main(file: Path, argv: list[str] | None = None, *, computer: Computer | None
     given = sys.argv[1:] if argv is None else argv
     sharp()
     root = tk.Tk()
+    root.withdraw()
     try:
         os.chdir(Path.home())  # Windows deletes no folder that a program works in.
         for language, _ in LANGUAGES:
             setup.texts(language)  # The removal deletes the file that holds them.
-        Window(root, computer or here(), setup.Package.read(file), removing="--remove" in given)
+        found = computer or here()
+        try:
+            package = setup.Package.read(file)
+        except zipfile.BadZipFile:
+            messagebox.showerror("KazProof", setup.say(program.language(found.settings), "windows.damaged"), parent=root)
+            return 1
+        Window(root, found, package, removing="--remove" in given)
     except Exception as problem:
         messagebox.showerror("KazProof", f"{type(problem).__name__}: {problem}", parent=root)
         return 1
+    root.deiconify()
     root.mainloop()
     return 0

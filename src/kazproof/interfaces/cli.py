@@ -9,6 +9,8 @@ from pathlib import Path
 import signal
 import sys
 import threading
+import time
+from typing import Any
 
 from .. import __version__
 from ..app import find, focus, summary
@@ -235,22 +237,20 @@ def window(args: argparse.Namespace) -> int:
 
     place, computer = home.folder(), here()
 
-    def bring(address: str) -> int:
-        """The window of its own, or the usual browser. The number of the program, if there is one."""
+    def bring(address: str, facts: dict[str, Any]) -> bool:
+        """Open the window of its own or the usual browser, and note which program shows it."""
         if args.window and (number := program.own_window(computer, address)):
-            return number
+            program.note(place, **{**facts, "opened": time.time(), "browsers": [*facts.get("browsers", []), number][-9:]})  # A browser that runs already takes the page over, and the new number is gone.
+            return True
         if not show_address(address) and args.window:
             raise InvalidInput("no browser could be started")  # Whoever asked for a window may see no console.
-        return 0
+        return False
 
     def show(address: str) -> None:
         emit(f"KazProof is open at {address}\nThis address works only on this computer and until the window ends. Press Ctrl+C here to end it.")
         facts = {"port": served.port, "secret": served.secret}
-        program.note(place, **facts)
-        if args.no_browser:
-            return
-        if number := bring(served.address(page)):
-            program.note(place, **facts, browser=number)
+        program.note(place, **facts, opened=time.time() if args.window else 0)
+        if not args.no_browser and bring(served.address(page), facts):
             late = threading.Timer(LATE, lambda: served.entered or show_address(served.address(page)))  # An installed browser can still refuse to open a window.
             late.daemon = True
             late.start()
@@ -259,13 +259,11 @@ def window(args: argparse.Namespace) -> int:
         """KazProof runs already. This start only brings its window, and ends."""
         found = program.running(place, server.knock, str(project) if project else "")
         if found is None:
-            raise Conflict("KazProof runs already and gives no answer. Wait a minute and start it again. If that does not help, sign out of the computer and in again")
+            raise Conflict("KazProof runs already and gives no answer. Wait two minutes and start it again. If that does not help, sign out of the computer and in again")
         address, facts = found
         emit(f"KazProof is open already{f' at {address}' if args.no_browser else ', its window comes up'}")
-        if args.no_browser or args.window and not project and program.bring_forward(facts.get("browser", 0)):
-            return 0
-        if number := bring(address):
-            program.note(place, **{**facts, "browser": number})
+        if not args.no_browser and not (args.window and not project and program.forward(place)):
+            bring(address, program.noted(place) or facts)
         return 0
     only = program.Only(place)
     try:

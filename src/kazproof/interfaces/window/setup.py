@@ -23,7 +23,8 @@ This module and `computer.py` use the standard library only, because the setup f
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 import json
 import os
@@ -37,7 +38,7 @@ from typing import Any
 import zipfile
 
 from .computer import EXPANDED, NUMBER, TEXT, Computer
-from .program import FILES, MODULE, PROFILE, STARTED
+from .program import FILES, MODULE, PROFILE, STARTED, Only
 
 NAME, LIST, VERSION = "KazProof", "installed.json", 1
 KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\KazProof"
@@ -60,7 +61,7 @@ class Refused(Exception):
         return say(language, self.name, **self.values)
 
     def __str__(self) -> str:
-        return f"{self.told('en')}{': ' if self.detail else ''}{self.detail}"
+        return f"{self.told('en')} {self.detail}".strip()
 
 
 class Failed(Refused):
@@ -223,7 +224,13 @@ class Work:
 
     def value(self, computer: Computer, key: str, name: str, value: Any, kind: int) -> None:
         former = computer.registry.read(key, name)
-        self.back.append((f"{key}\\{name}", lambda: computer.registry.write(key, name, *former) if former else computer.registry.drop(key, name)))
+
+        def back() -> None:
+            if former is None:
+                computer.registry.drop(key, name)
+            elif computer.registry.read(key, name) != former:
+                computer.registry.write(key, name, *former)
+        self.back.append((f"{key}\\{name}", back))
         computer.registry.write(key, name, value, kind)
 
 
@@ -317,7 +324,7 @@ def attach(computer: Computer, part: str) -> None:
         raise Refused("windows.source")
     if stored(computer):
         raise Refused("windows.store")
-    if part in ("menu", "desktop") and (not runs.windowed.is_file() or computer.run([runs.windowed.with_name("python.exe"), *STARTED[:2], "-c", f"import {MODULE}"])[0]):
+    if part in ("menu", "desktop") and (not runs.windowed.is_file() or computer.run([runs.windowed.with_name("python.exe"), *STARTED[:2], "-X", "utf8", "-c", f"import {MODULE}"])[0]):
         raise Refused("windows.nostart", runs.windowed)
     found = listing(computer) or Listing(way, "", (), True)
     work = Work()
@@ -415,8 +422,20 @@ def check(computer: Computer) -> None:
         raise Refused("windows.occupied", computer.programs)
 
 
-def _busy(old: Path, new: Path) -> None:
-    """Windows does not move a folder with a running program in it. So this is also the question whether KazProof is open."""
+@contextmanager
+def _alone(computer: Computer) -> Iterator[Only]:
+    """Not while the window is open, and nobody can open it meanwhile. Windows would let us move the folder of a program that runs, and its window would then lose its pages."""
+    only = Only(computer.settings)
+    if only.path.is_file() and not only.take():
+        raise Refused("windows.open")
+    try:
+        yield only
+    finally:
+        only.give_back()
+
+
+def _move(old: Path, new: Path) -> None:
+    """Windows refuses this if a program has a file of the folder open."""
     try:
         patiently(lambda: old.rename(new) and None)
     except PermissionError:
@@ -438,6 +457,11 @@ def _repair(computer: Computer) -> None:
 def install(computer: Computer, package: Package, wish: Wish = Wish(), tell: Tell = lambda step: None) -> None:
     """Every step or none."""
     check(computer)
+    with _alone(computer):
+        _install(computer, package, wish, tell)
+
+
+def _install(computer: Computer, package: Package, wish: Wish, tell: Tell) -> None:
     at, work, step = Layout(computer), Work(), "folder"
 
     def begin(name: str) -> None:
@@ -457,7 +481,7 @@ def install(computer: Computer, package: Package, wish: Wish = Wish(), tell: Tel
         found = listing(computer)
         work.file(at.list, _written(Listing(SETUP, package.version, tuple(p for p in PARTS if p in (*wish.parts, *(found.parts if found else ()))), False)))
         if at.env.exists():
-            _busy(at.env, at.before)
+            _move(at.env, at.before)
             work.back.append((str(at.before), lambda: patiently(lambda: at.before.rename(at.env) and None)))
         begin("env")
         work.back.append((str(at.env), lambda: away(at.env)))
@@ -470,7 +494,7 @@ def install(computer: Computer, package: Package, wish: Wish = Wish(), tell: Tel
         begin("try")
         if package.version not in (told := ran([at.python, *STARTED[:2], "-X", "utf8", "-m", "kazproof", "--version"])):
             raise OSError(f"{told.strip()!r} instead of {package.version}")
-        ran([at.python, *STARTED[:2], "-c", f"import {MODULE}, kazproof.interfaces.window.server"])
+        ran([at.python, *STARTED[:2], "-X", "utf8", "-c", f"import {MODULE}, kazproof.interfaces.window.server"])
         begin("keep")
         work.file(at.keep, package.whole)
         work.file(at.icon, package.icon)
@@ -549,10 +573,14 @@ def removal(computer: Computer, settings: bool = False) -> dict[str, list[Line]]
 
 def remove(computer: Computer, settings: bool = False, tell: Tell = lambda step: None) -> list[str]:
     """Delete the parts of the list. Returns what could not be deleted, or is not ours. The entry in the installed apps goes last, so that a removal that did not end can be repeated."""
-    at, found = Layout(computer), listing(computer)
-    if found is None:
+    if (found := listing(computer)) is None:
         raise Refused("windows.nothing")
-    left: list[str] = []
+    with _alone(computer) as only:
+        return _remove(computer, found, settings, tell, only)
+
+
+def _remove(computer: Computer, found: Listing, settings: bool, tell: Tell, only: Only) -> list[str]:
+    at, left = Layout(computer), []
 
     def attempt(what: object, act: Callable[[], None]) -> None:
         try:
@@ -562,7 +590,7 @@ def remove(computer: Computer, settings: bool = False, tell: Tell = lambda step:
     tell("env")
     if at.env.exists():
         away(at.gone)
-        _busy(at.env, at.gone)
+        _move(at.env, at.gone)
     for folder in (at.gone, at.before):
         attempt(folder, lambda folder=folder: away(folder))
     tell("menu")
@@ -571,9 +599,10 @@ def remove(computer: Computer, settings: bool = False, tell: Tell = lambda step:
             attempt(part, lambda part=part: _drop(computer, part))
     if settings:
         tell("settings")
+        only.give_back()  # It holds one of these files.
         for name in FILES:
             path = computer.settings / name
-            attempt(path, lambda path=path, name=name: away(path) if name == PROFILE else path.unlink(missing_ok=True))
+            attempt(path, lambda path=path, name=name: away(path) if name == PROFILE else patiently(lambda: path.unlink(missing_ok=True)))
         attempt(computer.settings, lambda: _empty(computer.settings))
     if left:
         put(at.list, _written(replace(found, done=False)))

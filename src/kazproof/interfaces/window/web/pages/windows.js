@@ -1,7 +1,7 @@
 // KazProof as a program of this computer: how it came here, and what starts it. The server knows it, this page only shows it.
 import { button, card, code, command, confirm, el, facts, head, icon, muted, primary, row, state, text, title } from "../parts.js";
 
-const PARTS = [["start-menu", "menu", "window"], ["desktop", "desktop", "look"], ["command", "command", "terminal"]]; // word of the console, name of the texts, drawing
+const PARTS = [["start-menu", "menu", "list"], ["desktop", "desktop", "window"], ["command", "command", "terminal"]]; // word of the console, name of the texts, drawing
 
 async function show(root, app) {
   const { t } = app, body = el("div");
@@ -16,9 +16,9 @@ async function show(root, app) {
 
   function part(now, word, name, drawing) {
     const there = now.parts[word], other = word === "command" && !there && now.command;
-    const act = there ? button(t(`windows.here.${name}.remove`), app.attempt(() => change("remove", word, name))) : primary(t(`windows.here.${name}.add`), app.attempt(() => change("add", word, name, now.places[word])));
+    const act = there ? button(t(`windows.here.${name}.remove`), app.attempt(() => change("remove", word, name))) : (word === "start-menu" ? primary : button)(t(`windows.here.${name}.add`), app.attempt(() => change("add", word, name, now.places[word])));
     return el("section", { class: "card", data: { part: word } }, el("h3", {}, icon(drawing), " ", t(`windows.here.${name}`)),
-      el("p", {}, state(there ? "ok" : other ? "ok" : "off", t(`windows.here.${name}.${there ? "yes" : other ? "other" : "no"}`))), other ? el("p", {}, code(now.command)) : null, muted(t(`windows.here.${name}.about`)), row(act));
+      el("p", {}, state(there || other ? "ok" : "off", t(`windows.here.${name}.${there ? "yes" : other ? "other" : "no"}`))), other ? el("p", {}, code(now.command)) : null, muted(t(`windows.here.${name}.about`)), row(act));
   }
 
   async function change(what, word, name, place) {

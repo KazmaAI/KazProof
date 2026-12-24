@@ -4,7 +4,6 @@ if (once) {
   let told = {};
   try { told = await (await fetch("/api/enter", { method: "POST", body: JSON.stringify({ once }) })).json(); }
   catch (problem) { console.warn(problem); } // The first question of the page says what is wrong.
-  given.delete("once");
   if (told.ok) given.set("key", told.key);
   history.replaceState(null, "", told.ok ? `/#${given}` : `/#${given.get("page") || "/"}`);
 }

@@ -30,6 +30,8 @@ from .computer import APPS, Computer, settings
 LOCK, NOTE, LOG, PROFILE = "window.lock", "running.json", "window.log", "browser"
 FILES = ("window.json", LOCK, NOTE, LOG, PROFILE)  # everything that the window keeps in its settings folder
 IDLE = "5"  # minutes that the server waits for a page after the window was closed
+COMING = 10.0  # seconds in which a browser usually shows its window
+HERE = "127.0.0.1"
 LARGE = 200_000  # bytes of the log, then it begins anew
 MODULE = "kazproof.interfaces.window.program"
 STARTED = ("-E", "-P", "-m", MODULE)  # neither variables of the computer nor files of the folder it was started in change what is loaded
@@ -68,9 +70,9 @@ def own_window(computer: Computer, address: str) -> int | None:
         return None
 
 
-def bring_forward(number: int) -> bool:
-    """Show the open window of the browser with this number. Its title has to be ours as well, because the number can belong to another program by now."""
-    if os.name != "nt" or not number:
+def bring_forward(numbers: list[int]) -> bool:
+    """Show the open window of one of these browser programs, and say whether there is one. Its title has to fit as well, because a number can belong to another program by now."""
+    if os.name != "nt" or not numbers:
         return False
     import ctypes
     from ctypes import wintypes
@@ -79,9 +81,9 @@ def bring_forward(number: int) -> bool:
     def look(window: int, _: int) -> bool:
         owner, title = wintypes.DWORD(), ctypes.create_unicode_buffer(512)
         user.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(owner))
-        if owner.value == number and user.IsWindowVisible(wintypes.HWND(window)):
+        if owner.value in numbers and user.IsWindowVisible(wintypes.HWND(window)):
             user.GetWindowTextW(wintypes.HWND(window), title, 512)
-            if "KazProof" in title.value:
+            if "KazProof" in title.value or title.value.startswith(HERE):  # The address is its title until the page has come.
                 found.append(window)
         return not found
     user.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(look), 0)
@@ -90,7 +92,20 @@ def bring_forward(number: int) -> bool:
     window = wintypes.HWND(found[0])
     if user.IsIconic(window):
         user.ShowWindow(window, 9)
-    return bool(user.SetForegroundWindow(window))
+    if not user.SetForegroundWindow(window):  # Windows allows it only to a program that a click has started.
+        user.SwitchToThisWindow(window, True)
+    return True
+
+
+def forward(place: Path) -> bool:
+    """The open window for a second start. A person who clicks twice is faster than a browser, so a window that was just begun is waited for."""
+    while True:
+        facts = noted(place)
+        if bring_forward(facts.get("browsers", [])):
+            return True
+        if not 0 <= time.time() - facts.get("opened", 0) < COMING:
+            return False
+        time.sleep(0.2)
 
 
 # One at a time -------------------------------------------------------------------------------
@@ -135,7 +150,8 @@ def noted(place: Path) -> dict[str, Any]:
         found = json.loads((place / NOTE).read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         return {}
-    fits = isinstance(found, dict) and type(found.get("port")) is int and 0 < found["port"] < 65536 and isinstance(found.get("secret"), str) and type(found.get("browser", 0)) is int
+    numbers = found.get("browsers", []) if isinstance(found, dict) else None
+    fits = isinstance(numbers, list) and all(type(n) is int for n in numbers) and type(found.get("port")) is int and 0 < found["port"] < 65536 and isinstance(found.get("secret"), str) and type(found.get("opened", 0)) in (int, float)
     return found if fits else {}
 
 
