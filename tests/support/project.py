@@ -78,7 +78,7 @@ class ProjectCase(unittest.TestCase):
         env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_DATE="2027-01-01T00:00:00Z",
                    GIT_COMMITTER_DATE="2027-01-01T00:00:00Z", GIT_AUTHOR_NAME="Fictional", GIT_AUTHOR_EMAIL="writer@example.invalid",
                    GIT_COMMITTER_NAME="Fictional", GIT_COMMITTER_EMAIL="writer@example.invalid")
-        done = subprocess.run([GIT, "-c", "core.autocrlf=false", "-c", "init.defaultBranch=main", *args],
+        done = subprocess.run([GIT, "-c", "core.autocrlf=false", "-c", "core.fileMode=false", "-c", "init.defaultBranch=main", *args],
                               cwd=self.base / root, env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout.strip()

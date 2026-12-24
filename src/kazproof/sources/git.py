@@ -18,7 +18,7 @@ from .manifest import Entry, Ignored, Manifest, Sink, content_entry, entry_gaps
 
 VERSION = "1"
 OWN = ".git"  # where a repository keeps itself
-TIMEOUT = 120
+TIMEOUT, ENDING = 120, 5
 _SAFE = ("-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-c", "protocol.allow=never",
          "-c", "core.pager=cat", "-c", "credential.helper=", "--no-optional-locks", "--no-replace-objects")
 
@@ -105,7 +105,10 @@ def read_objects(root: Path, names: list[str]) -> Iterator[bytes]:
         finally:
             process.stdin.close()
             process.stdout.close()
-            process.terminate()
+            try:  # On Windows this program only waits for another one, which still uses the folder. Without input both end by themselves.
+                process.wait(ENDING)
+            except subprocess.TimeoutExpired:
+                process.terminate()
 
 
 def _name(raw: bytes) -> str | None:

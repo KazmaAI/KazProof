@@ -463,7 +463,9 @@ class StagedTests(ChangeCase):
         self.git(self.folder, "checkout", "-q", "main")
         self.edit("product/limits.toml", "files = 30", "files = 40")
         self.keep()
-        subprocess.run([GIT, "merge", "-q", "feature"], cwd=self.repo, capture_output=True)
+        with self.assertRaisesRegex(AssertionError, "!= 0"):
+            self.git(self.folder, "merge", "-q", "feature")
+        self.assertIn("product/limits.toml", self.git(self.folder, "ls-files", "--unmerged"))
         self.assertIn("what is staged cannot be read, for example because of an unfinished merge", self.refused("--staged", base=None, code=3))
 
 
