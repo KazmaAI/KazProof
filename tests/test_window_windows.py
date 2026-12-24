@@ -459,6 +459,39 @@ class SilentTests(Folder):
                     self.assertIn(f"ended with {code}", log)
                     self.assertNotIn("SECRET", log + said[0][1])
 
+    def test_the_box_says_first_what_happened(self):
+        """In the language of the window, with what to do. The sentence of the program follows, and in Arabic the box says that it is English."""
+        def said(words, code=2):
+            def answer(_):
+                print(f"kazproof: {words}", file=sys.stderr)
+                return code
+            return answer
+
+        def broken(problem):
+            def answer(_):
+                raise problem
+            return answer
+        cases = ((said("no browser could be started"), "Install Chrome or Edge", "ثبّت Chrome أو Edge"), (said("KazProof runs already and gives no answer. Wait two minutes"), "Wait two minutes", "انتظر دقيقتين"),
+                 (said("the window could not be opened (No space left on device)"), "not let it open", "لم يسمح"), (broken(ModuleNotFoundError("No module named 'x'")), "Open its setup file", "افتح ملف تثبيته"),
+                 (broken(KeyError("x")), "found a mistake in itself", "وجد KazProof خطأً في نفسه"), (said("something new\nin two lines"), "KazProof could not start", "تعذّر بدء KazProof"))
+        for answer, english, arabic in cases:
+            for language, words, before in (("en", english, "The words of the program:"), ("ar", arabic, "رسالة KazProof، بالإنجليزية:")):
+                with self.subTest(words):
+                    (_, text), = self.main(answer, language)[1]
+                    first, _, rest = text.partition(before)
+                    self.assertIn(words, first)
+                    self.assertNotIn("\u202a", first)
+                    if language == "ar":
+                        self.assertNotRegex(re.sub("KazProof|Windows|Chrome|Edge", "", first), "[A-Za-z]")
+                        for line in rest.split("\n"):  # Each English line, and the path, keeps its own direction.
+                            self.assertEqual(bool(re.search("[A-Za-z]", re.sub("KazProof", "", line))), line.startswith("\u202a") and line.endswith("\u202c"), line)
+
+    def test_the_sentences_that_the_box_knows(self):
+        """They stand in `cli.py`. If one of them changes there, the box would no longer know it."""
+        held = (ROOT / "src/kazproof/interfaces/cli.py").read_text(encoding="utf-8")
+        for begins, *_ in program.KNOWN:
+            self.assertIn(begins, held)
+
     def test_the_log_stays_small_and_ends_nothing(self):
         path = self.base / "x.log"
         path.write_bytes(b"x" * (program.LARGE + 1))

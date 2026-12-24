@@ -175,8 +175,16 @@ def running(place: Path, ask: Any, project: str = "", *, seconds: float = 10.0) 
 
 # Without a console ---------------------------------------------------------------------------
 
-BOX = {"en": ("KazProof had to end", "{reason}\n\nYour projects and everything that was stored are kept. Start KazProof again. If this happens again, this file says more:\n{file}"),
-       "ar": ("توقف KazProof", "{reason}\n\nتبقى مشاريعك وكل ما حُفظ. شغّل KazProof من جديد. إذا تكرر ذلك فتجد التفاصيل في هذا الملف:\n{file}")}
+BOX = {"en": ("KazProof had to end", "{first}\n\nYour projects and everything that was stored are kept.\n\nThe words of the program:\n{reason}\n\nIf this happens again, this file says more:\n{file}"),
+       "ar": ("توقف KazProof", "{first}\n\nتبقى مشاريعك وكل ما حُفظ.\n\nرسالة KazProof، بالإنجليزية:\n{reason}\n\nإذا تكرر ذلك فتجد التفاصيل في هذا الملف:\n{file}")}
+# What the box says first: how a sentence of `cli.py` begins, and the same with what to do in both languages. It stands here because the rest of the program may be what is broken.
+KNOWN = (("no browser could be started", "KazProof found no browser that it can open. Install Chrome or Edge, then start KazProof again.", "لم يجد KazProof متصفحًا يمكنه فتحه. ثبّت Chrome أو Edge ثم شغّل KazProof من جديد."),
+         ("KazProof runs already and gives no answer", "KazProof runs already and gives no answer. Wait two minutes, then start it again. If that does not help, sign out of Windows and in again.",
+          "يعمل KazProof من قبل ولا يستجيب. انتظر دقيقتين ثم شغّله من جديد. إذا لم ينفع ذلك فسجّل الخروج من Windows ثم سجّل الدخول من جديد."),
+         ("the window could not be opened", "KazProof could not open its window, because Windows did not let it open something that it needs. Start KazProof again.", "تعذّر على KazProof فتح نافذته، لأن Windows لم يسمح له بفتح شيء يحتاج إليه. شغّل KazProof من جديد."))
+PART = ("A part of KazProof is missing or damaged. Open its setup file and install it again.", "جزء من KazProof مفقود أو تالف. افتح ملف تثبيته وثبّته من جديد.")
+DEFECT = ("KazProof found a mistake in itself and could not go on. Start KazProof again.", "وجد KazProof خطأً في نفسه وتعذّر عليه المتابعة. شغّل KazProof من جديد.")
+OTHER = ("KazProof could not start. Start it again.", "تعذّر بدء KazProof. شغّله من جديد.")
 
 
 def box(title: str, text: str) -> None:
@@ -184,6 +192,16 @@ def box(title: str, text: str) -> None:
         return
     import ctypes
     ctypes.windll.user32.MessageBoxW(None, text, title, 0x10 | 0x10000 | (0x180000 if title == BOX["ar"][0] else 0))  # an error, in front, and from right to left
+
+
+def told(language: str, reason: str, file: Path, problem: BaseException | None = None) -> tuple[str, str]:
+    """Title and text of the box. The words of the program and the path run from left to right, also between Arabic lines."""
+    said = PART if isinstance(problem, ImportError) else DEFECT if isinstance(problem, Exception) else next((x[1:] for x in KNOWN if reason.startswith(x[0])), OTHER)
+
+    def own(text: str) -> str:
+        return "\n".join(f"\u202a{x}\u202c" for x in text.splitlines() if x.strip()) if language == "ar" else text
+    title, text = BOX[language]
+    return title, text.format(first=said[language == "ar"], reason=own(reason[-600:]), file=own(str(file)))
 
 
 class Log(io.TextIOBase):
@@ -228,19 +246,18 @@ def language(place: Path) -> str:
 
 def main(argv: list[str] | None = None, *, tell: Any = box) -> int:
     """What the Start menu starts. The same as `kazproof app --window`, for somebody who sees no console."""
-    place, log = settings(), Log(settings() / LOG)
+    place, log, failure = settings(), Log(settings() / LOG), None
     with open(os.devnull, "w", encoding="utf-8") as nowhere, redirect_stdout(nowhere), redirect_stderr(log):  # The address on the usual output holds the key. It gets into no file.
         try:
             from .. import cli
             code = cli.main(["app", "--window", "--idle", IDLE, *(sys.argv[1:] if argv is None else argv)])
-            reason = log.said.strip().removeprefix("kazproof: ")
+            reason = log.said.strip().removeprefix("kazproof: ") or f"exit code {code}"
         except (Exception, SystemExit) as problem:  # A part of the program is missing, or it has a defect. Nobody would ever know.
-            code, reason = 4, f"{type(problem).__name__}: {problem}"
+            code, failure, reason = 4, problem, f"{type(problem).__name__}: {problem}"
             log.write(traceback.format_exc())
         if code:
             log.write(f"ended with {code} at {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
-            title, text = BOX[language(place)]
-            tell(title, text.format(reason=reason[-600:], file=log.path))
+            tell(*told(language(place), reason, log.path, failure))
     return code
 
 
