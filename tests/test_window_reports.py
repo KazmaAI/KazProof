@@ -22,7 +22,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import settings
+from kazproof.app import reporting, settings
 from kazproof.assist import shape
 from kazproof.domain.errors import Conflict, InvalidInput, KazProofError
 from kazproof.extract import rewrite
@@ -486,6 +486,18 @@ class ReportActionTests(ReportCase):
         self.config.write_text(edited(self.config.read_text(encoding="utf-8"), [{"at": "rules[0]", "remove": True}]), encoding="utf-8", newline="\n")
         about = self.ask("reports.about", project=self.ident)
         self.assertEqual((about["ready"], "audit" in about["reason"]), (False, True))
+
+    def test_the_page_makes_the_whole_report_only_once(self):
+        """With tens of thousands of differences that takes long, and nothing has changed when somebody comes back to the page."""
+        about = lambda: self.ask("reports.about", project=self.ident)
+        with patch.object(reporting, "project_view", side_effect=reporting.project_view) as made:
+            first = about()
+            self.assertEqual((about(), made.call_count), (first, 1))
+            frozen = self.result("baseline", "freeze", self.config, "--reason", "Once more")["baseline"]["id"]
+            self.assertIn(frozen, [x["id"] for x in about()["states"]])
+            self.assertEqual(made.call_count, 2)
+            self.config.write_text(edited(self.config.read_text(encoding="utf-8"), [{"at": "sources[2].readers", "to": ["legal"]}]), encoding="utf-8", newline="\n")
+            self.assertFalse(about()["ready"])  # The rules changed, so nothing that was known holds.
 
     def test_the_files_can_stay_in_the_project(self):
         self.write("release/reports/own.txt", "mine")

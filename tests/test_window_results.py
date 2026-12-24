@@ -15,7 +15,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import comparing, listing, overview, reviewing, surface
+from kazproof.app import comparing, listing, overview, reviewing, searching, surface
 from kazproof.domain import records as r
 from kazproof.domain.errors import InvalidInput
 from kazproof.interfaces.window.actions import results
@@ -572,6 +572,27 @@ class SpeedTests(ResultCase):
         self.check()
         self.assertNotEqual(self.status()["check"], first["check"])
         self.assertEqual(len(calls), 2)
+
+
+    def test_after_a_decision_only_what_is_new_is_read_again(self):
+        """With tens of thousands of differences the overview took as long after every decision as the first time."""
+        for n in range(20):
+            self.write(f"help/en/more-{n}.md", f"# Borrow a book\n\nReturn a book within {40 + n} days.\n")
+        self.check()
+        read, real = [], stores.Store._checked
+        self.addCleanup(setattr, stores.Store, "_checked", staticmethod(real))
+        stores.Store._checked = staticmethod(lambda body, checksum, ref: read.append(ref) or real(body, checksum, ref))
+        listing._HELD.clear()
+        searching.Reader._known.clear()
+        first = self.status()["waiting"]
+        before = len(read)
+        self.assertLess(before, 2 * len(set(read)))  # A record was read up to five times.
+        item = next(x for x in self.ask("review.list", project=self.id, limit=200)["result"]["items"] if x["kind"] == "comparison")
+        self.cli("review", "dismiss", self.config, item["id"], "--reason", "Both are right", "--actor", "rana")
+        read.clear()
+        again = self.status()["waiting"]
+        self.assertLess(len(read), before / 3)
+        self.assertEqual((again["decide"], again["kinds"]["comparison"]), (first["decide"] - 1, first["kinds"]["comparison"] - 1))
 
 
 class TextTests(unittest.TestCase):

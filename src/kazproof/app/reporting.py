@@ -24,6 +24,7 @@ from .baselines import AUDIT, frozen_states, pick, rank, state_of
 from .following import last_evaluation
 from .outcome import Outcome, count, shown_at, table
 from .projecting import Frame, Projection
+from .searching import Reader
 from .workspace import open_store, outside
 
 __all__ = ["FORMATS", "LANGUAGES", "PROPERTIES", "report"]
@@ -81,8 +82,11 @@ def _earlier(store: Store, shown: r.Baseline | None, wanted: str | None) -> r.Ba
 def project_view(store: Store, project: Project, *, ident: str | None = None, since: str | None = None) -> view.Report:
     shown = pick(store, ident) if ident else None
     older = _earlier(store, shown, since)
-    with (frozen(store, shown) if shown else nullcontext(newest(store, project))) as frame, (frozen(store, older) if older else nullcontext(None)) as past:
-        return replace(Projection(frame, past).report(), shown_to=project.shown_to)
+    now = Reader(store)  # The present state is asked for the same records again and again, and the window has read most of them for the page before.
+    with (frozen(store, shown) if shown else nullcontext(newest(now, project))) as frame, (frozen(store, older) if older else nullcontext(None)) as past:
+        found = replace(Projection(frame, past).report(), shown_to=project.shown_to)
+    now.share()
+    return found
 
 
 def _lines(shown: view.Report) -> list[str]:

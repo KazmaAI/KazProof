@@ -6,6 +6,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
+import threading
 from typing import Any, TypeVar
 
 from ..domain import records as r
@@ -23,6 +24,7 @@ from . import comparing, extracting, upcoming
 from .auditing import assessor
 from .capture import current_view, latest_snapshot, pick, read_at, unread
 from .outcome import Outcome, count
+from .searching import Reader
 from .workspace import located, made, open_store
 
 SHOWN = 10  # of one list inside of an answer
@@ -37,6 +39,7 @@ NOT_ASKED = "not asked"
 _SEEN: dict[tuple[str, int, int], Entry] = {}  # Files that this process already looked at, by place, size and time.
 _KEPT = 200_000
 _HELD: dict[str, tuple[tuple[Any, ...], Any]] = {}  # the last answers of `once`
+_COUNTING: defaultdict[tuple[str, str], threading.Lock] = defaultdict(threading.Lock)  # Two pages that ask for the same at once count it once.
 T = TypeVar("T")
 
 
@@ -157,7 +160,7 @@ class Open:
 
 
 def waiting(store: Store, project: Project) -> Open:
-    return once("waiting", store, lambda: _waiting(store, project))
+    return once("waiting", store, lambda known: _waiting(known, project))
 
 
 def _waiting(store: Store, project: Project) -> Open:
@@ -179,11 +182,15 @@ def moment_of(store: Store) -> str | None:
     return None
 
 
-def once(name: str, store: Store, count_: Callable[[], T]) -> T:
-    """The same history gives the same answer. So a window that asks for one page after the other does not count tens of thousands of records each time."""
+def once(name: str, store: Store, count_: Callable[[Any], T]) -> T:
+    """The same history gives the same answer. So a window that asks for one page after the other does not count tens of thousands of records each time.
+    `count_` gets the workspace as a `Reader`, so after a decision only what is new has to be read."""
     key = (str(store.root), store.last_event(), str(store.mark), moment_of(store))
-    if (held := _HELD.get(name)) is None or held[0] != key:
-        held = _HELD[name] = key, count_()
+    with _COUNTING[name, str(store.root)]:
+        if (held := _HELD.get(name)) is None or held[0] != key:
+            reader = Reader(store)
+            held = _HELD[name] = key, count_(reader)
+            reader.share()
     return held[1]
 
 
