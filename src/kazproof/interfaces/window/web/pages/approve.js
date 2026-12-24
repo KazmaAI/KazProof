@@ -266,7 +266,7 @@ async function care(root, app, rest) {
   const freed = about.needless.reduce((a, x) => a + x.bytes, 0);
   const place_ = (name, does) => card(head(app.t(`approve.${name}`)), text(app.t(`approve.${name}.about`)), does);
   put(root, el("div", { class: "care-cards" },
-    place_("backup", row(primary(app.t("approve.backup.do"), () => app.go(at(app, "care/backup"))), link(app.t("approve.look.title"), () => app.go(at(app, "care/look"))))),
+    place_("backup", row(primary(app.t("approve.backup.do"), () => app.go(at(app, "care/backup")), { class: "primary care-save" }), link(app.t("approve.look.title"), () => app.go(at(app, "care/look"))))),
     place_("restore", button(app.t("approve.restore.open"), () => app.go(at(app, "care/restore")))),
     place_("check", check),
     place_("clean", about.needless.length ? button(app.t("approve.clean.open", { size: size(app, freed) }), () => app.go(at(app, "care/clean"))) : muted(app.t("approve.clean.none"))),
@@ -307,16 +307,18 @@ function hurt(root, app, about, box) {
 async function checked(app, box, form, about, before = []) {
   const done = await run(app, "care.check", {}, "approve.check.busy"), good = !done.problems.length;
   form.replaceChildren(state(good ? "ok" : "error", app.t(good ? "approve.form.ready" : "approve.form.altered")));
+  form.closest(".content").querySelector(".care-save").classList.toggle("primary", good); // Nobody can save what is damaged, so the next step is another one.
   box.replaceChildren(...before, good ? card(state("ok", app.t("approve.check.ok")), text(app.t("approve.check.ok.about", { events: app.number(done.events) }))) : mending(app, box, form, about, done));
 }
 function mending(app, box, form, about, done) {
-  const rebuild = button(app.t("approve.rebuild.do"), act(app, box, async () => { await run(app, "care.rebuild", {}, "approve.rebuild.busy"); await checked(app, box, form, about); }));
+  const next = (name) => (done.advice[0] === name ? primary : button);
+  const rebuild = next("rebuild")(app.t("approve.rebuild.do"), act(app, box, async () => { await run(app, "care.rebuild", {}, "approve.rebuild.busy"); await checked(app, box, form, about); }));
   const saved = folderField(app, app.t("approve.repair.from"), app.t("approve.repair.hint"), about.backup?.folder ?? "");
-  const repair = button(app.t("approve.repair.do"), act(app, box, async () => {
+  const repair = next("repair")(app.t("approve.repair.do"), act(app, box, async () => {
     const told = await run(app, "care.repair", { backup: saved.value() }, "approve.repair.busy");
     await checked(app, box, form, about, [card(state(told.left.length ? "warn" : "ok", app.t("approve.repair.done", { count: app.number(told.repaired) })), told.left.length ? text(app.t("approve.repair.left", { count: app.number(told.left.length) })) : null)]);
   }));
-  const ways = { rebuild: () => rebuild, repair: () => [saved.node, repair], restore: () => button(app.t("approve.restore.open"), () => app.go(at(app, "care/restore"))) };
+  const ways = { rebuild: () => rebuild, repair: () => [saved.node, repair], restore: () => next("restore")(app.t("approve.restore.open"), () => app.go(at(app, "care/restore"))) };
   return card(state("error", app.t("approve.check.bad", { count: app.number(done.problems.length) })), text(app.t("approve.check.bad.about")), done.advice.map((x) => el("div", { class: "care-way" }, el("h3", {}, app.t(`approve.advice.${x}`)), text(app.t(`approve.advice.${x}.about`)), ways[x]())),
     el("details", { class: "care-more" }, el("summary", {}, app.t("approve.words")), el("ul", { dir: "ltr", lang: "en" }, done.problems.slice(0, 50).map((x) => el("li", {}, code(x)))), done.problems.length > 50 ? muted(app.t("approve.more", { count: app.number(done.problems.length - 50) })) : null));
 }

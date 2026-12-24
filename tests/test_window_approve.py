@@ -739,6 +739,25 @@ class InTheBrowser(ApproveCase):
             self.assertFalse((self.base / replaced["name"]).exists())
             self.fine(page)
 
+    def test_a_folder_can_be_chosen_in_the_dialog(self):
+        """The dialog belongs to the area `start`. Without it the field takes a path, and no button promises more."""
+        with Browser() as page:
+            self.go(page, "care/backup")
+            button = f"[...document.querySelectorAll('.content button')].some(b => b.textContent === {json.dumps(self.t('folder.pick'))})"
+            self.assertEqual(page.js(button), (WEB / "picker.js").is_file())
+            if not page.js(button):
+                return
+            page.fill(".field input", str(self.saves))
+            for answer, then in (("foot button:not(.primary)", str(self.saves)), ("foot button.primary", str(self.saves / "inner"))):
+                page.click(".content button", self.t("folder.pick"))
+                page.wait("!!document.querySelector('dialog.picker button.primary:not(:disabled)')")
+                (self.saves / "inner").mkdir(exist_ok=True)
+                page.fill("dialog.picker input", str(self.saves / "inner"))
+                page.click(f"dialog.picker .{answer}")
+                page.wait("!document.querySelector('dialog')")
+                self.assertEqual(page.js("document.querySelector('.field input').value"), then)
+            self.fine(page)
+
     def test_a_person_with_a_damaged_project_lands_here(self):
         self.ruin()
         with Browser() as page:
@@ -753,6 +772,24 @@ class InTheBrowser(ApproveCase):
             self.turned(page, lambda: page.click("dialog button.primary", self.t("anew.do")))
             self.assertIn(self.t("form.ready"), page.text())
             self.assertTrue((self.base / ".kazproof-before-restore-1").is_dir())
+            self.fine(page)
+
+    def test_damage_names_the_smallest_step_and_repairs_it(self):
+        self.audit(code=0)
+        self.told("care.backup", folder=str(self.saves), name="copy")
+        next(p for p in (self.state / "blobs").rglob("*") if p.is_file()).write_bytes(b"altered")
+        with Browser() as page:
+            self.go(page, "care")
+            self.assertEqual(page.text(".content button.primary"), self.t("backup.do"))
+            page.click("button", self.t("check.do"))
+            page.wait("!!document.querySelector('.care-way')")
+            self.assertIn(self.t("form.altered"), page.text())
+            self.assertEqual(page.text(".content button.primary"), self.t("repair.do"))
+            self.fine(page)
+            page.click("button.primary", self.t("repair.do"))
+            page.wait(f"document.body.innerText.includes({json.dumps(self.t('check.ok'))})")
+            self.assertIn(self.t("form.ready"), page.text())
+            self.assertEqual(page.text(".content button.primary"), self.t("backup.do"))
             self.fine(page)
 
     def test_an_older_project_is_converted_after_a_question(self):
