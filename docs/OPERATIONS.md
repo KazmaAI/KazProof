@@ -250,24 +250,27 @@ If another system says that a document may not be read any more, its [connector]
 
 These sizes were measured, on one computer with Windows 11, 32 processors and a fast disk, while other programs ran. Documents are made up: nine of ten are internal rules, one of ten is a published help page, some of them Arabic, with six rules each. The numbers are for one command and in seconds.
 
-| | 1,000 documents | 10,000 documents |
-| --- | ---: | ---: |
-| `snapshot`, the first time | 12 | 86 |
-| `extract`, the first time | 14 | 177 |
-| `compare`, the first time | 15 | 247 |
-| `audit`, the first time | 6 | 51 |
-| `watch`, nothing changed | 3 | 16 |
-| `watch`, one sentence changed | 16 | 234 |
-| `watch`, one of ten documents changed | 15 | 272 |
-| `next` | 2 | 10 |
-| `dashboard` | 4 | 31 |
-| Most memory that a command needed, in MB | 132 | 722 |
-| Size of `.kazproof` at the end, in MB | 51 | 271 |
+| | 1,000 documents | 10,000 documents | 55,000 documents |
+| --- | ---: | ---: | ---: |
+| `snapshot`, the first time | 13 | 73 | 554 |
+| `extract`, the first time | 12 | 178 | 1,490 |
+| `compare`, the first time | 14 | 248 | 1,456 |
+| `audit`, the first time | 5 | 46 | 322 |
+| `watch`, nothing changed | 2 | 13 | 101 |
+| `watch`, one sentence changed | 14 | 232 | 1,011 |
+| `watch`, one of sixteen documents changed | 15 | 271 | 1,222 |
+| `next` | 2 | 7 | 51 |
+| `dashboard` | 3 | 29 | 160 |
+| Most memory that a command needed, in MB | 144 | 752 | 2,987 |
+| Size of `.kazproof` after the first audit, in MB | 24 | 243 | 1,329 |
+| Size of `.kazproof` at the end, in MB | 51 | 509 | 2,782 |
 
-Both runs were also ended by force several times and continued. The result was the same as that of a new workspace every time.
+At every size a command was also ended by force and continued. The result was the same as that of a new workspace every time.
+
+- **Much of the space at the end is a copy** for the reader that was named with `--as`.
 
 - **A changed sentence repeats the whole comparison between documents.** Which sentences belong together depends on how rare their words are in the whole collection. If this takes too long, split the collection into projects whose documents have nothing to say about each other, or leave `compare` out of the daily run and do it at night.
-- **Nothing is said about other sizes.** Measure your own before you promise anything: `python tools/scale.py --internal 900 --published 100 --folder ../large` in a checkout makes such a collection, runs everything on it and prints this table. The repository keeps all numbers in `evidence/S11.md`.
+- **Nothing is said about other sizes.** Measure your own before you promise anything: `python tools/scale.py --internal 900 --published 100 --folder ../large` in a checkout makes such a collection, runs everything on it and prints this table. The repository keeps all numbers and the method in `handoff/PERFORMANCE_REPORT.md`.
 
 ## 6. What is not solved
 
