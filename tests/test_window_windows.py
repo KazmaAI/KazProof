@@ -1409,6 +1409,34 @@ class WholeTests(Folder):
                     script.stop()
         self.assertEqual(sorted(p.name for p in self.base.iterdir()), ["KazProof-Setup.cmd"])
 
+    def test_a_second_click(self):
+        """Two windows of the setup would take each other's files away. The second one brings the first one forward and ends."""
+        path = self.base / "KazProof-Setup.cmd"
+        path.write_bytes(made())
+        env = desktop.surroundings(LOCALAPPDATA=str(self.base / "local"), APPDATA=str(self.base / "roaming"), USERPROFILE=str(self.base))
+        words = [Path(sys.base_prefix) / "pythonw.exe", "-I", path]
+        first, second = Unseen(words, env), Unseen(words, env)
+        third = None
+
+        def there():
+            return [w for w in first.windows() if w[1].strip("\u202b\u202c") in (setup.say("en", "windows.setup"), setup.say("ar", "windows.setup"))]
+        try:
+            until(lambda: 0 in (first.ended(), second.ended()), 60)
+            (number, _, window), = there()
+            self.assertEqual({first.ended(), second.ended()}, {0, None})
+            other = Unseen(words, {**env, "LOCALAPPDATA": str(self.base / "another account")})  # That one is not in the way of anybody.
+            third = other
+            until(lambda: len(there()) == 2, 60)
+            self.assertIsNone(other.ended())
+            other.stop()
+            first.close(window)
+            until(lambda: None not in (first.ended(), second.ended()))
+            third = Unseen(words, env)
+            until(lambda: [w for w in there() if w[0] != number], 60)  # The first one is gone, so this one opens.
+        finally:
+            for one in filter(None, (first, second, third)):
+                one.stop()
+
     def window(self, target, arguments, env, own, at):
         """The real browser, twice, on a desktop that nobody sees. It is closed as with the mouse. That the program then ends by itself is tested without a browser, because it takes a while."""
         first = Unseen([target, *arguments], env)

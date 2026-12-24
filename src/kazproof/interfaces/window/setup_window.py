@@ -5,6 +5,7 @@ It only holds widgets. What is made and removed is decided in `setup.py`. Tk com
 from __future__ import annotations
 
 from collections.abc import Callable
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import queue
 import struct
 import sys
 import threading
+import time
 import zipfile
 from typing import Any
 
@@ -374,6 +376,26 @@ def sharp() -> None:
             pass
 
 
+def alone(programs: Path) -> bool:
+    """One window of the setup at a time, or two would take each other's files away. Many people click twice, so a second one brings the first one forward and ends. Windows lets go of the name when the program ends in any way."""
+    if os.name != "nt":
+        return True
+    import ctypes
+    kernel, until = ctypes.WinDLL("kernel32", use_last_error=True), time.monotonic() + program.COMING
+    kernel.CreateMutexW.restype = ctypes.c_void_p
+    name = "Local\\KazProof-Setup-" + hashlib.sha256(os.path.normcase(programs).encode("utf-8", "surrogatepass")).hexdigest()[:16]
+    names = {setup.say(language, "windows.setup") for language, _ in LANGUAGES}
+    while True:
+        handle = kernel.CreateMutexW(None, False, name)
+        if handle and ctypes.get_last_error() != 183:
+            return True
+        if handle:
+            kernel.CloseHandle(ctypes.c_void_p(handle))
+        if program.to_front(lambda owner, title, kind: kind == "TkTopLevel" and owner != os.getpid() and title.strip("\u202b\u202c") in names) or time.monotonic() > until:
+            return False
+        time.sleep(0.2)
+
+
 def main(file: Path, argv: list[str] | None = None, *, computer: Computer | None = None) -> int:
     """What the setup file starts, with its own path."""
     given = sys.argv[1:] if argv is None else argv
@@ -385,6 +407,8 @@ def main(file: Path, argv: list[str] | None = None, *, computer: Computer | None
         for language, _ in LANGUAGES:
             setup.texts(language)  # The removal deletes the file that holds them.
         found = computer or here()
+        if not alone(found.programs):
+            return 0
         try:
             package = setup.Package.read(file)
         except zipfile.BadZipFile:
