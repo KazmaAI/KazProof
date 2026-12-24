@@ -303,12 +303,11 @@ class BrowserTests(Folder):
         self.stand.computer.start = refused
         self.assertIsNone(program.own_window(self.stand.computer, "http://127.0.0.1:5/#once=x"))
 
-    @unittest.skipIf(WINDOWS, "elsewhere the browser is looked for on the PATH")
     def test_other_systems(self):
         self.stand.computer.windows = False
-        with patch.object(program.shutil, "which", lambda name: None), patch.object(program, "ELSEWHERE", ()):
+        with patch.object(program, "find", lambda name: None), patch.object(program, "ELSEWHERE", ()):
             self.assertIsNone(program.browser(self.stand.computer))
-        with patch.object(program.shutil, "which", lambda name: str(self.there(name)) if name == "chromium" else None), patch.object(program, "ELSEWHERE", ()):
+        with patch.object(program, "find", lambda name: str(self.there(name)) if name == "chromium" else None), patch.object(program, "ELSEWHERE", ()):
             self.assertEqual(program.browser(self.stand.computer).name, "chromium")
 
 
@@ -976,6 +975,7 @@ class InstallTests(SetupCase):
                 self.assertEqual((stand.everything(), stand.ran), (before, []))
 
 
+@unittest.skipUnless(WINDOWS, "only Windows compares the folders of a Path in this way, and nothing else has such a Path")
 class PathTests(SetupCase):
     """The Path of a person holds the places of all their programs. Nothing of it may be lost."""
 

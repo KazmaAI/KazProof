@@ -76,6 +76,9 @@ SENTENCES: dict[str, tuple[str, str]] = {
     "install.python.posix": (
         "   If it is older, a later one can have a name of its own, such as `python3.13`. Then write that name here and in step 4.",
         "   إذا كان أقدم، فقد يوجد إصدار أحدث باسم خاص به مثل `python3.13`. اكتب عندئذ ذلك الاسم هنا وفي الخطوة 4."),
+    "install.parts": (
+        "   On Debian and Ubuntu, a part of Python that step 4 needs can be missing. The next command shows nothing if it is there. If it shows an error, stop now, before anything is made. Tell me that the package `python3-venv` is missing, or `python3.13-venv` for a Python with the name `python3.13`. Installing it takes administrator rights, so I do that myself.",
+        "   على Debian وUbuntu قد ينقص جزء من Python تحتاج إليه الخطوة 4. لا يعرض الأمر التالي شيئًا إذا كان موجودًا. إذا عرض خطأ، فتوقف الآن قبل إنشاء أي شيء. أخبرني أن الحزمة `python3-venv` ناقصة، أو `python3.13-venv` إذا كان اسم Python هو `python3.13`. يحتاج تثبيتها إلى حقوق المسؤول، ولذلك أفعل ذلك بنفسي."),
     "install.compare": (
         "2. Compare the SHA-256 of the file with the one above. Capital and small letters do not matter. If it differs, stop and install nothing.",
         "2. قارن قيمة SHA-256 للملف بالقيمة المذكورة أعلاه. لا فرق بين الحروف الكبيرة والصغيرة. إذا اختلفت، فتوقف ولا تثبّت شيئًا."),

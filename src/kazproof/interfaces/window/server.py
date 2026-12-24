@@ -263,7 +263,6 @@ class Handler(BaseHTTPRequestHandler):
     def _unclear(self) -> str:
         """Why two readers could understand this request in two ways. What one of them takes for its end is the beginning of another request for the other one."""
         if self.request_version == "HTTP/0.9":
-            self.request_version = "HTTP/1.0"
             return SAID[400]
         heads = self.headers
         if heads.defects or heads.get_payload() or any("\r" in x or "\n" in x for x in heads.values()):
@@ -320,6 +319,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _head(self, status: int, kind: str, size: int, more: Mapping[str, str] = {}) -> None:
         self.answered = True
+        if self.request_version == "HTTP/0.9":  # What the library calls a request until it has read the version. Some releases of Python also refuse it under this name, and an answer to it has no status and no head.
+            self.request_version = "HTTP/1.0"
         self.connection.settimeout(WRITE)
         self.send_response(status)
         for name, value in {**self.window.safe, "Content-Type": kind, "Content-Length": str(size), **({"Connection": "close"} if self.close_connection else {}), **more}.items():

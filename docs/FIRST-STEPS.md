@@ -43,6 +43,8 @@ export PATH="$PWD/kazproof-env/bin:$PATH"
 kazproof --version
 ```
 
+If the first line says on Linux that `ensurepip` is not available, a part of Python is missing. Debian and Ubuntu keep it in a package of its own: `sudo apt install python3-venv`. Then delete the folder `kazproof-env` and begin again with the first line.
+
 The line with `Path` counts for this window only. If a new window does not know `kazproof`, enter it again. Without a release, use the program from a checkout as the [preview guide](PREVIEW.md#run-from-source) shows, and write `python -m kazproof` instead of `kazproof`.
 
 A newer version is installed into the same environment, with `--upgrade` after `--no-index`. If it needs the stored data in another form, it says so and names the command, and it keeps a copy of the old data. To remove KazProof, delete the folder `kazproof-env`. Your projects stay as they are.

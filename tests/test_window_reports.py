@@ -32,8 +32,10 @@ from kazproof.interfaces.window import server
 from kazproof.interfaces.window.actions import Action, reports
 from kazproof.permissions import DETAILS
 from kazproof.project import LIMIT
+from kazproof.report import fonts
 from support.browser import CHROME, Browser
 from support.project import ProjectCase, rule_toml, source_toml
+from support.typeface import font
 from support.window import WindowCase
 from test_release import SCENARIOS, ReleaseCase
 
@@ -450,6 +452,12 @@ class ReportCase(ReleaseCase, WindowCase):
 class ReportActionTests(ReportCase):
     def test_every_kind_is_the_report_of_the_console(self):
         project = {x: x.read_bytes() for x in self.root.rglob("*") if x.is_file() and ".kazproof" not in x.parts}
+        letters = self.base / "letters"  # A computer can have no font at all, and what is compared here does not depend on one.
+        letters.mkdir()
+        (letters / "DejaVuSans.ttf").write_bytes(font())
+        change = patch.object(fonts, "folders", lambda: [letters])
+        change.start()
+        self.addCleanup(change.stop)
         for kind in reports.FORMATS:
             with self.subTest(kind):
                 done, files = self.make(kind, languages=["en", "ar"])
