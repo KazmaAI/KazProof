@@ -1,0 +1,5 @@
+/* What only the page for agents needs. Colors come from look.css. */
+.agents .field input[type=text] { width: min(100%, 460px); } .agents .path input { margin-block-end: 6px; } .agents .path button { margin-inline-start: 8px; } @media (max-width: 760px) { .agents .path button { margin-inline-start: 0; } }
+.agents .paste { width: 100%; font-family: var(--mono); font-size: .93rem; line-height: 1.5; resize: vertical; white-space: pre-wrap; text-align: start; unicode-bidi: plaintext; } .agents .paste[lang=ar] { font-family: var(--sans); font-size: 1rem; }
+.agents .told .field { margin-block: 14px 8px; } .agents .told .field label { font-size: 1rem; } .agents ul { margin-block-end: 0; } .agents fieldset.choose { margin-block: 12px; }
+.agents .told[aria-busy=true] { opacity: .6; }
