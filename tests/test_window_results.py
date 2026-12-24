@@ -523,7 +523,8 @@ class TextTests(unittest.TestCase):
 
     def test_the_page_names_only_texts_that_exist(self):
         source = (WEB / "pages/results.js").read_text(encoding="utf-8")
-        texts = json.loads((WEB / "texts/results.en.json").read_text(encoding="utf-8"))
+        texts, others = (json.loads((WEB / f"texts/results.{x}.json").read_text(encoding="utf-8")) for x in ("en", "ar"))
+        self.assertEqual(list(texts), list(others))
         named = set(re.findall(r'"(results\.[\w.-]+)"', source))
         starts = {x for x in re.findall(r"`(results\.[\w.]+\.)\$", source)}
         asked = set(re.findall(r'\bask\("(results\.\w+)"', source))
@@ -667,6 +668,8 @@ class PageTests(ResultCase):
                     # Whoever does not name the language of the page reads no word of the other one, except from documents and messages of the program.
                     if language == "ar":
                         self.assertEqual(self.page.js(FOREIGN), [])
+                    if rest == "/documents":  # Side by side if there is room, and one below the other if not.
+                        self.assertEqual(self.page.js(f"getComputedStyle(document.querySelector('{PAGE} .results-files > li')).gridTemplateColumns.split(' ').length"), 1 if width == 400 else 3)
 
     def hurt(self) -> None:
         self.write("help/en/evil.md", f"# {HOSTILE}\n\nReturn a <b>book</b> within 45 days.\n\nThe {LONG} is \u202egnol\u202c for 3 days.\n")
