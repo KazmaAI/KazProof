@@ -452,6 +452,9 @@ def check(computer: Computer) -> None:
         raise Refused("windows.onlywindows")
     if stored(computer):
         raise Refused("windows.store")
+    runs, signed = computer.accounts()
+    if runs and signed and runs[:20].casefold() != signed[:20].casefold():  # Windows cuts long names in some places.
+        raise Refused("windows.account", person=signed, other=runs)
     same(computer, computer.programs)
     if listing(computer) is None and computer.programs.exists() and any(computer.programs.iterdir()):
         raise Refused("windows.occupied", computer.programs)

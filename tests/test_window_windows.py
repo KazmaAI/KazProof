@@ -855,6 +855,27 @@ class InstallTests(SetupCase):
         self.assertRaisesRegex(setup.Refused, "Microsoft Store", setup.install, self.stand.computer, PACK)
         self.assertFalse(self.stand.computer.programs.exists())
 
+    def test_started_with_the_password_of_somebody_else(self):
+        """An administrator typed a password. KazProof would then be in the Start menu of the administrator, and the person would not find it."""
+        before = self.stand.everything()
+        for accounts, refused in ((("Chief", "Kim"), True), (("Kim", "KIM"), False), (("Kim", ""), False), (("", "Kim"), False), (("Kim-with-a-very-long-n", "Kim-with-a-very-long"), False)):
+            with self.subTest(accounts):
+                self.stand.computer.accounts = lambda accounts=accounts: accounts
+                if not refused:
+                    setup.check(self.stand.computer)
+                    continue
+                with self.assertRaises(setup.Refused) as caught:
+                    self.put()
+                self.assertEqual((caught.exception.name, caught.exception.values), ("windows.account", {"person": "Kim", "other": "Chief"}))
+                self.assertEqual((self.stand.everything(), self.stand.ran), (before, []))
+
+    @unittest.skipUnless(WINDOWS, "only Windows tells it in this way")
+    def test_the_accounts_of_this_computer(self):
+        """The test itself was started by whoever is signed in, or by a service, where nobody is."""
+        runs, signed = computer.accounts()
+        self.assertEqual(runs.casefold(), os.environ["USERNAME"].casefold())
+        self.assertIn(signed.casefold(), (runs.casefold(), ""))
+
     def test_a_folder_whose_name_windows_would_change(self):
         """`A %OS% B` is a possible name of a person. Windows puts the value of the variable into the link and the entry, so they would lead to a folder that does not exist."""
         for name, change in (("A %OS% B", "%OS%"), ("%os%", "%os%"), ("100% a %OS%", "%OS%"), ("%cd%", "%cd%"), ("100% Kim", ""), ("%Kim%", ""), ("A $OS B", "")):

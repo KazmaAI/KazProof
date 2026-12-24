@@ -63,7 +63,7 @@ class Stand:
             (base / name).mkdir(parents=True, exist_ok=True)
         python = Path(sys.base_prefix) / "python.exe" if real else base / "Python" / "python.exe"
         self.computer = Computer(base / "Programs" / "KazProof", base / "menu", base / "desktop", base / "settings", python, self.registry, start=self.start, announce=self.announce, windows=windows,
-                                 **({} if real else {"run": self.run, "link": self.link, "read_link": self.read_link, "environ": {}}), **places)
+                                 **({} if real else {"run": self.run, "link": self.link, "read_link": self.read_link, "environ": {}, "accounts": lambda: ("Kim", "Kim")}), **places)
 
     def run(self, words, **_):
         words = [str(w) for w in words]
