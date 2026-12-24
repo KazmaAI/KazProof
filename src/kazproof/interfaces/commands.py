@@ -48,6 +48,10 @@ def _decided(cmd: argparse.ArgumentParser) -> None:
     cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who decides")
 
 
+def _read(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("--revision", type=int, metavar="N", help="the revision that you have read. If the correction has another one by now, nothing is decided")
+
+
 def _described(cmd: argparse.ArgumentParser) -> None:
     """The words of a cause."""
     cmd.add_argument("--title", metavar="TEXT", help="a short name for it")
@@ -367,6 +371,8 @@ def register(commands) -> None:
                                 description="Work on causes. No finding is closed here.").add_subparsers(dest="action", required=True)
     cmd = _add(group, "list", "show causes, and proposals for findings without one", lambda a: grouping.listing(a.config, old=a.all, state_dir=a.state_dir), shared=True)
     cmd.add_argument("--all", action="store_true", help="also show causes that were merged, split, withdrawn or resolved")
+    cmd = _add(group, "show", "show a cause or a proposal with each finding, its places and its history", lambda a: grouping.show(a.config, a.id, state_dir=a.state_dir), shared=True)
+    cmd.add_argument("id", help="cause or proposal")
     cmd = _add(group, "confirm", "record a proposed cause, or one that you see in findings of your choice",
                lambda a: grouping.confirm(a.config, a.id, name=a.title, mechanism=a.mechanism, remedy=a.remedy, owner=a.owner, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("id", nargs="+", help="proposal, or findings that have one cause")
@@ -403,19 +409,22 @@ def register(commands) -> None:
     cmd.add_argument("id", help="correction, or its cause")
     cmd.add_argument("--output", type=Path, metavar="FOLDER", help="write the patches there")
     cmd = _add(group, "propose", "write the correction that the evidence asks for and try it on a copy of the state",
-               lambda a: fixing.propose(a.config, a.id, summary=a.summary, patches={n: Path(p) for n, p in _pairs(a.patch, "--patch").items()}, claims=a.claims, output=a.output, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
+               lambda a: fixing.propose(a.config, a.id, summary=a.summary, patches={n: Path(p) for n, p in _pairs(a.patch, "--patch").items()}, words=_pairs(a.words, "--words"), claims=a.claims, output=a.output, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("id", help="confirmed cause")
     cmd.add_argument("--summary", default="", metavar="TEXT", help="what the correction does. Default is the remedy of the cause")
     cmd.add_argument("--patch", action="append", default=[], metavar="SOURCE=FILE", help="a patch that you wrote for a source, repeatable")
+    cmd.add_argument("--words", action="append", default=[], metavar="PLACE=TEXT", help="your own words for one place, with its markup as fix show gives it in passage, repeatable. The rules write the others")
     cmd.add_argument("--claims", type=Path, metavar="FILE", help="also write a patch for this file of claims")
     cmd.add_argument("--output", type=Path, metavar="FOLDER", help="write the patches there")
     cmd.add_argument("--dry-run", action="store_true", help="show the correction without recording it")
     cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who answers for the words")
-    cmd = _add(group, "approve", "agree with a proposal that somebody else wrote", lambda a: fixing.approve(a.config, a.id, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd = _add(group, "approve", "agree with a proposal that somebody else wrote", lambda a: fixing.approve(a.config, a.id, reason=a.reason, revision=a.revision, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("id", help="correction, or its cause")
+    _read(cmd)
     _decided(cmd)
-    cmd = _add(group, "reject", "give a correction up, so that its findings wait for another one", lambda a: fixing.reject(a.config, a.id, reason=a.reason, state_dir=a.state_dir, actor=a.actor))
+    cmd = _add(group, "reject", "give a correction up, so that its findings wait for another one", lambda a: fixing.reject(a.config, a.id, reason=a.reason, revision=a.revision, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("id", help="correction, or its cause")
+    _read(cmd)
     _decided(cmd)
     cmd = _add(group, "applied", "look at the sources again after somebody changed them, and record the correction",
                lambda a: verifying.applied(a.config, a.id, summary=a.summary, as_of=a.as_of, permissions=a.permissions, state_dir=a.state_dir, actor=a.actor))

@@ -870,7 +870,9 @@ Every outcome becomes a receipt with the method `example-run`. Its file, `kazpro
 
 ### Causes
 
-`kazproof group list CONFIG` returns `causes`, `proposals`, and the totals `open`, `in_causes` and `in_proposals`, where the first is the sum of the others. `--all` prints the causes that were merged, split, withdrawn or resolved too, which JSON always holds. A row has `id`, `status`, `severity` of the gravest finding, `owner`, `title`, `mechanism`, `remedy`, `findings`, `statuses` with counts, and `places`. A proposal has `joins`, the recorded cause that it continues. A cause has `reason`, `lineage` with the pinned causes it was made from, `positions` of a dispute, and `fixes`.
+`kazproof group list CONFIG` returns `causes`, `proposals`, and the totals `open`, `in_causes` and `in_proposals`, where the first is the sum of the others. `--all` prints the causes that were merged, split, withdrawn or resolved too, which JSON always holds. A row has `id`, `status`, `severity` of the gravest finding, `owner`, `title`, `mechanism`, `remedy`, `findings`, `statuses` with counts, `places`, and `until`, the earliest end of a postponed finding. A proposal has `joins`, the recorded cause that it continues. A cause has `reason`, `lineage` with the pinned causes it was made from, `positions` of a dispute, and `fixes`.
+
+`kazproof group show CONFIG ID` returns one row in `cause`. It adds `members` with each finding and what is said at its `places`, `same` with the proposals that continue this cause, and `history`.
 
 The other `group` commands return the changed rows in `causes`. They need `--reason` and `--actor`. Exit codes: 0 when recorded, 2 if the request does not fit the recorded state.
 
@@ -883,15 +885,17 @@ A statement or piece of evidence that disappears keeps its last known place. If 
 | Field | Meaning |
 | --- | --- |
 | `id`, `revision`, `status`, `cause`, `title` | `proposed`, `approved`, `rejected`, and the later states up to `verified` |
-| `editor`, `approved_by`, `verifier`, `summary`, `reason` | Who answers for what. The editor can be neither of the others |
+| `editor`, `editors`, `approved_by`, `verifier`, `summary`, `reason` | Who answers for what. `editors` has everybody who wrote a part, in lower case. None of them can approve or verify |
 | `before`, `after` | Snapshots from which the correction started, and those that show it |
-| `places` | One row for each place as it was: `occurrence` with its revision, `place`, `decision` that said what is wrong, `way` (`text`, `publish`, `product` or `policy`), `before`, `after`, `value`, `note`, and `state` in the trial (`settled`, `wrong`, `review`, `unwritten`, `publish`, `product`, `policy`), or `changed` and `open` once it was applied |
+| `places` | One row for each place as it was: `occurrence` with its revision, `place`, `decision` that said what is wrong, `way` (`text`, `publish`, `product` or `policy`), `before`, `after`, `value`, `note`, and `state` in the trial (`settled`, `wrong`, `review`, `unwritten`, `publish`, `product`, `policy`), or `changed` and `open` once it was applied. `words` is what a person wrote for the place |
+| `places[].passage` | Only with `fix show`: the statement as its file has it, with markup. Empty if nobody can write other words for it there |
+| `verifications` | Only with `fix show`: every verification with `outcome`, `verifier`, `at`, `reason`, `receipts`, and what it said about each of the `places`. `withheld` is true if these readers may not see the details |
 | `opened` | What would be wrong elsewhere. `kind` is `finding`, `comparison`, or `unpublished` for pages that only wait for the site to be built |
 | `files` | Digest of every file before and after, and whether a person wrote the patch |
 | `patches` | A unified diff for each source, as Git writes and reads it |
 | `claims` | Hand-written claims that have to follow, with their file |
 
-Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request does not fit the recorded state. Patches describe UTF-8 files, and keep the line ends and a byte order mark. `--output` writes a folder with one file for each source and `manifest.json`. A folder that KazProof did not write is never replaced.
+`fix approve` and `fix reject` take `--revision N`, the one that you have read. If the correction has another one by now, they refuse. Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request does not fit the recorded state. Patches describe UTF-8 files, and keep the line ends and a byte order mark. `--output` writes a folder with one file for each source and `manifest.json`. A folder that KazProof did not write is never replaced.
 
 `kazproof fix applied` and `kazproof fix verify` return `fix` with other fields. `fix verify` adds `verified`:
 

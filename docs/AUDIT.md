@@ -72,6 +72,7 @@ Everything else stays apart, also if the sentences are the same. A plan, a versi
 
 | Command | Effect |
 | --- | --- |
+| `group show` | Shows one cause or proposal with each finding, its places and its history |
 | `group confirm` | Records a proposal, or findings of your choice with `--title`, `--mechanism` and `--remedy` |
 | `group join` | Adds a finding, such as a copy that was found later |
 | `group merge`, `group split` | Makes new causes. The earlier ones keep their ID and their findings, and say what became of them |

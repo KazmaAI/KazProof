@@ -19,7 +19,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 - `assist`: [check](#kazproof-assist-check), [show](#kazproof-assist-show), [run](#kazproof-assist-run), [list](#kazproof-assist-list), [accept](#kazproof-assist-accept), [dismiss](#kazproof-assist-dismiss), [usage](#kazproof-assist-usage)
 - `trial`: [lock](#kazproof-trial-lock), [run](#kazproof-trial-run), [score](#kazproof-trial-score)
 - `example`: [list](#kazproof-example-list), [show](#kazproof-example-show), [run](#kazproof-example-run)
-- `group`: [list](#kazproof-group-list), [confirm](#kazproof-group-confirm), [join](#kazproof-group-join), [merge](#kazproof-group-merge), [split](#kazproof-group-split), [withdraw](#kazproof-group-withdraw), [dispute](#kazproof-group-dispute), [assign](#kazproof-group-assign)
+- `group`: [list](#kazproof-group-list), [show](#kazproof-group-show), [confirm](#kazproof-group-confirm), [join](#kazproof-group-join), [merge](#kazproof-group-merge), [split](#kazproof-group-split), [withdraw](#kazproof-group-withdraw), [dispute](#kazproof-group-dispute), [assign](#kazproof-group-assign)
 - `fix`: [list](#kazproof-fix-list), [show](#kazproof-fix-show), [propose](#kazproof-fix-propose), [approve](#kazproof-fix-approve), [reject](#kazproof-fix-reject), [applied](#kazproof-fix-applied), [verify](#kazproof-fix-verify)
 - `baseline`: [freeze](#kazproof-baseline-freeze), [verify](#kazproof-baseline-verify), [compare](#kazproof-baseline-compare), [list](#kazproof-baseline-list), [promote](#kazproof-baseline-promote), [rollback](#kazproof-baseline-rollback)
 - `change`: [check](#kazproof-change-check), [comment](#kazproof-change-comment)
@@ -831,6 +831,20 @@ kazproof group list CONFIG [--as NAME…] [--state-dir PATH] [--json] [--all]
 | `CONFIG` | Project configuration file | required |
 | `--all` | Also show causes that were merged, split, withdrawn or resolved | off |
 
+## kazproof group show
+
+Show a cause or a proposal with each finding, its places and its history
+
+```sh
+kazproof group show CONFIG ID [--as NAME…] [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Cause or proposal | required |
+
 ## kazproof group confirm
 
 Record a proposed cause, or one that you see in findings of your choice
@@ -986,7 +1000,7 @@ kazproof fix show CONFIG ID [--as NAME…] [--state-dir PATH] [--json] [--output
 Write the correction that the evidence asks for and try it on a copy of the state
 
 ```sh
-kazproof fix propose CONFIG ID --actor NAME [--state-dir PATH] [--json] [--summary TEXT] [--patch SOURCE=FILE…] [--claims FILE] [--output FOLDER] [--dry-run]
+kazproof fix propose CONFIG ID --actor NAME [--state-dir PATH] [--json] [--summary TEXT] [--patch SOURCE=FILE…] [--words PLACE=TEXT…] [--claims FILE] [--output FOLDER] [--dry-run]
 ```
 
 | Argument or option | Meaning | Default |
@@ -995,6 +1009,7 @@ kazproof fix propose CONFIG ID --actor NAME [--state-dir PATH] [--json] [--summa
 | `ID` | Confirmed cause | required |
 | `--summary` | What the correction does. Default is the remedy of the cause |  |
 | `--patch` | A patch that you wrote for a source, repeatable | none |
+| `--words` | Your own words for one place, with its markup as fix show gives it in passage, repeatable. The rules write the others | none |
 | `--claims` | Also write a patch for this file of claims | none |
 | `--output` | Write the patches there | none |
 | `--dry-run` | Show the correction without recording it | off |
@@ -1005,13 +1020,14 @@ kazproof fix propose CONFIG ID --actor NAME [--state-dir PATH] [--json] [--summa
 Agree with a proposal that somebody else wrote
 
 ```sh
-kazproof fix approve CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json]
+kazproof fix approve CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--revision N]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `ID` | Correction, or its cause | required |
+| `--revision` | The revision that you have read. If the correction has another one by now, nothing is decided | none |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
 
@@ -1020,13 +1036,14 @@ kazproof fix approve CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--
 Give a correction up, so that its findings wait for another one
 
 ```sh
-kazproof fix reject CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json]
+kazproof fix reject CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--revision N]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `ID` | Correction, or its cause | required |
+| `--revision` | The revision that you have read. If the correction has another one by now, nothing is decided | none |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
 
