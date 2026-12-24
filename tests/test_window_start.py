@@ -961,6 +961,7 @@ class BrowserTests(PageCase):
         """Somebody who has a project is not sent to a new check, and a project that was never checked is not offered a preview that blames the file."""
         self.open("/import")
         self.says("import.none")
+        self.assertIn("a project with the same documents", self.text("import.none"))
         self.press("open")
         self.at("/open")
         config = Path(self.made()["path"])

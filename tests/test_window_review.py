@@ -267,6 +267,7 @@ class PageTests(ReviewCase):
             with self.subTest(language):
                 self.open("/list/text=chair", language)
                 self.assertIn(say("earlieraudit", language), self.page.text(".review-line"))
+                self.assertIn({"en": "Judged for the day 2", "ar": "يوم التقييم: "}[language], self.page.text("#page"))  # Not the day on which somebody checked.
                 self.open(f"/finding/{found[name]}", language)
                 told = self.page.text(".content")
                 for part in ("A chair costs 9 EUR.", "A chair costs 7 EUR.", "policy:lending.md:3", say("side.earlier", language), say("earlier.unverified", language), say("why.earlier", language)):

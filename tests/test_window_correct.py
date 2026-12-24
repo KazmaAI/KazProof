@@ -543,6 +543,7 @@ class TextTests(unittest.TestCase):
     def test_every_state_has_its_words(self):
         for column, language in enumerate(("en", "ar")):
             texts = json.loads((server.WEB / "texts" / f"correct.{language}.json").read_text(encoding="utf-8"))
+            self.assertNotIn("KazProof", texts["correct.next.one"])  # An earlier audit may have found it.
             for ours, theirs in (("owner", "owner"), ("severity", "severity"), ("finding", "status"), ("cause", "cause"), ("fix", "correction")):
                 for key, names in VALUES[theirs].items():
                     self.assertEqual(texts[f"correct.{ours}.{key}"], names[column])

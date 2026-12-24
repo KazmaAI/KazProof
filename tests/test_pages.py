@@ -238,7 +238,7 @@ class ToldTests(unittest.TestCase):
             brief = Composer(report, language).brief()
             rows = [said(x.cells[1]) for x in list(tables(brief.blocks))[1].rows]
             self.assertEqual((rows[0], rows[1].startswith("Done"), rows[1].endswith(corrected)), ("Left", True, True))
-            self.assertIn(Composer(report, language).words.text("corrected of these", number="1"), [said(b.text) for b in brief.blocks if isinstance(b, d.Paragraph)])
+            self.assertIn(said(Composer(report, language).words("corrected of these", number="1")), [said(b.text) for b in brief.blocks if isinstance(b, d.Paragraph)])
 
     def lines(self, report: view.Report, brief: bool = True) -> str:
         composer = Composer(report, "en")
