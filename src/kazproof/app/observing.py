@@ -118,7 +118,7 @@ def unlinked(store: Store, affected: Affected) -> list[dict[str, Any]]:
                           for i in store.lookup(field, value, kind="occurrence")]
                 places[change.path] = [o for o in {o.id: o for o in stored}.values() if o.source == item.source and o.method not in PAIRED and o.locator.path == change.path
                                        and o.state != "removed" and o.status == "resolved"]
-            row = {"source": source.name, "path": change.path, "entity": change.entity, "name": change.name, "change": change.kind, "line": change.line,
+            row = {"source": source.name, "path": change.path, "entity": change.entity, "name": change.name, "change": change.kind, "line": None if change.at else change.line, "at": change.at,
                    "after": change.after}
             if change.kind == "unknown":
                 found.append({**row, "reason": f"cannot be checked, {change.detail}"})
@@ -132,7 +132,7 @@ def unlinked(store: Store, affected: Affected) -> list[dict[str, Any]]:
                     if change.entity in ("file", "text") and (item.source, change.path) in read:
                         for occurrence in (new := unproven(covered))[:1]:
                             about = "new page, " if change.entity == "file" and change.kind == "added" else ""
-                            found.append({**row, "line": occurrence.locator.start_line, "after": store.get(occurrence.claim).text if len(new) == 1 else row["after"],
+                            found.append({**row, "line": occurrence.locator.line, "at": occurrence.locator.inside if occurrence.locator.reader else "", "after": store.get(occurrence.claim).text if len(new) == 1 else row["after"],
                                           "reason": f"{about}{count(len(new), 'statement')} without evidence"})
                     elif not covered and change.entity in ("file", "text"):
                         found.append({**row, "reason": "new page without a recorded statement" if change.entity == "file" else "text without a recorded statement"})
@@ -250,7 +250,7 @@ def present(result: dict[str, Any], affected: Affected) -> tuple[list[str], int]
         hidden += max(0, len(rows) - GAPS)
     if gaps:
         lines += ["", f"Not covered: {len(gaps) + cut['gaps']}"]
-        lines += [f"  {x['source']}/{x['path']}{':' + str(x['line']) if x['line'] else ''}  {x['reason']}  {(x['name'] or '')[:60]}".rstrip() for x in gaps[:GAPS]]
+        lines += [f"  {x['source']}/{x['path']}{':' + str(x['line']) if x['line'] else ' ' + x['at'] if x['at'] else ''}  {x['reason']}  {(x['name'] or '')[:60]}".rstrip() for x in gaps[:GAPS]]
         hidden += max(0, len(gaps) - GAPS)
     if groups:
         among = "" if cut["related"] else f"{count(sum(g['count'] for g in groups), 'statement')} in "
@@ -325,7 +325,7 @@ def effects(store: Store, project: Project, moment: str, reports: list[dict[str,
         missing.append({"source": "", "subject": "dependency index", "reason": "missed_invalidation",
                         "detail": f"{missed} answers changed that the incremental comparison would not have rechecked. This run corrected them"})
     result = {"base": base["moment"] if base else None, "moment": moment, "full": affected.full or ("requested" if full else ""), "assessed": done.assessed,
-              "quiet": affected.quiet, "changes": plain([c for s in affected.sources for c in s.changes]), "policy": affected.policy,
+              "quiet": affected.quiet, "changes": [{**plain(c), **({"line": None, "end_line": None} if c.at else {})} for s in affected.sources for c in s.changes], "policy": affected.policy,
               "direct": rows, "comparisons": done.opened, "undocumented": done.unnamed, "gaps": gaps, "related": groups, "standing": standing(store)}
     worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows) or bool(done.opened) or bool(done.unnamed)
     return Seen(result, affected, missing, worse, not missed and completeness(reports) == "complete", done.run)

@@ -9,7 +9,7 @@ from ..sources.manifest import Entry, Manifest
 from ..storage.store import Store
 from .view import View
 
-FORMAT, SCHEMA = "kazproof-past", 3
+FORMAT, SCHEMA = "kazproof-past", 4
 
 
 @dataclass(frozen=True)
@@ -36,15 +36,15 @@ class Past:
         for entry in manifest.entries:
             if entry.blob is not None:
                 known = self.contents.setdefault(entry.path, [])
-                if known and known[0].entry.blob == entry.blob:
+                if known and known[0].entry.content == entry.content:
                     known[0] = replace(known[0], entry=entry, revision=manifest.revision)
                 else:
-                    before = next((x.starts for x in known if x.entry.blob == entry.blob), ())
-                    known[:] = [Content(entry, manifest.revision, (*before, at)), *(x for x in known if x.entry.blob != entry.blob)]
+                    before = next((x.starts for x in known if x.entry.content == entry.content), ())
+                    known[:] = [Content(entry, manifest.revision, (*before, at)), *(x for x in known if x.entry.content != entry.content)]
         self.captures.append((snapshot, at))
 
     def encode(self) -> bytes:
-        rows = {p: [[(e := c.entry).blob, e.status, e.size, e.media_type, e.language, c.revision, c.starts] for c in known] for p, known in sorted(self.contents.items())}
+        rows = {p: [[(e := c.entry).blob, e.status, e.size, e.media_type, e.language, e.transcript, c.revision, c.starts] for c in known] for p, known in sorted(self.contents.items())}
         return canonical({"format": FORMAT, "schema": SCHEMA, "captures": self.captures, "contents": rows}).encode("utf-8")
 
     @classmethod
@@ -53,7 +53,7 @@ class Past:
         value = loads(data.decode("utf-8"), "earlier contents")
         if value.get("schema") != SCHEMA:
             return None
-        return cls({p: [Content(Entry(path=p, blob=b, status=s, size=n, media_type=m, language=x), when, tuple(starts)) for b, s, n, m, x, when, starts in rows] for p, rows in value["contents"].items()},
+        return cls({p: [Content(Entry(path=p, blob=b, status=s, size=n, media_type=m, language=x, transcript=t), when, tuple(starts)) for b, s, n, m, x, t, when, starts in rows] for p, rows in value["contents"].items()},
                    [(ident, at) for ident, at in value["captures"]])
 
 
@@ -62,7 +62,7 @@ class Earlier:
 
     def __init__(self, past: Past, current: View, content: Callable[[str], bytes]):
         self._known = past.contents
-        self._former = {p: found for p, known in past.contents.items() if (found := [x for x in known if (now := current.entry(p)) is None or now.blob != x.entry.blob])}
+        self._former = {p: found for p, known in past.contents.items() if (found := [x for x in known if (now := current.entry(p)) is None or now.content != x.entry.content])}
         self._current, self._content = current, content
         self._views: dict[int, View] = {}
 
@@ -87,8 +87,8 @@ class Earlier:
 
     def periods(self, path: str, limit: int) -> Iterator[tuple[int, View]]:
         """Views of what the file said, each with the capture from which on it did. The latest comes first, a content that came back has several."""
-        depths = {x.entry.blob: depth for depth, x in enumerate(self._former.get(path, ()))}
-        spans = sorted(((start, x.entry.blob) for x in self._known.get(path, ()) for start in x.starts), reverse=True)
+        depths = {x.entry.content: depth for depth, x in enumerate(self._former.get(path, ()))}
+        spans = sorted(((start, x.entry.content) for x in self._known.get(path, ()) for start in x.starts), reverse=True)
         for start, blob in spans[:limit]:
             yield start, self._view(depths[blob]) if blob in depths else self._current
 

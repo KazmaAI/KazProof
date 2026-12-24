@@ -6,13 +6,15 @@ from collections.abc import Callable
 from typing import Any
 
 from ..domain.errors import InvalidInput
+from ..domain.records import Locator
 from ..extract.catalogs import Messages, read_messages
-from ..extract.documents import read, readable
+from ..extract.documents import read
 from ..extract.html import Page
 from ..extract.python import Module
 from ..extract.regions import Document
 from ..extract.structured import Malformed, Node, parse
 from ..extract.text import Text, squash
+from ..extract.transcript import Transcript
 from ..sources.manifest import Entry, Manifest
 from .interface import Interface
 
@@ -64,6 +66,8 @@ class View:
             return self.hidden(path)
         if entry.blob is None:
             return entry.detail or entry.status
+        if entry.transcript is not None:
+            return self.transcript(path).failed
         return "it has binary content" if entry.status == "binary" and (entry.media_type or "").startswith("text/") else ""
 
     def entry(self, path: str) -> Entry | None:
@@ -75,8 +79,32 @@ class View:
             raise Unreadable(f"{path} was not read ({entry.status if entry else 'absent'})")
         return self.content(entry.blob)
 
+    def transcript(self, path: str) -> Transcript | None:
+        """What was read out of a file without lines when it was captured."""
+        entry = self.entries.get(path)
+        if entry is None or entry.transcript is None:
+            return None
+        return self._parsed("transcript", path, lambda: Transcript.decode(self.content(entry.transcript)))
+
+    def body(self, path: str) -> bytes:
+        """The bytes in which places count. They are those of the file, unless it has no lines."""
+        found = self.transcript(path)
+        return self.data(path) if found is None else found.text.encode("utf-8")
+
+    def locate(self, path: str, start: int, end: int, *, heading: tuple[str, ...] = (), pointer: str | None = None) -> Locator:
+        """The place of a range of the text, as somebody finds it in the file itself."""
+        text, found = self.text(path), self.transcript(path)
+        if found is None:
+            return text.locate(start, end, path=path, heading=heading, pointer=pointer)
+        area = found.area(start, end)
+        return text.locate(start, end, path=path, heading=heading, pointer=area.pointer or pointer, page=area.page, confidence=area.confidence, reader=found.reader)
+
     def text(self, path: str) -> Text:
         def build() -> Text:
+            if (found := self.transcript(path)) is not None:
+                if found.failed:
+                    raise Unreadable(found.failed)
+                return Text(found.text.encode("utf-8"))
             data = self.data(path)
             if self.entries[path].status == "binary":
                 raise Unreadable("binary content has no lines")
@@ -88,11 +116,14 @@ class View:
         return entry.media_type if entry else None
 
     def is_document(self, path: str) -> bool:
-        return self.media_type(path) in ("text/markdown", "text/html", "text/plain", "text/x-rst") or (
-            readable(self.media_type(path)) and self.entries[path].status == "binary")
+        return self.media_type(path) in ("text/markdown", "text/html", "text/plain", "text/x-rst") or self.entries[path].transcript is not None
 
     def document(self, path: str) -> Document:
         def build() -> Document:
+            if (found := self.transcript(path)) is not None:
+                if found.failed:
+                    raise Unreadable(found.failed)
+                return found.document()
             data = self.data(path)
             if self.entries[path].status == "binary" and (self.media_type(path) or "").startswith("text/"):
                 raise Unreadable("the file has the name of a text format and binary content")

@@ -117,7 +117,7 @@ def restate(store: Store, change: Change, place: Place, view: View) -> r.Occurre
     for binding in linked(store, claim.id):
         change.save(replace(binding, id=r.make_id("binding", new.id, binding.selector, binding.question), rev=1, claim=new.id))
     return change.save(replace(item, claim=new.ref, snapshot=view.snapshot, status="resolved", quote_digest=text_digest(edit.after), page=None,
-                               locator=text.locate(hits[0].start, hits[0].end, path=path, heading=hits[0].chain)))
+                               locator=view.locate(path, hits[0].start, hits[0].end, heading=hits[0].chain)))
 
 
 def _state(store: Store, place: Place) -> str:

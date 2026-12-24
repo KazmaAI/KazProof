@@ -746,4 +746,4 @@ def shared(site: Site, source: View, rendered: View, before: tuple[View, View]) 
     if source.entries.keys() != old_source.entries.keys() or rendered.entries.keys() != old_rendered.entries.keys():
         return True
     now, then = Publication(site, source, rendered, ("en",)), Publication(site, old_source, old_rendered, ("en",))
-    return any(now.title(p) != then.title(p) for p, e in source.entries.items() if e.blob != old_source.entries[p].blob and source.is_document(p))
+    return any(now.title(p) != then.title(p) for p, e in source.entries.items() if e.content != old_source.entries[p].content and source.is_document(p))

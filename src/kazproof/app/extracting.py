@@ -161,7 +161,7 @@ class PageWriter:
                 self.report.work["revised" if old.quote_digest != said else "context"] += 1
             claim = change.save(claim)
             place = dict(claim=claim.ref, path=path, status="resolved", quote_digest=said, page=None, **standing_of(page.info.state, ends), edition=page.info.edition,
-                         locator=document.text.locate(item.statement.start, item.statement.end, path=path, heading=claim.context[:item.statement.headings]))
+                         locator=self.view.locate(path, item.statement.start, item.statement.end, heading=claim.context[:item.statement.headings]))
             if old is not None:
                 moved = replace(old, **place)
                 if moved != old:
@@ -189,7 +189,7 @@ class PageWriter:
         self.change.save(r.Coverage(
             id=r.make_id("coverage", METHOD_COVERAGE, self.view.source, self.path), rev=1, project=self.store.project, source=self.view.source, path=self.path,
             method=METHOD_COVERAGE, status=status, language=language, completed=("statements",) if status == "checked" else (), excluded=left_out, inaccessible=unread,
-            snapshot=self.view.snapshot, extra={"key": key, "blob": entry.blob, "counts": counts or {}, **{k: v for k, v in extra.items() if v or k == "ends" and v is not None}}))
+            snapshot=self.view.snapshot, extra={"key": key, "blob": entry.content, "counts": counts or {}, **{k: v for k, v in extra.items() if v or k == "ends" and v is not None}}))
         self.report.gaps += [{"source": self.view.source.partition(":")[2], "subject": f"{self.path} {g.subject}", "reason": g.reason, "detail": g.detail} for g in unread]
 
 
@@ -209,13 +209,13 @@ def _pages(store: Store, view: View, version: list[Any], recorded: Mapping[str, 
     by_blob = Counter(c.extra["blob"] for c in gone.values())
     renamed = {}
     for path in fresh:
-        blob = pages[path].blob
-        if by_blob[blob] == 1 and sum(pages[p].blob == blob for p in fresh) == 1:
+        blob = pages[path].content
+        if by_blob[blob] == 1 and sum(pages[p].content == blob for p in fresh) == 1:
             renamed[path] = next(p for p, c in gone.items() if c.extra["blob"] == blob)
     work, same = [], 0
     for path, entry in pages.items():
         places = sorted({(o.locator.start_byte, o.locator.end_byte, o.quote_digest or "") for o in recorded.get(path, ()) if _found(o)})
-        key = digest([entry.blob, entry.language, entry.status, *version, *([[list(p) for p in places]] if places else [])])
+        key = digest([entry.content, entry.language, entry.status, *version, *([[list(p) for p in places]] if places else [])])
         if path in known and known[path].extra["key"] == key:
             same += 1
         else:
@@ -320,7 +320,7 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
                 claim = store.get(occurrence.claim)
                 if disposition not in (None, claim.disposition):
                     continue
-                rows.append({"source": item.id, "path": place, "line": occurrence.locator.start_line, "byte": occurrence.locator.start_byte, "occurrence": occurrence.id,
+                rows.append({"source": item.id, "path": place, "line": occurrence.locator.line, "at": occurrence.locator.inside, "byte": occurrence.locator.start_byte, "occurrence": occurrence.id,
                              "claim": claim.id, "text": claim.text, "disposition": claim.disposition, "why": (claim.extra or {}).get("why", ""),
                              "context": list(claim.context), "scope": plain(claim.scope), "predicate": plain(claim.predicate), "modality": claim.modality,
                              "polarity": claim.polarity, "quantifier": claim.quantifier, "conditions": list(claim.conditions), "exceptions": list(claim.exceptions),
@@ -332,6 +332,6 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
         if page != (row["source"], row["path"]):
             page = (row["source"], row["path"])
             lines += ["", f"{row['source']}/{row['path']}"]
-        lines.append(f"  {row['line'] or '-'}  {row['disposition']}  {row['text'][:160]}")
+        lines.append(f"  {row['line'] or row['at'] or '-'}  {row['disposition']}  {row['text'][:160]}")
         lines.append(f"      {row['claim']}  {count(row['evidence'], 'piece') + ' of evidence' if row['evidence'] else 'no evidence' if row['disposition'] in NEEDS_EVIDENCE else row['why']}")
     return Outcome("statements", {"statements": rows}, lines)

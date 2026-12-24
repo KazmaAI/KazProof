@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 import re
 from typing import Any
@@ -85,6 +85,11 @@ class Document:
     data: Node | None = None
     problems: list[Block] = field(default_factory=list)
     markup: list[tuple[int, int]] = field(default_factory=list)  # notation without text for a reader, such as tags and list marks
+    place: Callable[[int, int], str] | None = None  # names a range in a file that has no lines
+    left_out: Mapping[str, int] = field(default_factory=dict)  # what the reader of such a file did not take over, by kind
+
+    def where(self, start: int, end: int) -> str:
+        return self.place(start, end) if self.place else f"line {self.text.line_of(min(start, max(0, len(self.text.text) - 1)))}"
 
     def unread(self) -> list[tuple[int, int]]:
         """Letters and digits that no block, problem or notation accounts for. A result means that the reader has a defect."""

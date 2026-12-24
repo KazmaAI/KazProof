@@ -113,22 +113,32 @@ class Locator(Structure):
     heading: tuple[str, ...] = ()
     pointer: str | None = None
     page: Positive | None = None
+    reader: Text | None = None  # who read the text in which lines and bytes count, if the file has no lines of its own
+    confidence: Count | None = None  # percent, if a program recognized the characters in a picture
 
     def check(self) -> None:
+        if self.confidence is not None and self.confidence > 100:
+            raise InvalidInput("locator confidence is a percentage")
         for name in ("line", "byte"):
             start, end = getattr(self, f"start_{name}"), getattr(self, f"end_{name}")
             if (start is None) != (end is None) or start is not None and start > end:
                 raise InvalidInput(f"locator {name} range must have an ordered start and end")
 
+    @property
+    def line(self) -> int | None:
+        """The first line in the file itself. The text that was read out of a PDF has lines, the PDF has none."""
+        return None if self.reader else self.start_line
+
+    @property
+    def inside(self) -> str:
+        """Where it is inside of the file: `:12`, `page 3 box 72 60 118 72` or `Prices!B4`."""
+        if self.line:
+            return f":{self.start_line}" + (f"-{self.end_line}" if self.end_line != self.start_line else "")
+        return " ".join(x for x in (f"page {self.page}" if self.page else "", self.pointer or "") if x)
+
     def label(self) -> str:
-        where = self.path or "?"
-        if self.page:
-            where += f" page {self.page}"
-        if self.start_line:
-            where += f":{self.start_line}" + (f"-{self.end_line}" if self.end_line != self.start_line else "")
-        elif self.pointer:
-            where += f" {self.pointer}"
-        return where
+        where, inside = self.path or "?", self.inside
+        return where + inside if inside.startswith(":") else f"{where} {inside}".rstrip()
 
 
 @dataclass(frozen=True)

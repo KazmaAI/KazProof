@@ -68,6 +68,7 @@ class Region:
     end: int
     disposition: str  # context, example, link, excluded, unsupported or malformed
     detail: str = ""
+    place: str = ""  # if the file has no lines, and the region no text that could tell where it is
 
 
 @dataclass
@@ -546,6 +547,6 @@ def extract(document: Document, tag: str) -> Reading:
             reading.statements.append(replace(found, start=start, end=end, parts=tuple(parts), **common))
             question = squash(sentence) if sentence.rstrip().endswith(("?", "؟")) else ""
         before = shown
-    reading.regions += [Region(p.form, p.start, p.end, p.status, p.detail) for p in document.problems]
+    reading.regions += [Region(p.form, p.start, p.end, p.status, p.detail, str(p.attrs.get("place", ""))) for p in document.problems]
     reading.regions += [Region("text", a, b, "unsupported", "no reader accounts for this text") for a, b in document.unread()]
     return reading

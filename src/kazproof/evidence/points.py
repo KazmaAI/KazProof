@@ -41,7 +41,7 @@ class Examined:
 
     def read(self, view: View, path: str) -> None:
         entry = view.entry(path)
-        self.reads[f"file:{view.source} {path}"] = entry.blob if entry else None
+        self.reads[f"file:{view.source} {path}"] = entry.content if entry else None
         if view.unread(path):
             self.missed.add(file_at(view, path))
 

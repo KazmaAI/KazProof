@@ -14,7 +14,7 @@ from ..domain.wire import plain, utc_text
 from ..evidence.view import View
 from ..permissions import origin_of
 from ..project import Project, Source, load_project
-from ..sources import files, git, routes, translations
+from ..sources import files, git, routes, transcripts, translations
 from ..sources.manifest import Manifest, Sink
 from ..storage.store import Change, Clock, Store, system_clock
 from .outcome import Outcome
@@ -117,7 +117,7 @@ def _ask(store: Store, project: Project, source: Source, sink: Sink, retry: bool
     snapshot = latest_snapshot(store, r.named_id("source", source.id))
     last, since = manifest_of(store, snapshot) if snapshot else None, ""
     if retry:
-        same = lambda policy: {k: v for k, v in plain(policy).items() if k not in ("since", "robots")}  # noqa: E731
+        same = lambda policy: {k: v for k, v in plain(policy).items() if k not in ("since", "robots", transcripts.POLICY)}  # noqa: E731
         if last is None or same(last.policy) != same(live.policy(source)) or too_old(store, snapshot, source.max_age_days, store.clock()):
             raise InvalidInput(f"{source.id} has no recent capture with the same settings that could be completed, capture it without --retry")
         since = read_at(store, snapshot)
@@ -194,10 +194,11 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
                     change.save(record)
                     _mark(change, project, record, reason)
             continue
-        blob = store.blobs.put(manifest.encode())
         record = source_record(project, source)
-        ident = r.make_id("snapshot", record.id, blob)
         previous = latest_snapshot(store, record.id)
+        manifest = transcripts.attach(manifest, store.blobs.get, store.blobs.put, manifest_of(store, previous) if previous and store.blobs.has(previous.manifest) else None)
+        blob = store.blobs.put(manifest.encode())
+        ident = r.make_id("snapshot", record.id, blob)
         reason = f"Captured {source.id}" + (f" with the permissions {project.permissions.digest[:16]}" if source.kind == "live" and project.permissions else "")
         with store.change("snapshot", actor=actor, reason=reason) as change:
             change.save(record)

@@ -68,7 +68,7 @@ class SheetTests(unittest.TestCase):
                     if column in about and table.name != "evidence":
                         shown = {r[at] for r in rows[1:] if at < len(r)} - {None}
                         self.assertLessEqual(shown, {x[language] for x in VALUES[about[column]].values()}, (table.name, column))
-        self.assertEqual(found["الأدلة"][1][4], "وُجد")
+        self.assertEqual(found["الأدلة"][1][5], "وُجد")
 
     def test_nothing_runs(self):
         for language in ("en", "ar"):

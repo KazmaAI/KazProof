@@ -89,7 +89,7 @@ def unreviewed(store: Store, sources: Iterator[r.SourceRecord], described: Itera
         for path in view.entries:
             if (source.id, path) in compared or source.id in own and select.first(tuple(own[source.id]), path):
                 continue  # Its text stands on a written page, and that page was compared with it.
-            if view.is_document(path) and (source.id, path) not in checked and read.get((source.id, path), "") != view.entries[path].blob:
+            if view.is_document(path) and (source.id, path) not in checked and read.get((source.id, path), "") != view.entries[path].content:
                 yield f"{source.name}/{path}"
 
 

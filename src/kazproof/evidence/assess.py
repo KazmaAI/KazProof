@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -17,6 +17,7 @@ from ..domain.scope import Scope
 from ..domain.wire import digest, plain, utc_text
 from ..extract import documents
 from ..extract.text import text_digest
+from ..extract.transcript import CERTAIN
 from ..storage.store import Store
 from . import comparisons, interface
 from .authority import VERSION as AUTHORITY
@@ -53,6 +54,12 @@ class Assessment:
 def surroundings(evidence: r.Evidence) -> dict[str, str]:
     """What the meaning of a passage depends on. The files behind a program only tell when to look again."""
     return {k: v for k, v in evidence.dependencies.items() if not k.startswith("file:")}
+
+
+def doubtful(occurrence: r.Occurrence, records: Iterable[r.Evidence], decisive: Collection[str]) -> list[str]:
+    """What was recognized in a picture so badly that no rule may decide with it."""
+    bad = lambda at: at is not None and at.confidence is not None and at.confidence < CERTAIN  # noqa: E731
+    return [*(["the statement"] if bad(occurrence.locator) else []), *(["the evidence"] if any(bad(e.locator) and e.ref in decisive for e in records) else [])]
 
 
 def decision_id(occurrence: str, question: str) -> str:
@@ -138,7 +145,7 @@ class Assessor:
         path, start, end = prior.locator.path, prior.locator.start_byte, prior.locator.end_byte
         before, after = prior.view.entries.get(path), view.entries.get(path)
         if before and after and after.blob:
-            if before.blob == after.blob or kept and start is not None and prior.view.data(path)[start:end] == view.data(path)[start:end]:
+            if before.content == after.content or kept and start is not None and prior.view.body(path)[start:end] == view.body(path)[start:end]:
                 return Prior(view, prior.locator, prior.content)
         found = resolve(selector, view, prior)
         if found.found and found.locator and found.locator.path:
@@ -168,7 +175,7 @@ class Assessor:
     def _unchanged(selector: r.Selector, prior: Prior, view: View) -> bool:
         path = prior.locator.path
         old, new = prior.view.entries.get(path), view.entries.get(path)
-        return (selector.form not in ("inventory", "absence", *PROGRAM) and old is not None and new is not None and old.blob == new.blob
+        return (selector.form not in ("inventory", "absence", *PROGRAM) and old is not None and new is not None and old.content == new.content
                 and old.status == new.status and (selector.path in prior.view.entries) == (selector.path in view.entries))
 
     def evidence(self, ident: str) -> tuple[r.Selector, r.Evidence | None, str]:
@@ -281,6 +288,8 @@ class Assessor:
 
     def _record(self, name: str, selector: r.Selector, view: View, found: Resolution) -> r.Evidence:
         observed, limits = found.observed, [found.detail] if found.detail else []
+        if found.locator is not None and found.locator.confidence is not None:
+            limits.append(f"a program recognized these characters in a picture, with a confidence of {found.locator.confidence} percent")
         try:
             if len(str(plain(observed))) > OBSERVED_LIMIT:
                 observed, limits = None, [*limits, "the observed value is too large to keep, its digest is recorded"]
@@ -312,7 +321,7 @@ class Assessor:
             prior = self.follow(selector, place, occurrence.quote_digest, occurrence.page)
         if prior is not None:
             entry, now = prior.view.entries[prior.locator.path], view.entries.get(prior.locator.path)
-            if now is not None and now.blob == entry.blob and prior.locator is place.locator and occurrence.status in ("resolved", "unresolved"):
+            if now is not None and now.content == entry.content and prior.locator is place.locator and occurrence.status in ("resolved", "unresolved"):
                 return occurrence, ""  # Same bytes, same place. The older snapshot still proves it.
             found = resolve(selector, view, prior)
         else:
@@ -350,10 +359,10 @@ class Assessor:
                 hits = [h for h in hits if text.line_of(h.start) <= line <= text.line_of(h.end - 1)]
             if len(hits) == 1:
                 hit = hits[0]
-                return Resolution("resolved", "", text.locate(hit.start, hit.end, path=occurrence.path, heading=hit.chain), hit.content)
+                return Resolution("resolved", "", view.locate(occurrence.path, hit.start, hit.end, heading=hit.chain), hit.content)
             if hits:
                 return Resolution("ambiguous", f"the statement appears {len(hits)} times")
-            if line is None or line > text.line_count:
+            if line is None or line > text.line_count or view.transcript(occurrence.path) is not None:
                 return Resolution("missing", "the statement was not found")
             found = resolve(r.Selector(form="lines", lines=(line, line), **common), view)
             return replace(found, status="moved", detail="line")
@@ -414,7 +423,7 @@ class Assessor:
                 f"{source.name}/{selector.path}" + (f" {selector.key or selector.quote or ''}".rstrip()[:80] if selector.form != "lines" else f":{selector.lines[0]}")
             if selector.form == "statement":
                 place = self._governing(selector)[0]
-                name = f"{source.name}/{place.locator.path or place.path}:{place.locator.start_line}"
+                name = f"{source.name}/{place.locator.label() if place.locator.path else place.path}"
             if evidence is not None and (selector.form == "statement" or status not in ("resolved", "moved")):
                 status = ", ".join([status, *evidence.limitations])
             found.append(Candidate(evidence.ref if evidence else "", name, source, scope, judgment, status if evidence else why, selector.form))
@@ -456,10 +465,11 @@ class Assessor:
         if imported is None and all(b.role == "none" for b in bindings):
             return self._withdrawn(occurrence, claim, question)
         candidates, parts, records = self.candidates(claim, [b for b in bindings if b.role != "none"], target)
+        unsure = doubtful(occurrence, records, {c.ref for c in candidates})
         statement = [claim.text, *(plain(getattr(claim, n)) for n in r.MATERIAL), list(claim.context), occurrence.source, occurrence.edition,
                      occurrence.state]
         key = digest([ENGINE, statement, question, self.authority.key(claim, question), [target.name, target.role, plain(target.scope)],
-                      parts, imported.ref if imported else None, *([[plain(s) for s in products]] if products else [])])
+                      parts, imported.ref if imported else None, *([[plain(s) for s in products]] if products else []), *([["unsure", *unsure]] if unsure else [])])
         name = decision_id(occurrence.id, question)
         prior = self.store.find(name)
         ruling = weigh(claim, occurrence, target, question, candidates, self.authority, self.moment, products)
@@ -471,7 +481,7 @@ class Assessor:
         proof = tuple(e.ref for e in records)
         compared = any(c.form in ("statement", *PROGRAM) or c.form == "receipt" and claim.predicate is None for c in candidates)
         settled = any(c.judgment.state != "unknown" for c in ruling.used if c.judgment is not None) or occurrence.method in PAIRED
-        if settled or claim.predicate is not None and not compared:
+        if not unsure and (settled or claim.predicate is not None and not compared):
             decision = r.Decision(verdict=ruling.verdict, reason=ruling.reason, method="structured", actor="kazproof", decided_at=self.now,
                                   evidence=tuple(c.ref for c in ruling.used if c.ref) or proof, policy=self._policy(claim, question, target),
                                   breakdown=ruling.breakdown, decision_owner=ruling.owner,
@@ -488,7 +498,10 @@ class Assessor:
                                   decided_at=imported.decided_at, basis="imported", evidence=proof, citations=imported.citations,
                                   policy=imported.policy, supersedes=imported.ref, extra={"unconfirmed_revision": unread} if unread else None, **common)
         else:
-            why = ruling.reason + (" A reviewer has to decide." if ruling.used else "") if compared else "The statement has no value that can be checked by rule. A reviewer has to decide."
+            if unsure:
+                why = f"{ruling.reason} But a program recognized {' and '.join(unsure)} in a picture and was not sure of every word. A person has to compare it with the picture."
+            else:
+                why = ruling.reason + (" A reviewer has to decide." if ruling.used else "") if compared else "The statement has no value that can be checked by rule. A reviewer has to decide."
             decision = r.Decision(verdict="insufficient", reason=why if imported is None else f"The statement was reworded after the earlier audit. {why}",
                                   method="unjudged", actor="kazproof", decided_at=self.now, evidence=proof, supersedes=imported.ref if imported else None, **common)
         decision = replace(decision, rev=prior.rev + 1 if prior else 1)

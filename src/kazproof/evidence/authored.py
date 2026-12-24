@@ -17,7 +17,7 @@ SELECTOR = ("form", "key", "lines", "quote", "context", "scope", "dependency", "
 CLAIM = ("subject", "operator", "value", "unit", "modality", "polarity", "quantifier", "conditions", "exceptions", "scope",
          "effective_from", "effective_to", "context", "question", "questions", "evidence", "context_evidence", "occurrences",
          "disposition", "severity", "impact")
-PLACE = ("id", "path", "quote", "line", "heading", "language", "edition", "state", "translation_of", "copy_of")
+PLACE = ("id", "path", "quote", "line", "page", "heading", "language", "edition", "state", "translation_of", "copy_of")
 
 
 @dataclass
@@ -27,6 +27,7 @@ class Place:
     record: r.Occurrence
     quote: str
     line: int | None
+    page: int | None
     heading: tuple[str, ...]
 
 
@@ -163,8 +164,8 @@ def parse(raw: bytes, project: Project, name: str) -> Authored:
         line = place.get("line")
         record = _located(spot, lambda: r.Occurrence(
             id=occurrences[place["id"]], claim=claim.ref, source=source(place["source"], f"{spot}.source"), path=place["path"],
-            locator=r.Locator(start_line=line, end_line=line, heading=heading), language=place.get("language", language),
+            locator=r.Locator(start_line=line, end_line=line, heading=heading, page=place.get("page")), language=place.get("language", language),
             edition=place.get("edition"), state=place.get("state", "current"), method="authored", origin=origin(place["id"]),
             **links, **common))
-        result.places.append(Place(record, place.get("quote", claim.text), line, heading))
+        result.places.append(Place(record, place.get("quote", claim.text), line, record.locator.page, heading))
     return result

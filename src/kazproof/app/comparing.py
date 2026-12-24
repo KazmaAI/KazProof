@@ -236,7 +236,7 @@ def place(store: Store, ident: str | None) -> dict[str, Any] | None:
         return None
     item = store.get(ident)
     claim = store.get(item.claim)
-    return {"occurrence": ident, "claim": claim.id, "source": item.source.partition(":")[2], "path": item.locator.path or item.path, "line": item.locator.start_line,
+    return {"occurrence": ident, "claim": claim.id, "source": item.source.partition(":")[2], "path": item.locator.path or item.path, "line": item.locator.line, "at": item.locator.inside,
             "language": item.language, "text": claim.text, "heading": list(item.locator.heading)}
 
 
@@ -246,7 +246,7 @@ def row(store: Store, item: r.Comparison) -> dict[str, Any]:
 
 
 def at(side: dict[str, Any]) -> str:
-    return f"{side['source']}/{side['path']}:{side['line']}"
+    return f"{side['source']}/{side['path']}{'' if side['at'].startswith(':') else ' '}{side['at']}".rstrip()
 
 
 def told(item: dict[str, Any]) -> list[str]:

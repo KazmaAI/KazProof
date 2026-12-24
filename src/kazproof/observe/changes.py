@@ -32,6 +32,7 @@ class Change:
     detail: str = ""
     line: int | None = None  # in the new file, or in the old one for a removal
     end_line: int | None = None
+    at: str = ""  # the place in a file without lines. The lines are then those of the text that was read out of it
 
     @property
     def effect(self) -> bool:
@@ -62,9 +63,9 @@ def _pairs(before: Mapping[str, Any], after: Mapping[str, Any]) -> Iterator[tupl
             yield "modified", name
 
 
-def _lines(view: View, path: str, start: int, end: int) -> dict[str, int]:
-    text = view.text(path)
-    return {"line": text.line_of(start), "end_line": text.line_of(max(start, end - 1))}
+def _lines(view: View, path: str, start: int, end: int) -> dict[str, Any]:
+    where = view.locate(path, start, end)
+    return {"line": where.start_line, "end_line": where.end_line, "at": where.inside if where.reader else ""}
 
 
 def _keys(view: View, path: str) -> dict[str, tuple[str, Any, int, int]]:
@@ -152,7 +153,7 @@ def _file(old: View, new: View, before: str, after: str) -> Iterator[Change]:
     a, b = old.entries[before], new.entries[after]
     if (a.media_type, a.language) != (b.media_type, b.language):
         yield Change(new.source, after, "metadata", "file", "type or language", f"{a.media_type} {a.language}", f"{b.media_type} {b.language}")
-    if (a.blob, a.status) == (b.blob, b.status):
+    if (a.content, a.status) == (b.content, b.status):
         return
     try:
         yield from _within(old, new, before, after)

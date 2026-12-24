@@ -63,7 +63,7 @@ def value_of(value: Any, unit: str | None = None) -> v.Value | None:
 def _spot(source: str, path: str, where: r.Locator | None = None) -> v.Spot:
     if where is None:
         return v.Spot(source=source, path=path)
-    return v.Spot(source=source, path=where.path or path, start_line=where.start_line, end_line=where.end_line, pointer=where.pointer, page=where.page, heading=where.heading)
+    return v.Spot(source=source, path=where.path or path, start_line=where.line, end_line=where.end_line if where.line else None, pointer=where.pointer, page=where.page, heading=where.heading)
 
 
 def _name(source: str) -> str:

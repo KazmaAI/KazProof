@@ -10,6 +10,7 @@ from .python import Module
 from .regions import Block, Document, Outline
 from .structured import PARSERS, Malformed, parse
 from .text import Text
+from .transcript import TooMuch, Transcript
 
 VERSION = "3"  # Part of every cache key. Raise it when a reader interprets the same bytes differently.
 
@@ -75,6 +76,19 @@ READERS: dict[str, Reader] = {
     "text/x-python": parse_code,
     **{kind: (lambda text, kind=kind: parse_data(text, kind)) for kind in PARSERS},
 }
+
+
+# Files without lines of their own. Their text is read once, when they are captured, and stored with its places: name and version of the reader, and the reader.
+TRANSCRIBERS: dict[str, tuple[str, str, Callable[[bytes], Transcript]]] = {}
+
+
+def transcribe(data: bytes, media_type: str) -> Transcript:
+    """A file that cannot be read has a transcript as well. It tells why."""
+    name, version, reader = TRANSCRIBERS[media_type]
+    try:
+        return reader(data)
+    except (Malformed, TooMuch) as error:
+        return Transcript.failure(name, version, str(error))
 
 
 def readable(media_type: str | None) -> bool:

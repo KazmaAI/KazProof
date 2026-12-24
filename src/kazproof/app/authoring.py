@@ -32,13 +32,20 @@ def locate(place: Place, view: View | None) -> tuple[r.Locator, str, str]:
     except Unreadable as error:
         return asked, "inaccessible", str(error)
     if place.line is not None:
+        if view.transcript(path) is not None:
+            return asked, "unresolved", "this file has no lines, choose the place with page or heading"
         found = [h for h in found if text.line_of(h.start) <= place.line <= text.line_of(h.end - 1)]
+    if place.page is not None:
+        found = [h for h in found if view.locate(path, h.start, h.end).page == place.page]
     if place.heading:
         found = [h for h in found if h.chain[-len(place.heading):] == place.heading]
     if len(found) == 1:
-        return text.locate(found[0].start, found[0].end, path=path, heading=found[0].chain), "resolved", ""
+        return view.locate(path, found[0].start, found[0].end, heading=found[0].chain), "resolved", ""
     if not found:
         return asked, "missing", "the quoted text was not found"
+    if view.transcript(path) is not None:
+        places = "; ".join(view.locate(path, h.start, h.end).inside for h in found[:10])
+        return asked, "ambiguous", f"the quoted text appears {len(found)} times, at {places}. Add page or heading to choose one"
     lines = ", ".join(str(text.line_of(h.start)) for h in found[:10])
     return asked, "ambiguous", f"the quoted text appears {len(found)} times, on lines {lines}. Add line or heading to choose one"
 

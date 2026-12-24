@@ -697,7 +697,7 @@ class Store:
             manifest = r.load(body).manifest
             if self.blobs.has(manifest):
                 members = loads(self.blobs.get(manifest).decode("utf-8"), "snapshot manifest")
-                needed.update(e["blob"] for e in members.get("entries", ()) if e.get("blob"))
+                needed.update(e[k] for e in members.get("entries", ()) for k in ("blob", "transcript") if e.get(k))
         for (body,) in self.db.execute("SELECT v.body FROM revision v JOIN identity i ON i.id=v.id WHERE i.kind='baseline'"):
             manifest = r.load(body).manifest
             if self.blobs.has(manifest):

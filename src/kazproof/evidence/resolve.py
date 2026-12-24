@@ -135,7 +135,7 @@ def quotes(view: View, path: str, quote: str) -> list[Hit]:
 def wording(view: View, where: Locator, recorded: str | None) -> str:
     """The text at a place as a reader sees it, or with its markup if the statement was recorded that way."""
     text = view.text(where.path)
-    data = view.data(where.path)
+    data = view.body(where.path)
     start = len(data[text.offset:where.start_byte].decode(text.encoding, "replace"))
     raw = data[where.start_byte:where.end_byte].decode(text.encoding, "replace")
     if view.is_document(where.path):
@@ -157,7 +157,13 @@ def _file(selector: Selector, view: View, path: str, prior: Prior | None) -> Ite
     yield Hit(0, 0, {"size": entry.size}, entry.blob)
 
 
+def _lined(view: View, path: str) -> None:
+    if view.transcript(path) is not None:
+        raise Unreadable("this file has no lines or bytes of text, use a quote, heading, cell or page selector")
+
+
 def _range(selector: Selector, view: View, path: str, prior: Prior | None) -> Iterable[Hit]:
+    _lined(view, path)
     text = view.text(path)
     start, end = selector.lines
     if prior is not None and prior.locator.start_line:
@@ -184,6 +190,7 @@ def _moved_lines(prior: Prior, text: Text, start: int, end: int) -> Iterator[Hit
 
 
 def _bytes(selector: Selector, view: View, path: str, prior: Prior | None) -> Iterable[Hit]:
+    _lined(view, path)
     data = view.data(path)
     start, end = selector.lines
     if end <= len(data):
@@ -224,11 +231,17 @@ def _element(selector: Selector, view: View, path: str, prior: Prior | None) -> 
 
 
 def _cell(selector: Selector, view: View, path: str, prior: Prior | None) -> Iterable[Hit]:
-    """`Basic | Price` names the row by its first cell and the column by its header."""
+    """`Basic | Price` names the row by its first cell and the column by its header. In a file without lines the name of the place does as well, such as `Prices!B4`."""
     row, sep, column = (p.strip() for p in selector.key.partition("|"))
+    document, read = view.document(path), view.transcript(path)
     if not sep:
-        raise InvalidInput("a cell key names a row and a column, such as `Basic | Price`")
-    document = view.document(path)
+        if read is None:
+            raise InvalidInput("a cell key names a row and a column, such as `Basic | Price`")
+        for block in document.blocks:
+            if block.form == "cell" and block.text and read.area(block.start, block.end).pointer == selector.key:
+                shown = squash(block.text)
+                yield Hit(block.start, block.end, shown, text_digest(shown), block.heading)
+        return
     if document.data is not None and document.form == "data":
         for item in document.data.items:
             cells = list(item.members.items())
@@ -408,15 +421,9 @@ def _elsewhere(selector: Selector, view: View, prior: Prior | None) -> list[tupl
 
 
 def _result(hit: Hit, view: View, path: str, status: str, detail: str = "") -> Resolution:
-    if view.entries[path].status == "binary":
-        document = view.document(path) if hit.end else None
-        page = next((b.attrs.get("page") for b in document.blocks if b.start <= hit.start < b.end or b.start == hit.start), None) if document else None
-        locator = Locator(path=path, heading=hit.chain, pointer=hit.pointer, page=page)
-        excerpt = squash(document.text.text[hit.start:hit.end])[:EXCERPT] if document else ""
-    elif hit.end:
-        text = view.text(path)
-        locator = text.locate(hit.start, hit.end, path=path, heading=hit.chain, pointer=hit.pointer)
-        excerpt = text.text[hit.start:hit.end][:EXCERPT]
+    if hit.end:
+        locator = view.locate(path, hit.start, hit.end, heading=hit.chain, pointer=hit.pointer)
+        excerpt = view.text(path).text[hit.start:hit.end][:EXCERPT]
     else:
         locator, excerpt = Locator(path=path, heading=hit.chain, pointer=hit.pointer), ""
     return Resolution(status, detail, locator, hit.content, hit.observed, excerpt, dict(hit.dependencies))
@@ -451,7 +458,7 @@ def _resolve(selector: Selector, view: View, prior: Prior | None, path: str | Re
         moved = path != selector.path or shifted
         return _result(hits[0], view, path, "moved" if moved else "resolved", f"now in {path}" if path != selector.path else "")
     if hits:
-        places = tuple(f"{path}:{view.text(path).line_of(h.start)}" for h in hits)
+        places = tuple(view.locate(path, h.start, h.end).label() for h in hits)
         return Resolution("ambiguous", f"{len(hits)} places match: {', '.join(places[:10])}", candidates=places)
     if problem is None or problem.status == "missing":
         others = _elsewhere(selector, view, prior)

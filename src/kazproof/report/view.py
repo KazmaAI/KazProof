@@ -60,13 +60,16 @@ class Spot(Structure):
     page: Positive | None = None
     heading: tuple[str, ...] = ()
 
+    @property
+    def inside(self) -> str:
+        """The place in the file apart from its lines, such as a page and an area, a cell or a key."""
+        return " ".join(x for x in (f"page {self.page}" if self.page else "", self.pointer or "") if x)
+
     def label(self) -> str:
         where = f"{self.source}/{self.path}" if self.path else self.source
-        if self.page:
-            where += f" page {self.page}"
         if self.start_line:
             return f"{where}:{self.start_line}" + (f"-{self.end_line}" if self.end_line and self.end_line != self.start_line else "")
-        return f"{where} {self.pointer}" if self.pointer else where
+        return f"{where} {self.inside}".rstrip()
 
 
 @dataclass(frozen=True)

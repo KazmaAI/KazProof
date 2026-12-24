@@ -91,6 +91,8 @@ def _rewritten(store: Store, view: View, item: r.Occurrence, claim: r.Claim, dec
         text, said = view.text(item.locator.path), wording(view, item.locator, item.quote_digest)
     except InvalidInput as error:
         raise Unwritable(str(error)) from None
+    if item.locator.reader:
+        raise Unwritable("the file has no lines that a patch could change, so it has to be corrected with the program that wrote it")
     first = text.position_of(item.locator.start_byte)
     if table := next((x for x in regions(view.document(item.locator.path))[0] if x.start <= first < x.end), None):
         raise Unwritable(f"it stands in the generated table {table.id}, so kazproof reference writes it")

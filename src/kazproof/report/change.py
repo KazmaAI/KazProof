@@ -45,7 +45,7 @@ def file_of(spot: Spot, roots: Mapping[str, str]) -> str:
 
 def label(spot: Spot, roots: Mapping[str, str]) -> str:
     where = file_of(spot, roots)
-    return f"{where}:{spot.start_line}" if spot.start_line else f"{where} {spot.pointer}" if spot.pointer else where
+    return f"{where}:{spot.start_line}" if spot.start_line else f"{where} {spot.inside}".rstrip()
 
 
 def middle(text: str) -> str:

@@ -355,8 +355,8 @@ def coverage(reading: Reading, document: Document) -> tuple[Mapping[str, int], t
     """Number of statements and regions by disposition, regions that were left out, and those that could not be read."""
     counts: Counter[str] = Counter(x.disposition for s in reading.statements for x in s.leaves)
     counts.update(f"region:{x.disposition}" for x in reading.regions)
-    text = document.text
-    line = lambda x: f"line {text.line_of(min(x.start, max(0, len(text.text) - 1)))}"  # noqa: E731
-    unread = tuple(r.Gap(subject=line(x), reason=x.disposition, detail=x.detail or x.form) for x in reading.regions if x.disposition in ("unsupported", "malformed"))
-    left_out = tuple(r.Gap(subject=line(x), reason=x.disposition, detail=x.detail or x.form) for x in reading.regions if x.disposition in ("excluded", "example"))
+    where = lambda x: x.place or document.where(x.start, x.end)  # noqa: E731
+    unread = tuple(r.Gap(subject=where(x), reason=x.disposition, detail=x.detail or x.form) for x in reading.regions if x.disposition in ("unsupported", "malformed"))
+    left_out = (*(r.Gap(subject="the file", reason="excluded", detail=f"{number} {kind}") for kind, number in document.left_out.items()),
+                *(r.Gap(subject=where(x), reason=x.disposition, detail=x.detail or x.form) for x in reading.regions if x.disposition in ("excluded", "example")))
     return dict(sorted(counts.items())), left_out[:200], unread[:200]

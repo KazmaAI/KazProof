@@ -46,10 +46,16 @@ class Entry(Structure):
     language: Text | None = None
     detail: str = ""
     address: Text | None = None  # where a site shows it, if the path does not say so
+    transcript: Blob | None = None  # the text that was read out of a file without lines, with its places
 
     def check(self) -> None:
-        if (self.status in READ) != (self.blob is not None):
+        if (self.status in READ) != (self.blob is not None) or self.transcript is not None and self.blob is None:
             raise InvalidInput(f"manifest entry {self.path} status does not match its content")
+
+    @property
+    def content(self) -> Blob | None:
+        """What statements and places rest on. A later version can read the same file differently."""
+        return self.transcript or self.blob
 
 
 @dataclass(frozen=True)
@@ -82,7 +88,7 @@ class Manifest(Structure):
 
     def encode(self) -> bytes:
         """Fields that only some adapters use are left out if they are empty."""
-        rows = [{k: v for k, v in plain(e).items() if v is not None or k != "address"} for e in self.entries]
+        rows = [{k: v for k, v in plain(e).items() if v is not None or k not in ("address", "transcript")} for e in self.entries]
         return canonical({"format": FORMAT, "schema": SCHEMA,
                           **{f.name: value for f in fields(self) if (value := getattr(self, f.name)) is not None}, "entries": rows}).encode("utf-8")
 
@@ -145,7 +151,7 @@ def diff(old: Manifest, new: Manifest) -> Difference:
     before, after = old.by_path(), new.by_path()
     same = before.keys() & after.keys()
     unknown = {p for p in same if after[p].status not in READ and before[p].status in READ}
-    modified = {p for p in same - unknown if (before[p].blob, before[p].status) != (after[p].blob, after[p].status)}
+    modified = {p for p in same - unknown if (before[p].content, before[p].status) != (after[p].content, after[p].status)}
     removed, added = before.keys() - after.keys(), after.keys() - before.keys()
     listed = not any(g.subject == "*" or g.subject.endswith("/") for g in new.gaps)
     gone, fresh = defaultdict(list), defaultdict(list)
