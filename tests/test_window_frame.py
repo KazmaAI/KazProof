@@ -70,6 +70,13 @@ class LookTests(unittest.TestCase):
         self.assertLess(contrast(number(dark["faint"]), number(dark["shell"])), LEAST)  # The calculation finds what is too weak.
         self.assertAlmostEqual(contrast((0, 0, 0), (255, 255, 255)), 21)
 
+    def test_the_names_that_areas_use_stay(self):
+        """Pages of all areas use these classes. A new one of the frame begins with k-, so that it never meets one of an area, as `steps` once did."""
+        given = set("bar below brand busy card cards choose coming command content count danger drop empty end facts field filters foot gap icon link mark more muted note over paged pages panel passages primary row rows scroll "
+                    "signs skip small state sticks tag tick turns unseen view waits working".split())
+        named = {name for part in re.findall(r"([^{}]+)\{", re.sub(r"/\*.*?\*/", "", STYLE, flags=re.S)) for name in re.findall(r"\.([a-zA-Z][\w-]*)", part)}
+        self.assertEqual({x for x in named if not x.startswith("k-")}, given)
+
     def test_no_side_is_named_and_nothing_comes_from_elsewhere(self):
         for path in server.WEB.rglob("*.css"):
             code = path.read_text(encoding="utf-8")
@@ -161,15 +168,21 @@ class FrameTests(BrowserCase):
         self.sample(self.page, "/sample/bad")
         self.assertIn("The file is not there any more", self.page.text("main"))
         self.assertIn("Nothing was changed", self.page.text("main"))
+        self.assertNotIn("Check the stored data", self.page.text("main"))
         self.page.click("main button", "Try again")
+        self.page.js("app.pages.some((x) => x.path.endsWith('/care')) || app.pages.push({ path: '/project/:project/care', title: 'app.show', project: true, show(root) { root.append(app.parts.title('Care')); } }); app.pages.push({ path: '/project/:project/bad', title: 'app.show', hidden: true, project: true, show() { throw new Error('It cannot be read'); } }); 1")
+        self.page.js(f"app.go('/project/{self.project}/bad')")
+        self.page.wait("document.querySelector('main').innerText.includes('It cannot be read')")
+        self.page.click("main button", "Check the stored data")  # A project that cannot be read has a way out.
+        self.page.wait(f"location.hash === '#/project/{self.project}/care'")
 
     def test_nothing_flickers(self):
         """The former page stays for a moment, and then the bar at the upper edge says that something comes."""
         self.sample(self.page, "/sample/steps")
         self.page.js("app.go('/sample/slow')")
         self.page.wait("document.querySelector('#page[aria-busy=true] > .coming')", early=True)
-        self.assertTrue(self.page.js("Boolean(document.querySelector('.steps')) && document.querySelector('.content:not(.coming)').inert"))
-        self.page.wait("!document.querySelector('.steps')", early=True)
+        self.assertTrue(self.page.js("Boolean(document.querySelector('.k-steps')) && document.querySelector('.content:not(.coming)').inert"))
+        self.page.wait("!document.querySelector('.k-steps')", early=True)
         self.assertTrue(self.page.js("Boolean(document.querySelector('#page[aria-busy=true]'))"))
         self.page.wait("document.querySelector('h1')?.innerText === 'Slow' && !document.querySelector('#page[aria-busy=true]')")
         self.page.js("app.go('/sample/slow')")  # Who is faster than a page gets the last one.
@@ -198,9 +211,9 @@ class FrameTests(BrowserCase):
         self.page.wait("document.querySelector('.coming')", early=True)
         self.page.js("app.go('/help')")
         time.sleep(0.35)
-        self.assertTrue(self.page.js("Boolean(document.querySelector('.steps'))"))  # A page that nobody wants any more does not take the place.
+        self.assertTrue(self.page.js("Boolean(document.querySelector('.k-steps'))"))  # A page that nobody wants any more does not take the place.
         time.sleep(1)
-        self.assertTrue(self.page.js("Boolean(document.querySelector('.steps') && document.querySelector('#page[aria-busy=true]'))"))  # Also when it is ready.
+        self.assertTrue(self.page.js("Boolean(document.querySelector('.k-steps') && document.querySelector('#page[aria-busy=true]'))"))  # Also when it is ready.
         self.page.wait("document.querySelector('h1')?.innerText === 'Help'")
         self.quiet()
 
@@ -244,8 +257,15 @@ class FrameTests(BrowserCase):
     def test_settings(self):
         self.open("/help")
         self.page.click("#own")
-        self.page.fill("#person", "Rana")
+        self.page.js("document.getElementById('person').focus()")
+        self.page.do("Input.insertText", text="Omar")
+        self.page.press("Escape")  # Whatever closes the list, a name that was typed is kept.
         self.page.wait("document.querySelector('#said').innerText.includes('Your name is saved')")
+        self.assertEqual((home.Home(self.home.place).person, self.focus()), ("Omar", "Settings"))
+        self.assertEqual(self.page.js("document.querySelectorAll('header input, header select').length"), 0)  # A page never meets fields that nobody sees.
+        self.page.click("#own")
+        self.page.fill("#person", "Rana")
+        self.page.wait("document.getElementById('person').value === 'Rana' && document.querySelector('#said').innerText.includes('Your name is saved')")
         self.assertEqual(home.Home(self.home.place).person, "Rana")
         self.page.fill("#person", "a\u0001b")
         self.page.wait("document.querySelector('#said [data-tone=error]')")
@@ -414,6 +434,10 @@ class PartTests(BrowserCase):
         self.press("Check now")
         self.assertEqual(self.seen(), ["check"])
 
+    def test_a_button_of_an_area_keeps_its_own_shape(self):
+        self.page.js("document.querySelector('.content').prepend(app.parts.el('div', { id: 'own-list' }, app.parts.button('Short'))); Object.assign(document.querySelector('#own-list button').style, { display: 'flex', width: '100%', textAlign: 'start' })")
+        self.assertLess(self.page.js("(() => { const b = document.querySelector('#own-list button'), r = document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().left - b.getBoundingClientRect().left; })()"), 30)
+
     def test_small_things(self):
         self.page.js("navigator.clipboard.writeText = async (x) => { seen.push(x); }; document.querySelector('.command button').click()")
         self.page.wait("document.querySelector('.command button').innerText.trim() === 'Copied'")
@@ -442,6 +466,7 @@ class PartTests(BrowserCase):
                          ["1,234,567.5", "999 byte", "1.5 MB", "1 hr 2 mins", "0 secs", "1 min", "2026-12-25 01:05", "2026-12-25", "never"])
         self.assertRegex(self.page.js(f"app.time('{moment}').title"), r"^Friday,? 25 December 2026 at 01:05:09 .+ \(2026-12-24T22:05:09Z\)$")
         self.page.js("app.language = 'ar'")
+        self.assertEqual(self.page.js(f"[app.date('{moment}'), app.date('{moment}', true)]"), ["\u20662026-12-25 01:05\u2069", "2026-12-25"])  # The day stays before the time.
         told = self.page.js(f"[app.number(1234567.5), app.size(1530000), app.lasting(3725), app.time(Date.now() - 7200000, 'ago').innerText, app.time('{moment}').title]")
         self.assertEqual((told[0], told[3]), ("1,234,567.5", "قبل ساعتين"))
         self.assertIn("2026", told[4])  # The calendar of the reports, also where another one is usual.
@@ -449,21 +474,21 @@ class PartTests(BrowserCase):
 
     def test_steps(self):
         self.page.js("app.go('/sample/steps')")
-        self.page.wait("document.querySelector('.steps h1')?.innerText === 'Documents'")
+        self.page.wait("document.querySelector('.k-steps h1')?.innerText === 'Documents'")
         self.press("Next")
-        self.page.wait("document.querySelector('.steps [role=alert]').innerText.includes('Choose a folder first.')")
+        self.page.wait("document.querySelector('.k-steps [role=alert]').innerText.includes('Choose a folder first.')")
         self.page.fill("#folder", "bad")
         self.press("Next")
-        self.page.wait("document.querySelector('.steps h1').innerText === 'What decides'")
-        self.assertEqual(self.page.js("[document.activeElement.innerText, [...document.querySelectorAll('.steps ol button')].map((x) => x.textContent), document.querySelector('.steps [role=alert]').innerText]"),
+        self.page.wait("document.querySelector('.k-steps h1').innerText === 'What decides'")
+        self.assertEqual(self.page.js("[document.activeElement.innerText, [...document.querySelectorAll('.k-steps ol button')].map((x) => x.textContent), document.querySelector('.k-steps [role=alert]').innerText]"),
                          ["What decides", ["✓1. Documents (done)", "●2. What decides (current step)", "○3. Name (not reached yet)"], ""])
         self.press("Next")
-        self.page.wait("document.querySelector('.steps [role=alert]').innerText.includes('This folder cannot be read')")
+        self.page.wait("document.querySelector('.k-steps [role=alert]').innerText.includes('This folder cannot be read')")
         self.press("Back")
         self.page.wait("document.querySelector('#folder')?.value === 'bad'")
         self.page.fill("#folder", "good")
-        self.page.js("document.querySelectorAll('.steps ol button')[1].click()")  # A step that was reached once is one press away.
-        self.page.wait("document.querySelector('.steps h1').innerText === 'What decides'")
+        self.page.js("document.querySelectorAll('.k-steps ol button')[1].click()")  # A step that was reached once is one press away.
+        self.page.wait("document.querySelector('.k-steps h1').innerText === 'What decides'")
         self.press("Next")
         self.press("Create the project")
         self.page.wait("seen.length")

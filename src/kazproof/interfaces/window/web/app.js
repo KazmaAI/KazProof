@@ -15,6 +15,7 @@ import { pages as help } from "./pages/help.js";
 const { el } = parts;
 const PAGES = [...start, ...results, ...review, ...correct, ...approve, ...reports, ...needs, ...windows, ...help];
 const REVIEW = "/project/:project/review"; // its place in the list shows how much waits
+const CARE = "/project/:project/care"; // helps when the stored data of a project cannot be read
 const DRAWN = { "/": "home", "/new": "plus", "/open": "folder", "/needs": "needs", "/help": "help", "/project/:project": "overview", "/project/:project/documents": "files", [REVIEW]: "review", "/project/:project/correct": "correct",
   "/project/:project/approve": "approve", "/project/:project/care": "care", "/project/:project/reports": "report", "/project/:project/settings": "settings" };
 const NAME = "KazProof", START = "kazproof app"; // the same in every language
@@ -140,7 +141,8 @@ export const app = {
   // 2026-12-24 17:05, as the reports have it. `day` leaves the time out.
   date(value, day = false) {
     const moment = new Date(value), two = (n) => String(n).padStart(2, "0"), date = `${moment.getFullYear()}-${two(moment.getMonth() + 1)}-${two(moment.getDate())}`;
-    return day ? date : `${date} ${two(moment.getHours())}:${two(moment.getMinutes())}`;
+    const both = `${date} ${two(moment.getHours())}:${two(moment.getMinutes())}`;
+    return day ? date : app.language === "ar" ? `\u2066${both}\u2069` : both; // Between Arabic words the time would come before the day.
   },
   // An element with the time in short. The exact time stands in its title. `how` is "time", "day" or "ago".
   time(value, how = "time") {
@@ -352,7 +354,7 @@ async function show(stay = false, given) {
     else root.append(parts.empty(app.t(unknown ? "app.noproject" : "app.nopage"), app.t(unknown ? "app.noproject.about" : "app.nopage.about"), parts.primary(app.t("app.home"), () => app.go("/"))));
   } catch (problem) {
     console.warn(problem);
-    if (turn === shown) root.replaceChildren(parts.title(app.t("app.failed")), parts.state("error", problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show())));
+    if (turn === shown) root.replaceChildren(parts.title(app.t("app.failed")), parts.state("error", problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show()), app.project && path.startsWith("/project/") && path !== CARE.replace(":project", app.project) && PAGES.some((x) => x.path === CARE) ? parts.button(app.t("app.care"), () => app.go(CARE.replace(":project", app.project))) : null));
   }
   clearTimeout(late);
   if (turn !== shown) return;
