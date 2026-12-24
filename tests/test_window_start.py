@@ -734,6 +734,16 @@ class BrowserTests(PageCase):
         self.assertIn(str(self.rules), self.page.text("#page .card"))
         self.fine()
 
+    def test_the_next_folder_is_looked_for_beside_the_last_one(self):
+        self.open("/new")
+        self.press("documents.add")
+        self.choose(self.docs)
+        self.says("holds", count=1)
+        self.press("documents.add")
+        self.page.wait("!!document.querySelector('dialog.picker ul button')")
+        self.assertEqual(Path(self.value("dialog.picker input")), self.docs.parent)
+        self.assertIn(self.docs.name, self.page.text("dialog.picker ul"))
+
     def test_a_folder_that_cannot_be_shown(self):
         self.write("Company/a.txt", "secret words")
         self.open("/new")
