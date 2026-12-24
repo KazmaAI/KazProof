@@ -11,10 +11,10 @@ import time
 import tomllib
 import unicodedata
 
-from ..domain.errors import InvalidInput
+from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import canonical, utc_text
 from ..extract.documents import FOREIGN, PAGES, TRANSCRIBERS
-from ..permissions import apart, parse_permissions
+from ..permissions import apart, ending, parse_permissions
 from ..project import Project, load_project, parse_project
 from ..sources import select
 from ..sources.files import is_link
@@ -237,8 +237,7 @@ def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...]
         return Outcome("new", told, [f"Would make {folder.name} with a project file and an empty workspace. Nothing was written.", *_reading(sources)])
     if permissions is not None:
         permissions.parent.mkdir(parents=True, exist_ok=True)
-        with permissions.open("x", encoding="utf-8", newline="\n") as stream:
-            stream.write(allowed)
+        _write(permissions, allowed)
     try:
         for source in project.sources:
             if source.root is not None:
@@ -259,9 +258,14 @@ def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...]
 
 
 def _write(path: Path, content: str) -> None:
-    """Only as a new file. Whatever appeared there in the meantime stays as it is."""
-    with path.open("x", encoding="utf-8", newline="\n") as stream:
-        stream.write(content)
+    """Only as a new file, and whole or not at all. Whatever appeared there in the meantime stays as it is."""
+    stream = path.open("x", encoding="utf-8", newline="\n")
+    try:
+        with stream:
+            stream.write(content)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
 
 
 def _sources(name: str, given: Sequence[Place], here: bool) -> list[tuple[str, Place | None]]:
@@ -320,7 +324,7 @@ def _command(name: str, folder: Path) -> str:
 
 
 def permit(config: Path, folders: Mapping[str, Path], permissions: Path, *, clock: Clock = system_clock) -> Outcome:
-    """Say in a permission file where sources lie. Everything else that the file allows stays word by word."""
+    """Say in a permission file where sources lie. An end that is still ahead stays, and everything else that the file allows stays word by word."""
     project = load_project(config)
     base, outside = config.resolve().parent, {s.id for s in project.sources if s.elsewhere}
     if not folders:
@@ -335,14 +339,13 @@ def permit(config: Path, folders: Mapping[str, Path], permissions: Path, *, cloc
         places[source] = path
     permissions = _straight(permissions)
     apart(permissions, base)
+    raw = _stands(permissions)
     try:
-        before = permissions.read_bytes().decode("utf-8-sig")
-    except FileNotFoundError:
-        before = PERMISSIONS.format(name=canonical(project.project))
-    except (OSError, ValueError):
+        before = PERMISSIONS.format(name=canonical(project.project)) if raw is None else raw.decode("utf-8-sig")
+    except ValueError:
         raise InvalidInput("cannot read the permission file") from None
-    parse_permissions(before.encode("utf-8"), project.project, base)
-    after = _without(before, places).rstrip("\n") + "\n" + "".join(_folder(k, v) for k, v in places.items())
+    ends = {x.source: ending(x.until) for x in parse_permissions(before.encode("utf-8"), project.project, base).folders if x.source in places and x.until is not None and x.until > clock()}
+    after = _without(before, places).rstrip("\n") + "\n" + "".join(_folder(k, v) + (f"until = {canonical(ends[k])}\n" if k in ends else "") for k, v in places.items())
     allowed = parse_permissions(after.encode("utf-8"), project.project, base)
     for inside in places.values():
         if permissions.resolve().is_relative_to(inside.resolve()):
@@ -351,9 +354,20 @@ def permit(config: Path, folders: Mapping[str, Path], permissions: Path, *, cloc
         project = replace(project, sources=tuple(s for s in project.sources if s.id not in missing))
     _readable(replace(project, permissions=allowed), clock)
     permissions.parent.mkdir(parents=True, exist_ok=True)
+    if _stands(permissions) != raw:
+        raise Conflict("the permission file was changed by somebody else at the same time. Nothing was written, try again")
     write_atomic(permissions, after.encode("utf-8"))
     return Outcome("permit", {"project": project.project, "sources": sorted(places), "missing": sorted(missing)},
-                   [f"{count(len(places), 'folder')} may be read now, never changed.", *(f"{x} has no folder yet" for x in sorted(missing))])
+                   [f"{count(len(places), 'folder')} may be read now, never changed.", *(f"The permission for {k} ends on {v}, as before" for k, v in sorted(ends.items())), *(f"{x} has no folder yet" for x in sorted(missing))])
+
+
+def _stands(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise InvalidInput("cannot read the permission file") from None
 
 
 def _without(text: str, sources: Iterable[str]) -> str:

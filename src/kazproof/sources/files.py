@@ -158,7 +158,7 @@ def look(source: Source, default_language: str, seen: MutableMapping[tuple[str, 
         except OSError as error:
             return Entry(path=path, status="unreadable", detail=error.strerror or "")
         key = str(source.root / path), info.st_size, info.st_mtime_ns
-        if key not in seen:
+        if key not in seen or info.st_size > source.max_file_bytes:  # The limit can be another one than before.
             found = _entry(source, path, default_language, digest_bytes)
             if found.blob is None:
                 return found

@@ -363,6 +363,33 @@ class Restores(ApproveCase):
         self.assertEqual({k: v for k, v in content(self.base).items() if not k.startswith("home/")}, rest)
         self.assertEqual(self.look("care.about")["needless"], [])
 
+    def test_a_computer_that_stops_between_the_two_moves_loses_nothing(self):
+        """Then the state stands only under its new name. Nothing may call that a beginning or offer to remove it."""
+        now, kept = self.events(), ".kazproof-before-restore-1"
+        os.rename(self.state, self.base / kept)  # What is on the disk then.
+        about = self.result("workspace", "status", self.config, code=1)
+        self.assertEqual((about["condition"], [x["name"] for x in about["needless"]]), ("missing", [kept]))
+        self.assertIn(f"Can be put back with kazproof workspace swap: {kept}", self.cli("workspace", "status", self.config, code=1))
+        self.assertNotIn("Can be removed", self.cli("workspace", "status", self.config, code=1))
+        for words in (("status",), ("documents",), ("init",), ("audit",), ("history",)):
+            with self.subTest(words):
+                self.cli(words[0], self.config, *words[1:], code=2)
+                self.assertIn(kept, self.stderr)
+                self.assertIn("workspace swap", self.stderr)
+        self.assertFalse(self.state.exists())
+        self.refused("care.tidy", "what is left of its history stays", names=[kept])
+        self.refused("results.check", "workspace swap")
+        self.told("care.swap", name=kept)
+        self.assertEqual(self.events(), now)
+
+    def test_a_former_state_stays_while_the_present_one_is_damaged(self):
+        self.told("care.restore", backup=str(self.copy))
+        self.ruin()
+        self.refused("care.tidy", "what is left of its history stays", names=[".kazproof-before-restore-1"])
+        ruined = self.told("care.swap", name=".kazproof-before-restore-1")["aside"]
+        self.told("care.tidy", names=[ruined])  # The damaged one, which nothing needs.
+        self.assertEqual(self.leftovers(self.base), [".kazproof"])
+
     def test_a_link_is_not_followed_when_something_is_removed(self):
         former = self.base / ".kazproof-before-restore-1"
         try:
