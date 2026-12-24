@@ -640,6 +640,12 @@ class SettingsPageTests(SettingsCase, WindowCase):
             page.wait("document.body.dataset.ready")
             page.wait("!!document.querySelector('.results-standing')")
             self.assertEqual(checks(), 1)  # The address alone never begins anything.
+            page.js(f"(async () => {{ const {{ app }} = await import('/app.js'); app.check(); location.hash = '#/project/{self.ident}/settings/words'; }})()")  # Somebody went on before the overview was there.
+            page.wait("!!document.querySelector('fieldset.entry')")
+            page.js(f"delete document.body.dataset.ready; location.hash = '#/project/{self.ident}'; 1")
+            page.wait("document.body.dataset.ready && !!document.querySelector('.results-standing')")
+            time.sleep(1)
+            self.assertEqual(checks(), 1)
             self.assertEqual(page.errors, [])
 
     def test_an_entry_without_a_word_is_not_sent(self):

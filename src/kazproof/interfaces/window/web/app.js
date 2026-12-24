@@ -347,6 +347,7 @@ async function show(stay = false, given) {
   if (!stay && !same && Date.now() > read) at("said").replaceChildren();
   page.setAttribute("aria-busy", "true");
   typed = false;
+  if (path !== `/project/${app.begin}`) app.begin = null; // Whoever went elsewhere at once finds no check that begins later.
   for (const x of page.children) x.inert = true; // Nobody presses a button of a page that is leaving.
   let found, unknown = false;
   try {
