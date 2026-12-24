@@ -10,7 +10,6 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
-import tempfile
 from typing import Any
 
 from .. import __version__
@@ -19,7 +18,7 @@ from ..domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
 from ..domain.people import person
 from ..domain.wire import canonical, digest, digest_bytes, loads, utc_text
 from ..sources.manifest import Manifest
-from . import database, withheld
+from . import database, leftover, withheld
 from .blobs import BlobStore, Layered, write_atomic
 
 Clock = Callable[[], datetime]
@@ -292,7 +291,7 @@ class Store:
         if root.exists() and (not root.is_dir() or any(root.iterdir())):
             raise InvalidInput(f"state directory {root.name} is not empty and holds no workspace")
         root.parent.mkdir(parents=True, exist_ok=True)
-        temporary = Path(tempfile.mkdtemp(dir=root.parent, prefix=".kazproof-init-"))
+        temporary = leftover.folder_beside(root.parent, "init")
         try:
             (temporary / "blobs").mkdir()
             write_atomic(temporary / ".gitignore", b"# Local audit state. Never commit it.\n*\n")
@@ -822,6 +821,7 @@ class Store:
         if lock is None:
             raise Conflict(f"{operation} is already running in another window or for another program. Wait until it has ended, or stop it there")
         self._locks[operation] = lock
+        leftover.clear_state(self.root, once=True)
 
     def under_way(self, operation: str) -> bool:
         """Whether a process works on such a run now. One that was ended by force does not hold its lock any more."""

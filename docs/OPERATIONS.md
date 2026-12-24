@@ -148,6 +148,8 @@ These commands help before and after such a day:
 | `kazproof init project.toml --aside` | Begins with an empty state if there is no saved copy. The damaged one is kept |
 | `kazproof history project.toml` | Every stored change with its person, time and reason, the newest first. With a number it shows what one change wrote. `kazproof runs project.toml ID` does this for a run |
 
+What a program left half finished because somebody ended it by force, KazProof removes by itself: the window at its next start, and the console as soon as it works in the same place again. It only takes files and folders with the names that it gives itself, such as `.kazproof-tmp-…`, `.kazproof-backup-…` and `kazproof-window-…`. As long as the program that made them runs, they stay. If this computer cannot tell whether it runs, for example for work of another computer on a shared drive, they stay for a day.
+
 ## 3. What ends by itself
 
 <!-- 2027-08-02 -->

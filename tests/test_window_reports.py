@@ -33,6 +33,7 @@ from kazproof.interfaces.window.actions import Action, reports
 from kazproof.permissions import DETAILS
 from kazproof.project import LIMIT
 from kazproof.report import fonts
+from kazproof.storage import leftover
 from support.browser import CHROME, Browser
 from support.project import ProjectCase, rule_toml, source_toml
 from support.typeface import font
@@ -409,11 +410,12 @@ class SettingsActionTests(SettingsCase, WindowCase):
 
 class ShelfTests(ProjectCase):
     def test_only_the_newest_files_are_kept(self):
-        old, new = self.base / f"{reports.PREFIX}old", self.base / f"{reports.PREFIX}new"
+        old, new = self.base / "kazproof-window-0000_old", self.base / "kazproof-window-0000_new"
         for x in (old, new):
             (x / "in").mkdir(parents=True)
-        os.utime(old, (time.time() - reports.OLD - 60,) * 2)
+        os.utime(old, (time.time() - leftover.LONG - 60,) * 2)
         shelf = reports.Shelf()
+        leftover.begins("window")  # From here on it is known that this program is there.
         with patch.object(reports.tempfile, "tempdir", str(self.base)), patch.object(reports.atexit, "register") as ends:
             made = [shelf.folder() for _ in range(reports.KEPT + 3)]
         self.assertEqual([x.is_dir() for x in made], [False] * 3 + [True] * reports.KEPT)

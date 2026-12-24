@@ -14,28 +14,16 @@ from ...domain.errors import Conflict, InvalidInput, NotFound
 from ...domain.people import person as is_person
 from ...domain.wire import digest_bytes
 from ...project import load_project
+from ...storage import leftover
 from ...storage.blobs import write_atomic
 from . import computer
 
 FILE, VERSION, MOST = "window.json", 1, 50
-TURN, PATIENCE = "window.json.lock", 10.0  # Who holds this file may change the other one. The rest waits so many seconds.
+TURN, PATIENCE = "window.json.lock", 10.0  # Who holds this file may change the other one and the next one. The rest waits so many seconds.
+SAVED = "backups.json"  # where this person last saved each project
 PERMISSIONS = "permissions"  # the folder with a permission file for each project that has one
 DEFAULTS = {"person": "", "language": "", "look": "system"}
 folder = computer.settings  # The setup removes this folder if the person wants that, so both have to know the same place.
-
-
-def _seize(handle: int) -> bool:
-    """Hold this file, unless another program does. The system lets go of it when the handle closes or the program ends."""
-    try:
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        return False
-    return True
 
 
 class Home:
@@ -88,32 +76,38 @@ class Home:
     data = property(_fresh)
 
     @contextmanager
-    def _change(self) -> Iterator[dict[str, Any]]:
-        """One change at a time, over all programs: read what is there, change it, write it."""
+    def _turn(self) -> Iterator[None]:
+        """One change at a time, over all programs."""
         with self.lock:
             self.place.mkdir(parents=True, exist_ok=True)
             handle, end = os.open(self.place / TURN, os.O_RDWR | os.O_CREAT, 0o600), time.monotonic() + PATIENCE
             try:
-                while not _seize(handle):
+                while not leftover.seize(handle):
                     if time.monotonic() > end:
                         raise Conflict("another KazProof is writing the list of projects. Try again in a moment")
                     time.sleep(0.02)
-                data = dict(self._fresh(surely=True))
-                yield data
-                self._write(data)
+                yield
             finally:
                 os.close(handle)
 
-    def _text(self) -> str:
+    @contextmanager
+    def _change(self) -> Iterator[dict[str, Any]]:
+        """Read what is there, change it, write it."""
+        with self._turn():
+            data = dict(self._fresh(surely=True))
+            yield data
+            self._write(data)
+
+    def _text(self, name: str = FILE) -> str:
         """Another program may hold the file for a moment. That is no damage, so it gets a second."""
         for _ in range(20):
             try:
-                return (self.place / FILE).read_text(encoding="utf-8")
+                return (self.place / name).read_text(encoding="utf-8")
             except FileNotFoundError:
                 raise
             except OSError:
                 time.sleep(0.05)
-        return (self.place / FILE).read_text(encoding="utf-8")
+        return (self.place / name).read_text(encoding="utf-8")
 
     def _write(self, data: dict[str, Any]) -> None:
         if self.unread:
@@ -183,6 +177,38 @@ class Home:
         self.path(ident)
         with self._change() as data:
             data["projects"] = [x for x in data["projects"] if self.ident(x) != ident]
+
+    def saved(self) -> dict[str, dict[str, Any]]:
+        """Where each project was last saved. Only a help for the memory, so a damaged file costs nothing else."""
+        try:
+            return self._saved()
+        except OSError:
+            return {}
+
+    def _saved(self) -> dict[str, dict[str, Any]]:
+        try:
+            found = json.loads(self._text(SAVED))
+            return {k: v for k, v in found.items() if isinstance(v, dict) and set(map(type, v.values())) <= {str, int} and v.keys() == {"folder", "at", "events"}}
+        except (FileNotFoundError, ValueError, AttributeError, RecursionError):
+            return {}
+
+    def save(self, ident: str, note: dict[str, Any]) -> None:
+        """Two windows can save two projects at the same moment, and both notes stay."""
+        with self._turn():
+            write_atomic(self.place / SAVED, json.dumps({**self._saved(), ident: note}, ensure_ascii=False, indent=1).encode("utf-8"))
+
+    def clear_up(self) -> int:
+        """Remove what a program that was killed left behind, wherever this person works with KazProof. What somebody can still be at work on stays."""
+        removed = leftover.clear_temporary() + leftover.clear(self.place) + leftover.clear(self.place / PERMISSIONS)
+        places = {Path(x["folder"]).parent for x in self.saved().values()}
+        for text in self.data["projects"]:
+            try:
+                project = load_project(Path(text))
+            except (OSError, ValueError):
+                continue
+            places |= {Path(text).parent, project.state.parent, project.reports}
+            removed += leftover.clear_state(project.state)
+        return removed + sum(map(leftover.clear, places))
 
     def path(self, ident: str) -> Path:
         found = next((x for x in self.data["projects"] if self.ident(x) == ident), None)

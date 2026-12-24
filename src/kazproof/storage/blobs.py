@@ -5,12 +5,12 @@ from collections.abc import Callable, Iterator
 import os
 from pathlib import Path
 import re
-import tempfile
 import time
 from typing import TypeVar
 
 from ..domain.errors import IntegrityError, InvalidInput, NotFound
 from ..domain.wire import digest_bytes
+from .leftover import file_beside
 
 T = TypeVar("T")
 
@@ -43,8 +43,7 @@ def _patiently(action: Callable[[], T], path: Path) -> T:
 def write_atomic(path: Path, data: bytes) -> None:
     """Readers see the old file or the complete new file, never a mixture."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    handle, name = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
-    temporary = Path(name)
+    handle, temporary = file_beside(path)
     try:
         with os.fdopen(handle, "wb") as stream:
             stream.write(data)

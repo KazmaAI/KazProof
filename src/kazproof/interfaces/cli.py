@@ -295,6 +295,7 @@ def window(args: argparse.Namespace) -> int:
             return again(project)
         own = home.Home(place)
         page = f"/project/{own.remember(project)['id']}" if project else "/"
+        threading.Thread(target=own.clear_up, name="kazproof-clear", daemon=True).start()  # A large state takes a moment, and nobody has to wait for it.
         served = server.Window(own, partial(pressed, own))
         server.serve(served, port=args.port, page=page, show=show, idle=args.idle * 60 if args.idle else None, tell=emit)
     except KazProofError as error:

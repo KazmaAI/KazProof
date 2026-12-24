@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from pathlib import Path
 import shutil
-import tempfile
 
 from ..assist.process import Program, environment
 from ..domain.errors import NotPermitted
@@ -16,6 +14,7 @@ from ..extract.structured import Malformed
 from ..permissions import Recognition
 from ..project import Project, Source
 from ..sources import select
+from ..storage import leftover
 
 LARGEST = 64 * 1024 * 1024  # bytes of one answer
 
@@ -48,9 +47,9 @@ class Recognizer:
         if self._broken:
             raise Unrecognized(self._broken)
         self.left -= 1
-        folder = tempfile.mkdtemp(prefix="kazproof-read-")  # An empty place, so that a file of the project is never found by its bare name.
+        folder = leftover.folder("read")  # An empty place, so that a file of the project is never found by its bare name.
         try:
-            done = Program(self.rule.command, seconds=self.rule.seconds, limit=LARGEST, env=environment(), cwd=Path(folder)).run(picture)
+            done = Program(self.rule.command, seconds=self.rule.seconds, limit=LARGEST, env=environment(), cwd=folder).run(picture)
         finally:
             shutil.rmtree(folder, ignore_errors=True)
         if done.missing:

@@ -8,7 +8,6 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
-import tempfile
 import time
 from typing import Any
 
@@ -17,6 +16,7 @@ from ..domain.errors import Cancelled, Conflict, IntegrityError, InvalidInput, K
 from ..domain.wire import canonical, digest_bytes, loads, utc_text
 from . import database
 from .blobs import BlobStore, write_atomic
+from .leftover import folder_beside
 from .store import Clock, Store, system_clock
 
 MANIFEST = "backup.json"
@@ -26,11 +26,11 @@ Stopped = Callable[[], bool]
 _MOMENT = re.compile(r"[12][0-9]{3}-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]Z")
 
 
-def _new_place(target: Path, prefix: str) -> Path:
+def _new_place(target: Path, kind: str) -> Path:
     if target.exists():
         raise InvalidInput(f"{target.name} already exists, choose a new directory")
     target.parent.mkdir(parents=True, exist_ok=True)
-    return Path(tempfile.mkdtemp(dir=target.parent, prefix=prefix))
+    return folder_beside(target.parent, kind)
 
 
 def _go_on(stopped: Stopped) -> None:
@@ -60,7 +60,7 @@ def size(path: Path) -> int:
 
 def backup(store: Store, target: Path, *, stopped: Stopped = lambda: False) -> dict[str, Any]:
     """Write a complete copy or nothing. Unreferenced content is left out."""
-    temporary = _new_place(target, ".kazproof-backup-")
+    temporary = _new_place(target, "backup")
     try:
         database.copy(store.db, temporary / database.FILE)
         with database_view(temporary, store.clock) as view:
@@ -216,7 +216,7 @@ def exchange(ready: Path, root: Path) -> Path | None:
 
 def begin_anew(root: Path, project: str, *, actor: str, clock: Clock = system_clock) -> Path | None:
     """An empty workspace in the place of a state that nothing can be done with any more. That one is kept beside it."""
-    place = _new_place(aside_name(root), ".kazproof-restore-")
+    place = _new_place(aside_name(root), "restore")
     try:
         Store.create(place / "state", project, actor=actor, clock=clock).close()
         return exchange(place / "state", root)
@@ -250,7 +250,7 @@ def _rebuilt(source: Path, beside: Path, clock: Clock, project: str | None, stop
     """A workspace that passed every check, in a folder that is removed unless the block moves it away."""
     meta = _described(source)
     data = _database(source, meta)
-    temporary = _new_place(beside, ".kazproof-restore-")
+    temporary = _new_place(beside, "restore")
     try:
         write_atomic(temporary / database.FILE, data)
         write_atomic(temporary / ".gitignore", b"# Local audit state. Never commit it.\n*\n")

@@ -23,6 +23,7 @@ from ..report.share import share
 from ..report.texts import LANGUAGES
 from ..sources import git
 from ..sources.manifest import Manifest, Sink
+from ..storage import leftover
 from ..storage.folder import replace_all
 from ..storage.store import Clock, Store, system_clock
 from . import authoring, comparing, differing, extracting, gating, referencing
@@ -195,7 +196,7 @@ def check(file: str, *, base: str | None = None, head: str = "HEAD", staged: boo
     chosen, tongues = tuple(dict.fromkeys(formats)), tuple(dict.fromkeys(languages)) or LANGUAGES[:1]
     if chosen and output is None:
         raise InvalidInput("name the folder for the files with --output")
-    aside = tempfile.TemporaryDirectory(prefix="kazproof-change-")
+    aside = tempfile.TemporaryDirectory(prefix=leftover.begins("change"))
     try:
         done = _check(Path(aside.name).resolve(), file, base=base, head=head, staged=staged, policy=policy, repository=repository, state_dir=state_dir, output=output, chosen=chosen, tongues=tongues,
                       audience=audience, permissions=permissions, as_of=as_of, limit=limit, only=gate_only, clock=clock)
