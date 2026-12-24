@@ -159,6 +159,16 @@ definitions:
         self.assertEqual([t for t, _ in found], ["تحفظ السجلات لمدة 30 يوما.", "ثم تحذف."])
         self.assertEqual([json.loads(f'"{raw}"') for _, raw in found], [t for t, _ in found])
 
+    def test_markdown_inside_an_operation(self):
+        document = load("openapi: 3.0.0\npaths:\n  /a:\n    get:\n      parameters:\n        - name: limit\n          description: One\n            page.\n      description: |\n        ---\n        key: 5\n        ---\n\n        # Prices\n\n        | Plan | Rows |\n        | --- | --- |\n        | Basic | 100 |\n")
+        blocks = {b.text.strip(): b for b in document.blocks}
+        self.assertEqual((blocks["GET /a"].attrs["level"], blocks["Prices"].attrs["level"], blocks["100"].heading), (2, 3, ("/a", "GET /a", "Prices")))
+        other = load("openapi: 3.0.0\ninfo:\n  description: |\n    | A |\n    | - |\n    | 1 |\n\n    | B |\n    | - |\n    | 2 |\npaths:\n  /a:\n    get:\n      parameters:\n        - name: limit\n      description: |\n        | C |\n        | - |\n        | 3 |\n")
+        self.assertEqual(len({b.attrs["table"] for b in other.blocks if b.text.strip() in ("1", "2", "3", "limit")}), 4)
+        self.assertIn("key: 5", blocks)  # Only a file can begin with settings.
+        said = blocks["One page."]
+        self.assertEqual(document.text.text[slice(*said.source(3, 4))], "\n            ")
+
     def test_problems_inside_a_text_are_told(self):
         document = load("openapi: 3.0.0\ninfo:\n  description: |\n    | a | b |\n    | - | - |\n    | 1 |\n")
         self.assertEqual([(p.status, document.text.line_of(p.start)) for p in document.problems], [("malformed", 6)])

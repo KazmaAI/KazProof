@@ -326,6 +326,20 @@ Applies to S03, S10 and S11.
 
 Applies to S03, S08, S10 and S11.
 
+## D039 · A file without lines is read once, and every place names page and position · initial design
+
+24 December 2026. PDF files, office documents, books and scans hold what readers believe, and none of them has a line number. A quote without a place that a person can find is no evidence.
+
+- **Reading happens at the capture and is kept.** The text of such a file is stored beside its bytes, with the name and version of the reader, the place of every part, what could not be read and what was left out on purpose. Statements, evidence and comparisons rest on that text. A later version of a reader makes a new one and never changes what an earlier result rested on.
+- **A place is what a person can look up.** It is a page with a box, a paragraph of a document, a slide with a shape or a cell of a workbook. Positions inside of the stored text stay internal, and no output calls them lines.
+- **Nothing is guessed.** An unknown letter, a table whose columns are not certain, a merged cell or an encrypted file is told with its place. A file that cannot be read stays a gap and is never taken for a deleted one.
+- **The readers are written here.** The packages that could do it bring native code and frequent security updates. The formats are read as data: no macro, script, link or outside reference is followed, and sizes, nesting and compression have limits.
+- **Characters in pictures are recognized by a program that the operator names.** KazProof brings none and starts none without a permission. The program sees one picture at a time. Its text carries its own confidence, and one below 90 percent never decides a statement alone, because a quarter or more of such numbers were wrong when it was measured. Text that was recognized once stays when the permission ends.
+- **Descriptions of web interfaces are documents.** Their texts speak to readers and hold limits that a guide repeats. They have lines, so they keep them. The operations that they list can serve as public names.
+- **Corrections of these files stay with their programs.** A patch changes lines, and these files have none.
+
+Applies to S05, S08 and S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

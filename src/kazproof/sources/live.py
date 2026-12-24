@@ -13,6 +13,7 @@ from urllib.parse import parse_qsl, quote, unquote
 from ..domain.errors import Incomplete, InvalidInput
 from ..domain.records import Gap
 from ..extract import css
+from ..extract.documents import TRANSCRIBERS
 from ..extract.html import Page
 from ..extract.text import Text, squash
 from ..extract.xml import parse_xml
@@ -24,7 +25,7 @@ from .manifest import READ, Entry, Ignored, Manifest, Sink, content_entry, conte
 from .robots import EVERYTHING, parse_robots
 from .robots import LIMIT as ROBOTS_LIMIT
 
-VERSION = "1"
+VERSION = "2"
 LONGEST = 30 * 60  # seconds for one capture
 TOTAL = 1024 ** 3  # bytes of one capture
 GIVE_UP = 5  # pages in a row without any answer
@@ -167,7 +168,7 @@ class Capture:
             return
         self.known.add(path)
         rule = select.ignored(path, self.source.exclude) or (None if select.first(self.source.include, path) else "not included")
-        if rule is None and not named and self.source.include == ("**",) and (kind := media_type(path)) not in _TYPES.values() and kind.startswith(_LEFT_OUT) and kind != "application/octet-stream":
+        if rule is None and not named and self.source.include == ("**",) and (kind := media_type(path)) not in _TYPES.values() and kind.startswith(_LEFT_OUT) and kind != "application/octet-stream" and kind not in TRANSCRIBERS:
             rule = "no page"
         if rule is not None:
             self.ignored[path] = rule

@@ -31,10 +31,13 @@ STRETCHED = 2.5  # no blank between two words is as wide as this
 WORDS = 50_000  # on one page
 LINES = 4000  # ruling lines on one page
 CROSSINGS = 3_000_000  # pairs of lines that are compared on one page
+BESIDE = 3  # words whose boxes together tell the height of a line at that place
 NEIGHBOURS = 40  # entries of a list that are compared with one another
 SIGNS = 2000  # in a line whose direction changes
 DEEP = 6  # columns inside of columns
 FEW = 6  # foreign words that can stand alone in a page to the left, such as the name of a program in a table
+POOR = 50  # words of which a program is less sure than this are guesses
+LARGE = 0.02  # part of a page from which on a picture could hide text that matters
 REPEATED = "lines repeated at the top or bottom of pages"
 _BULLETS = frozenset("•◦▪▫‣●○■□➢❖◆◇❑❒∙►▶➤⁃◻◼➔·")
 _CHECKS = frozenset("✓✔✗✘☐☑☒")  # these say something, so they stay in the text
@@ -69,6 +72,8 @@ class Word:
     drawn: tuple[str, ...] = ()  # its signs from left to right, as they stand on the page, divided where the program began anew
     tied: int = 0  # how the blank on its left was drawn: 1 with the word before, 2 with this one, 3 with both, 4 on its own, 0 not known
     place: Area | None = None  # the box to report, if the words were turned to be read
+    foot: float | None = None  # where a recognized word stands, if the program tells it apart from its box
+    line: int = 0  # words of one page with the same number stand in one line, as the program that recognized them says
 
 
 @dataclass(slots=True)
@@ -112,7 +117,7 @@ class Line:
         main = [w for w in words if w.size >= 0.8 * size] or words
         self.top, self.bottom = min(w.box[1] for w in main), max(w.box[3] for w in main)
         first = main[0].base
-        self.base = first if first is not None else median(w.box[3] for w in main)
+        self.base = first if first is not None else median(w.box[3] if w.foot is None else w.foot for w in main)
         self.bold, self.code = all(w.bold for w in words), all(w.code for w in words)
         self.rough = words[0].confidence is not None
 
@@ -155,28 +160,43 @@ def rows(words: Iterable[Word]) -> list[list[Word]]:
     return [sorted(row, key=left) for row in found if row]
 
 
-def _chained(words: list[Word]) -> list[list[Word]]:
-    """Recognized words. A page that was not laid straight has lines that rise, so each word is compared with its neighbour only."""
-    unit = max(1e-6, median_low(w.box[3] - w.box[1] for w in words))
-    found: list[list[Word]] = []
-    near: dict[int, list[list[Word]]] = defaultdict(list)  # rows by the height at which they end so far
+def _chained(words: Iterable[Word]) -> list[list[Word]]:
+    """Recognized words. A page that was not laid straight has lines that rise, so a word or a line that the program names is only compared with the words beside it."""
+    groups: list[list[Word]] = []
+    named: dict[int, list[Word]] = {}
     for word in sorted(words, key=lambda w: (w.box[0], w.box[1])):
-        _, top, _, bottom = word.box
+        if word.line and word.line in named:
+            named[word.line].append(word)
+        else:
+            groups.append([word])
+            if word.line:
+                named[word.line] = groups[-1]
+    unit = max(1e-6, median_low(w.box[3] - w.box[1] for group in groups for w in group))
+    found: list[list[Word]] = []
+    near: dict[int, list[tuple[list[Word], Area]]] = defaultdict(list)  # rows with the box of their last words, by the height at which they end so far
+    for group in groups:
+        left, top, _, bottom = _joined(group[:BESIDE])
         best, most = None, 0.45
         at, reach = int((top + bottom) / 2 / unit), min(8, 2 + int((bottom - top) / unit))
         for n in range(at - reach, at + reach + 1):
-            for row in near.get(n, ())[-50:]:
-                _, above, end, below = row[-1].box
+            for entry in near.get(n, ())[-50:]:
+                _, above, end, below = entry[1]
                 shared = (min(bottom, below) - max(top, above)) / max(1e-6, min(bottom - top, below - above))
-                if shared > most and word.box[0] > end - 0.7 * max(bottom - top, below - above):
-                    best, most = row, shared
+                if shared > most and left > end - 0.7 * max(bottom - top, below - above):
+                    best, most = (n, entry), shared
         if best is None:
-            found.append(best := [])
+            found.append(row := [])
         else:
-            near[int((best[-1].box[1] + best[-1].box[3]) / 2 / unit)].remove(best)
-        best.append(word)
-        near[at].append(best)
+            near[best[0]].remove(best[1])
+            row = best[1][0]
+        row += group
+        last = _joined(row[-BESIDE:])
+        near[int((last[1] + last[3]) / 2 / unit)].append((row, last))
     return sorted(found, key=lambda row: median((w.box[1] + w.box[3]) / 2 for w in row))
+
+
+def _joined(words: Sequence[Word]) -> Area:
+    return min(w.box[0] for w in words), min(w.box[1] for w in words), max(w.box[2] for w in words), max(w.box[3] for w in words)
 
 
 def _starts_mark(text: str) -> bool:
@@ -287,16 +307,17 @@ def grids(rules: Sequence[Area], unit: float) -> tuple[list[Grid], list[tuple[fl
 
 def _grid(across: list[tuple[float, float, float]], down: list[tuple[float, float, float]], unit: float, near: float) -> Grid | None:
     columns, levels = _places((x for x, _, _ in down), near), _places((y for y, _, _ in across), near)
-    # A table can be open at its sides.
-    left, right, above, below = min(a for _, a, _ in across), max(b for _, _, b in across), min(a for _, a, _ in down), max(b for _, _, b in down)
-    if left < columns[0] - 2 * near:
-        columns.insert(0, left)
-    if right > columns[-1] + 2 * near:
-        columns.append(right)
-    if above < levels[0] - 2 * near:
-        levels.insert(0, above)
-    if below > levels[-1] + 2 * near:
-        levels.append(below)
+    # A table can be open at its sides, if at least half of its lines reach over the last one. In a recognized picture a single line is often too long.
+    left, right, above, below = [a for _, a, _ in across if a < columns[0] - 2 * near], [b for _, _, b in across if b > columns[-1] + 2 * near], [a for _, a, _ in down if a < levels[0] - 2 * near], [b for _, _, b in down if b > levels[-1] + 2 * near]
+    many, more = len(levels), len(columns)
+    if 2 * len(left) >= many:
+        columns.insert(0, min(left))
+    if 2 * len(right) >= many:
+        columns.append(max(right))
+    if 2 * len(above) >= more:
+        levels.insert(0, min(above))
+    if 2 * len(below) >= more:
+        levels.append(max(below))
     wide, tall = len(columns) - 1, len(levels) - 1
     if wide < 1 or tall < 1 or wide * tall < 2 or wide * tall > 200_000:
         return None
@@ -454,6 +475,11 @@ class Block:
         return any(x.rough for x in self.lines)
 
     @property
+    def guessed(self) -> bool:
+        """Whether a program could hardly recognize it."""
+        return self.rough and median(w.confidence or 0 for x in self.lines for w in x.words) < POOR
+
+    @property
     def raw(self) -> str:
         return " ".join(x.raw for x in self.lines)
 
@@ -536,14 +562,17 @@ class _Page:
             n = stop
         return found + (self._column(single) if single else [])
 
-    @staticmethod
-    def _above(single: Sequence[Line], taken: Sequence[Line], gutters: Free) -> list[Line]:
+    def _apart(self, before: Sequence[Line], line: Line, room: float) -> bool:
+        """Whether more room than usual is between a line and those before it, in heights of its letters. The boxes of recognized words end where their letters end, so the lines on which they stand must be apart as well."""
+        return line.top - max(x.bottom for x in before) > room * line.size and (not line.rough or line.base - max(x.base for x in before) > (self.pitch + room - 0.25) * line.size)
+
+    def _above(self, single: Sequence[Line], taken: Sequence[Line], gutters: Free) -> list[Line]:
         """Lines before that begin a column of these lines, because the column beside them starts lower."""
         found: list[Line] = []
         last = taken[0]
         for line in reversed(single):
             side = next((x for x in (last, *taken[:6]) if min(x.right, line.right) > max(x.left, line.left)), last)
-            if line.solid or any(line.left < b and line.right > a for a, b in gutters) or side.top - line.bottom > 0.5 * line.size or abs(side.size - line.size) > 0.12 * line.size:
+            if line.solid or any(line.left < b and line.right > a for a, b in gutters) or self._apart([line], side, 0.5) or abs(side.size - line.size) > 0.12 * line.size:
                 break
             found.insert(0, line)
             last = line
@@ -560,21 +589,20 @@ class _Page:
         while stop < len(taken):
             before = next((taken[n] for n in range(stop - 1, -1, -1) if begin in sides[n]), taken[stop - 1])
             line = taken[stop]
-            if line.solid or line.top - before.bottom > 0.45 * line.size or abs(line.size - before.size) > 0.12 * before.size or line.bold != before.bold:
+            if line.solid or self._apart([before], line, 0.45) or abs(line.size - before.size) > 0.12 * before.size or line.bold != before.bold:
                 break
             stop += 1
         return stop
 
     def _cut(self, taken: list[Line], gutters: Free) -> int:
         """Where a table begins below columns of text, if one of its gaps happens to stand below the gap between the columns."""
-        tried, bottom = 0, 0.0
+        tried = 0
         for n, line in enumerate(taken):
-            if n > 2 and line.top - bottom > 0.45 * line.size and tried < 20:
+            if n > 2 and tried < 20 and self._apart(taken[max(0, n - 8):n], line, 0.45):
                 tried += 1
                 below = _band(taken, n)
                 if below and below[0] > n and len(below[1]) > len(gutters) and self._prose(taken[:n], *self._split(taken[:n], gutters)):
                     return n
-            bottom = max(bottom, line.bottom)
         return len(taken)
 
     def _split(self, lines: Sequence[Line], gutters: Free) -> tuple[list[list[list[Word]]], list[list[Line]]]:
@@ -632,8 +660,7 @@ class _Page:
             return max(2, max(cell[0] for cell in first))
         return 1
 
-    @staticmethod
-    def _prose(lines: Sequence[Line], cells: Sequence[Sequence[Sequence[Word]]], parts: Sequence[Sequence[Line]]) -> bool:
+    def _prose(self, lines: Sequence[Line], cells: Sequence[Sequence[Sequence[Word]]], parts: Sequence[Sequence[Line]]) -> bool:
         """Whether every column is running text or a list, and the rows beside each other have nothing to do with each other."""
         strong, weak = 0, 0
         for part in parts:
@@ -653,7 +680,7 @@ class _Page:
             return False
         if len(parts) > 1 and strong + weak == len(parts):
             # Rows of a table with long texts are divided at the same heights in every column.
-            breaks = [n for n in range(1, len(lines)) if lines[n].top - max(x.bottom for x in lines[:n][-4:]) > 0.35 * lines[n].size]
+            breaks = [n for n in range(1, len(lines)) if self._apart(lines[max(0, n - 4):n], lines[n], 0.35)]
             if len(breaks) >= 2 and all(all(cells[n]) for n in [0, *breaks]) and max(b - a for a, b in zip([0, *breaks], [*breaks, len(lines)])) <= 6:
                 return False
         return True
@@ -945,8 +972,13 @@ def _roman(text: str) -> int:
 
 
 def _pitch(lines: Sequence[Line]) -> float:
-    """The usual distance from line to line, in heights of the letters. Few lines say nothing about it."""
-    steps = [x for a, b in zip(lines, lines[1:]) if abs(a.size - b.size) < 0.12 * a.size and 0.9 <= (x := round((b.base - a.base) / a.size, 1)) <= 2.5]
+    """The usual distance from line to line, in heights of the letters. Few lines say nothing about it. A line beside another one is not the next one."""
+    pairs = []
+    for n, a in enumerate(lines):
+        below = next((b for b in lines[n + 1:n + 4] if 2 * (min(a.right, b.right) - max(a.left, b.left)) > min(a.right - a.left, b.right - b.left)), None)
+        if below:
+            pairs.append((a, below))
+    steps = [x for a, b in pairs if abs(a.size - b.size) < 0.12 * a.size and 0.9 <= (x := round((b.base - a.base) / a.size, 1)) <= 2.5]
     if len(steps) < 3:
         return 0.0
     common = Counter(steps)
@@ -1036,12 +1068,15 @@ class Speaker:
                     self._unsure([words[n] for n in sorted(set(unsure))], page, right)
             else:
                 pieces = [(w.text if w.glued or not n else " " + w.text, w) for n, w in enumerate(words)]
+            above = _raised(line) if line.rough else set()
             leads = _leads(line)
             self.scribe.leave("lines of dots before the number of a page", int(leads))
             for text, word in pieces:
                 if leads:
                     text = " " if text.strip() in (".", "·", "…") else _DOTS.sub(" ", text)
-                if word.base is None or word.size < 0.8 * line.size:
+                if id(word) in above:
+                    text = text.translate(_RAISED)
+                elif word.base is not None and word.size < 0.8 * line.size:
                     text = _small(text, word, line, found)
                 box = word.place or word.box
                 found.append(Piece(text, Place("", page, (round(box[0]), round(box[1]), round(box[2]), round(box[3])), word.confidence), word.code))
@@ -1100,13 +1135,27 @@ def _plain(word: str) -> str:
     return word.strip(".,;:!?()[]{}\"'“”‘’«»،؛؟").casefold()
 
 
+def _raised(line: Line) -> set[int]:
+    """The raised numbers of a recognized line, by their identity. Its words have one size, so only the boxes can tell it.
+
+    A number counts as raised if it ends above the middle of the words beside it. Letters that reach far below the line, as in Arabic, or a page that was not laid straight do not raise the others."""
+    def low(word: Word) -> bool:
+        return word.box[3] - word.box[1] < 0.75 * line.size
+    found = set()
+    for n, word in enumerate(line.words):
+        if len(word.text) < 4 and low(word) and any(x.isdigit() for x in word.text) and not any(x.isalpha() for x in word.text):
+            beside = [next((w for w in side if any(x.isalpha() for x in w.text) or not low(w)), None) for side in (line.words[max(0, n - 4):n][::-1], line.words[n + 1:n + 5])]
+            middles = [(w.box[1] + w.box[3]) / 2 for w in beside if w]
+            if middles and word.box[3] <= min(middles) + 0.1 * line.size:
+                found.add(id(word))
+    return found
+
+
 def _small(text: str, word: Word, line: Line, before: Sequence[Piece]) -> str:
     """Raised numbers become the letters for that, so that `30` with a note behind it is not read as `301`."""
     body = text.strip()
     if not any(x.isdigit() for x in body) or any(x.isalpha() for x in body):
         return text
-    if word.base is None:  # Recognized words have the size of their line, so only the box can tell it.
-        return text.translate(_RAISED) if len(body) < 4 and line.base - word.box[3] > 0.25 * line.size and word.box[3] - word.box[1] < 0.75 * line.size else text
     moved = line.base - word.base
     if moved > 0.12 * line.size:
         return text.translate(_RAISED)
@@ -1236,10 +1285,16 @@ def _headings(blocks: Sequence[Block], body: float, alone: dict[int, float]) -> 
         return round(block.size / (alone.get(block.page) or body or 1.0), 2)
 
     def short(block: Block) -> bool:
-        return len(block.lines) <= 3 and len(block.raw) < 200 and bool(_LETTER.search(block.raw))
+        return len(block.lines) <= 3 and len(block.raw) < 200 and bool(_LETTER.search(block.raw)) and not block.guessed
+
+    def stands_out(block: Block) -> bool:
+        """The size of recognized letters is not exact, so letters that are only a little larger must also stand alone."""
+        if not block.rough:
+            return ratio(block) >= 1.15
+        return ratio(block) >= 1.3 or ratio(block) >= 1.15 and len(block.lines) == 1 and block.lone and len(block.raw.split()) <= 8 and not _END.search(block.end.text)
     rough = any(b.rough for b in blocks)
     text = [b for b in blocks if b.form in ("paragraph", "list_item") and b.lines]
-    large = [b for b in text if ratio(b) >= (1.3 if b.rough else 1.15) and (b.form == "paragraph" or b.number is not None)]
+    large = [b for b in text if stands_out(b) and (b.form == "paragraph" or b.number is not None)]
     groups = _clusters((ratio(b) for b in large), 0.12 if rough else 0.04)
     brief, long = Counter(), Counter()
     for block in large:
@@ -1291,7 +1346,8 @@ def _notes(blocks: Sequence[Block], pages: dict[int, _Page], body: float, alone:
             word = line.words[-1 if block.right else 0]
             mark = _NOTE.match(word.text) if len(line.words) > 1 and block.form == "paragraph" else None
             ruled = any(line.top - 3 * line.size < y < line.top + 0.3 * line.size for y, _, _ in pages[block.page].flat)
-            if mark and (begun or ruled or word.base is None or word.size < 0.85 * line.size or line.base - word.base > 0.1 * line.size or not word.text.isdigit()):
+            small = id(word) in _raised(line) if word.base is None else word.size < 0.85 * line.size or line.base - word.base > 0.1 * line.size
+            if mark and (begun or ruled or small or not word.text.isdigit()):
                 begun = True
                 block.attrs["note"] = word.text.strip("[]")
                 block.lines[0] = Line([w for w in line.words if w is not word])
@@ -1389,9 +1445,37 @@ def _named(blocks: Sequence[Block]) -> list[Block]:
     return found
 
 
+def _doubts(page: _Page) -> list[tuple[str, Place]]:
+    """Places of a recognized page whose text is not known, because the program guessed or took them for a picture."""
+    words = page.sheet.words
+    if words and words[0].confidence is None:
+        return []
+    found, group = [], []
+    lines = [*page.lines, *(Line(row) for grid in page.grids for _, _, cell in grid.cells.values() for row in rows(cell))]
+    for line in [*sorted(lines, key=lambda x: x.top), None]:
+        if line and median(w.confidence or 0 for w in line.words) < POOR:
+            group.append(line)
+        elif group:
+            found.append(page.place(group))
+            group = []
+    if len(found) > 5:
+        found = [Place(page=page.number, box=_around([x.box for x in found]))]
+    notes = [("the words here were hardly recognized, so what they say is not known", place) for place in found]
+    for grid in page.grids:
+        names = {r: cell for (r, c), (_, wide, cell) in grid.cells.items() if (c + wide == len(grid.columns) - 1 if page.right else c == 0)}
+        full = {r for (r, _), (_, _, cell) in grid.cells.items() if cell}
+        missing = sum(r > 0 and r in full and not cell for r, cell in names.items())
+        if missing:
+            notes.append((f"the first cell of {missing} row{'s' if missing > 1 else ''} of this table is empty, and the program that recognizes characters may have missed its words", Place(page=page.number, box=_around([grid.box]))))
+    large = [x for x in page.sheet.pictures if (x[2] - x[0]) * (x[3] - x[1]) >= LARGE * page.sheet.width * page.sheet.height]
+    return notes + [("the program that recognizes characters took this for a picture, so a text in it is missing", Place(page=page.number, box=_around([x]))) for x in large]
+
+
 def arrange(scribe: Scribe, sheets: Sequence[Sheet], first: int = 1) -> list[Block]:
     """The blocks of all pages in the order of reading. What repeats on every page is counted and left out."""
     pages = [_Page(sheet, n) for n, sheet in enumerate(sheets, first)]
+    for page in pages:
+        page.notes += _doubts(page)
     body, alone = _body(pages)
     again = _repeated(pages, body, alone)
     if again:

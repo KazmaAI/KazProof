@@ -23,7 +23,7 @@ _TYPES = {".md": "text/markdown", ".markdown": "text/markdown", ".mdx": "text/ma
           ".jsonl": "application/jsonl", ".toml": "application/toml", ".yaml": "application/yaml", ".yml": "application/yaml",
           ".csv": "text/csv", ".tsv": "text/tab-separated-values", ".ini": "text/x-ini", ".cfg": "text/x-ini",
           ".properties": "text/x-java-properties", ".env": "text/x-env", ".py": "text/x-python", ".xml": "application/xml",
-          ".pdf": "application/pdf", ".sh": "text/x-shellscript",
+          ".pdf": "application/pdf", ".hocr": "text/vnd.hocr+html", ".sh": "text/x-shellscript",
           ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
           ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
           ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"}

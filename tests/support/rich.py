@@ -56,4 +56,4 @@ def reader(version: str = "1", say=str):
 
 def transcribed(version: str = "1", say=str):
     """Let PDF files be read in the small format."""
-    return patch.dict(documents.TRANSCRIBERS, {PDF: ("test-pages", version, reader(version, say))}, clear=True)
+    return patch.dict(documents.TRANSCRIBERS, {PDF: documents.Transcriber("test-pages", version, reader(version, say))}, clear=True)

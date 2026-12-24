@@ -46,6 +46,7 @@ class Source:
     approval: str = "unstated"
     scope: Scope = field(default_factory=Scope)
     readers: tuple[str, ...] = ()
+    scans: tuple[str, ...] = ()  # pictures that are pages, all others only illustrate something
     address: str | None = None  # of a published site, which has no directory
     start: tuple[str, ...] = ()  # paths below the address that are read first
     max_pages: int = 1000
@@ -198,7 +199,7 @@ CONDITIONS = ("screens", "paper", "setting")  # under which a style sheet can hi
 SITE_OPTIONS = ("base", "content", "languages", "views", "strings", "generated", "own", "variables", "includes", "outside", "omissions")
 TRANSLATION_OPTIONS = ("versions", "original", "languages", "pages", "catalogs", "names", "fallback", "labels", "variables", "base", "content", "exceptions", "review")
 SOURCE_OPTIONS = ("include", "exclude", "revision", "max_file_bytes", "language", "locales", "owner", "approval",
-                  "scope", "effective_from", "effective_to", "readers", "root", *LIVE_OPTIONS)
+                  "scope", "effective_from", "effective_to", "readers", "root", "scans", *LIVE_OPTIONS)
 
 
 def _table(value, location, required, optional=()):
@@ -269,7 +270,7 @@ def _live(row, loc):
 def _options(row, loc, languages):
     """Optional source settings. Each has a safe default and a named error."""
     result = {}
-    for key in ("include", "exclude"):
+    for key in ("include", "exclude", "scans"):
         if key in row:
             result[key] = _patterns(row[key], f"{loc}.{key}")
     if "max_file_bytes" in row:

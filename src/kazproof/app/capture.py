@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import replace
 from datetime import datetime, timedelta
+from functools import partial
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from ..project import Project, Source, load_project
 from ..sources import files, git, routes, transcripts, translations
 from ..sources.manifest import Manifest, Sink
 from ..storage.store import Change, Clock, Store, system_clock
+from . import recognizing
 from .outcome import Outcome
 from .workspace import open_store
 
@@ -196,10 +198,13 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
             continue
         record = source_record(project, source)
         previous = latest_snapshot(store, record.id)
-        manifest = transcripts.attach(manifest, store.blobs.get, store.blobs.put, manifest_of(store, previous) if previous and store.blobs.has(previous.manifest) else None)
+        recognizer, refused = recognizing.for_source(project, source, store.clock())
+        manifest = transcripts.attach(manifest, store.blobs.get, store.blobs.put, manifest_of(store, previous) if previous and store.blobs.has(previous.manifest) else None, partial(recognizing.is_scan, source), recognizer)
+        told = [refused] if refused and any(g.reason == transcripts.UNRECOGNIZED for g in manifest.gaps) else recognizer.told if recognizer else []
         blob = store.blobs.put(manifest.encode())
         ident = r.make_id("snapshot", record.id, blob)
-        reason = f"Captured {source.id}" + (f" with the permissions {project.permissions.digest[:16]}" if source.kind == "live" and project.permissions else "")
+        permitted = project.permissions is not None and (source.kind == "live" or recognizer is not None and recognizer.left < recognizer.rule.pictures)
+        reason = f"Captured {source.id}" + (f" with the permissions {project.permissions.digest[:16]}" if permitted else "")
         with store.change("snapshot", actor=actor, reason=reason) as change:
             change.save(record)
             _mark(change, project, record, None)
@@ -214,7 +219,7 @@ def take(store: Store, project: Project, sources: Iterable[Source], *, actor: st
                     adapter_version=manifest.adapter_version, completeness=manifest.completeness,
                     artifacts=len(manifest.entries), gaps=manifest.gaps, parent=previous.id if previous else None,
                     readers=source.readers), again=True)
-        reports.append(_report(source, snapshot, previous is None or previous.id != ident, snapshot.gaps))
+        reports.append(_report(source, snapshot, previous is None or previous.id != ident, (*snapshot.gaps, *(r.Gap(subject=source.id, reason="recognition", detail=x) for x in told))))
     places = {s.id: n for n, s in enumerate(wanted)}
     return sorted(reports, key=lambda x: places[x["source"]])
 

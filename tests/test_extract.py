@@ -98,6 +98,8 @@ class StructuredTests(unittest.TestCase):
             with self.subTest(text):
                 node = parse(text, "application/yaml")
                 self.assertEqual(node.plain(), wanted)
+        text = "a: |\n  ---\n  # x\n  \tb: 1\n  %d\n  ...\nc: 2\n"  # Marks of a file mean nothing inside of a text.
+        self.assertEqual(parse(text, "application/yaml").plain(), {"a": "---\n# x\n\tb: 1\n%d\n...\n", "c": 2})
         node = parse("a: one\n  two # c\nb: 1\n", "application/yaml").members["a"]
         self.assertEqual("a: one\n  two # c\nb: 1\n"[node.begin:node.end], "one\n  two")
 
@@ -117,7 +119,7 @@ class StructuredTests(unittest.TestCase):
     def test_unsupported_or_broken_input_is_refused(self):
         for kind, text in [("application/json", '{"a": 1, "a": 2}'), ("application/json", "[1,]"), ("application/json", "[" * 100),
                            ("application/yaml", "a: &x 1\nb: *x\n"), ("application/yaml", "a: !!python/object x\n"), ("application/yaml", "a: 1\na: 2\n"),
-                           ("application/yaml", "a: one\n  two: 2\n"), ("application/yaml", "a: one # c\n  two\n"), ("application/yaml", "a: 'one\n  two\n"), ("application/yaml", "a: 'x'\n  two\n"), ("application/yaml", 'a: "\\q"\n'), ("application/yaml", "a:\n\tb: 1\n"), ("application/yaml", "a: 1\n---\nb: 2\n"),
+                           ("application/yaml", "a: one\n  two: 2\n"), ("application/yaml", "a: one # c\n  two\n"), ("application/yaml", "a: 'one\n  two\n"), ("application/yaml", "a: 'x'\n  two\n"), ("application/yaml", 'a: "\\q"\n'), ("application/yaml", "a:\n\tb: 1\n"), ("application/yaml", "a:\n  b: 1\n\tc: 2\n"), ("application/yaml", "a:\n  \tb: 1\n"), ("application/yaml", "a: 1\n---\nb: 2\n"),
                            ("application/toml", "a = "), ("text/csv", "a,b\n1\n"), ("text/csv", "a,a\n1,2\n"), ("text/x-ini", "novalue\n")]:
             with self.subTest(text=text), self.assertRaises(Malformed):
                 parse(text, kind)

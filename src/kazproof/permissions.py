@@ -96,6 +96,18 @@ class Execution:
 
 
 @dataclass(frozen=True)
+class Recognition:
+    """This program may recognize the text in pictures of these sources until then. It gets a picture as its input and answers with hOCR."""
+
+    name: str
+    command: tuple[str, ...]
+    sources: tuple[str, ...]
+    until: datetime
+    seconds: int = 60  # for one picture
+    pictures: int = 100  # in one run
+
+
+@dataclass(frozen=True)
 class Permissions:
     project: str
     digest: str
@@ -103,6 +115,15 @@ class Permissions:
     sharing: tuple[Sharing, ...] = ()
     assistance: tuple[Assistance, ...] = ()
     execution: tuple[Execution, ...] = ()
+    recognition: tuple[Recognition, ...] = ()
+
+    def to_recognize(self, source: str, now: datetime) -> Recognition:
+        rule = next((x for x in self.recognition if source in x.sources), None)
+        if rule is None:
+            raise NotPermitted(f"the permission file allows no program to recognize text in pictures of {source}")
+        if now >= rule.until:
+            raise NotPermitted(f"the permission of {rule.name} ended on {ending(rule.until)}")
+        return rule
 
     def to_execute(self, name: str | None, now: datetime) -> Execution:
         """The named place for examples, or the only one."""
@@ -311,12 +332,7 @@ def _assistance(rows: object) -> Iterable[Assistance]:
                 raise InvalidInput(f"permissions: {where}.address expected the whole address that is asked, without a query")
             if origin.startswith("http:") and not private:
                 raise InvalidInput(f"permissions: {where}.address needs https, except for a model on this computer or its network, which private = true allows")
-        command: tuple[str, ...] = ()
-        if "command" in row:
-            given = row["command"]
-            if not isinstance(given, list) or not 1 <= len(given) <= 64 or not all(isinstance(x, str) and x and "\0" not in x for x in given) or not Path(given[0]).is_absolute():
-                raise InvalidInput(f"permissions: {where}.command expected a list that starts with the whole path of a program")
-            command = tuple(given)
+        command = _command(row["command"], where) if "command" in row else ()
         prices = {k: _money(row[k], f"{where}.{k}") for k in ("cost", "price_input", "price_output") if k in row}
         yield Assistance(name, kind, _text(row, "model", where) if "model" in row else kind, _names(row["sources"], f"{where}.sources") if row["sources"] != [] or purposes != ("trial",) else (), purposes, _until(row["until"], where),
                          _count(row, "calls", where, 1, 1_000_000), _count(row, "input_tokens", where, 1, 10**12), _count(row, "output_tokens", where, 1, 10**12), **prices,
@@ -324,6 +340,30 @@ def _assistance(rows: object) -> Iterable[Assistance]:
                          simulated=row.get("simulated", False) or kind == "stub", address=address, command=command, key=_text(row, "key", where, r"[A-Za-z_][A-Za-z0-9_]{0,99}") if "key" in row else "", private=private,
                          words=_names(row["words"], f"{where}.words") if row.get("words", []) != [] else (), seconds=_count(row, "seconds", where, 1, 540, 120), answer=_count(row, "answer", where, 64, 64_000, 4096),
                          effort=row.get("effort", ""), cap=row.get("cap", CAPS[0]))
+
+
+def _command(given: object, where: str) -> tuple[str, ...]:
+    if not isinstance(given, list) or not 1 <= len(given) <= 64 or not all(isinstance(x, str) and x and "\0" not in x for x in given) or not Path(given[0]).is_absolute():
+        raise InvalidInput(f"permissions: {where}.command expected a list that starts with the whole path of a program")
+    return tuple(given)
+
+
+def _recognition(rows: object) -> Iterable[Recognition]:
+    if not isinstance(rows, list) or len(rows) > 64:
+        raise InvalidInput("permissions: recognition expected at most 64 tables")
+    names: set[str] = set()
+    served: set[str] = set()
+    for index, row in enumerate(rows):
+        where = f"recognition[{index}]"
+        _table(row, where, ("name", "command", "sources", "until"), ("seconds", "pictures"))
+        name, sources = _text(row, "name", where, r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"), _names(row["sources"], f"{where}.sources")
+        if name in names:
+            raise InvalidInput(f"permissions: {where} repeats the name {name}")
+        if twice := served.intersection(sources):
+            raise InvalidInput(f"permissions: {where}.sources repeats {ascii(min(twice))[1:-1]}, and one program has to be responsible for a source")
+        names.add(name)
+        served.update(sources)
+        yield Recognition(name, _command(row["command"], where), sources, _until(row["until"], where), _count(row, "seconds", where, 1, 540, 60), _count(row, "pictures", where, 1, 100_000, 100))
 
 
 def _program(value: object, where: str) -> str:
@@ -406,16 +446,17 @@ def load_permissions(path: Path, project: str, base: Path) -> Permissions:
         data = tomllib.loads(raw.decode("utf-8-sig"))
     except (ValueError, RecursionError):
         raise InvalidInput("the permission file is no valid UTF-8 TOML") from None
-    _table(data, "file", ("schema", "project"), ("network", "sharing", "assistance", "execution"))
+    _table(data, "file", ("schema", "project"), ("network", "sharing", "assistance", "execution", "recognition"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("permissions: unsupported schema, expected 1")
     if data["project"] != project:
         raise NotPermitted(f"the permission file belongs to another project, this one is {project}")
     models = tuple(_assistance(data.get("assistance", [])))
-    for part in (x for m in models for x in m.command):
+    readers = tuple(_recognition(data.get("recognition", [])))
+    for part, what in ((x, what) for what, rules in (("asks a model", models), ("recognizes text", readers)) for m in rules for x in m.command):
         if _named(part, base):
-            raise InvalidInput("a program that asks a model must lie on a drive of this computer, outside of the project folder and its Git repository, because a change to the project could change it")
+            raise InvalidInput(f"a program that {what} must lie on a drive of this computer, outside of the project folder and its Git repository, because a change to the project could change it")
     places = tuple(_execution(data.get("execution", [])))
     if any(_named(x.program, base) for x in places):
         raise InvalidInput("the program that isolates must lie on a drive of this computer, outside of the project folder and its Git repository, because a change to the project could change it")
-    return Permissions(project, digest_bytes(raw), tuple(_network(data.get("network", []))), tuple(_sharing(data.get("sharing", []))), models, places)
+    return Permissions(project, digest_bytes(raw), tuple(_network(data.get("network", []))), tuple(_sharing(data.get("sharing", []))), models, places, readers)
