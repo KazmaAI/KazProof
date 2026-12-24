@@ -330,7 +330,7 @@ class PageTests(ReviewCase):
         shown = self.show(ident)
         self.assertEqual((shown["status"], shown["owner"], shown["until"]), ("accepted", "product", "2099-01-01T00:00:00Z"))
         self.decide("reopen", "Moved earlier", button="save.stay")
-        self.ready("document.querySelectorAll('.review-past li').length > 3")
+        self.ready(f"document.querySelector('.content .row').innerText.includes({json.dumps(say('status.open'))})")
         self.assertEqual(self.show(ident)["status"], "open")
 
     def test_somebody_else_was_faster(self):

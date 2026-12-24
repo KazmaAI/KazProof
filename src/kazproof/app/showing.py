@@ -183,7 +183,7 @@ class Desk:
         piece = Piece("comparison", state, item.status, item, item.question, "; ".join(comparing.told(comparing.row(self.store, item))), self.store.get(item.other or item.governing), sides=sides, records=[item])
         records = [self.store.get(i) for i, _ in named if i]
         piece.records += [*records, *(self.store.get(r.split_ref(o.claim)[0]) for o in records)]
-        piece.more |= {"relation": item.relation, "rule": item.rule, "since": item.since, "page": item.page, "differences": plain(item.differences), "together": len(comparing.alike(self.store, item)) if item.status != "closed" else 1}
+        piece.more |= {"relation": item.relation, "rule": item.rule, "since": item.since, "page": (item.page or "").removeprefix("source:").replace(" ", "/", 1) or None, "differences": plain(item.differences), "together": len(comparing.alike(self.store, item)) if item.status != "closed" else 1}
         if item.status == "closed":
             piece.more["newer"] = [c.id for c in self.store.referrers(piece.place.id, kind="comparison") if c.status != "closed" and c.relation in comparing.WORK]
         return piece
