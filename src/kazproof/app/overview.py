@@ -24,7 +24,7 @@ RUNS = 5
 TROUBLE = ("refused", "partly", "unknown")  # states of a file that somebody has to know about
 STEPS = {
     "add": "put documents into the folders of the project, there is none yet", "check": "check now, with kazproof audit", "continue": "go on where the check was stopped, with kazproof resume", "wait": "a check is under way, wait until it has ended",
-    "review": "look at what waits for a person, with kazproof next", "documents": "look at the documents that were not read, with kazproof documents", "report": "write a report with kazproof report, or check again after the next change",
+    "review": "look at what waits for a person, with kazproof next", "correct": "go on with the corrections, with kazproof next", "documents": "look at the documents that were not read, with kazproof documents", "report": "write a report with kazproof report, or check again after the next change",
 }
 
 
@@ -88,7 +88,7 @@ def _next(result: Mapping[str, Any]) -> str:
     if set(result["outdated"]) - {"statements"} or now and now["files"]:
         return "check"
     if result["waiting"]["total"]:
-        return "review"
+        return "review" if result["waiting"]["decide"] else "correct"
     if result["outdated"]:  # Somebody decided something, and only the next check tells what follows from it.
         return "check"
     return "documents" if result["unread"] or files.get("waiting") or result["never_read"] or any(x["gaps"] for x in result["sources"]) else "report"
@@ -106,11 +106,11 @@ def _checked(store: Store, project: Project) -> tuple[dict[str, Any], Open]:
             "interrupted": {**_run(halted), "under_way": store.under_way(halted.operation)} if halted else None, "outdated": upcoming.stale(store, project, last_evaluation(store)) if done else [],
             "since": _since(store, done[-2], done[-1]) if len(done) > 1 else None, "standing": state, "never_read": never_read(store, [s.id for s in project.sources]),
             "complete": bool(done) and not incomplete(state) and completeness(reports) == "complete",
-            "waiting": {"total": sum(waits.kinds.values()), "kinds": waits.kinds, "findings": sum(severity.values()), "severity": severity, "relations": relations}}, waits
+            "waiting": {"total": sum(waits.kinds.values()), "decide": waits.decide, "correct": len(waits.points) - waits.decide, "kinds": waits.kinds, "findings": sum(severity.values()), "severity": severity, "relations": relations}}, waits
 
 
 NOTHING: Mapping[str, Any] = {"begun": False, "compared": False, "check": None, "before": None, "runs": [], "interrupted": None, "outdated": [], "since": None, "standing": None, "never_read": [], "complete": False,
-                              "waiting": {"total": 0, "kinds": {}, "findings": 0, "severity": {}, "relations": {}}}
+                              "waiting": {"total": 0, "decide": 0, "correct": 0, "kinds": {}, "findings": 0, "severity": {}, "relations": {}}}
 
 
 def _seen(store: Store | None, project: Project, at: datetime | None) -> dict[str, Any]:
