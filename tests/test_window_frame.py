@@ -263,6 +263,7 @@ class FrameTests(BrowserCase):
         self.page.wait("document.querySelector('#said').innerText.includes('Your name is saved')")
         self.assertEqual((home.Home(self.home.place).person, self.focus()), ("Omar", "Settings"))
         self.assertEqual(self.page.js("document.querySelectorAll('header input, header select').length"), 0)  # A page never meets fields that nobody sees.
+        self.page.click(".note button", "Close")
         self.page.click("#own")
         self.page.fill("#person", "Rana")
         self.page.wait("document.getElementById('person').value === 'Rana' && document.querySelector('#said').innerText.includes('Your name is saved')")

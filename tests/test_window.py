@@ -15,6 +15,7 @@ import threading
 import time
 import tracemalloc
 import unittest
+from unittest import mock
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -324,6 +325,15 @@ class HomeTests(WindowCase):
         self.assertEqual(home.Home(self.home.place).look, "light")
         self.write("home/window.json", '{"version": 1, "projects": [], "look": 5, "person": "Rana"}')
         self.assertEqual((home.Home(self.home.place).look, home.Home(self.home.place).person), ("system", "Rana"))
+
+    def test_a_file_that_is_held_for_a_moment_is_not_damaged(self):
+        self.home.set(person="Rana")
+        real, held = Path.read_text, [PermissionError(13, "held")] * 3
+        with mock.patch.object(Path, "read_text", lambda path, *args, **more: (_ for _ in ()).throw(held.pop()) if held else real(path, *args, **more)):
+            found = home.Home(self.home.place)
+        self.assertEqual((found.person, found.problem), ("Rana", ""))
+        with mock.patch.object(Path, "read_text", side_effect=PermissionError(13, "held")), mock.patch.object(home.time, "sleep"):
+            self.assertTrue(home.Home(self.home.place).problem)
 
     def test_the_usual_places(self):
         self.assertEqual(home.folder({"KAZPROOF_HOME": "/x"}, "win32"), Path("/x"))

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sys
 import threading
+import time
 from typing import Any
 
 from ...domain.errors import InvalidInput, NotFound
@@ -41,7 +42,7 @@ class Home:
         """A damaged file costs the list of projects and nothing else, so the window opens and says so."""
         empty = {"version": VERSION, "projects": [], **DEFAULTS}
         try:
-            found = json.loads((self.place / FILE).read_text(encoding="utf-8"))
+            found = json.loads(self._text())
             if not isinstance(found, dict) or found.get("version") != VERSION or not isinstance(found.get("projects"), list) or not all(isinstance(x, str) for x in found["projects"]):
                 raise ValueError("another form")
             return {**empty, **{k: found[k] for k in ("projects", *DEFAULTS) if k in found and type(found[k]) is type(empty[k])}}
@@ -50,6 +51,17 @@ class Home:
         except (OSError, ValueError, RecursionError):
             self.problem, self.unread = "the list of projects could not be read and begins anew", True
             return empty
+
+    def _text(self) -> str:
+        """Another program may hold the file for a moment. That is no damage, so it gets a second."""
+        for _ in range(20):
+            try:
+                return (self.place / FILE).read_text(encoding="utf-8")
+            except FileNotFoundError:
+                raise
+            except OSError:
+                time.sleep(0.05)
+        return (self.place / FILE).read_text(encoding="utf-8")
 
     def _write(self) -> None:
         self.place.mkdir(parents=True, exist_ok=True)
