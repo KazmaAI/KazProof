@@ -124,7 +124,7 @@ class BrowserCase(WindowCase):
     def focus(self) -> str:
         return self.page.js("document.activeElement.innerText || document.activeElement.id || document.activeElement.tagName")
 
-    def work(self, name: str = "slow"):
+    def work(self, name: str = "slow", told: str = "Read 5 pages"):
         """An action that waits. Each `step()` stores one step, and `end()` lets it finish."""
         steps, ready = threading.Semaphore(0), threading.Event()
         over = []
@@ -137,7 +137,7 @@ class BrowserCase(WindowCase):
                 if over:
                     return {"found": 3}
                 for listen in list(store.LISTENERS):
-                    listen("Read 5 pages")
+                    listen(told)
         self.window.actions[name] = Action(name, "", {}, call, long=True)
 
         def end():
@@ -651,6 +651,19 @@ class WorkTests(BrowserCase):
         step()
         self.page.wait("seen.length && !document.querySelector('.working')")
         self.assertEqual(self.seen()[0][1], 130)
+        self.quiet()
+
+    def test_the_last_step_is_told_in_arabic(self):
+        self.home.set(language="ar")
+        ready, step, end = self.work(told="Read 5 pages of help")
+        self.sample(self.page)
+        self.begin()
+        self.assertTrue(ready.wait(10))
+        step()
+        self.page.wait("document.querySelector('.working').innerText.includes('آخر خطوة محفوظة')")
+        self.assertIn("قُرئت صفحات من المصدر", self.page.text(".working"))
+        end()
+        self.page.wait("seen.length")
         self.quiet()
 
     def test_the_result_reaches_who_began_it(self):
