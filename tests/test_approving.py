@@ -437,7 +437,7 @@ class ReportTests(ApprovalCase):
         """The project is called `check` inside. In the title and the footer stands what the person called it."""
         given = [x for x in self.base.iterdir() if x.name != ".kazproof"]
         place = self.base / "أرشيف العملاء"
-        for project, folder, shown in (("check", place, place.name), ("check", self.base / "Audit", "check"), ("billing", self.base / "فحصي", "billing")):
+        for project, folder, shown in (("check", place, place.name), ("2026", self.base / "عملاء 2026", "عملاء 2026"), ("check", self.base / "Audit", "check"), ("billing", self.base / "فحصي", "billing")):
             folder.mkdir()
             for item in given:
                 (shutil.copytree if item.is_dir() else shutil.copy)(item, folder / item.name)

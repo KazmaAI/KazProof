@@ -17,6 +17,7 @@ import zipfile
 from ....app.dashboard import FOLDER
 from ....app.outcome import Outcome
 from ....app.reporting import FORMATS, LANGUAGES
+from ....app.starting import name_of
 from ....domain import records as r
 from ....domain.errors import KazProofError
 from ....project import LIMIT, load_project
@@ -91,7 +92,10 @@ def _make(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
         folder = made / "files"
         outcome = context.run(*asked, option("--output", folder))
     files = [_offered(context, folder / x) for x in outcome.result["manifest"]["files"]]
-    whole = made / f"{_name(outcome.result['manifest']['project'])}-{kind}.zip"
+    title = outcome.result["manifest"]["project"]
+    if not given.get("audience"):  # The name of the folder is nothing for others.
+        title = name_of(title, context.config.parent.name)
+    whole = made / f"{_name(title)}-{kind}.zip"
     _pack(whole, [folder / x for x in (*outcome.result["manifest"]["files"], LIST)])
     return {"kind": kind, "report": outcome.envelope(), "files": files, "whole": _offered(context, whole), "folder": str(folder) if keep else ""}
 
