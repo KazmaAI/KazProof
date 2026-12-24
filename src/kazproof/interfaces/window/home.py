@@ -16,6 +16,7 @@ from ...project import load_project
 from ...storage.blobs import write_atomic
 
 FILE, VERSION, MOST = "window.json", 1, 50
+PERMISSIONS = "permissions"  # the folder with a permission file for each project that has one
 DEFAULTS = {"person": "", "language": "", "look": "system"}
 
 
@@ -83,13 +84,35 @@ class Home:
 
     def remember(self, path: Path) -> dict[str, Any]:
         """The newest stands first. Only a file that reads as a project gets into the list."""
-        text = str(path.resolve() if path.exists() else path)
+        text = str(self.settled(path) if path.exists() else path)
         load_project(Path(text))
         with self.lock:
             others = [x for x in self.data["projects"] if self.ident(x) != self.ident(text)]
             self.data["projects"] = [text, *others][:MOST]
             self._write()
         return self._told(text)
+
+    @staticmethod
+    def settled(path: Path) -> Path:
+        """One spelling for one place, whichever way leads to it. The letter of a network drive stays, because no project is opened under the address behind it."""
+        real = path.resolve()
+        return path.absolute() if real.drive.startswith("\\") else real
+
+    def permissions_place(self, project: Path) -> Path:
+        """Where the permission file of this project belongs, whether it exists or not. It lies here because nothing that comes with a project may allow anything."""
+        return self.place / PERMISSIONS / f"{self.ident(str(self.settled(project)))}.toml"
+
+    def permissions(self, project: Path) -> Path | None:
+        """The permission file of this project, or None. Every command of the window that takes `--permissions` gets it by itself, see `cli.pressed`. To read it use this, and to change it write to `permissions_place`."""
+        place = self.permissions_place(project)
+        return place if place.is_file() else None
+
+    def set_aside(self, project: Path) -> Path | None:
+        """Make room for a new permission file. The present one keeps its content under another name and counts no more."""
+        if (place := self.permissions(project)) is None:
+            return None
+        aside = next(p for n in range(1, 10_000) if not (p := place.with_name(f"{place.stem}.earlier-{n}.toml")).exists())
+        return place.rename(aside)
 
     def forget(self, ident: str) -> None:
         self.path(ident)

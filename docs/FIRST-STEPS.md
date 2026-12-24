@@ -420,6 +420,8 @@ Made my-check with a project file and a folder for the documents.
 
 Copy the documents that you want to check into `documents`, and those that decide what is right into `governing`. Leave out `--governing` if there are none: then your documents are compared with each other. Your originals stay where they are, and KazProof changes neither them nor the copies. Text, Markdown, web pages, [PDF, Word, Excel and PowerPoint files](FILES.md) can be read.
 
+Documents can also stay where they are. [Folders outside of the project](FORMATS.md#folders-outside-of-the-project) shows the options for it. To try something without documents of your own, make a second library with `kazproof new FOLDER --example`.
+
 Arabic documents belong into the folder `ar` inside each of them, because KazProof reads a page in the first language if nobody says otherwise. It notices when the letters do not fit and says so. Between two languages, sentences find each other by the words that KazProof knows. It cannot know your products and things, so list them: the last lines of `project.toml` show how. `compare` says how many sentences found nothing in the other language.
 
 Then enter the commands that it names. If something is found, go on with step 3. A difference between two documents is a proposal, and `audit` counts it as a point to review. It becomes a finding when somebody has accepted the pair.
