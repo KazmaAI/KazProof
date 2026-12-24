@@ -453,6 +453,7 @@ class DrawingTests(unittest.TestCase):
         """A program that draws its blanks says with them where a word ends."""
         self.assertEqual(said(read(line("Over", 20, 150) + line("view", 42, 150))), ["Over view"])
         self.assertEqual(said(read(line("An ", 20, 150) + line("over", 32.5, 150) + line("view", 54.5, 150) + line(" here", 74.5, 150))), ["An overview here"])
+        self.assertEqual(said(read(line("An ", 20, 150) + line("over", 32.5, 150) + line("view", 55.0, 150) + line(" here", 75.0, 150))), ["An over view here"])
 
     def test_words_that_are_drawn_twice_to_look_bold(self):
         found = read(line("Keep", 20, 150) + line("Keep", 20.4, 150) + line("it", 45, 150))
@@ -461,6 +462,16 @@ class DrawingTests(unittest.TestCase):
 
     def test_lowered_signs_belong_to_the_word_beside_them(self):
         self.assertEqual(said(read(line("CO", 20, 150) + line("2", 30, 147, 6) + line("is counted here", 36, 150))), ["CO₂ is counted here"])
+
+    def test_a_line_that_ends_above_a_word_does_not_belong_to_it(self):
+        """A large title below a small line: only signs that are raised or lowered a little are parts of a word."""
+        self.assertEqual(said(read(line("Large", 20, 100, 40) + line("Title", 135, 100, 40) + line("small words here", 60, 76, 10))), ["Large Title", "small words here"])
+        self.assertEqual(said(read(line("2020", 20, 150) + line("th", 40, 153.5, 6.5) + line("year", 48, 150))), ["2020th year"])
+
+    def test_a_hyphen_that_is_drawn_on_its_own_divides_a_word(self):
+        """Some programs draw the hyphen at the end of a line apart from the word."""
+        found = read(line("Every contrac", 20, 150) + line("-", 82.5, 150) + line("tor keeps the copy for a year.", 20, 137))
+        self.assertEqual((said(found), told(found)), (["Every contractor keeps the copy for a year."], []))
 
     def test_the_place_of_a_word(self):
         """Whole points from the upper left corner of the page."""

@@ -149,6 +149,25 @@ class DividedWordTests(Case):
     def test_a_soft_hyphen_is_never_part_of_the_word(self):
         self.assertEqual(self.divided("The program writes a docu\u00ad", "ment here.").text, "The program writes a document here.")
 
+    def test_a_hyphen_that_stands_apart_belongs_to_the_word_before_it(self):
+        """Some programs draw it on its own, and then it is a word without a blank before it."""
+        for mark, first, whole in (("\u00ad", "docu", "document"), ("-", "docu", "document"), ("-", "re", "report")):
+            page = Page()
+            end = page.line(f"The program writes {first}", 50, 60)
+            page.words.append(Word(mark, (end, 50.5, end + 3, 62.5), 10, base=60, glued=True))
+            page.line(whole[len(first):] + " for every backup.", 50, 73)
+            found = read(page)
+            self.assertEqual((found.text, found.problems), (f"The program writes {whole} for every backup.", ()), (mark, first))
+
+    def test_a_hyphen_that_stands_apart_goes_on_on_the_next_page(self):
+        first, second = Page(), Page()
+        first.text(KEEPS, 50, 60, 480)
+        end = first.line("Every backup keeps a docu", 50, 760)
+        first.words.append(Word("-", (end, 750.5, end + 3, 762.5), 10, base=760, glued=True))
+        second.line("ment for a year.", 50, 60)
+        second.text(KEEPS, 50, 120, 480)
+        self.assertEqual([text for _, text in blocks(read(first, second))], [KEEPS, "Every backup keeps a document for a year.", KEEPS])
+
     def test_what_cannot_be_decided_is_told(self):
         found = self.divided("The program needs a key-", "word. It is the key.")
         self.assertEqual(found.text, "The program needs a keyword. It is the key.")

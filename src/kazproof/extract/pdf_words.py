@@ -15,7 +15,7 @@ from .layout import Word
 from .pdf_content import Area, Drawn, Run
 
 GAP = 0.13  # between two words without a blank, in heights of the letters
-TOLD_GAP = 0.25  # the same in a line whose other blanks are drawn
+TOLD_GAP = 0.2  # the same in a line whose other blanks are drawn
 ANGLES = 12  # directions of text on one page
 MARKS = 5000  # drawn apart from their letters on one page
 _ACCENTS = dict(zip("`´ˆ˜¯˘˙¨˚˝ˇ¸˛", "\u0300\u0301\u0302\u0303\u0304\u0306\u0307\u0308\u030a\u030b\u030c\u0327\u0328"))
@@ -167,8 +167,9 @@ class _Joiner:
             return
         both = sorted(above + line, key=lambda w: w.box[0])
         for a, b in zip(both, both[1:]):
-            size = max(a.size, b.size)
-            if a.base != b.base and not b.glued and -0.2 * size < b.box[0] - a.box[2] < 0.8 * GAP * size:
+            size, moved = max(a.size, b.size), abs(a.base - b.base)
+            near = 0 < moved < (0.5 if min(a.size, b.size) < 0.85 * size else 0.35) * size  # Farther away, it is only another line that ends or begins there.
+            if near and not b.glued and -0.2 * size < b.box[0] - a.box[2] < 0.8 * GAP * size:
                 b.glued = True
 
     @staticmethod

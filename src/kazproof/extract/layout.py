@@ -1366,7 +1366,7 @@ class Speaker:
                 parts = [block.lines, *(lines for lines, _ in block.more)] if not block.table else [cell[2] for rows, _ in [(block.table, 0), *block.later] for row in rows for cell in row if cell]
                 divided = False
                 for line in (x for lines in parts for x in lines):
-                    words = [x for w in line.words for x in w.text.split()]
+                    words = "".join(w.text if w.glued else " " + w.text for w in line.words).split()
                     self._known.update(_plain(x) for x in words[divided:len(words) - words[-1].endswith(_HYPHENS)])
                     divided = words[-1].endswith(_HYPHENS)
         return self._known
@@ -1414,12 +1414,16 @@ class Speaker:
 
     def _join(self, found: list[Piece], at: int) -> None:
         """Put a line behind the one before. A word that was divided at the end of a line becomes whole again."""
-        last, first = found[at - 1], found[at]
+        here, first = at - 1, found[at]
+        if at > 1 and (alone := found[here].text) in _HYPHENS:  # A hyphen that was drawn on its own belongs to the word before it.
+            found[here], here = replace(found[here], text=""), here - 1
+            found[here] = replace(found[here], text=found[here].text + alone)
+        last = found[here]
         text, following = last.text, first.text.lstrip()
         mark = text[-1:]
         if mark not in _HYPHENS or len(text.strip()) < 3 or not text[-2].isalnum() or not following[:1].isalnum():
             if mark == "\u00ad":
-                found[at - 1] = replace(last, text=text[:-1])
+                found[here] = replace(last, text=text[:-1])
             found[at] = replace(first, text=" " + following)
             return
         head, tail = text.split()[-1][:-1], re.match(r"\w+", following)[0]
@@ -1433,7 +1437,7 @@ class Speaker:
                 drop = True
                 if known[start] or known[end] or "-" in start:
                     self.scribe.problem("unsupported", f'"{head}-{tail}" is divided at the end of a line, and nothing shows whether it has a hyphen of its own', last.place)
-        found[at - 1] = replace(last, text=text[:-1] if drop else text)
+        found[here] = replace(last, text=text[:-1] if drop else text)
         found[at] = replace(first, text=following)
 
     def code(self, block: Block) -> list[Piece]:
@@ -1700,7 +1704,7 @@ def _goes_on(last: Block, block: Block) -> bool:
     if abs(last.size - block.size) > loose * last.size or block.width > 1.2 * last.width or len(block.lines) > 1 and block.width < 0.8 * last.width:
         return False
     text, line = last.end.text, block.lines[0]
-    if text.endswith(_HYPHENS) and len(text) > 2:
+    if text.endswith(_HYPHENS) and (len(text) > 2 or last.end.glued):
         return True
     if _END.search(text) or _leads(last.lines[-1]):
         return False
