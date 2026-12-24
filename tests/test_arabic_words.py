@@ -53,6 +53,12 @@ class SentenceTests(unittest.TestCase):
         self.assertEqual(bare(sentence("“Keep {it}” differs in value: 30 days instead of at most 14 days")), "تختلف هذه العبارة عن «Keep {it}» في القيمة: 30 يومًا بدل 14 يومًا كحد أقصى")
         self.assertEqual(bare(sentence("help/a.md:3: “Keep it” differs in value: 30 days instead of at most 14 days.")), "help/a.md:3: «Keep it». تختلف عنها هذه العبارة في القيمة: 30 يومًا بدل 14 يومًا كحد أقصى.")
 
+    def test_what_was_stated_and_what_was_observed(self):
+        """The explanation that stands beside most findings."""
+        self.assertEqual(bare(sentence("product/settings.toml retention.days: stated 30 days, observed at most 14 days.")), "product/settings.toml retention.days: تذكر العبارة 30 يومًا، والموجود فعلًا 14 يومًا كحد أقصى.")
+        for text in ("days: stated 30 widgets, observed 14 days.", "days: stated 1 month, observed 14 days, a unit without an exact conversion.", "days: stated 30 days, observed nobody in the office"):
+            self.assertIsNone(sentence(text), text)
+
     def test_a_remedy_can_quote_the_statement_that_decides(self):
         self.assertEqual(bare(sentence("State “Refunds take 8 days.” in every place, or show why the statement is right.")), "اذكر «Refunds take 8 days.» في كل المواضع، أو بيّن لماذا العبارة هنا صحيحة.")
 
