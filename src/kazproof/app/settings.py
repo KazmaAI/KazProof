@@ -122,7 +122,9 @@ def pair(config: Path, *, permissions: Path | None = None, state_dir: Path | Non
     now, would = pairs.told(project, names), pairs.told(seen(after), names)
     result: dict[str, Any] = {"file": path.name, "digest": digest_bytes(raw), "project": project.project, "now": now, "found": {"translations": found.rows, "edits": changes, **would} if found.rows else None, "first": "" if found.rows or project.translations or len(project.languages) < 2 else pairs.better_first(project, names), "written": False}
     if edits is not None:
-        return Outcome("settings pairs", {**result, "tried": pairs.told(seen(_changed(raw, edits)), names)}, pairs.lines_of(*_both(pairs.told(seen(_changed(raw, edits)), names))))
+        whole = [*_steps(edits), *pairs.missing_locales(seen(_changed(raw, edits)), names)]
+        tried = pairs.told(seen(_changed(raw, json.dumps(whole))), names)
+        return Outcome("settings pairs", {**result, "tried": {"edits": whole, **tried}}, pairs.lines_of(*_both(tried)))
     if take or apart:
         if take and not found.rows:
             raise InvalidInput("by their names no further page belongs to a page in another language. Nothing was written")
@@ -205,13 +207,18 @@ def _former(raw: bytes, base: Path) -> Project | None:
         return None
 
 
-def _changed(raw: bytes, edits: str) -> bytes:
+def _steps(edits: str) -> list[Any]:
     try:
         steps = json.loads(edits)
     except (ValueError, RecursionError):
         raise InvalidInput("--edit expects a list of changes as JSON") from None
     if not isinstance(steps, list) or not steps:
         raise InvalidInput("--edit expects a list of changes as JSON")
+    return steps
+
+
+def _changed(raw: bytes, edits: str) -> bytes:
+    steps = _steps(edits)
     text = _text(raw)
     try:
         data = tomllib.loads(text or "")

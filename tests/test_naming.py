@@ -194,6 +194,18 @@ class SettingsTests(PairCase):
         self.assertEqual((tried["originals"], tried["paired"], tried["lacking"]), (2, 1, ["en/b.md"]))
         self.refused("settings", "pairs", self.config, "--edit", json.dumps([{"at": "translations", "add": {"id": "x", "source": "documents", "pages": [{"from": "{page}.md", "to": "{page}.md"}]}}]))
 
+    def test_a_name_that_only_the_person_knows(self):
+        """The page of an entry is read in the language that the entry names, or its sentences would not be understood."""
+        self.pages("en/a.md", "arabisch/b/a.md")
+        self.write("help/x/seite.sprache2.md", AR.format(3))
+        self.write("help/x/seite.md", EN)
+        self.new()
+        for number, (row, pattern) in enumerate((({"pages": [{"from": LANG, "to": LANG}], "names": {"ar": "arabisch"}}, "arabisch/**/*.md"), ({"pages": [{"from": "{page}.md", "to": "{page}.sprache2.md"}]}, "**/*.sprache2.md"))):
+            (self.base / "help/en/b").mkdir(exist_ok=True)
+            self.write("help/en/b/a.md", EN)
+            tried = self.pairs("--edit", json.dumps([{"at": "translations", "add": {"id": "x", "source": "documents", **row}}]))["tried"]
+            self.assertEqual((tried["rows"][0]["paired"], tried["languages"][0]["paired"], tried["edits"][-1]["to"][-1]), (1, 1, pattern), number)
+
     def test_only_new_pairs_are_proposed(self):
         self.pages("en/a.md", "ar/a.md")
         self.new("--pairs", "yes")

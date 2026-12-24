@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import islice
+import re
 import time
 from typing import Any
 
@@ -13,6 +14,7 @@ from ..extract.documents import DOCUMENTS, TRANSCRIBERS
 from ..project import Project, Source
 from ..sources import files, naming, select
 from ..sources.manifest import media_type
+from ..sources.routes import LANG, PAGE, fields, fill
 from ..sources.translations import origin, places
 from ..storage.store import Store
 from . import workspace
@@ -173,6 +175,32 @@ def edits_of(project: Project, names: Names, found: naming.Found) -> list[dict[s
             if new:
                 edits.append({"at": f"sources[{index}].locales.{tag}", "to": list(dict.fromkeys([*(known or usual(tag)), *new]))})
     return [*edits, *({"at": "translations", "add": row} for row in found.rows)]
+
+
+def _glob(pattern: str) -> str:
+    """The same paths for `locales`, where `*` stays inside of one folder."""
+    parts = []
+    for part in pattern.split("/"):
+        if part.startswith(f"{{{PAGE}}}"):
+            parts.append("**")
+        parts.append(re.sub(r"\{[a-z]+\}", "*", part))
+    return "/".join(parts)
+
+
+def missing_locales(project: Project, names: Names) -> list[dict[str, Any]]:
+    """Versions that the project file names and that their source would read in another language. The changes that let it read them right."""
+    wanted: dict[tuple[str, str], list[str]] = {}
+    for spec in project.translations:
+        if not names.pages.get(spec.versions) or not (source := next((s for s in project.sources if s.id == spec.versions), None)):
+            continue
+        there = set(names.pages[spec.versions])
+        for place in places(spec, spec.pages, names.pages.get(spec.source, ())):
+            if place.path not in there or files.language_of(source, place.path, project.languages[0]) == place.language:
+                continue
+            known = wanted.setdefault((spec.versions, place.language), [])
+            if not any(select.matches(x, place.path) for x in known):
+                known.append(next((x for w in spec.pages if select.matches(x := _glob(fill(w.version, {**{f: f"{{{f}}}" for f in fields(w.version)}, LANG: spec.name(place.language)})), place.path)), place.path))
+    return [{"at": f"sources[{n}].locales.{tag}", "to": list(dict.fromkeys([*(s.locales.get(tag) or usual(tag)), *patterns]))} for (ident, tag), patterns in wanted.items() for n, s in enumerate(project.sources) if s.id == ident]
 
 
 def lines_of(languages: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]]) -> list[str]:
