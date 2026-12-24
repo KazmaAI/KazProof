@@ -16,9 +16,9 @@ Code lies below `src/kazproof/` unless the path begins with `tools`, `examples` 
 
 | Status | Register | Plan | Design | Quality | All |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `IMPLEMENTED_AND_TESTED` | 64 | 35 | 35 | 28 | 162 |
+| `IMPLEMENTED_AND_TESTED` | 66 | 35 | 35 | 28 | 164 |
 | `IMPLEMENTED_AWAITING_INDEPENDENT_REVIEW` | 0 | 1 | 0 | 4 | 5 |
-| `PARTIAL` | 1 | 2 | 1 | 1 | 5 |
+| `PARTIAL` | 0 | 2 | 1 | 1 | 4 |
 | `BLOCKED` | 15 | 0 | 0 | 5 | 20 |
 | `NOT_IMPLEMENTED` | 0 | 0 | 1 | 0 | 1 |
 
@@ -104,8 +104,9 @@ Code lies below `src/kazproof/` unless the path begins with `tools`, `examples` 
 | S13-04 | `IMPLEMENTED_AND_TESTED` | `interfaces/window/actions/correct.py`, `interfaces/window/actions/approve.py`, `app/keeping.py` | `test_window_correct`, `test_window_approve` | [S13](../evidence/S13.md) | - |
 | S13-05 | `IMPLEMENTED_AND_TESTED` | `interfaces/window/actions/reports.py`, `interfaces/window/web/pages/settings.js` | `test_window_reports` | [S13](../evidence/S13.md) | - |
 | S13-06 | `IMPLEMENTED_AND_TESTED` | `interfaces/window/setup.py`, `interfaces/window/computer.py`, `interfaces/window/program.py`, `tools/setup_file.py` | `test_window_windows` | [S13](../evidence/S13.md) | Windows only. The file is not signed, so Windows warns about it |
-| S13-07 | `PARTIAL` | `tools/release.py` | `test_window` | [S13](../evidence/S13.md) | The trials and attacks are running |
+| S13-07 | `IMPLEMENTED_AND_TESTED` | `docs/WINDOW.md`, `docs/WINDOW.ar.md`, `report/arabic.py`, `report/places.py`, `interfaces/window/web/pages/evidence.js` | `test_window_guide`, `test_window_words`, `test_window_review.WholeWayTests` | [S13](../evidence/S13.md) | The newcomers and attackers were agents of the builder. No person has used the window. Windows with one Chromium only |
 | S13-08 | `BLOCKED` | - | - | - | Independent acceptance of S13 |
+| S13-09 | `IMPLEMENTED_AND_TESTED` | `app/prompting.py`, `app/prompt_texts.py`, `interfaces/window/actions/agents.py`, `docs/AGENT-START.md` | `test_prompting`, `test_window_agents` | [S13](../evidence/S13.md) | A text asks and cannot force. No agent of another maker was given one |
 
 ## Plan
 

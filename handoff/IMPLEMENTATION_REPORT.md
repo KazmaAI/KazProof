@@ -1,11 +1,11 @@
 # Implementation report
 
-KazProof finds out which statements in documents are still true, shows why, and follows them when something changes. This report says what was built from S01 to S12 and what is open. The builder wrote it, so it is a claim and not an acceptance.
+KazProof finds out which statements in documents are still true, shows why, and follows them when something changes. This report says what was built from S01 to S13 and what is open. The builder wrote it, so it is a claim and not an acceptance.
 
 ## Result
 
-- **All 58 tasks of the builder are done.** 14 tasks are open because they need somebody else: eleven independent acceptances, the pilot with a real model, the decisions about distribution and the final decision.
-- Of 193 requirements in plan, design, quality checks and register, 162 are implemented and tested, 5 wait for the judgement of somebody else, 5 are done in part, 20 are blocked and one is left out on purpose. The [matrix](ACCEPTANCE_MATRIX.md) has them all.
+- **All 66 tasks of the builder are done.** 15 tasks are open because they need somebody else: twelve independent acceptances, the pilot with a real model, the decisions about distribution and the final decision.
+- Of 194 requirements in plan, design, quality checks and register, 164 are implemented and tested, 5 wait for the judgement of somebody else, 4 are done in part, 20 are blocked and one is left out on purpose. The [matrix](ACCEPTANCE_MATRIX.md) has them all.
 - The package needs only Python 3.11 or later. It opens no connection, starts no other program and asks no model unless a permission names it.
 
 | | |
@@ -31,6 +31,8 @@ KazProof finds out which statements in documents are still true, shows why, and 
 | Who has to do what? | Groups findings by cause and owner | [Team](../docs/TEAM.md) |
 | Is the correction right? | Tries a patch, and somebody else verifies every place | [Correct what was found](../docs/REMEDIATION.md) |
 | Can I give this to others? | Eight formats, two languages, and only what a permission names | [Reports](../docs/REPORTS.md) |
+| Can I use it without a terminal? | A window in English and Arabic for every step, a setup file for Windows, and a page that finds missing programs | [The window](../docs/WINDOW.md) |
+| Can an agent set it up and do a first check? | Two texts to paste into an agent, made of fixed sentences | [Begin with an agent](../docs/AGENT-START.md) |
 | Can a model or an agent help? | Suggestions that have to stand up to their sources, and a server that only reads | [Assistance](../docs/ASSISTANCE.md), [agents](../docs/AGENT-ACCESS.md) |
 
 ## How it was built
@@ -45,12 +47,15 @@ Each task began with tests for the expected result and for a near case that must
 | S10 | Agents, checks of changes, limits | 11 |
 | S11, and the sample, guides and release tool of S12 | Files, connectors, rights, size, operation | 12 |
 | S12 | This handoff and the one command that checks everything | 13 |
+| S13 | The window, the setup for Windows and the prompts for agents | 14 |
 
 All of them are drafts, stacked on each other. `main` was not changed.
 
 ## What the last stages found
 
 The three most useful tests were not planned as tests. **KazProof read its own guides** and found that a new project could be told "no findings" although nothing had been read, that 81 options stood in no guide, and that its own rules raised false alarms on correct sentences. **A collection of 1,000 pages** showed thousands of false disagreements between similar rules. **Two language models** that the builder let review the finished program found 33 defects, among them contradictions that were called agreement. All of it lies now in the suite. It also says what to expect from the first real documents and the first independent reviewer: more of the same.
+
+**The window (S13) was built by nine agents at once and then tried by others**, as newcomers in both languages, as attackers, as editors and as reviewers of the code. They left 47 open points, and a last round corrected most of them, each correction checked by a second agent. The work found defects in what S12 had handed over: an approval could revive a rejected correction, a program that was ended while it saved could leave a state that nothing opened, and a database from somebody else could bring a trigger that changed results while they were stored. [S13](../evidence/S13.md) lists them. These agents are not independent of the builder, so the acceptance of S13 is as open as all others.
 
 ## What is open
 

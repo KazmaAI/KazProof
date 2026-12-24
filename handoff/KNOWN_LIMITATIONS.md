@@ -74,7 +74,21 @@ What KazProof cannot do, does only in part or was never tried with. The [evidenc
 - The history is a chain and not a signature. Somebody who can write to the state and to the saved copy can build another one.
 - An interrupted run whose sources change before it goes on does not report the changes that the first part had found. The answers are right.
 - `watch` tells only once that a source was never read, if others were. The report names it only if nothing was examined at all.
-- There is no setup program and no window. The dashboard shows a state and changes nothing.
+- The setup program exists for Windows only. On Linux and macOS the package is installed with pip, and `kazproof app` opens the window in the usual browser.
+
+## Window
+
+- **No person has used it.** The newcomers, attackers and editors of S13 were agents that the builder started. They found and corrected much, and they share the builder's blind spots. The Arabic of the window, the guide and the prompts was read by no Arabic speaker.
+- Tried with Chrome and Edge on Windows. The server, the actions and the guides also ran on Linux. No other browser, no screen reader, no touch screen, no screen with strong scaling.
+- **The setup was tested with stand-ins** for the registry, the Start menu and `winget`, and its windows on a desktop that nobody sees. A real click in the Start menu, a real download of Python or another program, Smart App Control, a second account and Windows in Arabic were never tried. The setup file is not signed, so Windows warns about it.
+- The window serves one person on one computer. Whoever can run programs under the same account can use it, as with every program. On Linux, other accounts can read the one-time word of a start in the list of processes. The address that `--no-browser` prints holds the key until the window ends.
+- Some sentences that the program writes stay English in the Arabic window: messages of the readers about damaged files, some explanations of rules and some refusals. The page then says that these are the words of KazProof in English.
+- Places in Word and PDF files have no lines. Words that stand twice in such a file cannot be named as evidence for one of the two places.
+- A general rule beside one for a narrower group in the same section is no contradiction any more. Still listed: an exception written as "Business customers can only …". No longer understood: a page that only says whom it does not serve.
+- With tens of thousands of open differences the first look at the overview takes many seconds. After that the window keeps what it read.
+- After a program was ended by force, folders named `.tmp-*`, `.kazproof-backup-*` and `kazproof-window-*` can stay behind. They harm nothing, and `workspace tidy` names what can go.
+- **A prompt for an agent asks and cannot force.** KazProof refuses the name `agent` wherever a person answers for something, and an agent can lie about its name. The checksum in the prompt comes from the same folder as the package, so it finds damage and no forgery. No agent of another maker was given a prompt.
+- One test of the review page failed once in about ten runs of the whole suite and passed whenever it was repeated. The cause was not found.
 
 ## Change checks
 
