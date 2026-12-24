@@ -262,6 +262,22 @@ class FrameTests(BrowserCase):
         self.assertTrue(self.page.js("Boolean(document.querySelector('#side .count'))"))
         self.assertEqual(len(asked), 1)  # Not with every page.
 
+    def test_another_name_counts_on_the_page_that_is_open(self):
+        """The page says who acts. It may not go on naming the person before."""
+        self.open("/")
+        asks = "document.querySelector('#page').innerText.includes('Your name in the history')"
+        self.page.wait(asks)
+        self.page.click("#own")
+        self.page.fill("#person", "Omar")
+        self.page.wait(f"!{asks}")
+        self.open("/example")
+        self.page.fill("#page input", "Mine")
+        self.page.click("#own")
+        self.page.fill("#person", "Rana")
+        self.page.wait("document.querySelector('#said').innerText.includes('Your name is saved')")
+        self.page.wait("!document.querySelector('#page[aria-busy=true]')")
+        self.assertEqual((home.Home(self.home.place).person, self.page.js("document.querySelector('#page input').value")), ("Rana", "Mine"))  # What somebody typed is never lost for it.
+
     def test_settings(self):
         self.open("/help")
         self.page.click("#own")

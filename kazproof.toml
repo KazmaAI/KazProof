@@ -1,6 +1,6 @@
 schema = 1
 project = "kazproof"
-languages = ["en"]
+languages = ["en", "ar"]
 as_of = "2026-12-24T00:00:00Z"
 
 [[sources]]
@@ -16,6 +16,7 @@ kind = "files"
 root = "docs"
 role = "publication"
 include = ["*.md"]
+locales = { ar = ["*.ar.md"] }
 exclude = ["PLAN.md", "DESIGN.md", "QUALITY.md", "DECISIONS.md"]
 
 [[rules]]
