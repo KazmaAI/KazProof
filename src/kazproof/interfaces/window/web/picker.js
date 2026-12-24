@@ -28,7 +28,7 @@ export function pick(app, { title = "", show = "folders", path = "" } = {}) {
       try { found = await app.ask("folders.list", { show, ...(to ? { path: to } : {}) }); } catch (problem) { said.replaceChildren(state("error", problem.message)); return false; }
       if (mine !== turn) return false;
       if (found.chosen) { end(found.chosen); return false; }
-      if (!places.childElementCount) places.append(...found.places.map((x) => button(x.kind === "drive" ? plain(x.name) : app.t(`start.pick.${x.kind}`), () => go(x.path))));
+      if (!places.childElementCount) places.append(...found.places.map((x) => button(x.kind === "drive" ? el("bdi", { dir: "ltr" }, plain(x.name)) : app.t(`start.pick.${x.kind}`), () => go(x.path))));
       // A folder that cannot be shown is said. The list stays where it was, so that nobody is lost.
       if (found.problem) { said.replaceChildren(why(app, found.problem, found.path || to)); if (!here.path) go(""); return false; }
       here = found;

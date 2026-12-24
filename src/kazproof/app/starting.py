@@ -65,6 +65,7 @@ path = {path}
 LONGEST = 500  # characters of a path in a permission file
 _TAG = re.compile(r"([A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*)=(.+)", re.DOTALL)
 _DEVICE = re.compile(r"(?i)(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)")
+UNNAMED = "check"  # the project in a folder whose name has no letters or figures that an ID can have
 OBSTACLES = {
     "written": "{path} holds a sign that cannot stand in a project, such as a line break, or it is too long. Rename the folder or name another one",
     "relative": "{path} is no whole path, such as C:/work/docs or /home/kim/docs",
@@ -222,7 +223,7 @@ def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...]
     if permissions is not None and os.path.lexists(permissions):
         raise InvalidInput(f"{permissions.name} exists already, name a new permission file")
     if name is None:
-        name = re.sub(r"[^A-Za-z0-9]+", "-", place.name).strip("-").lower()[:128] or "check"
+        name = re.sub(r"[^A-Za-z0-9]+", "-", place.name).strip("-").lower()[:128] or UNNAMED
     moment = canonical(utc_text(clock()))
     sources = [*_sources("documents", documents, True), *_sources("governing", deciding, governing)]
     text = sample.PROJECT.format(name=canonical(name), moment=moment) if example else _project(name, tuple(languages) or ("en",), moment, sources)
