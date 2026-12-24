@@ -52,7 +52,9 @@ class DoorTests(WindowCase):
             self.assertEqual(status, 200)
             self.assertNotIn(self.window.key.encode(), data)
             self.assertIn("default-src 'none'", heads["Content-Security-Policy"])
-        self.assertNotEqual(self.window.key, server.Window(self.home, None).key)
+        other = server.Window(self.home, None)
+        self.addCleanup(other.close)
+        self.assertNotEqual(self.window.key, other.key)
         self.assertIn("/#key=", self.address())
 
     def test_no_other_file_is_served(self):
@@ -337,6 +339,13 @@ class JobTests(unittest.TestCase):
         self.jobs = Jobs()
         self.addCleanup(self.jobs.close)
 
+    def test_a_window_that_nobody_closed_hears_nothing_of_others(self):
+        self.assertNotIn(self.jobs._step, store.LISTENERS)
+        heard = []
+        self.end(self.jobs.start("a", lambda: heard.append(self.jobs._step in store.LISTENERS)))
+        self.end(self.jobs.start("b", lambda: 1 / 0))
+        self.assertEqual((heard, self.jobs._step in store.LISTENERS), ([True], False))
+
     def end(self, job):
         with self.jobs.change:
             self.assertTrue(self.jobs.change.wait_for(lambda: job.ended, 10))
@@ -547,6 +556,14 @@ class TextTests(unittest.TestCase):
             self.assertEqual({x for x in re.findall(r'\bt\("([\w.]+)"', code)} - known, set(), path.name)
             for word in ("innerHTML", "insertAdjacentHTML", "document.write", "eval(", "http://", "https://"):
                 self.assertNotIn(word, code.replace('["innerHTML", "outerHTML", "srcdoc"]', ""), path.name)
+
+
+class HeadTests(unittest.TestCase):
+    def test_the_first_answer_names_all_parts(self):
+        """A module that another one names first is asked for late, so the head names each of them."""
+        head = (WEB / "index.html").read_text(encoding="utf-8")
+        self.assertEqual({x.relative_to(WEB).as_posix() for x in WEB.rglob("*.js")}, {*re.findall(r'(?:modulepreload" href|script[^>]* src)="/([^"]+)"', head)})
+        self.assertEqual({x.relative_to(WEB).as_posix() for x in WEB.rglob("*.css")}, {*re.findall(r'stylesheet" href="/([^"]+)"', head)})
 
 
 class CoreTests(WindowCase, CauseCase):
