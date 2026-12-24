@@ -48,6 +48,7 @@ PARTS = ("METADATA", "RECORD", "WHEEL", "entry_points.txt", "top_level.txt")
 INVENTED = re.compile(r"/home/kim/|(?:[\w.-]+\.)?(?:example|invalid|test)\b|(?:[\w.-]+\.)?example\.(?:com|org|net)\b")  # people and places of the guides
 HARMLESS = ("project.internal", "token = found[0]", "token = secrets.token_urlsafe(16)", "secret = secrets.token_urlsafe(32)")  # Looked at: words of the program that only look like a host or a key.
 NAMES_OF_FORMATS = ("schemas.openxmlformats.org", "schemas.microsoft.com", "purl.org", "purl.oclc.org", "www.w3.org", "json.schemastore.org", "git-lfs.github.com", "127.0.0.1", "localhost")
+MAKERS = {"kazproof/interfaces/window/needs.py": ("gitforwindows.org", "github.com", "git-scm.com", "tesseract-ocr.github.io", "www.docker.com", "docs.docker.com")}  # Public pages of the programs that a person can add, in the one file that names them.
 
 
 class Failure(Exception):
@@ -237,7 +238,7 @@ def disclosures(name: str, text: str, names: set[str]) -> Iterator[str]:
             if match[0] not in HARMLESS and not INVENTED.search(match[0]) and not name.endswith("assist/redact.py"):
                 yield f"{name}: {kind} {match[0][:80]}"
     for match in re.finditer(r"https?://([\w.-]+)", text):
-        if not INVENTED.fullmatch(match[1]) and match[1] not in NAMES_OF_FORMATS:
+        if not INVENTED.fullmatch(match[1]) and match[1] not in NAMES_OF_FORMATS and not any(name.endswith(f"/{file}") and match[1] in hosts for file, hosts in MAKERS.items()):
             yield f"{name}: an address, {match[0]}"
     for person in names:
         if match := re.search(rf"(?i)(?<!\w){re.escape(person)}(?!\w)", text):

@@ -142,6 +142,18 @@ class ContentTests(ReleaseCase):
         self.guides["docs/MORE.md"] = b"/home/kim/wiki, sam@help.example, https://help.example/a, http://www.w3.org/2000/svg, http://127.0.0.1:8000\n"
         release.private(self.folder, self.make())
 
+    def test_pages_of_the_makers(self):
+        """Public addresses are allowed in the one file that offers these programs, and no other address there."""
+        place = "kazproof/interfaces/window/needs.py"
+        maker, other = b'A = "https://git-scm.com/downloads"\n', b'A = "https://wiki.' + b'firm.com/a"\n'
+        about = self.make({**self.wheel(), place: maker})
+        self.assertIn("files read", release.private(self.folder, about))
+        for name, text in ((place, other), ("kazproof/interfaces/needs.py", maker), ("kazproof/other.py", maker)):
+            with self.subTest(name, text=text):
+                self.make({**self.wheel(), name: text})
+                with self.assertRaisesRegex(release.Failure, "an address"):
+                    release.private(self.folder, self.about)
+
     def test_a_name_is_a_whole_word(self):
         self.guides["docs/MORE.md"] = b"Robin Doering\n"
         release.private(self.folder, self.make())
