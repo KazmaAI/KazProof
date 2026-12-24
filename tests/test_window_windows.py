@@ -618,7 +618,7 @@ class InstallTests(SetupCase):
         for link in self.at.links.values():
             target, arguments, picture, _ = json.loads(link.read_bytes())
             self.assertEqual((target, arguments, picture), (str(self.at.windowed), f"-E -P -m {program.MODULE}", str(self.at.icon)))
-        self.assertEqual(self.stand.registry.read("Environment", "Path"), (f"{PATH};{self.at.bin}", computer.EXPANDED))
+        self.assertEqual(self.stand.registry.read("Environment", "Path"), (f"{self.at.bin};{PATH}", computer.EXPANDED))
         self.assertEqual([p.name for p in self.at.bin.iterdir()], ["kazproof.exe"])
         entry = {k: v for k, (v, _) in self.stand.registry.values(setup.KEY).items()}
         self.assertEqual((entry["DisplayName"], entry["DisplayVersion"], entry["InstallLocation"]), ("KazProof", VERSION, str(self.at.root)))
@@ -826,14 +826,52 @@ class PathTests(SetupCase):
 
     def test_forms_of_the_path(self):
         own = str(self.at.bin)
-        for held, after, removed in ((None, (own, 2), ("", 2)), (("", 1), (own, 1), ("", 1)), (("C:\\A;", 1), (f"C:\\A;{own}", 1), ("C:\\A", 1)), ((f"C:\\A;{own}\\;C:\\B", 2), (f"C:\\A;{own}\\;C:\\B", 2), ("C:\\A;C:\\B", 2)),
-                                     (('"C:\\With;Sign";%X%', 2), (f'"C:\\With;Sign";%X%;{own}', 2), ('"C:\\With;Sign";%X%', 2))):
+        for held, after, removed in ((None, (own, 2), ("", 2)), (("", 1), (own, 1), ("", 1)), (("C:\\A;", 1), (f"{own};C:\\A", 1), ("C:\\A", 1)), ((f"C:\\A;{own}\\;C:\\B", 2), (f"C:\\A;{own}\\;C:\\B", 2), ("C:\\A;C:\\B", 2)),
+                                     (('"C:\\With;Sign";%X%', 2), (f'{own};"C:\\With;Sign";%X%', 2), ('"C:\\With;Sign";%X%', 2))):
             with self.subTest(held):
                 self.stand.registry.held = {("Environment", "Path"): held} if held else {}
                 self.put(PACK, setup.Wish(False, True))
                 self.assertEqual(self.stand.registry.read("Environment", "Path"), after)
                 self.assertEqual(setup.remove(self.stand.computer), [])
                 self.assertEqual(self.stand.registry.read("Environment", "Path"), removed)
+
+
+    def older(self, *more, everybody=False):
+        """A KazProof that came with pip into a Python whose folder is on the Path."""
+        path = self.base / "Python/Scripts/kazproof.exe"
+        desktop.put(path, b"an older one")
+        held = (f"{path.parent}\\;C:\\A", computer.EXPANDED)
+        if everybody:
+            self.stand.registry.everyone[setup.EVERYBODY, "Path"] = held
+        else:
+            self.stand.registry.held["Environment", "Path"] = held
+        return path
+
+    def test_over_a_kazproof_that_came_with_pip(self):
+        """The command has to start the new one, as the setup says. After the removal the older one answers again, and nothing of it was touched."""
+        older, here = self.older(), self.stand.computer
+        self.assertEqual(setup.answers(here), older)
+        self.assertIn(("windows.plan.other", str(older)), setup.plan(here, setup.Wish(False, True))["stays"])
+        self.assertIn(("windows.plan.otherstays", str(older)), setup.plan(here, setup.Wish(False, False))["stays"])
+        self.put(PACK, setup.Wish(False, True))
+        self.assertEqual(setup.answers(here), self.at.command)
+        self.assertNotIn("windows.plan.other", [n for n, _ in setup.plan(here, setup.Wish(False, True))["stays"]])
+        self.stand.registry.held["Environment", "Path"] = (f"{older.parent};{self.at.bin}", computer.EXPANDED)  # Another installer put its folder first.
+        self.put(PACK, setup.Wish(False, True))
+        self.assertEqual(setup.answers(here), self.at.command)
+        self.assertEqual(setup.remove(here), [])
+        self.assertEqual((setup.answers(here), older.read_bytes()), (older, b"an older one"))
+
+    def test_one_that_everybody_has_comes_first(self):
+        """Windows looks there before it looks into the folders of a person, and only an administrator can change that. The setup has to say so."""
+        older, here = self.older(everybody=True), self.stand.computer
+        self.assertIn(("windows.plan.otherstays", str(older)), setup.plan(here, setup.Wish(False, True))["stays"])
+        self.put(PACK, setup.Wish(False, True))
+        self.assertEqual(setup.answers(here), older)
+        with patch.object(setup, "running", lambda computer: (setup.SETUP, setup.Running(self.at.windowed, self.at.env / "Scripts/kazproof.exe", self.at.icon))):
+            self.assertEqual({k: v for k, v in setup.state(here).items() if k in ("found", "another")}, {"found": str(older), "another": True})
+            del self.stand.registry.everyone[setup.EVERYBODY, "Path"]
+            self.assertEqual({k: v for k, v in setup.state(here).items() if k in ("found", "another")}, {"found": str(self.at.command), "another": False})
 
 
 class RemovalTests(SetupCase):
@@ -974,7 +1012,7 @@ class PartTests(SetupCase):
             self.assertEqual(self.run_console("add", what)[0], 0)  # Once more changes nothing.
         self.assertEqual(json.loads(self.at.links["menu"].read_bytes())[0], str(self.runs.windowed))
         self.assertEqual(self.at.command.read_bytes(), b"kazproof.exe")
-        self.assertEqual(self.stand.registry.read("Environment", "Path")[0], f"{PATH};{self.at.bin}")
+        self.assertEqual(self.stand.registry.read("Environment", "Path")[0], f"{self.at.bin};{PATH}")
         self.assertEqual(setup.listing(self.stand.computer), setup.Listing("pip", "", ("menu", "desktop", "command"), True))
         for what in ("command", "start-menu", "desktop"):
             code, told, _ = self.run_console("remove", what)
@@ -1095,6 +1133,13 @@ class PageTests(WindowCase):
                     if place := os.environ.get("KAZPROOF_PICTURES"):
                         b.picture(Path(place, f"page-{language}-{width}.png"))
                 b.size(1280)
+            older = self.base / "older/kazproof.exe"
+            desktop.put(older, b"")
+            self.stand.registry.everyone[setup.EVERYBODY, "Path"] = (str(older.parent), 1)
+            b.js("location.hash = '/'")
+            b.js("location.hash = '/needs/program'")
+            b.wait(f"document.querySelector('[data-part=command]')?.innerText.includes({json.dumps(str(older))})")
+            self.assertIn(json.loads((server.WEB / "texts/windows.ar.json").read_text(encoding="utf-8"))["windows.here.command.another"], b.text("[data-part=command]"))
             self.way = setup.SETUP
             b.js("location.hash = '/'")
             b.js("location.hash = '/needs/program'")
@@ -1212,6 +1257,23 @@ class SetupWindowTests(SetupCase):
 
     def test_in_arabic(self):
         desktop.unseen(lambda: self.walk("ar"))
+
+    def test_another_kazproof_that_answers(self):
+        """The last page tells what was found and not what was hoped."""
+        def look():
+            import tkinter as tk
+            from kazproof.interfaces.window import setup_window
+            pack = setup.Package(VERSION, PACKAGE, b"the package", (server.WEB / "kazproof.ico").read_bytes(), b"the whole file")
+            older = self.base / "Python/Scripts/kazproof.exe"
+            desktop.put(older, b"")
+            for held, before, after in ((self.stand.registry.held, "windows.plan.other", "windows.done.command"), (self.stand.registry.everyone, "windows.plan.otherstays", "windows.done.other")):
+                held["Environment" if held is self.stand.registry.held else setup.EVERYBODY, "Path"] = (str(older.parent), 1)
+                window = setup_window.Window(tk.Tk(), self.stand.computer, pack, threaded=False)
+                self.told(window, before)
+                self.press(window, "windows.go.install" if after == "windows.done.command" else "windows.go.repair")
+                self.told(window, after)
+                self.press(window, "windows.close")
+        desktop.unseen(look)
 
     def test_work_beside_the_window(self):
         """The window answers while the setup works, and cannot be closed in the middle of a step."""

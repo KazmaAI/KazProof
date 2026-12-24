@@ -42,6 +42,7 @@ from .program import FILES, MODULE, STARTED, Only
 
 NAME, LIST, VERSION = "KazProof", "installed.json", 1
 KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\KazProof"
+EVERYBODY = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 OLDEST = (3, 11)
 PARTS = ("env", "keep", "icon", "menu", "desktop", "command", "entry")
 OPTIONAL = ("menu", "desktop", "command")  # A person can add and remove these one by one, also after an installation with pip.
@@ -166,9 +167,29 @@ def entries(computer: Computer) -> tuple[list[str], int]:
     return ([x for x in str(found[0]).split(";") if x], found[1]) if found else ([], EXPANDED)
 
 
-def on_path(computer: Computer) -> bool:
+def _others(computer: Computer) -> list[str]:
+    """The Path without our folder."""
     own = os.path.normcase(str(Layout(computer).bin))
-    return any(os.path.normcase(os.path.expandvars(x).rstrip("\\/")) == own for x in entries(computer)[0])
+    return [x for x in entries(computer)[0] if os.path.normcase(os.path.expandvars(x).rstrip("\\/")) != own]
+
+
+def on_path(computer: Computer) -> bool:
+    return len(_others(computer)) < len(entries(computer)[0])
+
+
+def _first(folders: list[str]) -> Path | None:
+    for folder in folders:
+        inside = Path(os.path.expandvars(folder.strip().strip('"')))
+        for kind in (".com", ".exe", ".bat", ".cmd"):
+            if inside.is_absolute() and (found := inside / f"kazproof{kind}").is_file():
+                return found
+    return None
+
+
+def answers(computer: Computer, *, everybody: bool = False) -> Path | None:
+    """What a new terminal starts for `kazproof`. Windows looks into the folders of everybody first, and then into those of this account."""
+    held = computer.registry.read(EVERYBODY, "Path", everyone=True)
+    return _first([*(str(held[0]).split(";") if held else ()), *([] if everybody else entries(computer)[0])])
 
 
 def present(computer: Computer, part: str) -> bool:
@@ -264,16 +285,17 @@ def _link(computer: Computer, work: Work, part: str, runs: Running) -> None:
 
 
 def _command(computer: Computer, work: Work, runs: Running) -> None:
-    """A folder with nothing but `kazproof` gets onto the Path. That of the environment also holds `python` and `pip`, and would take their place."""
+    """A folder with nothing but `kazproof` gets onto the Path. That of the environment also holds `python` and `pip`, and would take their place.
+
+    It stands first, because an older KazProof that came with pip would answer otherwise. It is in the way of nothing else."""
     at = Layout(computer)
     if runs.command is None or not runs.command.is_file():
         raise Refused("windows.nocommand")
     work.folder(at.bin)
     work.file(at.command, runs.command.read_bytes())
-    if not on_path(computer):
+    if not on_path(computer) or answers(computer) != at.command:
         work.back.append(("Path", computer.announce))
-        found, kind = entries(computer)
-        work.value(computer, "Environment", "Path", ";".join([*found, str(at.bin)]), kind)
+        work.value(computer, "Environment", "Path", ";".join([str(at.bin), *_others(computer)]), entries(computer)[1])
         computer.announce()
 
 
@@ -285,9 +307,7 @@ def _drop(computer: Computer, part: str) -> None:
             at.links[part].unlink()
         return
     if on_path(computer):
-        found, kind = entries(computer)
-        own = os.path.normcase(str(at.bin))
-        computer.registry.write("Environment", "Path", ";".join(x for x in found if os.path.normcase(os.path.expandvars(x).rstrip("\\/")) != own), kind)
+        computer.registry.write("Environment", "Path", ";".join(_others(computer)), entries(computer)[1])
         computer.announce()
     at.command.unlink(missing_ok=True)
     _empty(at.bin)
@@ -364,9 +384,10 @@ def state(computer: Computer) -> dict[str, Any]:
     """How KazProof is put on this computer. Nothing is changed."""
     way, runs = running(computer)
     found = listing(computer) if computer.windows else None
-    usual = shutil.which("kazproof")
+    usual = answers(computer) if computer.windows else shutil.which("kazproof")
+    own = (runs.command, Layout(computer).command if found is None or found.way == way else None)
     return {"way": way, "windows": computer.windows, "python": sys.version.split()[0], "folder": str(computer.programs if way == SETUP else Path(__file__).parents[2]), "settings": str(computer.settings),
-            "parts": {p: computer.windows and present(computer, p) for p in OPTIONAL}, "found": usual or "", "listed": list(found.parts) if found else []}
+            "parts": {p: computer.windows and present(computer, p) for p in OPTIONAL}, "found": str(usual or ""), "another": computer.windows and usual is not None and usual not in own, "listed": list(found.parts) if found else []}
 
 
 # Installing ----------------------------------------------------------------------------------
@@ -408,8 +429,10 @@ def plan(computer: Computer, wish: Wish) -> dict[str, list[Line]]:
     makes += [("windows.plan.desktop", str(at.links["desktop"]))] if wish.desktop else []
     makes += [("windows.plan.command", str(at.bin))] if wish.command else []
     makes += [("windows.plan.entry", "")]
+    other, first = answers(computer), answers(computer, everybody=True)
+    knows = [] if other in (None, at.command) else [("windows.plan.other" if wish.command and first is None else "windows.plan.otherstays", str(other))]
     drops = [(f"windows.plan.no{p}", "") for p in ("desktop", "command") if found and p in found.parts and not getattr(wish, p)]
-    return {"makes": makes, "drops": drops, "stays": [("windows.plan.settings", str(computer.settings)), ("windows.plan.offline", "")]}
+    return {"makes": makes, "drops": drops, "stays": [*knows, ("windows.plan.settings", str(computer.settings)), ("windows.plan.offline", "")]}
 
 
 def check(computer: Computer) -> None:

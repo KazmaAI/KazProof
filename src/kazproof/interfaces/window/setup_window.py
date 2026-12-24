@@ -271,7 +271,12 @@ class Window:
     def installed(self) -> None:
         self.heading(self.t("windows.done.title"), self.t("windows.done.about", version=self.package.version))
         if self.wish.command:
-            self.label(self.body, self.t("windows.done.command"), pady=(6, 0))
+            found = setup.answers(self.computer)
+            if found == setup.Layout(self.computer).command:
+                self.label(self.body, self.t("windows.done.command"), pady=(6, 0))
+            else:
+                self.label(self.body, self.t("windows.done.other"), pady=(6, 0))
+                self.label(self.body, str(found or ""), "mono", "MUTED")
         self.label(self.body, self.t("windows.done.remove"), pady=(6, 0))
         self.button("windows.go.open", self.open, primary=True)
         self.button("windows.close", self.close)
