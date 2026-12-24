@@ -11,13 +11,18 @@ looks for a Python and hands the whole file to it, and Python runs a file that e
 
 The script can be read with any editor, the archive opens with any ZIP program, and the same revision gives the same bytes on every
 system. The price is a console window for the moment in which Python is looked for, once, at the setup. KazProof itself starts
-with `pythonw` and never shows one. Windows asks before it starts a downloaded file whose publisher it does not know, and with Smart App
+with `pythonw`, which has none. Windows asks before it starts a downloaded file whose publisher it does not know, and with Smart App
 Control it refuses. `docs/FIRST-STEPS.md` says so.
 
 **What is made** is a fixed set of parts (`PARTS`), each with one place in the code. The list `installed.json` only names the parts
 that exist. So the removal takes exactly these, and a changed list cannot send it to another folder. Every step says how to
 undo itself. If one fails, all are undone in reverse order, and an older version that was there works as before. The settings of the
 window and the projects lie elsewhere and are not touched. Only the removal deletes the settings, and only if the person ticks that.
+
+**The links start `start.cmd`** and not `pythonw` itself. An environment is only a pointer to the Python that it was made from. If somebody
+removes that one, Windows shows "Python venv launcher is sorry to say", in English and with no way on. The script is still there then,
+because every Windows can run it. It tries the program first. If that does not answer, it opens the kept setup file, which offers the
+repair and looks for another Python. Its black window is small in the bar of Windows and gone after a moment.
 
 This module and `computer.py` use the standard library only, because the setup file carries them without the rest of KazProof.
 """
@@ -46,8 +51,21 @@ KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\KazProof"
 EVERYBODY = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 OLDEST = (3, 11)
 PARTS = ("env", "keep", "icon", "menu", "desktop", "command", "entry")
+CHANGING = {"CD", "DATE", "TIME", "RANDOM", "ERRORLEVEL", "CMDCMDLINE", "CMDEXTVERSION"}  # variables of a black window that no list of variables holds
 OPTIONAL = ("menu", "desktop", "command")  # A person can add and remove these one by one, also after an installation with pip.
 SETUP, PIP, SOURCE = "setup", "pip", "source"
+START = f"""@echo off
+rem The Start menu opens KazProof with this file. If the Python that KazProof uses was removed, it opens the setup, which repairs that.
+setlocal DisableDelayedExpansion
+title KazProof
+if exist "%~dp0env\\Scripts\\pythonw.exe" "%~dp0env\\Scripts\\python.exe" {' '.join(STARTED[:2])} -c "import {MODULE}" >nul 2>nul && goto open
+start "KazProof" "%SystemRoot%\\System32\\cmd.exe" /d /c @"%~dp0setup.cmd" --repair
+exit /b 1
+
+:open
+start "" "%~dp0env\\Scripts\\pythonw.exe" %*
+exit /b 0
+""".replace("\n", "\r\n").encode("ascii")
 TEXTS = Path(__file__).with_name("web") / "texts"
 Tell = Callable[[str], None]
 
@@ -114,6 +132,7 @@ class Layout:
         self.root = root = computer.programs
         self.env, self.before, self.gone = root / "env", root / "env-before", root / "env-removed"
         self.keep, self.icon, self.bin, self.list = root / "setup.cmd", root / "KazProof.ico", root / "bin", root / LIST
+        self.starter = root / "start.cmd"
         self.command = self.bin / "kazproof.exe"
         self.python, self.windowed = self.env / "Scripts/python.exe", self.env / "Scripts/pythonw.exe"
         self.links = {"menu": computer.menu / f"{NAME}.lnk", "desktop": computer.desktop / f"{NAME}.lnk"}
@@ -274,6 +293,12 @@ class Running:
     windowed: Path  # pythonw.exe
     command: Path | None  # kazproof.exe
     icon: Path
+    starter: Path | None = None  # start.cmd, if a setup made it
+
+
+def black() -> str:
+    """The program of Windows that runs a script."""
+    return f'{os.environ.get("SYSTEMROOT", "C:/Windows")}\\System32\\cmd.exe'
 
 
 def _link(computer: Computer, work: Work, part: str, runs: Running) -> None:
@@ -282,7 +307,11 @@ def _link(computer: Computer, work: Work, part: str, runs: Running) -> None:
         raise Refused("windows.foreign", path)
     former = path.read_bytes() if path.is_file() else None
     work.back.append((str(path), lambda: path.unlink(missing_ok=True) if former is None else put(path, former)))
-    computer.link(path, runs.windowed, " ".join(STARTED), runs.icon, "KazProof")
+    words = " ".join(STARTED)
+    if runs.starter:
+        computer.link(path, Path(black()), f'/d /c ""{runs.starter}" {words}"', runs.icon, "KazProof")
+    else:
+        computer.link(path, runs.windowed, words, runs.icon, "KazProof")
 
 
 def _command(computer: Computer, work: Work, runs: Running) -> None:
@@ -325,7 +354,7 @@ def running(computer: Computer) -> tuple[str, Running]:
     from importlib import metadata
     at, icon = Layout(computer), Path(__file__).with_name("web") / "kazproof.ico"
     if at.env.is_dir() and at.env.samefile(sys.prefix):
-        return SETUP, Running(at.windowed, at.env / "Scripts/kazproof.exe", at.icon)
+        return SETUP, Running(at.windowed, at.env / "Scripts/kazproof.exe", at.icon, at.starter if at.starter.is_file() else None)
     scripts = [Path(sysconfig.get_path("scripts", scheme), "kazproof.exe") for scheme in (sysconfig.get_default_scheme(), sysconfig.get_preferred_scheme("user"))]
     command = next((p for p in scripts if p.is_file()), None)
     try:
@@ -334,6 +363,14 @@ def running(computer: Computer) -> tuple[str, Running]:
     except metadata.PackageNotFoundError:
         way = SOURCE
     return way, Running(Path(sys.executable).with_name("pythonw.exe"), command, icon)
+
+
+def same(computer: Computer, *paths: Path) -> None:
+    """Windows puts the value into a link, the Path and the list of installed apps if a folder is called like `%OS%`. All of them would lead elsewhere, and some without a word."""
+    held = {name.upper() for name in computer.environ} | CHANGING
+    for path in paths:
+        if found := next((n for n in re.findall(r"%(?=([^%]+)%)", str(path)) if n.upper() in held), None):
+            raise Refused("windows.percent", path, word=f"%{found}%")
 
 
 def attach(computer: Computer, part: str) -> None:
@@ -345,6 +382,7 @@ def attach(computer: Computer, part: str) -> None:
         raise Refused("windows.source")
     if stored(computer):
         raise Refused("windows.store")
+    same(computer, computer.programs, runs.windowed)
     if part in ("menu", "desktop") and (not runs.windowed.is_file() or computer.run([runs.windowed.with_name("python.exe"), *STARTED[:2], "-X", "utf8", "-c", f"import {MODULE}"])[0]):
         raise Refused("windows.nostart", runs.windowed)
     found = listing(computer) or Listing(way, "", (), True)
@@ -442,6 +480,10 @@ def check(computer: Computer) -> None:
         raise Refused("windows.onlywindows")
     if stored(computer):
         raise Refused("windows.store")
+    runs, signed = computer.accounts()
+    if runs and signed and runs[:20].casefold() != signed[:20].casefold():  # Windows cuts long names in some places.
+        raise Refused("windows.account", person=signed, other=runs)
+    same(computer, computer.programs)
     if listing(computer) is None and computer.programs.exists() and any(computer.programs.iterdir()):
         raise Refused("windows.occupied", computer.programs)
 
@@ -521,8 +563,9 @@ def _install(computer: Computer, package: Package, wish: Wish, tell: Tell) -> No
         ran([at.python, *STARTED[:2], "-X", "utf8", "-c", f"import {MODULE}, kazproof.interfaces.window.server"])
         begin("keep")
         work.file(at.keep, package.whole)
+        work.file(at.starter, START)
         work.file(at.icon, package.icon)
-        runs = Running(at.windowed, at.env / "Scripts/kazproof.exe", at.icon)
+        runs = Running(at.windowed, at.env / "Scripts/kazproof.exe", at.icon, at.starter)
         begin("menu")
         _link(computer, work, "menu", runs)
         begin("desktop")
@@ -572,7 +615,7 @@ def _entry(computer: Computer, work: Work, package: Package) -> None:
 
     It starts the kept file as a double click does, because the Python of today may be gone by then. The file looks for another one."""
     at, former = Layout(computer), computer.registry.values(KEY)
-    begin = f'"{os.environ.get("SYSTEMROOT", "C:/Windows")}\\System32\\cmd.exe" /d /c ""{at.keep}"'
+    begin = f'"{black()}" /d /c ""{at.keep}"'
     size = sum(f.stat().st_size for f in at.root.rglob("*") if f.is_file()) // 1024
 
     def back() -> None:
@@ -638,7 +681,7 @@ def _remove(computer: Computer, found: Listing, settings: bool, tell: Tell, only
         return left
     tell("entry")
     attempt("entry", lambda: computer.registry.drop_key(KEY) if "entry" in found.parts else None)
-    for path in (at.keep, at.icon, at.list):
+    for path in (at.keep, at.starter, at.icon, at.list):
         attempt(path, lambda path=path: path.unlink(missing_ok=True))
     attempt(at.root, lambda: _empty(at.root))
     if at.root.exists():

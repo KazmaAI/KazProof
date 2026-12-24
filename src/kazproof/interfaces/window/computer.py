@@ -121,6 +121,8 @@ def write_link(path: Path, target: Path, arguments: str, icon: Path, about: str)
     with _link() as (link, file):
         for number, text in ((20, str(target)), (11, arguments), (9, str(target.parent)), (7, about)):
             link(number, ctypes.c_wchar_p(text))
+        if target.name.lower() == "cmd.exe":
+            link(15, ctypes.c_int(7))  # Its black window stays small and never comes to the front.
         link(17, ctypes.c_wchar_p(str(icon)), ctypes.c_int(0))
         path.parent.mkdir(parents=True, exist_ok=True)
         file(6, ctypes.c_wchar_p(str(path)), ctypes.c_int(1))
@@ -170,6 +172,24 @@ def announce() -> None:
     ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x1A, 0, ctypes.c_wchar_p("Environment"), 2, 1000, None)
 
 
+def accounts() -> tuple[str, str]:
+    """The name of the account that this program runs in, and of the one that is signed in at this screen. The second one is empty for a service, and both are if Windows does not tell."""
+    if os.name != "nt":
+        return "", ""
+    import ctypes
+    from ctypes import wintypes
+    own, size = ctypes.create_unicode_buffer(257), wintypes.DWORD(257)
+    if not ctypes.windll.advapi32.GetUserNameW(own, ctypes.byref(size)):
+        return "", ""
+    sessions, held = ctypes.windll.wtsapi32, ctypes.c_wchar_p()
+    if not sessions.WTSQuerySessionInformationW(None, wintypes.DWORD(0xFFFFFFFF), 5, ctypes.byref(held), ctypes.byref(size)):  # this session, its name of the user
+        return own.value, ""
+    try:
+        return own.value, held.value or ""
+    finally:
+        sessions.WTSFreeMemory(held)
+
+
 @dataclass
 class Computer:
     programs: Path  # the folder of the setup
@@ -183,6 +203,7 @@ class Computer:
     link: Callable[[Path, Path, str, Path, str], None] = write_link
     read_link: Callable[[Path], tuple[str, str]] = read_link
     announce: Callable[[], None] = announce
+    accounts: Callable[[], tuple[str, str]] = accounts
     environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
     windows: bool = os.name == "nt"
 

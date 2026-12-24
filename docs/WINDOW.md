@@ -211,7 +211,8 @@ Some steps need a second person. Whoever wrote a correction can neither approve 
 | A step is closed to you | You wrote a part of the correction or froze the state. [Another person](#6-two-people-and-one-project) does this step |
 | **Read the documents again** says **The old words are still in the documents** | Look whether you saved the document, and whether it is the one in the folder that you chose |
 | A long check has to stop | Choose **Stop**. Later **Continue** goes on with it |
-| A box with the title “Python venv launcher is sorry to say” appears | The Python that KazProof used was removed. Open the setup file again. Your projects stay |
+| **KazProof cannot start** appears instead of KazProof | The Python that it used was removed. Choose **Install again**. Your projects stay |
+| A box with the title “Python venv launcher is sorry to say” appears | The same, with an older version of KazProof. Open the setup file again |
 | The stored data cannot be read | Delete nothing. **Care of the project** shows **The safe way** |
 | KazProof does not start, and a box names a reason | Start it once more. If the box comes back, the file that it names says more. Installing KazProof again repairs the program and keeps your projects |
 
