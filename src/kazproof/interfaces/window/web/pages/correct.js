@@ -136,7 +136,7 @@ async function overview(root, app) {
   const review = `/project/${app.project}/review/list/kind=comparison`, overview_ = `/project/${app.project}`;
   if (!first.checked) { root.append(empty(app.t("correct.first.never"), app.t("correct.first.never.about"), primary(app.t("correct.overview"), () => app.go(overview_)))); return; }
   // An accepted difference becomes a finding with the next check, and only then it can be corrected.
-  if (first.decided) root.append(card(state("warn", app.t("correct.first.decided")), muted(app.t("correct.first.decided.about")), row(button(app.t("correct.overview"), () => app.go(overview_)))));
+  if (first.decided) root.append(card(state("warn", app.t("correct.first.decided")), muted(app.t("correct.first.decided.about")), row(button(app.t("correct.first.again"), app.attempt(async () => { await app.start("review.check", { project: app.project }, { title: app.t("correct.doing.decided") }); if (location.hash === `#${front(app)}`) app.go(front(app)); })))));
   if (first.differences) root.append(card(state("off", app.t("correct.first.differences", { count: app.number(first.differences) })), muted(app.t("correct.first.differences.about")), row(button(app.t("correct.first.review"), () => app.go(review)))));
   if (!all.length) {
     if (!first.decided && !first.differences) root.append(empty(app.t("correct.empty"), app.t("correct.empty.why"), primary(app.t("correct.overview"), () => app.go(overview_))));

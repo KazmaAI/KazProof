@@ -924,8 +924,11 @@ class BeforeTests(WindowCase, DeskCase):
         told = open_()
         self.assertIn("Differences that wait in Review: 3.", told)
         self.assertIn("Somebody decided something since the last check.", told)
-        self.cli("audit", self.config, code=None)
-        self.assertNotIn("since the last check", open_())
+        before = self.ask("correct.list", project=self.project)["proposals"]
+        page.click(".card button", "Check again")  # The way to the correction leads over no other page.
+        page.wait("!document.querySelector('#page').innerText.includes('since the last check') && !!document.querySelector('.item')", 60)
+        self.assertGreater(len(self.ask("correct.list", project=self.project)["proposals"]), len(before))
+        self.assertIn(f"/project/{self.project}/correct", page.js("location.hash"))
         for item in self.search("--limit", "50")["items"]:
             if item["kind"] == "comparison":
                 self.say("dismiss", item["id"])
