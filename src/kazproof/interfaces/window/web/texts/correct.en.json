@@ -39,7 +39,7 @@
  "correct.until": "Postponed until {day}",
  "correct.next": "What comes next",
  "correct.next.proposal": "KazProof suggests that these findings have one cause. Read them and decide whether that is right.",
- "correct.next.one": "KazProof found this. Read it and decide whether it has to be corrected.",
+ "correct.next.one": "Read this finding and decide whether it has to be corrected.",
  "correct.next.gone": "The last check did not find this mistake any more. Confirm the cause, so that somebody can verify the correction.",
  "correct.next.changed": "The last check did not find this mistake any more. Have the documents read again. Then somebody else verifies the correction.",
  "correct.next.ahead": "The last check did not find this mistake any more. Reject this correction, then have the documents read again.",

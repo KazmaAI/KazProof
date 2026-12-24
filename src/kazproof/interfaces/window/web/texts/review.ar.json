@@ -10,7 +10,7 @@
  "review.at": "{at} من {count}",
  "review.found": "في هذه القائمة: {count}",
  "review.waiting": "بانتظار قرار: {count}",
- "review.checked": "فُحص بتاريخ {date}",
+ "review.checked": "يوم التقييم: {date}",
  "review.start": "البدء بالأول",
  "review.filters": "تصفية القائمة",
  "review.filter.text": "بحث",

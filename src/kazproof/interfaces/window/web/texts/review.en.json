@@ -10,7 +10,7 @@
  "review.at": "{at} of {count}",
  "review.found": "In this list: {count}",
  "review.waiting": "Waiting for a decision: {count}",
- "review.checked": "Checked on {date}",
+ "review.checked": "Judged for the day {date}",
  "review.start": "Start with the first one",
  "review.filters": "Filter the list",
  "review.filter.text": "Search",

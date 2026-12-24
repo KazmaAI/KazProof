@@ -300,7 +300,7 @@ async function oneFix(root, app, id) {
   if (["rejected", "failed", "reopened"].includes(fix.status) && fix.reason) next.append(quote(fix.reason));
   if (step !== "done" && !app.person) next.append(unnamed(app));
   else if (fix.status === "proposed") next.append(approval(app, fix, here, () => prepare(app, { ...cause, fix }, false)));
-  else if (["approved", "applied"].includes(fix.status)) next.append(applying(app, fix, here));
+  else if (["approved", "applied"].includes(fix.status)) next.append(applying(app, fix, here, key !== "changed"));
   else if (fix.status === "awaiting_verification") next.append(checking(app, fix, found, here));
   else if (key === "changed") next.append(already(app, cause));
   else if (step === "words") next.append(prepare(app, { ...cause, fix }));
@@ -365,9 +365,9 @@ function approval(app, fix, here, again) {
     details(app.t("correct.reject"), muted(app.t("correct.reject.about")), decision(app, { fields: [askedBad], needs: [bad], main: false, label: app.t("correct.reject"), act: say("reject", bad, "correct.done.reject") })), details(app.t("correct.prepare.again"), again()));
 }
 
-function applying(app, fix, here) {
+function applying(app, fix, here, left = true) {
   const steps = ["one", "two", "three"].map((x) => el("li", {}, app.t(`correct.apply.${x}`))), [bad, asked] = why(app);
-  return el("div", {}, never(app), el("ol", {}, steps), Object.keys(fix.patches).length ? row(download(app, fix), el("span", { class: "muted" }, app.t("correct.download.about"))) : null, muted(app.t("correct.apply.duty", { person: app.person })),
+  return el("div", {}, never(app), left ? el("ol", {}, steps) : null, Object.keys(fix.patches).length ? row(download(app, fix), el("span", { class: "muted" }, app.t("correct.download.about"))) : null, muted(app.t("correct.apply.duty", { person: app.person })),
     decision(app, { label: app.t("correct.apply.do"), act: async () => {
       const done = await run(app, "applied", { id: fix.id }, "correct.doing.look");
       results.set(fix.id, done.outcome.result.fix);

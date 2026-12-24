@@ -828,6 +828,7 @@ class PageTests(CorrectCase):
                     self.open(rest)
                     self.says(told)
                     self.assertNotIn("Now a person changes the documents.", self.page.text("#page"))
+                    self.assertNotIn("Replace the old words with the new ones", self.page.text("#page"))
         self.calm()
 
     def test_nothing_to_correct(self):
