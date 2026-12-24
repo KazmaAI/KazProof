@@ -165,7 +165,7 @@ function one(root, app, found, ident) {
     own.length ? card(head(app.t("approve.approvals")), own.map((x) => el("div", { class: "care-approval" }, row(label(app, x), state(TONE[x.standing], app.t(`approve.standing.${x.standing}`)), el("span", { class: "muted" }, from(described(app, x)))),
       x.expires_at ? muted(app.t("approve.until.day", { day: day(x.expires_at) })) : null, x.revoked_at ? el("p", { class: "muted" }, app.t("approve.taken", { date: when(x.revoked_at) }), " ", who(app, x.revoked_by), ": ", from(x.reason)) : x.reason ? el("p", {}, from(x.reason)) : null,
       x.left_open?.length ? [muted(app.t("approve.leftopen")), open(app, x.left_open)] : null))) : null,
-    row((item.withheld ? button : primary)(app.t("approve.verify"), act(app, checked, async () => {
+    row(button(app.t("approve.verify"), act(app, checked, async () => {
       const done = await run(app, "approve.verify", { id: item.id }, "approve.verify.busy");
       const wrong = [...done.problems, ...done.changed];
       checked.replaceChildren(card(state(done.verified ? "ok" : "error", app.t(done.verified ? "approve.verify.ok" : "approve.verify.bad")), wrong.length ? [text(app.t("approve.verify.do")), el("ul", { dir: "ltr" }, wrong.slice(0, PAGE).map((x) => el("li", {}, code(x)))), wrong.length > PAGE ? muted(app.t("approve.more", { count: app.number(wrong.length - PAGE) })) : null] : null,
@@ -245,9 +245,9 @@ async function care(root, app, rest) {
   let about;
   try { about = await get(app, "care.about"); } catch (problem) {
     console.warn(problem);
-    if (SAID.some(([said, name]) => name === "busy" && problem.message.includes(said))) return put(root, title(app.t("approve.care")), trouble(app, problem), foot(primary(app.t("approve.again"), () => app.go(at(app, "care")))));
+    if (SAID.some(([said, name]) => name === "busy" && problem.message.includes(said))) return put(root, title(app.t("approve.care")), trouble(app, problem), foot(primary(app.t("app.again"), () => app.go(at(app, "care")))));
     return put(root, title(app.t("approve.care")), card(state("error", app.t("approve.file")), text(app.t("approve.file.about")), text(app.t("approve.file.do")), el("p", { class: "muted", dir: "ltr", lang: "en" }, problem.message)),
-      foot(button(app.t("approve.projects"), () => app.go("/")), primary(app.t("approve.again"), () => app.go(at(app, "care")))));
+      foot(button(app.t("approve.projects"), () => app.go("/")), primary(app.t("app.again"), () => app.go(at(app, "care")))));
   }
   if (part === "backup") return backup(root, app, about);
   if (part === "look") return looking(root, app, about);
@@ -266,7 +266,7 @@ async function care(root, app, rest) {
   const freed = about.needless.reduce((a, x) => a + x.bytes, 0);
   const place_ = (name, does) => card(head(app.t(`approve.${name}`)), text(app.t(`approve.${name}.about`)), does);
   put(root, el("div", { class: "care-cards" },
-    place_("backup", row(primary(app.t("approve.backup.do"), () => app.go(at(app, "care/backup"))), link(app.t("approve.look.do"), () => app.go(at(app, "care/look"))))),
+    place_("backup", row(primary(app.t("approve.backup.do"), () => app.go(at(app, "care/backup"))), link(app.t("approve.look.title"), () => app.go(at(app, "care/look"))))),
     place_("restore", button(app.t("approve.restore.open"), () => app.go(at(app, "care/restore")))),
     place_("check", check),
     place_("clean", about.needless.length ? button(app.t("approve.clean.open", { size: size(app, freed) }), () => app.go(at(app, "care/clean"))) : muted(app.t("approve.clean.none"))),
@@ -352,13 +352,15 @@ function restoring(root, app, about) {
   const step = (n, name, ...children) => el("section", { class: "card care-step" }, el("h2", {}, app.t("approve.step.number", { number: app.number(n) }), " ", app.t(name)), ...children);
   const trial = el("div"), use = el("div");
   let source = "";
-  folder.input.addEventListener("input", () => { for (const x of [box, trial, tried, use, used]) x.replaceChildren(); });
+  folder.input.addEventListener("input", () => { look.classList.add("primary"); for (const x of [box, trial, tried, use, used]) x.replaceChildren(); });
   const look = primary(app.t("approve.look.do"), act(app, box, async () => {
     for (const x of [trial, tried, use, used]) x.replaceChildren();
+    look.classList.add("primary");
     source = folder.value();
     const found = await run(app, "care.look", { backup: source }, "approve.look.busy");
     box.replaceChildren(seen(app, found));
     if (found.problems.length) return;
+    look.classList.remove("primary");
     const to = folderField(app, app.t("approve.trial.folder"), app.t("approve.trial.folder.hint"), parent(source)), name = input(`${last(source)}-trial`, { dir: "ltr", spellcheck: false, maxlength: 120 });
     const attempt = primary(app.t("approve.trial.do"), act(app, tried, async () => {
       use.replaceChildren(); used.replaceChildren(); attempt.classList.add("primary");
@@ -428,7 +430,7 @@ async function change(root, app, ident) {
   const told = await get(app, "care.change", { number: Number(ident) }), { change: x } = told;
   put(root, title(did(app, x)), facts([app.t("approve.changed.when"), when(x.time)], [app.t("approve.changed.who"), who(app, x.actor)], x.reason && [app.t("approve.why"), from(x.reason)], [app.t("approve.changed.number"), app.number(x.number)]), head(app.t("approve.changed.what")),
     told.records.length ? el("ul", { class: "care-rows" }, [...new Set(told.records.map((r) => r.kind))].map((kind) => {
-      const own = told.records.filter((r) => r.kind === kind), named = [...new Set(own.map((r) => r.title).filter((x, n) => x !== own[n].ref.split("@")[0]))];
+      const own = told.records.filter((r) => r.kind === kind), named = own.filter((r) => r.title !== r.ref.split("@")[0]).map((r) => r.title);
       return el("li", {}, el("div", {}, words(app, "kind", KINDS, kind), ": ", el("strong", {}, app.number(own.length)), named.length ? el("ul", { class: "care-open" }, named.map((x) => el("li", {}, from(x)))) : null));
     })) : muted(app.t("approve.changed.nothing")),
     told.more ? muted(app.t("approve.more", { count: app.number(told.more) })) : null, foot(button(app.t("approve.goback"), () => app.go(at(app, "care/history")))));

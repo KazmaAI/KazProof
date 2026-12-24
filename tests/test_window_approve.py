@@ -609,8 +609,8 @@ class Words(unittest.TestCase):
         for n, language in enumerate(("en", "ar")):
             told = texts(language)
             for ours, theirs in (("since", "since"), ("severity", "severity"), ("standing", "kept standing"), ("question", "open")):
-                for key, value in VALUES[theirs].items():
-                    self.assertEqual(told[f"approve.{ours}.{key}"], value[n])
+                for key, value in VALUES[theirs].items():  # The words of the window have one word for a document, the report has two.
+                    self.assertEqual(told[f"approve.{ours}.{key}"], value[n].replace("وثائق", "مستندات"))
 
     def test_no_word_of_a_document_can_become_markup(self):
         self.assertNotRegex(PAGE, r"innerHTML|outerHTML|insertAdjacent|document\.write|\bstyle(=|: [^\"])")
@@ -643,6 +643,7 @@ class InTheBrowser(ApproveCase):
         self.assertEqual([x for x in page.asked if not x.startswith((f"http://127.0.0.1:{self.port}/", "about:", "data:"))], [])
         self.assertFalse(page.js("document.documentElement.scrollWidth > innerWidth + 1"), "the page is wider than the window")
         self.assertNotRegex(page.text(".content"), r"\b(null|undefined|NaN|\[object)\b|approve\.\w|\{\w+\}")
+        self.assertLessEqual(page.js("document.querySelectorAll('.content button.primary').length"), 1, "one next step")
         self.assertEqual(page.js("[...document.querySelectorAll('.content input, .content select, .content textarea')].filter(e => !e.labels?.length).length"), 0, "every field has a name")
 
     def test_a_state_is_kept_approved_and_taken_back(self):
@@ -702,8 +703,10 @@ class InTheBrowser(ApproveCase):
             self.assertEqual(page.js("document.querySelector('.field input').value"), str(copy))
             page.click("button", self.t("look.do"))
             page.wait("document.querySelectorAll('.care-step').length === 2", 60)
+            self.fine(page)
             page.click("button", self.t("trial.do"))
             page.wait("document.querySelectorAll('.care-step').length === 3", 60)
+            self.fine(page)
             before = self.events()
             page.click("button", self.t("use.do"))
             page.wait("!!document.querySelector('dialog')")
