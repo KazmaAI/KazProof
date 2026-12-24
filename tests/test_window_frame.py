@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
@@ -698,6 +699,34 @@ class WorkTests(BrowserCase):
         self.page.wait("document.querySelector('.note')?.innerText.includes('Finished: افحص')")
         self.page.click(".note button", "Show")
         self.page.wait("location.hash === '#/help' && !document.querySelector('.note')")
+
+    def test_an_old_list_does_not_lose_new_work(self):
+        """The page asks for all work, and before the answer is there somebody presses a button. The list does not know that work yet, and this does not mean that it is gone."""
+        ready, step, end = self.work()
+        self.sample(self.page)
+        every, asked, go, late = self.window.jobs.every, threading.Event(), threading.Event(), []
+
+        def slowly():
+            found = every()
+            if not late:
+                late.append(found)
+                asked.set()
+                go.wait(20)
+            return found
+        self.addCleanup(go.set)
+        with patch.object(self.window.jobs, "every", slowly):
+            self.page.js("document.dispatchEvent(new Event('visibilitychange'))")  # Whoever comes back to the page lets it ask at once.
+            self.assertTrue(asked.wait(20))
+            self.begin()
+            self.page.wait("document.querySelector('#work .working')")
+            self.assertEqual(late, [[]])
+            go.set()
+            self.page.wait("document.querySelector('#work').innerText.includes('Reading b.md')")  # What the next list says.
+            self.assertEqual(self.seen(), [])
+            end()
+            self.page.wait("seen.length")
+        self.assertEqual(self.seen(), [{"found": 3}])
+        self.quiet()
 
     def test_work_that_ends_while_the_page_is_away(self):
         ready, step, end = self.work()

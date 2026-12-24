@@ -195,6 +195,7 @@ function soon(wait) { pause = wait; clearTimeout(timer); if (!over) timer = setT
 // Says that this page is still open, and asks for all work at once.
 const beat = () => (asking ??= look().finally(() => { asking = null; soon(work.size ? (pause >= BEAT ? FIRST : Math.min(Math.max(pause, FIRST) * 1.5, SLOWEST)) : BEAT); }));
 async function look() {
+  const before = new Set(work.keys()); // What begins while this question is under way may not stand in its answer yet.
   let jobs;
   try { ({ jobs } = await call("GET", "/api/jobs")); }
   catch (problem) {
@@ -207,6 +208,7 @@ async function look() {
   for (const id of mine()) if (!work.has(id)) { const told = known.get(id); if (told && !active(told)) work.set(id, { told }); else if (!told) mine(mine().filter((x) => x !== id)); }
   let ended_ = false;
   for (const [id, x] of [...work]) {
+    if (!known.has(id) && !before.has(id)) continue;
     x.told = known.get(id) ?? { ...x.told, state: "failed", error: app.t("app.lost"), code: 2 };
     if (active(x.told)) continue;
     work.delete(id);
