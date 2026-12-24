@@ -58,6 +58,19 @@ def connected(port: int, seconds: float = 30) -> socket.socket:
     raise AssertionError
 
 
+def loaded(path: Path, seconds: float = 30) -> bytes:
+    """What a browser stored. The name can be there before the content is, and while the browser writes, nobody else may open the file."""
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        try:
+            if data := path.read_bytes():
+                return data
+        except OSError:
+            pass
+        time.sleep(0.05)
+    raise AssertionError(f"{path.name} never came")
+
+
 class Line:
     """Just enough of a web socket to talk to the browser on this computer."""
 

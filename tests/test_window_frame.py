@@ -17,7 +17,7 @@ from kazproof import __version__
 from kazproof.interfaces.window import home, server
 from kazproof.interfaces.window.actions import Action
 from kazproof.storage import store
-from support.browser import CHROME, Browser
+from support.browser import CHROME, Browser, loaded
 from support.project import source_toml
 from support.window import WindowCase
 
@@ -824,10 +824,7 @@ class WorkTests(BrowserCase):
         self.page.do("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(self.base / "got"))
         self.page.js(f"app.save('{token}', 'report-1.html')")
         got = self.base / "got/report-1.html"
-        until = time.monotonic() + 10
-        while not got.is_file() and time.monotonic() < until:
-            time.sleep(0.05)
-        self.assertEqual(got.read_bytes(), (self.base / "report.html").read_bytes())
+        self.assertEqual(loaded(got), (self.base / "report.html").read_bytes())
         with self.assertRaisesRegex(RuntimeError, "not offered any more"):
             self.page.js("app.file('nothing')")
 

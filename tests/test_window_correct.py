@@ -10,7 +10,6 @@ import re
 import shutil
 import sys
 import tempfile
-import time
 from typing import get_args, get_type_hints
 import unittest
 
@@ -24,7 +23,7 @@ from kazproof.interfaces.window import server
 from kazproof.project import load_project
 from kazproof.report.texts import VALUES
 from kazproof.storage.store import Store
-from support.browser import CHROME, Browser
+from support.browser import CHROME, Browser, loaded
 from support.desk import DeskCase
 from support.project import CONFIG, source_toml
 from support.window import WindowCase
@@ -803,13 +802,7 @@ class PageTests(CorrectCase):
         self.assertEqual(list(folder.iterdir()), [])  # Nothing without a click.
         self.page.click("button", "Download the change")
         self.page.wait("document.getElementById('said').innerText.includes('help.patch')")
-        for _ in range(100):
-            try:
-                loaded = (folder / "help.patch").read_text(encoding="utf-8")
-                break
-            except OSError:
-                time.sleep(0.05)  # The browser still writes it.
-        self.assertEqual(loaded, self.see("fix", fix=fix["id"])["fix"]["patches"]["help"])
+        self.assertEqual(loaded(folder / "help.patch").decode("utf-8").replace("\r\n", "\n"), self.see("fix", fix=fix["id"])["fix"]["patches"]["help"])
         gap = "(() => { const b = [...document.querySelectorAll('.item button')].find(x => x.innerText.includes('Copy the new words')), [sign, words] = b.children; return words.getBoundingClientRect().left - sign.getBoundingClientRect().right; })()"
         self.assertGreater(self.page.js(gap), 4)  # The sign does not touch the words.
         self.page.click("button", "Copy the new words")
