@@ -5,6 +5,7 @@ from pathlib import Path
 import random
 import shutil
 import sys
+import time
 import unittest
 from unittest.mock import patch
 
@@ -216,6 +217,16 @@ class ReadingTests(ExtractionCase):
 class RereadingTests(ExtractionCase):
     def events(self) -> int:
         return self.store().last_event()[0]
+
+    def test_one_page_that_cannot_be_read_stops_no_other(self):
+        self.write("help/deep.md", "".join("  " * n + "- a\n" for n in range(1000)))
+        self.write("help/long.md", "A lamp is lent for " + "9" * 200_000 + " days.\n")
+        self.cli("snapshot", self.config)
+        found = self.result("extract", self.config, code=None)
+        self.assertIn("the page is nested too deeply", str(found))
+        began = time.perf_counter()
+        self.cli("compare", self.config, code=None)
+        self.assertLess(time.perf_counter() - began, 10)
 
     def test_second_reading_writes_nothing(self):
         self.read()
