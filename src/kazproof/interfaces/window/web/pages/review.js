@@ -132,7 +132,7 @@ async function piece(root, app, ident, chosen, kept = null) {
   try { answer = await app.ask("review.show", { project: app.project, id: ident }); }
   catch (problem) {
     if (problem.kind || problem.code === 4) throw problem;
-    return root.replaceChildren(empty(t("review.gone"), t("review.gone.about"), back()));
+    return root.replaceChildren(title(t("review.title")), empty(t("review.gone"), t("review.gone.about"), back()));
   }
   const now = answer.result;
   now.known = await app.known([...now.differences.filter((x) => FIXED.has(x.aspect)).flatMap((x) => [x.other, x.governing]), ...now.points.map((x) => x.told), now.reason, now.suggested_fix, now.cause?.title]);

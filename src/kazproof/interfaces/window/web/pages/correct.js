@@ -1,5 +1,5 @@
 // Causes and corrections. The program decides who may do what, and the page says it before the click.
-import { el, button, primary, link, to, row, card, tag, state, quote, code, title, head, muted, text, field, input, area, select, details, empty, filters, copy, differ, lost } from "../parts.js";
+import { el, button, icon, primary, link, to, row, card, tag, state, quote, code, title, head, muted, text, field, input, area, select, details, empty, filters, copy, differ, lost } from "../parts.js";
 
 const STEPS = ["group", "words", "approve", "change", "check"];
 const OPEN = ["candidate", "confirmed", "disputed", "proposal"];
@@ -31,7 +31,7 @@ const at = (app, kind, id) => `${front(app)}/${kind}/${id}`;
 // Words of the program are English. Where they have words in the language of the window, those stand first. Otherwise it is said who wrote them.
 const foreign = (app, value) => { const bare = value.replace(/“[^”]*”|\S*[/\\]\S*/g, ""), many = (x) => bare.match(x)?.length ?? 0; return app.language === "ar" && many(/[A-Za-z]{2,}/g) > many(/[\u0621-\u064a]{2,}/g); }; // Quotes and paths have words of their own.
 const said = (app, known, value) => el("div", {}, known(value) ? el("p", {}, known(value)) : null, foreign(app, value) ? [muted(app.t("correct.english")), own(value, { lang: "en", class: "muted" })] : own(value));
-const named = (app, known, value) => [el("h1", { dir: "auto" }, known(value) || value), known(value) || !foreign(app, value) ? "" : muted(app.t("correct.english.title"))];
+const named = (app, known, value) => [el("h1", {}, el("bdi", {}, known(value) || value)), known(value) || !foreign(app, value) ? "" : muted(app.t("correct.english.title"))];
 const own = (value, given = {}) => el("p", { dir: "auto", ...given }, value);
 const sides = (app, values = SIDES) => values.map((x) => [x, app.t(`correct.owner.${x}`)]);
 const severity = (app, value) => tag(app.t(`correct.severity.${value}`), value.toLowerCase());
@@ -53,8 +53,8 @@ class Missing extends Error {} // Something is not chosen or written yet. Nothin
 // A refusal is shown in the words of the program, at the place of the click. What somebody typed stays.
 function refused(app, problem) {
   if (problem.kind === "gone" || problem.kind === "earlier") return state("error", problem.message); // Nobody can say whether it was done.
-  const kind = problem.code === 130 ? "stopped" : problem.code === 4 ? "broken" : "refused";
-  return el("div", { class: "refused" }, state(kind === "stopped" ? "warn" : "error", app.t(`correct.${kind}`)), quote(problem.message, { lang: "en", dir: "ltr" }), muted(app.t(`correct.${kind}.next`)), to(app.t("correct.overview"), `/project/${app.project}`));
+  const kind = problem.code === 130 ? "stopped" : problem.code === 4 ? "broken" : problem.message.includes("has changed since it was found wrong") ? "unchanged" : "refused";
+  return el("div", { class: "refused" }, state(kind === "stopped" || kind === "unchanged" ? "warn" : "error", app.t(`correct.${kind}`)), quote(problem.message, { lang: "en", dir: "ltr" }), muted(app.t(`correct.${kind}.next`)), to(app.t("correct.overview"), `/project/${app.project}`));
 }
 // Fields, one button, and the answer below it. The button stays off after a success, until the page shows the new state, so a second click does nothing.
 function decision(app, { fields = [], needs = [], label, act, main = true, off = false }) {
@@ -157,14 +157,14 @@ function short(app, cause, known) {
   const [step, key] = standing(cause), open = () => app.go(at(app, "cause", cause.id));
   const fix = cause.fix && !["group", "words"].includes(step);
   return el("div", { class: "card item" }, row(severity(app, cause.severity), el("span", { class: "muted" }, app.t("correct.counts", { findings: app.number(cause.findings.length), places: app.number(cause.places.length) })), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) }))),
-    el("h3", { dir: "auto" }, known(cause.title) || cause.title), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null,
+    el("h3", {}, el("bdi", {}, known(cause.title) || cause.title)), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null,
     text(app.t(`correct.next.${key}`)), ["approve", "check"].includes(step) && cause.fix.own ? state("off", app.t("correct.other")) : null,
     row(button(app.t(fix ? "correct.open.fix" : "correct.open.cause"), fix ? () => app.go(at(app, "fix", cause.fix.id)) : open), fix ? to(app.t("correct.open.cause"), at(app, "cause", cause.id)) : null));
 }
 
 // One cause -------------------------------------------------------------------------------------------------------
 
-const back = (app) => el("div", { class: "crumb" }, to(app.t("correct.back"), front(app)));
+const back = (app) => el("div", { class: "crumb k-back" }, to([icon("back", { turns: true }), app.t("correct.back")], front(app)));
 const past = (app, rows, kind) => details(app.t("correct.history"), el("ol", { class: "past" }, [...rows].reverse().map((x) => el("li", {}, el("strong", {}, app.t(`correct.${kind}.${x.status}`)), " · ", el("bdi", {}, x.actor), " · ", tail(app, x.at), x.reason ? own(x.reason, { class: "muted" }) : null))));
 
 async function oneCause(root, app, id) {

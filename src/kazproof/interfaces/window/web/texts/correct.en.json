@@ -69,6 +69,8 @@
  "correct.fill": "Fill in the marked field first.",
  "correct.refused": "KazProof did not do that",
  "correct.refused.next": "Nothing was changed. If a document has changed meanwhile, check again in the overview first.",
+ "correct.unchanged": "The old words are still in the documents",
+ "correct.unchanged.next": "Put the new words into the documents that are named here, and save them. Then press the button again.",
  "correct.stopped": "This was stopped",
  "correct.stopped.next": "What was stored until then is kept. You can begin again.",
  "correct.broken": "KazProof could not finish this",

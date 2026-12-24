@@ -2,11 +2,13 @@
 
 A small library tells its members in English and Arabic how long they can keep a book. One page is wrong, one translation lost a word, and then the rules change. This guide goes the whole way: find the mistakes, correct them, have somebody else confirm it, approve the result, and follow the next release. It takes about half an hour, needs no account and no connection, and ends with your own documents.
 
+This guide types commands. If you want to work with a window and a mouse, read [the guide to the window](WINDOW.md) ([بالعربية](WINDOW.ar.md)) instead.
+
 Everything in the boxes that begin with `$` is run by `tests/test_walkthrough.py`, so the output is the real one. Type what follows the `$`. Dates of your own computer and the codes behind `baseline:` differ from those below. All other codes are the same for everybody.
 
 ## 1. Install
 
-On Windows, one file does it without typing anything. The next part is about that file. This guide needs the lines after it, because it also uses the samples.
+On Windows, one file does it without typing anything. The next part is about that file, and [the guide to the window](WINDOW.md) goes on from there. This guide needs the lines after it, because it also uses the samples.
 
 ### Windows, with the setup file
 
@@ -44,7 +46,7 @@ The line with `Path` counts for this window only. If a new window does not know 
 
 A newer version is installed into the same environment, with `--upgrade` after `--no-index`. If it needs the stored data in another form, it says so and names the command, and it keeps a copy of the old data. To remove KazProof, delete the folder `kazproof-env`. Your projects stay as they are.
 
-`kazproof app` opens KazProof in the browser. With `--window` it gets a window of its own, if Chrome or Edge is installed. On Windows, `kazproof setup add start-menu` puts it into the Start menu, `kazproof setup add desktop` puts it on the desktop, and `kazproof setup add command` lets every new terminal know `kazproof`. `kazproof setup remove` takes each of them away again, which you do before you remove KazProof. `kazproof setup show` tells what is there.
+`kazproof app` opens KazProof in the browser, and [the guide to the window](WINDOW.md) shows what is there. With `--window` it gets a window of its own, if Chrome or Edge is installed. On Windows, `kazproof setup add start-menu` puts it into the Start menu, `kazproof setup add desktop` puts it on the desktop, and `kazproof setup add command` lets every new terminal know `kazproof`. `kazproof setup remove` takes each of them away again, which you do before you remove KazProof. `kazproof setup show` tells what is there.
 
 The address of the page opens KazProof for whoever knows it, and only on this computer. A browser that KazProof starts gets an address that works once, because other programs of your account can read the command line of the browser. On Linux, all accounts can read it. The address in the terminal works until KazProof ends, so do not pass it on.
 
@@ -421,7 +423,7 @@ Now counts baseline:91c07d35be2246f8a03d61b2  provisional, current, approved by 
 
 ## 8. Your own documents
 
-This makes a folder with a project file, so that you need not write one:
+The window does this in five steps, and the documents stay where they are: [choose the documents](WINDOW.md#choose-the-documents). In the console, this command makes a folder with a project file, so that you need not write one:
 
 ```console
 $ kazproof new ../my-check --governing --language en --language ar

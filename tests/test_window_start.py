@@ -322,6 +322,19 @@ class ActionTests(PageCase):
         self.assertEqual(text(self.mine / "My check/project.toml"), text(same / "project.toml"))
         self.assertEqual(Path(plan["permissions"]).read_text(encoding="utf-8"), (self.base / "allowed.toml").read_text(encoding="utf-8"))
 
+    def test_the_folder_keeps_what_was_read_and_the_page_says_so(self):
+        """Whoever takes the folder for harmless would hand the text of the documents to others."""
+        told = self.made()
+        self.job("projects.first", project=told["id"])
+        kept = [p.read_bytes() for p in (self.mine / "My check/.kazproof/blobs").rglob("*") if p.is_file()]
+        self.assertIn(PAGE.encode("utf-8"), kept)
+        for language, protect in (("en", "protect it"), ("ar", "احمِه")):
+            texts = TEXTS[language]
+            self.assertIn(protect, texts["start.place.text"])
+            self.assertIn("OneDrive", texts["start.place.hint"])  # The usual place for documents is often a folder of it. KazProof sends nothing, but that service does.
+            for name in ("start.place.text", "start.documents.safe"):
+                self.assertNotRegex(texts[name], "none of your documents|never copies|ليس فيه أي من مستنداتك|لا ينسخها")
+
     def test_the_first_run_is_compare_and_audit(self):
         self.ask("person.set", person="Rana")
         told = self.made()
@@ -642,7 +655,6 @@ class BrowserTests(PageCase):
         self.page.js("document.querySelectorAll('.choice input')[1].click()")
         self.press("next")
         self.at("/new/languages")
-        self.page.js("document.querySelector('.choice input[value=en]').click()")
         self.press("next")
         self.at("/new/place")
         self.assertEqual(self.value(".path input"), str(self.base / "Company"))
@@ -698,7 +710,7 @@ class BrowserTests(PageCase):
         self.page.js("document.querySelector('.choice input').click()")
         self.press("next")
         self.at("/new/languages")
-        self.assertEqual(self.page.js("document.querySelectorAll('.choice input:checked').length"), 0)  # A guess would be read as an answer.
+        self.page.js("document.querySelector('.choice input[value=en]').click()")  # It is chosen at first.
         self.press("next")
         self.says("languages.missing")
         self.page.js("document.querySelector('.choice input[value=ar]').click()")
@@ -712,6 +724,13 @@ class BrowserTests(PageCase):
         self.says("why.network" if WINDOWS else "why.missing")
         self.assertEqual(tree(self.mine), {})
         self.fine()
+
+    def test_a_folder_and_its_button_stand_side_by_side_in_both_directions(self):
+        measure = "(() => { const [label, field, button] = ['.path input', '.path button'].reduce((all, x) => [...all, document.querySelector(x).getBoundingClientRect()], [document.querySelector('label').getBoundingClientRect()]); return document.dir === 'rtl' ? [label.right - field.right, field.left - button.right] : [field.left - label.left, button.left - field.right]; })()"
+        for language in ("en", "ar"):
+            self.open("/open", language=language)
+            self.assertEqual(self.page.js("document.dir"), "rtl" if language == "ar" else "ltr")
+            self.assertEqual([round(x) for x in self.page.js(measure)], [0, 8], language)
 
     def test_what_was_chosen_stays_while_somebody_goes_back(self):
         self.open()
@@ -773,6 +792,26 @@ class BrowserTests(PageCase):
         self.page.wait("document.querySelectorAll('#page .card').length === 1")
         self.assertIn(str(self.rules), self.page.text("#page .card"))
         self.fine()
+
+    def test_a_new_check_begins_with_the_language_of_the_window(self):
+        """Documents that are read in the wrong language give no statement, and whoever reads Arabic here mostly has Arabic documents."""
+        for language in ("ar", "en"):
+            self.open("/", language=language)
+            self.begin()
+            self.page.js("document.querySelector('.choice input').click()")
+            self.press("next")
+            self.at("/new/languages")
+            self.assertEqual(self.page.js("[...document.querySelectorAll('.choice input:checked')].map(x => x.value)"), [language])
+
+    def test_the_next_folder_is_looked_for_beside_the_last_one(self):
+        self.open("/new")
+        self.press("documents.add")
+        self.choose(self.docs)
+        self.says("holds", count=1)
+        self.press("documents.add")
+        self.page.wait("!!document.querySelector('dialog.picker ul button')")
+        self.assertEqual(Path(self.value("dialog.picker input")), self.docs.parent)
+        self.assertIn(self.docs.name, self.page.text("dialog.picker ul"))
 
     def test_a_folder_that_cannot_be_shown(self):
         self.write("Company/a.txt", "secret words")
@@ -836,6 +875,22 @@ class BrowserTests(PageCase):
         self.says("folders.saved", "#said")
         self.assertEqual({x.source: x.path for x in load_permissions(self.home.permissions(path), "my-check", path.parent).folders}, {"documents": self.base / "moved", "governing": self.rules})
         self.fine()
+
+    def test_folders_of_a_project_that_needs_no_choice(self):
+        """A project whose folders are inside of it asks for none, and one that is lost is only named."""
+        place = self.base / "inside"
+        (place / "docs").mkdir(parents=True)
+        (place / "project.toml").write_text('schema = 1\nproject = "inside"\nas_of = "2027-01-01T00:00:00Z"\nlanguages = ["en"]\n[[sources]]\nid = "docs"\nkind = "files"\nroot = "docs"\nrole = "publication"\n', encoding="utf-8")
+        ident = self.home.remember(place / "project.toml")["id"]
+        self.open(f"/folders/{ident}")
+        self.says("folders.none")
+        self.assertNotIn("so you choose them", self.page.text("main"))
+        (place / "docs").rmdir()
+        self.open("/")
+        self.open(f"/folders/{ident}")
+        self.says("folders.lost")
+        self.assertNotIn("so you choose them", self.page.text("main"))
+        self.assertEqual(self.page.js("[...document.querySelectorAll('main button')].map((x) => x.innerText)"), ["Go to the start"])
 
     def test_the_list_of_projects(self):
         fresh, gone = Path(self.made(name="Fresh")["path"]), Path(self.made(name="Gone")["path"])
@@ -935,8 +990,6 @@ class BrowserTests(PageCase):
                     with self.subTest(path=path, language=language, width=width):
                         self.page.js(f"delete document.body.dataset.ready, location.hash = {json.dumps('#' + path)}")
                         self.page.wait("document.body.dataset.ready")
-                        if path == "/new/languages" and width == 1100:
-                            self.page.js("document.querySelector('.choice input[value=en]').click()")
                         self.fine()
                         self.assertEqual(self.page.js("document.querySelectorAll('#page .primary').length"), 1)
                         self.assertEqual(self.page.js("document.querySelectorAll('#page h1').length"), 1)

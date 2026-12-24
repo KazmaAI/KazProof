@@ -109,11 +109,12 @@ export const app = {
   // A report inside of the page. It runs no script and reaches nobody.
   async view(token, title) { const { address } = await call("POST", `/api/files/${token}/show`); return el("iframe", { class: "view", src: address, title }); },
   go(path) { if (location.hash === `#${path}`) show(); else location.hash = path; },
-  // A note at the lower edge. A good one leaves by itself, a failure stays until it is closed.
+  // A note at the lower edge. A good one leaves by itself, a failure stays until it is closed. Whoever had the time to read it and opens another page takes it away.
   say(message, tone = "ok") {
     const close = () => note.remove();
     const note = el("div", { class: "note", data: { tone } }, parts.state(tone, message), parts.link(app.t("app.close"), close));
     at("said").replaceChildren(note);
+    read = Date.now() + (tone === "ok" ? 1500 : 5000);
     tell(message, tone === "error" ? "alarm" : "told");
     if (tone !== "ok") return;
     let wait = setTimeout(close, 10000);
@@ -141,7 +142,7 @@ export const app = {
 
   // Numbers and times, always with the digits 0 to 9 and in the time zone of the person.
   number: (value, how = {}) => new Intl.NumberFormat(tongue(), how).format(value),
-  size(bytes) { let step = 0; while (bytes >= 1000 && step < 3) { bytes /= 1000; step++; } return app.number(bytes, { style: "unit", unit: ["byte", "kilobyte", "megabyte", "gigabyte"][step], maximumFractionDigits: bytes < 10 && step ? 1 : 0 }); },
+  size(bytes) { let step = 0; while (bytes >= 1000 && step < 3) { bytes /= 1000; step++; } return app.number(bytes, { style: "unit", unit: ["byte", "kilobyte", "megabyte", "gigabyte"][step], unitDisplay: step ? "short" : "long", maximumFractionDigits: bytes < 10 && step ? 1 : 0 }); },
   lasting(seconds) {
     const all = Math.round(seconds), some = [[Math.floor(all / 3600), "hour"], [Math.floor(all / 60) % 60, "minute"], [all % 60, "second"]].filter(([n], at_) => n || (at_ === 2 && all < 60));
     return some.slice(0, 2).map(([n, unit]) => app.number(n, { style: "unit", unit, unitDisplay: "short" })).join(" ");
@@ -224,7 +225,6 @@ function finished(told) {
 function draw() {
   const list = at("work"), all = [...work].filter(([, x]) => !x.quiet);
   for (const box of [...list.children]) if (!all.some(([id]) => box.dataset.job === id)) box.remove();
-  document.body.toggleAttribute("data-working", all.length > 0);
   for (const [id, x] of all) {
     let box = [...list.children].find((y) => y.dataset.job === id);
     if (!box) {
@@ -294,7 +294,7 @@ function frame(path) {
     el("a", { href: "#/", on: { click: close } }, app.t("app.allprojects")),
   ], { id: "projects", title: app.t("app.changeproject") });
   const own = parts.drop([parts.icon("language"), el("span", {}, app.t("app.settings"))], () => {
-    const person = parts.input(app.person, { id: "person", dir: "auto", autocomplete: "name", maxlength: 200, on: { change: app.attempt(async () => { Object.assign(app, await app.ask("person.set", { person: person.value.trim() }), { language: app.language }); app.say(app.t("app.person.saved")); }) } });
+    const person = parts.input(app.person, { id: "person", dir: "auto", autocomplete: "name", maxlength: 200, on: { change: app.attempt(async () => { Object.assign(app, await app.ask("person.set", { person: person.value.trim() }), { language: app.language }); app.say(app.t("app.person.saved")); if (!typed) await show(true); }) } }); // The page names who acts. Words that somebody typed there would be lost with it.
     return [
       parts.field(app.t("app.language"), parts.select([["en", "English"], ["ar", "العربية"]], app.language, { id: "language", on: { change: app.attempt((e) => app.settings({ language: e.target.value })) } })),
       parts.field(app.t("app.look"), parts.select(["system", "dark", "light"].map((x) => [x, app.t(`app.look.${x}`)]), app.look, { id: "look", on: { change: app.attempt((e) => app.settings({ look: e.target.value })) } })),
@@ -313,7 +313,7 @@ function frame(path) {
   const side = at("side");
   side.setAttribute("aria-label", app.t("app.places"));
   side.replaceChildren(el("ul", {}, before.map(one)),
-    ...(app.project ? [el("h2", { dir: "auto" }, project?.name ?? app.t("app.project")), el("ul", {}, seen.filter((p) => p.project).map(one))] : []),
+    ...(app.project ? [el("h2", {}, el("bdi", {}, project?.name ?? app.t("app.project"))), el("ul", {}, seen.filter((p) => p.project).map(one))] : []),
     el("ul", { class: "end" }, after.map(one), el("li", {}, parts.button([parts.icon("quit"), el("span", {}, app.t("app.quit"))], app.attempt(() => app.quit()), { id: "quit" }))));
   badge();
   if (opened) at(opened)?.parentNode.show(true, false);
@@ -328,7 +328,10 @@ function open(yes) {
 
 // Pages -------------------------------------------------------------------------------------------------
 const heights = new Map();
-let last = null;
+let last = null, read = 0, typed = false; // typed: whether somebody has written something on this page
+// The boxes at the lower edge cover nothing for good. The page and the buttons that stay at the edge get as much room below them as the boxes take.
+const room = new ResizeObserver((all) => { for (const { target: x } of all) document.documentElement.style.setProperty(`--${x.id}`, x.offsetHeight ? `${x.offsetHeight + 24}px` : "0px"); });
+for (const x of ["said", "work"]) room.observe(at(x));
 async function show(stay = false, given) {
   const turn = ++shown, path = location.hash.slice(1) || "/", page = at("page");
   if (last !== null) heights.set(last, window.scrollY);
@@ -336,7 +339,9 @@ async function show(stay = false, given) {
   if (!again) history.replaceState({ entry: `${Date.now()}-${turn}` }, "");
   const same = last === history.state.entry;
   last = history.state.entry;
+  if (!stay && !same && Date.now() > read) at("said").replaceChildren();
   page.setAttribute("aria-busy", "true");
+  typed = false;
   for (const x of page.children) x.inert = true; // Nobody presses a button of a page that is leaving.
   let found, unknown = false;
   try {
@@ -361,7 +366,7 @@ async function show(stay = false, given) {
   document.title = `${app.t(found?.[0].title ?? "app.nopage")} · KazProof`;
   try {
     if (found) await found[0].show(root, app, path.slice(found[1].length + 1));
-    else root.append(parts.empty(app.t(unknown ? "app.noproject" : "app.nopage"), app.t(unknown ? "app.noproject.about" : "app.nopage.about"), parts.primary(app.t("app.home"), () => app.go("/"))));
+    else root.append(parts.title(app.t(unknown ? "app.noproject" : "app.nopage")), parts.text(app.t(unknown ? "app.noproject.about" : "app.nopage.about")), parts.row(parts.primary(app.t("app.home"), () => app.go("/"))));
   } catch (problem) {
     console.warn(problem);
     if (turn === shown) root.replaceChildren(parts.title(app.t("app.failed")), parts.state("error", problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show()), app.project && path.startsWith("/project/") && path !== CARE.replace(":project", app.project) ? parts.button(app.t("app.care"), () => app.go(CARE.replace(":project", app.project))) : null));
@@ -381,6 +386,7 @@ async function show(stay = false, given) {
 }
 
 history.scrollRestoration = "manual";
+at("page").addEventListener("input", () => { typed = true; });
 window.addEventListener("hashchange", () => (location.hash.startsWith("#key=") ? location.reload() : show())); // The address of a new start was pasted into this tab.
 document.addEventListener("visibilitychange", () => { if (!document.hidden) soon(0); });
 document.addEventListener("keydown", (event) => { if (event.key === "Escape" && at("side")?.dataset.open) { open(false); at("menu").focus(); } });

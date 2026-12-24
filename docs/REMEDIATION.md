@@ -1,6 +1,6 @@
 # Correct what was found
 
-`kazproof audit` says what is wrong and `kazproof group` says what belongs together. This page is about the correction. KazProof writes proposals and patches, and it never changes a source. [Bring an old audit to an approved release](BACKLOG.md) shows all steps with an example.
+`kazproof audit` says what is wrong and `kazproof group` says what belongs together. This page is about the correction. KazProof writes proposals and patches, and it never changes a source. [Bring an old audit to an approved release](BACKLOG.md) shows all steps with an example. [The window](WINDOW.md#correct) leads through the same steps without commands.
 
 ## From a cause to a correction
 

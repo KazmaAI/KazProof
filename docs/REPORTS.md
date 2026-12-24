@@ -1,6 +1,6 @@
 # Write a report
 
-`audit` and `watch` decide what is right. `report` shows it to somebody else: what is wrong and where, what nobody knows, and what happened since an earlier state. It reads the workspace and changes nothing in it.
+`audit` and `watch` decide what is right. `report` shows it to somebody else: what is wrong and where, what nobody knows, and what happened since an earlier state. It reads the workspace and changes nothing in it. In [the window](WINDOW.md#reports), the page Reports makes the same files.
 
 The example is the release from [One release on all its surfaces](RELEASE.md). The output below is the real one, `tests/test_walkthrough.py` runs it.
 

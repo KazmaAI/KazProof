@@ -1,7 +1,8 @@
 // Overview, checks, documents and what was read from them. What a result means is decided by the commands and only put into words here.
-import { button, card, check, details, el, empty, facts, field, head, input, link, muted, primary, quote, row, select, state, tag, text, to } from "../parts.js";
+import { back, button, card, check, details, el, empty, facts, field, head, input, link, muted, primary, quote, row, select, state, tabs, tag, text, to } from "../parts.js";
 
 const ROWS = 50, PARTS = 100;
+const POINTS = 5; // of one statement. The one that decides can stand against hundreds of pages
 const STATES = ["refused", "partly", "unknown", "waiting", "read", "other", "left-out"], MORE = ["changed", "open"];
 const TROUBLE = ["refused", "partly", "unknown"];
 const TONES = { refused: "error", partly: "warn", unknown: "warn", waiting: "off", read: "ok", other: "off", "left-out": "off" };
@@ -59,13 +60,15 @@ function broken(app, problem, key = "results.broken") {
 // `enough` tells whether what is stored can stand alone, and `same` whether the look brought something new. Nobody loses the row where the keyboard is.
 async function looking(app, root, ask, draw, { enough = () => true, same, above }) {
   const line = el("div", { role: "status", class: "results-looking" }, muted(app.t("results.looking"))), box = el("div");
-  const show = (found) => { line.replaceChildren(); box.replaceChildren(...draw(found).flat().filter(Boolean)); };
+  // The row keeps its height only if somebody has seen the sentence in it. Otherwise it would be a hole, or the page would jump.
+  const quiet = () => { line.replaceChildren(); line.classList.toggle("results-kept", !line.closest(".coming")); };
+  const show = (found) => { quiet(); box.replaceChildren(...draw(found).flat().filter(Boolean)); };
   root.append(line, box);
   above?.before(line);
   const first = await ask(false), whole = enough(first);
   if (whole) { show(first); line.append(muted(app.t("results.looking"))); }
   const late = ask(true).then((found) => {
-    if (whole && same(found, first)) line.replaceChildren();
+    if (whole && same(found, first)) quiet();
     else if (whole && box.contains(document.activeElement)) line.replaceChildren(row(state("warn", app.t("results.looked.changed")), button(app.t("results.look"), () => show(found))));
     else show(found);
   });
@@ -118,8 +121,8 @@ const dated = (app, seen) => check(app.t("results.today"), today, (on) => { toda
 
 // Why a check is not complete. Each line is a number, and none of them says that something is wrong.
 function open(app, seen) {
-  const { standing: found, files } = seen, waits = seen.waiting.total;
-  const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits, "open"], ...REASONS.map((x) => [found[x], x])].filter(([n]) => n);
+  const { standing: found, files, waiting: waits } = seen;
+  const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], ...REASONS.map((x) => [found[x], x])].filter(([n]) => n);
   return lines.length ? el("div", {}, text(app.t("results.incomplete")), list(lines.map(([n, key]) => counted(app, `results.incomplete.${key}`, n)))) : null;
 }
 
@@ -131,10 +134,10 @@ function waiting(app, seen) {
   const part = (key, count, rows, more) => el("div", { class: "results-part" }, el("h3", {}, counted(app, key, count)), rows, more);
   const numbers = (group, entries) => el("dl", { class: "results-numbers" }, entries.map(([k, n]) => el("div", {}, el("dt", {}, app.t(`results.${group}.${k}`)), el("dd", {}, app.number(n)))));
   return card(head(app.t("results.waits")),
-    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null) : null,
+    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), [found.correct ? text(counted(app, "results.incomplete.correct", found.correct)) : null, causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null]) : null,
     found.kinds.comparison ? part("results.differences", found.kinds.comparison, numbers("relation", Object.entries(found.relations))) : null,
     asked.length ? part("results.questions", asked.reduce((a, [, n]) => a + n, 0), numbers("kind", asked)) : null,
-    row(found.decide ? to(app.t("results.review"), place.review(app)) : to(app.t("results.correct"), place.correct(app))));
+    row(found.decide ? to(app.t("results.review"), place.review(app)) : null, found.correct ? to(app.t("results.correct"), place.correct(app)) : null));
 }
 
 function changes(app, rows, total) {
@@ -250,7 +253,7 @@ function pager(app, shown, skip, total, go) {
     muted(app.t("app.part", { from: app.number(shown ? skip + 1 : 0), to: app.number(skip + shown), total: app.number(total) })), button(app.t("app.next.part"), () => go(skip + ROWS), { class: "small", disabled: skip + shown >= total }));
 }
 
-const modes = (app, now) => el("div", { class: "results-modes" }, [["list", "results.documents"], ["said", "results.statements"]].map(([k, key]) => button(app.t(key), () => app.go(place[k](app)), { "aria-pressed": String(k === now) })));
+const modes = (app, now) => tabs(app.t("results.documents"), [["list", "results.documents"], ["said", "results.statements"]].map(([k, key]) => [app.t(key), place[k](app), k === now]));
 
 function search(app, label, asked, extra, go) {
   const box = input(asked.find ?? "", { type: "search" });
@@ -289,7 +292,7 @@ async function documents(root, app, asked) {
 function statement(app, x, where) {
   return el("li", {}, row(where ? to(file(x), place.file(app, x)) : null, el("span", { class: "muted" }, x.line ? app.t("results.line", { line: app.number(x.line) }) : x.at ? named(x.at) : null, x.context.at(-1)?.trim() ? [" · ", el("bdi", { dir: "auto" }, x.context.at(-1))] : null), el("span", { class: "gap" }), tag(app.t(`results.sort.${x.disposition}`))),
     quote(x.text, { lang: x.language }), x.answers.map((a) => el("p", { class: "muted" }, `${app.t(`results.question.${a.question}`)}: ${verdict(app, a.verdict)}`)),
-    x.open.map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p), { "aria-label": `${app.t("results.show")}: ${x.text}` }))));
+    x.open.slice(0, POINTS).map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p), { "aria-label": `${app.t("results.show")}: ${x.text}` }))), x.open.length > POINTS ? muted(counted(app, "results.more", x.open.length - POINTS)) : null);
 }
 
 async function statements(root, app, asked) {
@@ -319,7 +322,8 @@ async function one(root, app, source, path, asked) {
         x.change ? el("p", {}, el("strong", {}, app.t(`results.change.${x.change}`)), " ", app.t("results.change.about")) : null, x.before ? el("p", { class: "muted" }, app.t("results.before"), " ", named(x.before)) : null,
         facts([[app.t("results.source"), named(x.source)], x.language ? [app.t("results.language"), language(app, x.language)] : null, x.size === null ? null : [app.t("results.size"), app.size(x.size)]]),
         x.change || ["waiting", "refused"].includes(x.state) ? ends(primary(app.t("results.overview"), () => app.go(place.overview(app)))) : null),
-      x.open ? card(head(counted(app, "results.here", x.open)), text(app.t("results.here.about")), other.length ? list(other.map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p))))) : null, row(to(app.t("results.review"), place.review(app)))) : null,
+      x.open ? card(head(counted(app, "results.here", x.open)), text(app.t("results.here.about")), other.length ? list(other.map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p))))) : null,
+        row(x.points.some((p) => p.status === "open") ? to(app.t("results.review"), place.review(app)) : null, x.points.some((p) => p.status !== "open") ? to(app.t("results.correct"), place.correct(app)) : null)) : null,
       ...(said && ["read", "partly"].includes(x.state) ? [head(counted(app, "results.statements.count", said.total)), said.total ? el("ul", { class: "results-plain results-points" }, said.statements.map((s) => statement(app, s, false))) : text(app.t("results.statements.nothere")),
         pager(app, said.statements.length, skip, said.total, (to_) => app.go(place.file(app, x, tidy({ skip: to_ })))), whole] : [])];
   };
@@ -328,7 +332,7 @@ async function one(root, app, source, path, asked) {
     if (found.workspace && found.documents.length) said ??= (await app.ask("results.statements", { ...about, limit: ROWS, skip })).result;
     return found;
   };
-  root.append(row(to(app.t("results.documents.back"), place.list(app))), el("h1", { class: "results-file" }, named(path)));
+  root.append(back(app.t("results.documents.back"), place.list(app)), el("h1", { class: "results-file" }, named(path)));
   try { await looking(app, root, ask, draw, { enough: (first) => first.documents.length > 0, same: (found, first) => JSON.stringify(found.documents) === JSON.stringify(first.documents) }); }
   catch (problem) { root.querySelector(".results-looking").remove(); root.append(broken(app, problem)); }
 }
