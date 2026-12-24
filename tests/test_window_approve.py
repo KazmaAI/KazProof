@@ -465,12 +465,18 @@ class Damage(ApproveCase):
         copy = self.saved()
         self.told("approve.freeze", reason="After the backup")
         events = self.events()
-        blob = next(p for p in (self.state / "blobs").rglob("*") if p.is_file() and (copy / p.relative_to(self.state)).is_file())
-        good = blob.read_bytes()
+        blobs = {p: p.read_bytes() for p in (self.state / "blobs").rglob("*") if p.is_file() and (copy / p.relative_to(self.state)).is_file()}
+        lists = [p for p, data in blobs.items() if data.startswith(b'{"adapter"')]
+        for blob, more in ((next(p for p in blobs if p not in lists), []), (lists[0], ["more content can be missing, because what names it is damaged"])):
+            with self.subTest(blob.name):
+                self.altered(blob, blobs[blob], copy, events, more)
+
+    def altered(self, blob: Path, good: bytes, copy: Path, events: list, more: list[str]) -> None:
+        """`more` is what the check also says if the file names others."""
         blob.write_bytes(b"altered")
         twin = self.twin()
         found = self.told("care.check")
-        self.assertEqual((len(found["problems"]), found["advice"]), (1, ["repair"]))
+        self.assertEqual((found["problems"][1:], found["advice"]), (more, ["repair"]))
         self.assertEqual(found, self.result("workspace", "check", twin, code=1))
         wrong = copy / blob.relative_to(self.state)
         wrong.write_bytes(b"altered too")
