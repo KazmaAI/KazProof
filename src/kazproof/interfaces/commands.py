@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, executing, extracting, fixing, grouping, importing, inbox, observing, reading, referencing, releasing, reporting, reviewing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, executing, extracting, fixing, grouping, importing, inbox, observing, reading, referencing, releasing, reporting, reviewing, settings, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -27,6 +27,13 @@ def _add(group, name: str, text: str, handler, *, config: bool = True, shared: b
     if shared:
         _as(cmd)
     return _common(cmd, config=config)
+
+
+def _alone(group, name: str, text: str, handler) -> argparse.ArgumentParser:
+    """It works with the project file and needs no state."""
+    cmd = _add(group, name, text, handler, config=False)
+    cmd.add_argument("config", type=Path, help="project configuration file")
+    return cmd
 
 
 def _as(cmd: argparse.ArgumentParser) -> None:
@@ -455,11 +462,12 @@ def register(commands) -> None:
     cmd.add_argument("id", help="claim, occurrence, decision or finding")
     _moment(cmd, actor=False)
     cmd = _add(commands, "report", "write the result of the last evaluation, or of a baseline, for people and programs",
-               lambda a: reporting.report(a.config, output=a.output, formats=a.format, languages=a.words, selection={k: getattr(a, k) for k in reporting.PROPERTIES}, ident=a.baseline, since=a.compared_with, audience=a.audience, fonts=a.font, permissions=a.permissions,
+               lambda a: reporting.report(a.config, output=a.output, formats=a.format, languages=a.words, selection={k: getattr(a, k) for k in reporting.PROPERTIES}, ident=a.baseline, since=a.compared_with, audience=a.audience, fonts=a.font, permissions=getattr(a, "permissions", None),
                                           state_dir=a.state_dir), shared=True)
     cmd.add_argument("--font", action="append", default=[], type=Path, metavar="FILE", help="a TrueType font for PDF, used before those of this computer. May be repeated")
     cmd.add_argument("--for", dest="audience", metavar="AUDIENCE", help="write only what the permission file lets this audience see. Needs --output")
     _permissions(cmd, "says what each audience may see, used with --for")
+    cmd.set_defaults(permissions=argparse.SUPPRESS)  # Only a report for others takes one, so nothing may add it by itself.
     cmd.add_argument("--format", action="append", default=[], choices=reporting.FORMATS, help="kind of file, repeatable. Default is html if a folder is named, otherwise only a summary is shown")
     cmd.add_argument("--in", dest="words", action="append", default=[], choices=reporting.LANGUAGES, help="language of the files that people read, repeatable. Default is en")
     cmd.add_argument("--output", type=Path, metavar="DIR", help="folder for the files, default is the reports folder of the project")
@@ -549,6 +557,17 @@ def register(commands) -> None:
     cmd = _add(commands, "export", "write all history and content to one portable ZIP file",
                lambda a: importing.export(a.config, a.target, state_dir=a.state_dir))
     cmd.add_argument("target", type=Path, help="new ZIP file")
+    group = commands.add_parser("settings", help="show or change the project file without an editor",
+                                description="The project file says what is checked. It is checked itself before anything is written.").add_subparsers(dest="action", required=True)
+    cmd = _alone(group, "show", "show what the project file says, what it cannot allow itself and which earlier versions are kept", lambda a: settings.show(a.config, permissions=a.permissions, earlier=a.earlier))
+    _permissions(cmd, "also show what this file allows")
+    cmd.add_argument("--earlier", metavar="NAME", help="show this earlier version. The file stays as it is")
+    cmd = _alone(group, "change", "change the project file and keep the version before. Notes, order and line breaks stay", lambda a: settings.change(a.config, new=a.new, edits=a.edit, was=a.was, dry_run=a.dry_run))
+    cmd.add_argument("--with", dest="new", type=Path, metavar="FILE", help="a complete new project file, which is checked and copied")
+    cmd.add_argument("--edit", metavar="JSON", help="single changes as a list, such as [{\"at\": \"terms[0]\", \"remove\": true}]. The others have \"to\" with a new value or \"add\" with a new row")
+    cmd.add_argument("--was", metavar="DIGEST", help="only if the file still has this digest, which settings show tells with --json")
+    cmd.add_argument("--dry-run", action="store_true", help="check the change and say what it means, without writing")
+
     group = commands.add_parser("agent", help="let an agent read the same results, without any right to change something",
                                 description="Connect agents that work beside this workspace.").add_subparsers(dest="action", required=True)
     cmd = _add(group, "serve", "answer an agent over standard input and output (Model Context Protocol) until it disconnects", None)

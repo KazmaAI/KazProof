@@ -1,6 +1,7 @@
 """Write reports for people and programs from one projection of the audit state."""
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
@@ -123,4 +124,5 @@ def report(config: Path, *, output: Path | None = None, formats: Iterable[str] =
              **({"shown_to": list(shown.shown_to)} if shown.shown_to else {}), "selection": {k: list(x) for k, x in shown.selection.items()}, "release": shown.release, "view": digest_bytes(canonical(wire).encode("utf-8"))}
     manifest = replace_all(folder, FILES, files, about)
     lines += ["", f"Wrote {count(len(files), 'file')} to {shown_at(folder)}", *(f"  {name}" for name in manifest["files"])]
-    return Outcome("report", {"folder": folder.name, "manifest": manifest, "totals": wire["totals"]}, lines, artifacts=[*manifest["files"]])
+    missing = {"left_out": wire["left_out"], "hidden": list(shown.shared.hidden) if shown.shared else [], "not_read": dict(Counter(x.detail or x.kind for x in shown.open if x.kind in ("gap", "unread")))}
+    return Outcome("report", {"folder": folder.name, "manifest": manifest, "totals": wire["totals"], **missing}, lines, artifacts=[*manifest["files"]])

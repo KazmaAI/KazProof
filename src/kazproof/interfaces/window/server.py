@@ -26,7 +26,7 @@ WEB = Path(__file__).with_name("web")
 KINDS = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml"}
 BODY = 4_000_000  # bytes of one request
 SAFE = {
-    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'nonce-{nonce}'; img-src 'self' blob: data:; connect-src 'self'; frame-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin", "Cross-Origin-Opener-Policy": "same-origin", "Cache-Control": "no-store",
 }
 
@@ -44,6 +44,8 @@ class Window:
         self.home, self.execute = home, execute
         self.actions = dict(actions) if actions is not None else every()
         self.key = secrets.token_urlsafe(32)
+        # A preview from a blob inherits the policy of the page. With this word the page can let the styles of a report through, and nothing else.
+        self.safe = {**SAFE, "Content-Security-Policy": SAFE["Content-Security-Policy"].format(nonce=secrets.token_urlsafe(16))}
         self.jobs = Jobs()
         self.files: dict[str, Offered] = {}
         self.seen = time.monotonic()
@@ -99,7 +101,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, status: int, kind: str, data: bytes, more: Mapping[str, str] = {}) -> None:
         self.send_response(status)
-        for name, value in {**SAFE, "Content-Type": kind, "Content-Length": str(len(data)), **more}.items():
+        for name, value in {**self.window.safe, "Content-Type": kind, "Content-Length": str(len(data)), **more}.items():
             self.send_header(name, value)
         self.end_headers()
         if self.command != "HEAD":
