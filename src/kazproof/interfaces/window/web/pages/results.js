@@ -106,10 +106,11 @@ function answer(app, seen, act) {
     review: () => primary(app.t("results.review"), () => app.go(place.review(app))), correct: () => primary(app.t("results.correct"), () => app.go(place.correct(app))), languages: () => primary(app.t("results.languages"), () => app.go(place.languages(app))), documents: () => primary(app.t("results.unread"), () => app.go(place.list(app, { state: TROUBLE.join(" ") }))), report: () => primary(app.t("results.report"), () => app.go(place.report(app))),
   };
   const step = busy ? "wait" : ["review", "documents"].includes(next) && seen.listed.some((x) => x.why.some(misfit)) ? "languages" : next;
+  const about = busy && !last ? "running.first" : key === "complete" && (seen.waiting.total || seen.waiting.findings) ? "complete.findings" : `${key}.about`;
   return card(
     el("h2", { class: "results-standing" }, state(tone, app.t(`results.now.${key}`))),
     last ? mix(app, "results.last", { time: app.time(last.finished), day: day(last.moment) }) : null,
-    text(app.t(busy && !last ? "results.now.running.first" : `results.now.${key}.about`)),
+    text(app.t(`results.now.${about}`)),
     last && !busy && !halted && !seen.complete ? open(app, seen) : null,
     seen.outdated.includes("statements") && !changed ? muted(app.t("results.outdated.statements")) : null,
     muted(app.t(`results.step.${step}`)),

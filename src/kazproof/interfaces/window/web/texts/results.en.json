@@ -34,6 +34,7 @@
  "results.now.changed.about": "The result below is about the documents as they were then.",
  "results.now.complete": "The last check is complete",
  "results.now.complete.about": "Every document that KazProof found was read, and no question is open in what was checked. What no document says stays unknown.",
+ "results.now.complete.findings": "Every document that KazProof found was read, and every question in what was checked has an answer. The findings below wait for a person. What no document says stays unknown.",
  "results.now.incomplete": "The last check is incomplete",
  "results.now.incomplete.about": "It ran to its end, but some questions have no answer yet.",
  "results.incomplete": "These points are open:",

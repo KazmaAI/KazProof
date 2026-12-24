@@ -34,6 +34,7 @@
  "results.now.changed.about": "النتيجة أدناه عن المستندات كما كانت حينها.",
  "results.now.complete": "آخر فحص مكتمل",
  "results.now.complete.about": "قُرئ كل مستند وجده KazProof، ولا يوجد سؤال مفتوح فيما فُحص. ما لا يقوله أي مستند يبقى غير معروف.",
+ "results.now.complete.findings": "قُرئ كل مستند وجده KazProof، ولكل سؤال فيما فُحص إجابة. تنتظر الملاحظات أدناه المتابعة. ما لا يقوله أي مستند يبقى غير معروف.",
  "results.now.incomplete": "آخر فحص غير مكتمل",
  "results.now.incomplete.about": "وصل الفحص إلى نهايته، لكن بعض الأسئلة بلا إجابة حتى الآن.",
  "results.incomplete": "النقاط المفتوحة:",
