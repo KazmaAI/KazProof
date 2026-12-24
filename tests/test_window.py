@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stderr
+import http.client
 import io
 import json
 import os
@@ -170,6 +171,16 @@ class DoorTests(WindowCase):
     def test_many_connections(self):
         busy = lambda: sum(x.busy for x in list(self.server.lines.values()))  # noqa: E731
         before = threading.active_count()
+        page = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)  # The connection of a page that is open already.
+        self.addCleanup(page.close)
+
+        def ask() -> int:
+            page.request("POST", "/api/ask/projects.list", b"{}", {"X-KazProof-Key": self.window.key})
+            answer = page.getresponse()
+            answer.read()
+            return answer.status
+        self.assertEqual(ask(), 200)
+        kept = page.sock
         lines = [socket.create_connection(("127.0.0.1", self.port), timeout=60) for _ in range(150)]
         try:
             for _ in range(3):  # Connections that say nothing make room.
@@ -181,6 +192,8 @@ class DoorTests(WindowCase):
                 self.until(lambda n=n: busy() > n)
             for _ in range(3):  # Whoever has no key cannot keep the person out with requests that never end.
                 self.assertEqual(self.send("POST", "/api/ask/projects.list", b"{}")[0], 200)
+            self.assertEqual(ask(), 200)
+            self.assertIs(page.sock, kept)  # It was never interrupted.
             self.assertGreaterEqual(busy(), server.STRANGERS - 3)
             self.assertLessEqual(len(self.server.lines), server.LINES)
             self.until(lambda: threading.active_count() - before <= server.LINES, 20)  # Whoever lost its place costs nothing any more, although it is still there.

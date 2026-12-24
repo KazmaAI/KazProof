@@ -503,7 +503,8 @@ class Local(ThreadingHTTPServer):
         with self.lock:
             strangers = [x for x, line in self.lines.items() if not line.known]
             full = len(strangers) >= STRANGERS or len(self.lines) >= LINES
-            waits = next((x for x in [*strangers, *self.lines] if not self.lines[x].busy), next(iter(strangers), None)) if full else None
+            some = strangers if len(strangers) >= STRANGERS else [*strangers, *self.lines]  # Too many callers without the key make room among themselves.
+            waits = next((x for x in some if not self.lines[x].busy), next(iter(strangers), None)) if full else None
             if waits is not None:
                 del self.lines[waits]
                 try:
