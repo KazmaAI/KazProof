@@ -32,7 +32,7 @@ const counted = (app, key, count) => app.t(key, { count: app.number(count) });
 const list = (rows, kind = "") => el("ul", { class: `results-plain ${kind && `results-${kind}`}` }, rows.map((x) => el("li", {}, x)));
 const sum = (found) => Object.values(found ?? {}).reduce((a, b) => a + b, 0);
 const misfit = (x) => x.reason === "language"; // It is written in another language than the project says, so nothing in it was understood.
-export const cause = (app, x) => [app.t(`results.why.${WHY.includes(x.reason) ? x.reason : "other"}`), x.at && x.at !== "page" ? [" ", named(x.at)] : null, x.detail && x.reason !== "left_out" ? el("span", { class: "muted results-detail", lang: "en", dir: "ltr" }, x.detail) : x.detail ? [" ", named(x.detail)] : null];
+export const cause = (app, x) => [app.t(`results.why.${WHY.includes(x.reason) ? x.reason : "other"}`), x.at && x.at !== "page" ? [" ", named(x.at)] : null, misfit(x) ? null : x.detail && x.reason !== "left_out" ? el("span", { class: "muted results-detail", lang: "en", dir: "ltr" }, x.detail) : x.detail ? [" ", named(x.detail)] : null];
 const why = (app, x) => [...cause(app, x), misfit(x) ? [" ", to(app.t("results.languages"), place.languages(app))] : null];
 const grade = (app, x) => x.kind === "finding" ? tag(app.t(`results.severity.${x.grade}`), GRADES[x.grade]) : x.kind === "comparison" ? tag(app.t(`results.relation.${x.grade}`), "info") : tag(app.t(`results.kind.${x.kind}`), "decide");
 const language = (app, tag_) => { try { return new Intl.DisplayNames(app.language, { type: "language" }).of(tag_); } catch { return tag_; } };
@@ -122,7 +122,7 @@ const dated = (app, seen) => check(app.t("results.today"), today, (on) => { toda
 // Why a check is not complete. Each line is a number, and none of them says that something is wrong.
 function open(app, seen) {
   const { standing: found, files, waiting: waits } = seen;
-  const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], ...REASONS.map((x) => [found[x], x])].filter(([n]) => n);
+  const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], [waits.corrected, "corrected"], ...REASONS.map((x) => [found[x], x])].filter(([n]) => n);
   return lines.length ? el("div", {}, text(app.t("results.incomplete")), list(lines.map(([n, key]) => counted(app, `results.incomplete.${key}`, n)))) : null;
 }
 
@@ -134,10 +134,10 @@ function waiting(app, seen) {
   const part = (key, count, rows, more) => el("div", { class: "results-part" }, el("h3", {}, counted(app, key, count)), rows, more);
   const numbers = (group, entries) => el("dl", { class: "results-numbers" }, entries.map(([k, n]) => el("div", {}, el("dt", {}, app.t(`results.${group}.${k}`)), el("dd", {}, app.number(n)))));
   return card(head(app.t("results.waits")),
-    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), [found.correct ? text(counted(app, "results.incomplete.correct", found.correct)) : null, causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null]) : null,
+    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), [found.correct ? text(counted(app, "results.incomplete.correct", found.correct)) : null, found.corrected ? text(counted(app, "results.incomplete.corrected", found.corrected)) : null, causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null]) : null,
     found.kinds.comparison ? part("results.differences", found.kinds.comparison, numbers("relation", Object.entries(found.relations))) : null,
     asked.length ? part("results.questions", asked.reduce((a, [, n]) => a + n, 0), numbers("kind", asked)) : null,
-    row(found.decide ? to(app.t("results.review"), place.review(app)) : null, found.correct ? to(app.t("results.correct"), place.correct(app)) : null));
+    row(found.decide ? to(app.t("results.review"), place.review(app)) : null, found.correct || found.corrected ? to(app.t("results.correct"), place.correct(app)) : null));
 }
 
 function changes(app, rows, total) {
@@ -150,11 +150,11 @@ function fresh(app, seen) {
   if (!seen.check) return null;
   if (disk) parts.push(el("h3", {}, counted(app, "results.new.disk", disk)), muted(app.t("results.new.disk.about")), ...changes(app, now.listed, disk));
   if (since) {
-    const files = sum(since.files), added = since.listed_points.filter((x) => x.change === "new"), over = since.points.over ?? 0;
+    const files = sum(since.files), added = since.listed_points.filter((x) => x.change === "new"), over = since.points.over ?? 0, ended = since.listed_points.length - added.length;
     parts.push(mix(app, "results.new.since", { time: app.time(seen.before.finished) }));
     if (files) parts.push(el("h3", {}, counted(app, "results.new.files", files)), ...changes(app, since.listed_files, files));
     if (added.length) parts.push(el("h3", {}, counted(app, "results.new.points", since.points.new)), el("ul", { class: "results-plain results-points" }, added.map((x) => el("li", {}, spot(app, x)))), since.points.new > added.length ? muted(counted(app, "results.more", since.points.new - added.length)) : null);
-    if (over) parts.push(text(counted(app, "results.new.over", over)));
+    if (over) parts.push(details(counted(app, "results.new.over", over), el("ul", { class: "results-plain results-points" }, since.listed_points.filter((x) => x.change === "over").map((x) => el("li", {}, spot(app, x)))), over > ended ? muted(counted(app, "results.more", over - ended)) : null)), parts.at(-1).classList.add("results-over");
     if (!files && !added.length && !over) parts.push(text(app.t("results.new.none")));
   } else if (!disk) parts.push(text(app.t("results.new.first")));
   return card(head(app.t("results.new")), ...parts);

@@ -142,13 +142,15 @@ const rules = {
 };
 
 const text = (value) => value === undefined ? "" : String(value);
+// A language counts only where a source says which of its pages are written in it. A new one gets the names that a new project has.
+const spoken = (data, now) => lines(now.languages).slice(1).filter((l) => !data.languages.includes(l)).flatMap((l) => data.sources.flatMap((x, i) => !["files", "html"].includes(x.kind) || x.language || x.locales?.[l] ? [] : [{ at: `sources[${i}].locales.${l}`, to: [`**/${l}/**`, `**/*.${l}.*`] }]));
 const limits = {
   read: (data) => ({ languages: data.languages.join("\n"), as_of: data.as_of.slice(0, 19), age: text(data.figures?.max_age_days), questions: text(data.gate?.questions), tables: text(data.gate?.tables), ...Object.fromEntries(SEVERITIES.map((x) => [x, text(data.gate?.new?.[x])])) }),
   changes(data, was, now) {
     const gate = data.gate ?? {}, left = (k) => now[k] !== "", some = SEVERITIES.some(left);
     const none = !some && !left("questions") && !left("tables");
     const changed = [...SEVERITIES, "questions", "tables"].some((k) => was[k] !== now[k]);
-    return [...list("languages", was.languages, now.languages), ...(was.as_of === now.as_of ? [] : [{ at: "as_of", to: `${now.as_of.length === 16 ? `${now.as_of}:00` : now.as_of}Z` }]),
+    return [...list("languages", was.languages, now.languages), ...spoken(data, now), ...(was.as_of === now.as_of ? [] : [{ at: "as_of", to: `${now.as_of.length === 16 ? `${now.as_of}:00` : now.as_of}Z` }]),
       ...(was.age === now.age ? [] : now.age === "" ? [{ at: "figures.max_age_days", remove: true }] : [{ at: "figures.max_age_days", to: Number(now.age) }]),
       ...(!changed ? [] : none && data.gate ? [{ at: "gate", remove: true }] : [...(gate.new && !some ? [{ at: "gate.new", remove: true }] : simple("gate.new", was, now, SEVERITIES, whole)), ...simple("gate", was, now, ["questions", "tables"], whole)])];
   },
@@ -157,7 +159,7 @@ const limits = {
     const { el, button, head, muted, row } = app.parts;
     const its = (name) => app.t(`reports.set.${name}`);
     const present = button(its("as_of.now"), () => { now.as_of = new Date().toISOString().slice(0, 19); draw(true); });
-    return [head(its("languages.title")), field(app, "languages", several(app, now, "languages", touched)), muted(`${its("languages.are")} ${listed(app, lines(now.languages).map((x) => tongue(app, x)))}`),
+    return [head(its("languages.title")), field(app, "languages", several(app, now, "languages", touched)), muted(`${its("languages.are")} ${listed(app, lines(now.languages).map((x) => tongue(app, x)))}`), muted(its("languages.names")),
       head(its("as_of.title")), field(app, "as_of", app.parts.input(now.as_of, { type: "datetime-local", step: "1", dir: "ltr", on: typed(now, "as_of", touched) })), row(present),
       head(its("age.title")), field(app, "age", number(app, now, "age", touched, { min: "1" })),
       head(its("gate.title")), el("p", {}, its("gate.why")), data.gate?.enabled === false ? muted(its("gate.off")) : null,

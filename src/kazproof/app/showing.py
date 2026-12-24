@@ -22,7 +22,7 @@ from ..storage.store import Clock, Store, system_clock
 from . import comparing, reviewing, searching, suggesting, upcoming
 from .auditing import assessor, evaluated
 from .capture import current_view, latest_snapshot, read_at
-from .findings import UNRATED, WRONG
+from .findings import SILENT, WRONG
 from .outcome import Outcome, count
 from .policy import moment_of
 from .tracing import title
@@ -163,8 +163,9 @@ class Desk:
         piece = Piece("finding", searching.FINDINGS[item.status], item.status, item, first.question, item.actual or first.reason, place, first, records=[item])
         cause = self.store.find(item.cause) if item.cause else None
         spots = [(a, self.store.get(r.split_ref(a.occurrence)[0])) for a in answers]
-        piece.more |= {"title": item.title, "severity": item.severity, "owner": item.owner, "impact": "" if item.impact == UNRATED else item.impact, "until": (item.extra or {}).get("until"), "suggested_fix": item.suggested_fix, "cause": {"id": cause.id, "title": cause.title, "status": cause.status} if cause else None,
-                       "note": item.reason, "places": [{"decision": a.id, "occurrence": o.id, "place": title(self.store, o.id), "verdict": a.verdict} for a, o in spots[:PLACES]], "in_places": len(spots)}
+        piece.more |= {"title": item.title, "severity": item.severity, "owner": item.owner, "impact": "" if item.impact in SILENT else item.impact, "until": (item.extra or {}).get("until"), "suggested_fix": item.suggested_fix, "cause": {"id": cause.id, "title": cause.title, "status": cause.status} if cause else None,
+                       "note": item.reason, "places": [{"decision": a.id, "occurrence": o.id, "place": title(self.store, o.id), "verdict": a.verdict} for a, o in spots[:PLACES]], "in_places": len(spots),
+                       "earlier": {"audit": first.actor.partition(":")[2], "found": item.actual, "places": list(first.citations)} if first.basis == "imported" else None}
         self._judged(piece)
         return piece
 
@@ -290,7 +291,7 @@ class Desk:
                 actor, at, operation, reason = self.store.event_of(old.ref)
                 person = operation in PEOPLE
                 if now != before or person and operation not in ("claims", "import"):
-                    steps.append({"at": at, "actor": actor, "person": person, "operation": operation, "about": item.kind, "id": old.ref, "now": {k: v for k, v in now.items() if v not in (before.get(k), UNRATED)}, "reason": reason if person else getattr(old, "reason", "")})
+                    steps.append({"at": at, "actor": actor, "person": person, "operation": operation, "about": item.kind, "id": old.ref, "now": {k: v for k, v in now.items() if v not in (before.get(k), *SILENT)}, "reason": reason if person else getattr(old, "reason", "")})
                 before = now
         steps = [x for x in steps if x["person"] or x["about"] != "claim"]  # That a statement was read is no news.
         steps.sort(key=lambda x: (x["at"], x["id"]), reverse=True)
