@@ -69,7 +69,7 @@ If you want to write nothing, choose **Try an example** on the page **Projects**
 5. **Folder for the results**: give the new folder a name, such as `Library check`. Choose **Next**.
 6. **Summary of your choice**: read which folders KazProof may read and what it writes. Choose **Create and check**.
 
-Your two documents stay where they are. The new folder holds the results, your decisions and the text that was read. Protect it as you protect your documents. A service such as OneDrive copies its folders to the internet. If nothing may leave your computer, choose a place outside of them.
+Your two documents stay where they are. The new folder holds the results, your decisions and the text that was read. Protect it as you protect your documents. KazProof proposes a folder `KazProof` on the drive of your documents, and the next time the place that you chose last. It never proposes a folder that OneDrive, Dropbox, Google Drive or iCloud copies to the internet. If you choose such a folder, the page tells you. It does not know every service, so look yourself if nothing may leave your computer.
 
 After a few seconds the page **First check finished** appears. KazProof read two statements and found one difference.
 
@@ -126,7 +126,7 @@ The first three are always there. The next eight belong to the open project.
 
 ### Work with an agent
 
-**Work with an agent** holds two texts for an agent, a program such as a chat with an AI that can work on this computer. One text asks it to install KazProof on another computer or in another account. The other one asks it to check documents: choose the documents and the **Task**, then **Copy the text for the work** and paste it into an agent that you trust. KazProof starts no agent and sends the text nowhere. The text asks the agent to read, to check and to explain, and to leave every decision to you. [Begin with an agent](AGENT-START.md) says more.
+**Work with an agent** holds two texts for an agent, a program such as a chat with an AI that can work on this computer. One text asks it to install KazProof on another computer or in another account. The other one asks it to check documents: the project that is open is chosen already, or choose others under **Documents**. Choose the **Task**, then **Copy the text for the work** and paste it into an agent that you trust. KazProof starts no agent and sends the text nowhere. The text asks the agent to read, to check and to explain, and to leave every decision to you. [Begin with an agent](AGENT-START.md) says more.
 
 ### Overview
 

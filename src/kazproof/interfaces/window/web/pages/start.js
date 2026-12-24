@@ -1,12 +1,12 @@
 // The first pages: projects, a new check in steps, a project that exists, an earlier audit, the example.
 import { button, card, confirm, el, field, head, input, link, muted, primary, program, row, select, state, tag, text, title } from "../parts.js";
-import { plain, tidy, where, why } from "../picker.js";
+import { clouded, plain, tidy, where, why } from "../picker.js";
 import { cause } from "./results.js";
 
 const STEPS = ["documents", "decides", "languages", "place", "summary"];
 const MORE = ["fr", "de", "es", "it", "pt", "nl", "tr", "ru", "uk", "pl", "fa", "ur", "he", "hi", "id", "zh", "ja", "ko"]; // KazProof compares only figures, code and links in them.
 const FEW = 8; // projects that are shown at first
-const fresh = (own = document.documentElement.lang === "ar" ? "ar" : "en") => ({ folders: [], languages: [own], main: own, place: "", name: "" }); // Most people read the window in the language of their documents.
+const fresh = (own = document.documentElement.lang === "ar" ? "ar" : "en") => ({ folders: [], languages: [own], main: own, place: "", proposed: "", name: "" }); // Most people read the window in the language of their documents.
 let draft = fresh(); // stays while the person goes back and forth
 let done = null; // the check that was just made, and what its first run found
 
@@ -17,13 +17,12 @@ const foot = (...buttons) => el("div", { class: "foot" }, ...buttons);
 const said = () => el("div", { role: "alert", class: "alert" });
 const reason = (problem) => program(plain(problem)); // words of the program itself
 const field_ = (value, given = {}) => input(value, { dir: "ltr", spellcheck: "false", autocomplete: "off", ...given });
-const usual = async (app) => { const { places } = await app.ask("folders.list"); return (places.find((x) => x.kind === "documents") ?? places[0]).path; };
 const inside = (place, name) => (place ? `${place.replace(/[\\/]+$/, "")}${place.includes("\\") ? "\\" : "/"}${name}` : name);
 
 // A path to type or to choose. `value()` is what stands in it now.
-function chooser(app, label, value, { show, titled, hint, changed = () => {} } = {}) {
+function chooser(app, label, value, { show, titled, hint, near = false, changed = () => {} } = {}) {
   const typed = field_(value, { on: { input: () => changed() } });
-  const open = button(app.t("start.choose"), async () => { const found = await app.pick({ show, title: titled ?? label, path: tidy(typed.value) }); if (found !== null) { typed.value = found; changed(); } typed.focus(); });
+  const open = button(app.t("start.choose"), async () => { const found = await app.pick({ show, title: titled ?? label, path: tidy(typed.value), near }); if (found !== null) { typed.value = found; changed(); } typed.focus(); });
   const node = field(label, typed, hint);
   const line = el("div", { class: "path k-path" });
   typed.replaceWith(line);
@@ -135,14 +134,17 @@ const pages_ = {
     return () => { if (!draft.languages.length) { alert.replaceChildren(state("error", app.t("start.languages.missing"))); return false; } return true; };
   },
   async place(app, body, alert) {
-    draft.place ||= await usual(app);
+    const { place: proposed } = await app.ask("folders.results", { folders: draft.folders.map((x) => x.path) });
+    if (!draft.place || draft.place === draft.proposed) draft.place = proposed; // Other documents can lie on another drive. What the person chose stays.
+    draft.proposed = proposed;
     draft.name ||= app.t("start.place.default");
     const name = input(draft.name, { dir: "auto", maxlength: "120" }), made = el("p"), person_ = app.person ? null : input("", { autocomplete: "name", maxlength: "200" });
-    const place = chooser(app, app.t("start.place.where"), draft.place, { show: "folders", hint: app.t("start.place.hint"), changed: () => draw() });
-    const draw = () => { draft.place = place.value(); draft.name = name.value.trim(); made.replaceChildren(app.t("start.place.made"), " ", where(inside(draft.place, draft.name))); };
+    const place = chooser(app, app.t("start.place.where"), draft.place, { show: "folders", near: true, hint: app.t("start.place.hint"), changed: () => draw() });
+    const copied = clouded(app);
+    const draw = () => { draft.place = place.value(); copied.look(draft.place); draft.name = name.value.trim(); made.replaceChildren(app.t("start.place.made"), " ", where(inside(draft.place, draft.name))); };
     name.addEventListener("input", draw);
     draw();
-    put(body, text(app.t("start.place.text")), field(app.t("start.place.name"), name), place.node, made, person_ ? field(app.t("start.person.name"), person_, app.t("start.person.why")) : "");
+    put(body, text(app.t("start.place.text")), field(app.t("start.place.name"), name), place.node, copied.node, made, person_ ? field(app.t("start.person.name"), person_, app.t("start.person.why")) : "");
     return async () => {
       if (!await fits(app, alert, whole())) return false;
       if (person_?.value.trim()) Object.assign(app, await app.ask("person.set", { person: person_.value.trim() }), { language: app.language, look: app.look });
@@ -280,8 +282,8 @@ async function earlier(root, app, id) {
 
 async function example(root, app) {
   const name = input(app.t("start.example.name"), { dir: "auto", maxlength: "120" }), alert = said(), made = el("p");
-  const place = chooser(app, app.t("start.place.where"), await usual(app), { show: "folders", changed: () => draw() });
-  const draw = () => made.replaceChildren(app.t("start.place.made"), " ", where(inside(place.value(), name.value.trim())));
+  const place = chooser(app, app.t("start.place.where"), (await app.ask("folders.results")).place, { show: "folders", near: true, changed: () => draw() }), copied = clouded(app);
+  const draw = () => { copied.look(place.value()); made.replaceChildren(app.t("start.place.made"), " ", where(inside(place.value(), name.value.trim()))); };
   const act = async () => {
     const given = { place: place.value(), name: name.value, example: true };
     if (!await fits(app, alert, given)) return;
@@ -291,7 +293,7 @@ async function example(root, app) {
   };
   name.addEventListener("input", draw);
   draw();
-  put(root, title(app.t("start.example")), text(app.t("start.example.text")), muted(app.t("start.example.safe")), field(app.t("start.place.name"), name), place.node, made, alert, foot(button(app.t("start.cancel"), () => app.go("/")), primary(app.t("start.example.go"), app.attempt(act))));
+  put(root, title(app.t("start.example")), text(app.t("start.example.text")), muted(app.t("start.example.safe")), field(app.t("start.place.name"), name), place.node, copied.node, made, alert, foot(button(app.t("start.cancel"), () => app.go("/")), primary(app.t("start.example.go"), app.attempt(act))));
 }
 
 // The styles of this area hold only below its own class.
