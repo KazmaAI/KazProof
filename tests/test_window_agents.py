@@ -6,13 +6,14 @@ from pathlib import Path
 import shutil
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests"), str(ROOT / "tools")]
 
 from kazproof.app import prompting, starting
 from kazproof.interfaces import cli
-from kazproof.interfaces.window.actions import PROJECT
+from kazproof.interfaces.window.actions import PROJECT, start
 from support import prompts
 from support.browser import CHROME, Browser
 from support.window import WindowCase
@@ -178,6 +179,27 @@ class PageTests(AgentsCase):
             self.page.wait(f"{BOXES}.length === 1 && {BOXES}[0].value.includes({json.dumps(config.as_posix())})")
             self.assertEqual(self.page.js("[...document.querySelectorAll('.agents input[type=radio]')].map((x) => x.value)"), tasks)
 
+    def test_the_open_project_is_the_one_that_is_meant(self):
+        """Somebody who opens another project does not notice that the text still names the former one."""
+        shutil.copytree(self.base / "old", self.base / "other")
+        other = self.base / "other/project.toml"
+        ids = {x: self.known(x) for x in (other, self.config)}
+
+        def go(path: str) -> None:
+            self.page.js(f"location.hash = {json.dumps(path)}")
+            self.page.wait(f"location.hash === {json.dumps('#' + path)} && !document.querySelector('#page[aria-busy=true]')")
+
+        def meant(config: Path) -> None:
+            go("/agents")
+            self.page.wait(f"document.querySelector('.agents select')?.value === {json.dumps(ids[config])} && {BOXES}.length === 1 && {BOXES}[0].value.includes({json.dumps(config.as_posix())})")
+        self.show(path=f"/project/{ids[self.config]}")
+        meant(self.config)
+        go(f"/project/{ids[other]}")
+        meant(other)
+        self.page.js(f"(() => {{ const s = document.querySelector('.agents select'); s.value = {json.dumps(ids[self.config])}; s.dispatchEvent(new Event('change', {{ bubbles: true }})); }})()")
+        go("/help")
+        meant(self.config)  # What was chosen here stays until another project is opened.
+
     def test_a_release_that_is_chosen(self):
         texts = self.show()
         self.unfold()
@@ -196,6 +218,10 @@ class PageTests(AgentsCase):
         self.page.wait(f"document.querySelector('.agents details .told').innerText.includes({json.dumps(texts['agents.damaged'])})")
 
     def test_folders_without_a_project_and_an_earlier_audit(self):
+        stand = patch.object(start, "_usual", lambda: {"home": self.base / "Kim"})
+        stand.start()
+        self.addCleanup(stand.stop)
+        (self.base / "Kim").mkdir()
         texts = self.show()
         self.page.wait(f"document.querySelector('#page').innerText.includes({json.dumps(texts['agents.missing.folders'])})")
         for path in ("guide", "product"):
@@ -206,6 +232,10 @@ class PageTests(AgentsCase):
         self.assertEqual(["guide" in names[0], "product" in names[1]], [True, True])
         self.page.js("document.querySelectorAll('.agents ul.rows input[type=checkbox]')[1].click()")
         self.page.js("[...document.querySelectorAll('.agents .path input')].at(-1).id = 'place'")
+        self.assertEqual(self.page.js("document.querySelector('#place').value"), str(self.base / "Kim/KazProof"))
+        self.page.fill("#place", str(self.base / "OneDrive"))
+        cloud = json.loads((WEB / "texts/start.en.json").read_text(encoding="utf-8"))["start.place.cloud"].replace("{service}", "OneDrive")
+        self.page.wait(f"document.querySelector('.agents').innerText.includes({json.dumps(cloud)})")
         self.page.fill("#place", str(self.base))
         place = self.base / "KazProof-check"
         words = ["work", "--documents", self.base / "old/guide", "--decided-by", self.base / "old/product", "--language", "en", "--place", place, "--permissions", self.home.permissions_place(place / starting.FILE)]
