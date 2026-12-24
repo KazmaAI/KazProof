@@ -107,7 +107,7 @@ path = "C:/work/help/docs"
 | `path` | The whole path of the folder, on Windows with `/` or in single quotes | required |
 | `until` | The last day in UTC, or an exact time | no end |
 
-Nobody has to write either file by hand. `kazproof new` makes both for documents that stay where they are, and `kazproof permit` names the folders of a project that exists already, such as one that you got from somebody else or moved. It changes nothing else in the permission file.
+Nobody has to write either file by hand. `kazproof new` makes both for documents that stay where they are, and `kazproof permit` names the folders of a project that exists already, such as one that you got from somebody else or moved. It changes nothing else in the permission file, and an `until` of such a folder that is still ahead stays.
 
 ```sh
 kazproof new my-check --documents C:/work/help/docs --decided-by C:/work/policy --permissions C:/work/allowed.toml

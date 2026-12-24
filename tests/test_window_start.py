@@ -221,6 +221,27 @@ class PermitTests(FolderCase):
         self.assertEqual(self.folders(self.allowed), {"documents": new, "governing": self.rules})
         self.assertEqual(after.count("[[folder]]"), 3)  # One of them stands in a remark.
 
+    def test_a_folder_that_moved_keeps_the_end_of_its_permission(self):
+        """Nobody gets a right without an end by naming another folder. One that is over begins again, because a person says so now."""
+        new = self.base / "company/new"
+        new.mkdir()
+        text = self.allowed.read_text(encoding="utf-8")
+        for until, kept in (("2999-01-01", 2999), ("2001-01-01", None)):
+            with self.subTest(until=until):
+                first, second = text.rsplit("[[folder]]", 1)
+                self.allowed.write_text(f'{first.rstrip()}\nuntil = "{until}"\n\n[[folder]]{second}', encoding="utf-8")
+                said = self.cli("permit", self.config, "--folder", f"documents={new}", "--permissions", self.allowed)
+                ends = {x.source: x.until for x in load_permissions(self.allowed, "check", self.check).folders}
+                self.assertEqual((ends["documents"].year if ends["documents"] else None, ends["governing"]), (kept, None))
+                self.assertEqual("ends on 2999-01-01" in said, kept is not None)
+
+    def test_a_file_that_changes_meanwhile_is_not_overwritten(self):
+        text = self.allowed.read_text(encoding="utf-8")
+        with patch.object(starting, "_readable", lambda *given: self.allowed.write_text(text + "# mine\n", encoding="utf-8")):
+            self.cli("permit", self.config, "--folder", f"documents={self.docs}", "--permissions", self.allowed, code=2)
+        self.assertIn("changed by somebody else", self.stderr)
+        self.assertEqual(self.allowed.read_text(encoding="utf-8"), text + "# mine\n")
+
     def test_a_file_that_cannot_be_taken_apart_stays_as_it_is(self):
         text = f'schema = 1\nproject = "check"\nfolder = [{{ source = "documents", path = "{self.docs.as_posix()}" }}]\n'
         self.other.write_text(text, encoding="utf-8")
