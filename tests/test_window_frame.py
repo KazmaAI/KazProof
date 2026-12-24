@@ -222,7 +222,7 @@ class FrameTests(BrowserCase):
             self.assertEqual(self.page.js("[...document.querySelectorAll('h1, #side [aria-current]')].map((x) => x.innerText.trim())"), ["Help", "Help"], first)
             self.assertEqual(self.page.js("app.project + sessionStorage.getItem('project')"), "")
         self.sample(self.page, "/sample/steps")
-        self.page.js(slow % "[0, 1700]")
+        self.page.js(slow % "[0, 4000]")  # long enough for both looks below, also on a busy computer
         self.page.js("app.go('/sample/slow')")
         self.page.wait("document.querySelector('.coming')", early=True)
         self.page.js("app.go('/help')")
