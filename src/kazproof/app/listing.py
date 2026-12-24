@@ -18,13 +18,12 @@ from ..extract.languages import sought
 from ..project import Project, load_project
 from ..sources import files, git
 from ..sources.manifest import READ, UNKNOWN, Entry, Manifest, diff
-from ..storage import database
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, upcoming
 from .auditing import assessor
 from .capture import current_view, latest_snapshot, pick, read_at, unread
 from .outcome import Outcome, count
-from .workspace import located, open_store
+from .workspace import located, made, open_store
 
 SHOWN = 10  # of one list inside of an answer
 PAGE, MOST = 50, 500  # rows of one answer
@@ -305,7 +304,7 @@ def documents(config: Path, *, source: str | None = None, path: str | None = Non
         shown = [{**wire(store, x), **({"points": [p.wire for p in points if (r.named_id("source", x.source), x.path) in p.places][:MOST]} if path is not None else {})} for x in page]
         return {"documents": shown, "total": len(rows), "left": max(0, len(rows) - skip - len(page)), "counts": {k: n for k in (*STATES, CHANGED, OPEN) if (n := sum(fits(x, frozenset((k,))) for x in found))},
                 "sources": [x for x in sources(store, project, views, known, now) if x["source"] in names], "workspace": store is not None}
-    if (project.state / database.FILE).is_file():
+    if made(project):
         with open_store(project, clock=clock) as store:
             result = answer(store)
     else:

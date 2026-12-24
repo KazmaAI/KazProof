@@ -50,7 +50,7 @@ Format 5 added lookups for interface selectors and for the files behind a piece 
 
 `views/` holds the copies for [results for others](#results-for-others). They can be removed at any time and are not a part of a backup.
 
-`workspace restore --aside`, `workspace swap` and `init --aside` never remove a state. They move it beside the new one as `<state>-before-restore-N`, with the first number that is free. If the move is interrupted by an error, the former state is where it was.
+`workspace restore --aside`, `workspace swap` and `init --aside` never remove a state. They move it beside the new one as `<state>-before-restore-N`, with the first number that is free. If the move is interrupted by an error, the former state is where it was. If the computer stops between the two moves, the state stands only under its new name. Then every command says so and names `workspace swap`, which puts it back, and `init` begins nothing new without `--aside`.
 
 The event chain detects edits and gaps. It cannot detect that the newest events were cut off together with their index, unless you compare with an earlier backup, `kazproof workspace check --saved COPY`. The chain is not a signature, so somebody with write access could rebuild all of it.
 

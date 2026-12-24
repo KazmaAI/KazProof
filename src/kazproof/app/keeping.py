@@ -19,6 +19,7 @@ from .workspace import former
 
 OLD = 86400  # seconds after which nobody is at work on a half finished folder any more
 UNFINISHED = (".kazproof-restore-*", ".kazproof-init-*", ".kazproof-backup-*")  # beside the state, left by a computer that stopped
+LOST, PAST = ("missing", "damaged"), ("former", "database")  # Without a present state nobody removes what holds an earlier one.
 CONDITIONS = {"ready": "The state can be used", "missing": "There is no state yet, or it is not where the project file says", "older": "The state has an older format. kazproof workspace upgrade converts it and keeps the old database",
               "newer": "A newer release of KazProof wrote this state. Install that one", "damaged": "The state cannot be read. kazproof workspace restore --aside puts a backup in its place",
               "another": "The state belongs to another project or program"}
@@ -77,7 +78,8 @@ def status(config: Path, *, state_dir: Path | None = None, clock: Clock = system
               "last": last, "evaluated": moment, "bytes": held, "needless": rest}
     lines = [CONDITIONS[form], *([detail] if detail else []), *table([("Format", number or "unknown"), ("Database", f"{held['database']} bytes"), ("Content", f"{held['content']} bytes"), *([("Last change", f"{last['time']}  {last['actor']}  {last['operation']}")] if last else []),
                                                                      *([("Last evaluation", moment)] if moment else [])])]
-    lines += [f"Can be removed: {x['name']}  {x['bytes']} bytes, from {x['made_at'][:10]}" for x in rest]
+    offers = {"former": "Can be put back with kazproof workspace swap", "database": "Is kept until the state can be read again"} if form in LOST else {}
+    lines += [f"{offers.get(x['kind'], 'Can be removed')}: {x['name']}  {x['bytes']} bytes, from {x['made_at'][:10]}" for x in rest]
     return Outcome("workspace status", result, lines, "ok" if form == "ready" else "findings")
 
 
@@ -87,6 +89,8 @@ def tidy(config: Path, names: Iterable[str], *, state_dir: Path | None = None, c
     known = {x["name"]: x for x in _needless(project, clock())}
     if not wanted or (wrong := [x for x in wanted if x not in known]):
         raise InvalidInput(f"{wrong[0]!r} is nothing that can be removed. kazproof workspace status names what can" if wanted else "name what to remove. kazproof workspace status names what can be")
+    if (needed := [x for x in wanted if known[x]["kind"] in PAST]) and condition(project.state)[0] in LOST:
+        raise Conflict(f"the present state cannot be opened, so what is left of its history stays: {needed[0]}. Put a former state back with kazproof workspace swap, or restore a backup")
     left = []
     for name in wanted:
         kind, path = known[name]["kind"], (project.state if "/" in name or name == FOLDER else project.state.parent) / name
