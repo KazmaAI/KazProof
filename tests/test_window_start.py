@@ -686,6 +686,16 @@ class BrowserTests(PageCase):
         self.page.wait("!!document.querySelector('dialog.picker bdi[dir=ltr]')")
         self.assertRegex(self.page.js("document.querySelector('dialog.picker bdi[dir=ltr]').textContent"), "^([A-Z]:|/)")
 
+    def test_next_waits_for_the_folder_that_was_just_chosen(self):
+        """A large folder takes a moment. Whoever goes on at once is not told that no folder was chosen."""
+        self.open("/new")
+        self.press("documents.add")
+        self.page.js("(() => { const real = window.fetch; window.fetch = async (at, ...more) => { if (String(at).includes('folders.look')) await new Promise((go) => setTimeout(go, 1500)); return real(at, ...more); }; })()")
+        self.choose(self.docs)
+        self.press("next")
+        self.at("/new/decides")
+        self.says("decides.one")
+
     def test_each_step_says_what_is_missing(self):
         self.open("/new")
         self.press("next")

@@ -95,19 +95,25 @@ const pages_ = {
   documents(app, body, alert) {
     const list = el("div");
     const draw = () => list.replaceChildren(...draft.folders.map((x) => card(row(el("p", {}, where(x.path)), el("span", { class: "gap" }), link(app.t("start.remove"), () => { draft.folders = draft.folders.filter((y) => y !== x); alert.replaceChildren(); draw(); }, { "aria-label": `${app.t("start.remove")}: ${plain(x.path)}` })), holds(app, x.holds))));
+    let looking = null; // the folder that was just chosen, until it is known whether it can be used
     const add = async () => {
       const beside = (draft.folders.at(-1)?.path ?? "").replace(/[^\\/]+[\\/]*$/, ""), path = await app.pick({ title: app.t("start.documents.pick"), path: beside }); // The next folder mostly lies beside the last one, and not in it.
       if (path === null) return;
+      looking = look(path);
+      try { await looking; } finally { looking = null; }
+    };
+    const look = async (path) => {
       const found = await app.ask("folders.look", { path });
-      if (found.problem) { alert.replaceChildren(why(app, found.problem, path)); return; }
-      if (draft.folders.some((x) => x.path === found.path)) { alert.replaceChildren(why(app, "twice", found.path)); return; }
+      if (found.problem) { alert.replaceChildren(why(app, found.problem, path)); return false; }
+      if (draft.folders.some((x) => x.path === found.path)) { alert.replaceChildren(why(app, "twice", found.path)); return false; }
       draft.folders.push({ path: found.path, decides: false, language: "", holds: found });
       alert.replaceChildren();
       draw();
+      return true;
     };
     draw();
     put(body, text(app.t("start.documents.text")), muted(app.t("start.documents.safe")), list, button(app.t("start.documents.add"), app.attempt(add)));
-    return () => { if (!draft.folders.length) { alert.replaceChildren(state("error", app.t("start.documents.missing"))); return false; } return fits(app, alert, asked()); };
+    return async () => { if (looking && !await looking.catch(() => false)) return false; if (!draft.folders.length) { alert.replaceChildren(state("error", app.t("start.documents.missing"))); return false; } return fits(app, alert, asked()); };
   },
   decides(app, body, alert) {
     const boxes = draft.folders.map((x) => { const box = el("input", { type: "checkbox", checked: x.decides, on: { change: () => { x.decides = box.checked; alert.replaceChildren(); } } }); return el("label", { class: "choice" }, box, where(x.path)); });
