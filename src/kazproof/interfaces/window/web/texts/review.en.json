@@ -168,7 +168,7 @@
  "review.kind.undecided": "Compare with the evidence",
  "review.kind.comparison": "Difference between documents",
  "review.kind.uncertain": "Page compared only in part",
- "review.kind.unclassified": "Statement nobody classified",
+ "review.kind.unclassified": "Statement that may need evidence",
  "review.kind.decided": "Decision of a person",
  "review.relation.conflict": "Contradiction",
  "review.relation.outdated": "Repeats an earlier wording",

@@ -168,7 +168,7 @@
  "review.kind.undecided": "المقارنة بالأدلة",
  "review.kind.comparison": "اختلاف بين المستندات",
  "review.kind.uncertain": "صفحة قورنت جزئيًا فقط",
- "review.kind.unclassified": "عبارة لم يصنّفها أحد",
+ "review.kind.unclassified": "عبارة قد تحتاج إلى دليل",
  "review.kind.decided": "قرار شخص",
  "review.relation.conflict": "تعارض",
  "review.relation.outdated": "تكرار صياغة سابقة",
