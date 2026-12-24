@@ -70,6 +70,7 @@ h2,h3,h4{break-after:avoid}tr,pre,.warning{break-inside:avoid}.wide,pre{overflow
 
 @dataclass
 class Writer:
+    STYLE = STYLE
     document: Document
     detailed: str = ""  # the file that holds the anchors, if this one is the brief report
     note: str = ""  # the words before the number of rows that a filter leaves
@@ -152,16 +153,16 @@ class Writer:
         return (f'<fieldset><legend>{escape(words["filter"])}</legend>{"".join(controls)}</fieldset>' if controls else ""), "\n".join(rules)
 
 
-def write(document: Document, *, words: Mapping[str, str], detailed: str = "", others: Iterable[tuple[str, str, str]] = ()) -> str:
-    """`others` are further files of the same report: label, language and file name."""
-    writer = Writer(document, detailed, words["filter note"])
+def write(document: Document, *, words: Mapping[str, str], detailed: str = "", others: Iterable[tuple[str, str, str]] = (), kind: type[Writer] = Writer, above: str = "findings") -> str:
+    """`others` are further files of the same report: label, language and file name. The filters stand above the section with the anchor `above`."""
+    writer = kind(document, detailed, words["filter note"])
     controls, rules = writer.filters(words)
-    style = STYLE + rules
+    style = writer.STYLE + rules
     policy = f"default-src 'none'; style-src 'sha256-{b64encode(sha256(style.encode('utf-8')).digest()).decode()}'; base-uri 'none'; form-action 'none'"
     links = [f'<a href="{escape(file)}" hreflang="{escape(tag)}" lang="{escape(tag)}">{escape(label)}</a>' for label, tag, file in others]
     body = []
     for block in document.blocks:
-        if controls and isinstance(block, Heading) and block.anchor == "findings":
+        if controls and isinstance(block, Heading) and block.anchor == above:
             body.append(controls)
         body.append(writer.block(block))
     sections = [b for b in document.blocks if isinstance(b, Heading) and b.level == 2 and b.anchor]

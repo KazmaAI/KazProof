@@ -1,0 +1,42 @@
+schema = 1
+project = "sample-parcels"
+as_of = "2027-07-01T00:00:00Z"
+languages = ["en"]
+
+[[sources]]
+id = "policy"
+kind = "files"
+root = "policy"
+role = "obligation"
+approval = "approved"
+owner = "legal"
+
+[[sources]]
+id = "product"
+kind = "files"
+root = "product"
+role = "behavior"
+owner = "builders"
+
+[[sources]]
+id = "help"
+kind = "files"
+root = "help"
+role = "publication"
+owner = "writers"
+
+[[sources]]
+id = "drafts"
+kind = "files"
+root = "drafts"
+role = "publication"
+owner = "legal"
+readers = ["legal", "mona"]
+
+[[rules]]
+id = "terms"
+question = "obligation"
+within = "all"
+authority = ["policy"]
+targets = ["help", "drafts"]
+require_approval = true

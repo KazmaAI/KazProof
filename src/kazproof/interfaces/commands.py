@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, executing, extracting, fixing, grouping, importing, inbox, observing, reading, referencing, releasing, reporting, reviewing, sites, skills, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, executing, extracting, fixing, grouping, importing, inbox, observing, reading, referencing, releasing, reporting, reviewing, sites, skills, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome
 from ..domain import records as r
 from ..domain.errors import InvalidInput
@@ -430,6 +430,11 @@ def register(commands) -> None:
     cmd.add_argument("--kind", action="append", default=[], choices=upcoming.KINDS, help="only this kind, repeatable")
     cmd = _add(commands, "inbox", "show everything that waits for somebody, by the people who own it", lambda a: inbox.inbox(a.config, owner=a.owner, state_dir=a.state_dir), shared=True)
     cmd.add_argument("--owner", metavar="NAME", help="only what waits for this owner of sources, this side or this person")
+    cmd = _add(commands, "dashboard", "write one page about the state, the work that waits and the history",
+               lambda a: dashboard.dashboard(a.config, output=a.output, languages=a.languages, show=a.open, state_dir=a.state_dir), shared=True)
+    cmd.add_argument("--output", type=Path, metavar="DIR", help="folder for the files. Default is dashboard in the reports folder of the project")
+    cmd.add_argument("--in", dest="languages", action="append", default=[], choices=reporting.LANGUAGES, help="language of the page, repeatable. Default is en")
+    cmd.add_argument("--open", action="store_true", help="show the page in your browser")
     cmd = _add(commands, "explain", "show passages, evidence, alternatives and history of one statement",
                lambda a: auditing.explain(a.config, a.id, as_of=a.as_of, state_dir=a.state_dir), shared=True)
     cmd.add_argument("id", help="claim, occurrence, decision or finding")

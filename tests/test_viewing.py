@@ -61,7 +61,7 @@ class ViewCase(WithheldCase):
         """Every command that takes --as."""
         c, who = self.config, [x for n in names for x in ("--as", n)]
         return {"sources": ("sources", c, *who), "entries": ("sources", c, "--entries", *who), "statements": ("statements", c, *who), "read": ("read", c, "wiki", "keep.md", *who), "review list": ("review", "list", c, *who),
-                "group list": ("group", "list", c, "--all", *who), "fix list": ("fix", "list", c, "--all", *who), "next": ("next", c, "--limit", "10", *who), "inbox": ("inbox", c, *who), "report": ("report", c, *who),
+                "group list": ("group", "list", c, "--all", *who), "fix list": ("fix", "list", c, "--all", *who), "next": ("next", c, "--limit", "10", *who), "inbox": ("inbox", c, *who), "dashboard": ("dashboard", c, "--output", self.base / f"page-{'-'.join(names)}", *who), "report": ("report", c, *who),
                 "baseline list": ("baseline", "list", c, *who), "uses": ("uses", c, "product/limits.json", "--related", *who)}
 
     def said(self, *names: str) -> dict[str, str]:
@@ -147,12 +147,14 @@ class SightTests(ViewCase):
                 told["open"] = [x for x in told["open"] if x["detail"] != "withheld"]
                 told["totals"] = [x for x in told["totals"] if x["table"] != "open"]
             text = json.dumps(found.get("result", found), indent=1, sort_keys=True, ensure_ascii=False)
-            return Counter(x.strip(" ,") for x in re.sub(r'"(run|snapshot):[0-9a-f]+"|"\d{4}-\d\d-\d\dT[\d:]+Z"|"[0-9a-f]{64}"|"content:[0-9a-f]+"', '"X"', text).splitlines())
+            return Counter(x.strip(" ,") for x in re.sub(r'"(run|snapshot):[0-9a-f]+"|"\d{4}-\d\d-\d\dT[\d:]+Z"|"[0-9a-f]{64}"|"content:[0-9a-f]+"|"bytes": \d+', '"X"', text).splitlines())
         gap = {'"detail": "some documents may not be read, and nothing that rests on them is shown"', '"reason": "withheld"', '"source": "wiki"', '"subject": "wiki"', '"completeness": "partial"', '"complete": false', '"gaps": 1', '"gaps": ['}
         for name, words in self.shared("support").items():
             with self.subTest(name):
-                mine, other = (plain(case.cli(*words[:1], *(case.config if x == self.config else x for x in words[1:]), "--json", code=(0, 1, 2, 3))) for case in (self, twin))
+                mine, other = (plain(case.cli(*words[:1], *(case.base / x.relative_to(self.base) if isinstance(x, Path) else x for x in words[1:]), "--json", code=(0, 1, 2, 3))) for case in (self, twin))
                 self.assertEqual({x for x in mine - other if x not in "[]{}" and x not in gap}, set())
+        mine, other = (Counter(re.findall(r">([^<>]+)<", (case.base / "page-support" / "dashboard.en.html").read_text(encoding="utf-8"))) for case in (self, twin))
+        self.assertEqual((set(mine - other), set(other - mine)), ({"1/2", "in part"}, {"2/2", "complete"}))
 
     def test_what_is_wrong_for_one_can_be_open_for_another(self):
         """The answer rests only on what somebody may read. Without the setting nobody can say that the page is wrong."""
@@ -383,13 +385,15 @@ class WholeSourceTests(ProjectCase):
         text = self.config.read_text(encoding="utf-8")
         self.assertEqual(text.count('id = "site"\n'), 1)
         self.config.write_text(text.replace('id = "site"\n', 'id = "site"\nreaders = ["web"]\n'), encoding="utf-8")
+        (self.config.parent / "product" / "settings.toml").write_text("[retention]\ndays = 14\n", encoding="utf-8")
         for step in (("init", self.config), ("snapshot", self.config), ("claims", self.config, self.config.parent / "claims.toml"), ("audit", self.config)):
             self.cli(*step, code=None)
         for name, seen in (("web", True), ("writer", False)):
             for command in ("report", "next", "inbox", "sources"):
                 with self.subTest(command, name=name):
                     told = self.cli(command, self.config, "--json", "--as", name, code=None)
-                    self.assertEqual('site/' in told or '"site"' in told, seen and command in ("report", "sources"))  # Nothing waits for it.
+                    self.assertEqual('site/' in told or '"site"' in told, seen and command != "inbox")  # The inbox names the first place and counts the others.
+        self.assertEqual([self.run_json("inbox", self.config, "--as", name, code=None)["result"]["items"][0]["places"] for name in ("web", "writer")], [6, 3])  # Three languages, each with a page of the guide and one of the site.
 
 
 class AccessTests(ViewCase):

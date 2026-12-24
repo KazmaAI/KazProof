@@ -15,12 +15,13 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import findings
+from kazproof.app import findings, upcoming
+from kazproof.app.approving import LABELS
 from kazproof.compare.catalogs import compare_catalogs
 from kazproof.domain import records as r
 from kazproof.evidence.comparisons import IMPACT
 from kazproof.extract.catalogs import Message, Messages
-from kazproof.report import document as d, html, markdown, pages, texts, view
+from kazproof.report import board, document as d, html, markdown, pages, texts, view
 from kazproof.report.compose import Composer, anchor
 from kazproof.report.machine import visible
 from kazproof.report.select import select
@@ -440,14 +441,14 @@ class WordTests(unittest.TestCase):
         self.assertNotEqual(compare_catalogs(english, arabic, ("en", "ar")).points, ())
 
     def test_no_word_is_left_over_or_missing(self):
-        code = "".join((ROOT / "src/kazproof/report" / name).read_text(encoding="utf-8") for name in ("compose.py", "pages.py", "texts.py", "pdf.py", "xlsx.py", "change.py"))
+        code = "".join((ROOT / "src/kazproof/report" / name).read_text(encoding="utf-8") for name in ("compose.py", "pages.py", "texts.py", "pdf.py", "xlsx.py", "change.py", "board.py"))
         for name in texts.TEXTS:
             self.assertGreater(len(re.findall(f'"{re.escape(name)}"', code)), 1, name)
         for first, second in texts.TEXTS.values():
             self.assertEqual(Counter(re.findall(r"\{\w+\}", first)), Counter(re.findall(r"\{\w+\}", second)))
 
     def test_every_value_has_a_name(self):
-        for group, values in (("owner", r.OWNERS), ("severity", r.SEVERITIES), ("status", r.STATUSES), ("question", r.QUESTIONS), ("role", r.QUESTIONS), ("since", view.SINCE), ("open", view.OPEN_KINDS), ("settles", view.OPEN_KINDS), ("action", r.OWNERS)):
+        for group, values in (("owner", r.OWNERS), ("severity", r.SEVERITIES), ("status", r.STATUSES), ("question", r.QUESTIONS), ("role", r.QUESTIONS), ("since", view.SINCE), ("work", upcoming.KINDS), ("side", (board.REVIEW,)), ("kept", ("audit", *LABELS)), ("kept standing", ("current", "expired", "superseded", "revoked")), ("open", view.OPEN_KINDS), ("settles", view.OPEN_KINDS), ("action", r.OWNERS)):
             self.assertEqual(set(texts.VALUES[group]), set(values), group)
         used = {kind for sentences in IMPACT.values() for kind in sentences if kind}
         for file in (ROOT / "src/kazproof/compare").glob("*.py"):

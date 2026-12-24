@@ -144,7 +144,16 @@ def workspace_main(args: argparse.Namespace) -> int:
         emit(json.dumps(outcome.envelope(), ensure_ascii=False, sort_keys=True))
     else:
         emit("\n".join(map(printable, outcome.lines)))
+    if outcome.opens:
+        show(outcome.opens)
     return outcome.exit_code
+
+
+def show(path: Path) -> None:
+    """Open a file that was just written, in the browser of this person. Only because they asked with --open."""
+    import webbrowser
+    if not webbrowser.open(path.resolve().as_uri()):
+        print(printable(f"kazproof: no browser could be started, open {path.name} yourself"), file=sys.stderr)
 
 
 def parse(root: argparse.ArgumentParser, argv: list[str] | None) -> argparse.Namespace:

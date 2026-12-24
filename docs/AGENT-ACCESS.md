@@ -156,6 +156,8 @@ Each tool runs exactly this command, so the result is the one that `--json` prin
 
 One server serves one project. An agent cannot name another project, another state folder or a permission file, so nothing here reaches a network, asks a model or executes an example.
 
+If the agent works for somebody who may not read everything, start the server with their names: `kazproof agent serve project.toml --as kim --as writers`. Every answer is then [decided without the rest](TEAM.md#3-give-everybody-only-what-they-may-read). `impact` is not offered in that case, because it reads the sources themselves.
+
 ## 4. Or give it instructions
 
 An agent that can run commands needs no server. This writes a folder in the open format for agent skills, with instructions in `SKILL.md` and a list of all fields:

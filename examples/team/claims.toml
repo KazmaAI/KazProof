@@ -1,0 +1,21 @@
+schema = 1
+
+[[selectors]]
+id = "tracking"
+source = "product"
+path = "settings.toml"
+key = "tracking.keep_days"
+
+[[claims]]
+id = "tracking"
+text = "The position of a parcel is kept for 90 days."
+subject = "tracking.keep_days"
+operator = "eq"
+value = 90
+unit = "day"
+question = "behavior"
+evidence = ["tracking"]
+
+[[claims.occurrences]]
+source = "help"
+path = "tracking.md"
