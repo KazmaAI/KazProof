@@ -807,6 +807,22 @@ class PageTests(CorrectCase):
         self.assertEqual(place["words"], "A file <b>of any kind</b> has at most 20 MB.")
         self.calm()
 
+    def test_a_new_name_beside_words_that_were_typed(self):
+        """What somebody typed stays, and the sentence that names the writer follows the name."""
+        fix, page = self.fix("MB"), self.page
+        for language, saved in (("en", "What you typed is still here."), ("ar", "ما كتبته ما زال هنا.")):
+            self.home.set(person="Lee", language=language)
+            self.open(f"/fix/{fix['id']}")
+            self.assertIn("Lee", page.text(".content [data-person]"))
+            page.fill(".item textarea", "Words of my own")
+            page.click("#own")
+            page.fill("#person", "Rana <b>")
+            self.says("Rana <b>")
+            self.assertNotIn("Lee", page.text(".content [data-person]"))
+            self.assertIn(saved, page.text("#said"))
+            self.assertEqual(page.js("document.querySelector('.item textarea').value"), "Words of my own")
+            self.calm()
+
     def test_choosing_from_the_list(self):
         self.fix()
         self.open()

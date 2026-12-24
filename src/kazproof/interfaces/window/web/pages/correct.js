@@ -81,7 +81,8 @@ function unnamed(app) {
   return el("div", {}, state("warn", app.t("correct.name.title")), muted(app.t("correct.name.why")),
     decision(app, { fields: [field(app.t("correct.name.field"), name)], needs: [name], label: app.t("correct.save"), act: () => app.settings({ person: name.value.trim() }) }));
 }
-const elsewhere = (app, told) => el("div", {}, state("off", app.t(told)), muted(app.t("correct.other.how", { person: app.person })));
+const acting = (app, key) => el("p", { class: "muted", data: { person: key } }, app.t(key, { person: app.person })); // The frame writes it anew if the name changes while something is typed here.
+const elsewhere = (app, told) => el("div", {}, state("off", app.t(told)), acting(app, "correct.other.how"));
 
 // The difference --------------------------------------------------------------------------------------------------
 
@@ -248,9 +249,9 @@ async function going(app, name, given, told) {
   after(app, at(app, "fix", fix.id), name === "applied" ? "correct.done.applied" : "correct.done.propose");
 }
 // The documents were changed without a correction from here. Whoever says so counts as the writer.
-const already = (app, cause, main = true) => el("div", {}, muted(app.t("correct.already.how", { person: app.person })), decision(app, { label: app.t("correct.already.do"), main, act: () => going(app, "applied", { id: cause.id }, "correct.doing.look") }));
+const already = (app, cause, main = true) => el("div", {}, acting(app, "correct.already.how"), decision(app, { label: app.t("correct.already.do"), main, act: () => going(app, "applied", { id: cause.id }, "correct.doing.look") }));
 function prepare(app, cause, first = true) {
-  return el("div", {}, muted(app.t("correct.prepare.duty", { person: app.person })),
+  return el("div", {}, acting(app, "correct.prepare.duty"),
     decision(app, { label: app.t(cause.fix ? "correct.prepare.again" : "correct.prepare"), main: first, act: () => going(app, "propose", { cause: cause.id }, "correct.doing.propose") }),
     first && details(app.t("correct.already"), already(app, cause, false)));
 }
@@ -312,7 +313,7 @@ async function oneFix(root, app, id) {
   const texts = new Map(); // the words that this person writes for single places
   const trial = ["proposed", "approved", "rejected"].includes(fix.status), free = step !== "done" && app.person && ["proposed", "failed", "reopened", "rejected"].includes(fix.status);
   root.append(el("section", {}, head(app.t("correct.change")), said(app, known, fix.summary), many(app, alike(fix.places), (x) => place(app, x, free ? texts : null, trial, cause.members, known))));
-  if (free && fix.places.some((x) => x.passage)) root.append(card(muted(app.t("correct.own.duty", { person: app.person })), decision(app, { label: app.t("correct.own.do"), main: false, act: async () => {
+  if (free && fix.places.some((x) => x.passage)) root.append(card(acting(app, "correct.own.duty"), decision(app, { label: app.t("correct.own.do"), main: false, act: async () => {
     const written = [...texts].map(([ident, box]) => ({ place: ident, box })).filter((x) => x.box.value.trim() && x.box.value !== x.box.dataset.passage).map((x) => ({ place: x.place, text: x.box.value }));
     if (!written.length) throw new Missing(app.t("correct.own.none"));
     await run(app, "propose", { cause: cause.id, words: written }, "correct.doing.propose");
@@ -372,7 +373,7 @@ function approval(app, fix, here, again) {
 
 function applying(app, fix, here, left = true) {
   const steps = ["one", "two", "three"].map((x) => el("li", {}, app.t(`correct.apply.${x}`))), [bad, asked] = why(app);
-  return el("div", {}, never(app), left ? el("ol", {}, steps) : null, Object.keys(fix.patches).length ? row(download(app, fix), el("span", { class: "muted" }, app.t("correct.download.about"))) : null, muted(app.t("correct.apply.duty", { person: app.person })),
+  return el("div", {}, never(app), left ? el("ol", {}, steps) : null, Object.keys(fix.patches).length ? row(download(app, fix), el("span", { class: "muted" }, app.t("correct.download.about"))) : null, acting(app, "correct.apply.duty"),
     decision(app, { label: app.t("correct.apply.do"), act: async () => {
       const done = await run(app, "applied", { id: fix.id }, "correct.doing.look");
       results.set(fix.id, done.outcome.result.fix);
