@@ -263,7 +263,7 @@ VALUES = {
              "unread": ("Parts that could not be examined", "أجزاء تعذّر فحصها"), "gap": ("Sources and files that were not captured", "مصادر وملفات لم تُلتقط"), "duty": ("Obligations nobody compared with the product", "التزامات لم يقارنها أحد بالمنتج")},
     "settles": {"recheck": ("The evidence behind an earlier answer changed. Somebody has to decide again.", "تغيّر الدليل الذي استندت إليه إجابة سابقة. يجب أن يبتّ شخص فيها من جديد."),
                 "undecided": ("Read the evidence and record an answer.", "اقرأ الأدلة وسجّل إجابة."), "insufficient": ("Name evidence that answers the question, or record an answer.", "حدّد دليلًا يجيب عن السؤال، أو سجّل إجابة."),
-                "partial": ("Read what was not compared and record an answer.", "اقرأ ما لم يُقارَن وسجّل إجابة."), "comparison": ("Accept or dismiss the difference.", "اقبل الاختلاف أو استبعده."),
+                "partial": ("Read what was not compared and record an answer.", "اقرأ ما لم يُقارَن وسجّل إجابة."), "comparison": ("Confirm or dismiss the difference.", "أكّد الاختلاف أو استبعده."),
                 "unlinked": ("Link evidence, or say that none is needed.", "اربط دليلًا، أو بيّن أنه لا حاجة إليه."), "unclassified": ("Say what kind of statement it is.", "بيّن نوع العبارة."),
                 "place": ("Confirm that the statement is gone, or name its new place.", "أكّد أن العبارة أُزيلت، أو حدّد موضعها الجديد."), "evidence": ("Name other evidence, or restore what was removed.", "حدّد دليلًا آخر، أو أعد ما أُزيل."),
                 "undocumented": ("Describe the name, or list it as internal.", "اشرح الاسم، أو أدرجه ضمن الأسماء الداخلية."), "unread": ("See the reason of each line.", "راجع السبب المذكور في كل سطر."),

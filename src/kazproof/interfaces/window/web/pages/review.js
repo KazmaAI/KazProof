@@ -121,7 +121,7 @@ const isOutdated = (answer) => answer.diagnostics.some((x) => x.reason === "outd
 function stale(app, answer, after) {
   if (!isOutdated(answer)) return [];
   const t = app.t;
-  return [el("div", { class: "card review-note" }, state("warn", t("review.outdated")), text(t("review.outdated.about")), row(button(t("review.again"), app.attempt(async () => { await app.start("review.check", { project: app.project }, { title: t("review.checking") }); await after(); }))))];
+  return [el("div", { class: "card review-note" }, state("off", t("review.outdated")), text(t("review.outdated.about")), row(button(t("review.again"), app.attempt(async () => { await app.start("review.check", { project: app.project }, { title: t("review.checking") }); await after(); }))))];
 }
 const person = (app, name) => (name && name !== "operator" ? words(name) : app.t("review.nobody"));
 
@@ -152,6 +152,7 @@ async function piece(root, app, ident, chosen, kept = null) {
   if (now.answers.includes(kept?.name)) take(kept.name, kept.values);
 }
 
+const isGoing = (now) => now.kind === "finding" && ["confirmed", "corrected"].includes(now.state); // It is decided, and what is left happens elsewhere.
 // What the person has to know before anything else: somebody was faster, it is over, or it was answered.
 function news(app, now, chosen, kept) {
   const t = app.t, found = [], last = now.history.find((x) => x.person), said = (by, when, reason) => [text([person(app, by), " · ", when ? app.time(when) : ""]), reason ? quote(reason) : null];
@@ -159,6 +160,7 @@ function news(app, now, chosen, kept) {
   if (now.state === "closed") found.push(el("div", { class: "card review-note" }, state("off", t(now.kind === "finding" ? "review.over" : "review.replaced")), now.newer.length ? row(now.newer.slice(0, 5).map((x) => to(t("review.newer"), pieceAt(app, x, chosen)))) : null));
   else if (now.kind === "recheck" && now.decided) found.push(el("div", { class: "card review-note" }, state("warn", t("review.earlier", { verdict: t(`review.verdict.${now.verdict}`) })), ...said(now.decided.by, now.decided.at, now.decided.reason)));
   else if (now.state !== "waiting" && last && !kept?.changed) found.push(el("div", { class: "card review-note" }, state("ok", t(now.kind === "comparison" ? `review.done.${now.status}` : now.kind === "finding" ? `review.status.${now.status}` : now.verdict ? `review.verdict.${now.verdict}` : `review.sort.${now.status}`)), ...said(last.actor, last.at, last.reason), now.until ? muted(t("review.until", { date: now.until.slice(0, 10) })) : null));
+  if (isGoing(now)) found.push(el("div", { class: "card review-note" }, text(t(`review.goes.${now.state}`)), row(to(t("review.goes"), `/project/${app.project}/correct${now.cause ? `/cause/${now.cause.id}` : ""}`))));
   return found;
 }
 function why(app, now, whole) {
@@ -252,7 +254,7 @@ function decision(root, app, now, { chosen, at, before, after, again, outdated }
   };
   const refused = new Map(); // each reason once, with everything that it stands in the way of
   for (const [x, reason] of Object.entries(now.refused).sort(([x], [y]) => ORDER.indexOf(x) - ORDER.indexOf(y))) refused.set(reason, [...(refused.get(reason) ?? []), t(`review.say.${x}`)]);
-  const node = el("section", { class: "review-decide", "aria-label": t("review.decision") }, head(t("review.decision")), all.length ? [text(t(`review.settles.${over ? "decided" : now.kind === "comparison" && !now.answers.includes("accept") && now.state === "waiting" ? "alone" : now.kind}`)), el("div", { class: "review-answers" }, main.map((x, n) => one(x, n + 1))),
+  const node = el("section", { class: "review-decide", "aria-label": t("review.decision") }, head(t("review.decision")), all.length ? [text(t(`review.settles.${over || isGoing(now) ? "decided" : now.kind === "comparison" && !now.answers.includes("accept") && now.state === "waiting" ? "alone" : now.kind}`)), el("div", { class: "review-answers" }, main.map((x, n) => one(x, n + 1))),
     apart.length ? details(t("review.otheranswers"), el("div", { class: "review-answers" }, apart.map((x, n) => one(x, main.length + n + 1)))) : null] : text(t(now.state === "closed" || !refused.size ? "review.noanswers" : outdated ? "review.blocked" : "review.barred")), form,
     refused.size ? details(t("review.refused"), muted(t("review.words")), el("ul", {}, [...refused].map(([reason, names]) => el("li", {}, el("strong", {}, names.join(app.language === "ar" ? "، " : ", ")), own(reason))))) : null);
 
