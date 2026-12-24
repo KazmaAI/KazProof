@@ -232,16 +232,31 @@ class ElsewhereTests(WindowCase):
     def test_with_and_without_the_permission(self):
         self.allow()
         self.job("results.check", project=self.id)
-        self.write("docs/keep.md", "# Keep\n\nRecords are kept for 31 days.\n")
+        self.write("docs/keep.md", "# Keep\n\nRecords are kept for 31 days.\n")  # of the same size, so only its time tells that it is another one
         told = self.ask("results.status", project=self.id, now=True)["result"]
         self.assertEqual((told["now"]["files"], told["now"]["not_asked"], told["next"]), ({"changed": 1}, [], "check"))
         self.assertEqual(self.ask("results.documents", project=self.id, now=True, states=["changed"])["result"]["total"], 1)
         console = json.loads(self.cli("status", self.config, "--now", "--permissions", self.allowed, "--json", code=None))["result"]
         self.assertEqual({k: v for k, v in told.items() if k not in STAMPS}, {k: v for k, v in console.items() if k not in STAMPS})
+        self.write("docs/keep.md", "# Keep\n\nRecords are kept for 30 days.\n")
+        self.assertEqual(self.ask("results.status", project=self.id, now=True)["result"]["now"]["files"], {})
         self.allowed.unlink()
         told = self.ask("results.status", project=self.id, now=True)["result"]
         self.assertEqual((told["now"]["files"], sorted(told["now"]["not_asked"])), ({}, ["docs", "rules"]))
         self.assertTrue(told["waiting"]["total"], "what is stored is still shown")
+
+
+    def test_a_decision_asks_for_a_check(self):
+        """Only the next check tells what follows from it, and until then nobody hears that nothing is left."""
+        self.allow()
+        self.job("results.check", project=self.id)
+        self.assertEqual(self.ask("results.status", project=self.id)["result"]["next"], "review")
+        self.cli("review", "accept", self.config, "--relation", "conflict", "--reason", "The same records", "--actor", "rana", code=None)
+        told = self.ask("results.status", project=self.id)["result"]
+        self.assertEqual((told["waiting"]["total"], told["outdated"], told["next"]), (0, ["statements"], "check"))
+        self.job("results.check", project=self.id)
+        told = self.ask("results.status", project=self.id)["result"]
+        self.assertEqual((told["outdated"], told["next"], told["waiting"]["findings"]), ([], "review", 1))
 
 
 class StopTests(ResultCase):
@@ -304,6 +319,14 @@ class DocumentTests(ResultCase):
         self.assertEqual({x["path"] for x in self.ask_("documents", states=["refused", "unknown"])["result"]["documents"]}, {"en/half.md", "en/notes.zzz", "en/scan.pdf", "en/office.docx"})
         for row in self.ask_("documents", states=["refused"])["result"]["documents"]:
             self.assertTrue(row["why"][0]["detail"], row)
+
+    def test_a_file_that_was_never_opened_has_its_reason(self):
+        self.write("project.toml", self.config.read_text(encoding="utf-8").replace('root = "help"', 'root = "help"\nmax_file_bytes = 3000'))
+        self.write("help/en/long.md", "# Long\n\n" + "A card costs 7 euros. " * 200)
+        self.check()
+        told = self.ask_("documents", states=["refused"])["result"]["documents"]
+        self.assertEqual([(x["path"], x["why"]) for x in told], [("en/long.md", [{"at": "", "reason": "too_large", "detail": "limit 3000 bytes"}])])
+        self.assertIn("long.md", [x["path"].rpartition("/")[2] for x in self.status()["listed"]])
 
     def test_one_page_after_the_other(self):
         for n in range(23):
@@ -518,9 +541,16 @@ class PageTests(ResultCase):
 
     def setUp(self):
         super().setUp()
+        self.addCleanup(self.answered)
         self.page = Browser()
         self.addCleanup(self.page.__exit__, None, None, None)
         self.addCleanup(self.fine)
+
+    def answered(self) -> None:
+        """The browser is gone. What it asked last may still read the project, whose folder is removed next."""
+        for thread in threading.enumerate():
+            if "process_request_thread" in thread.name:
+                thread.join(30)
 
     def fine(self) -> None:
         self.assertEqual(self.page.errors, [])
