@@ -119,11 +119,17 @@ function answer(app, seen, act) {
 
 const dated = (app, seen) => check(app.t("results.today"), today, (on) => { today = on; }, mix(app, "results.today.about", { day: day(seen.as_of) }, { class: "below" }, "span"));
 
+// Findings are listed until somebody verified their correction. These are the ones that nobody has decided yet.
+const undecided = (waits) => waits.findings - waits.correct - waits.corrected;
+
 // Why a check is not complete. Each line is a number, and none of them says that something is wrong.
 function open(app, seen) {
   const { standing: found, files, waiting: waits } = seen;
   const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], [waits.corrected, "corrected"], ...REASONS.map((x) => [found[x], x])].filter(([n]) => n);
-  return lines.length ? el("div", {}, text(app.t("results.incomplete")), list(lines.map(([n, key]) => counted(app, `results.incomplete.${key}`, n)))) : null;
+  const kinds = { findings: undecided(waits), differences: waits.kinds.comparison ?? 0 };
+  kinds.questions = waits.decide - kinds.findings - kinds.differences;
+  const of = Object.values(kinds).filter((n) => n > 0).length > 1 ? muted(app.t("results.incomplete.open.of", Object.fromEntries(Object.entries(kinds).map(([k, n]) => [k, app.number(Math.max(0, n))])))) : null;
+  return lines.length ? el("div", {}, text(app.t("results.incomplete")), list(lines.map(([n, key]) => [counted(app, `results.incomplete.${key}`, n), key === "open" ? of : null]))) : null;
 }
 
 function waiting(app, seen) {
@@ -134,7 +140,7 @@ function waiting(app, seen) {
   const part = (key, count, rows, more) => el("div", { class: "results-part" }, el("h3", {}, counted(app, key, count)), rows, more);
   const numbers = (group, entries) => el("dl", { class: "results-numbers" }, entries.map(([k, n]) => el("div", {}, el("dt", {}, app.t(`results.${group}.${k}`)), el("dd", {}, app.number(n)))));
   return card(head(app.t("results.waits")),
-    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), [found.correct ? text(counted(app, "results.incomplete.correct", found.correct)) : null, found.corrected ? text(counted(app, "results.incomplete.corrected", found.corrected)) : null, causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null]) : null,
+    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), [found.correct || found.corrected ? text(counted(app, "results.findings.open", undecided(found))) : null, found.correct ? text(counted(app, "results.incomplete.correct", found.correct)) : null, found.corrected ? text(counted(app, "results.incomplete.corrected", found.corrected)) : null, causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null]) : null,
     found.kinds.comparison ? part("results.differences", found.kinds.comparison, numbers("relation", Object.entries(found.relations))) : null,
     asked.length ? part("results.questions", asked.reduce((a, [, n]) => a + n, 0), numbers("kind", asked)) : null,
     row(found.decide ? to(app.t("results.review"), place.review(app)) : null, found.correct || found.corrected ? to(app.t("results.correct"), place.correct(app)) : null));

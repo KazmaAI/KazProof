@@ -814,6 +814,24 @@ class PageTests(ResultCase):
         self.assertIn("Go to the corrections", self.page.text(PAGE))
         self.assertNotIn("Show what waits", self.page.text(PAGE))
 
+    def test_findings_that_wait_are_named_apart_from_the_corrections(self):
+        for n in range(3):
+            self.write(f"help/en/more-{n}.md", f"# Borrow a book\n\nReturn a book within {40 + n} days.\n")
+        self.check()
+        items = self.ask("review.list", project=self.id, limit=200)["result"]["items"]
+        found = [x["id"] for x in items if x["kind"] == "finding"]
+        self.assertGreater(len(found), 1)
+        self.cli("review", "triage", self.config, found[0], "--status", "triaged", "--reason", "Seen", "--actor", "rana")
+        waits = self.status()["waiting"]
+        open_, differences = waits["findings"] - waits["correct"] - waits["corrected"], waits["kinds"]["comparison"]
+        self.assertGreater(min(open_, differences, waits["correct"]), 0)
+        others = waits["decide"] - open_ - differences
+        for language, part, above in (("en", "Findings waiting for a decision: {}", "Of these, findings: {}, differences: {}, other questions: {}"), ("ar", "الملاحظات التي تنتظر قرارًا: {}", "منها الملاحظات: {}، والاختلافات: {}، والأسئلة الأخرى: {}")):
+            self.home.set(language=language)
+            self.visit(anew=True)
+            self.assertIn(part.format(open_), self.page.text(PAGE).splitlines())
+            self.assertIn(above.format(open_, differences, others), self.page.text(PAGE).splitlines())
+
     def hurt(self) -> None:
         self.write("help/en/evil.md", f"# {HOSTILE}\n\nReturn a <b>book</b> within 45 days.\n\nThe {LONG} is \u202egnol\u202c for 3 days.\n")
         self.write("help/en/\u202efdp.md", "# Turned\n\nReturn a book within 46 days.\n")
