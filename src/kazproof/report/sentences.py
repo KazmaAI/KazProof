@@ -58,7 +58,7 @@ REFUSALS = {
     "{x} changed after the correction was recorded. Whoever changed it records that with kazproof fix applied": "تغيّر «{0}» بعد تسجيل التصحيح. على من غيّره أن يسجّل ذلك أولًا.",
     "{id} {x}, reading it does not change that": "لا يغيّر الاطلاع على هذا الموضع شيئًا في حالته.",
     # Why no rule can write a sentence
-    "{x} the former text, so the claim has to be divided": "ما زالت مواضع أخرى تذكر النص السابق. لذلك يجب تقسيم العبارة في ملف العبارات.",
+    "{others} the former text, so the claim has to be divided": "ما زالت مواضع أخرى تذكر النص السابق، وعددها: {0}. لذلك يجب تقسيم العبارة في ملف العبارات.",
     "the places do not say the same afterwards": "لا تقول المواضع الشيء نفسه بعد التغيير",
     "the evidence shows no single number": "لا يذكر الدليل رقمًا واحدًا واضحًا",
     "the sentence states no single number": "لا تذكر الجملة رقمًا واحدًا واضحًا",
@@ -121,6 +121,8 @@ REFUSALS = {
     "{id} has no evidence for {x}": "لا يوجد دليل لـ {0} عن هذا السؤال.",
     "name a finding, comparison, decision, statement or recheck, {id} is a {kind}": "تعذّر عرض هذا هنا، لأنه {1}.",
     "{id} stands in no document any more": "لم تعد {0} موجودة في أي مستند.",
+    "{id} changed since you looked at it, by {x} on {when} UTC{told}. Nothing was recorded, look at it again": "غيّر «{1}» {0} بعد أن فتحتَ هذه الصفحة، بتاريخ {2}{3}. لم يُسجَّل شيء. افتح الصفحة من جديد.",
+    "a conflict needs at least two evidence revisions": "لا تتعارض الأدلة إلا إذا كان لها موضعان على الأقل.", "a {name} verdict needs positive evidence": "لا يمكن اختيار هذه الإجابة دون دليل.",
     # Suggestions of a model
     "{id} has no answer. {x}": "لا توجد إجابة في هذا الاقتراح. {1}",
     "a model cannot agree with itself, a person has to decide": "لا يستطيع نموذج أن يوافق على اقتراحه. يجب أن يقرر شخص.",
@@ -185,6 +187,13 @@ REFUSALS = {
     "the permission file was changed by somebody else at the same time. Nothing was written, try again": "غيّر شخص آخر ملف الأذونات في الوقت نفسه. لم يُكتب شيء. حاول مرة أخرى.",
     "this permission file is written in a way that only you can change. Write the folders into it yourself": "كُتب ملف الأذونات بطريقة لا يستطيع KazProof تغييرها. اكتب المجلدات فيه بنفسك.",
     "cannot read the permission file": "تعذّرت قراءة ملف الأذونات.",
+    # The place where KazProof stores its data
+    "another program is using this workspace. Close it there, or wait until it has ended, and try again": "يستخدم برنامج آخر بيانات هذا المشروع الآن. أغلقه أو انتظر حتى ينتهي، ثم حاول مرة أخرى.",
+    "another process is writing to this workspace, try again": "يكتب برنامج آخر في بيانات هذا المشروع الآن. حاول مرة أخرى.",
+    "{x} is already running in another window or for another program. Wait until it has ended, or stop it there": "هذا العمل جارٍ في نافذة أخرى أو في برنامج آخر. انتظر حتى ينتهي أو أوقفه هناك.",
+    "no workspace found, run kazproof init first": "لم يُفحص هذا المشروع بعد. ابدأ الفحص في النظرة العامة أولًا.", "workspace format {n} needs kazproof workspace upgrade": "كتب إصدار أقدم من KazProof بيانات هذا المشروع. حدّثها في «العناية بالمشروع» أولًا.",
+    "workspace format {n} is newer than this release ({n})": "كتب إصدار أحدث من KazProof بيانات هذا المشروع. استخدم ذلك الإصدار.", "{id} does not exist in this workspace": "لم يعد هذا موجودًا في المشروع.",
+    "the project file is not there any more": "لم يعد ملف المشروع موجودًا في مكانه.", "the permission file belongs to another project, this one is {x}": "يخص ملف الأذونات مشروعًا آخر، وهذا المشروع هو «{0}».", "source {x} directory is missing or unreadable": "مجلد المصدر «{0}» غير موجود أو تتعذّر قراءته.",
     # The window itself
     "no browser could be started": "تعذّر تشغيل متصفح على هذا الجهاز.",
     "KazProof runs already and gives no answer. Wait two minutes and start it again. If that does not help, sign out of the computer and in again": "KazProof يعمل من قبل ولا يستجيب. انتظر دقيقتين ثم شغّله من جديد. وإن لم يفد ذلك، فسجّل الخروج من الجهاز ثم الدخول إليه.",

@@ -129,6 +129,28 @@ def _record(text: str) -> str:
     return RECORDS.get(text.partition(":")[0], "هذا")
 
 
+# What is true at the places of a correction. `app/proving.py` and `app/verifying.py` write these after a number.
+RESULTS = {r"places? (?:is|are) right now": "المواضع الصحيحة الآن", r"places? no longer says? it": "المواضع التي لم تعد تقول ذلك", r"places? (?:was|were) changed and (?:is|are) still wrong": "المواضع التي تغيّرت وما زالت خاطئة", r"places? still ha(?:s|ve) the former state": "المواضع الباقية على حالها السابقة",
+           r"places? ha(?:s|ve) to follow in the file of claims": "المواضع التي تنتظر تغيير ملف العبارات", r"places? (?:is|are) no longer read": "المواضع التي لم تعد تُقرأ", r"places? rests? on somebody who made the correction": "المواضع التي تستند إلى من كتب التصحيح",
+           r"places? (?:was|were) not changed": "المواضع التي لم تتغير", r"places? (?:is|are) not proven": "المواضع غير المثبتة", r"places? ha(?:s|ve) to be read by the verifier": "المواضع التي يجب أن يقرأها من يتحقق", r"places? ha(?:s|ve) no proof that the check finds the mistake": "المواضع التي لم يثبت فيها أن الفحص يجد الخطأ",
+           r"findings? about (?:a )?published pages? belongs? to another cause and still has to be settled": "ملاحظات عن صفحات منشورة تنتظر الحسم في سبب مشترك آخر", r"other findings? ha(?:s|ve) the same cause": "ملاحظات أخرى لها السبب المشترك نفسه",
+           r"other documents? contradicts? the new words": "مستندات أخرى تخالف الكلمات الجديدة", r"new mistakes? stands? on the corrected pages": "أخطاء جديدة في الصفحات المصحَّحة"}
+_RESULT = rf"\d+ (?:{'|'.join(RESULTS)})"
+_FOUND = re.compile(rf"(?:(.+?)\. )?({_RESULT}(?:\. {_RESULT})*)\.", re.S)
+
+
+def _result(text: str) -> str:
+    number, _, said = text.partition(" ")
+    return f"{next(arabic for english, arabic in RESULTS.items() if re.fullmatch(english, said))}: {number}"
+
+
+def _verified(text: str) -> str | None:
+    """What a person wrote at a verification, and behind it what was found."""
+    if not (found := _FOUND.fullmatch(text)):
+        return None
+    return f"{f'{_quoted(found[1])}. ' if found[1] else ''}تبيّن عند التحقق ما يلي. {'. '.join(map(_result, found[2].split('. ')))}."
+
+
 def _day(text: str) -> str:
     """As the reports write it: the day, and the minute if it is not the beginning of the day."""
     day, _, hour = text.rstrip("Z").replace("T", " ").partition(" ")
@@ -136,12 +158,13 @@ def _day(text: str) -> str:
 
 
 def _quoted(text: str) -> str:
-    return sentence(text) or f"\u2068{visible(text)}\u2069"
+    return sentence(text, True) or f"\u2068{visible(text)}\u2069"
 
 
 BLANKS: dict[str, tuple[str, Callable[[str], str]]] = {
     "id": (_ID, _record), "state": ("|".join(map(re.escape, sorted(STATES, key=len, reverse=True))), STATES.__getitem__), "kind": (r"[a-z_]+", _kind), "n": (r"-?\d[\d.,]*", str), "s": (r"[A-Za-z ]*", str),
-    "day": (r"\d{4}-\d\d-\d\d(?:[T ][\d:.]+Z?)?", _day), "name": (r"[^\s]+(?:, [^\s]+)*", _quoted), "said": (r".+?", _quoted), "x": (r".*?", _quoted),
+    "day": (r"\d{4}-\d\d-\d\d(?:[T ][\d:.]+Z?)?", _day), "when": (r"\d{4}-\d\d-\d\d \d\d:\d\d", _day), "told": (r"(?:: .+)?", lambda x: x and f"، والسبب المكتوب: {_same(x[2:])}"), "name": (r"[^\s]+(?:, [^\s]+)*", _quoted), "said": (r".+?", _quoted), "x": (r".*?", _quoted),
+    "others": (r"\d+ other places? states?", lambda x: x.partition(" ")[0]),
     "counts": (r"\d+ [a-z]+(?:, \d+ [a-z]+)*", str), "words": (r"(?: in [\d,]+ words)?", str), "because": (r"(?:, because .+)?", lambda x: x and f"، والسبب: {_quoted(x.removeprefix(', because '))}")}
 # What a blank can say if the program chooses from a few words. Anything else was written by a person.
 CHOICES = {
@@ -165,8 +188,8 @@ NAMES = {"fix": "correction", "occ": "statement", "claim": "statement", "decisio
 def nameless(text: str) -> str:
     """An English sentence that says "this correction" instead of the number of the record."""
     kinds = "|".join(RECORDS)
-    said = re.sub(rf"(?<![\w:/])({kinds}):[0-9a-f]{{24}}(?:@\d+)?(?![\w@])", lambda x: f"this {NAMES.get(x[1], x[1])}", text)
-    return said if said == text else said[0].upper() + said[1:]
+    said = re.sub(rf"(?<![\w:/])({kinds}):(?:[0-9a-f]{{24}}(?:@\d+)?|[A-Za-z0-9][\w.-]*@\d+)(?![\w@])", lambda x: f"this {NAMES.get(x[1], x[1])}", text)
+    return said if said[:1] == text[:1] else said[0].upper() + said[1:]  # Otherwise it begins as the program wrote it.
 
 
 def _compiled(english: str) -> re.Pattern[str]:
@@ -213,7 +236,7 @@ def sentence(text: str, stored: bool = False) -> str | None:
     for one in dict.fromkeys((text, lower, text.removesuffix("."), lower.removesuffix("."))):
         if (found := _fixed(one, stored)) is not None:
             return found
-    return _contrasts(text) or _several(text, stored)
+    return _contrasts(text) or _verified(text) or _several(text, stored)
 
 
 def pieces(text: str) -> Text | None:

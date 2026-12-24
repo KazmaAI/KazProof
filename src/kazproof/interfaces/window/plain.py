@@ -8,7 +8,7 @@ from ...report.arabic import nameless, sentence
 from ...report.places import split
 
 PLACES = {"place", "places", "at", "was", "where", "detail", "subject"}
-SENTENCES = {"error", "reason", "reasons", "note", "notes", "detail", "limitations", "problem", "why", "told"}
+SENTENCES = {"error", "reason", "reasons", "note", "notes", "detail", "limitations", "problem", "why", "told", "last", "impact", "set_aside", "refused"}
 MOST, LONGEST = 1000, 1500  # An answer with more is a long list, and then the rest keeps the words of the program.
 
 
@@ -18,7 +18,7 @@ def _texts(value: Any, key: str = "") -> Iterator[tuple[str, str]]:
             yield key, value
     elif isinstance(value, Mapping):
         for name, one in value.items():
-            yield from _texts(one, str(name))
+            yield from _texts(one, key if key == "refused" else str(name))  # Each decision that is not possible, with the reason.
     elif isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray)):
         for one in value:
             yield from _texts(one, key)

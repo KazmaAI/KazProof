@@ -62,7 +62,7 @@ class SentenceTests(unittest.TestCase):
 
 
 # Code whose sentences reach somebody in the window or a report: what is refused there, what is stored as a reason, and what is told about files that could not be read.
-REFUSING = [f"app/{x}.py" for x in "answering approving auditing baselines fixing grouping keeping linking listing prompting proving reading reporting reviewing searching settings showing starting verifying workspace".split()] + ["review/edits.py", "review/recorded.py", "review/rewrite.py", "interfaces/cli.py"] \
+REFUSING = [f"app/{x}.py" for x in "answering approving auditing baselines fixing grouping keeping linking listing meanwhile prompting proving reading reporting reviewing searching settings showing starting verifying workspace".split()] + ["review/edits.py", "review/recorded.py", "review/rewrite.py", "interfaces/cli.py"] \
     + [f"interfaces/window/{x}.py" for x in ("home", "jobs", "needs", "server", *(f"actions/{y}" for y in "__init__ agents approve correct needs reports results review start".split()))]
 STORING = [f"app/{x}.py" for x in "auditing authoring capture comparing extracting findings fixing grouping importing linking observing pairing projecting proving rehearsing reviewing surface verifying".split()] + ["evidence/assess.py", "evidence/authority.py", "storage/store.py"]
 READING = [f"extract/{x}.py" for x in "documents drawing layout markdown office pdf scans sheets slides transcript word".split()] + [f"sources/{x}.py" for x in "files live manifest transcripts".split()] + ["evidence/stated.py", "extract/statements.py"]
@@ -171,6 +171,24 @@ class FixedTests(unittest.TestCase):
                            ("a footer cannot be read, the part word/footer1.xml is missing", "تعذّرت قراءة تذييل الصفحة: الجزء «word/footer1.xml» من الملف مفقود."), ("the text of this picture was not recognized", "لم يُتعرَّف على النص في هذه الصورة."),
                            ("All findings are settled: 2 closed, 1 withdrawn.", "حُسمت جميع الملاحظات."), ("Evaluated at 2026-12-24T00:00:00Z", "قُيّمت المستندات على أساس 2026-12-24"), ("Compared at 2026-12-24T10:05:00Z", "قورنت المستندات على أساس 2026-12-24 10:05 UTC")):
             self.assertEqual(bare(sentence(text, True)), said)
+
+    def test_what_a_verification_found(self):
+        from kazproof.app import proving, verifying
+        for told in proving.TOLD.values():
+            for text in (f"1 place {told}.", f"3 places {verifying._plural(told)}."):
+                self.assertRegex(sentence(text) or "", "[\u0600-\u06ff].*: [13]\\.$", text)
+        self.assertEqual(bare(sentence("Read every page. 3 places are right now. 1 other finding has the same cause.")), "Read every page. تبيّن عند التحقق ما يلي. المواضع الصحيحة الآن: 3. ملاحظات أخرى لها السبب المشترك نفسه: 1.")
+        for text in ("2 places are not right now.", "3 places are fine.", "Read 2 places"):
+            self.assertIsNone(sentence(text), text)
+
+    def test_a_decision_that_is_not_possible_has_words_too(self):
+        """The window names the decision, and the program says why not, by the name of the decision."""
+        text = "nobody has looked at the evidence and found that occ:kept-en-records@2 is right. Use kazproof review decide first"
+        bare_, arabic = words({"result": {"refused": {"withdraw": text}}})["said"][text]
+        self.assertEqual((bare_, bare(arabic)), ("nobody has looked at the evidence and found that this statement is right. Use kazproof review decide first", "لم يقارن أحد هذه العبارة بالأدلة ويجدها صحيحة. قرر ذلك أولًا."))
+        self.assertEqual(words({"withdraw": text}), {})
+        by = "comparison:0a1b2c3d4e5f60718293a4b5 changed since you looked at it, by kim on 2026-12-24 18:41 UTC: Same thing. Nothing was recorded, look at it again"
+        self.assertEqual(bare(sentence(by)), "غيّر «kim» هذا الاختلاف بعد أن فتحتَ هذه الصفحة، بتاريخ 2026-12-24 18:41 UTC، والسبب المكتوب: Same thing. لم يُسجَّل شيء. افتح الصفحة من جديد.")
 
     def test_the_kinds_of_records_are_those_of_the_program(self):
         from kazproof.domain import records

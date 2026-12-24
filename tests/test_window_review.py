@@ -272,6 +272,21 @@ class PageTests(ReviewCase):
                 if out := os.environ.get("SHOTS"):
                     self.page.picture(f"{out}/word-{language}.png")
 
+    def test_the_program_speaks_arabic_there(self):
+        """Why a decision is not possible, once in Arabic and then in English, what the program wrote into the history, and a day that stays whole on a narrow screen."""
+        self.open(f"/finding/{self.of('finding').partition(':')[2]}", "ar")
+        self.page.js("document.querySelectorAll('.content details').forEach(x => x.open = true)")
+        told = self.page.js("[...document.querySelectorAll('.review-decide li')].map(x => x.innerText)")
+        (barred,) = [x for x in told if "found that" in x]
+        self.assertIn("لم يقارن أحد", barred)
+        self.assertNotRegex(self.page.text(".review-decide"), r"occ:[\w-]+")
+        self.assertNotIn(say("words", "ar"), self.page.text(".review-decide"))  # That only English words follow would be wrong here.
+        self.assertIn("سُجّلت محتويات", self.page.text(".review-past"))
+        self.assertNotIn("Recorded claims.toml", self.page.text(".review-past"))
+        self.open("", "ar")
+        self.page.size(400)
+        self.assertEqual(self.page.js("document.querySelector('.content [role=status] .k-whole').innerText"), "2027-07-02")
+
     def test_what_an_earlier_audit_brought(self):
         """She found it, not this person and not this program, and she named what she found, where, and why one of them does not count."""
         rows = {"claims": [{"id": f"W-{n}", "doc": "en/shelves.md", "lang": "en", "line": 5, "claim": said, "verdict": "FALSE", "evidence": [f"policy:lending.md:{n}"]} for n, said in ((3, "A chair costs 9 EUR."), (5, "A lamp costs 4 EUR."))],

@@ -25,6 +25,7 @@ const asked = (app, chosen) => ({ project: app.project, ...Object.fromEntries(FI
 const clip = (value, size = LONG) => { const one = value.replace(/\s+/g, " ").trim(); return one.length > size ? `${one.slice(0, size)}…` : one; };
 const gaps = (value) => (value ?? "").replaceAll("\uFFFC", "[…]"); // what a program puts into a sentence
 const words = (value, given = {}) => el("span", { dir: "auto", ...given }, gaps(value));
+const ours = (app, value) => app.language === "ar" && /[\u0621-\u064a]/.test(sentence(value)); // It has words of this window, which stand before the English ones.
 const own = (value) => program(value); // The sentences of the program are in English. Words of this page always stand before them.
 const path = (value, line) => spot(value, { class: "review-place" }, line);
 const aspect = (app, name) => app.t(`review.aspect.${ASPECTS.has(name) ? name : "other"}`);
@@ -90,7 +91,7 @@ async function list(root, app, query) {
     notes.replaceChildren(...stale(app, answer, () => load()));
     first = items[0]?.id;
     end.hidden = !items.length;
-    told.textContent = evaluated ? [t("review.found", { count: app.number(found) }), t("review.waiting", { count: app.number(waiting) }), t("review.checked", { date: evaluated.slice(0, 10) })].join(" · ") : "";
+    told.replaceChildren(evaluated ? el("span", {}, [t("review.found", { count: app.number(found) }), t("review.waiting", { count: app.number(waiting) }), t("review.checked", { date: evaluated.slice(0, 10) })].join(" · ")) : "");
     lines.replaceChildren(items.length ? el("ul", { class: "rows", "aria-label": t("review.title") }, items.map((x) => el("li", {}, line(app, x, chosen)))) : none(evaluated, waiting, counts, standing));
     const step = (label, name, number, off) => (off ? el("span", { class: "muted" }, label) : to(name === "back" ? [icon(name, { turns: true }), label] : [label, icon(name, { turns: true })], listAt(app, { ...chosen, page: number > 1 ? String(number) : "" })));
     pages.hidden = last < 2;
@@ -268,7 +269,7 @@ function decision(root, app, now, { chosen, at, before, after, again, outdated }
   for (const [x, reason] of Object.entries(now.refused).sort(([x], [y]) => ORDER.indexOf(x) - ORDER.indexOf(y))) refused.set(reason, [...(refused.get(reason) ?? []), t(`review.say.${x}`)]);
   const node = el("section", { class: "review-decide", "aria-label": t("review.decision") }, head(t("review.decision")), all.length ? [text(t(`review.settles.${over || isGoing(now) ? "decided" : now.kind === "comparison" && !now.answers.includes("accept") && now.state === "waiting" ? "alone" : now.kind}`)), el("div", { class: "review-answers" }, main.map((x, n) => one(x, n + 1))),
     apart.length ? details(t("review.otheranswers"), el("div", { class: "review-answers" }, apart.map((x, n) => one(x, main.length + n + 1)))) : null] : text(t(now.state === "closed" || !refused.size ? "review.noanswers" : outdated ? "review.blocked" : "review.barred")), form,
-    refused.size ? details(t("review.refused"), muted(t("review.words")), el("ul", {}, [...refused].map(([reason, names]) => el("li", {}, el("strong", {}, names.join(app.language === "ar" ? "، " : ", ")), own(reason))))) : null);
+    refused.size ? details(t("review.refused"), [...refused.keys()].every((x) => ours(app, x)) ? null : muted(t("review.words")), el("ul", {}, [...refused].map(([reason, names]) => el("li", {}, el("strong", {}, names.join(app.language === "ar" ? "، " : ", ")), own(reason))))) : null);
 
   const next = primary(t("review.save.next"), () => save(false)), stay = button(t("review.save.stay"), () => save(true)), cancel = button(t("review.cancel"), () => drop());
   const skip = button([t("review.skip"), icon("next", { turns: true })], app.attempt(() => onward())), ending = foot(next, stay, cancel, skip);
@@ -376,14 +377,14 @@ const single = () => localStorage.getItem("review.keys") === "yes";
 function explained(app, now) {
   const t = app.t, stated = now.stated, aside = now.sides.filter((x) => x.role === "aside"), more = [...stated.conditions, ...stated.exceptions];
   return details(t("review.explain"), text(t(`review.sure.${now.sure}`)), facts([now.rule ? [t("review.rule"), words(now.rule)] : null, now.kind === "comparison" || now.sides[0]?.form === "page" ? null : [t("review.sort"), t(`review.sort.${stated.disposition}`)], more.length ? [t("review.onlyif"), words(more.join(" · "))] : null,
-    now.cause ? [t("review.cause"), words(now.known(now.cause.title) || now.cause.title)] : null, now.suggested_fix ? [t("review.fix"), words(now.known(now.suggested_fix) || now.suggested_fix)] : null, now.impact ? [t("review.impact"), words(now.impact)] : null, now.evaluated ? [t("review.checkedon"), now.evaluated.slice(0, 10)] : null]),
-  now.cause ? row(to(t("review.tocause"), `/project/${app.project}/correct`)) : null, now.reason && now.sure !== "person" ? (now.sure === "earlier" ? quote(now.reason) : [now.known(now.reason) ? text(now.known(now.reason)) : null, muted(t("review.words")), own(now.reason)]) : null, aside.length ? [head(t("review.aside")), text(t("review.aside.about")), aside.map((x) => el("div", {}, path(x.place), x.text ? quote(clip(x.text)) : null, x.set_aside ? own(x.set_aside) : null))] : null);
+    now.cause ? [t("review.cause"), words(now.known(now.cause.title) || now.cause.title)] : null, now.suggested_fix ? [t("review.fix"), words(now.known(now.suggested_fix) || now.suggested_fix)] : null, now.impact ? [t("review.impact"), words(sentence(now.impact))] : null, now.evaluated ? [t("review.checkedon"), now.evaluated.slice(0, 10)] : null]),
+  now.cause ? row(to(t("review.tocause"), `/project/${app.project}/correct`)) : null, now.reason && now.sure !== "person" ? (now.sure === "earlier" ? quote(now.reason) : [ours(app, now.reason) ? null : muted(t("review.words")), own(now.reason)]) : null, aside.length ? [head(t("review.aside")), text(t("review.aside.about")), aside.map((x) => el("div", {}, path(x.place), x.text ? quote(clip(x.text)) : null, x.set_aside ? own(x.set_aside) : null))] : null);
 }
 function past(app, now) {
   const t = app.t, what = (x) => Object.entries(x.now).filter(([, value]) => value).map(([name, value]) => (name === "impact" ? words(value) : t(name === "verdict" ? `review.verdict.${value}` : name === "severity" ? `review.severity.${value}` : name === "owner" ? `review.owner.${value}` : name === "disposition" ? `review.sort.${value}` : x.about === "comparison" ? `review.done.${value}` : x.about === "packet" ? "review.kind.recheck" : `review.status.${value}`)));
   // Whoever brought in an earlier audit did not decide what it says.
   const by = (x) => (x.operation === "import" ? (now.earlier ? t("review.past.earlier", { audit: now.earlier.audit }) : t("review.earlieraudit")) : x.person ? person(app, x.actor) : "KazProof");
-  const one = (x) => { const said = what(x), brought = x.operation === "import"; return el("li", {}, el("p", {}, app.time(x.at), " · ", el("strong", {}, by(x)), " · ", said.length ? said.map((y, n) => [n ? " · " : "", y]) : t("review.kept"), brought ? el("span", { class: "muted" }, " · ", t("review.past.brought", { person: x.actor })) : null), x.person && x.reason && !brought ? quote(x.reason) : null); };
+  const one = (x) => { const said = what(x), brought = x.operation === "import"; return el("li", {}, el("p", {}, app.time(x.at), " · ", el("strong", {}, by(x)), " · ", said.length ? said.map((y, n) => [n ? " · " : "", y]) : t("review.kept"), brought ? el("span", { class: "muted" }, " · ", t("review.past.brought", { person: x.actor })) : null), x.person && x.reason && !brought ? quote(sentence(x.reason)) : null); };
   const node = details(t("review.history", { count: app.number(now.history.length) }), now.history.length ? el("ol", { class: "rows review-past" }, now.history.map(one)) : muted(t("review.history.none")));
   node.open = now.history.some((x) => x.person);
   return node;
