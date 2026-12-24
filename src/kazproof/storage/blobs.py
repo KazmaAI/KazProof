@@ -1,14 +1,18 @@
 """Immutable content addressed by SHA-256. A digest is checked on every read."""
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 import os
 from pathlib import Path
 import re
 import tempfile
+import time
+from typing import TypeVar
 
 from ..domain.errors import IntegrityError, InvalidInput, NotFound
 from ..domain.wire import digest_bytes
+
+T = TypeVar("T")
 
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 
@@ -24,6 +28,18 @@ def sync_directory(path: Path) -> None:
         os.close(handle)
 
 
+def _patiently(action: Callable[[], T], path: Path) -> T:
+    """Windows refuses to replace a file that another program reads, and to read one that is being replaced. A second command or a virus scanner does that, and it usually ends at once."""
+    for pause in (0.01, 0.03, 0.1, 0.3, 0.6, None):
+        try:
+            return action()
+        except PermissionError as error:
+            if pause is None or path.is_dir():
+                raise PermissionError(error.errno, error.strerror, str(path)) from None  # The person knows this name and not that of the temporary file.
+            time.sleep(pause)
+    raise AssertionError("unreachable")
+
+
 def write_atomic(path: Path, data: bytes) -> None:
     """Readers see the old file or the complete new file, never a mixture."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -34,7 +50,7 @@ def write_atomic(path: Path, data: bytes) -> None:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        _patiently(lambda: os.replace(temporary, path), path)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
@@ -60,7 +76,7 @@ class BlobStore:
         path = self.path(digest)
         try:
             # Damaged bytes are replaced by the correct ones, even if the size still fits.
-            if path.stat().st_size == len(data) and digest_bytes(path.read_bytes()) == digest:
+            if path.stat().st_size == len(data) and digest_bytes(_patiently(path.read_bytes, path)) == digest:
                 return digest
         except FileNotFoundError:
             pass
@@ -68,8 +84,9 @@ class BlobStore:
         return digest
 
     def get(self, digest: str) -> bytes:
+        path = self.path(digest)
         try:
-            data = self.path(digest).read_bytes()
+            data = _patiently(path.read_bytes, path)
         except FileNotFoundError:
             raise NotFound(f"missing content {digest}") from None
         if digest_bytes(data) != digest:

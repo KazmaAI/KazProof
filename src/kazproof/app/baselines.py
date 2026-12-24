@@ -20,7 +20,7 @@ from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, surface
 from .auditing import ensure, exemption, inputs, moment_of, rule_wire, standing
 from .capture import UNREAD, current_view, too_old, unread, view_of
-from .outcome import Outcome, table
+from .outcome import Outcome, count, table
 from .pairing import examined
 from .workspace import open_store
 
@@ -180,7 +180,7 @@ def freeze(config: Path, *, as_of: str | None = None, reason: str = "", state_di
         open_items = blockers(store, basis, utc_text(store.clock()))
         members = baseline.counts(store, baseline.open_manifest(store, found.manifest))
     lines = [f"{'Froze' if created else 'Unchanged,'} {found.id}", *table([("label", found.label), ("manifest", found.manifest), *members.items()]),
-             f"{len(open_items)} reasons prevent a clean label. Run kazproof baseline verify to see them." if open_items else "Nothing prevents a clean label."]
+             f"{count(len(open_items), 'reason')} {'prevents' if len(open_items) == 1 else 'prevent'} a clean label. Run kazproof baseline verify to see them." if open_items else "Nothing prevents a clean label."]
     return Outcome("baseline freeze", {"baseline": describe(store, found), "created": created, "members": members, "blockers": open_items}, lines)
 
 

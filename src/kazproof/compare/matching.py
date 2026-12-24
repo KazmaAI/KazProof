@@ -110,6 +110,11 @@ class Passage:
     state: str = "current"
 
     @property
+    def at(self) -> tuple[str, str, int, str]:
+        """What puts passages in an order. The name comes last, because it depends on what a workspace saw first."""
+        return self.source, self.path, self.place, self.id
+
+    @property
     def section(self) -> tuple[str, str, tuple[str, ...]]:
         return self.source, self.path, self.context
 
@@ -224,7 +229,7 @@ class Index:
     """Weights depend on how common a word is among all passages that are compared with each other."""
 
     def __init__(self, governing: Iterable[Passage], others: Iterable[Passage] = ()):
-        self.passages = sorted(governing, key=lambda p: (p.source, p.path, p.place, p.id))
+        self.passages = sorted(governing, key=lambda p: p.at)
         everything = [*self.passages, *others]
         seen = Counter(w for p in everything for w in p.words)
         size = max(2, len(everything))

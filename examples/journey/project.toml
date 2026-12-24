@@ -1,0 +1,46 @@
+schema = 1
+project = "sample-library"
+languages = ["en", "ar"]
+as_of = "2027-07-01T00:00:00Z"
+
+# What the library decided
+[[sources]]
+id = "policy"
+kind = "files"
+root = "policy"
+role = "obligation"
+approval = "approved"
+owner = "board"
+
+# What the program does
+[[sources]]
+id = "product"
+kind = "files"
+root = "product"
+role = "behavior"
+owner = "builders"
+
+# What readers are told, in two languages
+[[sources]]
+id = "help"
+kind = "files"
+root = "help"
+role = "publication"
+owner = "writers"
+
+[sources.locales]
+en = ["en/**"]
+ar = ["ar/**"]
+
+[[rules]]
+id = "lending"
+question = "obligation"
+within = "all"
+authority = ["policy"]
+targets = ["help"]
+require_approval = true
+
+[[translations]]
+id = "help"
+source = "help"
+pages = [{ from = "{lang}/{page}.md", to = "{lang}/{page}.md" }]

@@ -831,9 +831,13 @@ class PartialFilesTests(ProjectCase):
     """The same rule for sources that are read from files. It was broken until live captures needed it."""
 
     def test_a_file_that_was_too_large_stays_a_gap(self):
-        self.configure(source_toml("docs", extra="max_file_bytes = 1024"))
+        self.configure(source_toml("docs", extra="max_file_bytes = 1024"), source_toml("product", role="behavior"))
         self.write("docs/en/a.md", "# A\n\nRecords are kept for 30 days.\n")
+        self.write("product/settings.toml", "keep_days = 30\n")
+        self.write("claims.toml", 'schema = 1\n[[selectors]]\nid = "keep"\nsource = "product"\npath = "settings.toml"\nkey = "keep_days"\n[[claims]]\nid = "retention"\ntext = "Records are kept for 30 days."\nsubject = "retention"\noperator = "eq"\nvalue = 30\nunit = "day"\nevidence = ["keep"]\n[[claims.occurrences]]\nsource = "docs"\npath = "en/a.md"\n')
         self.cli("init", self.config)
+        self.cli("snapshot", self.config)
+        self.cli("claims", self.config, self.base / "claims.toml")
         self.cli("audit", self.config)
         self.cli("audit", self.config, "--no-snapshot")
         self.write("docs/en/b.md", "word " * 1000)

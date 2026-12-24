@@ -396,6 +396,84 @@ The price is that a wrong name on a page, such as the wrong warehouse with the r
 
 Applies to S05 and S11.
 
+## D044 · Every evaluation goes through the pages in the same order · initial design
+
+24 December 2026. A finding that many pages share takes its words from the page that is evaluated first. A faster evaluation, which reads each page once, had its own order. After an interruption one statement was missing in the report, and two workspaces with the same content described the same finding in different words.
+
+- **The order is the source and the path of the first revision of a statement**, then its ID. It does not change when a page is renamed later, so an interrupted run goes on in the order in which it began.
+- **A full, an incremental and a continued evaluation use it alike.**
+
+Applies to S04 and S11.
+
+## D045 · Time passes only when the operator says so, and an end is told · initial design
+
+24 December 2026. The exercise for daily runs showed an accepted exception that was over. The finding was open again, but the run said that nothing had changed and ended with 0.
+
+- **`as_of` in the project file is a fixed time.** The same files give the same result for everybody, on every day. A run that is repeated by a scheduler uses `--as-of now`.
+- **An exception or a delay that is over is told once**, with the words of the person who set it. If the page is still wrong, the run ends with 1.
+- **The end and the message are written together.** If the run is ended in between, the next one still tells it.
+- **An end that lies before the last evaluation is refused**, because it would be over at once.
+
+Applies to S08 and S11.
+
+## D046 · A first check needs no project file of one's own · initial design
+
+24 December 2026. Somebody with two documents had to write a table with sources, roles, languages and a time before anything could be compared, and a missing file was told as "cannot read project file".
+
+- **`kazproof new FOLDER` makes the folder, the project file and the workspace.** It writes only into a folder that is new or empty, refuses a wrong name or language before it makes anything, and names the commands that follow. `--governing` adds a place for the documents that decide.
+- **The file is an ordinary one.** Nothing depends on how it was made. It holds the time of its making as `as_of`, because every evaluation is repeatable, and says how to use the present instead.
+- **It copies nothing and asks nothing.** The person copies the documents, so that no path of another place gets into the project. Folders elsewhere stay possible with a [permission file](FORMATS.md#folders-outside-of-the-project).
+- **Two words around an amount of time are one direction.** Arabic says "before 3 days from the end" for "3 days before the end". The second word alone means "after", so a correct translation was reported as wrong.
+
+Applies to S05-04, S06-04 and S12-01.
+
+## D047 · A run belongs to a process, and equal candidates are told apart by their place · initial design
+
+24 December 2026. The operations exercise and the large measurements showed two cases in which the answer or the success of a command depended on chance.
+
+- **A living run is never taken over.** A run named its operator only. Two windows of the same person, or a person and a scheduler with the same name, took the run away from each other, and the first command failed. Each process now holds a lock that the system gives back when the process ends, even if it is killed. So an interrupted run still goes on at once, and a second command waits or says why it cannot.
+- **The lease stays.** It protects a run of another person, and it fences off a worker that comes back late.
+- **A name never decides.** Of two rules that fit a sentence equally well the one with the smaller ID was named. An ID comes from the first words of a statement, so a workspace with a history could name another rule than a new one. The place in the documents decides now. In 1,000 pages two of about 560 comparisons had differed.
+- **A result that nobody got is no result.** If the output cannot be written, the exit code is 2. It could be 120 or, with much output, 1, which means findings.
+
+Applies to S04-05, S05-02, S11-04 and S11-05.
+
+## D048 · A release is built from a commit and tried by a stranger · initial design
+
+24 December 2026. `tools/release.py` builds and checks a release. It replaces `tools/check_wheel.py`, which checked a package that was never kept.
+
+- **Only a commit is built.** Git writes the files into an empty folder. What lies in a checkout and is not committed never gets into a release.
+- **The same bytes on every computer.** The archives are sorted, carry the time of the commit and are not compressed, because compressed bytes differ between versions of zlib. The version of setuptools is written into the package, so another version gives another package. `release.json` names it.
+- **Two files for the user.** The package holds the program. The guides hold the pages for users and all samples, and every link in them leads to a place in them. Plan, design, quality rules and decisions stay in the repository, because they speak to those who build KazProof.
+- **The first guide is the test of the installation.** Its commands run with the installed program in a new environment, and every output is compared with the page.
+- **An upgrade can be undone.** The check goes from the last state with an older format of the stored data to the new version and back with the backup. The older program refuses the newer data.
+- **The version is 0.1.0rc1.** The earlier states all called themselves 0.1.0.dev0, so an installation could not tell an upgrade from a repetition. The number says that this is a candidate for the independent review and no release.
+- **No public index accepts the package.** It carries the class `Private :: Do Not Upload` and names no license. Both change only with the owner's decisions P01 and P06. The files are not signed, because a signature needs a key of the owner.
+
+Applies to S12-02 and S12-03.
+
+## D049 · An audit that looked at nothing says so · initial design
+
+24 December 2026. `audit` and `watch` capture the sources themselves, but they read only the statements of sources that somebody has read once with `extract`, `compare` or `inventory`. A project with a few claims written by hand would otherwise be flooded with thousands of statements. So `audit` right after `init` captured every file, knew no statement and answered "open findings 0" with exit code 0.
+
+- **Nothing examined is incomplete.** The exit code is 3, also for `watch` and `change check`, and the result cannot be mistaken for a clean one.
+- **The sources are named.** `never_read` lists each captured source with pages of which no statement is known, and the text names the command that reads them. If other sources were examined, this is told at the first evaluation only, because it can be on purpose.
+- **Reading everything without a question was refused.** It would change the results of existing projects and cost a large reading that nobody asked for.
+
+Applies to S03-05, S04-05 and S10-02.
+
+## D050 · KazProof checks its own guides, and the list of commands comes from the program · initial design
+
+24 December 2026. The first audit of the own guides found the defect of D049 and 81 options that no guide named.
+
+- **The list of commands is written by a tool.** `docs/COMMANDS.md` holds every command, argument and option. A page written by hand would be wrong after the next change. Every option now has a description, which `--help` shows as well.
+- **The page is a second reading of the same code.** The tool asks the finished parser, KazProof reads the source without running it. Both have to agree, so each difference is a mistake in one of them. The first comparison showed 67. In three rows the page was wrong and named no default although the code has one. The others were false alarms of KazProof, and their causes are corrected and tested one by one. One sentence was reworded, because a key of a table has the name of a command there.
+- **An empty list is no default.** It collects what is given. Whoever writes `none` is right, and a sentence that names a default is not refuted by it.
+- **A sentence that points back is not refuted alone.** `Such commands then need --permissions` has its condition in the sentence before. It goes to a person, like a sentence with `if`.
+- **The audit is a test.** It takes a little more than a minute and runs with every other test. Planted mistakes prove that it looks.
+
+Applies to S06-01, S06-02, S12-01 and S12-03.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

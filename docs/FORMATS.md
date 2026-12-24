@@ -1,10 +1,10 @@
 # Data formats
 
-Reference for the persisted and exchanged data. The [design](DESIGN.md) explains the intent, this page states what the code enforces. Every format has an integer major version. A reader refuses versions it does not know. A changed meaning needs a new major version, a migration and a test.
+Reference for the persisted and exchanged data. This page states what the code enforces. Every format has an integer major version. A reader refuses versions it does not know. A changed meaning needs a new major version, a migration and a test.
 
 ## Records, wire schema 1
 
-Defined in [records.py](../src/kazproof/domain/records.py). A record is one JSON object in canonical form with `schema`, `kind`, `id`, `rev`, `project` and the fields of its kind.
+Defined in `kazproof/domain/records.py`. A record is one JSON object in canonical form with `schema`, `kind`, `id`, `rev`, `project` and the fields of its kind.
 
 | Rule | Detail |
 | --- | --- |
@@ -42,15 +42,15 @@ The state directory holds `kazproof.sqlite3`, `blobs/`, `backups/` and a `.gitig
 | Revisions | Append only. Triggers refuse updates and deletions. The digest is checked on every read |
 | Content | Files named by their SHA-256, written beside their final place and renamed. Checked on every read |
 | Derived tables | The newest revision, the reference index and a lookup of searched fields such as paths, subjects and expiry dates. `kazproof workspace rebuild` writes them again from the history |
-| Runs | Operation, input digest, cursor, attempt and a ten-minute lease. The cursor commits together with its output. A worker that lost its lease cannot advance |
+| Runs | Operation, input digest, cursor, attempt and a ten-minute lease. The cursor commits together with its output. A worker that lost its lease cannot advance. As long as a run is under way, its process holds a lock on a file in `running`. A second command for the same work waits up to five seconds and then ends with code 2. If a process was killed, the system gives the lock back, and the next command of the same person goes on with the run at once |
 
-One writer works at a time. Readers keep the last committed view. An interrupted change, migration, backup or restore leaves the previous state. `kazproof workspace check` reports every inconsistency, `workspace backup` writes a verified copy, `workspace restore` accepts only a complete one and `workspace upgrade` saves the old database before it migrates.
+One writer works at a time. Readers keep the last committed view. If the output of a command cannot be written completely, because a disk is full or the program that reads it has ended, the exit code is 2 and what the command did is kept. An interrupted change, migration, backup or restore leaves the previous state. `kazproof workspace check` reports every inconsistency, `workspace backup` writes a verified copy, `workspace restore` accepts only a complete one and `workspace upgrade` saves the old database before it migrates.
 
 Format 5 added lookups for interface selectors and for the files behind a piece of evidence, format 6 one for the pages of a site. Format 7 added what is known about [connected systems](#connected-systems): how far each scope was read, the newest version of every document, who may read it and which ones are withheld. `workspace upgrade` rebuilds the lookups and changes no revision.
 
 `views/` holds the copies for [results for others](#results-for-others). They can be removed at any time and are not a part of a backup.
 
-The event chain detects edits and gaps. It cannot detect that the newest events were cut off together with their index, unless you compare with the last event digest in a backup. The chain is not a signature, so somebody with write access could rebuild all of it.
+The event chain detects edits and gaps. It cannot detect that the newest events were cut off together with their index, unless you compare with an earlier backup, `kazproof workspace check --saved COPY`. The chain is not a signature, so somebody with write access could rebuild all of it.
 
 ## Project file, schema 1
 
@@ -435,7 +435,7 @@ A description of a web interface (OpenAPI 3, Swagger 2) has lines, whether it is
 
 ## Audit archive, schema 1
 
-A directory or ZIP file with `archive.json` and JSON Lines or CSV members. [The test builder](../tests/support/archive.py) is a complete small example. The archive is opened read-only and never extracted. Unsafe names, links, encryption, oversized or extremely compressed members are refused.
+A directory or ZIP file with `archive.json` and JSON Lines or CSV members. The folder `examples/backlog/audit` is a complete small example. The archive is opened read-only and never extracted. Unsafe names, links, encryption, oversized or extremely compressed members are refused.
 
 | Field of `archive.json` | Meaning |
 | --- | --- |
@@ -539,7 +539,7 @@ A name of a registry is found in the text and headings of a statement as a whole
 | `basis` | A measured figure on a published page that does not say how it was measured. See [figures and dates](#figures-and-dates) |
 | `stale` | A statement that reads as current although its date has passed, or a figure that is too old |
 
-Rules of the same form for different things are told apart. Where at least four different statements differ in one word only, such as the name of a warehouse, this word names a thing, and a sentence about another thing is not compared with them. Two pages or two governing documents contradict each other only if at least one of them names nothing that the other one lacks. See [D043](DECISIONS.md#d043--lists-show-which-words-name-different-things--initial-design).
+Rules of the same form for different things are told apart. Where at least four different statements differ in one word only, such as the name of a warehouse, this word names a thing, and a sentence about another thing is not compared with them. Two pages or two governing documents contradict each other only if at least one of them names nothing that the other one lacks.
 
 A comparison has a `status`: `open`, `accepted`, `dismissed`, or `closed` when its pair no longer exists. `differences` lists each `aspect` with both sides. The result also names statements without a counterpart on either side, repeated sentences, and why statements were left out, for example because their page is a draft.
 
@@ -628,6 +628,7 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 | `gaps` | New or changed content that no recorded statement or evidence covers, and content that could not be read |
 | `related` | Groups of statements that share a text, translation, cause, parent or subject with a direct effect. They were not rechecked |
 | `undocumented` | Public names that are in no document since this run, with `mentioned`, the lines that contain the name without a statement about it |
+| `never_read` | Captured sources of which no statement is known, because nobody used `kazproof extract` or named one in a claims file. If this holds for all of them, nothing was examined, and the command ends with 3 instead of 0 |
 | `standing` | Totals of the current state. `undocumented`, `unread` and `duties` count public names without a statement, incomplete inventories and duties that nobody compared |
 
 `unexplained` is true for an answer that a full recheck changed although the incremental comparison saw no reason. The run is then reported as incomplete, corrects the answer and names the problem under `diagnostics`.
@@ -700,7 +701,7 @@ A statement or piece of evidence has its `text` with at most 2,000 characters, `
 | `compare` | Whether statements are compared with each other | `false` |
 | `comment` | Whether `change comment` may answer `create` or `update` | `false` |
 
-With `--state-dir` the statements, claims and decisions of that workspace count, and only `comment` has an effect.
+With `--state-dir` the statements, claims and decisions of that workspace count. Only the last key of this table has an effect then.
 
 `[gate]` sets limits for `change check` and `baseline compare`. Without the table there are none. A table without any limit is refused, because everything would pass.
 
@@ -933,7 +934,7 @@ Exit codes: 0 if the trial found no new problem, 1 if it did, 2 if the request d
 | `comparison` | A difference between documents waits for an answer |
 | `unlinked`, `unclassified` | Nobody named evidence for a statement, or said what it is |
 | `place`, `evidence` | A statement or a piece of evidence cannot be located |
-| `undocumented`, `unread` | A public name without a statement, or a part of a source that could not be examined |
+| `undocumented`, `unread` | A public name without a statement, or a part of a source that could not be examined. With the `detail` `never_read` no statement of the whole source is known. This is only told if nothing was examined at all, because the report would be empty and incomplete without a reason |
 | `gap` | A source or file that was not captured, or a capture that is too old |
 | `duty` | An obligation that nobody compared with the product. An audit is complete with it |
 

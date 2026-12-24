@@ -139,6 +139,17 @@ class MechanismTests(unittest.TestCase):
             keys.append(self.finding(name))
         self.assertEqual((keys[0] == keys[2], keys[0] == keys[1]), (True, False))
 
+    def test_the_hint_names_a_value_and_no_structure(self):
+        self.add(r.Selector, "selector:days", source="source:product", form="interface", path="cli.py", key="tool --days")
+        decision = replace(self.statement("one", 30), method="structured", basis="verified", evidence=("evidence:days@1",))
+        self.records[decision.id] = decision
+        found = self.add(r.Finding, "finding:one", decisions=("decision:one",), type="contradicted", severity="High", title="Retention", impact="Wrong", owner="docs")
+        for observed, hint in ((14, "State 14 days in every place, or show why the statement is right."), ({"value": 14, "unit": "day"}, "State 14 days in every place, or show why the statement is right."),
+                               ({"command": "tool", "required": False}, "Correct the statement in every place, or show why it is right."), ({"among": [{"command": "tool"}]}, "Correct the statement in every place, or show why it is right.")):
+            with self.subTest(observed):
+                self.add(r.Evidence, "evidence:days", selector="selector:days", snapshot="snapshot:one", status="resolved", locator=r.Locator(path="cli.py"), content_digest="a" * 64, observed=observed)
+                self.assertEqual(causes.mechanism(self, found).remedy.replace("State 14 in", "State 14 days in"), hint)
+
     def test_imported_findings(self):
         for name, days, cited in (("one", 30, "a.toml:1"), ("two", 60, "a.toml:1"), ("three", 30, "b.toml:1")):
             self.statement(name, days, cited)

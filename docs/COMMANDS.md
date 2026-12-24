@@ -1,0 +1,1398 @@
+# Every command
+
+This page lists the commands of KazProof with all of their options. It is written from the program, so it belongs to exactly this version. `kazproof COMMAND --help` shows the same in the terminal. What the commands are for stands in the [guides](README.md).
+
+In the first line of each command, `[…]` is optional and `…` can be repeated. `CONFIG` is the project file, usually `project.toml`. If the last column of a table is empty, the meaning says what happens without the option. Three options mean the same everywhere and are not explained again:
+
+| Option | Meaning |
+| --- | --- |
+| `--json` | Return the full result as JSON |
+| `--state-dir PATH` | Keep or look for the state in this folder instead of the one of the project. The path is absolute |
+| `--help` | Show the command with its options |
+
+## Contents
+
+- Single commands: [doctor](#kazproof-doctor), [verify](#kazproof-verify), [gate](#kazproof-gate), [find](#kazproof-find), [focus](#kazproof-focus), [impact](#kazproof-impact), [compare](#kazproof-compare), [new](#kazproof-new), [init](#kazproof-init), [snapshot](#kazproof-snapshot), [sources](#kazproof-sources), [extract](#kazproof-extract), [read](#kazproof-read), [statements](#kazproof-statements), [claims](#kazproof-claims), [inventory](#kazproof-inventory), [site](#kazproof-site), [translations](#kazproof-translations), [audit](#kazproof-audit), [watch](#kazproof-watch), [resume](#kazproof-resume), [reference](#kazproof-reference), [next](#kazproof-next), [inbox](#kazproof-inbox), [dashboard](#kazproof-dashboard), [explain](#kazproof-explain), [report](#kazproof-report), [uses](#kazproof-uses), [import](#kazproof-import), [export](#kazproof-export), [access](#kazproof-access), [runs](#kazproof-runs)
+- `workspace`: [check](#kazproof-workspace-check), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore)
+- `connector`: [status](#kazproof-connector-status), [check](#kazproof-connector-check)
+- `review`: [list](#kazproof-review-list), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
+- `assist`: [check](#kazproof-assist-check), [show](#kazproof-assist-show), [run](#kazproof-assist-run), [list](#kazproof-assist-list), [accept](#kazproof-assist-accept), [dismiss](#kazproof-assist-dismiss), [usage](#kazproof-assist-usage)
+- `trial`: [lock](#kazproof-trial-lock), [run](#kazproof-trial-run), [score](#kazproof-trial-score)
+- `example`: [list](#kazproof-example-list), [show](#kazproof-example-show), [run](#kazproof-example-run)
+- `group`: [list](#kazproof-group-list), [confirm](#kazproof-group-confirm), [join](#kazproof-group-join), [merge](#kazproof-group-merge), [split](#kazproof-group-split), [withdraw](#kazproof-group-withdraw), [dispute](#kazproof-group-dispute), [assign](#kazproof-group-assign)
+- `fix`: [list](#kazproof-fix-list), [show](#kazproof-fix-show), [propose](#kazproof-fix-propose), [approve](#kazproof-fix-approve), [reject](#kazproof-fix-reject), [applied](#kazproof-fix-applied), [verify](#kazproof-fix-verify)
+- `baseline`: [freeze](#kazproof-baseline-freeze), [verify](#kazproof-baseline-verify), [compare](#kazproof-baseline-compare), [list](#kazproof-baseline-list), [promote](#kazproof-baseline-promote), [rollback](#kazproof-baseline-rollback)
+- `change`: [check](#kazproof-change-check), [comment](#kazproof-change-comment)
+- `agent`: [serve](#kazproof-agent-serve), [skill](#kazproof-agent-skill)
+
+## kazproof doctor
+
+Validate a local project without acquiring sources
+
+```sh
+kazproof doctor CONFIG [--json] [--state-dir PATH] [--permissions FILE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--permissions` | Also check this permission file and show what it allows | none |
+
+## kazproof verify
+
+Check ledger consistency and any supplied file digests
+
+```sh
+kazproof verify FOLDER [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `FOLDER` | Local ledger directory | required |
+
+## kazproof gate
+
+Return 1 for open ledger issues or incomplete review
+
+```sh
+kazproof gate FOLDER [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `FOLDER` | Local ledger directory | required |
+
+## kazproof find
+
+Search claims, findings and facts
+
+```sh
+kazproof find FOLDER QUERY [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `FOLDER` | Local ledger directory | required |
+| `QUERY` | ID or text to look for | required |
+
+## kazproof focus
+
+Inspect a page or the first partial coverage entry
+
+```sh
+kazproof focus FOLDER [DOC] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `FOLDER` | Local ledger directory | required |
+| `DOC` | Page to inspect. Default is the first that was only read in part |  |
+
+## kazproof impact
+
+Show what changed sources affect, or rank review candidates of a ledger for explicit paths
+
+```sh
+kazproof impact FOLDER [--json] [--change PATH…] [--lines PATH:START,COUNT…] [--related-limit RELATED_LIMIT] [--as-of TIME] [--no-snapshot] [--permissions FILE] [--keep-nothing] [--limit N] [--full] [--state-dir PATH]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `FOLDER` | Local ledger directory or project configuration | required |
+| `--change` | Ledger: a file that changed, repeatable | none |
+| `--lines` | Ledger: changed lines of the former file, where a count of 0 is an insertion, repeatable | none |
+| `--related-limit` | Ledger: most related IDs that the text view shows | `5` |
+| `--as-of` | Project: evaluation time in UTC, or now | none |
+| `--no-snapshot` | Project: compare the snapshots that already exist | off |
+| `--permissions` | What this run may do beyond reading local files, such as asking a published site. The file lies outside of the project | none |
+| `--keep-nothing` | Project: do not even keep the new captures | off |
+| `--limit` | Project: only the first N entries of each list, the gravest first, and how many there are besides | none |
+| `--full` | Project: recheck everything | off |
+
+## kazproof compare
+
+Compare governing documents with the pages they govern, or two UTF-8 files for line and number changes
+
+```sh
+kazproof compare LEFT [RIGHT] [--json] [--rule RULE] [--relation VALUE…] [--no-snapshot] [--permissions FILE] [--state-dir PATH] [--as-of TIME] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `LEFT` | Project configuration, or the first of two files | required |
+| `RIGHT` | The second file. Leave it out for a project | none |
+| `--rule` | Project: only this rule | none |
+| `--relation` | Project: list this kind, repeatable. Default is everything that needs a person. Allowed: `conflict`, `outdated`, `disagreement`, `stale`, `upcoming`, `unclear`, `qualifier`, `basis`, `missing`, `extra`, `order`, `agrees`, `same` |  |
+| `--no-snapshot` | Project: compare the snapshots that already exist | off |
+| `--permissions` | What this run may do beyond reading local files, such as asking a published site. The file lies outside of the project | none |
+| `--as-of` | Evaluation time in UTC, or now. Default is as_of from the configuration |  |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof new
+
+Make a folder with a project file for a first check
+
+```sh
+kazproof new FOLDER [--json] [--governing] [--language TAG…] [--name NAME] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `FOLDER` | A folder that does not exist yet | required |
+| `--governing` | Also a folder for documents that decide what is right, such as a policy | off |
+| `--language` | Language of the documents such as en or ar, the main one first, repeatable | none |
+| `--name` | Name of the project, otherwise made from the name of the folder | none |
+| `--actor` | Name recorded in the event history | `operator` |
+
+## kazproof init
+
+Create or confirm the local workspace without reading sources
+
+```sh
+kazproof init CONFIG [--state-dir PATH] [--json] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--actor` | Name recorded in the event history | `operator` |
+
+## kazproof workspace check
+
+Verify history, references and content
+
+```sh
+kazproof workspace check CONFIG [--state-dir PATH] [--json] [--saved COPY]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--saved` | An earlier backup. The history has to go on from where it ends | none |
+
+## kazproof workspace rebuild
+
+Write the indexes again from the history
+
+```sh
+kazproof workspace rebuild CONFIG [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+
+## kazproof workspace upgrade
+
+Migrate the state format after a backup
+
+```sh
+kazproof workspace upgrade CONFIG [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+
+## kazproof workspace backup
+
+Write a verified copy to a new directory
+
+```sh
+kazproof workspace backup CONFIG TARGET [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `TARGET` | New directory for the copy | required |
+
+## kazproof workspace restore
+
+Rebuild missing state from a backup
+
+```sh
+kazproof workspace restore CONFIG SOURCE [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `SOURCE` | Directory of a backup | required |
+
+## kazproof snapshot
+
+Capture configured sources as immutable revisions
+
+```sh
+kazproof snapshot CONFIG [--state-dir PATH] [--json] [--source ID…] [--full] [--retry] [--permissions FILE] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--source` | Limit to a source, repeatable | none |
+| `--full` | Other systems: list every document again, although the changes would be enough | off |
+| `--retry` | Published sites: only ask for pages that the last capture did not get, and keep the others | off |
+| `--permissions` | What this run may do beyond reading local files, such as asking a published site. The file lies outside of the project | none |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof sources
+
+List sources with their newest capture and gaps
+
+```sh
+kazproof sources CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source ID…] [--entries]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `--source` | Only this source, repeatable | none |
+| `--entries` | Include every file, ignored path and gap in the JSON result | off |
+
+## kazproof connector status
+
+Show how far each scope is known, without asking the other system
+
+```sh
+kazproof connector status CONFIG [--state-dir PATH] [--json] [--source ID…]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--source` | Only this source, repeatable | none |
+
+## kazproof connector check
+
+Try with real requests whether a connector keeps the rules that a capture relies on. Nothing is recorded
+
+```sh
+kazproof connector check CONFIG SOURCE [--state-dir PATH] [--json] [--permissions FILE] [--scope NAME…] [--limit N] [--pages N]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `SOURCE` | Configured source of the kind feed | required |
+| `--permissions` | Names the program that may be asked. The file lies outside of the project | none |
+| `--scope` | Try only this scope, repeatable | none |
+| `--limit` | Documents to ask for in one page | `500` |
+| `--pages` | Most pages of one list, a longer one is not tried to its end | `200` |
+
+## kazproof extract
+
+Read pages into statements and keep earlier evidence and decisions
+
+```sh
+kazproof extract CONFIG [--state-dir PATH] [--json] [--source ID…] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--source` | Read this source, repeatable. Default is every publication, translation and obligation |  |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof read
+
+Show what was read out of a captured file, with the place of every part and what is missing
+
+```sh
+kazproof read CONFIG SOURCE PATH [--as NAME…] [--state-dir PATH] [--json] [--limit N]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `SOURCE` | Configured source | required |
+| `PATH` | Path of the file inside of the source | required |
+| `--limit` | Number of parts to show, 200 without this | `200` |
+
+## kazproof statements
+
+List the recorded statements of a page or source with their meaning
+
+```sh
+kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source ID] [--path PAGE] [--disposition VALUE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `--source` | Only statements in this source | none |
+| `--path` | Only statements on this page | none |
+| `--disposition` | Only statements of this kind. Allowed: `checkable`, `procedure`, `narrative`, `example`, `unclassified` | none |
+
+## kazproof claims
+
+Record hand-written claims, evidence selectors and their locations
+
+```sh
+kazproof claims CONFIG CLAIMS [--state-dir PATH] [--json] [--name NAME] [--dry-run] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `CLAIMS` | TOML file with claims and selectors | required |
+| `--name` | Origin name, default is the file name without its extension |  |
+| `--dry-run` | Check the file without writing | off |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof inventory
+
+List public commands, options and registry names that no document describes
+
+```sh
+kazproof inventory CONFIG [--state-dir PATH] [--json] [--status VALUE…] [--no-snapshot] [--permissions FILE] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--status` | List the names with this status, repeatable. Allowed: `undocumented`, `example`, `elsewhere`, `documented`, `internal`, `hidden` | none |
+| `--no-snapshot` | Use the snapshots that already exist | off |
+| `--permissions` | What this run may do beyond reading local files, such as asking a published site. The file lies outside of the project | none |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof site
+
+Compare the written pages with a captured site
+
+```sh
+kazproof site CONFIG [--state-dir PATH] [--json] [--site ID…] [--no-snapshot] [--permissions FILE] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--site` | Compare only this site, repeatable | none |
+| `--no-snapshot` | Use the snapshots that already exist | off |
+| `--permissions` | What this run may do beyond reading local files, such as asking a published site. The file lies outside of the project | none |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof translations
+
+Compare pages and program texts with their versions in other languages
+
+```sh
+kazproof translations CONFIG [--state-dir PATH] [--json] [--translation ID…] [--language TAG…] [--no-snapshot] [--permissions FILE] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--translation` | Compare only this translation, repeatable | none |
+| `--language` | Compare only versions in this language, repeatable | none |
+| `--no-snapshot` | Use the snapshots that already exist | off |
+| `--permissions` | What this run may do beyond reading local files, such as asking a published site. The file lies outside of the project | none |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof audit
+
+Capture sources, evaluate every linked statement and record decisions
+
+```sh
+kazproof audit CONFIG [--state-dir PATH] [--json] [--no-snapshot] [--permissions FILE] [--as-of TIME] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--no-snapshot` | Evaluate the snapshots that already exist | off |
+| `--permissions` | What this run may do beyond reading local files, such as asking a published site. The file lies outside of the project | none |
+| `--as-of` | Evaluation time in UTC, or now. Default is as_of from the configuration |  |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof watch
+
+Capture sources once, recheck what changed and record the result
+
+```sh
+kazproof watch CONFIG [--state-dir PATH] [--json] [--no-snapshot] [--permissions FILE] [--full] [--as-of TIME] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--no-snapshot` | Compare the snapshots that already exist | off |
+| `--permissions` | What this run may do beyond reading local files, such as asking a published site. The file lies outside of the project | none |
+| `--full` | Recheck everything and still report only differences | off |
+| `--as-of` | Evaluation time in UTC, or now. Default is as_of from the configuration |  |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof resume
+
+Continue an interrupted audit or watch
+
+```sh
+kazproof resume CONFIG [--state-dir PATH] [--json] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof review list
+
+Show statements that wait for a person
+
+```sh
+kazproof review list CONFIG [--as NAME…] [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+
+## kazproof review decide
+
+Record a decision on the current evidence of a claim or one of its places
+
+```sh
+kazproof review decide CONFIG ID --verdict VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json] [--question VALUE] [--as-of TIME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Claim, occurrence or decision | required |
+| `--verdict` | What the evidence says about the statement. Allowed: `supported`, `contradicted`, `insufficient`, `conflict` | required |
+| `--reason` | Why, for the history | required |
+| `--question` | Which question is answered, needed if several are open. Allowed: `behavior`, `obligation`, `publication`, `measurement`, `translation` | none |
+| `--as-of` | Evaluation time in UTC, or now. Default is as_of from the configuration |  |
+| `--actor` | The person who decides | required |
+
+## kazproof review accept
+
+Confirm that two statements are about the same subject, so that the governing one decides from then on
+
+```sh
+kazproof review accept CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PATH] [--json] [--relation VALUE…] [--rule RULE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Comparison | none |
+| `--relation` | All open comparisons of this kind, repeatable. Allowed: `same`, `agrees`, `conflict`, `outdated`, `upcoming`, `unclear`, `qualifier` | none |
+| `--rule` | With `--relation`, only comparisons under this rule | none |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof review dismiss
+
+Set a difference between documents aside until one of its statements changes
+
+```sh
+kazproof review dismiss CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PATH] [--json] [--relation VALUE…] [--rule RULE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Comparison | none |
+| `--relation` | All open comparisons of this kind, repeatable. Allowed: `conflict`, `outdated`, `disagreement`, `stale`, `upcoming`, `unclear`, `qualifier`, `basis`, `missing`, `extra`, `order`, `agrees`, `same` | none |
+| `--rule` | With `--relation`, only comparisons under this rule | none |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof review classify
+
+Say whether a statement needs evidence, such as after a reading left it open
+
+```sh
+kazproof review classify CONFIG ID… --as VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Claim or occurrence | required |
+| `--as` | Checkable statements need evidence, the others do not. Allowed: `checkable`, `procedure`, `narrative`, `example` | required |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof review link
+
+Say which evidence answers a question about statements
+
+```sh
+kazproof review link CONFIG ID… --source ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--path PATH] [--key KEY | --symbol NAME | --run NAME | --lines FIRST-LAST | --quote TEXT | --option COMMAND] [--limit VALUE] [--question VALUE] [--context]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Claim or occurrence, or a finding or cause for all of its statements | required |
+| `--source` | Source that holds the evidence | required |
+| `--path` | File in that source | none |
+| `--key` | Key of a structured file, such as limits.rows | none |
+| `--symbol` | Function, class or constant of a Python file | none |
+| `--run` | Recorded test or measurement of a results file | none |
+| `--lines` | Lines of the file, such as 12-14 | none |
+| `--quote` | Exact text in the file | none |
+| `--option` | Command or option of a program, such as 'records export `--days`' | none |
+| `--limit` | What the value of `--key` or `--symbol` is, if its name does not say so. Allowed: `maximum`, `minimum` | none |
+| `--question` | Which question the evidence answers. Allowed: `behavior`, `obligation`, `publication`, `measurement` | `behavior` |
+| `--context` | Show it to reviewers, but do not decide with it | off |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof review unlink
+
+Say that linked evidence does not answer the question
+
+```sh
+kazproof review unlink CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--question VALUE] [--selector ID]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Claim or occurrence | required |
+| `--question` | Only the evidence for this question. Allowed: `behavior`, `obligation`, `publication`, `measurement` | none |
+| `--selector` | Only this piece of evidence, as shown by kazproof explain | none |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof review remove
+
+Confirm that a statement which is no longer found was removed on purpose
+
+```sh
+kazproof review remove CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Claim or occurrence | required |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who confirms it | required |
+
+## kazproof review triage
+
+Decide who acts on a finding, how grave it is or whether it can wait
+
+```sh
+kazproof review triage CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--status VALUE] [--owner VALUE] [--severity VALUE] [--impact TEXT] [--until TIME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Finding, or a cause for all of its findings | required |
+| `--status` | Deferred work stays open, an accepted finding is an exception. Allowed: `open`, `triaged`, `deferred`, `accepted` | none |
+| `--owner` | Who has to act. Allowed: `docs`, `product`, `publication`, `translation`, `policy`, `unassigned` | none |
+| `--severity` | How grave the mistake is. Allowed: `Critical`, `High`, `Medium`, `Low` | none |
+| `--impact` | What the mistake does to readers | none |
+| `--until` | When an accepted or deferred finding opens again, needed for accepted ones | none |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof review withdraw
+
+Say that a finding was wrong, after another person looked at its evidence with review decide
+
+```sh
+kazproof review withdraw CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Finding, or a cause for all of its findings | required |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof assist check
+
+Ask one question about an invented product, to see whether a provider answers
+
+```sh
+kazproof assist check CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--provider NAME] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--permissions` | Names the models that may be asked, what they may see and what they may use. The file lies outside of the project | none |
+| `--provider` | Which of the permitted models, if there are several | none |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof assist show
+
+Show word by word what would be sent, and what it could cost. Nothing is sent
+
+```sh
+kazproof assist show CONFIG [ID…] [--state-dir PATH] [--json] [--permissions FILE] [--provider NAME] [--purpose VALUE] [--limit N] [--again] [--as-of TIME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--permissions` | Names the models that may be asked, what they may see and what they may use. The file lies outside of the project | none |
+| `--provider` | Which of the permitted models, if there are several | none |
+| `--purpose` | Judge: look at the evidence of a statement. classify: say what a sentence is that no rule recognized. Allowed: `judge`, `classify` | `judge` |
+| `--limit` | Most requests of this run | `20` |
+| `--again` | Also ask what this model already answered | off |
+| `ID` | Claims, occurrences or decisions, instead of everything that waits | none |
+| `--as-of` | Evaluation time in UTC, or now. Default is as_of from the configuration |  |
+
+## kazproof assist run
+
+Ask, and keep every answer as a suggestion that decides nothing
+
+```sh
+kazproof assist run CONFIG [ID…] [--state-dir PATH] [--json] [--permissions FILE] [--provider NAME] [--purpose VALUE] [--limit N] [--again] [--as-of TIME] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--permissions` | Names the models that may be asked, what they may see and what they may use. The file lies outside of the project | none |
+| `--provider` | Which of the permitted models, if there are several | none |
+| `--purpose` | Judge: look at the evidence of a statement. classify: say what a sentence is that no rule recognized. Allowed: `judge`, `classify` | `judge` |
+| `--limit` | Most requests of this run | `20` |
+| `--again` | Also ask what this model already answered | off |
+| `ID` | Claims, occurrences or decisions, instead of everything that waits | none |
+| `--as-of` | Evaluation time in UTC, or now. Default is as_of from the configuration |  |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof assist list
+
+Show suggestions, and statements for which no usable answer came
+
+```sh
+kazproof assist list CONFIG [--state-dir PATH] [--json] [--all]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--all` | Also those that a person settled or that are out of date | off |
+
+## kazproof assist accept
+
+Take suggestions over as your own decision, if nothing speaks against them
+
+```sh
+kazproof assist accept CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--as-of TIME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Suggestions | required |
+| `--as-of` | Evaluation time in UTC, or now. Default is as_of from the configuration |  |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof assist dismiss
+
+Set suggestions aside. The statements go on waiting for a person
+
+```sh
+kazproof assist dismiss CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Suggestions | required |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof assist usage
+
+Show every request that was sent, what it used and what is left
+
+```sh
+kazproof assist usage CONFIG [--state-dir PATH] [--json] [--permissions FILE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--permissions` | Also show what is left of the limits in this file. The file lies outside of the project | none |
+
+## kazproof trial lock
+
+Settle cases and labels before a model is asked, and part them
+
+```sh
+kazproof trial lock CASES --output FOLDER --labels FILE [--json] [--seed TEXT]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CASES` | TOML file with cases and their labels | required |
+| `--output` | New folder for the cases without their labels | required |
+| `--labels` | New file for the labels, outside of that folder. Nobody and nothing that answers may read it | required |
+| `--seed` | Decides the order of the cases. Default is a random one, which is kept with the labels |  |
+
+## kazproof trial run
+
+Ask every case once, without the labels
+
+```sh
+kazproof trial run CONFIG --packet FOLDER --output FILE [--state-dir PATH] [--json] [--limit N] [--actor NAME] [--permissions FILE] [--provider NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--packet` | Cases as kazproof trial lock wrote them | required |
+| `--output` | File for the answers. If it exists already, the run goes on | required |
+| `--limit` | Most cases of this run | none |
+| `--actor` | Who runs this, for the history | `operator` |
+| `--permissions` | Names the models that may be asked, what they may see and what they may use. The file lies outside of the project | none |
+| `--provider` | Which of the permitted models, if there are several | none |
+
+## kazproof trial score
+
+Compare the answers with the labels, and say what the model may be used for
+
+```sh
+kazproof trial score CONFIG --packet FOLDER --labels FILE --answers FILE [--state-dir PATH] [--json] [--output FILE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--packet` | Cases as kazproof trial lock wrote them | required |
+| `--labels` | The right answers that were put aside when the cases were locked | required |
+| `--answers` | File that kazproof trial run wrote | required |
+| `--output` | New file for the result as JSON | none |
+
+## kazproof example list
+
+Show the examples of the project and how their last run ended
+
+```sh
+kazproof example list CONFIG [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+
+## kazproof example show
+
+Show word by word what would be executed. Nothing is
+
+```sh
+kazproof example show CONFIG ID [--state-dir PATH] [--json] [--permissions FILE] [--place NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Example | required |
+| `--permissions` | Also tell whether this file allows it. The file lies outside of the project | none |
+| `--place` | Which place of the permission file. Needed if it has several | none |
+
+## kazproof example run
+
+Execute examples as they stand in the last captures, each with its planted mistakes
+
+```sh
+kazproof example run CONFIG [ID…] [--state-dir PATH] [--json] [--place NAME] [--receipts FILE] [--actor NAME] [--permissions FILE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--place` | Which place of the permission file. Needed if it has several | none |
+| `--receipts` | Also write the results as recorded runs, which a source can hold as evidence | none |
+| `--actor` | Who runs this, for the history | `operator` |
+| `--permissions` | What this run may do beyond reading local files, such as asking a published site. The file lies outside of the project | none |
+| `ID` | Examples, instead of all that the permission file allows | none |
+
+## kazproof group list
+
+Show causes, and proposals for findings without one
+
+```sh
+kazproof group list CONFIG [--as NAME…] [--state-dir PATH] [--json] [--all]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `--all` | Also show causes that were merged, split, withdrawn or resolved | off |
+
+## kazproof group confirm
+
+Record a proposed cause, or one that you see in findings of your choice
+
+```sh
+kazproof group confirm CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--title TEXT] [--mechanism TEXT] [--remedy TEXT] [--owner VALUE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Proposal, or findings that have one cause | required |
+| `--title` | A short name for it | none |
+| `--mechanism` | How the findings came about | none |
+| `--remedy` | What settles all of them | none |
+| `--owner` | Who has to act. Default is taken from the findings or causes. Allowed: `docs`, `product`, `publication`, `translation`, `policy`, `unassigned` |  |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof group join
+
+Add findings to a cause
+
+```sh
+kazproof group join CONFIG ID FINDING… --reason TEXT --actor NAME [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Cause | required |
+| `FINDING` | Finding, or a proposal for all of its findings | required |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof group merge
+
+Make one cause of several, which stay in the history
+
+```sh
+kazproof group merge CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--title TEXT] [--mechanism TEXT] [--remedy TEXT] [--owner VALUE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Cause | required |
+| `--title` | A short name for it | none |
+| `--mechanism` | How the findings came about | none |
+| `--remedy` | What settles all of them | none |
+| `--owner` | Who has to act. Default is taken from the findings or causes. Allowed: `docs`, `product`, `publication`, `translation`, `policy`, `unassigned` |  |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof group split
+
+Make two causes of one, which stays in the history
+
+```sh
+kazproof group split CONFIG ID FINDING… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--title TEXT] [--mechanism TEXT] [--remedy TEXT] [--owner VALUE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Cause | required |
+| `FINDING` | Findings that have a cause of their own, described by the options | required |
+| `--title` | A short name for it | none |
+| `--mechanism` | How the findings came about | none |
+| `--remedy` | What settles all of them | none |
+| `--owner` | Who has to act. Default is taken from the findings or causes. Allowed: `docs`, `product`, `publication`, `translation`, `policy`, `unassigned` |  |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof group withdraw
+
+Say that findings have no common cause. They stay open
+
+```sh
+kazproof group withdraw CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Cause | required |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof group dispute
+
+Say that somebody else has to act
+
+```sh
+kazproof group dispute CONFIG ID --owner VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Cause | required |
+| `--owner` | Who has to act. Allowed: `docs`, `product`, `publication`, `translation`, `policy` | required |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof group assign
+
+Decide who has to act, also to end a dispute
+
+```sh
+kazproof group assign CONFIG ID --owner VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Cause | required |
+| `--owner` | Who has to act. Allowed: `docs`, `product`, `publication`, `translation`, `policy` | required |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof fix list
+
+Show corrections, and causes without one
+
+```sh
+kazproof fix list CONFIG [--as NAME…] [--state-dir PATH] [--json] [--all]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `--all` | Also show corrections that were rejected or verified | off |
+
+## kazproof fix show
+
+Show what a correction changes at every place, and its history
+
+```sh
+kazproof fix show CONFIG ID [--as NAME…] [--state-dir PATH] [--json] [--output FOLDER]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Correction, or its cause | required |
+| `--output` | Write the patches there | none |
+
+## kazproof fix propose
+
+Write the correction that the evidence asks for and try it on a copy of the state
+
+```sh
+kazproof fix propose CONFIG ID --actor NAME [--state-dir PATH] [--json] [--summary TEXT] [--patch SOURCE=FILE…] [--claims FILE] [--output FOLDER] [--dry-run]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Confirmed cause | required |
+| `--summary` | What the correction does. Default is the remedy of the cause |  |
+| `--patch` | A patch that you wrote for a source, repeatable | none |
+| `--claims` | Also write a patch for this file of claims | none |
+| `--output` | Write the patches there | none |
+| `--dry-run` | Show the correction without recording it | off |
+| `--actor` | The person who answers for the words | required |
+
+## kazproof fix approve
+
+Agree with a proposal that somebody else wrote
+
+```sh
+kazproof fix approve CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Correction, or its cause | required |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof fix reject
+
+Give a correction up, so that its findings wait for another one
+
+```sh
+kazproof fix reject CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Correction, or its cause | required |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof fix applied
+
+Look at the sources again after somebody changed them, and record the correction
+
+```sh
+kazproof fix applied CONFIG ID --actor NAME [--state-dir PATH] [--json] [--summary TEXT] [--as-of TIME] [--permissions FILE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Approved correction, or a confirmed cause that somebody corrected without a proposal | required |
+| `--summary` | What was changed. Default is the summary of the proposal, or the remedy of the cause |  |
+| `--as-of` | Evaluation time in UTC, or now. Default is the time of the last evaluation |  |
+| `--actor` | The person who answers for the words, if they are not the approved ones | required |
+| `--permissions` | What this run may do beyond reading local files, such as asking a published site. The file lies outside of the project | none |
+
+## kazproof fix verify
+
+Judge the new state and the former one again, and close the findings if every place is right
+
+```sh
+kazproof fix verify CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--inspected ID…] [--as-of TIME] [--permissions FILE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Correction, or its cause | required |
+| `--inspected` | A place that you read because no rule can judge it, repeatable | none |
+| `--as-of` | Evaluation time in UTC, or now. Default is the time of the last evaluation |  |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who verifies. Whoever wrote a part of the correction cannot do that | required |
+| `--permissions` | What this run may do beyond reading local files, such as asking a published site. The file lies outside of the project | none |
+
+## kazproof reference
+
+Compare generated tables in the pages with the product, and write a patch for those that differ
+
+```sh
+kazproof reference CONFIG [REFERENCE…] [--state-dir PATH] [--json] [--edited] [--output FOLDER]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `REFERENCE` | Only these references of the project file | none |
+| `--edited` | Also replace a table that somebody changed by hand | off |
+| `--output` | Write the patches there | none |
+
+## kazproof next
+
+Show the next pieces of work with their evidence, the gravest first
+
+```sh
+kazproof next CONFIG [--as NAME…] [--state-dir PATH] [--json] [--limit N] [--after ID] [--kind VALUE…]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `--limit` | Pieces shown at once, at most 10. Default is 3 | `3` |
+| `--after` | Go on after this piece | none |
+| `--kind` | Only this kind, repeatable. Allowed: `disputed`, `correct`, `approve`, `apply`, `record`, `verify`, `recheck`, `undecided`, `comparison`, `uncertain`, `unclassified` | none |
+
+## kazproof inbox
+
+Show everything that waits for somebody, by the people who own it
+
+```sh
+kazproof inbox CONFIG [--as NAME…] [--state-dir PATH] [--json] [--owner NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `--owner` | Only what waits for this owner of sources, this side or this person | none |
+
+## kazproof dashboard
+
+Write one page about the state, the work that waits and the history
+
+```sh
+kazproof dashboard CONFIG [--as NAME…] [--state-dir PATH] [--json] [--output DIR] [--in VALUE…] [--open]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `--output` | Folder for the files. Default is dashboard in the reports folder of the project |  |
+| `--in` | Language of the page, repeatable. Default is en. Allowed: `en`, `ar` |  |
+| `--open` | Show the page in your browser | off |
+
+## kazproof explain
+
+Show passages, evidence, alternatives and history of one statement
+
+```sh
+kazproof explain CONFIG ID [--as NAME…] [--state-dir PATH] [--json] [--as-of TIME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Claim, occurrence, decision or finding | required |
+| `--as-of` | Evaluation time in UTC, or now. Default is as_of from the configuration |  |
+
+## kazproof report
+
+Write the result of the last evaluation, or of a baseline, for people and programs
+
+```sh
+kazproof report CONFIG [--as NAME…] [--state-dir PATH] [--json] [--font FILE…] [--for AUDIENCE] [--permissions FILE] [--format VALUE…] [--in VALUE…] [--output DIR] [--baseline ID] [--compared-with ID] [--severity VALUE…] [--owner VALUE…] [--status VALUE…] [--since VALUE…] [--question VALUE…] [--source ID…] [--language TAG…]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `--font` | A TrueType font for PDF, used before those of this computer. May be repeated | none |
+| `--for` | Write only what the permission file lets this audience see. Needs `--output` | none |
+| `--permissions` | Says what each audience may see, used with `--for`. The file lies outside of the project | none |
+| `--format` | Kind of file, repeatable. Default is html if a folder is named, otherwise only a summary is shown. Allowed: `html`, `markdown`, `pdf`, `xlsx`, `json`, `jsonl`, `csv`, `sarif` |  |
+| `--in` | Language of the files that people read, repeatable. Default is en. Allowed: `en`, `ar` |  |
+| `--output` | Folder for the files, default is the reports folder of the project |  |
+| `--baseline` | Show the state that this baseline keeps instead of the newest one | none |
+| `--compared-with` | Baseline to compare with, or none. Default is the newest one before the state that is shown |  |
+| `--severity` | Only these findings, repeatable. Allowed: `Critical`, `High`, `Medium`, `Low` | none |
+| `--owner` | Only findings for this side, repeatable. Allowed: `docs`, `product`, `publication`, `translation`, `policy`, `unassigned` | none |
+| `--status` | Only findings with this status, repeatable. Allowed: `open`, `triaged`, `proposed`, `applied`, `awaiting_verification`, `closed`, `accepted`, `withdrawn`, `deferred` | none |
+| `--since` | Only findings that changed like this after the earlier state, repeatable. Allowed: `new`, `reopened`, `corrected`, `closed`, `withdrawn`, `accepted`, `passed` | none |
+| `--question` | Only what concerns this question, repeatable. Allowed: `behavior`, `obligation`, `publication`, `measurement`, `translation` | none |
+| `--source` | Only what stands in this source, repeatable | none |
+| `--language` | Only what is written in this language, repeatable | none |
+
+## kazproof baseline freeze
+
+Bind snapshots, policy, statements and decisions to one manifest
+
+```sh
+kazproof baseline freeze CONFIG [--state-dir PATH] [--json] [--reason TEXT] [--as-of TIME] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--reason` | Why this state is kept, for the history | none |
+| `--as-of` | Evaluation time in UTC, or now. Default is as_of from the configuration |  |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof baseline verify
+
+Check every member and decide every statement again from the frozen content
+
+```sh
+kazproof baseline verify CONFIG [ID] [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Baseline ID, or approved for the approval that counts now. Default is the newest state |  |
+
+## kazproof baseline compare
+
+Show what is new since an approved state, and compare it with the limits of the project
+
+```sh
+kazproof baseline compare CONFIG [ID] [--state-dir PATH] [--json] [--with BASELINE] [--limit NUMBER] [--gate-only]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Baseline ID, default is the last evaluation |  |
+| `--with` | The earlier state. Default is approved, which is the approval that counts now | `approved` |
+| `--limit` | Show at most this many entries of each list, 1 to 100 | none |
+| `--gate-only` | Exit with 1 only if a limit in the [gate] table is exceeded. Without limits this only gives advice | off |
+
+## kazproof baseline list
+
+List baselines and approvals
+
+```sh
+kazproof baseline list CONFIG [--as NAME…] [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+
+## kazproof baseline promote
+
+Approve a verified baseline as clean, with its exceptions, or for a limited time
+
+```sh
+kazproof baseline promote CONFIG [ID] --approver APPROVER [--state-dir PATH] [--json] [--label VALUE] [--until TIME] [--reason TEXT]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | Baseline ID, default is the newest state |  |
+| `--approver` | A person who neither froze the baseline nor worked on its corrections or exceptions | required |
+| `--label` | Clean needs that nothing is open, exceptions that nothing except accepted findings is, provisional names what is. Default is clean. Allowed: `clean`, `exceptions`, `provisional` | `clean` |
+| `--until` | End of the approval, not for clean. Default for exceptions is the end of the first one |  |
+| `--reason` | Needed for provisional | none |
+
+## kazproof baseline rollback
+
+Take the newest approval back, so that the one before counts again
+
+```sh
+kazproof baseline rollback CONFIG [ID] --reason TEXT --actor NAME [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ID` | The approval to return to, default is the one before |  |
+| `--reason` | Why, for the history | required |
+| `--actor` | The person who decides | required |
+
+## kazproof uses
+
+Show what depends on a file, statement or piece of evidence
+
+```sh
+kazproof uses CONFIG ITEM [--as NAME…] [--state-dir PATH] [--json] [--limit N] [--related]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+| `CONFIG` | Project configuration file | required |
+| `ITEM` | SOURCE/PATH or a record ID | required |
+| `--limit` | Only the first N, the nearest first, and how many there are besides | none |
+| `--related` | Follow copies, translations, shared topics and causes too | off |
+
+## kazproof change check
+
+Compare a change, or what is staged, with its base by the rules of the base
+
+```sh
+kazproof change check PROJECT [--json] [--base REVISION] [--head REVISION | --staged] [--policy REVISION] [--repository FOLDER] [--state-dir PATH] [--output FOLDER] [--format VALUE…] [--in VALUE…] [--for AUDIENCE] [--permissions FILE] [--limit NUMBER] [--gate-only] [--as-of TIME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `PROJECT` | The project file by its path in the repository, such as docs/project.toml | required |
+| `--base` | Branch, tag or commit that the change is made for. Its project file and claims count. Default with `--staged` is HEAD |  |
+| `--head` | Newest commit of the change. Default is HEAD | `HEAD` |
+| `--staged` | Check what is staged for the next commit | off |
+| `--policy` | Take the project file and claims from this revision. Only name one that you trust. Default is the revision of `--base` |  |
+| `--repository` | A folder of the repository. Default is the present one | `.` |
+| `--output` | Write the result and a short note here | none |
+| `--format` | Also write a whole report of this kind, repeatable. Allowed: `html`, `markdown`, `pdf`, `xlsx`, `json`, `jsonl`, `csv`, `sarif` | none |
+| `--in` | Language of the note and the report, repeatable. Default is English. Allowed: `en`, `ar` |  |
+| `--for` | Leave out what the permission file does not allow this audience to see | none |
+| `--permissions` | Permission file, outside of the repository | none |
+| `--limit` | Show at most this many entries of each list, 1 to 100. Files hold all of them | none |
+| `--gate-only` | Exit with 1 only if a limit in the [gate] table is exceeded. Without limits this only gives advice | off |
+| `--as-of` | Evaluation time in UTC, or now. Default is as_of from the configuration |  |
+
+## kazproof change comment
+
+Say whether the note about a change belongs in a new comment, an earlier one or nowhere. Nothing is sent
+
+```sh
+kazproof change comment FOLDER --comments FILE --author NAME --head COMMIT [--json] [--in VALUE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `FOLDER` | Folder that change check wrote | required |
+| `--comments` | The comments that are there now, as JSON from the service | required |
+| `--author` | The account that writes the notes. Notes of others are ignored | required |
+| `--head` | The newest commit of the change now, as the service names it | required |
+| `--in` | Language of the note. Default is English if there is one. Allowed: `en`, `ar` |  |
+
+## kazproof import
+
+Stage, reconcile and activate an earlier audit or a portable export
+
+```sh
+kazproof import CONFIG ARCHIVE [--state-dir PATH] [--json] [--map NAMESPACE=SOURCE…] [--name NAME] [--dry-run] [--keep-local] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `ARCHIVE` | Directory or ZIP file, opened read-only | required |
+| `--map` | Bind documents, evidence or a citation prefix to a configured source | none |
+| `--name` | Namespace for a flat ledger that does not name itself | `ledger` |
+| `--dry-run` | Check and reconcile without writing | off |
+| `--keep-local` | Skip records that were reviewed here since the last import | off |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof export
+
+Write all history and content to one portable ZIP file
+
+```sh
+kazproof export CONFIG TARGET [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `TARGET` | New ZIP file | required |
+
+## kazproof agent serve
+
+Answer an agent over standard input and output (Model Context Protocol) until it disconnects
+
+```sh
+kazproof agent serve CONFIG [--state-dir PATH] [--json] [--as NAME…]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
+
+## kazproof agent skill
+
+Write a folder with instructions for agents that can use this console
+
+```sh
+kazproof agent skill --output FOLDER [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `--output` | Where the folder kazproof is put. An existing one is only replaced if nobody changed it | required |
+
+## kazproof access
+
+Show who may read which sources, and the copies that were made for others
+
+```sh
+kazproof access CONFIG [NAME…] [--state-dir PATH] [--json] [--clear]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `NAME` | Show what these people or groups may read together | none |
+| `--clear` | Remove all copies. They are made again when somebody uses `--as` | off |
+
+## kazproof runs
+
+List imports and other resumable work
+
+```sh
+kazproof runs CONFIG [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |

@@ -245,7 +245,8 @@ class Interface:
         if form == "cell" and " \u203a " in said.text:  # The first cell of a row names its subject.
             label = said.text.partition(" \u203a ")[0]
             codes = [label, *(c for c in codes if c != label)] if label in self.variables or self._command_in(label, mentioned) is not None else codes
-        command = next((c for code in codes if not code.startswith("-") and (c := self._command_in(code, mentioned))), None)
+        values = self._values(said, codes, mentioned)
+        command = next((c for code in codes if not code.startswith("-") and code not in values and (c := self._command_in(code, mentioned))), None)
         spoken_of = certain = command is not None
         if command is None:
             command, certain = self.topic(said.context, mentioned)
@@ -266,6 +267,12 @@ class Interface:
         if spoken_of and command.parent and not names:
             return [Link("interface", command.path, self._program(command).root.place.path)]
         return []
+
+    def _values(self, said: Said, codes: Iterable[str], mentioned: frozenset[str] | None) -> set[str]:
+        """What an option of this section accepts. `Allowed: json, export` names no command `export`."""
+        command, _ = self.topic(said.context, mentioned)
+        names = {*(c for c in codes if c.startswith("-")), *_OPTION.findall(said.text)}
+        return {str(v) for c in (command.chain if command else ()) for o in c.options if names & {*o.names, *o.off} for v in o.choices or ()}
 
     def shares(self, said: Said, name: str) -> list[Link]:
         """A part of a sentence that states a limit or default, for the option that another part names: `at most 9 seats, set with --seats`."""
@@ -339,11 +346,17 @@ class Interface:
                 valued = any(re.match(rf"{re.escape(name)}(?:\s|=)\S", c) for c in codes)
                 return any(name in p for p in aside), valued, places[name]
             return min(places, key=rank)
-        for label in reversed(said.context):
-            found = _OPTION.findall(label)
+        row, cell, _ = text.partition(" \u203a ")
+        if command is not None and cell and (row.isupper() or row.startswith(("<", "["))):  # `TARGET` in the first column is an argument.
+            name = row.strip("<>[]\u2026.").casefold()
+            argument = next((o for o in command.options if o.positional and name in ((o.metavar or "").casefold(), o.dest.casefold())), None)
+            if argument is not None:
+                return label(argument)
+        for title in reversed(said.context):
+            found = _OPTION.findall(title)
             if found:
                 return found[0] if len(found) == 1 or found[0].startswith("--") else next((f for f in found if f.startswith("--")), found[0])
-            if self._command_in(label) is not None:
+            if self._command_in(title) is not None:
                 return None
         if command is not None and (mark := re.search(r"<([\w-]+)>", text)):
             return mark[0] if any(o.positional and label(o) == mark[0] for o in command.options) else None

@@ -54,8 +54,8 @@ class Trial:
     def start(self, command: str, *more: str) -> subprocess.Popen:
         words = command.split()
         at = 2 if words[0] == "workspace" else 1
-        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"}
-        return subprocess.Popen([sys.executable, "-B", __file__, "child", *words[:at], str(self.project), *words[at:], *more], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"} | {"PYTHONUTF8": "1", "PYTHONPYCACHEPREFIX": str(self.project.parent / "bytecode")}  # As installed: the program is compiled once.
+        return subprocess.Popen([sys.executable, __file__, "child", *words[:at], str(self.project), *words[at:], *more], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
 
     def run(self, command: str, *more: str, times: int = 1, note: str = "", show: str = "") -> str:
         took, memory, exchanged, out = [], [], [], b""

@@ -64,6 +64,11 @@ def _seen(store: Store, evidence: r.Evidence, unit: str | None) -> str:
     return show(value, key_unit(store.get(evidence.selector).key) or unit if number else None)[:120]
 
 
+def _valued(observed: object) -> bool:
+    """A policy shows a text and no value, and an option of a program has many facts."""
+    return observed is not None and not (isinstance(observed, Mapping) and "value" not in observed)
+
+
 def mechanism(store: Store, found: r.Finding) -> Mechanism:
     """The best explanation that the records give. A finding without any stands alone."""
     decisions = [store.get(d) for d in found.decisions]
@@ -89,7 +94,7 @@ def stated(store: Store, found: r.Finding, first: r.Decision) -> Mechanism:
     else:
         return _alone(found, claim)
     unit = claim.predicate.unit if claim.predicate else None
-    seen = {_seen(store, e, unit) for e in evidence} if all(e.observed is not None for e in evidence) else set()  # A policy shows a text and no value.
+    seen = {_seen(store, e, unit) for e in evidence} if all(_valued(e.observed) for e in evidence) else set()
     remedy = found.suggested_fix or _remedy(found, seen)
     return Mechanism(digest(["statement", rests, said, fix, case]), found.title, first.reason, remedy, claim.scope)
 

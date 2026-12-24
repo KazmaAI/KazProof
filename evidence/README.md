@@ -9,5 +9,5 @@ Each stage file names the tasks, commits, commands, counts, negative controls, f
 | All tests, modules in parallel | `python -B tools/run_tests.py` |
 | Random histories, incremental against full runs | `python -B tools/replay.py 1 40`, also with `--sites`, `--translations`, `--live` or `--locked` |
 | The same results with other hash seeds and for this version of the rules | `python -B tools/reproduce.py` |
-| Build, offline install and external use | `python -B tools/check_wheel.py` |
+| Build a release, install it offline, play the first guide, upgrade, go back and remove it | `python -B tools/release.py` |
 | Register, histories and links | `python -B tools/work.py check --refs --base origin/main` |

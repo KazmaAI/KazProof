@@ -26,7 +26,7 @@ from ..sources.manifest import Manifest, Sink
 from ..storage.folder import replace_all
 from ..storage.store import Clock, Store, system_clock
 from . import authoring, comparing, differing, extracting, gating, referencing
-from .auditing import ENGINE
+from .auditing import ENGINE, examined
 from .baselines import keep
 from .capture import current_view, latest_snapshot, source_record, take
 from .observing import LISTS, Seen, effects
@@ -243,7 +243,8 @@ def _check(folder: Path, file: str, *, base: str | None, head: str, staged: bool
         seen = effects(store, project, moment, reports, actor=ACTOR)
         whole = project_view(store, project, since=frozen.id)
         tables = [x for k, x in _tables(store, project).items() if k not in outdated]
-    missing = [*seen.missing, *change.moved()]
+    never = [{"source": name, "subject": "*", "reason": "never_read", "detail": "no statement of its pages is known, so nothing could be checked"} for name in seen.result["never_read"]] if not examined(seen.result["standing"]) else []
+    missing = [*seen.missing, *change.moved(), *never]
     fresh = differing.different(whole, earlier)
     gate = gating.judge(project.gate, differing.introduced(fresh, earlier), fresh.open, len(tables), complete=seen.complete and not missing)
     fails = gating.fails(gate, bool(tables) or differing.weighty(fresh), only)  # What an audience does not see counts as well.

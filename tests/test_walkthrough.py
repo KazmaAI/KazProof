@@ -15,43 +15,22 @@ import sys
 import threading
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests"), str(ROOT / "tools")]
 
 import subprocess
 import unittest
 from unittest.mock import patch
 
+from guide import BLOCK, baselines, daily, edit, slashes
 from kazproof.sources import fetch
 from kazproof.storage import store as storage
 from support import reference, reported
 from support.project import GIT, ProjectCase
 
-PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md", "LIVE.md", "RELEASE.md", "REPORTS.md", "BACKLOG.md", "ASSISTANCE.md", "AGENT-ACCESS.md", "CHECKS.md", "CONNECTORS.md", "TEAM.md", "FILES.md")]
-# What another day or another run changes: dates of captures, baselines and approvals, and digests over them.
-DAILY = {r"(?m)(?<=the capture of )[\d-]{10}|(?<= since )[\d-]{10}(?=, 0 days)|(?<=^since )[\d-]{10}|(?<= by )(\w+ on )[\d-]{10}": r"\g<1>2027-07-01", r"(?<= USD until )[\d-]{10}": "2027-08-31", r"(?m)^[\d-]{10}T[\d:]{8}Z(?=  )|(?<=  known until )[\d-]{10}T[\d:]{8}Z|(?<=  listed )[\d-]{10}T[\d:]{8}Z|(?<=  made )[\d-]{10}T[\d:]{8}Z": "2027-07-01T09:00:00Z", r"(?m)^(manifest +)[0-9a-f]{64}": r"\g<1>" + "e0b9" * 16}
-FROZEN = ("5a1f386ccfcd045bea6e1dca", "91c07d35be2246f8a03d61b2", "d84b20f6715a9cce3f0e7a18", "2e6f9b1047cd83a5f1b2906c")  # stand for the baselines of a page, in their order
+PAGES = [ROOT / "docs" / name for name in ("WALKTHROUGH.md", "POLICY-CHANGE.md", "SITES.md", "TRANSLATIONS.md", "LIVE.md", "RELEASE.md", "REPORTS.md", "BACKLOG.md", "ASSISTANCE.md", "AGENT-ACCESS.md", "CHECKS.md", "CONNECTORS.md", "TEAM.md", "FILES.md", "OPERATIONS.md", "FIRST-STEPS.md")]
 UNTIL = re.compile(r"(?<=--until )\S+")
 ELSEWHERE = "/home/kim/wiki/"  # The reader of a page moves this folder out of the project.
-BLOCK = re.compile(r"^```(\w+)\n(.*?)^```\n", re.M | re.S)
 DAY = re.compile(r"^<!-- (\d{4}-\d\d-\d\d) -->$", re.M)  # A page with such marks is played on these days.
-
-
-def edit(root: Path, block: str) -> None:
-    """For each file apply `--- old`, an optional `+++ new`, and single replaced lines."""
-    if len(files := re.split(r"(?m)^(?=--- )", block)) > 2:
-        for part in files[1:]:
-            edit(root, part)
-        return
-    lines = block.splitlines()
-    path = root / next(x[4:] for x in lines if x.startswith("--- "))
-    target = root / next((x[4:] for x in lines if x.startswith("+++ ")), str(path.relative_to(root)))
-    old = "\n".join(x[1:] for x in lines if x.startswith("-") and not x.startswith("---"))
-    new = "\n".join(x[1:] for x in lines if x.startswith("+") and not x.startswith("+++"))
-    text = path.read_text(encoding="utf-8")
-    assert text.count(old) == 1, block
-    path.unlink()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
 
 
 class Quiet(SimpleHTTPRequestHandler):
@@ -82,7 +61,7 @@ class WalkthroughTests(ProjectCase):
             self.addCleanup(calendar.stop)
         for block in BLOCK.finditer(page):
             if days:
-                clock.now.side_effect = lambda zone, now=max(x for x in days if x[0] < block.start())[1]: now
+                clock.now.side_effect = lambda zone, now=max((x for x in days if x[0] < block.start()), default=days[0])[1]: now
             kind, body = block.groups()
             if here:
                 body = body.replace(place, here)
@@ -121,12 +100,9 @@ class WalkthroughTests(ProjectCase):
                             runpy.run_path(str(root / sys.argv[0]), run_name="__main__")
                         text.append(f"{line}\n")
                 reported.reconcile(self, root / "project.toml")
-                shown = "\n".join(text).replace(here or place, place)
+                shown = slashes("\n".join(text).replace(here or place, place))
                 shown = shown.replace(later, until[0]) if until else shown
-                for pattern, steady in () if days else DAILY.items():
-                    shown = re.sub(pattern, steady, shown)
-                shown = re.sub(r"(?<=baseline:)[0-9a-f]{24}", lambda m: known.setdefault(m[0], FROZEN[min(len(known), len(FROZEN) - 1)]), shown)
-                yield block, shown
+                yield block, baselines(shown if days else daily(shown), known)
 
     def shown(self, page: Path, least: int) -> None:
         self.addCleanup(os.chdir, os.getcwd())
@@ -180,6 +156,12 @@ class WalkthroughTests(ProjectCase):
 
     def test_files_without_lines(self):
         self.shown(PAGES[13], 4)
+
+    def test_operations(self):
+        self.shown(PAGES[14], 8)
+
+    def test_first_steps(self):
+        self.shown(PAGES[15], 12)
 
     def test_examples_are_untouched(self):
         self.assertEqual([str(p) for p in reference.ROOT.parent.rglob(".kazproof")], [])

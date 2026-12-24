@@ -20,7 +20,7 @@ from ..report import view as v
 from ..review import causes
 from ..storage.store import Store
 from . import comparing, extracting, findings, surface
-from .auditing import exemption, incomplete, standing
+from .auditing import examined, exemption, incomplete, never_read, standing
 from .capture import UNREAD, manifest_of, read_at, too_old, unread
 
 
@@ -320,8 +320,16 @@ class Projection:
             if name in ages and too_old(self.store, snapshot, ages[name], datetime.fromisoformat(self.frame.now)):
                 yield v.Open(kind="gap", id=f"{ident} age", spot=v.Spot(source=name, path=""), text=name, reason=f"The capture of {read_at(self.store, snapshot)[:10]} is older than {ages[name]} days.", rests_on=(name,), detail="too_old")
 
+    def _unexamined(self) -> Iterator[v.Open]:
+        """Why a report is incomplete although it has nothing else to ask."""
+        if examined(standing(self.store, self.frame.basis["moment"])):
+            return
+        captured = sorted(name for name, ident in self.frame.basis["snapshots"].items() if ident is not None)
+        for name in never_read(self.store, captured) or captured:
+            yield v.Open(kind="unread", id=f"source:{name} statements", spot=v.Spot(source=name, path=""), text=name, reason="No statement of this source is known, so nothing was examined.", rests_on=(name,), detail="never_read")
+
     def open_rows(self) -> list[v.Open]:
-        rows = [*self._reviews(), *self._answers(), *self._statements(), *self._evidence(), *self._documents(), *self._surface(), *self._captures()]
+        rows = [*self._reviews(), *self._answers(), *self._statements(), *self._evidence(), *self._documents(), *self._surface(), *self._captures(), *self._unexamined()]
         return sorted(rows, key=lambda x: (v.OPEN_KINDS.index(x.kind), x.spot.source, x.spot.path, x.spot.start_line or 0, x.id, x.question or ""))
 
     # The whole ---------------------------------------------------------------------------------------------------

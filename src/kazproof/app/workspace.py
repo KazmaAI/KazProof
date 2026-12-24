@@ -10,7 +10,7 @@ from ..domain.errors import Conflict, IntegrityError, InvalidInput, NotPermitted
 from ..project import Project, Source, load_project
 from ..review import causes
 from ..storage import database
-from ..storage.recovery import backup, restore
+from ..storage.recovery import backup, departures, restore
 from ..storage.store import Clock, Store, system_clock
 from .outcome import Outcome, count, table
 
@@ -77,7 +77,8 @@ def init(config: Path, *, state_dir: Path | None = None, actor: str = "operator"
                                     "No source was read. Continue with kazproof snapshot."])
 
 
-def check(config: Path, *, state_dir: Path | None = None) -> Outcome:
+def check(config: Path, *, saved: Path | None = None, state_dir: Path | None = None) -> Outcome:
+    """`saved` is an earlier copy that has to be the beginning of this history."""
     project = load_project(config, state_dir=state_dir)
     with open_store(project) as store:
         problems = store.problems()
@@ -86,6 +87,8 @@ def check(config: Path, *, state_dir: Path | None = None) -> Outcome:
         except IntegrityError:
             if not problems:  # A damaged record is in the list already.
                 raise
+        if saved is not None:
+            problems += departures(store, saved.absolute())
         kinds = {k: store.count(k) for k in store.kinds()}
         events = store.last_event()[0]
     result = {"project": project.project, "format": database.VERSION, "problems": problems, "records": kinds,

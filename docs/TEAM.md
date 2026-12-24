@@ -2,7 +2,7 @@
 
 An audit ends with work for several people: writers correct a page, the legal team decides which of two dates counts, the builders repair the product. Not everybody may read every document. This page shows how to say who owns a source and who may read it, how everybody finds their part, and how to make a page about the whole audit that opens in a browser.
 
-The example is an invented parcel service. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one. [Install KazProof](PREVIEW.md#run-from-source) first, so that the command `kazproof` exists.
+The example is an invented parcel service. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one. [Install KazProof](FIRST-STEPS.md#1-install) first, so that the command `kazproof` exists.
 
 ```sh
 cp -r examples/team sample
@@ -157,7 +157,7 @@ Add `--open` to see it at once in your browser. The files lie in `reports/dashbo
 | --- | --- |
 | Summary | Outstanding findings, waiting work, statements with an answer, sources that were read completely, and the approval with what is new since then |
 | Outstanding findings | Who can act and how grave it is. Each number leads to its places and evidence in the detailed report beside it |
-| Waiting for somebody | The inbox, with filters for the owner, the kind of work and the severity |
+| Waiting for somebody | The inbox, with filters for the owner, the kind of work and the severity. At most 300 pieces of work, the gravest first. `kazproof inbox` has the rest |
 | History | How many findings were outstanding at the end of each day, and every state that was frozen or approved |
 | Sources | Who owns each source, how old its last reading is and whether it was complete |
 
@@ -178,6 +178,8 @@ Wrote 2 files to for-writers
 ```
 
 It shows no commands, because they write into the workspace, which only its operator has.
+
+[Keep an audit running](OPERATIONS.md) shows how to repeat all this every day, how to save it and what to do when somebody leaves.
 
 ## 5. What this protects, and what it does not
 

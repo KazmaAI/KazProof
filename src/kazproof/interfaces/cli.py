@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 from pathlib import Path
 import signal
 import sys
@@ -38,33 +39,33 @@ def parser() -> argparse.ArgumentParser:
         cmd = commands.add_parser(name, help=help_text, description=help_text, allow_abbrev=False)
         cmd.add_argument("--json", action="store_true", help="return full results as JSON")
         if name == "doctor":
-            cmd.add_argument("config", type=Path)
-            cmd.add_argument("--state-dir", type=Path, help="absolute local state override")
+            cmd.add_argument("config", type=Path, help="project configuration file")
+            cmd.add_argument("--state-dir", type=Path, metavar="PATH", help="absolute local state override")
             cmd.add_argument("--permissions", type=Path, metavar="FILE", help="also check this permission file and show what it allows")
         elif name == "compare":
             cmd.add_argument("left", type=Path, help="project configuration, or the first of two files")
-            rest = cmd.add_argument("right", type=Path, nargs="?")
+            rest = cmd.add_argument("right", type=Path, nargs="?", help="the second file. Leave it out for a project")
             cmd.set_defaults(rest=rest)
             workspace_commands.compare_options(cmd)
         else:
             cmd.add_argument("folder", type=Path, help="local ledger directory" + (" or project configuration" if name == "impact" else ""))
         if name == "find":
-            cmd.add_argument("query")
+            cmd.add_argument("query", help="ID or text to look for")
         if name == "focus":
-            rest = cmd.add_argument("doc", nargs="?")
+            rest = cmd.add_argument("doc", nargs="?", help="page to inspect. Default is the first that was only read in part")
             cmd.set_defaults(rest=rest)
         if name == "impact":
-            cmd.add_argument("--change", action="append", default=[], metavar="PATH")
+            cmd.add_argument("--change", action="append", default=[], metavar="PATH", help="ledger: a file that changed, repeatable")
             cmd.add_argument("--lines", action="append", default=[], metavar="PATH:START,COUNT",
-                             help="old-side changed lines, zero count indicates insertion")
+                             help="ledger: changed lines of the former file, where a count of 0 is an insertion, repeatable")
             cmd.add_argument("--related-limit", type=int, default=5,
-                             help="maximum related IDs in the text view only")
+                             help="ledger: most related IDs that the text view shows")
             cmd.add_argument("--as-of", metavar="TIME", help="project: evaluation time in UTC, or now")
             workspace_commands.captures(cmd, "project: compare the snapshots that already exist")
             cmd.add_argument("--keep-nothing", action="store_true", help="project: do not even keep the new captures")
             cmd.add_argument("--limit", type=int, metavar="N", help="project: only the first N entries of each list, the gravest first, and how many there are besides")
             cmd.add_argument("--full", action="store_true", help="project: recheck everything")
-            cmd.add_argument("--state-dir", type=Path, help="project: absolute local state override")
+            cmd.add_argument("--state-dir", type=Path, metavar="PATH", help="project: absolute local state override")
     workspace_commands.register(commands)
     return root
 
@@ -118,10 +119,17 @@ def render(args: argparse.Namespace, report: Row) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True)
 
 
-def emit(text: str) -> None:
-    if hasattr(sys.stdout, "reconfigure") and not sys.stdout.isatty():
-        sys.stdout.reconfigure(encoding="utf-8")
-    print(text)
+def emit(text: str) -> bool:
+    """Whether everything was written. A program that reads the output can stop early, and a disk can be full. A result that nobody got must not look like one."""
+    try:
+        if hasattr(sys.stdout, "reconfigure") and not sys.stdout.isatty():
+            sys.stdout.reconfigure(encoding="utf-8")
+        print(text, flush=True)
+        return True
+    except OSError as error:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")  # Python would try to write the rest once more at the end.
+        print(f"kazproof: the output could not be written completely ({error.strerror or error}). What the command did is kept", file=sys.stderr)
+        return False
 
 
 def workspace_main(args: argparse.Namespace) -> int:
@@ -140,10 +148,8 @@ def workspace_main(args: argparse.Namespace) -> int:
     except Exception as error:  # Any other failure is a defect and must never look like a pass.
         print(f"kazproof: internal failure, {type(error).__name__}: {error}", file=sys.stderr)
         return 4
-    if args.json:
-        emit(json.dumps(outcome.envelope(), ensure_ascii=False, sort_keys=True))
-    else:
-        emit("\n".join(map(printable, outcome.lines)))
+    if not emit(json.dumps(outcome.envelope(), ensure_ascii=False, sort_keys=True) if args.json else "\n".join(map(printable, outcome.lines))):
+        return 2
     if outcome.opens:
         show(outcome.opens)
     return outcome.exit_code
@@ -217,5 +223,6 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, OSError, csv.Error) as exc:
         print(f"kazproof: {exc}", file=sys.stderr)
         return 2
-    emit(output)
+    if not emit(output):
+        return 2
     return int(args.command == "gate" and report["gate"] == "PROVISIONAL")

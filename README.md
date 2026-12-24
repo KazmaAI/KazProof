@@ -8,7 +8,7 @@ A limit changes from 30 to 14 days. Which support answers, command examples, tra
 
 ## See it work
 
-The [walkthrough](docs/WALKTHROUGH.md) changes a setting in a small fictional product and shows which help pages, web pages and translations are wrong now, which need a person and which stay as they are. The [second walkthrough](docs/POLICY-CHANGE.md) has no code at all: a policy takes effect on a date and contradicts help pages in two languages.
+[Your first audit](docs/FIRST-STEPS.md) installs KazProof and goes the whole way with a small sample in English and Arabic: find, correct, confirm, approve, follow the next release. It ends with your own documents. The [walkthrough](docs/WALKTHROUGH.md) changes a setting in a small fictional product and shows which help pages, web pages and translations are wrong now, which need a person and which stay as they are. The [second walkthrough](docs/POLICY-CHANGE.md) has no code at all: a policy takes effect on a date and contradicts help pages in two languages.
 
 ## Inspect a ledger without a workspace
 
@@ -28,15 +28,11 @@ The fictional ledger has two open findings and one withdrawn finding. The change
 
 | If you want to… | Open |
 | --- | --- |
-| Learn by example | [A product changes](docs/WALKTHROUGH.md), [a policy changes](docs/POLICY-CHANGE.md), [a site is built](docs/SITES.md), [a site is published](docs/LIVE.md), [a help is translated](docs/TRANSLATIONS.md), [the documents lie in another system](docs/CONNECTORS.md), [the help is a PDF or an Office file](docs/FILES.md), [one release on all its surfaces](docs/RELEASE.md), [a report is written](docs/REPORTS.md) |
+| Install it and begin | [Your first audit](docs/FIRST-STEPS.md) |
+| Find a guide: by example, for the results, or to connect it | [Guides](docs/README.md) |
 | Know how a verdict is reached | [Audit reference](docs/AUDIT.md) |
-| Correct what was found, or let a table follow the code | [Corrections](docs/REMEDIATION.md) |
-| Let an agent ask what its change does | [Agent access](docs/AGENT-ACCESS.md) |
-| Check a proposed change before it is accepted, and set limits that can stop it | [Checks of changes](docs/CHECKS.md) |
-| Let a model suggest answers, or execute the examples of a page | [Assistance](docs/ASSISTANCE.md) |
-| See who has to do what, open the dashboard, and give everybody only what they may read | [Work in a team](docs/TEAM.md) |
-| Settle the findings of an old audit and approve the result | [From a backlog to a release](docs/BACKLOG.md) |
 | Read or write the data | [Formats](docs/FORMATS.md) |
+| Build a release and check it as a stranger would | [Verification and release plan](docs/QUALITY.md#build-and-check-a-release) |
 | Understand the product, priorities and delivery stages | [Comprehensive plan](docs/PLAN.md) |
 | Build or resume work | [Agent rules](AGENTS.md) and [handoff procedure](work/README.md) |
 | Continue development in a new session | [Foundation handoff](work/FOUNDATION.md) |

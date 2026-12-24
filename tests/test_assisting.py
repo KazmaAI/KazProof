@@ -448,9 +448,32 @@ class LimitTests(AssistCase):
         rows = [y["reason"] for x in self.waiting() for y in x["suggestions"]]
         self.assertEqual(sorted(rows), ["No answer: stopped by the operator.", "The passage says so."])
 
-    def test_two_runs_do_not_share_what_is_left(self):
-        """While a model works, another run takes the last request."""
+    def test_a_second_run_waits_or_is_refused(self):
+        """While a model works, the same person starts another run in a second window."""
         self.permit(limits="calls = 2\ninput_tokens = 1000000\noutput_tokens = 1000000\n")
+        told = []
+
+        def meanwhile(request):
+            with patch.object(Store, "_hold", brief):
+                self.cli("assist", "run", self.config, "--permissions", self.elsewhere / "allowed.toml", code=2)
+            told.append(self.stderr)
+            return answered(RIGHT(request))
+
+        def brief(store, operation, hold=Store._hold):
+            store.wait = 0.05
+            hold(store, operation)
+        fake = Fake(meanwhile)
+        self.assist(fake=fake)
+        self.assertIn("assist is already running in another window", told[0])
+        self.assertEqual(len(told), len(fake.requests))
+        self.assertEqual(self.result("assist", "usage", self.config)["totals"]["helper"]["calls"], len(fake.requests))
+
+    def test_two_runs_do_not_share_what_is_left(self):
+        """While a model works, another run takes the last request. The lock prevents that, and what is reserved holds without it as well."""
+        self.permit(limits="calls = 2\ninput_tokens = 1000000\noutput_tokens = 1000000\n")
+        unlocked = patch.object(Store, "_hold", lambda *_: None)
+        unlocked.start()
+        self.addCleanup(unlocked.stop)
         inner = Fake(sorting)
 
         def meanwhile(request):

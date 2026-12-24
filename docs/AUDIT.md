@@ -5,7 +5,7 @@ This page describes the implemented behavior of `kazproof audit` and `kazproof e
 ## The steps
 
 1. Capture every configured source, unless `--no-snapshot` is given. A [published site](LIVE.md) or [another system](CONNECTORS.md) is only read with `--permissions`. If a source is not read, its last capture counts with all of its gaps.
-2. Find each recorded statement again. A statement that moved keeps its identity. One that appears several times or nowhere stays unresolved.
+2. Find each recorded statement again. The pages of a source are read for new statements once `kazproof extract`, `compare` or `inventory` has read it for the first time. Until then only statements that you named count, and a source without any is told as never read. An audit without a single statement is incomplete, exit code 3. A statement that moved keeps its identity. One that appears several times or nowhere stays unresolved.
 3. Resolve each evidence selector to one exact place. Missing, ambiguous and unreadable places are results, not errors.
 4. Answer each question about each occurrence separately: `behavior`, `obligation`, `publication`, `measurement` or `translation`.
 5. Write new decision revisions only when something they depend on changed. Open a finding for a contradiction or conflict.

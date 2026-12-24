@@ -17,7 +17,8 @@ from .flow import Files, Flow, finish
 from .symbolic import (Cases, Class, Ended, Env, External, First, Frame, Function, Given, Opaque, Place, Refusal, Setting, Sink, Test, first, leaves,
                        plain_data)
 
-VERSION = "1"  # Part of every cache key.
+VERSION = "2"  # Part of every cache key.
+WHOLE = 5  # Declaring every command of a program may take so many times the work of following one of them.
 LIBRARIES = ("argparse", "click", "typer")
 _ENDLESS = 1_000_000
 
@@ -854,7 +855,7 @@ def programs(files: Files, sources: Mapping[str, str]) -> list[Program]:
             found = reader.module(path).names.get(function.split("[")[0].strip())
             if isinstance(found, Function) and not any(isinstance(m, Command) for m in found.marks):
                 reader.enter(found, [], {})
-        complete = finish(reader, enter)
+        complete = finish(reader, enter, WHOLE)
         for root in reader.roots:
             if root.dialect != "argparse":
                 reader.start(root)
@@ -865,12 +866,12 @@ def programs(files: Files, sources: Mapping[str, str]) -> list[Program]:
             continue
         reader = Reader(files)
         reader.started = path
-        complete = finish(reader, lambda: reader.module(path))
+        complete = finish(reader, lambda: reader.module(path), WHOLE)
         if not any(r.dialect == "argparse" for r in reader.roots) and "ArgumentParser" in sources[path]:
             # Nothing at the top level reaches it. Read each function that creates one.
             for item in list(reader.module(path).names.values()):
                 if isinstance(item, Function) and any(isinstance(n, (ast.Name, ast.Attribute)) and getattr(n, "id", getattr(n, "attr", "")) == "ArgumentParser" for n in ast.walk(item.node)):
-                    complete &= finish(reader, lambda item=item: reader.enter(item, [], {}))
+                    complete &= finish(reader, lambda item=item: reader.enter(item, [], {}), WHOLE)
         for root in reader.roots:
             if root.dialect != "argparse":
                 reader.start(root)
@@ -942,7 +943,7 @@ def effective(command: Command, option: Option) -> tuple[list[str], list[dict[st
     """
     order, defaults, opened = [option.name], [], []
     chain: Any = option.default
-    if option.default is None or isinstance(option.default, (Env, First)) and all(isinstance(v, (Env, Given)) for v in leaves(option.default)):
+    if option.default is None or option.default in ([], ()) or isinstance(option.default, (Env, First)) and all(isinstance(v, (Env, Given)) for v in leaves(option.default)):
         behind = [v for _, v in _derived(command, option.dest)]
         if behind:
             best = max(behind, key=_weight)
@@ -950,7 +951,7 @@ def effective(command: Command, option: Option) -> tuple[list[str], list[dict[st
                 opened.append("the code falls back to different values in different places")
             else:
                 rest = [v for v in (best.values if isinstance(best, First) else (best,)) if v != Given(option.dest)]
-                chain = first(*(option.default.values if isinstance(option.default, First) else (option.default,)), *rest)
+                chain = first(*(option.default.values if isinstance(option.default, First) else (option.default or None,)), *rest)
 
     def row(value: Any, when: tuple[Test, ...], origin: str = "") -> dict[str, Any]:
         found: dict[str, Any] = {"value": value}

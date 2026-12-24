@@ -2,7 +2,7 @@
 
 A small fictional product keeps records for 30 days. Its help pages, its website, an Arabic translation and two policies talk about that. This walkthrough changes the product, moves the date and shows what KazProof reports. It needs no network, account or model. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one.
 
-Install the package as described in the [preview guide](PREVIEW.md), then copy the example. KazProof writes only to a `.kazproof` folder inside the copy.
+[Install KazProof](FIRST-STEPS.md#1-install), then copy the example. KazProof writes only to a `.kazproof` folder inside the copy.
 
 ```sh
 cp -r examples/sample-help sample
@@ -272,12 +272,15 @@ $ kazproof watch project.toml
 First evaluation at 2027-07-15T00:00:00Z
 
 Direct effects: 0 of 5 rechecked answers
+Never read: policy, drafts, help-v1, site. Use kazproof extract to find what their pages state
 Standing: 1 insufficient, 4 supported, 0 waiting for a person, 1 open finding (docs 1)
 
 $ kazproof watch project.toml
 No change since the evaluation at 2027-07-15T00:00:00Z.
 Standing: 1 insufficient, 4 supported, 0 waiting for a person, 1 open finding (docs 1)
 ```
+
+`Never read` is told once. The five statements came with the earlier audit, and nobody has looked for others in these sources yet.
 
 ```diff
 --- product/settings.toml

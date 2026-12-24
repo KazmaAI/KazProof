@@ -129,6 +129,32 @@ class ProgramTests(unittest.TestCase):
         adds = code.replace("def error(self, message):\n        self.exit(3)", "def __init__(self, **more):\n        super().__init__(**more)\n        self.add_argument('--other')")
         self.assertEqual(read(adds).describe("tool --other").status, "missing")
 
+    def test_a_line_that_shows_what_is_possible(self):
+        """`[--all | --only NAME]` uses neither of the two."""
+        found = read(PARSER + "which = parser.add_mutually_exclusive_group()\nwhich.add_argument('--all', action='store_true')\nwhich.add_argument('--only')\nparser.add_argument('--rows', type=int)\nparser.parse_args()\n")
+        for line, problem in (("tool [--all | --only NAME] [--rows N]", None), ("tool [--all] [--only NAME]", None), ("tool --all --only NAME", "cannot be used together"), ("tool --all --only a --rows 3", "cannot be used together"),
+                              ("tool [--all | --none]", "has no option --none")):
+            with self.subTest(line):
+                shown = found.try_command(line)
+                self.assertEqual(shown.status, "resolved")
+                problems = " ".join(shown.observed.get("problems", ()))
+                self.assertIn(problem, problems) if problem else self.assertEqual(problems, "")
+
+    def test_an_empty_list_is_no_default(self):
+        """It only collects what is given. What happens without any stands in the code behind it."""
+        code = PARSER + "parser.add_argument('--in', dest='tongues', action='append', default=[])\nargs = parser.parse_args()\nprint(args.tongues)\n"
+        self.assertEqual(observed(code, "tool --in")["default"], [{"value": []}])
+        self.assertEqual(observed(code.replace("print(args.tongues)", "print(args.tongues or ['en'])"), "tool --in")["default"], [{"value": ["en"]}])
+        self.assertEqual(observed(code.replace("default=[]", "default=['ar']"), "tool --in")["default"], [{"value": ["ar"]}])
+
+    def test_a_program_with_hundreds_of_commands(self):
+        """All of its declarations are one piece of work, which grows with the program."""
+        code = PARSER + "commands = parser.add_subparsers()\ndef add(name):\n    cmd = commands.add_parser(name, help='do ' + name)\n" + "".join(f"    cmd.add_argument('--o{n}', type=int, default={n}, help='number {n}')\n" for n in range(40)) + "    return cmd\n"
+        code += "".join(f"add('c{n}')\n" for n in range(300)) + "parser.parse_args()\n"
+        found = read(code)
+        self.assertTrue(found.programs[0].complete)
+        self.assertEqual(found.describe("tool c299 --o39").observed["default"], [{"value": 39}])
+
     def test_two_programs_of_one_name_are_not_guessed(self):
         found = programs.faces({"a.py": PARSER + "parser.add_argument('--days')\nparser.parse_args()\n", "b.py": PARSER + "parser.add_argument('--weeks')\nparser.parse_args()\n"})
         self.assertEqual(found.describe("tool --days").status, "ambiguous")

@@ -112,6 +112,7 @@ class ElsewhereTests(ProjectCase):
     def test_the_last_capture_counts_for_some_days(self):
         self.cli("init", self.config)
         self.snapshot()
+        self.cli("claims", self.config, self.home / "claims.toml")
         self.assertIn("docs was not read now, this is the capture of ", self.cli("audit", self.config))
         now = datetime.now(timezone.utc).replace(microsecond=0)
         late = snapshot(self.config, clock=lambda: now + timedelta(days=8))
@@ -121,6 +122,7 @@ class ElsewhereTests(ProjectCase):
     def test_a_folder_that_is_gone_stays_a_gap_until_it_is_read_again(self):
         self.cli("init", self.config)
         self.snapshot()
+        self.cli("claims", self.config, self.home / "claims.toml")
         self.docs.rename(self.docs.parent / "moved")
         self.assertEqual(self.snapshot(code=3)["gaps"][0]["reason"], "source_unavailable")
         self.assertIn("could not be read when it was last asked for", str(self.result("audit", self.config, code=3)))

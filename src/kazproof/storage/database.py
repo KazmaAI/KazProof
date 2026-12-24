@@ -142,6 +142,19 @@ def connect(path: Path, *, readonly: bool = False, wait: float = 5.0) -> sqlite3
     return db
 
 
+def hold(path: Path, wait: float) -> sqlite3.Connection | None:
+    """A lock on a file, or nothing if another process has it. The system gives it back when the process ends, however it ends. So a run that was killed differs from one that is under way."""
+    db = sqlite3.connect(path, timeout=wait, isolation_level=None)
+    try:
+        db.execute("BEGIN EXCLUSIVE")
+        return db
+    except sqlite3.OperationalError as error:
+        db.close()
+        if "locked" in str(error) or "busy" in str(error):
+            return None
+        raise
+
+
 def version(db: sqlite3.Connection) -> int:
     """Return the format version after confirming that the file is a KazProof workspace."""
     try:

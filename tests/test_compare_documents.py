@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import hashlib
 from pathlib import Path
 import random
 import sys
@@ -18,7 +19,7 @@ from kazproof.domain import records as r
 from kazproof.domain.scope import Scope
 from kazproof.evidence.stated import Glossary, passage_of, read_page
 from kazproof.extract.documents import read
-from support.collections import differences
+from support.collections import differences, load, passages
 
 NOW = "2027-07-02T00:00:00Z"
 
@@ -50,6 +51,31 @@ class CollectionTests(unittest.TestCase):
 
     def test_unseen_set_keeps_its_known_difference(self):
         self.check("comparison-unseen.toml", ("All data is encrypted in transit.: expected agrees, got similar",))
+
+
+class NameTests(unittest.TestCase):
+    """A statement keeps its name when its words change. So a workspace with a history has other names than a new one, and both have to answer the same."""
+
+    def answers(self, name: str, named) -> list[tuple]:
+        data = load(name)
+        policy, help_pages = (passages(data, x) for x in ("policy", "help"))
+        result = match([replace(p, id=named(p)) for p in policy], [replace(p, id=named(p)) for p in help_pages], data["moment"])
+        told = lambda p: (p.source, p.path, p.place) if p else None  # noqa: E731
+        return [*((x.kind, told(x.governing), told(x.other), told(x.also), x.differences) for x in result.relations), *map(told, result.unmatched), *map(told, result.uncovered)]
+
+    def test_names_decide_nothing(self):
+        for name in ("comparison.toml", "comparison-check.toml", "comparison-unseen.toml"):
+            usual = self.answers(name, lambda p: p.id)
+            for seed in range(4):
+                with self.subTest(name, seed=seed):
+                    self.assertEqual(self.answers(name, lambda p, seed=seed: hashlib.sha256(f"{seed}{p.id}".encode()).hexdigest()), usual)
+
+    def test_the_first_of_two_equally_good_rules_is_named(self):
+        for names in (("a", "b"), ("b", "a")):
+            governing = [replace(one("Exports are kept for 30 days.", path=f"{n}.md"), id=name) for n, name in enumerate(names)]
+            with self.subTest(names):
+                found, = match(governing, [one("Exports are kept for 14 days.", source="help")], NOW).relations
+                self.assertEqual((found.kind, found.governing.path), ("conflict", "0.md"))
 
 
 class RelationTests(unittest.TestCase):

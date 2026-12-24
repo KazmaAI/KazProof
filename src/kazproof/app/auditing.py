@@ -265,10 +265,32 @@ def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]
 
 
 def incomplete(state: dict[str, Any]) -> bool:
-    """True while something required is unknown, unresolved or waiting for a reviewer."""
-    return bool(any(state[k].get(v) for k in ("verdicts", *WHOLE) for v in ("insufficient", "partial")) or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"]
+    """True while something required is unknown, unresolved or waiting for a reviewer, and if there is nothing that could have been examined."""
+    return bool(not examined(state) or any(state[k].get(v) for k in ("verdicts", *WHOLE) for v in ("insufficient", "partial")) or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"]
                 or any(n for k, n in state["occurrences"].items() if k != "resolved")
                 or any(n for k, n in state["evidence"].items() if k not in ("resolved", "moved")))
+
+
+def examined(state: dict[str, Any]) -> bool:
+    """Whether there was anything that could be right or wrong. An audit that looked at nothing must not seem to have found nothing."""
+    return bool(state["occurrences"]) or any(state[name] for name in WHOLE)
+
+
+def never_read(store: Store, names: Iterable[str]) -> list[str]:
+    """Captured sources that should say something, and from which nothing is known."""
+    known = {*extracting.extracted(store), *store.distinct("occurrence", "source"), *store.distinct("selector", "source")}
+
+    def silent(ident: str) -> bool:
+        if ident in known or (view := current_view(store, ident)) is None or not view.entries:
+            return False
+        return store.get(ident).role in ("publication", "translation", "obligation")
+    return [name for name in names if silent(r.named_id("source", name))]
+
+
+def never_line(state: dict[str, Any], never: list[str]) -> list[str]:
+    if never:
+        return [f"Never read: {', '.join(never)}. Use kazproof extract to find what their pages state"]
+    return [] if examined(state) else ["Nothing was examined, because no source holds a statement"]
 
 
 def summary_line(state: dict[str, Any]) -> str:
@@ -307,7 +329,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         notes = anchor(store, project, actor=actor) if capture else []
         reports = take(store, project, project.sources, actor=actor, capture=capture)
         read, links, public, shown, pairs, run = reevaluate(store, project, moment, actor=actor)
-        state = standing(store)
+        state, never = standing(store), never_read(store, [s.id for s in project.sources])
     gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read.gaps + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
     partial = incomplete(state) or completeness(reports) != "complete"
     opened = open_findings(state)
@@ -316,6 +338,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
                                                *((f"{relation} in documents", n) for relation, n in state["comparisons"].items()),
                                                *([("public names in no document", state["undocumented"])] if state["undocumented"] else []),
                                                *([("duties not compared with the product", state["duties"])] if state["duties"] else [])])]
+    lines += never_line(state, never)
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     if links.new:
         lines.append(f"Linked {count(links.new, 'statement')} to command lines in the code")
@@ -323,7 +346,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         lines.append("Use kazproof inventory to see the public names that no document describes")
     if partial:
         lines.append("Incomplete. Use kazproof explain with a claim, or --json for every gap.")
-    return dated(Outcome("audit", {"moment": moment, "state": state, "gaps": gaps}, lines, "findings" if opened else "ok",
+    return dated(Outcome("audit", {"moment": moment, "state": state, "never_read": never, "gaps": gaps}, lines, "findings" if opened else "ok",
                          completeness="partial" if partial else "complete", run=run,
                          revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=gaps), reports)
 

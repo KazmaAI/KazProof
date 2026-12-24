@@ -63,17 +63,37 @@ def database_view(root: Path, clock: Clock = system_clock) -> Store:
     return Store.open(root, readonly=True, clock=clock)
 
 
-def restore(source: Path, target: Path, *, clock: Clock = system_clock) -> Store:
-    """Rebuild a workspace at a new place. Nothing appears there unless every check passes."""
+def _described(source: Path) -> dict[str, Any]:
+    """What a saved copy says about itself."""
     try:
         meta = loads((source / MANIFEST).read_text(encoding="utf-8"), MANIFEST)
-        data = (source / database.FILE).read_bytes()
     except FileNotFoundError as error:
         raise IntegrityError(f"backup is incomplete: {Path(error.filename).name} is missing") from None
     if not isinstance(meta, dict) or meta.get("format") != FORMAT or not isinstance(meta.get("blobs"), list):
         raise IntegrityError("backup manifest is damaged")
     if meta.get("schema") != 1:
         raise InvalidInput("backup uses an unsupported schema")
+    return meta
+
+
+def departures(store: Store, source: Path) -> list[str]:
+    """Whether the history still begins with everything that an earlier copy holds. A chain alone cannot tell that its end was cut off or that all of it was made anew."""
+    meta = _described(source)
+    if meta.get("project") != store.project:
+        raise InvalidInput(f"the copy belongs to project {meta.get('project')}")
+    saved, events = meta.get("events"), store.last_event()[0]
+    if not isinstance(saved, int) or saved > events:
+        return [f"the saved copy ends with event {saved}, this history already with event {events}"]
+    return [] if store.event_digest(saved) == meta.get("last_event") else [f"event {saved} is another one than in the saved copy"]
+
+
+def restore(source: Path, target: Path, *, clock: Clock = system_clock) -> Store:
+    """Rebuild a workspace at a new place. Nothing appears there unless every check passes."""
+    meta = _described(source)
+    try:
+        data = (source / database.FILE).read_bytes()
+    except FileNotFoundError as error:
+        raise IntegrityError(f"backup is incomplete: {Path(error.filename).name} is missing") from None
     if digest_bytes(data) != meta.get("database"):
         raise IntegrityError("backup database does not match its manifest")
     temporary = _new_place(target, ".kazproof-restore-")

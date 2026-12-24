@@ -59,6 +59,7 @@ class RunHandle:
     id: str
     attempt: int
     cursor: int
+    operation: str
 
     def _update(self, assignments: str, values: tuple[Any, ...]) -> None:
         db = self.store.db
@@ -96,6 +97,7 @@ class RunHandle:
             self._update("status=?, finished_at=?, lease_until=NULL, owner=NULL, stats=?, diagnostics=?",
                          (status, utc_text(self.store.clock()), canonical({} if stats is None else stats),
                           canonical(list(diagnostics))))
+        self.store.let_go(self.operation)
 
 
 class Change:
@@ -245,7 +247,7 @@ class Change:
 
 
 class Store:
-    def __init__(self, root: Path, db: sqlite3.Connection, *, readonly: bool, clock: Clock, below: BlobStore | None = None):
+    def __init__(self, root: Path, db: sqlite3.Connection, *, readonly: bool, clock: Clock, below: BlobStore | None = None, wait: float = 5.0):
         """`below` is the content of the workspace that this one was forked from."""
         self.root = root
         self.db = db
@@ -256,6 +258,8 @@ class Store:
         self._depth = 0
         self._outer = False  # Changes are parts of a longer transaction.
         self._within = False  # A trial is under way.
+        self.wait = wait
+        self._locks: dict[str, sqlite3.Connection] = {}  # by operation, for the runs of this process
         self.withheld: withheld.Withheld | None = None
         self._held: dict[str, int] = {}  # Files of captures from before, by manifest.
         self.renumbered: dict[tuple[str, int], int] = {}  # Revisions that were written as the first one of a hidden record.
@@ -311,7 +315,7 @@ class Store:
                 raise InvalidInput(f"workspace format {found} is newer than this release ({database.VERSION})")
             if found < database.VERSION:
                 raise InvalidInput(f"workspace format {found} needs kazproof workspace upgrade")
-            return cls(root, db, readonly=readonly, clock=clock, below=None if below is None else BlobStore(below / "blobs"))
+            return cls(root, db, readonly=readonly, clock=clock, below=None if below is None else BlobStore(below / "blobs"), wait=wait)
         except BaseException:
             db.close()
             raise
@@ -386,6 +390,8 @@ class Store:
         return {"withheld": self.withheld.mark} if self.withheld else {}
 
     def close(self) -> None:
+        for operation in list(self._locks):
+            self.let_go(operation)
         self.db.close()
 
     def __enter__(self) -> Store:
@@ -706,10 +712,15 @@ class Store:
     def last_event(self) -> tuple[int, str]:
         return self.db.execute("SELECT seq, digest FROM event ORDER BY seq DESC LIMIT 1").fetchone()
 
+    def event_digest(self, number: int) -> str | None:
+        row = self.db.execute("SELECT digest FROM event WHERE seq=?", (number,)).fetchone()
+        return row[0] if row else None
+
     # Runs ----------------------------------------------------------------------------------
 
     def start_run(self, operation: str, input_digest: str, *, owner: str, predecessor: str | None = None) -> RunHandle:
-        """Resume an interrupted run for the same input, otherwise start a linked new one."""
+        """Resume an interrupted run for the same input, otherwise start a linked new one. One that is still under way in another process is never taken over."""
+        self._hold(operation)
         now = utc_text(self.clock())
         until = utc_text(self.clock() + LEASE)
         with self.writing():
@@ -721,7 +732,7 @@ class Store:
                 if found == input_digest and not self._before(count):
                     self.db.execute("UPDATE run SET attempt=attempt+1, owner=?, lease_until=? WHERE id=?",
                                     (owner, until, ident))
-                    return RunHandle(self, ident, attempt + 1, cursor)
+                    return RunHandle(self, ident, attempt + 1, cursor, operation)
                 self.db.execute("DELETE FROM stage_reference WHERE run=?", (ident,))
                 self.db.execute("DELETE FROM stage WHERE run=?", (ident,))
                 self.db.execute("UPDATE run SET status='abandoned', finished_at=?, owner=NULL, lease_until=NULL WHERE id=?",
@@ -731,7 +742,21 @@ class Store:
             ident = r.make_id("run", operation, input_digest, number)
             self.db.execute("INSERT INTO run VALUES(?,?,?,?,'running',1,0,?,?,?,?,NULL,'{}','[]',?)",
                             (ident, operation, input_digest, __version__, predecessor, owner, until, now, number))
-        return RunHandle(self, ident, 1, 0)
+        return RunHandle(self, ident, 1, 0, operation)
+
+    def _hold(self, operation: str) -> None:
+        if operation in self._locks or self._within:  # A trial stores nothing, so it takes nothing away.
+            return
+        folder = self.root / "running"
+        folder.mkdir(exist_ok=True)
+        lock = database.hold(folder / f"{operation}.lock", 0 if self.db.in_transaction else self.wait)  # The other process may need to write before it can end.
+        if lock is None:
+            raise Conflict(f"{operation} is already running in another window or for another program. Wait until it has ended, or stop it there")
+        self._locks[operation] = lock
+
+    def let_go(self, operation: str) -> None:
+        if operation in self._locks:
+            self._locks.pop(operation).close()
 
     def run(self, ident: str) -> r.Run:
         row = self.db.execute("SELECT operation, input_digest, engine, status, attempt, cursor, predecessor, started_at,"

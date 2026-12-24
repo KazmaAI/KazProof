@@ -143,6 +143,37 @@ class SentenceTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(self.state(text, meaning="days to keep files", default=[{"value": 3}])[0], "unknown")
 
+    def test_an_empty_list_is_no_default(self):
+        """The parser needs it to collect values. Whoever writes `none` is right, and what the code does then is not known."""
+        for text, language, default, expected in (
+                ("| Option | Default |\n| --- | --- |\n| `--days` | none |", "en", [{"value": []}], "agrees"), ("| الخيار | الافتراضي |\n| --- | --- |\n| `--days` | لا شيء |", "ar", [{"value": []}], "agrees"),
+                ("| Option | Default |\n| --- | --- |\n| `--days` | none |", "en", [{"value": ["a"]}], "disagrees"), ("`--days` defaults to `a`.", "en", [{"value": []}], "unknown"),
+                ("`--days` defaults to `a`.", "en", [{"value": "b"}], "disagrees"), ("| Option | Default |\n| --- | --- |\n| `--days` | none |", "en", [{"value": [], "when": "--all"}, {"value": ["a"]}], "disagrees")):
+            with self.subTest(text, default=default):
+                self.assertEqual(self.state(text, language, takes="text", default=default)[0], expected)
+
+    def test_words_that_are_no_default(self):
+        for text, language, expected in (("The default of `--days` is xml.", "en", "disagrees"), ("The default of `--days` is xml format.", "en", "disagrees"), ("The default of `--days` is xml if nothing is given.", "en", "disagrees"), ("The default of `--days` is csv.", "en", "agrees"),
+                                         ("The default for the option `--days` is csv.", "en", "agrees"), ("The default value of `--days` is json.", "en", "disagrees"), ("القيمة الافتراضية للخيار `--days` هي csv.", "ar", "agrees"), ("القيمة الافتراضية للخيار `--days` هي json.", "ar", "disagrees"),
+                                         ("The default of `--days` is taken from the profile.", "en", "unknown"), ("القيمة الافتراضية للخيار `--days` هي xml.", "ar", "disagrees"), ("القيمة الافتراضية للخيار `--days` هي مأخوذة من الملف.", "ar", "unknown")):
+            with self.subTest(text):
+                self.assertEqual(self.state(text, language, takes="text", choices=["csv", "json"], default=[{"value": "csv"}])[0], expected)
+
+    def test_the_words_of_the_program(self):
+        """A page that repeats the description is right, whatever its words are."""
+        help_ = "judge: look at the evidence. classify: say what a sentence is that no rule recognized"
+        table = "| Option | Meaning |\n| --- | --- |\n| `--days` | {} |\n"
+        for text, expected in ((help_, "agrees"), (help_.capitalize() + ".", "agrees"), ("classify: say what a sentence is that no rule recognized", "agrees"), ("classify: say what a sentence is that a rule recognized", "unknown")):
+            with self.subTest(text):
+                self.assertEqual(self.state(table.format(text), takes="text", meaning=help_, effect="read")[0], expected)
+
+    def test_a_description_that_denies_only_one_of_two_things(self):
+        help_ = "show it to reviewers, but do not decide with it"
+        for text, expected in (("`--days` shows it to reviewers.", "agrees"), ("`--days` does not show it to reviewers.", "disagrees"), ("`--days` decides with it.", "disagrees"), ("`--days` does not decide with it.", "agrees"),
+                               ("| Option | Meaning |\n| --- | --- |\n| `--days` | Show it to reviewers, but do not decide with it |", "agrees")):
+            with self.subTest(text):
+                self.assertEqual(self.state(text, takes="flag", meaning=help_, effect="read")[0], expected)
+
     def test_a_default_under_a_condition(self):
         rows = [{"value": 14, "when": "--plan is basic", "if": [["--plan", "eq", "basic"]], "from": None}, {"value": 90, "when": "--plan is not basic", "if": [["--plan", "ne", "basic"]], "from": None}]
         option = {"default": rows, "related": {"--plan": ["basic", "team"]}}
@@ -190,6 +221,18 @@ class SentenceTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(self.state(text, **option)[0], expected)
 
+    def test_a_condition_in_an_earlier_sentence(self):
+        """`Then` points back to something that the parser does not know. It cannot refute such a sentence, as with `if` in the same one."""
+        for language, text in (("en", "Such commands then need `--days`."), ("en", "In that case `--days` is required."), ("en", "Otherwise `--days` is required."), ("en", "`--days` is required if you export."),
+                               ("ar", "عندئذ يكون الخيار `--days` مطلوبًا."), ("ar", "في هذه الحالة الخيار `--days` مطلوب."), ("ar", "وإلا فالخيار `--days` مطلوب.")):
+            with self.subTest(text):
+                self.assertEqual(self.state(text, language, required=False), ("unknown", "--days is optional for the parser, the condition has to be read"))
+                self.assertRegex(self.state(text, language, required=True)[1], "^--days is required")
+        for language, text in (("en", "Such commands need `--days`."), ("ar", "الخيار `--days` مطلوب لذلك."), ("ar", "يكون الخيار `--days` مطلوبًا.")):
+            with self.subTest(text):
+                self.assertEqual(self.state(text, language, required=False), ("disagrees", "--days is optional"))
+        self.assertEqual(self.state("يكون الخيار `--days` اختياريًا.", "ar", required=True)[0], "disagrees")
+
     def test_arabic(self):
         for text, option, expected in (
                 ("القيمة الافتراضية للخيار `--days` هي 30 يوما.", {"default": [{"value": 30}]}, "agrees"), ("القيمة الافتراضية للخيار `--days` هي ٣٠ يوما.", {"default": [{"value": 14}]}, "disagrees"),
@@ -209,6 +252,26 @@ class PageTests(unittest.TestCase):
     def test_the_heading_names_the_command(self):
         self.assertEqual(self.keys("# records export\n\n`--days` defaults to 30 days.\n"), [("records export --days", "agrees")])
         self.assertEqual(self.keys("# records serve\n\n`--plan` defaults to `basic`.\n\n# records clean\n\n`--plan` defaults to `team`.\n"), [("records serve --plan", "agrees"), ("records clean --plan", "disagrees")])
+
+    def test_a_value_with_the_name_of_a_command(self):
+        """`export` is a command of this program, and here it is a value."""
+        code = ("import argparse\nparser = argparse.ArgumentParser(prog='tool')\ncommands = parser.add_subparsers()\nexport = commands.add_parser('export')\nexport.add_argument('--rows', type=int, default=5)\n"
+                "show = commands.add_parser('show')\nshow.add_argument('--kind', choices=['export', 'plan'], default='plan')\nprint(parser.parse_args())\n")
+        def keys(text: str) -> list[tuple[str, str]]:
+            return [(row[1], row[2]) for row in programs.said(text, "en", [programs.faces({"tool.py": code})])]
+        head = "# tool show\n\n"
+        self.assertEqual(keys(head + "`--kind` accepts `export` and `plan`.\n"), [("tool show --kind", "agrees")])
+        self.assertEqual(keys(head + "| Option | Meaning |\n| --- | --- |\n| `--kind` | Allowed: `export`, `plan` |\n"), [("tool show --kind", "agrees")])
+        self.assertEqual(keys(head + "`export` writes at most `--rows` rows. Without `--rows` it writes 5 rows.\n")[0][0], "tool export --rows")
+        self.assertEqual(keys("# tool\n\n`export` accepts `--kind`.\n"), [("tool export --kind", "disagrees")])
+
+    def test_a_row_about_an_argument(self):
+        table = "# records export\n\n| Argument | Meaning | Default |\n| --- | --- | --- |\n| {} | {} | {} |\n"
+        for name in ("`TARGET`", "`<target>`", "TARGET"):
+            with self.subTest(name):
+                self.assertEqual(self.keys(table.format(name, "File to write", "required")), [("records export <target>", "agrees")] * 2)
+        self.assertEqual(self.keys(table.format("`TARGET`", "File to write", "`a.txt`"))[1], ("records export <target>", "disagrees"))
+        self.assertEqual([k for k, _ in self.keys(table.format("`OTHER`", "File to write", "required"))], [])
 
     def test_a_section_about_something_else(self):
         found = self.keys("# records export\n\n`--limit` defaults to 1000.\n\n## Other tools\n\n`--color` is common.\n")

@@ -15,7 +15,7 @@ from typing import Any
 from .interface import Command, Option, Program, limits
 from .text import squash
 
-VERSION = "3"
+VERSION = "4"
 SHELLS = ("", "sh", "bash", "shell", "zsh", "console", "terminal", "powershell", "pwsh", "ps1", "bat", "cmd", "text", "txt", "shell-session", "shellsession")
 SESSIONS = ("console", "terminal", "shell-session", "shellsession")  # what a terminal shows, with prompts and output
 LONGEST = 2000  # characters of one command
@@ -337,12 +337,14 @@ def check(line: Line, program: Program, at: int) -> Check:
     words = _expanded(words)
     positionals: list[list[Word]] = [[]]  # in groups, because an option ends a list of arguments for argparse
     seen: dict[int, str] = {}
+    offered: set[int] = set()  # `[--all | --only NAME]` shows what is possible and uses nothing
     plain = False
     index = 0
 
     def note(option: Option, name: str, value: str | None) -> None:
         if option.group is not None:
-            other = next((o for o in command.options if o.group == option.group and o is not option and id(o) in seen), None)
+            offered.update([id(option)] if word.optional else [])
+            other = next((o for o in command.options if o.group == option.group and o is not option and id(o) in seen and not {id(o), id(option)} & offered), None)
             if other is not None:
                 result.problems.append(f"{name} cannot be used together with {seen[id(other)]}")
         seen[id(option)] = name
@@ -447,7 +449,7 @@ def _expanded(words: list[Word]) -> list[Word]:
             continue
         for choice in inner.split("|"):
             parts = choice.split()
-            result += [Word(p, word.start, word.end, bool(_PLACEHOLDER.search(p))) for p in parts]
+            result += [Word(p, word.start, word.end, bool(_PLACEHOLDER.search(p)), optional=not at) for at, p in enumerate(parts)]
     return result
 
 

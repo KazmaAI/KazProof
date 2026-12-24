@@ -1,0 +1,7 @@
+# Sample library, release 2
+[loans]
+days = 28
+books = 5
+
+[reminders]
+days = 3

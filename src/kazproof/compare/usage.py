@@ -12,15 +12,18 @@ from typing import Any
 
 from ..extract.languages import Language, folded, key, language
 from ..extract.quantities import WORD, Fact, convert, facts, label_unit, unit_name
-from ..extract.text import squash
+from ..extract.text import blanked, squash
 from .matching import Passage, concepts
 from .values import Judgment, key_unit, show
 
-VERSION = "3"
+VERSION = "4"
 _OPTION = re.compile(r"(?<![\w-])--?[A-Za-z][\w-]*")
 _VARIABLE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
 _SETTING = re.compile(r"[a-z][\w-]*(?:\.[\w-]+)+")
 _ASIDE = re.compile(r"\b(?:that|which|who|whose|where|when|while|if|unless|until|because|so)\b")
+_PART = re.compile(r"[,;:.]\s+(?:but\b|and\b)?|\s+but\b")
+_FORMAT = {key(w) for w in ("format", "value", "صيغة", "تنسيق")}  # `Default is csv format`
+_STATED = re.compile(r"\w*(?:\s+(?:value|format|is|to|=|:|هي|هو|الي)|\s+(?:(?:of|for)(?: the(?: option)?)?|للخيار|لخيار)?\s*\0\s*)*\s+([\w./+-]*[\w])")  # `default value of --format is csv`
 _FIXED = ("duration", "calendar", "data", "mass", "length", "ratio")
 
 
@@ -56,7 +59,7 @@ class _Sentence:
         row = plain.partition(" \u203a ")[0] if passage.form == "cell" and " \u203a " in plain else ""
         for code in sorted({*self.codes, *_OPTION.findall(plain), *_VARIABLE.findall(plain), *([row] if row else [])}, key=len, reverse=True):
             if not re.fullmatch(r"[-+]?[\d.,]+\s*[%\w]{0,3}", code):
-                plain = plain.replace(code, "\0" + " " * (len(code) - 1))
+                plain = blanked(plain, code, "\0" + " " * (len(code) - 1))
         self.plain = plain
         self.folded = folded(plain)[0]
         self.values = [f for f in facts(plain, passage.tag) if f.kind in ("number", "unlimited", "version")]
@@ -160,7 +163,7 @@ def _entry(said: _Sentence) -> Judgment | None:
 def _entered(option: Mapping[str, Any], about: str, word: str) -> tuple[str, str] | None:
     """What the program says to a fixed word in a column, or nothing if the word means something else there."""
     takes, required, unsure = option.get("takes"), option.get("required", False), bool(option.get("open"))
-    rows, choices = list(option.get("default", ())), option.get("choices")
+    rows, choices = _defaults(option), option.get("choices")
     if about == "default" and word == "required":
         return ("agrees", "is required") if required else ("unknown", "is optional for the parser, the code behind it is not known completely") if unsure else ("disagrees", "is optional")
     if about == "default" and word in ("none", "unset") and takes != "flag":
@@ -305,12 +308,16 @@ def _stated_defaults(said: _Sentence) -> list[tuple[int, Any, str | None]]:
         does = _words(str(said.option.get("meaning", "")), "en")  # `Night trips are included by default.`
         if marker and does and does <= _words(said.plain, said.passage.tag) and not said.says(usage.omitted):
             return [(marker.start(), said.passage.polarity != "negative", None)]
-    if marker and (word := re.compile(r"(?:\s+(?:value|format|is|to|=|:|هي|هو|الي))*\s+([\w./+-]*[\w])").match(said.plain, marker.end())):
+    if marker and (word := _STATED.match(said.folded, marker.end())):
+        at = folded(said.plain)[1]
+        value = said.plain[at[word.start(1)]:at[word.end(1)]]
         choices = {str(c).casefold(): str(c) for c in said.option.get("choices", ())}
         if word[1].casefold() in choices:
             return [(word.start(1), choices[word[1].casefold()], None)]
-        if choices and said.option.get("takes") == "text":
-            return [(word.start(1), word[1], None)]
+        rest = re.match(rf"\s+({WORD})", said.folded[word.end():])
+        ends = rest is None or key(rest[1]) in _FORMAT or re.match(said.pack.conditions, said.folded[word.end():].lstrip()) is not None
+        if choices and said.option.get("takes") == "text" and ends:  # `Default is taken from the profile` names no value.
+            return [(word.start(1), value, None)]
     return []
 
 
@@ -319,7 +326,7 @@ def _default(said: _Sentence) -> list[tuple[str, str]]:
     marker = said.says(usage.default) or said.says(usage.omitted)
     if not marker:
         return []
-    rows, name = list(option.get("default", ())), option["name"]
+    rows, name = _defaults(option), option["name"]
     order = option.get("order", ())
     referred = [c for c in said.codes if (_VARIABLE.fullmatch(c) or _SETTING.fullmatch(c) or c in order) and c not in said.own]
     stated = _stated_defaults(said)
@@ -362,6 +369,12 @@ def _default(said: _Sentence) -> list[tuple[str, str]]:
         if item not in order and _VARIABLE.fullmatch(item):
             result.append(("unknown", f"{name} does not read {item}"))
     return result
+
+
+def _defaults(option: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """An empty list is no value. A parser needs it to collect what is given, and the code behind it decides what happens without any."""
+    rows = list(option.get("default", ()))
+    return [] if all(row["value"] in ([], ()) for row in rows) else rows
 
 
 def _told(option: Mapping[str, Any], rows: list[Mapping[str, Any]]) -> str:
@@ -457,7 +470,7 @@ def _required(said: _Sentence) -> list[tuple[str, str]]:
     needed, name = option.get("required", False), option["name"]
     if bool(optional) is not needed:
         return [("agrees", f"{name} is {'required' if needed else 'optional'}")]
-    if said.passage.conditions or said.passage.exceptions:
+    if said.passage.conditions or said.passage.exceptions or said.says(usage.earlier):
         return [("unknown", f"{name} is {'required' if needed else 'optional'} for the parser, the condition has to be read")]
     if not needed and option.get("open"):
         return [("unknown", f"{name} is optional for the parser, the code behind it is not known completely")]
@@ -588,13 +601,21 @@ def _meaning(passage: Passage, option: Mapping[str, Any], good: list[str]) -> Ju
         rest = f"“{help_}”" if help_ else "nothing about it"
         return Judgment("unknown", f"{'; '.join(dict.fromkeys(good))}; the rest has to be read, the program says {rest}")
     # `confirm that a page is no longer found` denies nothing that the program does.
-    main, aside = (re.search(language("en").negation, x) is not None for x in (*_ASIDE.split(folded(help_)[0], maxsplit=1), "")[:2])
+    # `needs a reason, the others do not` and `show it, but do not count it` deny only one of two things.
+    parts = [p for p in _PART.split(folded(help_)[0]) if p.strip()] or [""]
+    whole = said.folded.rpartition("\u203a ")[2].partition(": ")[2] if passage.form == "cell" and "\u203a " in said.folded else said.folded  # without the names of row and column
+    if help_ and squash(whole).rstrip(".") in {squash(p).rstrip(".") for p in (*parts, *re.split(r"\.\s+", folded(help_)[0]), folded(help_)[0])}:
+        return Judgment("agrees", f"the program describes {subject} the same way: “{help_}”", complete=True)
+    part = max(parts, key=lambda p: len(_words(p, "en") & _spoken(said)))
+    main, aside = (re.search(language("en").negation, x) is not None for x in (*_ASIDE.split(part, maxsplit=1), "")[:2])
     denied = (passage.polarity == "negative") is not main
     if help_ and _spoken(said) and not text - known and not passage.conditions and not passage.exceptions:
         if denied and (main or not aside):
             return Judgment("disagrees", f"the program describes {subject} as “{help_}”")
-        shared = _spoken(said) & known
-        if not denied and head in shared and (len(shared) * 2 >= len(known) or len(shared) > 2):
+        here = _words(part, "en")
+        shared, lead = _spoken(said) & here, next((w for w in (_stem(w, "en") for w in re.findall(WORD, part)) if w in here), "")
+        silent = aside and re.search(said.pack.negation, said.folded) is None  # `that no rule knows` is not repeated by `that a rule knows`.
+        if not denied and not silent and lead in shared and (len(shared) * 2 >= len(here) or len(shared) > 2):
             return Judgment("agrees", f"the program describes {subject} the same way: “{help_}”", complete=True)
     return Judgment("unknown", f"{subject} exists, what it does has to be read" + (f". The program says “{help_}”" if help_ else ""))
 

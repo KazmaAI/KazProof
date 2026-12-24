@@ -19,7 +19,7 @@ from ..observe.graph import Graph
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, surface
-from .auditing import anchor, audit, evaluate, evaluated, inputs, moment_of, packet_id, standing, summary_line
+from .auditing import anchor, audit, evaluate, evaluated, examined, inputs, moment_of, never_line, never_read, packet_id, standing, summary_line
 from .capture import completeness, current_view, dated, take, view_of
 from .outcome import Outcome, count, unread_line
 from .tracing import steps, title
@@ -333,9 +333,9 @@ def effects(store: Store, project: Project, moment: str, reports: list[dict[str,
     ended = sorted(({k: getattr(f, k) for k in ("id", "status", "severity", "owner", "title", "reason")} for f in map(store.get, done.ended)), key=lambda x: (x["status"] != "open", SEVERITIES.index(x["severity"]), x["title"], x["id"]))
     result = {"base": base["moment"] if base else None, "moment": moment, "full": affected.full or ("requested" if full else ""), "assessed": done.assessed,
               "quiet": affected.quiet, "changes": [{**plain(c), **({"line": None, "end_line": None} if c.at else {})} for s in affected.sources for c in s.changes], "policy": affected.policy,
-              "direct": rows, "ended": ended, "comparisons": done.opened, "undocumented": done.unnamed, "gaps": gaps, "related": groups, "standing": standing(store)}
+              "direct": rows, "ended": ended, "comparisons": done.opened, "undocumented": done.unnamed, "gaps": gaps, "related": groups, "never_read": never_read(store, [s.id for s in project.sources]), "standing": standing(store)}
     worse = any(x["after"] in (*WRONG, *OPEN) or x["state"] in ("stale", "gone") for x in rows) or bool(done.opened) or bool(done.unnamed) or any(x["status"] == "open" for x in ended)
-    return Seen(result, affected, missing, worse, not missed and completeness(reports) == "complete", done.run)
+    return Seen(result, affected, missing, worse, not missed and examined(result["standing"]) and completeness(reports) == "complete", done.run)
 
 
 LISTS = ("changes", "direct", "ended", "comparisons", "undocumented", "gaps", "related")
@@ -371,6 +371,7 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
     lines, hidden = present(result, seen.affected)
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     lines += [unread_line(x) for x in missing[:GAPS]]
+    lines += never_line(result["standing"], result["never_read"]) if result["base"] is None or not examined(result["standing"]) else []  # Whoever chose the sources need not hear it every day.
     lines.append(f"Standing: {summary_line(result['standing'])}" if record else f"A watch would leave: {summary_line(result['standing'])}. Nothing was recorded")
     return dated(Outcome(command, result, lines, "findings" if seen.worse else "ok", completeness="complete" if seen.complete else "partial", run=seen.run if record else None,
                          revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=missing, suppressed=hidden + max(0, len(missing) - GAPS)), reports)

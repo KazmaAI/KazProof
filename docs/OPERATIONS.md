@@ -1,0 +1,270 @@
+# Keep an audit running
+
+An audit that is repeated every day needs a little care: somebody starts it, keeps a copy of what it knows, notices when an exception is over, and closes a source for people who leave. This page plays one month of that. At the end it says how large a collection may be and what is not solved.
+
+The example is the invented parcel service of [Work in a team](TEAM.md). Everything here is run by `tests/test_walkthrough.py`, with the calendar set to the days that are named, so the output below is the real one. [Install KazProof](FIRST-STEPS.md#1-install) first, so that the command `kazproof` exists.
+
+```sh
+cp -r examples/team sample
+cd sample
+```
+
+<!-- 2027-07-01 -->
+
+On 1 July the workspace is made and evaluated for the first time.
+
+```console
+$ kazproof init project.toml
+Created workspace for sample-parcels. No source was read. Continue with kazproof snapshot.
+
+$ kazproof snapshot project.toml
+policy  changed  1 file  complete  content:0ef652df616e99d2
+product  changed  1 file  complete  content:8a5019fd8d2815ab
+help  changed  2 files  complete  content:c36305d56617d90b
+drafts  changed  1 file  complete  content:4808a26dbf9b6986
+
+$ kazproof claims project.toml claims.toml
+1 claim, 1 occurrence, 1 selector, 4 revisions written
+
+$ kazproof compare project.toml
+terms  2 conflict
+  2 statements without a governing one, 0 governing without a page
+
+conflict  Customers can return a parcel within 30 days.  (policy/terms-2027.md:3)
+  help/returns.md:3  Customers can return a parcel within 14 days.  comparison:160c9fe858198346bed14733
+    value: at most 14 days, governing: at most 30 days
+conflict  A lost parcel is refunded within 10 days.  (policy/terms-2027.md:5)
+  drafts/terms-2028.md:3  A lost parcel is refunded within 5 days.  comparison:fc94230625ad9e543b28a44b
+    value: at most 5 days, governing: at most 10 days
+
+$ kazproof audit project.toml
+Evaluated at 2027-07-01T00:00:00Z
+contradicted           1
+open findings          1  (docs 1)
+not linked             3
+waiting for a person   0
+conflict in documents  2
+Incomplete. Use kazproof explain with a claim, or --json for every gap.
+```
+
+One page promises 90 days, and the product keeps the position of a parcel for 60. The page is rewritten in July anyway, so Rita accepts the mistake until 1 August. `next` names the cause that the command needs.
+
+```console
+$ kazproof review triage project.toml cause:6e7c2247a93a6462fe6f48ab --status accepted --until 2027-08-01T00:00:00Z --reason "The page is rewritten in July" --actor rita
+accepted  Medium  docs  The position of a parcel is kept for 90 days.
+```
+
+## 1. Repeat it every day
+
+KazProof starts nothing by itself. Let the scheduler of your system run this command, for example each morning:
+
+```console
+$ kazproof watch project.toml --as-of now
+No change since the evaluation at 2027-07-01T00:00:00Z.
+Standing: 1 contradicted, 3 without evidence, 0 waiting for a person, 0 open findings, 2 points to review in documents
+```
+
+**`--as-of now` matters.** The time in `project.toml` is fixed, so that everybody gets the same result from the same files. Without `--as-of now` no time passes: no exception ends, and no policy takes effect.
+
+The scheduler can act on the exit code.
+
+| Code | What it means | What to do |
+| --- | --- | --- |
+| 0 | Nothing needs attention that did not before | Nothing |
+| 1 | Something is wrong now, not proven any more, new, or an exception is over | Look at `kazproof inbox project.toml` |
+| 2 | The command was refused, for example because a file of the project is wrong, another command is still writing or the state is damaged | Read the message |
+| 3 | A source could not be read completely. This outweighs 1 | The result says which one. What could not be read is never called right |
+| 4 | A defect of KazProof | Keep the message and report it |
+| 130 | The run was ended | Start it again. It goes on where it was |
+
+If the computer stops in the middle, the next run finds the last completed step. Only one command writes at a time. A second one waits five seconds and is refused then, so start one after the other.
+
+## 2. Save it, and bring it back
+
+The folder `.kazproof` holds every captured document, every decision and the whole history. Nobody can make that again from the documents alone, because decisions of people are in it. Save it after days on which somebody decided something.
+
+```console
+$ kazproof workspace backup project.toml ../saved
+Saved 12 events and 9 content files.
+```
+
+The copy is complete and checked, or it is not written at all. It needs a new folder every time. It holds everything that the state holds, so protect it in the same way.
+
+Now the disk fails. The example moves the state away for that.
+
+```console
+$ mv .kazproof lost
+
+$ kazproof workspace restore project.toml ../saved
+Restored and verified 12 events.
+
+$ kazproof workspace check project.toml --saved ../saved
+Problems    0
+Events      12
+binding     1
+claim       6
+comparison  2
+coverage    4
+decision    1
+evidence    1
+finding     1
+occurrence  6
+selector    1
+snapshot    4
+source      4
+
+$ kazproof watch project.toml --as-of now
+No change since the evaluation at 2027-07-01T09:00:00Z.
+Standing: 1 contradicted, 3 without evidence, 0 waiting for a person, 0 open findings, 2 points to review in documents
+```
+
+Nothing has to be read or decided again. The same works on another computer: copy the folder of the project and the saved folder there, and run `workspace restore`.
+
+If only one part is damaged, `workspace check` names it, and there is often a smaller way than going back to the last copy:
+
+| What the check says | What helps |
+| --- | --- |
+| `content 0d6e… was altered on disk` or `missing content 0d6e…` | The name of a file is the digest of what it holds. Copy `blobs/0d/6e…` from a saved copy into the same place below `.kazproof`, and check again. Decisions made since then stay |
+| `the lookup index differs from history` | `kazproof workspace rebuild project.toml` |
+| `claim:…@1` is damaged, or an event does not match | The history itself is damaged. Move the state away and restore the last copy |
+| With `--saved`: the copy ends later, or an event is another one | Somebody put an older state back, or wrote the history anew. The copy is the better one |
+
+After a new version of KazProof, a command can ask for `kazproof workspace upgrade project.toml`. It keeps the old database in `.kazproof/backups`, so the older version can still be used with it.
+
+## 3. What ends by itself
+
+<!-- 2027-08-02 -->
+
+A month later the page still says 90 days. The daily run says so again and ends with 1.
+
+```console
+$ kazproof watch project.toml --as-of now
+Compared with the evaluation at 2027-07-01T09:00:00Z, now at 2027-08-02T09:00:00Z
+
+Direct effects: 0 of 0 rechecked answers
+
+Over: 1 exception or delay
+  open again  Medium  for docs  The position of a parcel is kept for 90 days.
+    It was accepted until 2027-08-01. The page is rewritten in July
+Standing: 1 contradicted, 3 without evidence, 0 waiting for a person, 1 open finding (docs 1), 2 points to review in documents
+
+$ kazproof inbox project.toml --owner writers
+2 pieces of work for writers
+
+writers  2 waiting, the oldest since 2027-07-01, 32 days  (correct 1, comparison 1)
+  correct  Medium  since 2027-08-02, 0 days  cause:6e7c2247a93a6462fe6f48ab
+    The position of a parcel is kept for 90 days.
+    help/tracking.md:3
+    kazproof group confirm project.toml cause:6e7c2247a93a6462fe6f48ab --reason REASON --actor NAME
+  comparison  since 2027-07-01, 32 days  comparison:160c9fe858198346bed14733
+    Customers can return a parcel within 14 days.
+    help/returns.md:3
+    kazproof review accept project.toml comparison:160c9fe858198346bed14733 --reason REASON --actor NAME
+```
+
+| What ends | When | What happens |
+| --- | --- | --- |
+| An accepted or deferred finding | At `--until`, or earlier if its evidence changes | It is open again. The run tells it once |
+| An approval | At its `--until`, or as soon as there is a newer one | Reports, `baseline list` and the dashboard say that it is over |
+| A policy or a statement with a date | At its date | The statements that depend on it are evaluated again |
+| A recorded test | After `max_age_days` of the project | It proves nothing any more, and the answers that rest on it are open |
+| A permission for a site, a connector or a model | At `until` in the permission file | The command is refused, and no connection is opened |
+| A copy that was made for `--as` | 30 days after its last use | It is removed with the next one that is made |
+
+An end needs a run to be noticed. If nobody runs `watch`, nothing opens again.
+
+## 4. When somebody may not read a source any more
+
+Mona may read the drafts, and one of them contradicts the policy.
+
+```console
+$ kazproof inbox project.toml --as mona
+Only what may be read by mona
+3 pieces of work for 2 owners
+
+writers  2 waiting, the oldest since 2027-07-01, 32 days  (correct 1, comparison 1)
+  correct  Medium  since 2027-08-02, 0 days  cause:6e7c2247a93a6462fe6f48ab
+    The position of a parcel is kept for 90 days.
+    help/tracking.md:3
+    kazproof group confirm project.toml cause:6e7c2247a93a6462fe6f48ab --reason REASON --actor NAME
+  comparison  since 2027-07-01, 32 days  comparison:160c9fe858198346bed14733
+    Customers can return a parcel within 14 days.
+    help/returns.md:3
+    kazproof review accept project.toml comparison:160c9fe858198346bed14733 --reason REASON --actor NAME
+
+legal  1 waiting, the oldest since 2027-07-01, 32 days  (comparison 1)
+  comparison  since 2027-07-01, 32 days  comparison:fc94230625ad9e543b28a44b
+    A lost parcel is refunded within 5 days.
+    drafts/terms-2028.md:3
+    kazproof review accept project.toml comparison:fc94230625ad9e543b28a44b --reason REASON --actor NAME
+```
+
+Mona changes to another team, so the name is taken out.
+
+```diff
+--- project.toml
+-readers = ["legal", "mona"]
++readers = ["legal"]
+```
+
+```console
+$ kazproof access project.toml mona
+drafts   closed
+help     open
+policy   open
+product  open
+No source or document names mona as a reader, so mona sees what everybody may read
+Copy for mona  made 2027-08-02T09:00:00Z
+
+$ kazproof inbox project.toml --as mona
+Only what may be read by mona
+2 pieces of work for 1 owner
+
+writers  2 waiting, the oldest since 2027-07-01, 32 days  (correct 1, comparison 1)
+  correct  Medium  since 2027-08-02, 0 days  cause:6e7c2247a93a6462fe6f48ab
+    The position of a parcel is kept for 90 days.
+    help/tracking.md:3
+    kazproof group confirm project.toml cause:6e7c2247a93a6462fe6f48ab --reason REASON --actor NAME
+  comparison  since 2027-07-01, 32 days  comparison:160c9fe858198346bed14733
+    Customers can return a parcel within 14 days.
+    help/returns.md:3
+    kazproof review accept project.toml comparison:160c9fe858198346bed14733 --reason REASON --actor NAME
+```
+
+The next result for Mona holds nothing from the drafts, also nothing that was found while they could still be read, and its numbers do not tell that something is missing. Two things are left to you:
+
+- **Files that were handed over.** Pages and reports that were written before stay as they are. Remove them where they lie.
+- **The state itself.** Whoever can open `.kazproof` or a saved copy can read everything. Close these folders with the rights of your system.
+
+If another system says that a document may not be read any more, its [connector](CONNECTORS.md) tells KazProof, and everything that rests on the document is withheld for everybody with the next capture.
+
+## 5. How large a collection can be
+
+These sizes were measured, on one computer with Windows 11, 32 processors and a fast disk, while other programs ran. Documents are made up: nine of ten are internal rules, one of ten is a published help page, some of them Arabic, with about four statements each. The numbers are for one command and in seconds.
+
+| | 1,000 documents | 10,000 documents |
+| --- | ---: | ---: |
+| `snapshot`, the first time | 12 | 86 |
+| `extract`, the first time | 14 | 177 |
+| `compare`, the first time | 15 | 247 |
+| `audit`, the first time | 6 | 51 |
+| `watch`, nothing changed | 3 | 16 |
+| `watch`, one sentence changed | 16 | 234 |
+| `watch`, one of ten documents changed | 15 | 272 |
+| `next` | 2 | 10 |
+| `dashboard` | 4 | 31 |
+| Most memory that a command needed, in MB | 132 | 722 |
+| Size of `.kazproof` at the end, in MB | 51 | 271 |
+
+Both runs were also ended by force several times and continued. The result was the same as that of a new workspace every time.
+
+- **A changed sentence repeats the whole comparison between documents.** Which sentences belong together depends on how rare their words are in the whole collection. If this takes too long, split the collection into projects whose documents have nothing to say about each other, or leave `compare` out of the daily run and do it at night.
+- **Nothing is said about other sizes.** Measure your own before you promise anything: `python tools/scale.py --internal 900 --published 100` in a checkout makes such a collection, runs everything on it and prints this table. The repository keeps all numbers in `evidence/S11.md`.
+
+## 6. What is not solved
+
+- **One computer, one writer.** There is no service, no queue of jobs and no lock over a network. Do not put `.kazproof` on a drive that several computers write to.
+- **Nobody is told by itself.** KazProof sends no message. The exit code and the inbox are what a scheduler or a person can use.
+- **A saved copy is always a whole one.** It grows with the state, and old ones are not removed for you.
+- **Nothing is ever forgotten.** The history only grows. There is no command that removes old captures, and a document that has to be erased for legal reasons needs a new workspace without it.
+- **The history is a chain, not a signature.** Changes and gaps are found. Somebody who can write to the state could build all of it anew. `workspace check --saved` finds that too, as long as nobody could also write to the saved copy.

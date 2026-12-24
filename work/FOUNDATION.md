@@ -16,7 +16,7 @@ python -B tools/work.py check --refs --base origin/main
 python -B tools/work.py history S01-01
 python -B tools/work.py next
 python -B -m unittest discover -s tests -v
-python -B tools/check_wheel.py
+python -B tools/release.py
 ```
 
 If a fresh clone only has the tracker, inspect `git log --oneline origin/codex/s01-01-cli`. For an authorized continuation before integration, start the new task branch from that remote tip after checking its receipt. Use main once the checkpoint is integrated. Never recreate the initial task just because an older checkout reports it as pending.

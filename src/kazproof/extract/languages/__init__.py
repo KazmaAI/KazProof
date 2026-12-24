@@ -70,6 +70,7 @@ class Usage:
     omitted: str = r"(?!)"  # what happens without the option
     required: str = r"(?!)"
     optional: str = r"(?!)"
+    earlier: str = r"(?!)"  # points back to a condition in an earlier sentence, so the parser alone cannot refute this one
     accepts: str = r"(?!)"  # ends right before the possible values
     closed: str = r"(?!)"  # no other value is possible
     over: str = r"(?!)"  # the name in front wins over the name behind it
@@ -134,6 +135,7 @@ class Language:
     sooner: tuple[str, str] = (r"(?!)", r"(?!)")  # what puts something before a time, and the same only for a day or an hour
     later: tuple[str, str] = (r"(?!)", r"(?!)")
     reckoned: tuple[str, str] = (r"(?!)", r"(?!)")  # behind an amount of time, as in `14 days before` and `14 days from`
+    parted: str = r"(?!)"  # behind an amount that the word in front of it counts from there, as if `before 14 days from the end` meant `14 days before the end`
     beside: str = ""  # what can stand between such a word and the time
     unrated: str = r"(?!)"  # words behind such a unit that make it a date, as in `in the last month`
     per: str = r"(?!)"  # between a measure and what it refers to, as in `requests per minute`

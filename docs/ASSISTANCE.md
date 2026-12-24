@@ -226,7 +226,7 @@ reader: 2 requests, 1,800 tokens in, 120 out, 0.0048 USD (simulated)
 | use more than you allowed | the most that a request could use is reserved before it is sent |
 | be trusted because it sounds right | [a trial](FORMATS.md#trials-of-a-model) with settled cases says what a model may be used for. Without one, treat every suggestion as an idea |
 
-What private texts look like is known by patterns and by your list. Read `assist show` before you allow a source. The [limits of this stage](../evidence/S09.md#limits) list what cannot be promised.
+What private texts look like is known by patterns and by your list. Read `assist show` before you allow a source. A private text that looks like none of these patterns and is not on your list is sent.
 
 ## Execute the examples of a page
 

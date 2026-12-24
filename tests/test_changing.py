@@ -234,9 +234,11 @@ class TrustTests(ChangeCase):
         self.assertEqual(self.places(result["new"]), [("guide/ar/limits.md", 3), ("guide/en/limits.md", 3)])
         self.assertEqual(result["policy"], {"file": "project.toml", "commit": self.first, "changed": ["project.toml", "claims.toml"]})
         self.assertIn("The change also edits project.toml, claims.toml. That did not count", self.cli("change", "check", "project.toml", "--repository", self.repo, "--base", "main", code=1))
-        named = self.check("--policy", "feature")["result"]
+        named = self.check("--policy", "feature", code=3)["result"]  # Its rules leave nothing that could be examined, and that is no clean result.
         self.assertEqual((named["new"], named["policy"]["changed"]), ([], []))
-        self.assertIn("which is not the base", self.cli("change", "check", "project.toml", "--repository", self.repo, "--base", "main", "--policy", "feature"))
+        told = self.cli("change", "check", "project.toml", "--repository", self.repo, "--base", "main", "--policy", "feature", code=3)
+        self.assertIn("which is not the base", told)
+        self.assertIn("Incomplete: guide * (never_read) no statement of its pages is known", told)
         self.assertNotEqual(named["id"], result["id"])
 
     def test_a_project_file_that_only_the_change_has(self):

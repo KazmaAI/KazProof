@@ -292,6 +292,8 @@ def _side(text: str, fact: Fact, pack: Language) -> tuple[str, str]:
         return "", ""
     start, behind = folded(text[max(0, fact.start - 40):fact.start])[0], folded(text[fact.end:fact.end + 20])[0]
     first = next((name for name, words in _sides(pack, exact) if words.search(start)), "")
+    if first and not exact and re.match(rf"\s+(?:{pack.parted})(?!\w)", behind):
+        return "", first
     return first, "" if exact else next((name for name, words in zip(("before", "after"), pack.reckoned) if re.match(rf"\s+(?:{words})(?!\w)", behind)), "")
 
 

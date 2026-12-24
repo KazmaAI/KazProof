@@ -1,4 +1,4 @@
-# Local preview guide
+# Ledger commands and the Python interface
 
 The first package is a portable extraction of a working audit script. It operates on explicitly named local files and writes results to stdout. There is no implicit checkout discovery, network access, model invocation or input update. All records in [the example](../examples/retention/) are fictional.
 
@@ -18,7 +18,7 @@ python -B -m kazproof impact examples/retention --change commands.txt --json
 python -B -m kazproof compare examples/retention/guide.md examples/retention/guide.ar.md
 ```
 
-Run each separately. The example `gate` intentionally exits 1. To exercise a real wheel, run `python -B tools/check_wheel.py` from the root with local pip 23+ and setuptools 77+ available. It stages the package in a temporary directory, builds with indexes and build isolation disabled, installs in an isolated temporary environment, exercises both entry points outside the checkout and removes that environment. To keep an installation in your own prepared virtual environment, use `python -m pip install --no-index --no-build-isolation --no-deps .` there. The installed command is `kazproof`.
+Run each separately. The example `gate` intentionally exits 1. [Your first audit](FIRST-STEPS.md#1-install) installs a release. To keep an installation in your own prepared virtual environment, use `python -m pip install --no-index --no-build-isolation --no-deps .` there. The installed command is `kazproof`.
 
 ## What each operation means
 

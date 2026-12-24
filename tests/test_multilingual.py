@@ -181,7 +181,7 @@ class AuditTests(TranslationCase):
         self.swap("docs/ar/delete.md", "30", "14")
         self.cli("audit", self.config, code=1)
         self.describe("")
-        report = self.run_json("watch", self.config)
+        report = self.run_json("watch", self.config, code=3)  # Nothing is left that could be examined.
         self.assertEqual((report["result"]["standing"]["versions"], self.findings()["translation/value"][0]), ({}, "awaiting_verification"))
         self.describe()
         self.cli("watch", self.config, code=1)

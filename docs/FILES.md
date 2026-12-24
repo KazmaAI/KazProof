@@ -2,7 +2,7 @@
 
 Much of what readers believe stands in a PDF, in a Word file or in a table of prices. These files have no lines, so nobody can say "line 12". This page shows how KazProof reads them, how it names a place that you can find in the file, and what happens with a page that is only a picture.
 
-The example is an invented library. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one. [Install KazProof](PREVIEW.md#run-from-source) first, so that the command `kazproof` exists. No other program is needed.
+The example is an invented library. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one. [Install KazProof](FIRST-STEPS.md#1-install) first, so that the command `kazproof` exists. No other program is needed.
 
 ```sh
 cp -r examples/documents sample
@@ -168,7 +168,7 @@ Recognized text is never as certain as written text:
 
 - Every word carries how sure the program was. `read` marks parts below 90 percent, and no rule decides alone about a statement that rests on such a word.
 - Words that were hardly recognized, and regions that the program took for a photo, are told with their place.
-- Even a word with a high value can be wrong. In [our measurement](../evidence/S11.md#recognized-text) about 3 of 100 numbers above that limit were. Look at the picture before you act on a number.
+- Even a word with a high value can be wrong. In our measurement with invented pages about 3 of 100 numbers above that limit were. Look at the picture before you act on a number.
 
 A picture that lies as a file of its own is read in the same way if the source names it with `scans = ["scans/**"]`. All other pictures only illustrate something.
 

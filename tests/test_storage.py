@@ -19,7 +19,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
 from kazproof.storage import database
-from kazproof.storage.blobs import BlobStore
+from kazproof.storage.blobs import BlobStore, write_atomic
 from kazproof.storage.recovery import backup, restore
 from kazproof.storage.store import Store
 from support.records import PROJECT, Clock, claim, occurrence, source
@@ -65,6 +65,36 @@ class BlobTests(unittest.TestCase):
             self.blobs.get("0" * 64)
         with self.assertRaises(InvalidInput):
             self.blobs.path("../../etc/passwd")
+
+    def test_a_file_that_another_program_reads_right_now(self):
+        path = self.blobs.path(self.blobs.put(b"content"))
+        path.write_bytes(b"damaged")
+        reader = path.open("rb")
+        timer = threading.Timer(0.15, reader.close)
+        timer.start()
+        self.addCleanup(timer.join)
+        self.assertEqual(self.blobs.get(self.blobs.put(b"content")), b"content")
+
+    def test_a_file_that_is_being_replaced(self):
+        digest, read, refused = self.blobs.put(b"content"), Path.read_bytes, []
+
+        def late(path: Path) -> bytes:
+            if len(refused) < 2:
+                refused.append(path)
+                raise PermissionError(13, "Permission denied", str(path))
+            return read(path)
+        for action in (lambda: self.blobs.get(digest), lambda: self.blobs.put(b"content")):
+            refused.clear()
+            with patch.object(Path, "read_bytes", late):
+                self.assertIn(action(), (b"content", digest))
+            self.assertEqual(len(refused), 2)
+
+    def test_a_file_that_stays_open_is_named(self):
+        with patch("kazproof.storage.blobs.os.replace", side_effect=PermissionError(13, "Access is denied", ".tmp-1", None, "report.xlsx")) as tried, patch("kazproof.storage.blobs.time.sleep"):
+            with self.assertRaises(PermissionError) as caught:
+                write_atomic(self.blobs.root / "report.xlsx", b"content")
+        self.assertEqual((Path(caught.exception.filename).name, caught.exception.strerror, tried.call_count), ("report.xlsx", "Access is denied", 6))
+        self.assertFalse([p for p in self.blobs.root.rglob("*") if p.is_file()])
 
     def test_failed_write_leaves_no_partial_content(self):
         with patch("kazproof.storage.blobs.os.replace", side_effect=OSError("disk full")):
@@ -433,6 +463,14 @@ class RecoveryTests(Workspace):
         broken("changed", lambda c: (os.chmod(c / blob.relative_to(good), 0o600),
                                      (c / blob.relative_to(good)).write_bytes(b"x")))
         broken("database", lambda c: (c / "kazproof.sqlite3").write_bytes(b"not a database"))
+
+        def forget(copy):  # Runs are not a part of the history, so only the digest of the whole file notices this.
+            db = sqlite3.connect(copy / "kazproof.sqlite3")
+            db.execute("PRAGMA user_version=7")
+            db.execute("CREATE TABLE more(a)")
+            db.commit()
+            db.close()
+        broken("table", forget)
         broken("manifest", lambda c: (c / "backup.json").write_text("{}", encoding="utf-8"))
         with self.store.change("dangling", actor="tester") as change:
             self.store.blobs.path(digest).chmod(0o600)

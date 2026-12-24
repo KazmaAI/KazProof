@@ -196,7 +196,7 @@ class UnknownTests(ProjectCase):
         report = reported.reconcile(self, self.config)
         code = json.loads(self.cli("audit", self.config, "--no-snapshot", "--json", code=None))
         self.assertEqual(report.complete, code["completeness"] == "complete")
-        return report.complete, [(o.kind, o.detail) for o in report.open if o.kind == "gap"]
+        return report.complete, [(o.kind, o.detail) for o in report.open if o.kind == "gap" or o.detail == "never_read"]
 
     def test_a_source_that_was_never_read(self):
         self.write("docs/a.md", "# A\n")
@@ -205,9 +205,37 @@ class UnknownTests(ProjectCase):
         self.cli("init", self.config)
         self.cli("snapshot", self.config, "--source", "docs")
         self.cli("audit", self.config, "--no-snapshot", code=3)
-        self.assertEqual(self.told(), (False, [("gap", "no_snapshot")]))
-        self.cli("audit", self.config)
-        self.assertEqual(self.told(), (True, []))
+        self.assertEqual(self.told(), (False, [("unread", "never_read"), ("gap", "no_snapshot")]))
+        self.cli("audit", self.config, code=3)
+        self.assertEqual(self.told(), (False, [("unread", "never_read")] * 2))
+
+    def test_nothing_was_examined(self):
+        """The reader learns why the report is empty and yet incomplete. One statement is enough to end that."""
+        self.write("docs/a.md", "Records are kept for 30 days.\n")
+        self.write("more/b.md", "# B\n")
+        self.configure(source_toml("docs"), source_toml("more"))
+        self.cli("init", self.config)
+        self.cli("audit", self.config, code=3)
+        self.assertEqual([(o.spot.source, o.kind) for o in reported.reconcile(self, self.config).open], [("docs", "unread"), ("more", "unread")])
+        self.cli("report", self.config, "--format", "html", "--in", "en", "--in", "ar", code=None)
+        for tag, words in (("en", "No statement of this source is known"), ("ar", "لا تُعرف أي عبارة من هذا المصدر")):
+            page, = (self.base / "reports").rglob(f"report.{tag}.html")
+            self.assertIn(words, page.read_text(encoding="utf-8").replace("<wbr>", ""))
+        self.cli("extract", self.config)
+        self.cli("audit", self.config, code=None)
+        self.assertEqual([o.detail for o in reported.reconcile(self, self.config).open if o.detail == "never_read"], [])
+
+    def test_an_empty_source_was_not_examined_either(self):
+        """A source without a capture has its own reason and is not told twice."""
+        for name in ("docs", "more"):
+            (self.base / name).mkdir()
+        self.configure(source_toml("docs"), source_toml("more"))
+        self.cli("init", self.config)
+        self.cli("snapshot", self.config, "--source", "docs")
+        self.cli("audit", self.config, "--no-snapshot", code=3)
+        self.assertEqual(self.told(), (False, [("unread", "never_read"), ("gap", "no_snapshot")]))
+        self.cli("audit", self.config, code=3)
+        self.assertEqual(self.told(), (False, [("unread", "never_read")] * 2))
 
     def test_a_file_that_was_not_read(self):
         self.write("docs/a.md", "# A\n")
@@ -215,7 +243,7 @@ class UnknownTests(ProjectCase):
         self.configure(source_toml("docs", extra="max_file_bytes = 1024"))
         self.cli("init", self.config)
         self.cli("audit", self.config, code=3)
-        self.assertEqual(self.told(), (False, [("gap", "too_large")]))
+        self.assertEqual(self.told(), (False, [("unread", "never_read"), ("gap", "too_large")]))
 
 
 class StatusTests(RetentionCase):

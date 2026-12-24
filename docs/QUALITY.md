@@ -73,6 +73,40 @@ Proposed reproducible workloads are a 20-page smoke set, 1,000-page project, 150
 
 Exercise cancellation at each durable boundary, simultaneous starts, job lease loss, deletion, access revocation, delayed events, broken output and restoration to a new root. Verify no unauthorized excerpts or counts, no repeated external action and no lost committed decisions. Review the before and after state of every protected input.
 
+## The guides of KazProof
+
+KazProof checks its own guides. `kazproof.toml` in this repository names the code as the authority and every page for users as a publication, and `tests/test_own_guides.py` audits a copy of both together with a page that has three planted mistakes. The test fails if any other page contradicts the program, if a public command, option or argument stands in no guide, if a planted mistake is not found, or if a number that a guide promises is not the one in the code.
+
+[Every command](COMMANDS.md) is written from the program. After a change of the command line run:
+
+```sh
+python -B tools/commands.py
+```
+
+To look at the state yourself, run `kazproof init`, `snapshot`, `extract` and `audit` with `kazproof.toml` and a `--state-dir` outside of this repository. Many statements wait for a person there, because no rule can decide what a sentence about behavior means.
+
+## Build and check a release
+
+```sh
+python -B tools/release.py
+```
+
+This builds a release from the last commit in a temporary folder and tries it the way a stranger would. It needs Git, and pip 23 and setuptools 77 or later on this computer. It opens no connection and publishes nothing.
+
+| Check | Passes if |
+| --- | --- |
+| build, same bytes again | Only committed files are used, and a second build gives the same bytes |
+| checksums, origin | `SHA256SUMS` and `release.json` fit the files, and every file is the one of the commit |
+| package | It holds only files of KazProof, imports only the standard library, requires no package, and carries the mark that makes a public index refuse it |
+| guides | They hold only pages and samples, and every link leads to a place in them |
+| private texts | No keys, addresses, personal paths, internal hosts or names of authors, users or computers |
+| installation, first guide | The lines of [Your first audit](FIRST-STEPS.md) install it into an environment of its own, and every command there gives the output of the page |
+| restoration | A backup into a lost workspace and an exchange file into another project give the same answer |
+| upgrade and return | A workspace of the previous version is upgraded. The older program refuses the newer data and goes on with the backup |
+| removal | Nothing is left behind, and the project and its history stay |
+
+`python -B tools/release.py build --output FOLDER` writes the four files of a release: the package, the guides with their samples, `release.json` with the commit, and `SHA256SUMS`. `python -B tools/release.py check FOLDER --previous OLDER` repeats the checks on another computer, without Git or setuptools.
+
 ## Release checklist
 
 - [ ] All release-scope tasks and stage reviews have traceable outcomes. Blocked or deferred capabilities are excluded and explained.

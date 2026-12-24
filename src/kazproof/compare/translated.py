@@ -18,13 +18,13 @@ from ..extract.languages import GENERIC, NAMES, Language, folded, key, language,
 from ..extract.quantities import Fact, Rhythm, convert, facts, named, numerals, opposed, pace, rhythms, same_clock, told_rate, told_side
 from ..extract.regions import Document
 from ..extract.statements import analyse, sentences
-from ..extract.text import squash
+from ..extract.text import blanked, squash
 from .matching import _TOKEN as WORD
 from .matching import measure
 from .published import SEVERE, Compared, Point, Unit, duty, gravity, lost_points, quote, tidy, written
 from .values import show
 
-VERSION = "2"
+VERSION = "3"
 KINDS = ("page", "draft", "missing", "section", "untranslated", "added", "value", "meaning", "scope", "term", "label", "code", "placeholder", "plural", "agreement", "order", "notice",
          "direction", "language", "title", "description", "image", "link", "stale", "twice")  # differences that a project can declare as intended
 MERGED = ((1, 1), (1, 2), (2, 1), (2, 2))  # how many sentences can stand for how many
@@ -163,7 +163,7 @@ class Sense:
         self.codes = list(dict.fromkeys(codes))
         plain = _visible(text)
         for code in sorted(self.codes, key=len, reverse=True):
-            plain = plain.replace(_visible(code), " ")
+            plain = blanked(plain, _visible(code), " ")
         self.loose = [m[0] for m in _CODE.finditer(plain)]  # code that nobody marked
         self.plain = _CODE.sub(" ", plain)
         self.known: list[frozenset[str]] = []
@@ -1134,7 +1134,7 @@ class Comparison:
         tag, pack = self.right.tag, language(self.right.tag)
         text = unit.text
         for code in unit.codes:
-            text = text.replace(code, " " * len(code))
+            text = blanked(text, code, " " * len(code))
         for _, _, term, name in self.context.avoided(text, tag):
             wanted = self.context.preferred.get(term)
             self.add("term", "Medium", f"{quote(name)} is not the agreed name{f', use {quote(wanted)}' if wanted else ''}", None, unit, text=name)

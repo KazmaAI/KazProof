@@ -374,6 +374,7 @@ SENTENCES = {
     "Nobody compared this duty with the product.": "لم يقارن أحد هذا الالتزام بالمنتج.",
     "No statement for readers describes it.": "لا تشرحه أي عبارة موجهة إلى القرّاء.",
     "The source was never captured.": "لم يُلتقط هذا المصدر قط.",
+    "No statement of this source is known, so nothing was examined.": "لا تُعرف أي عبارة من هذا المصدر، لذلك لم يُفحص شيء.",
     "The newest evidence no longer contradicts the statement.": "لم تعد أحدث الأدلة تخالف العبارة.",
     "The evidence contradicts the statement again.": "عادت الأدلة تخالف العبارة.",
     "The place of the statement is missing.": "لم يُعثر على موضع العبارة.",

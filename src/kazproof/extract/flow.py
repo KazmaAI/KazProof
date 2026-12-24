@@ -933,9 +933,9 @@ def _changed(tree: ast.Module) -> tuple[set[str], set[str]]:
     return again, filled
 
 
-def finish(flow: Flow, action: Callable[[], Any]) -> bool:
-    """Run one entry point within its own budget. Returns whether it was followed to the end."""
-    flow.steps, flow.tests, flow.calls = STEPS, [], []
+def finish(flow: Flow, action: Callable[[], Any], most: int = 1) -> bool:
+    """Run one entry point within its own budget, a multiple of the usual one. Returns whether it was followed to the end."""
+    flow.steps, flow.tests, flow.calls = STEPS * most, [], []
     try:
         action()
     except Ended:

@@ -596,3 +596,60 @@ version = '''
 
 لا يؤدي حذف ألبوم إلى حذف صورك. فهي ما تزال في معرض الصور الخاص بك.
 '''
+
+[[case]]
+name = "days before and after something, in two words around the number"
+original = '''
+# Loans
+
+A reminder is sent 3 days before the end.
+
+A fee is due two days after the end.
+
+The account is closed one day before the move.
+
+You can cancel within 14 days of the purchase.
+'''
+version = '''
+# الاستعارة
+
+يُرسل تذكير قبل 3 أيام من النهاية.
+
+تُستحق الرسوم بعد يومين من النهاية.
+
+يُغلق الحساب قبل يوم واحد من الانتقال.
+
+يمكنك الإلغاء خلال 14 يومًا من الشراء.
+'''
+
+[[case]]
+name = "the same two words the wrong way round"
+original = '''
+# Loans
+
+A reminder is sent 3 days before the end.
+
+A fee is due two days after the end.
+'''
+version = '''
+# الاستعارة
+
+يُرسل تذكير بعد 3 أيام من النهاية.
+
+تُستحق الرسوم قبل يومين من النهاية.
+'''
+finds = ["High value: 3 days before", "High value: 2 days after"]
+
+[[case]]
+name = "a day is before or after, whatever follows it"
+original = '''
+# Reports
+
+The report is due after 5 May 2027 from every team.
+'''
+version = '''
+# التقارير
+
+يُسلَّم التقرير قبل 5 مايو 2027 من كل فريق.
+'''
+finds = ["High value: after"]

@@ -256,7 +256,7 @@ class ScopeTests(SurfaceCase):
         self.assertEqual({n: s for n, s in self.names().items() if "probe" in n}, {"notes probe": "hidden", "notes probe --deep": "hidden"})
 
     def test_a_program_that_is_too_large_is_told(self):
-        with patch.object(flow, "STEPS", 40):
+        with patch.object(flow, "STEPS", 8):
             report = self.run_json("inventory", self.config, code=3)["result"]
         self.assertIn("the program was not read to its end", [x["detail"] for x in report["catalogs"][0]["unread"]])
 

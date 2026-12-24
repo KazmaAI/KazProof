@@ -12,7 +12,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.extract.documents import read
 from kazproof.extract.regions import Document
-from kazproof.extract.text import squash
+from kazproof.extract.text import blanked, squash
 
 PAGES = ROOT / "tests" / "fixtures" / "pages"
 TYPES = {".md": "text/markdown", ".html": "text/html", ".txt": "text/plain"}
@@ -29,6 +29,13 @@ def parse(text: str, kind: str = ".md") -> Document:
 
 def shown(document: Document, *forms: str) -> list[str]:
     return [squash(b.text) for b in document.blocks if b.form in forms and b.status == "parsed"]
+
+
+class NameTests(unittest.TestCase):
+    def test_a_name_is_blanked_as_a_word(self):
+        for text, name, wanted in (("a default is a", "a", "- default is -"), ("two files in file", "file", "two files in -"), ("two files", "file", "two -s"), ("وcsv هنا", "csv", "و- هنا"), ("--days, --days-old", "--days", "-, --old"), ("text", "", "text")):
+            with self.subTest(text):
+                self.assertEqual(blanked(text, name, "-"), wanted)
 
 
 class PageTests(unittest.TestCase):

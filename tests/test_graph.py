@@ -125,11 +125,11 @@ class GraphTests(unittest.TestCase):
         rows = lambda: sorted(self.store.db.execute("SELECT * FROM lookup").fetchall())  # noqa: E731
         before = rows()
         self.store.db.execute("DELETE FROM lookup WHERE field='path'")
-        self.assertIn("the lookup index differs from history, run rebuild", self.store.problems(content=False))
+        self.assertIn("the lookup index differs from history, run kazproof workspace rebuild", self.store.problems(content=False))
         self.store.rebuild()
         self.assertEqual(rows(), before)
         self.store.db.execute("INSERT INTO lookup SELECT * FROM lookup LIMIT 1")
-        self.assertIn("the lookup index differs from history, run rebuild", self.store.problems(content=False))
+        self.assertIn("the lookup index differs from history, run kazproof workspace rebuild", self.store.problems(content=False))
 
 
 class UsesTests(ProjectCase):

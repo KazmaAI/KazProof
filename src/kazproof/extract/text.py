@@ -111,3 +111,11 @@ def find(text: str, quote: str) -> Iterator[tuple[int, int]]:
 
 def text_digest(text: str) -> str:
     return digest_bytes(squash(text).encode("utf-8"))
+
+
+def blanked(text: str, code: str, filler: str) -> str:
+    """The text without a name that stands in it. The value `a` is no part of `default`, but the name in `files` may have been marked as `file`."""
+    if not code:
+        return text
+    whole = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(code)}(?![A-Za-z0-9_])")
+    return whole.sub(lambda _: filler, text) if whole.search(text) else text.replace(code, filler)

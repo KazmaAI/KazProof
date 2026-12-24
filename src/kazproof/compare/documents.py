@@ -15,7 +15,7 @@ from ..extract.text import squash
 from .matching import NEAR, SURE, Index, Passage, concepts, measure
 from .values import _SIGN, show
 
-VERSION = "5"
+VERSION = "6"
 MARGIN = 0.1  # candidates this close to the best one are considered together
 SAME_STEP = 0.4
 REVIEW = ("conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order")  # in order of urgency
@@ -345,7 +345,7 @@ def _settle(found: Sequence[Relation], other: Passage) -> Relation | None:
     settled = [x for x in near if x.governing.scope.applies_to(other.scope).state == "yes"]
     pool = settled if settled and max(x.score for x in settled) >= top - MARGIN / 2 else near
     order = ("same", "agrees", "qualifier", "conflict", "unclear", "similar")
-    return min(pool, key=lambda x: (-round(x.score / 0.03), order.index(x.kind), x.governing.id))
+    return min(pool, key=lambda x: (-round(x.score / 0.03), order.index(x.kind), x.governing.at))  # A name would depend on the history of the workspace.
 
 
 def match(governing: Iterable[Passage], others: Iterable[Passage], moment: str, *, least: float = NEAR) -> Result:
@@ -396,7 +396,7 @@ def match(governing: Iterable[Passage], others: Iterable[Passage], moment: str, 
     _absent(result, present, used, theirs, moment)
     _steps(result, present, theirs, moment)
     rank = {k: n for n, k in enumerate((*REVIEW, "similar", "agrees", "same"))}
-    result.relations.sort(key=lambda x: (rank[x.kind], *((p.source, p.path, p.place, p.id) if (p := x.other or x.governing) else ())))
+    result.relations.sort(key=lambda x: (rank[x.kind], *(p.at if (p := x.other or x.governing) else ())))
     result.skipped = Counter({k: v for k, v in result.skipped.items() if v})
     return result
 
@@ -502,7 +502,7 @@ def peers(passages: Iterable[Passage], moment: str) -> list[Relation]:
             if pair in seen or near.section == passage.section and passage.form == near.form == "cell":
                 continue
             seen.add(pair)
-            first, second = sorted((passage, near), key=lambda p: (p.source, p.path, p.place, p.id))
+            first, second = sorted((passage, near), key=lambda p: p.at)
             if first.scope.applies_to(second.scope).state == "no" or second.scope.applies_to(first.scope).state == "no":
                 continue
             relation = relate(first, second, score)
@@ -517,5 +517,5 @@ def duplicates(passages: Iterable[Passage], *, least: int = 4) -> list[tuple[Pas
     for passage in passages:
         if passage.state == "current" and passage.form != "cell" and len(passage.wording.split()) >= least:
             groups[passage.tag, passage.wording].append(passage)
-    found = [tuple(sorted(g, key=lambda p: (p.source, p.path, p.place, p.id))) for g in groups.values() if len(g) > 1]
+    found = [tuple(sorted(g, key=lambda p: p.at)) for g in groups.values() if len(g) > 1]
     return sorted(found, key=lambda g: (-len(g), g[0].source, g[0].path, g[0].place))

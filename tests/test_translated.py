@@ -28,7 +28,7 @@ class LabelledTests(unittest.TestCase):
         self.assertEqual(differences("translations-check.toml"), ([], 30, 24))
 
     def test_times(self):
-        self.assertEqual(differences("translations-times.toml"), ([], 34, 21))
+        self.assertEqual(differences("translations-times.toml"), ([], 37, 24))
 
     def test_third_set(self):
         self.assertEqual(differences("translations-unseen.toml"), ([], 36, 31))
