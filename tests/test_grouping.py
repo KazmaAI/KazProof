@@ -44,6 +44,17 @@ class ProposalTests(CauseCase):
         with self.store() as store:
             self.assertEqual((store.last_event(), store.count("cause")), (before, 0), "reading records nothing")
 
+    def test_a_mistake_that_is_gone_still_says_what_was_wrong(self):
+        """The newest answer agrees. Its reason says nothing about how the mistake came about."""
+        self.evaluate()
+        before = self.proposal(DAYS)
+        self.assertIn("observed 14 days", before["mechanism"])
+        self.correct(*self.names)
+        self.evaluate(code=None)
+        after = self.proposal(DAYS)
+        self.assertEqual(after["statuses"], {"awaiting_verification": PAGES})
+        self.assertEqual(after["mechanism"], before["mechanism"])
+
 
 class DistinctTests(CauseCase):
     def separate(self, *more: str, titles: int = 1, selectors: tuple[str, ...] = ()) -> None:
