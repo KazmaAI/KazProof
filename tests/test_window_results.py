@@ -31,6 +31,28 @@ from support.window import WindowCase
 EXAMPLE = ROOT / "examples" / "journey"
 HOSTILE = "<img src=x onerror=window.hurt=1>"
 LONG = "Donaudampfschifffahrt" * 40
+ELSEWHERE = """schema = 1
+project = "sample"
+as_of = "2027-07-01T00:00:00Z"
+languages = ["en"]
+[[sources]]
+id = "docs"
+kind = "files"
+elsewhere = true
+role = "publication"
+[[sources]]
+id = "rules"
+kind = "files"
+elsewhere = true
+role = "obligation"
+[[rules]]
+id = "limits"
+question = "obligation"
+within = "keep"
+authority = ["rules"]
+targets = ["docs"]
+require_approval = false
+"""
 STAMPS = {"seen_at"}  # when somebody looked
 PACKAGE = ROOT / "src/kazproof"
 WEB = PACKAGE / "interfaces/window/web"
@@ -40,7 +62,7 @@ NAMELESS = "[...document.querySelectorAll('main :is(a, button, input, select, su
 # English words that stand in the Arabic page outside of what a document or the program said itself.
 FOREIGN = """(() => {
   const found = [], walk = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
-  while (walk.nextNode()) { const x = walk.currentNode; if (/[A-Za-z]{2}/.test(x.data.replaceAll('KazProof', '').replaceAll('Git', '')) && !x.parentElement.closest('bdi, blockquote, time, code, [dir=auto]')) found.push(x.data); }
+  while (walk.nextNode()) { const x = walk.currentNode; if (/[A-Za-z]{2}/.test(x.data.replaceAll('KazProof', '').replaceAll('Git', '')) && !x.parentElement.closest('bdi, blockquote, time, code, [dir=auto], [lang=en]')) found.push(x.data); }
   return found;
 })()"""
 
@@ -71,17 +93,16 @@ class ResultCase(WindowCase):
 
     def stop_at(self, step: int, action: str = "check") -> dict:
         """Stop the work as the button does, after so many stored steps."""
-        jobs, step_ = self.window.jobs, self.window.jobs._step
+        jobs = self.window.jobs
 
         def stopping(reason: str) -> None:
             if jobs.current is not None and jobs.current.steps + 1 >= step:
                 jobs.current.stop.set()
-            step_(reason)
-        stores.LISTENERS[stores.LISTENERS.index(step_)] = stopping
+        stores.LISTENERS.append(stopping)  # Heard before the window counts the step.
         try:
             return self.job(f"results.{action}", state="stopped", project=self.id)
         finally:
-            stores.LISTENERS[stores.LISTENERS.index(stopping)] = step_
+            stores.LISTENERS.remove(stopping)
 
     def console(self, *words) -> dict:
         return json.loads(self.cli(words[0], self.config, *words[1:], "--json", code=None))
@@ -192,6 +213,37 @@ class OverviewTests(ResultCase):
         self.assertNotEqual(self.job("results.check", state="failed", project=self.id)["code"], 0)
 
 
+class ElsewhereTests(WindowCase):
+    """Documents that stay where they are. The window knows the permission file, and without it nobody claims to have looked."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("docs/keep.md", "# Keep\n\nRecords are kept for 30 days.\n")
+        self.write("rules/keep.md", "# Rules\n\nRecords are kept for 60 days.\n")
+        self.config = self.write("check/project.toml", ELSEWHERE)
+        self.id = self.known(self.config)
+        self.allowed = self.home.permissions_place(self.config)
+
+    def allow(self) -> None:
+        self.allowed.parent.mkdir(parents=True, exist_ok=True)
+        folders = "".join(f'[[folder]]\nsource = "{x}"\npath = "{(self.base / x).as_posix()}"\n' for x in ("docs", "rules"))
+        self.allowed.write_text(f'schema = 1\nproject = "sample"\n{folders}', encoding="utf-8")
+
+    def test_with_and_without_the_permission(self):
+        self.allow()
+        self.job("results.check", project=self.id)
+        self.write("docs/keep.md", "# Keep\n\nRecords are kept for 31 days.\n")
+        told = self.ask("results.status", project=self.id, now=True)["result"]
+        self.assertEqual((told["now"]["files"], told["now"]["not_asked"], told["next"]), ({"changed": 1}, [], "check"))
+        self.assertEqual(self.ask("results.documents", project=self.id, now=True, states=["changed"])["result"]["total"], 1)
+        console = json.loads(self.cli("status", self.config, "--now", "--permissions", self.allowed, "--json", code=None))["result"]
+        self.assertEqual({k: v for k, v in told.items() if k not in STAMPS}, {k: v for k, v in console.items() if k not in STAMPS})
+        self.allowed.unlink()
+        told = self.ask("results.status", project=self.id, now=True)["result"]
+        self.assertEqual((told["now"]["files"], sorted(told["now"]["not_asked"])), ({}, ["docs", "rules"]))
+        self.assertTrue(told["waiting"]["total"], "what is stored is still shown")
+
+
 class StopTests(ResultCase):
     def test_a_stopped_check_is_continued(self):
         for step in range(1, 40):  # The evaluation begins after the documents were read.
@@ -274,6 +326,9 @@ class DocumentTests(ResultCase):
         for command in ("documents", "statements"):
             for wrong in (("--limit", "0"), ("--limit", "501"), ("--limit", "some")):
                 self.cli(command, self.config, *wrong, code=2)
+                self.assertIn("expected a number from 1 to 500", self.stderr)
+            self.cli(command, self.config, "--skip", "-1", code=2)  # The console knows no smallest number here, so the command itself refuses.
+            self.assertIn("--skip one from 0", self.stderr)
         said = self.ask_("statements", limit=500)["result"]
         self.assertEqual(self.ask_("statements", limit=10)["result"]["statements"] + self.ask_("statements", limit=490, skip=10)["result"]["statements"], said["statements"])
 
@@ -436,6 +491,13 @@ class TextTests(unittest.TestCase):
         known = re.findall(r'"([\w-]+)"', re.search(r"\bWHY = \[(.*?)\]", (WEB / "pages/results.js").read_text(encoding="utf-8"))[1])
         self.assertEqual(reasons - set(known), set())
 
+    def test_styles_touch_no_page_of_another_area(self):
+        """All styles are loaded together."""
+        source = re.sub(r"/\*.*?\*/", "", (WEB / "looks/results.css").read_text(encoding="utf-8"), flags=re.DOTALL)
+        rules = [x.strip() for x in re.findall(r"([^{}]+)\{(?!\s*\.)", source)]
+        self.assertGreater(len(rules), 20)
+        self.assertEqual([x for x in rules if not all(".results-" in part for part in re.split(r",(?![^(]*\))", x))], [])
+
     def test_the_page_names_only_texts_that_exist(self):
         source = (WEB / "pages/results.js").read_text(encoding="utf-8")
         texts = json.loads((WEB / "texts/results.en.json").read_text(encoding="utf-8"))
@@ -480,7 +542,7 @@ class PageTests(ResultCase):
 
     def standing(self, text: str, seconds: float = 20) -> None:
         """Until the page that is shown says this. The next one is built beside it for a moment."""
-        self.page.wait(f"document.querySelector('.content:not(.coming) .standing')?.innerText.includes({json.dumps(text)})", seconds)
+        self.page.wait(f"document.querySelector('.content:not(.coming) .results-standing')?.innerText.includes({json.dumps(text)})", seconds)
 
     def primaries(self) -> list[str]:
         return self.page.js("[...document.querySelectorAll('.content:not(.coming) button.primary')].map(x => x.innerText)")
@@ -494,8 +556,9 @@ class PageTests(ResultCase):
     def test_from_a_new_project_to_the_first_result(self):
         page = self.page
         self.visit()
-        self.assertIn("Nothing was checked yet", page.text(".standing"))
+        self.assertIn("Nothing was checked yet", page.text(".results-standing"))
         self.assertEqual(self.primaries(), ["Check now"])
+        self.assertNotIn("No finding is open", page.text(PAGE))
         self.visit("/documents")
         self.assertIn("Waits for the next check", page.text("main"))
         self.visit("/documents/statements/")
@@ -520,6 +583,7 @@ class PageTests(ResultCase):
         page.click("button.primary", "Check now")
         self.standing("is running")
         self.assertEqual(self.primaries(), ["Look again"])  # No second check beside the first.
+        self.assertIn("This is the first check.", page.text(PAGE))
         until = time.monotonic() + 60
         while not (self.base / ".kazproof").exists() or not self.begun():
             self.assertLess(time.monotonic(), until)
@@ -599,7 +663,7 @@ class PageTests(ResultCase):
             self.write(f"help/en/many/page-{number:03}.md", f"# Page {number}\n\nA card costs {number} euros.\n")
         self.check()
         self.visit("/documents")
-        names = "[...document.querySelectorAll('.content:not(.coming) .files > li a')].map(x => x.innerText)"
+        names = "[...document.querySelectorAll('.content:not(.coming) .results-files > li a')].map(x => x.innerText)"
         first = page.js(names)
         self.assertEqual(len(first), 50)
         page.click(".content:not(.coming) nav button", "Next")
@@ -607,17 +671,17 @@ class PageTests(ResultCase):
         self.assertFalse(set(first) & set(page.js(names)))
         page.fill(".content:not(.coming) input[type=search]", "PAGE-11")
         page.press("Enter")
-        page.wait("document.querySelectorAll('.content:not(.coming) .files > li').length === 10")
+        page.wait("document.querySelectorAll('.content:not(.coming) .results-files > li').length === 10")
         self.assertEqual(page.js("document.querySelector('.content:not(.coming) input[type=search]').value"), "PAGE-11")
         page.click(".content:not(.coming) a", "help/en/many/page-117.md")
         page.wait("document.querySelector('.content:not(.coming) blockquote')?.innerText.includes('117 euros')")
         page.js("history.back()")
-        page.wait("document.querySelectorAll('.content:not(.coming) .files > li').length === 10")
+        page.wait("document.querySelectorAll('.content:not(.coming) .results-files > li').length === 10")
         page.fill(".content:not(.coming) select", "refused")
         page.wait("!!document.querySelector('.content:not(.coming) .empty')")
         self.assertIn("No document fits", page.text(".empty"))
         page.click(".empty button", "Show all")
-        page.wait("document.querySelectorAll('.content:not(.coming) .files > li').length === 50")
+        page.wait("document.querySelectorAll('.content:not(.coming) .results-files > li').length === 50")
         self.visit("/documents/statements/find=117")
         self.assertEqual(page.js("[...document.querySelectorAll('.content:not(.coming) blockquote')].map(x => x.innerText)"), ["A card costs 117 euros."])
 
@@ -632,22 +696,22 @@ class PageTests(ResultCase):
             with self.subTest(rest):
                 ready.clear()
                 self.visit(rest)
-                self.assertIn("Looking whether a file changed", self.page.text(".looking"))
+                self.assertIn("Looking whether a file changed", self.page.text(".results-looking"))
                 self.assertNotIn(news, self.page.text(PAGE))
-                self.page.js(f"document.querySelector('{PAGE} .looking + div :is(a, button)').focus()")
+                self.page.js(f"document.querySelector('{PAGE} .results-looking + div :is(a, button)').focus()")
                 ready.set()
-                self.page.wait(f"document.querySelector('{PAGE} .looking').innerText.includes('Something changed')")
-                self.assertTrue(self.page.js(f"!!document.activeElement.closest('{PAGE} .looking + div')"))
-                self.page.click(f"{PAGE} .looking button")
+                self.page.wait(f"document.querySelector('{PAGE} .results-looking').innerText.includes('Something changed')")
+                self.assertTrue(self.page.js(f"!!document.activeElement.closest('{PAGE} .results-looking + div')"))
+                self.page.click(f"{PAGE} .results-looking button")
                 self.page.wait(f"document.querySelector('{PAGE}').innerText.includes({json.dumps(news)})")
-                self.assertEqual(self.page.text(".looking"), "")
+                self.assertEqual(self.page.text(".results-looking"), "")
 
     def test_a_statement_leads_to_its_problem(self):
         self.write("help/en/fast.md", "# Fast\n\nReturn a book within 45 days.\n")
         self.check()
         self.visit("/documents/file/help/en%2Ffast.md/")
         row = self.ask_("statements", source="help", path="en/fast.md")["result"]["statements"][0]
-        self.assertEqual(self.page.js("[...document.querySelectorAll('.content:not(.coming) .points a')].map(x => x.getAttribute('href'))"), [f"#/project/{self.id}/review/{x['kind']}/{x['id']}" for x in row["open"]])
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.content:not(.coming) .results-points a')].map(x => x.getAttribute('href'))"), [f"#/project/{self.id}/review/{x['kind']}/{x['id']}" for x in row["open"]])
         self.assertTrue(row["open"])
 
     def test_a_damaged_state_says_what_is_kept_and_what_to_do(self):
@@ -661,22 +725,23 @@ class PageTests(ResultCase):
                 self.assertIn("Your documents were not changed.", text)
                 self.assertIn("Look at the stored data", text)
                 self.assertNotIn("Supported", text)
+                self.assertEqual(self.page.js(f"[...document.querySelectorAll('{PAGE} [lang=en]')].map(x => [x.dir, x.innerText.includes('database')])"), [["ltr", True]])
 
     def test_checks_of_their_own(self):
         self.check()
         self.write("help/en/loans.md", "# Borrow a book\n\nReturn a book within 40 days.\n")
         self.visit()
         self.page.js("document.querySelector('details.more').open = true")
-        self.assertEqual(self.page.js("[...document.querySelectorAll('.content:not(.coming) .checks button')].map(x => x.innerText)"),
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.content:not(.coming) .results-checks button')].map(x => x.innerText)"),
                          ["Check what changed", "Show what would change", "Compare the documents", "Compare the translations", "Find unexplained names", "Look at the project file"])
-        self.page.click(".content:not(.coming) .checks button", "Show what would change")
-        self.page.wait("document.querySelector('.content:not(.coming) .checks')?.innerText.includes('Nothing was stored')", 60)
+        self.page.click(".content:not(.coming) .results-checks button", "Show what would change")
+        self.page.wait("document.querySelector('.content:not(.coming) .results-checks')?.innerText.includes('Nothing was stored')", 60)
         self.assertEqual(self.status(now=True)["now"]["files"], {"changed": 1})
-        self.page.click(".content:not(.coming) .checks button", "Check what changed")
-        self.page.wait("document.querySelector('.content:not(.coming) .checks')?.innerText.includes('The result is stored')", 60)
+        self.page.click(".content:not(.coming) .results-checks button", "Check what changed")
+        self.page.wait("document.querySelector('.content:not(.coming) .results-checks')?.innerText.includes('The result is stored')", 60)
         self.assertEqual(self.status(now=True)["now"]["files"], {})
-        self.page.click(".content:not(.coming) .checks button", "Look at the project file")
-        self.page.wait("document.querySelector('.content:not(.coming) .checks')?.innerText.includes('Sources: 3')")
+        self.page.click(".content:not(.coming) .results-checks button", "Look at the project file")
+        self.page.wait("document.querySelector('.content:not(.coming) .results-checks')?.innerText.includes('Sources: 3')")
 
     def test_with_the_keyboard_alone(self):
         self.visit()
