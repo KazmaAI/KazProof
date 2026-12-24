@@ -340,6 +340,20 @@ Applies to S03, S08, S10 and S11.
 
 Applies to S05, S08 and S11.
 
+## D040 · Another system is read through a program of the operator, and lost rights reach back · initial design
+
+24 December 2026. Documents in a wiki or a help center change, move and lose readers without a word. A checker that asks badly calls a document deleted that still exists, or keeps quoting one that nobody may read any more.
+
+- **A connector is a program or a folder.** One JSON object goes in and one comes out, so it can be written in any language. KazProof brings none for a real product, and a project file cannot start one. The permission file names the program, its scopes, its limits and its end.
+- **Missing is not deleted.** Only the system can say that a document is gone. A document that is missing in a list is asked for by itself, and without a word about it, it counts as withheld.
+- **Versions and positions decide, never the order of arrival.** Pages can come twice, late or in the wrong order. A lost cursor leads to a new list. A list that did not end removes nothing.
+- **Lost rights reach back.** Everything that rests on a withheld document disappears from every answer at once: earlier captures, statements, evidence, decisions, findings and what was approved with them. Numbers that would tell how much it was disappear as well. What rests on several documents is shown again as soon as it can be decided without the withheld one.
+- **Nothing is erased for that.** History stays complete, and the records return with the right to read them. This protects answers and reports. It does not protect the files of the workspace from somebody who can open them.
+- **Approving needs the whole.** While something is withheld, nobody can approve a baseline or hand over an export, because nobody could check it.
+- **A connector is tried before it is trusted.** `connector check` compares its answers with each other and stores nothing. It cannot find out whether a promise about the other system is true, and it says so.
+
+Applies to S11.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

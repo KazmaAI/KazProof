@@ -79,7 +79,7 @@ class World:
             self.between()
 
     def _answer(self, request: Request) -> Page:
-        scope, ask, cursor = request.scope, request.ask, request.cursor
+        scope, ask, cursor, size = request.scope, request.ask, request.cursor, min(self.size, request.limit)
         if scope in self.denied:
             return Page(scope, ask, cursor, error="denied")
         if ask == "content":
@@ -90,23 +90,23 @@ class World:
             listed = [d for d in self.documents.values() if scope in d.scopes and (d.state == "present" or self.names_hidden and d.state == "hidden")]
             if self.stable:  # It goes on after the last ID.
                 part = sorted((d for d in listed if d.id > after), key=lambda d: d.id)
-                part, more, after = part[:self.size], len(part) > self.size, part[:self.size][-1].id if part else ""
+                part, more, after = part[:size], len(part) > size, part[:size][-1].id if part else ""
             else:  # It counts places, and these move.
                 listed.sort(key=lambda d: d.path)
                 at = int(after or 0)
-                part, more, after = listed[at:at + self.size], at + self.size < len(listed), str(at + self.size)
+                part, more, after = listed[at:at + size], at + size < len(listed), str(at + size)
             return Page(scope, ask, cursor, self.position, tuple(self._item(d, scope, self.full_content) for d in part), next=f"{began}:{after}" if more else None,
                         resume=None if more or not self.changes else f"c{began}", names_hidden=self.names_hidden, stable=self.stable)
-        since = int(cursor[1:])
+        since = int(cursor[1:]) if cursor[1:].isdecimal() else -1
         if since < self.oldest:
             return Page(scope, ask, cursor, error="expired")
         events = [(p, d) for p, i, d in self.log if p > since and (scope in d.scopes or any(scope in x.scopes for q, j, x in self.log if j == i and q < p))]
-        part = events[:self.size]
-        reached = part[-1][0] if len(events) > self.size else self.position
+        part = events[:size]
+        reached = part[-1][0] if len(events) > size else self.position
         items = [self._item(d, scope, True, p) for p, d in part]
         if self.noise is not None:
             old = [(p, d) for p, i, d in self.log if p <= reached and scope in d.scopes]
             items += [self._item(d, scope, True, self.noise.choice((p, p, None)) if d is self.documents[d.id] else p) for p, d in self.noise.sample(old, min(len(old), 2))]
             items += self.noise.sample(items, min(len(items), 1))
             self.noise.shuffle(items)
-        return Page(scope, ask, cursor, reached, tuple(items), **({"next": f"c{reached}"} if len(events) > self.size else {"resume": f"c{reached}"}))
+        return Page(scope, ask, cursor, reached, tuple(items), **({"next": f"c{reached}"} if len(events) > size else {"resume": f"c{reached}"}))

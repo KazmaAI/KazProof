@@ -488,11 +488,11 @@ class Store:
         return replace(record, **lost) if (lost := self.loose(record)) else record
 
     def _from_before(self, snapshot: r.Snapshot) -> bool:
-        """Whether a capture was last seen while documents could be read that are hidden now."""
+        """Whether a capture was written while documents could be read that are hidden now."""
         if self.withheld is None or not self.withheld.of(snapshot.source):
             return False
-        newest = self.db.execute("SELECT max(event) FROM main.revision WHERE id=?", (snapshot.id,)).fetchone()[0]
-        return newest is not None and newest <= self.withheld.events[snapshot.source]
+        written = self.db.execute("SELECT event FROM main.revision WHERE id=? AND rev=?", (snapshot.id, snapshot.rev)).fetchone()
+        return written is not None and written[0] <= self.withheld.events[snapshot.source]
 
     def from_before(self, ref: str) -> bool:
         """Whether figures in this record can count documents that are hidden now."""

@@ -40,7 +40,7 @@ class Folder:
         """`known` tells the position up to which a scope was read."""
         self._known = known
         self._pages: dict[tuple[str, str, str | None], tuple[int, Path, str, bool]] = {}
-        self._broken: list[str] = []
+        self.broken: list[str] = []
         self.told: list[str] = []
         try:
             info = root.lstat()
@@ -60,11 +60,11 @@ class Folder:
         except Foreign:
             return self.told.append(f"{path.name} was left out, because it is no page")
         except InvalidInput as error:
-            return self._broken.append(f"{path.name}: {error}")
+            return self.broken.append(f"{path.name}: {error}")
         key, mark = (page.scope, page.ask, page.cursor), digest_bytes(data)
         old = self._pages.get(key)
         if old is not None and old[0] == page.position and old[2] != mark:
-            self._broken.append(f"{old[1].name} and {path.name} answer the same request in two ways")
+            self.broken.append(f"{old[1].name} and {path.name} answer the same request in two ways")
         if old is None or page.position > old[0]:
             self._pages[key] = page.position, path, mark, page.error == "denied"
 
@@ -83,15 +83,16 @@ class Folder:
                 return read_page(data)
             except InvalidInput as error:
                 return Page(request.scope, request.ask, request.cursor, error="failed", detail=f"{found[1].name}: {error}")
-        if self._broken:
-            return Page(request.scope, request.ask, request.cursor, error="failed", detail="; ".join(self._broken[:3]))
+        if self.broken:
+            return Page(request.scope, request.ask, request.cursor, error="failed", detail="; ".join(self.broken[:3]))
         return None
 
 
 class Asking:
     """A program that is started once for each request. It counts the requests and the time of one capture."""
 
-    def __init__(self, rule: Connection, now: datetime, *, clock: Callable[[], float] | None = None, sleep: Callable[[float], None] | None = None):
+    def __init__(self, rule: Connection, now: datetime, *, clock: Callable[[], float] | None = None, sleep: Callable[[float], None] | None = None, again: int = AGAIN):
+        self.again = again
         self.rule, self.now, self._clock, self._sleep = rule, now, clock or time.monotonic, sleep or time.sleep
         self.requests = 0
         self.told: list[str] = []
@@ -149,7 +150,7 @@ class Asking:
             page = self._once(request)
             if page is None:
                 failed += 1
-                if failed >= AGAIN or not self._wait(2 ** failed):
+                if failed >= self.again or not self._wait(2 ** failed):
                     raise Stopped("failed")
             elif page.error == "busy":
                 busy += 1
