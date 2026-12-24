@@ -9,7 +9,7 @@
  "windows.again.unknown": "لم ينتهِ تثبيت سابق. يبدأ هذا التثبيت من جديد، وتبقى مشاريعك وإعداداتك. لم يتغير شيء بعد.",
  "windows.makes": "ما سيُضاف",
  "windows.drops": "ما سيُزال",
- "windows.stays": "معلومات مفيدة",
+ "windows.stays": "من المفيد أن تعرف",
  "windows.plan.env": "يحصل البرنامج على مجلد خاص به. يستخدم {python} الموجود على هذا الجهاز.",
  "windows.plan.menu": "KazProof في قائمة ابدأ",
  "windows.plan.desktop": "KazProof على سطح المكتب",
