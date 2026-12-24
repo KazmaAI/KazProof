@@ -123,6 +123,10 @@ REFUSALS = {
     "{id} stands in no document any more": "لم تعد {0} موجودة في أي مستند.",
     "{id} changed since you looked at it, by {x} on {when} UTC{told}. Nothing was recorded, look at it again": "غيّر «{1}» {0} بعد أن فتحتَ هذه الصفحة، بتاريخ {2}{3}. لم يُسجَّل شيء. افتح الصفحة من جديد.",
     "a conflict needs at least two evidence revisions": "لا تتعارض الأدلة إلا إذا كان لها موضعان على الأقل.", "a {name} verdict needs positive evidence": "لا يمكن اختيار هذه الإجابة دون دليل.",
+    # Differences between documents
+    "{id} has no pair of statements to link. Correct a document, or dismiss it": "لا توجد هنا عبارتان يمكن ربطهما. صحّح أحد المستندات أو استبعد الاختلاف.", "{id} is no comparison": "هذا ليس اختلافًا بين المستندات.",
+    "{id} no longer exists, its statements changed": "لم يعد {0} موجودًا، لأن عبارتيه تغيّرتا. ارجع إلى القائمة.", "rule {x} is not configured": "لا توجد في إعدادات المشروع قاعدة باسم «{0}».",
+    "no source has the role publication or translation, and no rule names a document as authority, so there is nothing to compare": "لا يوجد ما يُقارن. حدد في الإعدادات أي المستندات هو المرجع.",
     # Suggestions of a model
     "{id} has no answer. {x}": "لا توجد إجابة في هذا الاقتراح. {1}",
     "a model cannot agree with itself, a person has to decide": "لا يستطيع نموذج أن يوافق على اقتراحه. يجب أن يقرر شخص.",
@@ -194,6 +198,12 @@ REFUSALS = {
     "no workspace found, run kazproof init first": "لم يُفحص هذا المشروع بعد. ابدأ الفحص في النظرة العامة أولًا.", "workspace format {n} needs kazproof workspace upgrade": "كتب إصدار أقدم من KazProof بيانات هذا المشروع. حدّثها في «العناية بالمشروع» أولًا.",
     "workspace format {n} is newer than this release ({n})": "كتب إصدار أحدث من KazProof بيانات هذا المشروع. استخدم ذلك الإصدار.", "{id} does not exist in this workspace": "لم يعد هذا موجودًا في المشروع.",
     "the project file is not there any more": "لم يعد ملف المشروع موجودًا في مكانه.", "the permission file belongs to another project, this one is {x}": "يخص ملف الأذونات مشروعًا آخر، وهذا المشروع هو «{0}».", "source {x} directory is missing or unreadable": "مجلد المصدر «{0}» غير موجود أو تتعذّر قراءته.",
+    "backup database does not match its manifest": "محتوى النسخة الاحتياطية لا يطابق قائمتها.", "backup database is damaged": "النسخة الاحتياطية تالفة.", "backup database is damaged: {said}": "النسخة الاحتياطية تالفة: {0}", "backup failed verification: {said}": "النسخة الاحتياطية تالفة أو تغيّرت: {0}",
+    "backup is incomplete: {said}": "النسخة الاحتياطية غير مكتملة: {0}", "backup is incomplete: {x} is missing": "النسخة الاحتياطية غير مكتملة. ينقصها «{0}».", "backup manifest is damaged": "قائمة النسخة الاحتياطية تالفة.", "backup uses an unsupported schema": "كتب إصدار آخر من KazProof هذه النسخة الاحتياطية.",
+    "stopped, so nothing was written": "أُوقف العمل، ولم يُكتب شيء.", "the copy belongs to project {x}": "تخص النسخة المشروع «{0}».", "the copy is not sound, nothing was saved: {said}": "النسخة غير سليمة، ولم يُحفظ شيء: {0}", "this backup belongs to project {x}": "تخص هذه النسخة الاحتياطية المشروع «{0}».",
+    "{x} already exists, choose a new directory": "يوجد «{0}» من قبل. اختر مجلدًا جديدًا.", "found no archive.json, export.json or claims.jsonl in the archive": "لا يوجد في هذا المكان تدقيق سابق يستطيع KazProof قراءته.",
+    "the export belongs to project {x}, this workspace is {x}": "تخص هذه الملفات المشروع «{0}»، وهذا المشروع هو «{1}».", "some documents may not be read any more since this began, so its results are not kept. Start it again": "لم تعد قراءة بعض المستندات مسموحة منذ بدأ العمل، فلم تُحفظ نتائجه. ابدأ من جديد.",
+    "cannot open the workspace database: {said}": "تعذّر فتح بيانات هذا المشروع: {0}", "history is damaged, restore a backup: {said}": "سجل المشروع تالف. استعد نسخة احتياطية. السبب: {0}",
     # The window itself
     "no browser could be started": "تعذّر تشغيل متصفح على هذا الجهاز.",
     "KazProof runs already and gives no answer. Wait two minutes and start it again. If that does not help, sign out of the computer and in again": "KazProof يعمل من قبل ولا يستجيب. انتظر دقيقتين ثم شغّله من جديد. وإن لم يفد ذلك، فسجّل الخروج من الجهاز ثم الدخول إليه.",
