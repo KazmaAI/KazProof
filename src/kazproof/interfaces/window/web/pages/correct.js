@@ -1,5 +1,5 @@
 // Causes and corrections. The program decides who may do what, and the page says it before the click.
-import { el, button, icon, primary, link, to, row, card, tag, state, quote, code, title, head, muted, text, field, input, area, select, details, empty, filters, copy, differ, lost } from "../parts.js";
+import { el, button, icon, primary, link, to, row, card, tag, state, quote, code, title, head, muted, text, field, input, area, select, details, empty, filters, copy, differ, lost, visible } from "../parts.js";
 
 const STEPS = ["group", "words", "approve", "change", "check"];
 const OPEN = ["candidate", "confirmed", "disputed", "proposal"];
@@ -104,7 +104,7 @@ function change(app, before, now) {
 }
 // The lines of a patch. Every line keeps its own direction, and its sign stands apart from it.
 function lines(app, patch) {
-  const all = patch.replace(/\n$/, "").split("\n");
+  const all = visible(patch).replace(/\n$/, "").split("\n");
   const show = (line) => {
     if (line.startsWith("diff --git ")) return el("div", { class: "file", dir: "ltr" }, line.slice(11));
     if (/^(---|\+\+\+) (a\/|b\/|"|\/dev\/null)|^(new|deleted) file mode /.test(line)) return null;

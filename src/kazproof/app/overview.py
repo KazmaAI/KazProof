@@ -96,7 +96,8 @@ def _next(result: Mapping[str, Any]) -> str:
 
 def _checked(store: Store, project: Project) -> tuple[dict[str, Any], Open]:
     """What the stored checks say."""
-    runs, halted = store.runs(), observing.interrupted(store)
+    runs = store.runs()
+    halted = observing.interrupted(runs)  # Of the same list, because another program can begin a run meanwhile.
     done = [x for x in runs if x.status == "completed" and x.operation in CHECKS]
     if halted is not None and done and runs.index(halted) < runs.index(done[-1]):
         halted = None  # A later check came to its end.
