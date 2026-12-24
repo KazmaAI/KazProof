@@ -27,6 +27,7 @@ from kazproof.interfaces.window.actions import Action, name, option
 from kazproof.interfaces.window.jobs import Jobs
 from kazproof.storage import store
 from support.browser import CHROME, Browser
+from support.causes import CauseCase
 from support.project import source_toml
 from support.window import WindowCase
 
@@ -313,6 +314,12 @@ class HomeTests(WindowCase):
             self.write("home/window.json", text)
             found = home.Home(self.home.place)
             self.assertEqual((found.projects(), found.look, bool(found.problem)), ([], "system", True))
+        self.write("home/window.json", '{"version": 2, "projects": ["of a newer program"]}')
+        found = home.Home(self.home.place)
+        found.set(look="dark")
+        found.set(look="light")  # What could not be read stays beside the new file.
+        self.assertIn("of a newer program", (self.base / "home/window.json.unread").read_text(encoding="utf-8"))
+        self.assertEqual(home.Home(self.home.place).look, "light")
         self.write("home/window.json", '{"version": 1, "projects": [], "look": 5, "person": "Rana"}')
         self.assertEqual((home.Home(self.home.place).look, home.Home(self.home.place).person), ("system", "Rana"))
 
@@ -540,6 +547,22 @@ class TextTests(unittest.TestCase):
             self.assertEqual({x for x in re.findall(r'\bt\("([\w.]+)"', code)} - known, set(), path.name)
             for word in ("innerHTML", "insertAdjacentHTML", "document.write", "eval(", "http://", "https://"):
                 self.assertNotIn(word, code.replace('["innerHTML", "outerHTML", "srcdoc"]', ""), path.name)
+
+
+class CoreTests(WindowCase, CauseCase):
+    def test_how_much_waits_is_what_the_console_says(self):
+        self.evaluate()
+        project = self.known()
+        told = self.run_json("inbox", self.config, code=(0, 1, 3))["result"]["waiting"]
+        self.assertGreater(told, 0)
+        self.assertEqual(self.ask("core.waiting", project=project), {"waiting": told})
+        self.assertEqual(self.ask("core.waiting", ok=False, project="0123456789abcdef")["code"], 2)
+        self.assertEqual(self.ask("core.waiting", ok=False)["code"], 2)
+
+    def test_what_this_program_is(self):
+        found = self.ask("core.about")
+        self.assertIn(found["version"], self.cli("--version"))
+        self.assertEqual((Path(found["settings"]), found["problem"]), (self.home.place / home.FILE, ""))
 
 
 @unittest.skipUnless(CHROME, "needs Chrome or Edge")

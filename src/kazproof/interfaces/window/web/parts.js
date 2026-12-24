@@ -47,6 +47,8 @@ export const primary = (label, act, given = {}) => button(label, act, { class: "
 export const link = (label, act, given = {}) => button(label, act, { class: "link", ...given });
 // A real link to a page of the window, which can also be opened in a second tab.
 export const to = (label, path, given = {}) => el("a", { class: "link", href: `#${path}`, ...given }, label);
+// Whether nothing has the focus. A button that cannot be used any more loses it, and then somebody without a mouse would begin at the top.
+export const lost = () => document.activeElement === document.body || Boolean(document.activeElement?.disabled);
 export const row = (...children) => el("div", { class: "row" }, ...children);
 export const card = (...children) => el("section", { class: "card" }, ...children);
 export const tag = (label, kind) => el("span", { class: "tag", data: { kind } }, label);
@@ -93,7 +95,7 @@ export function details(summary, ...children) {
   else fill();
   return node;
 }
-// Why there is nothing here, and what makes sense next: empty("Nothing waits", "The last check …", primary("Check now", …)).
+// Why there is nothing here, and what makes sense next: empty("Nothing waits", "The last check …", primary(app.t("…"), act)).
 export const empty = (titleText, why, ...next) => el("div", { class: "empty" }, icon("empty"), el("h2", {}, titleText), el("p", { class: "muted" }, why), next.length ? el("div", { class: "row" }, ...next) : null);
 export const busy = (label) => el("p", { class: "muted busy", role: "status" }, el("span", { class: "bar", "aria-hidden": "true" }), label);
 // Puts a text into the clipboard and says so.
@@ -153,7 +155,11 @@ export function differ(before, after) {
   return found;
 }
 // Pieces of `differ` as elements. The signs − and + come from the style, so they are not copied with the text. `which` is "both", "before" or "after".
-export const marked = (found, which = "both") => found.filter(([kind]) => kind === "same" || which === "both" || (kind === "gone") === (which === "before")).map(([kind, value]) => (kind === "same" ? value : el(kind === "gone" ? "del" : "ins", {}, value)));
+export const marked = (found, which = "both") => found.filter(([kind]) => kind === "same" || which === "both" || (kind === "gone") === (which === "before")).map(([kind, value]) => {
+  if (kind === "same") return value;
+  const seen = value.trim(), from = value.length - value.trimStart().length, mark = (x) => el(kind === "gone" ? "del" : "ins", {}, x);
+  return seen ? [value.slice(0, from), mark(seen), value.slice(from + seen.length)] : mark(value); // The gaps around a change stay without a mark.
+});
 export const signs = (before = t("app.onlyfirst"), after = t("app.onlysecond")) => el("p", { class: "muted signs" }, el("del", {}, before), " ", el("ins", {}, after));
 // Two passages side by side, one below the other if there is no room. Each is { title, text, place, note }. `marks` shows what is only in one of them.
 export function passages(first, second, { marks = true } = {}) {
@@ -187,7 +193,7 @@ export function paged({ rows, load, draw, heads, size = 25, label, none }) {
       told.textContent = t("app.part", { from: words.number(from + 1), to: words.number(from + found.rows.length), total: words.number(total) });
       earlier.disabled = !from;
       later.disabled = from + size >= total;
-      if (moved) { words.tell(told.textContent); node.scrollIntoView({ block: "nearest" }); }
+      if (moved) { words.tell(told.textContent); if (lost()) (later.disabled ? earlier : later).focus(); }
     } catch (problem) { if (mine === turn) list.replaceChildren(state("error", problem.message), row(button(t("app.again"), () => show(from)))); }
     finally { if (mine === turn) node.removeAttribute("aria-busy"); }
   }
@@ -287,7 +293,7 @@ export function steps(root, all, { data = {}, done, cancel, label = t("app.steps
       if (at + 1 < all.length) await go(at + 1);
       else await done?.(data);
     } catch (problem) { console.warn(problem); missing.replaceChildren(state("error", problem.message)); }
-    finally { next.disabled = false; back.disabled = !at && !cancel; }
+    finally { next.disabled = false; back.disabled = !at && !cancel; if (lost()) next.focus(); }
   }
   async function go(to_, quiet = false) {
     at = to_;

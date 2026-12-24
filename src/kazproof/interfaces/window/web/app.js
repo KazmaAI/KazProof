@@ -16,6 +16,7 @@ const PAGES = [...start, ...results, ...review, ...correct, ...approve, ...repor
 const REVIEW = "/project/:project/review"; // its place in the list shows how much waits
 const DRAWN = { "/": "home", "/new": "plus", "/open": "folder", "/needs": "needs", "/help": "help", "/project/:project": "overview", "/project/:project/documents": "files", [REVIEW]: "review", "/project/:project/correct": "correct",
   "/project/:project/approve": "approve", "/project/:project/care": "care", "/project/:project/reports": "report", "/project/:project/settings": "settings" };
+const NAME = "KazProof", START = "kazproof app"; // the same in every language
 const BEAT = 20000, FIRST = 150, SLOWEST = 1000; // milliseconds until the page asks again: without work, at the begin of work, and later
 const at = (id) => document.getElementById(id);
 const given = new URLSearchParams(location.hash.slice(1));
@@ -68,7 +69,7 @@ function missing(name) {
   const line = at("gone");
   if (over || !line || (line.dataset.name ?? "") === name) return;
   line.dataset.name = name;
-  line.replaceChildren(...(name ? [parts.state("error", app.t(name)), parts.code("kazproof app"), parts.button(app.t("app.again"), app.attempt(async () => { await beat(); show(); }), { class: "small" })] : []));
+  line.replaceChildren(...(name ? [parts.state("error", app.t(name)), parts.code(START), parts.button(app.t("app.again"), app.attempt(async () => { await beat(); show(); }), { class: "small" })] : []));
 }
 
 export const app = {
@@ -110,7 +111,12 @@ export const app = {
     for (const event of ["pointerleave", "focusout"]) note.addEventListener(event, () => { clearTimeout(wait); wait = setTimeout(close, 5000); });
   },
   // Runs what a button does. A failure is shown as a sentence and never lost.
-  attempt: (act) => async (event) => { const from = event?.currentTarget; if (from) from.disabled = true; try { await act(event); } catch (problem) { console.warn(problem); app.say(problem.message, "error"); } finally { if (from) from.disabled = false; } },
+  attempt: (act) => async (event) => {
+    const from = event?.currentTarget?.tagName === "BUTTON" ? event.currentTarget : null, had = from === document.activeElement;
+    if (from) from.disabled = true;
+    try { await act(event); } catch (problem) { console.warn(problem); app.say(problem.message, "error"); }
+    finally { if (from) { from.disabled = false; if (had && parts.lost()) from.focus({ preventScroll: true }); } }
+  },
   async settings(changed) { Object.assign(app, await app.ask("person.set", changed)); for (const name of ["look", "language"]) sessionStorage.setItem(name, app[name]); await dress(); await show(true); },
   async quit() {
     const { jobs } = await call("GET", "/api/jobs"), running = jobs.filter(active);
@@ -216,6 +222,7 @@ function draw() {
     const some = told.whole > 0 && told.done !== null;
     bar.hidden = some || told.state === "waiting";
     share.hidden = !some;
+    box.classList.toggle("waits", told.state === "waiting");
     if (some) { share.max = told.whole; share.value = told.done; }
     time.textContent = stopping ? app.t("app.stopping") : told.state === "waiting" ? app.t("app.waiting") : [app.t("app.since", { time: app.lasting(told.seconds) }), some ? app.t("app.share", { done: app.number(told.done), whole: app.number(told.whole) }) : told.steps ? app.t("app.stored", { steps: app.number(told.steps) }) : ""].filter(Boolean).join(" · ");
     last.textContent = told.last ? app.t(told.steps ? "app.laststep" : "app.now", { step: told.last }) : told.seconds > 20 ? app.t("app.goon") : "";
@@ -227,7 +234,7 @@ function ended() {
   clearTimeout(timer);
   sessionStorage.removeItem("key");
   document.title = app.t("app.over");
-  document.body.replaceChildren(el("main", { class: "over" }, el("img", { src: "/mark.svg", alt: "", width: 56, height: 56 }), el("h1", { tabindex: "-1" }, app.t("app.over")), el("p", {}, app.t("app.over.kept")), el("p", { class: "muted" }, app.t("app.over.again")), parts.code("kazproof app")));
+  document.body.replaceChildren(el("main", { class: "over" }, el("img", { src: "/mark.svg", alt: "", width: 56, height: 56 }), el("h1", { tabindex: "-1" }, app.t("app.over")), el("p", {}, app.t("app.over.kept")), el("p", { class: "muted" }, app.t("app.over.again")), parts.code(START)));
   document.querySelector("h1").focus();
 }
 
@@ -280,7 +287,7 @@ function frame(path) {
     ];
   }, { id: "own", end: true });
   const places = parts.button([parts.icon("menu"), el("span", {}, app.t("app.menu"))], () => open(!at("side").dataset.open), { id: "menu", "aria-controls": "side", "aria-expanded": String(Boolean(menu)) });
-  at("top").replaceChildren(places, el("a", { href: "#/", class: "brand" }, el("img", { src: "/mark.svg", alt: "", width: 28, height: 28 }), "KazProof"), project ? change : "", el("span", { class: "gap" }), own);
+  at("top").replaceChildren(places, el("a", { href: "#/", class: "brand" }, el("img", { src: "/mark.svg", alt: "", width: 28, height: 28 }), el("span", {}, NAME)), project ? change : "", el("span", { class: "gap" }), own);
 
   const one = (p) => {
     const to = p.path.replace(":project", app.project), here = path === to || (p.path !== "/" && path.startsWith(`${to}/`) && !PAGES.some((q) => !q.hidden && q !== p && q.path.length > p.path.length && within(path, q)));
@@ -307,7 +314,7 @@ function open(yes) {
 // Pages -------------------------------------------------------------------------------------------------
 const heights = new Map();
 let last = null;
-async function show(stay = false) {
+async function show(stay = false, given) {
   const turn = ++shown, path = location.hash.slice(1) || "/", page = at("page");
   if (last !== null) heights.set(last, window.scrollY);
   const again = history.state?.entry; // The person went back to it.
@@ -318,7 +325,7 @@ async function show(stay = false) {
   let found, unknown = false;
   try {
     const known = path.match(/^\/project\/([0-9a-f]+)(.*)$/);
-    const listed = await app.ask("projects.list");
+    const listed = given ?? await app.ask("projects.list");
     if (turn !== shown) return;
     Object.assign(app, listed, { language: app.language });
     if (known) app.project = known[1];
@@ -345,7 +352,7 @@ async function show(stay = false) {
     if (turn === shown) root.replaceChildren(parts.title(app.t("app.failed")), parts.state("error", problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show())));
   }
   clearTimeout(late);
-  if (turn !== shown) return root.remove();
+  if (turn !== shown) return;
   arrive();
   page.removeAttribute("aria-busy");
   if (document.body.dataset.ready && !stay && !same && !root.contains(document.activeElement) && !document.querySelector("dialog[open]")) {
@@ -354,19 +361,23 @@ async function show(stay = false) {
     heading.focus({ preventScroll: true });
   }
   document.body.dataset.ready = String(turn);
+  if (!performance.getEntriesByName("shown").length) performance.mark("shown");
   waits();
 }
 
 history.scrollRestoration = "manual";
-window.addEventListener("hashchange", () => show());
+window.addEventListener("hashchange", () => (location.hash.startsWith("#key=") ? location.reload() : show())); // The address of a new start was pasted into this tab.
 document.addEventListener("visibilitychange", () => { if (!document.hidden) soon(0); });
 document.addEventListener("keydown", (event) => { if (event.key === "Escape" && at("side")?.dataset.open) { open(false); at("menu").focus(); } });
+at("skip").addEventListener("click", (event) => { event.preventDefault(); at("page").focus(); }); // What follows # names a page of the window and no part of it.
 app.project = sessionStorage.getItem("project") || "";
+let begin;
 try {
   app.language = document.documentElement.lang;
   await dress();
-  Object.assign(app, await app.ask("projects.list"));
+  Object.assign(app, begin = await app.ask("projects.list"));
   await dress();
 } catch (problem) { console.warn(problem); }
-await show();
+await show(false, begin);
 soon(0);
+if (begin && !sessionStorage.getItem("unread")) app.ask("core.about").then((x) => { if (x.problem) { sessionStorage.setItem("unread", "told"); app.say(app.t("app.unread"), "warn"); } }, console.warn);

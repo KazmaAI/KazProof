@@ -93,6 +93,14 @@ class WindowCase(ProjectCase):
         self.assertEqual(now["state"], state, now)
         return now
 
+    def sample(self, page: Any, path: str = "/sample") -> None:
+        """Open the page with every building block. The window itself does not know it."""
+        self.window.web["/sample.js"] = Path(__file__).with_name("sample.js")
+        page.open(self.address())
+        page.wait("document.body.dataset.ready")
+        page.js(f"(async () => {{ const {{ app }} = await import('/app.js'), sample = await import('/sample.js'); globalThis.app = app; globalThis.seen = sample.seen; if (!app.pages.includes(sample.pages[0])) app.pages.push(...sample.pages); app.go({json.dumps(path)}); }})()")
+        page.wait(f"location.hash === {json.dumps('#' + path)} && document.body.dataset.ready !== '1' && !document.querySelector('#page[aria-busy=true]')")
+
     def known(self, path: Path | None = None) -> str:
         """The ID of a project that the window knows."""
         return self.ask("projects.open", path=str(path or self.base / "project.toml"))["id"]
