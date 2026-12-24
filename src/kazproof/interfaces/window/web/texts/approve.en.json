@@ -366,6 +366,8 @@
  "approve.swap": "Use this data again…",
  "approve.swap.ask": "Use the former data again?",
  "approve.swap.what": "It takes the place of the present data. The present data is kept beside it in the same way.",
+ "approve.swap.alone": "The project has no present data. This data takes its place.",
+ "approve.swap.back": "The former data is in use again.",
  "approve.swap.undo": "This can be undone in the same way.",
  "approve.swap.do": "Use it again",
  "approve.swap.busy": "Changing the data…",

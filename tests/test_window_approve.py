@@ -833,6 +833,27 @@ class InTheBrowser(ApproveCase):
                 recovery._patient_move(self.state, self.saves / f"ruined-{language}")
                 recovery._patient_move(broken, self.state)
 
+    def test_former_data_comes_back_where_no_present_data_is(self):
+        """Nothing is kept beside it then, and the page named an empty name."""
+        self.told("care.restore", backup=str(self.saved()))
+        kept = self.base / ".kazproof-before-restore-1"
+        with Browser() as page:
+            for language in ("en", "ar"):
+                self.ask("person.set", language=language)
+                self.words = texts(language)
+                recovery._patient_move(self.state, kept if not kept.exists() else self.saves / "away")
+                page.open("about:blank")
+                self.go(page, "care/clean")
+                page.click(".content button", self.t("swap"))
+                page.wait("!!document.querySelector('dialog')")
+                self.assertIn(self.t("swap.alone"), page.text("dialog"))
+                self.assertNotIn(self.t("swap.what"), page.text("dialog"))
+                page.click("dialog button.primary", self.t("swap.do"))
+                page.wait("document.querySelector('#said').innerText.trim()")
+                self.assertIn(self.t("swap.back"), page.text("#said"))
+                self.assertTrue(self.state.is_dir())
+                self.fine(page)
+
     def test_damage_names_the_smallest_step_and_repairs_it(self):
         self.audit(code=0)
         self.told("care.backup", folder=str(self.saves), name="copy")

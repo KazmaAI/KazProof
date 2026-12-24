@@ -395,10 +395,10 @@ function cleaning(root, app, about) {
     app.say(app.t(done.left.length ? "approve.clean.left" : "approve.clean.done", { size: size(app, done.bytes), count: app.number(done.left.length) }), done.left.length ? "warn" : "ok");
   }));
   const again = (item) => link(app.t("approve.swap"), act(app, box, async () => {
-    if (!await confirm(app.t("approve.swap.ask"), [el("p", {}, code(item.name)), text(app.t("approve.swap.what")), muted(app.t("approve.swap.undo"))], app.t("approve.swap.do"), app.t("approve.cancel"))) return;
+    if (!await confirm(app.t("approve.swap.ask"), [el("p", {}, code(item.name)), text(app.t(about.condition === "missing" ? "approve.swap.alone" : "approve.swap.what")), about.condition === "missing" ? null : muted(app.t("approve.swap.undo"))], app.t("approve.swap.do"), app.t("approve.cancel"))) return;
     const done = await run(app, "care.swap", { name: item.name }, "approve.swap.busy");
     app.go(at(app, "care"));
-    app.say(app.t("approve.swap.done", { name: apart(done.aside ?? "") }));
+    app.say(done.aside ? app.t("approve.swap.done", { name: apart(done.aside) }) : app.t("approve.swap.back"));
   }));
   put(root, el("ul", { class: "care-rows" }, about.needless.map((x) => el("li", {}, el(needed(x) ? "div" : "label", {}, needed(x) ? null : el("input", { type: "checkbox", on: { change: (e) => { if (e.target.checked) chosen.add(x.name); else chosen.delete(x.name); } } }), el("span", {}, el("strong", {}, app.t(`approve.needless.${x.kind}`)), " ", size(app, x.bytes), " · ", when(x.made_at), el("span", { class: "care-name" }, code(x.name)), el("span", { class: "muted" }, app.t(`approve.needless.${x.kind}.${needed(x) ? "needed" : "cost"}`)))),
     x.kind === "former" ? again(x) : null))), box, foot(button(app.t("approve.goback"), () => app.go(at(app, "care"))), about.needless.every(needed) ? null : remove));
