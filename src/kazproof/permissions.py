@@ -522,8 +522,18 @@ def load_permissions(path: Path, project: str, base: Path) -> Permissions:
             raw = stream.read(LIMIT + 1)
     except (OSError, RuntimeError):
         raise InvalidInput("cannot read the permission file") from None
-    if _within(path, real, base):
+    apart(path, base)
+    return parse_permissions(raw, project, base)
+
+
+def apart(path: Path, base: Path) -> None:
+    """Refuse a place for a permission file that comes along with the project."""
+    if _within(path, path.resolve(), base):
         raise InvalidInput("the permission file must lie outside of the project folder and its Git repository, because a change to the project could change it")
+
+
+def parse_permissions(raw: bytes, project: str, base: Path) -> Permissions:
+    """What these bytes allow, wherever they lie."""
     if len(raw) > LIMIT:
         raise InvalidInput("the permission file exceeds 256 KiB")
     try:
