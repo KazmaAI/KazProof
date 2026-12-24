@@ -615,7 +615,7 @@ class LiveOracleTests(SiteOracleTests):
         case = self
 
         class Client:
-            def __init__(self, origin: str, private: bool):
+            def __init__(self, origin: str, private: bool, before=None):  # as the real one, which asks `before` each request whether to go on
                 pass
 
             def ask(self, target: str, *, language: str = "", limit: int) -> Answer:

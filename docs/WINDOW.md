@@ -114,7 +114,7 @@ Now you have a state on which two people agreed. When a document has changed, ch
 
 ## 4. The places of the window
 
-The first two are always there. The next eight belong to the open project.
+The first three are always there. The next eight belong to the open project.
 
 ### Projects
 
@@ -123,6 +123,10 @@ The first two are always there. The next eight belong to the open project.
 ### New check
 
 **New check** leads through the five steps of [the first check](#choose-the-documents). It writes a new folder for the results and a permission to read your folders. Your documents stay as they are.
+
+### Work with an agent
+
+**Work with an agent** holds two texts for an agent, a program such as a chat with an AI that can work on this computer. One text asks it to install KazProof on another computer or in another account. The other one asks it to check documents: choose the documents and the **Task**, then **Copy the text for the work** and paste it into an agent that you trust. KazProof starts no agent and sends the text nowhere. The text asks the agent to read, to check and to explain, and to leave every decision to you. [Begin with an agent](AGENT-START.md) says more.
 
 ### Overview
 
@@ -229,7 +233,7 @@ Your documents, projects and reports stay. If you do not need the folder of a ch
 
 | Option | What it does |
 | --- | --- |
-| `--window` | Opens a window of its own, with an installed Chrome or Edge |
+| `--window` | Opens a window of its own, with an installed Chrome or Edge. It prints no address |
 | `--no-browser` | Only prints the address. It works until KazProof ends, so do not pass it on |
 | `--port N` | Uses this port. Without it, KazProof takes a free one |
 | `--idle MINUTES` | Ends KazProof when the page was closed for so long and no work is left. Without it, the window stays until you quit it or press Ctrl+C |

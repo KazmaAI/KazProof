@@ -13,7 +13,7 @@ import time
 
 from ..assist.process import Program, environment
 from ..domain import records as r
-from ..domain.errors import Incomplete, InvalidInput, NotPermitted
+from ..domain.errors import Cancelled, Incomplete, InvalidInput, NotPermitted
 from ..domain.wire import digest_bytes, utc_text
 from ..permissions import Connection
 from ..project import Project, Source
@@ -23,10 +23,12 @@ from ..sources.feed import Reading, Stopped, as_of, compose
 from ..sources.manifest import Manifest
 from ..storage.feeds import Feed
 from ..storage.store import Store
+from .waiting import ENDED, attend, go_on, rest, stopped
 
 AGAIN = 3  # tries for one request if the program fails, because a network can fail for a moment
 PATIENCE = 6  # times that the system may ask to wait before the next capture goes on
 LONGEST = 86_400  # seconds that a system can ask to wait
+ENDING = 5  # seconds that a program gets to end after a stop
 
 
 def _printable(text: str) -> str:
@@ -98,7 +100,7 @@ class Asking:
 
     def __init__(self, rule: Connection, now: datetime, *, clock: Callable[[], float] | None = None, sleep: Callable[[float], None] | None = None, again: int = AGAIN):
         self.again = again
-        self.rule, self.now, self._clock, self._sleep = rule, now, clock or time.monotonic, sleep or time.sleep
+        self.rule, self.now, self._clock, self._sleep = rule, now, clock or time.monotonic, sleep or rest
         self.requests = 0
         self.told: list[str] = []
         self._began, self._last = self._clock(), None
@@ -129,7 +131,12 @@ class Asking:
 
     def _once(self, request: Request) -> Page | None:
         seconds = min(self.rule.seconds, max(1.0, self._left()))
-        done = Program(self.rule.command, seconds=seconds, limit=LARGEST, env=environment(*self.rule.keys), cwd=self._folder).run(write_request(request))
+        program = Program(self.rule.command, seconds=seconds, limit=LARGEST, env=environment(*self.rule.keys), cwd=self._folder)
+        done, ended = attend(lambda: program.run(write_request(request)), program.stop, ending=ENDING, cancelled=stopped)
+        if ended:
+            raise Cancelled(ENDED)
+        if isinstance(done, BaseException):
+            raise done
         if done.missing:
             self._tell(f"the program did not start ({done.missing})")
             raise Stopped("failed")
@@ -148,6 +155,7 @@ class Asking:
     def __call__(self, request: Request) -> Page:
         failed, busy, told = 0, 0, len(self.told)
         while True:
+            go_on()
             pause = 0.0 if self._last is None or not self.rule.rate else self._last + 60 / self.rule.rate - self._clock()
             if self.requests >= self.rule.requests or not self._wait(pause):
                 raise Stopped("limit")
