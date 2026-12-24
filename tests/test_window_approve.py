@@ -19,8 +19,10 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app import baselines, keeping, workspace
 from kazproof.domain import records as r
 from kazproof.interfaces.window.actions import approve
+from kazproof.project import load_project
 from kazproof.report.texts import VALUES
 from kazproof.storage import database, recovery
+from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
 from support.window import WindowCase
 from test_approving import ApprovalCase
@@ -583,6 +585,10 @@ class History(ApproveCase):
             self.assertEqual(told["changes"], self.result("runs", self.config, ident)["changes"])
             wrote |= {x["operation"] for x in told["changes"]}
         self.assertIn("audit", wrote)
+        self.assertIn("Stored while it was under way:", self.cli("runs", self.config, next(x for x in whole if self.look("care.run", id=x)["changes"])))
+        with closing(Store.open(load_project(self.config).state)) as store:
+            store.start_run("idle", "a" * 64, owner="kim").finish("completed")
+        self.assertIn("Nothing was stored while it was under way", self.cli("runs", self.config, self.look("care.runs")["runs"][0]["id"]))
         self.assertFalse(self.ask("care.run", ok=False, project=self.project, id="run:none")["ok"])
         self.assertFalse(self.ask("care.runs", ok=False, project=self.project, before="--help")["ok"])
 

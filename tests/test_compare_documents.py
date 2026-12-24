@@ -14,6 +14,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.compare import matching
 from kazproof.compare.documents import Page, duplicates, endings, match, peers, relate
+from kazproof.compare.groups import groups
 from kazproof.compare.matching import SURE, Index, Passage, Series
 from kazproof.domain import records as r
 from kazproof.domain.scope import Scope
@@ -493,6 +494,7 @@ class GroupTests(unittest.TestCase):
                 ("Business customers can return a product within 30 days.", "Business customers can return a product within 14 days."),
                 ("Business customers can return a product within 30 days.", "Corporate customers can return a product within 14 days."),
                 ("Business clients can return a product within 30 days.", "Commercial customers can return a product within 14 days."),
+                ("Employees get 30 days of leave.", "Corporate employees get 14 days of leave."),
                 ("Employees get 30 days of leave.", "Company employees get 14 days of leave."),  # They are all employees of the company.
                 ("يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن للعملاء إرجاع المنتج خلال 14 يومًا."),
                 ("يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن للزبائن إرجاع المنتج خلال 14 يومًا."),
@@ -514,12 +516,20 @@ class GroupTests(unittest.TestCase):
                 ("Customers can return a product within 30 days.", "Customers and business customers can return a product within 14 days."),
                 ("Customers can send a damaged product with its receipt and packaging to the shop within 30 days.", "Business and private customers can send a damaged product with its receipt and packaging to the shop within 14 days."),
                 ("Customers can return a product within 30 days.", "Customers can return a business product within 14 days."),
+                ("Customers can return a product within 30 days.", "Business customers can return a product from their customers within 14 days."),
                 ("يمكن لجميع العملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا."),
                 ("يمكن لكل العملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا."),
                 ("يمكن للعملاء إرجاع المنتج التالف مع الفاتورة والعلبة إلى المتجر خلال 30 يومًا.", "يمكن للعملاء الجدد وغيرهم إرجاع المنتج التالف مع الفاتورة والعلبة إلى المتجر خلال 14 يومًا.")):
             for pair in ((first, second), (second, first)):
                 with self.subTest(pair):
                     self.assertEqual(self.found(*pair), 1)
+
+    def test_two_groups_side_by_side(self):
+        for text, tag, joined in (("New customers pay.", "en", False), ("New customers and others pay.", "en", True), ("Other or new customers pay.", "en", True), ("New customers, or anybody, pay.", "en", True),
+                                  ("يدفع العملاء الجدد.", "ar", False), ("يدفع العملاء الجدد وغيرهم.", "ar", True), ("يدفع العملاء الجدد أو غيرهم.", "ar", True)):
+            with self.subTest(text):
+                self.assertEqual([(x.people, x.kind.name, x.joined) for x in groups(text, tag)], [("customer", "new", joined)])
+        self.assertEqual(groups("Neue Kunden zahlen.", "de"), ())
 
     def test_a_page_about_one_group_means_it_everywhere(self):
         general, special = "Customers can return a product within 30 days.", "Business customers can return a product within 14 days."
@@ -549,7 +559,7 @@ class GroupTests(unittest.TestCase):
         for second, tag in ((arabic, "ar"), (same, "en")):
             with self.subTest(tag):
                 self.assertEqual(told(english.format(14), second.format(14), tag), [])
-                self.assertIn((1, 3), told(english.format(14), second.format(20), tag))  # The two rules for one group.
+                self.assertLessEqual({(1, 3), (0, 3)}, {*told(english.format(14), second.format(20), tag)})  # The two rules for one group, and what the first page says of everybody.
                 self.assertIn((0, 3), told(english.format(14).replace("Customers", "All customers"), second.format(14), tag))
                 self.assertIn((0, 2), told(english.format(14).partition("Business")[0], second.format(14), tag) if tag == "en" else [(0, 2)])
 
