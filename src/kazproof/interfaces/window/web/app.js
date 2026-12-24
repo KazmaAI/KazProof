@@ -1,5 +1,6 @@
 // The frame of the window: calls, texts, pages. It knows nothing about verdicts.
 import * as parts from "./parts.js";
+import { pick } from "./picker.js";
 import { pages as start } from "./pages/start.js";
 import { pages as needs } from "./pages/needs.js";
 import { pages as review } from "./pages/review.js";
@@ -58,8 +59,10 @@ export const app = {
   async file(token) { const answer = await fetch(`/api/files/${token}`, { headers: { "X-KazProof-Key": key } }); if (!answer.ok) throw new Failure((await answer.json()).error, 2); return answer.blob(); },
   go(path) { if (location.hash === `#${path}`) show(); else location.hash = path; },
   say(message, tone = "ok") { document.getElementById("said").replaceChildren(el("div", { class: "note", data: { tone } }, parts.state(tone, message), parts.link(app.t("app.close"), () => document.getElementById("said").replaceChildren()))); },
+  // A folder or file of this computer, chosen in a dialog. See picker.js.
+  pick: (given) => pick(app, given),
   // Runs what a button does. A failure is shown as a sentence and never lost.
-  attempt: (act) => async (event) => { const from = event?.currentTarget; if (from) from.disabled = true; try { await act(event); } catch (problem) { console.warn(problem); app.say(problem.message, "error"); } finally { if (from) from.disabled = false; } },
+  attempt: (act) => async (event) => { const from = event?.currentTarget, held = from && document.activeElement === from; if (from) from.disabled = true; try { await act(event); } catch (problem) { console.warn(problem); app.say(problem.message, "error"); } finally { if (from) from.disabled = false; if (held && from.isConnected && document.activeElement === document.body) from.focus({ preventScroll: true }); } }, // A disabled button loses the keyboard, so it gets it back.
   async settings(changed) { Object.assign(app, await app.ask("person.set", changed)); await dress(); show(); },
 };
 

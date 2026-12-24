@@ -1,6 +1,7 @@
 """A window with its own settings folder and a project, for tests of actions and pages."""
 from __future__ import annotations
 
+from functools import partial
 import http.client
 import json
 from pathlib import Path
@@ -16,6 +17,7 @@ from support.project import ProjectCase
 
 
 def execute(project: Path | None, words: list[str]) -> Outcome:
+    """Without a person, so also without a permission file. `WindowCase` uses what the window itself uses."""
     return commands.execute(cli.resolve([str(project) if w == PROJECT else w for w in words]))
 
 
@@ -25,7 +27,7 @@ class WindowCase(ProjectCase):
     def setUp(self):
         super().setUp()
         self.home = home.Home(self.base / "home")
-        self.window = server.Window(self.home, execute)
+        self.window = server.Window(self.home, partial(cli.pressed, self.home))
         self.server = server.listen(self.window)
         self.port = self.server.server_port
         thread = threading.Thread(target=self.server.serve_forever, daemon=True)

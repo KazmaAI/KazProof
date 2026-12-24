@@ -1,0 +1,878 @@
+"""The first pages of the window: projects, a new check, the folders of this computer, an earlier audit and the example."""
+from __future__ import annotations
+
+from dataclasses import replace
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+
+from kazproof.app import sample, starting
+from kazproof.domain.errors import Cancelled, InvalidInput
+from kazproof.interfaces import cli
+from kazproof.interfaces.window import home, server
+from kazproof.interfaces.window.actions import PROJECT, Context, option, start
+from kazproof.permissions import load_permissions
+from kazproof.project import load_project
+from kazproof.storage.store import Store
+from support import archive
+from support.browser import CHROME, Browser
+from support.project import ProjectCase
+from support.window import WindowCase
+
+RULES = "# Returns\n\nCustomers can return a parcel within 30 days.\n"
+PAGE = "# Returns\n\nCustomers can return a parcel within 14 days.\n"
+ARABIC = "# الإعادة\n\nيمكن للعملاء إعادة الطرد خلال 14 يومًا.\n"
+NETWORK = ("//server/share/docs", "\\\\server\\share\\docs", "\\\\?\\C:\\docs", "\\\\.\\C:\\docs")
+WINDOWS = os.name == "nt"
+
+
+def link(to: Path, at: Path) -> bool:
+    """A junction on Windows, which needs no rights, or a symbolic link."""
+    if WINDOWS:
+        return subprocess.run(["cmd", "/c", "mklink", "/J", str(at), str(to)], capture_output=True).returncode == 0
+    at.symlink_to(to, target_is_directory=True)
+    return True
+
+
+def tree(folder: Path) -> dict[str, bytes | None]:
+    return {p.relative_to(folder).as_posix(): p.read_bytes() if p.is_file() else None for p in folder.rglob("*")}
+
+
+class FolderCase(ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.docs, self.rules = self.base / "company/help", self.base / "company/policy"
+        self.write("company/help/returns.md", PAGE)
+        self.write("company/policy/terms.md", RULES)
+        self.allowed = self.base / "own/allowed.toml"
+        self.check = self.base / "check"
+
+    def new(self, *args: object, code: int = 0) -> str:
+        return self.cli("new", self.check, "--permissions", self.allowed, *args, code=code)
+
+
+class NewCheckTests(FolderCase):
+    """`kazproof new` for documents that stay where they are."""
+
+    def test_documents_stay_where_they_are(self):
+        before = tree(self.base / "company")
+        said = self.new("--documents", self.docs, "--decided-by", self.rules)
+        self.assertIn(f"--permissions {self.allowed}", said.replace('"', ""))
+        self.assertNotIn("Copy the documents", said)
+        self.assertEqual(sorted(p.name for p in self.check.iterdir()), [".kazproof", "project.toml"])
+        self.assertIn("governing: at most 30 days", self.cli("compare", self.check / "project.toml", "--permissions", self.allowed, code=1))
+        self.assertEqual(tree(self.base / "company"), before)
+
+    def test_the_project_does_not_say_where_they_lie(self):
+        self.new("--documents", self.docs, "--decided-by", self.rules)
+        text = (self.check / "project.toml").read_text(encoding="utf-8")
+        for word in ("company", "help", "policy/", self.base.name):
+            self.assertNotIn(word, text.replace("docs/FORMATS.md", ""))
+        allowed = load_permissions(self.allowed, "check", self.check)
+        self.assertEqual({x.source: x.path for x in allowed.folders}, {"documents": self.docs, "governing": self.rules})
+        project = load_project(self.check / "project.toml")
+        self.assertEqual([(s.id, s.elsewhere, s.role, s.approval) for s in project.sources], [("documents", True, "publication", "unstated"), ("governing", True, "obligation", "approved")])
+
+    def test_several_folders_and_their_languages(self):
+        self.write("company/ar/a.md", ARABIC)
+        self.new("--documents", self.docs, "--documents", f"ar={self.base / 'company/ar'}", "--decided-by", f"en={self.rules}", "--language", "en", "--language", "ar")
+        project = load_project(self.check / "project.toml")
+        self.assertEqual([(s.id, s.language, dict(s.locales)) for s in project.sources], [("documents", None, {"ar": ("**/ar/**", "**/*.ar.*")}), ("documents-2", "ar", {}), ("governing", "en", {})])
+        self.assertEqual((project.rules[0].authority, project.rules[0].targets), (("governing",), ("documents", "documents-2")))
+        self.assertIn("documents-2/a.md:3", self.cli("compare", self.check / "project.toml", "--permissions", self.allowed, code=1))
+
+    def test_a_folder_here_beside_one_elsewhere(self):
+        said = self.new("--decided-by", self.rules)
+        self.assertIn("Copy the documents to check into", said)
+        self.assertTrue((self.check / "documents").is_dir())
+        self.check = self.base / "other"
+        self.allowed = self.base / "own/other.toml"
+        self.assertIn("Copy the documents that decide", self.new("--documents", self.docs, "--governing"))
+        self.assertEqual([(s.id, s.elsewhere) for s in load_project(self.check / "project.toml").sources], [("documents", True), ("governing", False)])
+
+    def test_a_trial_writes_nothing(self):
+        before = tree(self.base)
+        self.assertIn("Nothing was written", self.new("--documents", self.docs, "--dry-run"))
+        self.assertIn("Nothing was written", self.cli("new", self.check, "--dry-run"))
+        self.assertIn("Nothing was written", self.cli("new", self.check, "--example", "--dry-run"))
+        self.assertEqual(tree(self.base), before)
+
+    def test_what_is_refused_before_anything_is_made(self):
+        self.write("company/file.md", PAGE)
+        self.write("full/a.txt", "x")
+        self.write("own/there.toml", "mine")
+        (self.base / "company/help/deep").mkdir()
+        before = tree(self.base)
+        documents = ("--documents", self.docs)
+        for args, said in (
+            (("new", self.check, *documents), "name a new file with --permissions"),
+            (("new", self.check, "--permissions", self.allowed), "belongs to folders that stay"),
+            (("new", self.check, *documents, "--permissions", self.base / "own/there.toml"), "there.toml exists already"),
+            (("new", self.check, *documents, "--permissions", self.check / "allowed.toml"), "must lie outside of the project folder"),
+            (("new", self.check, *documents, "--permissions", self.docs / "allowed.toml"), "holds only the documents"),
+            (("new", self.docs / "check", *documents, "--permissions", self.allowed), "needs a place outside of the documents"),
+            (("new", self.docs, *documents, "--permissions", self.allowed), "already holds something"),
+            (("new", self.check, *documents, "--decided-by", self.docs, "--permissions", self.allowed), "is named twice"),
+            (("new", self.check, *documents, "--decided-by", self.docs / "deep", "--permissions", self.allowed), "lie in each other"),
+            (("new", self.check, *documents, "--decided-by", self.docs.parent, "--permissions", self.allowed), "lie in each other"),
+            (("new", self.check, "--documents", self.base / "company/file.md", "--permissions", self.allowed), "is a file"),
+            (("new", self.check, "--documents", self.base / "nothing", "--permissions", self.allowed), "there is no folder"),
+            (("new", self.check, "--documents", "a\nb", "--permissions", self.allowed), "such as a line break"),
+            (("new", self.check, "--documents", "x" * 600, "--permissions", self.allowed), "too long"),
+            (("new", self.check, *documents, "--language", "a b", "--permissions", self.allowed), "languages"),
+            (("new", self.check, *documents, "--name", "a b", "--permissions", self.allowed), "project expected identifier"),
+            (("new", self.base / "full"), "already holds something"),
+            (("new", self.check, "--example", "--governing"), "brings its own documents"),
+            *(((("new", self.check, "--documents", x, "--permissions", self.allowed), "on another computer") for x in NETWORK) if WINDOWS else ()),
+            *(((("new", self.base / x), "cannot be the name") for x in ("nul", "a.", "a?b", "com1.txt")) if WINDOWS else ()),
+        ):
+            with self.subTest(args[1:]):
+                self.cli(*args, code=2)
+                self.assertIn(said, self.stderr.replace("\n", " "))
+                self.assertEqual(tree(self.base), before)
+
+    def test_a_documents_folder_that_would_hold_the_empty_new_one(self):
+        (self.docs / "check").mkdir()
+        self.check = self.docs / "check"
+        self.new("--documents", self.docs, code=2)
+        self.assertEqual(list(self.check.iterdir()), [])
+        (self.base / "wide/inner").mkdir(parents=True)
+        self.check = self.base / "wide"
+        self.new("--documents", self.base / "wide/inner", code=2)  # It holds something already, and that is the folder with the documents.
+        self.assertEqual(starting.obstacles([self.base / "wide/inner"], self.base / "wide")[-1].kind, "inside")
+
+    def test_links_lead_to_the_folder_behind_them(self):
+        at = self.base / "linked"
+        if not link(self.docs, at):
+            self.skipTest("no links here")
+        self.new("--documents", at)
+        self.assertEqual(load_permissions(self.allowed, "check", self.check).folders[0].path, self.docs)
+        self.cli("compare", self.check / "project.toml", "--permissions", self.allowed)
+        self.cli("new", at / "check", "--documents", self.docs, "--permissions", self.base / "own/b.toml", code=2)
+        self.assertIn("outside of the documents", self.stderr)
+        self.cli("new", self.base / "c", "--documents", self.docs, "--decided-by", at, "--permissions", self.base / "own/b.toml", code=2)
+        self.assertIn("named twice", self.stderr)
+
+    def test_names_that_try_to_be_something_else(self):
+        for n, name in enumerate(("it's here", "--json", "a = b", "x]] # [", "100% ${HOME}", "وثائق الشركة", *(() if WINDOWS else ('say "hello"', "back\\slash")))):
+            with self.subTest(name):
+                self.write(f"{name}/returns.md", PAGE)
+                self.check, self.allowed = self.base / f"check{n}", self.base / f"own/{n}.toml"
+                self.new("--documents", self.base / name)
+                found = tomllib.loads(self.allowed.read_text(encoding="utf-8"))["folder"]
+                self.assertEqual([Path(x["path"]) for x in found], [self.base / name])
+                self.cli("compare", self.check / "project.toml", "--permissions", self.allowed)
+
+    def test_a_failure_leaves_no_permission_behind(self):
+        with patch.object(starting, "_write", side_effect=OSError(28, "No space left on device")):
+            self.new("--documents", self.docs, code=2)
+        self.assertFalse(self.allowed.exists())
+
+    def test_the_example_is_the_one_of_the_guides(self):
+        base = ROOT / "examples/journey"
+        for name, text in sample.FILES.items():
+            self.assertEqual((base / name).read_text(encoding="utf-8"), text, name)
+        self.assertEqual({p.relative_to(base).as_posix() for part in ("help", "policy", "product") for p in (base / part).rglob("*") if p.is_file()}, set(sample.FILES))
+        self.assertEqual(sample.PROJECT.format(name='"sample-library"', moment='"2027-07-01T00:00:00Z"'), (base / "project.toml").read_text(encoding="utf-8"))
+        self.cli("new", self.check, "--example")
+        self.assertEqual(tree(self.check)["help/en/loans.md"], (base / "help/en/loans.md").read_bytes().replace(b"\r\n", b"\n"))
+        self.assertIn("1 agrees, 1 conflict, 1 qualifier", self.cli("compare", self.check / "project.toml", code=1))
+
+
+class PermitTests(FolderCase):
+    """`kazproof permit` says where the folders lie, for a project that somebody else made or that moved."""
+
+    def setUp(self):
+        super().setUp()
+        self.new("--documents", self.docs, "--decided-by", self.rules)
+        self.config, self.other = self.check / "project.toml", self.base / "own/other.toml"
+
+    def folders(self, path: Path) -> dict[str, Path]:
+        return {x.source: x.path for x in load_permissions(path, "check", self.check).folders}
+
+    def test_a_new_file(self):
+        found = self.result("permit", self.config, "--folder", f"documents={self.docs}", "--permissions", self.other)
+        self.assertEqual((found["missing"], self.folders(self.other)), (["governing"], {"documents": self.docs}))
+        self.cli("permit", self.config, "--folder", f"governing={self.rules}", "--permissions", self.other)
+        self.assertEqual(self.folders(self.other), self.folders(self.allowed))
+        self.cli("compare", self.config, "--permissions", self.other, code=1)
+
+    def test_everything_else_in_the_file_stays(self):
+        more = '\n# The site\n[[network]]\nsource = "site"\norigins = [\n  "https://help.example",\n]\nuntil = "2999-01-01" # [[folder]]\n'
+        text = self.allowed.read_text(encoding="utf-8")
+        head, first, second = text.split("[[folder]]")
+        self.allowed.write_text(head + "[[folder]]" + first + more.lstrip("\n") + "\n[[folder]]" + second, encoding="utf-8")
+        new = self.base / "company/new"
+        new.mkdir()
+        self.cli("permit", self.config, "--folder", f"documents={new}", "--permissions", self.allowed)
+        after = self.allowed.read_text(encoding="utf-8")
+        self.assertIn(more, after)
+        self.assertTrue(after.startswith(head))
+        self.assertEqual(self.folders(self.allowed), {"documents": new, "governing": self.rules})
+        self.assertEqual(after.count("[[folder]]"), 3)  # One of them stands in a remark.
+
+    def test_a_file_that_cannot_be_taken_apart_stays_as_it_is(self):
+        text = f'schema = 1\nproject = "check"\nfolder = [{{ source = "documents", path = "{self.docs.as_posix()}" }}]\n'
+        self.other.write_text(text, encoding="utf-8")
+        self.cli("permit", self.config, "--folder", f"documents={self.rules}", "--permissions", self.other, code=2)
+        self.assertIn("only you can change", self.stderr)
+        self.assertEqual(self.other.read_text(encoding="utf-8"), text)
+
+    def test_what_is_refused(self):
+        self.write("own/strange.toml", 'schema = 1\nproject = "another"\n')
+        before = tree(self.base)
+        for folder, file, said in ((f"nobody={self.docs}", self.other, "is no source with elsewhere"), (f"documents={self.base / 'no'}", self.other, "there is no folder"), (f"documents={self.rules}", self.allowed, "overlaps with the source governing"),
+                                   (f"documents={self.check}", self.other, "overlaps with the state"), (f"documents={self.base / 'own'}", self.other, "holds only the documents"), (f"documents={self.docs}", self.check / "a.toml", "must lie outside of the project"),
+                                   (f"documents={self.docs}", self.base / "own/strange.toml", "belongs to another project"), ("documents", self.other, "NAME=VALUE")):
+            with self.subTest(said):
+                self.cli("permit", self.config, "--folder", folder, "--permissions", file, code=2)
+                self.assertIn(said, self.stderr)
+                self.assertEqual(tree(self.base), before)
+        self.cli("permit", self.config, "--permissions", self.other, code=2)
+
+
+class PageCase(WindowCase):
+    """The folders of this computer are those of the test, so that no list and no picture shows a real one."""
+
+    def setUp(self):
+        super().setUp()
+        self.docs, self.rules, self.mine = self.base / "Company/Help", self.base / "Company/Policy", self.base / "Kim"
+        self.write("Company/Help/returns.md", PAGE)
+        self.write("Company/Policy/terms.md", RULES)
+        self.mine.mkdir()
+        for target, value in ((start, {"_usual": lambda: {"home": self.mine, "documents": self.base / "Company"}, "_drives": lambda: [self.base]}),):
+            stand = patch.multiple(target, **value)
+            stand.start()
+            self.addCleanup(stand.stop)
+
+    def given(self, **more: object) -> dict[str, object]:
+        return {"place": str(self.mine), "name": "My check", "documents": [{"path": str(self.docs)}], "deciding": [{"path": str(self.rules)}], "languages": ["en"], **more}
+
+    def made(self, **more: object) -> dict[str, object]:
+        return self.job("projects.new", **self.given(**more))["result"]
+
+
+class ActionTests(PageCase):
+    def test_a_new_check_is_the_command_of_the_console(self):
+        plan = self.ask("projects.plan", **self.given())
+        self.assertEqual((plan["obstacles"], plan["folder"], plan["project"]), ([], str(self.mine / "My check"), "my-check"))
+        self.assertEqual(list(self.mine.iterdir()), [])
+        self.assertFalse((self.home.place / home.PERMISSIONS).exists())
+        told = self.made()
+        self.assertEqual(told["folder"], "My check")
+        self.assertEqual([x["id"] for x in self.ask("projects.list")["projects"]], [told["id"]])
+        same = self.base / "same/My check"
+        self.cli("new", same, "--documents", self.docs, "--decided-by", self.rules, "--language", "en", "--permissions", self.base / "allowed.toml")
+
+        def text(path: Path) -> list[str]:
+            return [x for x in path.read_text(encoding="utf-8").splitlines() if not x.startswith("as_of")]
+        self.assertEqual(text(self.mine / "My check/project.toml"), text(same / "project.toml"))
+        self.assertEqual(Path(plan["permissions"]).read_text(encoding="utf-8"), (self.base / "allowed.toml").read_text(encoding="utf-8"))
+
+    def test_the_first_run_is_compare_and_audit(self):
+        self.ask("person.set", person="Rana")
+        told = self.made()
+        self.assertEqual(self.ask("projects.state", project=told["id"])["begun"], False)  # Its database exists already, but nothing was read.
+        found = self.job("projects.first", project=told["id"])["result"]
+        self.assertEqual((found["points"], found["statements"], found["findings"], found["unread"]), ({"conflict": 1}, 2, 0, 0))
+        same = self.base / "same"
+        self.cli("new", same, "--documents", self.docs, "--decided-by", self.rules, "--language", "en", "--permissions", self.base / "allowed.toml")
+        compared = self.result("compare", same / "project.toml", "--permissions", self.base / "allowed.toml", code=1)
+        audited = self.result("audit", same / "project.toml", "--permissions", self.base / "allowed.toml", code=3)
+        self.assertEqual({k: n for x in compared["totals"].values() for k, n in x.items() if n}, found["points"])
+        self.assertEqual(sum(audited["state"]["occurrences"].values()), found["statements"])
+        self.assertEqual(self.ask("projects.state", project=told["id"])["begun"], True)
+        with Store.open(load_project(self.mine / "My check/project.toml").state, readonly=True) as store:
+            self.assertEqual({x.actor for x in store.events()}, {"Rana"})
+
+    def test_every_command_finds_the_permission_file(self):
+        """The rule on which the other areas rely: they name a command, and what this person allowed comes with it."""
+        told = self.made()
+        config = Path(told["path"])
+        self.assertEqual(self.home.permissions(config), self.home.permissions_place(config))
+        self.assertEqual(self.window.context({"project": told["id"]}).run("snapshot", PROJECT).completeness, "complete")
+        seen = []
+        with patch.object(cli.workspace_commands, "execute", seen.append):
+            for words in (["audit", PROJECT], ["audit", PROJECT, option("--permissions", "mine.toml")], ["sources", PROJECT], ["new", "x"]):
+                cli.pressed(self.home, config, words)
+        self.assertEqual([getattr(x, "permissions", "none") for x in seen], [self.home.permissions(config), Path("mine.toml"), "none", None])
+        self.assertRaises(InvalidInput, cli.pressed, self.home, None, ["audit", PROJECT])
+        self.home.permissions(config).rename(self.base / "gone.toml")
+        self.assertIsNone(self.home.permissions(config))
+        self.assertEqual(self.window.context({"project": told["id"]}).run("snapshot", PROJECT).completeness, "partial")
+
+    def test_what_a_person_did_not_confirm_is_not_written(self):
+        before = tree(self.base)
+        self.write("Company/Help/deep/a.md", PAGE)
+        (self.mine / "Full").mkdir()
+        (self.mine / "Full/a.txt").write_text("x", encoding="utf-8")
+        for more, kinds in (({"name": "Full"}, ["full"]), ({"name": ".."}, ["name"]), ({"name": "a/b"}, ["name"]), ({"name": " "}, ["name"]), ({"place": "here"}, ["relative"]), ({"place": str(self.docs)}, ["around"]),
+                            ({"documents": [{"path": "docs"}]}, ["relative"]), ({"documents": [{"path": str(self.base / "no")}]}, ["missing"]), ({"documents": [{"path": str(self.docs / "returns.md")}]}, ["file"]),
+                            ({"deciding": [{"path": str(self.docs)}]}, ["twice"]), ({"deciding": [{"path": str(self.docs / "deep")}]}, ["overlap"]), ({"documents": [{"path": str(self.base / "a\nb")}]}, ["written"]),
+                            ({"documents": [{"path": str(self.home.place)}]}, ["missing"]), ({"documents": [{"path": str(self.docs / ".." / "Policy")}]}, ["twice"]),
+                            *((({"documents": [{"path": x}]}, ["network"]) for x in NETWORK) if WINDOWS else ()), *((({"name": x}, ["name"]) for x in ("con", "a:b", "a.")) if WINDOWS else ())):
+            with self.subTest(more):
+                found = self.ask("projects.plan", **self.given(**more))
+                self.assertEqual([x["kind"] for x in found["obstacles"]], kinds)
+                self.job("projects.new", state="failed", **self.given(**more))
+        self.assertEqual({k for k in tree(self.base) if k not in before and not k.startswith(("home", "Kim/Full", "Company/Help/deep"))}, set())
+        self.assertEqual(self.ask("projects.list")["projects"], [])
+
+    def test_a_folder_that_holds_the_settings_of_the_window(self):
+        self.ask("person.set", person="Rana")
+        self.assertEqual([x["kind"] for x in self.ask("projects.plan", **self.given(documents=[{"path": str(self.home.place)}]))["obstacles"]], ["settings"])
+
+    def test_a_language_that_is_none(self):
+        for language in ("--json", "e n", ""):
+            self.assertEqual(self.ask("projects.plan", ok=False, **self.given(languages=[language]))["code"], 2)
+            self.job("projects.new", state="failed", **self.given(languages=[language]))
+        self.assertFalse((self.mine / "My check").exists())
+
+    def test_a_permission_file_of_an_earlier_project_does_not_count(self):
+        first = Path(self.made()["path"])
+        place = self.home.permissions(first)
+        shutil.rmtree(first.parent)
+        self.assertEqual(self.ask("projects.plan", **self.given(deciding=[]))["obstacles"], [])
+        old = place.read_text(encoding="utf-8")
+        self.made(deciding=[])
+        self.assertNotIn("governing", place.read_text(encoding="utf-8"))
+        self.assertEqual([p.read_text(encoding="utf-8") for p in place.parent.glob("*.earlier-*")], [old])
+
+    def test_the_example(self):
+        told = self.job("projects.new", place=str(self.mine), name="Example", example=True)["result"]
+        self.cli("new", self.base / "same/Example", "--example")
+        one, other = tree(self.mine / "Example"), tree(self.base / "same/Example")
+        self.assertEqual({k: v for k, v in one.items() if not k.startswith(".kazproof") and k != "project.toml"}, {k: v for k, v in other.items() if not k.startswith(".kazproof") and k != "project.toml"})
+        self.assertEqual(self.job("projects.first", project=told["id"])["result"]["points"], {"conflict": 1, "qualifier": 1, "unclear": 1})
+        self.job("projects.new", state="failed", place=str(self.mine), name="Example", example=True)
+
+    def test_which_project_a_path_means(self):
+        told = self.made()
+        self.write("other.toml", "a = 1")
+        folder = Path(told["path"]).parent
+        for path, answer in ((told["path"], (told["path"], "")), (folder, (told["path"], "")), (self.mine, ("", "none")), (self.base / "no", ("", "missing")), ("project.toml", ("", "relative")), (self.base / "other.toml", ("", "broken")),
+                             *(((x, ("", "network")) for x in NETWORK) if WINDOWS else ())):
+            with self.subTest(path):
+                found = self.ask("projects.find", path=str(path))
+                self.assertEqual((found["path"], found["problem"]), answer)
+        if WINDOWS:
+            with patch.object(Path, "exists", side_effect=AssertionError("asked")):
+                self.assertIn("local project file", self.ask("projects.open", ok=False, path=NETWORK[0])["error"])
+
+    def test_what_is_wrong_with_a_project(self):
+        told = self.made()
+        self.assertEqual(self.ask("projects.state", project=told["id"])["problem"], "")
+        self.docs.rename(self.base / "moved")
+        found = self.ask("projects.state", project=told["id"])
+        self.assertEqual((found["problem"], [(x["source"], x["problem"]) for x in found["folders"]]), ("folders", [("documents", "missing"), ("governing", "")]))
+        self.job("folders.permit", project=told["id"], folders=[{"source": "documents", "path": str(self.base / "moved")}])
+        self.assertEqual(self.ask("projects.state", project=told["id"])["problem"], "")
+        self.home.permissions(Path(told["path"])).write_text("schema = 1\nproject = 'other'\n", encoding="utf-8")
+        self.assertEqual(self.ask("projects.state", project=told["id"])["problem"], "permissions")
+        self.job("folders.permit", project=told["id"], folders=[{"source": "documents", "path": str(self.base / "moved")}, {"source": "governing", "path": str(self.rules)}])
+        self.assertEqual(self.ask("projects.state", project=told["id"])["problem"], "")
+        kept = [p for p in (self.home.place / home.PERMISSIONS).iterdir() if ".earlier-" in p.name]
+        self.assertEqual([p.read_text(encoding="utf-8") for p in kept], ["schema = 1\nproject = 'other'\n"])  # Somebody wrote it, so it is not lost.
+        database = self.mine / "My check/.kazproof/kazproof.sqlite3"
+        kept = database.read_bytes()
+        database.write_bytes(b"no database")
+        self.assertEqual(self.ask("projects.state", project=told["id"])["problem"], "broken")
+        database.unlink()
+        self.assertEqual([self.ask("projects.state", project=told["id"])[k] for k in ("problem", "made", "begun")], ["", False, False])
+        database.write_bytes(kept)
+        Path(told["path"]).write_text("schema = 1\n", encoding="utf-8")
+        self.assertEqual(self.ask("projects.state", project=told["id"])["problem"], "broken")
+        Path(told["path"]).unlink()
+        self.assertEqual(self.ask("projects.state", project=told["id"])["problem"], "gone")
+
+    def test_a_project_that_moved(self):
+        """The permission belongs to the place of the project. Somewhere else the person has to give it once more."""
+        told = self.made()
+        self.job("projects.first", project=told["id"])
+        (self.mine / "My check").rename(self.mine / "Moved")
+        there = self.ask("projects.open", path=str(self.mine / "Moved/project.toml"))
+        self.assertEqual([x["problem"] for x in self.ask("projects.state", project=there["id"])["folders"]], ["unnamed", "unnamed"])
+        self.job("folders.permit", project=there["id"], folders=[{"source": "documents", "path": str(self.docs)}, {"source": "governing", "path": str(self.rules)}])
+        self.job("projects.first", project=there["id"])
+
+    def test_the_letter_of_a_network_drive_stays(self):
+        with patch.object(Path, "resolve", lambda self, strict=False: Path("//server/share/x/project.toml")):
+            self.assertEqual(home.Home.settled(self.base / "project.toml"), self.base / "project.toml" if WINDOWS else Path("//server/share/x/project.toml"))
+
+    def test_forgetting_deletes_nothing(self):
+        told = self.made()
+        before = tree(self.mine)
+        self.ask("projects.forget", project=told["id"])
+        self.assertEqual((tree(self.mine), self.ask("projects.list")["projects"]), (before, []))
+        self.assertEqual(self.ask("projects.state", project=self.ask("projects.open", path=told["path"])["id"])["problem"], "")
+
+    def test_the_list_that_could_not_be_read_is_told(self):
+        self.assertFalse(self.ask("projects.list")["lost"])
+        self.write("home/window.json", "{")
+        self.window.home = home.Home(self.home.place)
+        self.assertTrue(self.ask("projects.list")["lost"])
+
+
+class FolderTests(PageCase):
+    def names(self, **given: object) -> list[tuple[str, str]]:
+        return [(x["name"], x["kind"]) for x in self.ask("folders.list", **given)["entries"]]
+
+    def test_folders_and_nothing_else(self):
+        self.write("Company/zoo.TOML", "x")
+        self.write("Company/secret.zip", "x")
+        self.write("Company/.git/config", "x")
+        self.write("Company/check/project.toml", "x")
+        company = str(self.base / "Company")
+        found = self.ask("folders.list")
+        self.assertEqual((found["path"], [x["kind"] for x in found["places"]]), (str(self.mine), ["home", "documents", "drive"]))
+        self.assertEqual(self.names(path=company), [("check", "folder"), ("Help", "folder"), ("Policy", "folder")])
+        self.assertEqual(self.names(path=company, show="projects"), [("check", "folder"), ("Help", "folder"), ("Policy", "folder"), ("zoo.TOML", "file")])
+        self.assertEqual(self.names(path=company, show="archives")[-1], ("secret.zip", "file"))
+        found = self.ask("folders.list", path=company, show="projects")
+        self.assertEqual((found["hidden"], found["up"], [x["name"] for x in found["entries"] if x["project"]]), (1, str(self.base), ["check"]))
+        self.assertEqual(self.ask("folders.list", ok=False, show="everything")["code"], 2)
+
+    def test_what_is_in_a_file_is_never_told(self):
+        self.write("Company/a.toml", "token = 'very-private'")
+        for show in start.ENDINGS:
+            self.assertNotIn("very-private", json.dumps(self.ask("folders.list", path=str(self.base / "Company"), show=show)))
+        with patch("builtins.open", side_effect=AssertionError("opened")), patch.object(Path, "open", side_effect=AssertionError("opened")):
+            context = self.window.context({})
+            start._listed(context, {"path": str(self.base / "Company"), "show": "projects"})
+            start._look(context, {"path": str(self.base / "Company")})
+
+    def test_a_pasted_file(self):
+        file = self.write("Company/a.toml", "x")
+        found = self.ask("folders.list", path=str(file), show="projects")
+        self.assertEqual((found["chosen"], found["path"]), (str(file), str(file.parent)))
+        self.assertEqual(self.ask("folders.list", path=str(file))["problem"], "file")
+
+    def test_what_cannot_be_shown_is_said(self):
+        for path, problem in (("docs", "relative"), (str(self.base / "no"), "missing"), (str(self.base / "a\nb"), "written"), (str(self.docs / "returns.md"), "file"), *(((x, "network") for x in NETWORK) if WINDOWS else ())):
+            with self.subTest(path):
+                self.assertEqual(self.ask("folders.list", path=path)["problem"], problem)
+                self.assertEqual(self.ask("folders.look", path=path)["problem"], problem)
+        with patch.object(starting.os, "scandir", side_effect=PermissionError(13, "Access is denied")):
+            self.assertEqual(self.ask("folders.list", path=str(self.docs))["problem"], "closed")
+        self.assertEqual(self.ask("folders.list", path=str(self.docs / ".."))["path"], str(self.base / "Company"))
+
+    def test_a_folder_with_very_many_folders(self):
+        for n in range(5):
+            (self.mine / f"f{n}").mkdir()
+        with patch.object(start, "SHOWN", 3):
+            found = self.ask("folders.list")
+        self.assertEqual((len(found["entries"]), found["more"]), (3, 2))
+
+    def test_links_are_marked_and_followed_once(self):
+        if not link(self.docs, self.mine / "linked"):
+            self.skipTest("no links here")
+        found = self.ask("folders.list")
+        self.assertEqual([(x["name"], x["link"]) for x in found["entries"]], [("linked", True)])
+        self.assertEqual(self.ask("folders.list", path=str(self.mine / "linked"))["path"], str(self.docs))
+        found = self.ask("folders.look", path=str(self.mine / "linked"))
+        self.assertEqual((found["path"], found["link"], found["documents"]), (str(self.docs), True, 1))
+        self.assertEqual(self.ask("folders.look", path=str(self.mine))["documents"], 0)
+
+    def test_what_a_folder_holds(self):
+        for name in ("a.docx", "deep/b.PDF", "c.rtf", "photo.png", ".git/d.md", "node_modules/e.md"):
+            self.write(f"Company/Help/{name}", "x")
+        found = self.ask("folders.look", path=str(self.docs))
+        self.assertEqual({k: found[k] for k in ("documents", "foreign", "other", "more")}, {"documents": 3, "foreign": 1, "other": 1, "more": False})
+        self.assertTrue(starting.counted(self.docs, most=2)["more"])
+
+    def test_the_real_places_of_this_computer(self):
+        """Only that they are folders. Their names stay here."""
+        patch.stopall()
+        for path in (*start._usual().values(), *start._drives()):
+            self.assertTrue(path.is_absolute())
+
+
+class EarlierTests(PageCase):
+    def setUp(self):
+        super().setUp()
+        self.folder = archive.write_folder(self.base / "audit", archive.build())
+        self.project = self.made()["id"]
+
+    def test_a_trial_and_then_for_real(self):
+        config = Path(self.ask("projects.list")["projects"][0]["path"])
+        tried = self.job("import.try", project=self.project, archive=str(self.folder), documents="documents")["outcome"]["result"]
+        self.assertEqual((tried["activated"], tried["unique"]), (False, {"claims": 6, "findings": 4, "withdrawn": 1, "documents": 3, "groups": 2}))
+        self.assertEqual(self.result("workspace", "check", config)["records"], {})
+        self.assertEqual(tried, self.result("import", config, self.folder, "--map", "documents=documents", "--dry-run"))
+        done = self.job("import.run", project=self.project, archive=str(self.folder), documents="documents")["outcome"]["result"]
+        self.assertEqual((done["activated"], done["unique"]), (True, tried["unique"]))
+        self.assertTrue(self.result("import", config, self.folder, "--map", "documents=documents")["already_imported"])
+
+    def test_what_is_refused(self):
+        self.write("nothing/a.txt", "x")
+        for more, said in (({"archive": str(self.base / "nothing")}, "found no archive.json"), ({"archive": "audit"}, "whole path"), ({"archive": str(self.folder), "documents": "--json"}, "unknown source"), ({"archive": str(self.folder), "documents": "a=b"}, "unknown source"),
+                           *(((({"archive": x}, "drive of this computer")) for x in NETWORK) if WINDOWS else ())):
+            for action in ("import.try", "import.run"):
+                self.assertIn(said, self.job(action, state="failed", project=self.project, **more)["error"])
+
+
+TEXTS = {k: json.loads((server.WEB / f"texts/start.{k}.json").read_text(encoding="utf-8")) for k in ("en", "ar")}
+OVER = """[...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && !e.closest('ul, .skip, #skip') && (r.left < -1 || r.right > innerWidth + 1); }).map((e) => `${e.tagName} ${e.className} ${e.innerText}`)"""
+
+
+class TextTests(unittest.TestCase):
+    def test_everything_that_can_happen_has_words(self):
+        """These names are put together while the page runs, so no search finds them."""
+        kinds = {*(f"why.{x}" for x in (*starting.OBSTACLES, "none", "broken", "unnamed")), *(f"state.{x}" for x in ("gone", "broken", "permissions", "folders")),
+                 *(f"pick.{x}" for x in (*start.ENDINGS, "home", "desktop", "documents", "downloads")), *(f"import.{x}" for x in ("claims", "findings", "withdrawn", "pages", "groups")),
+                 *(x + more for x in ("documents", "decides", "languages", "place", "summary") for more in ("", ".title")), "done.failed", "done.stopped"}
+        for language, texts in TEXTS.items():
+            self.assertEqual({x for x in kinds if f"start.{x}" not in texts}, set(), language)
+
+
+@unittest.skipUnless(CHROME, "no Chromium browser")
+class BrowserTests(PageCase):
+    def setUp(self):
+        super().setUp()
+        self.page = Browser(width=1100)
+        self.addCleanup(self.page.__exit__)
+        self.language = "en"
+
+    def text(self, name: str, **values: object) -> str:
+        return TEXTS[self.language][f"start.{name}"].format(**values)
+
+    def open(self, path: str = "/", **settings: str) -> None:
+        self.ask("person.set", **{"person": "Rana", **settings})
+        self.language = settings.get("language", self.language)
+        self.page.open("about:blank")  # Another address of the same page would not load it anew.
+        self.page.open(self.address(path))
+        self.page.wait("document.body.dataset.ready")
+
+    def at(self, path: str) -> None:
+        self.page.wait(f"location.hash === {json.dumps('#' + path)} && !!document.querySelector('#page h1')")
+
+    def press(self, name: str, where: str = "#page button") -> None:
+        self.page.click(where, self.text(name))
+
+    def says(self, name: str, where: str = "#page", **values: object) -> None:
+        self.page.wait(f"document.querySelector({json.dumps(where)})?.innerText.includes({json.dumps(self.text(name, **values))})")
+
+    def value(self, where: str) -> str:
+        return self.page.js(f"document.querySelector({json.dumps(where)}).value")
+
+    def choose(self, path: object) -> None:
+        """Paste a path into the dialog and take it."""
+        self.page.wait("!!document.querySelector('dialog.picker ul button, dialog.picker [role=status] *')")
+        self.page.fill("dialog.picker input", str(path))
+        self.press("pick.take", "dialog.picker button")
+        self.page.wait("!document.querySelector('dialog.picker')")
+
+    def fine(self) -> None:
+        self.assertEqual(self.page.errors, [])
+        self.assertEqual(self.page.js(OVER), [])
+
+    def begin(self) -> None:
+        """A new check with both folders, up to the question what decides."""
+        self.press("new.go")
+        self.at("/new")
+        for n, path in enumerate((self.docs, self.rules), 1):
+            self.press("documents.add")
+            self.choose(path)
+            self.page.wait(f"document.querySelectorAll('#page .card').length === {n}")
+        self.press("next")
+        self.at("/new/decides")
+
+    def test_a_new_check_from_the_first_page_to_its_result(self):
+        before = tree(self.base / "Company")
+        self.open(person="")
+        self.page.fill("#page .card input", "Rana")
+        self.press("person.save")
+        self.page.wait("!document.querySelector('#page input')")
+        self.assertEqual(home.Home(self.home.place).person, "Rana")
+        self.begin()
+        self.page.js("document.querySelectorAll('.choice input')[1].click()")
+        self.press("next")
+        self.at("/new/languages")
+        self.press("next")
+        self.at("/new/place")
+        self.assertEqual(self.value(".path input"), str(self.base / "Company"))
+        self.page.fill(".path input", str(self.mine))
+        self.press("next")
+        self.at("/new/summary")
+        shown = self.page.text("#page")
+        for path in (self.docs, self.rules, self.mine / "My check", self.home.place / "permissions"):
+            self.assertIn(str(path), shown)
+        self.assertEqual((list(self.mine.iterdir()), (self.home.place / home.PERMISSIONS).exists()), ([], False))  # Until now it only asked.
+        self.press("summary.go")
+        self.at("/new/done")
+        self.says("done.look")
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.numbers dd')].map((x) => x.innerText)"), ["2", "1", "0"])
+        config = self.mine / "My check/project.toml"
+        self.assertEqual({x.id: x.role for x in load_project(config).sources}, {"documents": "publication", "governing": "obligation"})
+        self.assertEqual({x.source: x.path for x in load_permissions(self.home.permissions(config), "my-check", config.parent).folders}, {"documents": self.docs, "governing": self.rules})
+        with Store.open(load_project(config).state, readonly=True) as store:
+            self.assertEqual({x.actor for x in store.events()}, {"Rana"})
+        self.assertEqual(tree(self.base / "Company"), before)
+        self.fine()
+        self.press("done.review")
+        self.page.wait(f"location.hash === '#/project/{self.home.projects()[0]['id']}/review'")
+
+    def test_each_step_says_what_is_missing(self):
+        self.open("/new")
+        self.press("next")
+        self.says("documents.missing")
+        self.press("documents.add")
+        self.choose(self.docs)
+        self.says("holds", count=1)
+        self.press("documents.add")
+        self.choose(self.docs)
+        self.says("why.twice")
+        self.press("documents.add")
+        self.choose(self.docs.parent)
+        self.press("next")
+        self.says("why.overlap")
+        self.page.js("[...document.querySelectorAll('#page .card button')].at(-1).click()")
+        self.press("next")
+        self.at("/new/decides")
+        self.says("decides.one")
+        self.page.js("document.querySelector('.choice input').click()")
+        self.press("next")
+        self.says("decides.all")
+        self.page.js("document.querySelector('.choice input').click()")
+        self.press("next")
+        self.at("/new/languages")
+        self.page.js("document.querySelector('.choice input[value=en]').click()")
+        self.press("next")
+        self.says("languages.missing")
+        self.page.js("document.querySelector('.choice input[value=ar]').click()")
+        self.press("next")
+        self.at("/new/place")
+        self.page.fill(".path input", str(self.docs))
+        self.press("next")
+        self.says("why.around")
+        self.page.fill(".path input", "//server/share")
+        self.press("next")
+        self.says("why.network" if WINDOWS else "why.missing")
+        self.assertEqual(tree(self.mine), {})
+        self.fine()
+
+    def test_what_was_chosen_stays_while_somebody_goes_back(self):
+        self.open()
+        self.begin()
+        self.page.js("document.querySelectorAll('.choice input')[1].click()")
+        self.press("back")
+        self.at("/new")
+        self.assertEqual(self.page.js("document.querySelectorAll('#page .card').length"), 2)
+        self.press("next")
+        self.at("/new/decides")
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.choice input')].map((x) => x.checked)"), [False, True])
+        self.page.js("location.reload()")
+        self.at("/new")  # A page that was loaded anew knows nothing, so it begins at the first step.
+
+    def test_the_dialog_with_the_keyboard(self):
+        self.open("/open")
+        self.page.js("document.querySelector('.path button').focus()")
+        self.page.press("Enter")
+        self.page.wait("document.querySelectorAll('dialog.picker li button').length === 1 || !!document.querySelector('dialog.picker [role=status] *')")
+        self.assertEqual(self.page.js("document.querySelector('dialog.picker').contains(document.activeElement)"), True)
+        self.page.press("Escape")
+        self.page.wait("!document.querySelector('dialog')")
+        self.assertEqual((self.value(".path input"), self.page.js("document.activeElement === document.querySelector('.path input')")), ("", True))
+        self.page.js("location.hash = '#/new'")
+        self.at("/new")
+        self.page.js("[...document.querySelectorAll('#page button')].find((x) => !x.disabled).focus()")
+        self.page.press("Enter")
+        self.page.wait("!!document.querySelector('dialog.picker input')")
+        self.page.js("document.querySelector('dialog.picker input').focus()")
+        self.page.fill("dialog.picker input", f'"{self.base / "Company"}"')  # as Windows copies a path
+        self.page.press("Enter")
+        self.page.wait("document.querySelectorAll('dialog.picker li button').length === 2")
+        self.page.js("document.querySelector('dialog.picker li button').focus()")
+        self.page.press("ArrowDown")
+        self.assertEqual(self.page.js("document.activeElement.querySelector('bdi').innerText"), "Policy")
+        self.page.press("Enter")
+        self.page.wait(f"document.querySelector('dialog.picker input').value === {json.dumps(str(self.rules))}")
+        self.says("pick.empty", "dialog.picker")
+        self.press("pick.up", "dialog.picker button")
+        self.page.wait("document.querySelectorAll('dialog.picker li button').length === 2")
+        self.page.press("Escape")
+        self.page.wait("!document.querySelector('dialog')")
+        self.page.wait("document.activeElement?.matches('#page button')")
+        self.assertEqual(self.page.js("document.querySelectorAll('#page .card').length"), 0)
+        self.fine()
+
+    def test_a_path_that_is_pasted_before_the_list_is_there(self):
+        self.open("/new")
+        listed = start._listed
+        def slow(context: Context, given: dict[str, object]) -> object:
+            time.sleep(0.6)
+            return listed(context, given)
+        self.window.actions = {**self.window.actions, "folders.list": replace(self.window.actions["folders.list"], call=slow)}
+        self.press("documents.add")
+        self.page.fill("dialog.picker input", str(self.rules))
+        self.says("pick.empty", "dialog.picker")
+        self.assertEqual(self.value("dialog.picker input"), str(self.rules))
+        self.press("pick.take", "dialog.picker button")
+        self.page.wait("document.querySelectorAll('#page .card').length === 1")
+        self.assertIn(str(self.rules), self.page.text("#page .card"))
+        self.fine()
+
+    def test_a_folder_that_cannot_be_shown(self):
+        self.write("Company/a.txt", "secret words")
+        self.open("/new")
+        self.press("documents.add")
+        self.says("pick.empty", "dialog.picker")
+        for path, kind in ((self.base / "no", "missing"), (self.base / "Company/a.txt", "file"), ("Company", "relative"), *(((NETWORK[0], "network"),) if WINDOWS else ())):
+            self.page.fill("dialog.picker input", str(path))
+            self.press("pick.take", "dialog.picker button")
+            self.says(f"why.{kind}", "dialog.picker")
+        with patch.object(os, "scandir", side_effect=PermissionError(13, "no")):
+            self.page.fill("dialog.picker input", str(self.docs))
+            self.press("pick.go", "dialog.picker button")
+            self.says("why.closed", "dialog.picker")
+        self.assertNotIn("secret", self.page.text("dialog.picker"))
+        self.fine()
+
+    def test_names_that_try_to_be_something_else(self):
+        names = ["--help", "It's & old", "a\u202egpj.exe", *(() if WINDOWS else ("<img src=x onerror=alert(1)>", "two\nlines"))]
+        for n in (*names, "..x"):
+            self.write(f"odd/{n}/a.md", PAGE)
+        self.open("/new")
+        self.press("documents.add")
+        self.page.wait("!!document.querySelector('dialog.picker input')")
+        self.page.fill("dialog.picker input", str(self.base / "odd"))
+        self.press("pick.go", "dialog.picker button")
+        self.page.wait(f"document.querySelectorAll('dialog.picker li').length === {len(names)}")
+        shown = self.page.js("[...document.querySelectorAll('dialog.picker li bdi')].map((x) => x.textContent)")
+        self.assertEqual(sorted(shown), sorted(n.replace("\u202e", "\ufffd").replace("\n", "\ufffd") for n in names))
+        self.says("pick.hidden", "dialog.picker", count=1)
+        self.assertEqual(self.page.js("document.querySelectorAll('dialog.picker img').length"), 0)
+        self.page.press("Escape")
+        for path in (self.base / "odd/--help", self.base / "odd/a\u202egpj.exe"):
+            self.press("documents.add")
+            self.choose(path)
+        self.page.wait("document.querySelectorAll('#page .card').length === 2")
+        self.assertNotIn("\u202e", self.page.text("#page"))
+        self.press("next")
+        self.at("/new/decides")
+        self.fine()
+
+    def test_a_project_that_exists_and_its_folders(self):
+        path = Path(self.made()["path"])
+        self.ask("projects.forget", project=self.home.projects()[0]["id"])
+        self.docs.rename(self.base / "moved")
+        self.open("/open")
+        self.press("open.go")
+        self.says("open.missing")
+        self.page.fill(".path input", str(self.mine))
+        self.press("open.go")
+        self.says("why.none")
+        self.assertEqual(self.home.projects(), [])
+        self.page.fill(".path input", str(path.parent))
+        self.press("open.go")
+        ident = self.page.wait("location.hash.match(/^#.folders.(.+)$/)?.[1]")
+        self.says("why.missing")
+        self.says("folders.there")
+        self.page.fill(".path input", str(self.base / "moved"))
+        self.press("folders.save")
+        self.page.wait(f"location.hash === '#/project/{ident}'")
+        self.says("folders.saved", "#said")
+        self.assertEqual({x.source: x.path for x in load_permissions(self.home.permissions(path), "my-check", path.parent).folders}, {"documents": self.base / "moved", "governing": self.rules})
+        self.fine()
+
+    def test_the_list_of_projects(self):
+        fresh, gone = Path(self.made(name="Fresh")["path"]), Path(self.made(name="Gone")["path"])
+        gone.unlink()
+        self.open()
+        self.says("state.gone")
+        self.says("state.fresh")
+        self.press("forget")
+        self.says("forget.text", "dialog")
+        self.page.click("dialog button", self.text("cancel"))
+        self.page.wait("!document.querySelector('dialog')")
+        self.assertEqual(len(self.home.projects()), 2)
+        self.press("forget")
+        self.page.click("dialog button.primary")
+        self.says("forgotten", "#said")
+        self.assertEqual([x["folder"] for x in self.home.projects()], ["Fresh"])
+        self.assertTrue(gone.parent.is_dir())
+        self.page.wait("document.querySelectorAll('#page .card').length === 1")
+        self.press("state.run")
+        self.at("/new/done")
+        self.assertTrue(self.ask("projects.state", project=self.home.projects()[0]["id"])["begun"])
+        self.assertTrue(fresh.is_file())
+        self.fine()
+
+    def test_a_first_check_that_did_not_finish(self):
+        self.made()
+        self.open()
+        for problem, name in ((InvalidInput("no <b>room</b>"), "failed"), (Cancelled("stopped"), "stopped")):
+            with patch.object(Context, "run", side_effect=problem):
+                self.press("state.run" if name == "failed" else "done.again")
+                self.says(f"done.{name}")
+                self.says("done.kept" if name == "failed" else "done.halted")
+            self.assertEqual("no <b>room</b>" in self.page.text("#page"), name == "failed")
+        self.press("done.again")
+        self.says("done.look")
+        self.fine()
+
+    def test_an_earlier_audit(self):
+        self.write("nothing/a.txt", "x")
+        folder = archive.write_folder(self.base / "audit", archive.build())
+        config = Path(self.made()["path"])
+        self.open("/import")
+        self.press("import.look")
+        self.says("import.missing")
+        self.page.fill(".path input", str(self.base / "nothing"))
+        self.press("import.look")
+        self.says("import.refused")
+        self.page.fill(".path input", str(folder))
+        self.press("import.look")
+        self.says("import.would")
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.numbers dd')].map((x) => x.innerText)"), ["6", "4", "1", "3", "2"])
+        self.assertEqual(self.result("workspace", "check", config)["records"], {})
+        self.page.js("document.querySelector('details input').dispatchEvent(new Event('input'))")  # Something else was chosen, so the preview does not count any more.
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.foot .primary')].map((x) => x.innerText)"), [self.text("import.look")])
+        self.press("import.look")
+        self.press("import.run", "#page .primary")
+        self.says("import.done")
+        self.assertEqual(self.result("workspace", "check", config)["records"]["claim"], 6)
+        self.fine()
+
+    def test_the_example_in_arabic(self):
+        self.open("/example", language="ar")
+        self.page.fill(".path input", str(self.mine))
+        self.press("example.go")
+        self.at("/new/done")
+        self.says("done.look")
+        self.assertEqual({x.id for x in load_project(self.mine / self.text("example.name") / "project.toml").sources}, {"policy", "product", "help"})
+        self.press("done.again")
+        self.says("done.look")
+        self.fine()
+
+    def test_every_page_in_both_languages_and_narrow(self):
+        ident = self.made()["id"]
+        for language in ("en", "ar"):
+            self.open(language=language, look="light" if language == "ar" else "dark")
+            self.assertEqual(self.page.js("document.documentElement.dir"), "rtl" if language == "ar" else "ltr")
+            self.begin()
+            for width in (1100, 400):
+                self.page.size(width)
+                for path in ("/new", "/new/decides", "/new/languages", "/new/place", "/new/summary", "/open", f"/folders/{ident}", "/import", "/example", "/"):
+                    with self.subTest(path=path, language=language, width=width):
+                        self.page.js(f"delete document.body.dataset.ready, location.hash = {json.dumps('#' + path)}")
+                        self.page.wait("document.body.dataset.ready")
+                        self.fine()
+                        self.assertEqual(self.page.js("document.querySelectorAll('#page .primary').length"), 1)
+                        self.assertEqual(self.page.js("document.querySelectorAll('#page h1').length"), 1)
+                        self.assertNotIn("start.", self.page.text("#page"))
+                        self.assertEqual(self.page.js("[...document.querySelectorAll('#page input, #page select')].filter((x) => !x.labels?.length && !x.ariaLabel).length"), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
