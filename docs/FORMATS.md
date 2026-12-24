@@ -71,6 +71,21 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 
 A `git` source may use the root `.`, because it reads committed objects and never the working copy.
 
+### Changes with a command
+
+`kazproof settings show CONFIG` says what the project file asks for and which earlier versions are kept. A damaged file is shown as well, with the line of the mistake. `kazproof settings change CONFIG` writes a new version, from a whole file (`--with FILE`) or from single changes (`--edit JSON`). The window uses the same two commands.
+
+| Part of `--edit` | Meaning |
+| --- | --- |
+| `at` | The place, such as `terms[0].names.en`, `gate.new.High` or `sources`. Rows are counted from 0, as they stand in the file before the change |
+| `to` | The new value of this place. A table or a list is replaced as a whole |
+| `add` | A new row behind the last one of this list. A row of `terms` without an `id` gets one from its first word |
+| `remove` | Always `true`. The key or the row goes away |
+
+Notes, order and line breaks of everything else stay as they are. A value that holds a note itself is refused, because the note would be lost. A version that does not load as a project is never written, and neither is another project name once the history has begun. `--was DIGEST` refuses the change if the file is not the one that `settings show --json` described. `--dry-run` only checks.
+
+The version before is kept as `<name of the project file>.earlier/<time>-<digest>.toml` beside the project file, and Git ignores that folder. `effects` says which parts the next check sees differently.
+
 ### Folders outside of the project
 
 A `root` always lies below the project file. Documents and products often have their own place, so a source of the kind `files`, `html` or `git` can say `elsewhere = true` instead. A project can come from anybody, so it cannot say where that is. You do, in a [permission file](#published-sites-and-permissions) that lies outside of the project:
@@ -967,6 +982,8 @@ The CSV files are flat extracts in UTF-8 with a byte order mark. `findings.csv` 
 | `properties` of the run | `notInThisFile`, `selection`, `leftOutBySelection`, `leftOutForAudience` |
 
 The PDF files are of version 1.7 with embedded fonts and an outline. They have no script, form, attachment or web link. They are not tagged for screen readers, use the HTML files for that.
+
+The result of the command names what the files leave out: `left_out` because of the selection, `hidden` because of the audience, and `not_read` with the reasons why documents were not examined.
 
 `manifest.json` names the project, moment, baseline and selection, and lists each file with size and SHA-256. It is replaced last. As long as `manifest.next.json` exists, writing was interrupted, and repeating the command finishes it.
 
