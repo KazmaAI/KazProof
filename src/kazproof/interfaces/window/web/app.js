@@ -1,6 +1,7 @@
 // The frame of the window: calls, texts, pages. It knows nothing about verdicts.
 import * as parts from "./parts.js";
 import { ICONS } from "./icons.js";
+import { pick } from "./picker.js";
 import { pages as start } from "./pages/start.js";
 import { pages as needs } from "./pages/needs.js";
 import { pages as review } from "./pages/review.js";
@@ -110,12 +111,14 @@ export const app = {
     for (const event of ["pointerenter", "focusin"]) note.addEventListener(event, () => clearTimeout(wait));
     for (const event of ["pointerleave", "focusout"]) note.addEventListener(event, () => { clearTimeout(wait); wait = setTimeout(close, 5000); });
   },
+  // A folder or file of this computer, chosen in a dialog. See picker.js.
+  pick: (given) => pick(app, given),
   // Runs what a button does. A failure is shown as a sentence and never lost.
   attempt: (act) => async (event) => {
     const from = event?.currentTarget?.tagName === "BUTTON" ? event.currentTarget : null, had = from === document.activeElement;
     if (from) from.disabled = true;
     try { await act(event); } catch (problem) { console.warn(problem); app.say(problem.message, "error"); }
-    finally { if (from) { from.disabled = false; if (had && parts.lost()) from.focus({ preventScroll: true }); } }
+    finally { if (from) { from.disabled = false; if (had && from.isConnected && parts.lost()) from.focus({ preventScroll: true }); } }
   },
   async settings(changed) { Object.assign(app, await app.ask("person.set", changed)); for (const name of ["look", "language"]) sessionStorage.setItem(name, app[name]); await dress(); await show(true); },
   async quit() {
@@ -322,6 +325,7 @@ async function show(stay = false, given) {
   const same = last === history.state.entry;
   last = history.state.entry;
   page.setAttribute("aria-busy", "true");
+  for (const x of page.children) x.inert = true; // Nobody presses a button of a page that is leaving.
   let found, unknown = false;
   try {
     const known = path.match(/^\/project\/([0-9a-f]+)(.*)$/);
@@ -340,7 +344,6 @@ async function show(stay = false, given) {
   // The former page stays until the new one is ready, so that nothing flickers. After a moment it makes room in any case.
   const old = [...page.children], root = el("div", { class: "content coming" });
   const arrive = () => { if (turn !== shown || !root.classList.contains("coming")) return; for (const x of old) x.remove(); root.classList.remove("coming"); if (!stay) window.scrollTo(0, (again && heights.get(last)) || 0); };
-  for (const x of old) x.inert = true;
   page.prepend(root);
   const late = setTimeout(arrive, 200);
   document.title = `${app.t(found?.[0].title ?? "app.nopage")} · KazProof`;

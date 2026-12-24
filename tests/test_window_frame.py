@@ -167,9 +167,9 @@ class FrameTests(BrowserCase):
         """The former page stays for a moment, and then the bar at the upper edge says that something comes."""
         self.sample(self.page, "/sample/steps")
         self.page.js("app.go('/sample/slow')")
-        self.page.wait("document.querySelector('#page[aria-busy=true]')")
+        self.page.wait("document.querySelector('#page[aria-busy=true] > .coming')", early=True)
         self.assertTrue(self.page.js("Boolean(document.querySelector('.steps')) && document.querySelector('.content:not(.coming)').inert"))
-        self.page.wait("!document.querySelector('.steps')")
+        self.page.wait("!document.querySelector('.steps')", early=True)
         self.assertTrue(self.page.js("Boolean(document.querySelector('#page[aria-busy=true]'))"))
         self.page.wait("document.querySelector('h1')?.innerText === 'Slow' && !document.querySelector('#page[aria-busy=true]')")
         self.page.js("app.go('/sample/slow')")  # Who is faster than a page gets the last one.
@@ -195,7 +195,7 @@ class FrameTests(BrowserCase):
         self.sample(self.page, "/sample/steps")
         self.page.js(slow % "[0, 1700]")
         self.page.js("app.go('/sample/slow')")
-        self.page.wait("document.querySelector('.coming')")
+        self.page.wait("document.querySelector('.coming')", early=True)
         self.page.js("app.go('/help')")
         time.sleep(0.35)
         self.assertTrue(self.page.js("Boolean(document.querySelector('.steps'))"))  # A page that nobody wants any more does not take the place.

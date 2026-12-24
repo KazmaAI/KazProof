@@ -72,12 +72,12 @@ class Browser:
                                          "--disable-component-update", "--disable-sync", "--disable-extensions", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", *(["--no-sandbox"] if hasattr(os, "geteuid") and os.geteuid() == 0 else []), "about:blank"],
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         told = Path(self.profile, "DevToolsActivePort")
-        for _ in range(300):
-            if told.is_file() and told.read_text().count("\n"):
-                break
-            time.sleep(0.1)
-        port = told.read_text().split("\n")[0]
-        self.port = port
+        try:
+            self.port = self._port(told)
+        except BaseException:  # Nobody would end it later.
+            self.process.kill()
+            self.process.wait()
+            raise
         self._begin(width, height, dark)
 
     def _begin(self, width: int, height: int, dark: bool) -> None:
@@ -95,6 +95,17 @@ class Browser:
         other.port, other.profile, other.process = self.port, self.profile, self.process
         other._begin(width, height, dark)
         return other
+
+    @staticmethod
+    def _port(told: Path) -> str:
+        for _ in range(300):
+            try:
+                if "\n" in (text := told.read_text()):
+                    return text.split("\n")[0]
+            except OSError:
+                pass  # It is not there yet, or the browser still writes it.
+            time.sleep(0.1)
+        raise AssertionError("the browser did not start")
 
     def do(self, method: str, **given: Any) -> Any:
         self.count += 1
@@ -136,11 +147,13 @@ class Browser:
             raise RuntimeError(told["exceptionDetails"].get("exception", {}).get("description", "failed"))
         return told["result"].get("value")
 
-    def wait(self, code: str, seconds: float = 20) -> Any:
+    def wait(self, code: str, seconds: float = 20, *, early: bool = False) -> Any:
+        """Until this is true on the page that the address names. The former page stays for a moment while the next one comes, and only `early` looks at it."""
+        settled = "" if early else "document.querySelector('#page > [inert]') ? false : "
         until = time.monotonic() + seconds
         while time.monotonic() < until:
             try:
-                if found := self.js(f"((x) => x instanceof Node || x)({code})"):
+                if found := self.js(f"new Promise((r) => setTimeout(r)).then(() => {settled}((x) => x instanceof Node || x)({code}))"):
                     return found
             except RuntimeError:
                 pass  # The page is changing.
