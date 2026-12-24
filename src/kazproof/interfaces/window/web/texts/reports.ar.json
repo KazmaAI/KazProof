@@ -268,7 +268,7 @@
  "reports.set.require_approval": "المصادر المعتمدة وحدها مرجعية",
  "reports.set.languages.title": "اللغات",
  "reports.set.languages": "لغات المستندات",
- "reports.set.languages.hint": "رمز قصير في كل سطر، مثل en أو ar أو fr. يُعتمد الأول حيث لا يُذكر غيره.",
+ "reports.set.languages.hint": "رمز قصير في كل سطر، مثل en أو ar أو fr. يُعتمد الأول حيث لا يُذكر غيره. وللغة الجديدة يُعتمد مجلد «fr» أو ملف «page.fr.md».",
  "reports.set.languages.are": "أي:",
  "reports.set.languages.empty": "اكتب لغة واحدة على الأقل.",
  "reports.set.as_of.title": "وقت الفحص",

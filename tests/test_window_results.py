@@ -507,8 +507,8 @@ class TextTests(unittest.TestCase):
             self.assertEqual(missing, [], language)
 
     def test_every_reason_for_a_gap_has_a_sentence(self):
-        reasons = {x for folder in ("sources", "app/capture.py") for p in ([PACKAGE / folder] if folder.endswith(".py") else (PACKAGE / folder).glob("*.py")) for x in re.findall(r'Gap\([^\n]*reason="(\w+)"', p.read_text(encoding="utf-8"))}
-        self.assertIn("too_many_files", reasons)
+        reasons = {x for folder in ("sources", "app/capture.py", "app/extracting.py") for p in ([PACKAGE / folder] if folder.endswith(".py") else (PACKAGE / folder).glob("*.py")) for x in re.findall(r'Gap\([^\n]*reason="(\w+)"', p.read_text(encoding="utf-8"))}
+        self.assertLessEqual({"too_many_files", "language"}, reasons)
         reasons |= {INCOMPLETE, WITHHELD, UNRECOGNIZED, *get_args(get_type_hints(r.Artifact)["status"])} - {"captured", "binary"}
         reasons |= set(get_args(get_type_hints(r.Region)["status"])) - {"parsed"}
         known = re.findall(r'"([\w-]+)"', re.search(r"\bWHY = \[(.*?)\]", (WEB / "pages/results.js").read_text(encoding="utf-8"))[1])

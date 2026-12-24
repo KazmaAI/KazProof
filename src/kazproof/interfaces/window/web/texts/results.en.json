@@ -148,6 +148,7 @@
  "results.why.query": "Some addresses of this page show something else. They were not read.",
  "results.why.recognition": "The text in pictures was not recognized.",
  "results.why.connector": "The program that reads this source reported a problem.",
+ "results.why.language": "It is not written in the language as which it was read. Name its language in the settings of the source.",
  "results.why.other": "A part could not be read.",
  "results.sources": "Sources",
  "results.sources.none": "No document",

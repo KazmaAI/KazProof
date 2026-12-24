@@ -268,7 +268,7 @@
  "reports.set.require_approval": "Only approved sources may decide",
  "reports.set.languages.title": "Languages",
  "reports.set.languages": "Languages of the documents",
- "reports.set.languages.hint": "One short sign on each line, such as en, ar or fr. The first one counts where nothing else is said.",
+ "reports.set.languages.hint": "One short sign on each line, such as en, ar or fr. The first one counts where nothing else is said. For a new one, a folder “fr” or a file “page.fr.md” counts.",
  "reports.set.languages.are": "That is:",
  "reports.set.languages.empty": "Write at least one language.",
  "reports.set.as_of.title": "Time of the check",

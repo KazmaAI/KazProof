@@ -148,6 +148,7 @@
  "results.why.query": "بعض عناوين هذه الصفحة تعرض محتوى آخر. لم تُقرأ هذه العناوين.",
  "results.why.recognition": "لم يُتعرّف على النص في الصور.",
  "results.why.connector": "أبلغ البرنامج الذي يقرأ هذا المصدر عن مشكلة.",
+ "results.why.language": "لم يُكتب باللغة التي قُرئ بها. حدّد لغته في إعدادات المصدر.",
  "results.why.other": "تعذّرت قراءة جزء منه.",
  "results.sources": "المصادر",
  "results.sources.none": "لا يوجد مستند",

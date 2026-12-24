@@ -9,6 +9,7 @@ import re
 import stat
 import time
 import tomllib
+from typing import Any
 import unicodedata
 
 from ..domain.errors import InvalidInput
@@ -169,12 +170,15 @@ def obstacles(folders: Sequence[Path], place: Path | None = None, permissions: P
     return found
 
 
-def counted(path: Path, most: int = 20_000, seconds: float = 2.0) -> dict[str, int | bool]:
-    """How many files of a folder can be read as documents, by their names alone. `more` tells that not everything was looked at."""
+def counted(path: Path, most: int = 20_000, seconds: float = 2.0) -> dict[str, Any]:
+    """How many files of a folder can be read as documents, by their names alone, and which languages these names tell. `more` tells that not everything was looked at."""
     told, until, pending = {"documents": 0, "foreign": 0, "other": 0}, time.monotonic() + seconds, [path]
+    found: set[str] = set()
+    result = lambda more: {**told, "languages": sorted(found), "more": more}  # noqa: E731
     while pending:
         try:
-            with os.scandir(pending.pop()) as listing:
+            with os.scandir(folder := pending.pop()) as listing:
+                within = {x.casefold() for x in folder.relative_to(path).parts}
                 for item in listing:
                     info = item.stat(follow_symlinks=False)
                     if stat.S_ISDIR(info.st_mode) and not is_link(info) and not select.ignored_directory(item.name, ()):
@@ -182,11 +186,13 @@ def counted(path: Path, most: int = 20_000, seconds: float = 2.0) -> dict[str, i
                     elif stat.S_ISREG(info.st_mode) and not is_link(info):
                         kind = media_type(item.name)
                         told["documents" if kind in PAGES or kind in TRANSCRIBERS else "foreign" if kind in FOREIGN else "other"] += 1
+                        if kind in PAGES or kind in TRANSCRIBERS:
+                            found |= {x for x in SAMPLES if x in within or x in item.name.casefold().split(".")[1:-1]}  # As in the patterns of a new project.
                     if sum(told.values()) >= most or time.monotonic() > until:
-                        return {**told, "more": True}
+                        return result(True)
         except OSError:
             continue  # The capture names every folder that it cannot read.
-    return {**told, "more": False}
+    return result(False)
 
 
 def _new(place: Path) -> Obstacle | None:

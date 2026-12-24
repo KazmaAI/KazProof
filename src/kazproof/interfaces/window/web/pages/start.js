@@ -100,6 +100,7 @@ const pages_ = {
       if (found.problem) { alert.replaceChildren(why(app, found.problem, path)); return; }
       if (draft.folders.some((x) => x.path === found.path)) { alert.replaceChildren(why(app, "twice", found.path)); return; }
       draft.folders.push({ path: found.path, decides: false, language: "", holds: found });
+      for (const x of found.languages) if (!draft.languages.includes(x)) draft.languages.push(x); // Whoever does not want it takes the tick away.
       alert.replaceChildren();
       draw();
     };
@@ -117,7 +118,8 @@ const pages_ = {
       const known = ["en", "ar", ...draft.languages.filter((x) => !["en", "ar"].includes(x))], several = draft.languages.length > 1;
       const toggle = (x, on) => { draft.languages = known.filter((y) => (y === x ? on : draft.languages.includes(y))); if (!draft.languages.includes(draft.main)) draft.main = draft.languages[0] ?? ""; alert.replaceChildren(); draw(); };
       const other = select([["", app.t("start.languages.add")], ...MORE.filter((x) => !draft.languages.includes(x)).map((x) => [x, named(app, x)])], "", { "aria-label": app.t("start.languages.add"), on: { change: (event) => { if (event.target.value) { draft.languages.push(event.target.value); draft.main ||= event.target.value; draw(); } } } });
-      const parts = [text(app.t("start.languages.text")), el("fieldset", {}, el("legend", {}, app.t("start.languages.legend")), known.map((x) => el("label", { class: "choice" }, el("input", { type: "checkbox", value: x, checked: draft.languages.includes(x), on: { change: (event) => toggle(x, event.target.checked) } }), named(app, x))), other)];
+      const parts = [text(app.t("start.languages.text")), el("fieldset", {}, el("legend", {}, app.t("start.languages.legend")), known.map((x) => el("label", { class: "choice" }, el("input", { type: "checkbox", value: x, checked: draft.languages.includes(x), on: { change: (event) => toggle(x, event.target.checked) } }), named(app, x))), other)], seen = draft.folders.flatMap((x) => x.holds.languages).filter((x, n, all) => all.indexOf(x) === n);
+      if (seen.length) parts.push(muted(app.t("start.languages.seen", { languages: new Intl.ListFormat(app.language).format(seen.map((x) => named(app, x))) })));
       if (draft.languages.some((x) => !["en", "ar"].includes(x))) parts.push(state("warn", app.t("start.languages.few")));
       if (several) parts.push(el("fieldset", {}, el("legend", {}, app.t("start.languages.main")), draft.languages.map((x) => el("label", { class: "choice" }, el("input", { type: "radio", name: "main", value: x, checked: draft.main === x, on: { change: () => { draft.main = x; } } }), named(app, x)))), head(app.t("start.languages.folders")), muted(app.t("start.languages.how")),
         ...draft.folders.map((x) => { const choice = select([["", app.t("start.languages.names")], ...draft.languages.map((y) => [y, app.t("start.languages.all", { language: named(app, y) })])], draft.languages.includes(x.language) ? x.language : "", { on: { change: (event) => { x.language = event.target.value; } } }); const node = field("", choice); node.querySelector("label").append(where(x.path)); return node; }));
@@ -177,7 +179,8 @@ function finished(root, app) {
   const lines = [["start.done.statements", found.statements], ["start.done.points", points], ["start.done.unread", found.unread]];
   put(root, card(el("dl", { class: "numbers" }, lines.map(([key, n]) => el("div", {}, el("dt", {}, app.t(key)), el("dd", {}, app.number(n)))))));
   put(root, found.statements ? (points ? text(app.t("start.done.look")) : text(app.t("start.done.nothing"))) : el("p", {}, state("warn", app.t("start.done.empty"))));
-  if (found.unread) put(root, card(head(app.t("start.done.gaps")), el("ul", {}, found.gaps.map((x) => el("li", {}, where([x.source, x.subject].filter((y) => y && y !== "*").join(" ")), " ", el("bdi", { lang: "en" }, plain(x.detail || x.reason))))), found.unread > found.gaps.length ? muted(app.t("start.done.more", { count: app.number(found.unread - found.gaps.length) })) : null, muted(app.t("start.done.fix"))));
+  if (found.unread) put(root, card(head(app.t("start.done.gaps")), el("ul", {}, found.gaps.map((x) => el("li", {}, where([x.source, x.subject].filter((y) => y && y !== "*").join(" ")), " ", x.reason === "language" ? app.t("start.done.gap.language") : el("bdi", { lang: "en" }, plain(x.detail || x.reason))))), found.unread > found.gaps.length ? muted(app.t("start.done.more", { count: app.number(found.unread - found.gaps.length) })) : null, found.gaps.some((x) => x.reason !== "language") ? muted(app.t("start.done.fix")) : null,
+    found.gaps.some((x) => x.reason === "language") ? [text(app.t("start.done.language")), row(button(app.t("start.done.settings"), () => app.go(`/project/${id}/settings/sources`)))] : null));
   put(root, foot(again, button(app.t("start.done.overview"), () => app.go(`/project/${id}`)), points ? primary(app.t("start.done.review"), () => app.go(`/project/${id}/review`)) : null));
   if (!points) { const last = root.lastElementChild.lastElementChild; last.classList.add("primary"); }
 }
