@@ -22,6 +22,7 @@ class Context:
     execute: Callable[[list[str]], Outcome]
     offer: Callable[[Path, str], str]  # makes a file readable for the page and returns the token of its address
     project: Path | None = None
+    tell: Callable[..., None] = lambda text, done=None, whole=None: None  # says what started work does now: `context.tell("Reading b.md", 2, 7)`
 
     @property
     def config(self) -> Path:
