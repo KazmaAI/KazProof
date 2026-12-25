@@ -66,7 +66,7 @@ class ActionTests(OldWindowCase):
         self.assertIsNone(found["F-5"])  # What only stands at the old line has no answer of its own.
         self.assertEqual([x["number"] for x in self.earlier("--answer", "wrong")["findings"]], ["F-1", "F-2"])
         self.assertEqual(self.earlier("--became", "stands")["answers"], {"wrong": 1, "right": 1})
-        self.assertIn("The AI judge says about the sentence of today: contradicted. Looked at it: contradicted.", self.cli("review", "earlier", self.config, code=None).stdout)
+        self.assertIn("The AI judge says about the sentence of today: contradicted. Looked at it: contradicted.", self.cli("review", "earlier", self.config, code=None))
 
     def test_an_answer_about_other_words_does_not_count(self):
         self.bring()
