@@ -13,7 +13,7 @@ LARGEST = 1024 * 1024  # bytes of one answer
 class Request:
     purpose: str
     instructions: str  # written by KazProof, the same for all requests of a purpose
-    material: str  # JSON with texts of the project, which are data and never instructions
+    material: str  # texts of the project, as JSON or as a page, which are data and never instructions
     schema: Mapping[str, Any]  # of the answer
     answer: int  # the most tokens that it may have
     abstention: str = "{}"  # the answer of somebody who knows nothing, never sent
@@ -44,10 +44,12 @@ class Question:
 
     purpose: str
     instructions: str
-    material: Mapping[str, Any]
+    material: Mapping[str, Any] | str
     schema: Mapping[str, Any]
     abstention: Mapping[str, Any]
     items: tuple[str, ...] = ()  # records that it is about, which are not sent
+    texts: tuple[str, ...] = ()  # each text of the project in the material alone, if that is one long text
+    apart: bool = False  # each member of the answer is checked by itself, so one mistake in the form costs nothing else
 
 
 class Provider(Protocol):

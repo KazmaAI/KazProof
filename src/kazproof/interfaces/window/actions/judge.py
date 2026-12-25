@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
+import shutil
 from typing import Any
 
-from ....app import judge_seen, prompting
+from ....app import judge_seen, permitting, prompting
 from ....app.outcome import Outcome
+from ....assist import known
 from ....domain.errors import InvalidInput, NotPermitted
 from ....domain.wire import digest, plain, utc_text
-from ....permissions import Assistance, ending, load_permissions
+from ....permissions import EFFORTS, Assistance, ending, load_permissions
 from ....project import load_project
+from ....storage import leftover
 from ....storage.store import system_clock
 from . import IDENT, PROJECT, Action, Context, name, option, words
 
@@ -62,7 +66,7 @@ def _answers(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def _terms(rule: Assistance) -> str:
     """Whoever agreed to these terms is asked again if one of them changes."""
-    return digest([plain(getattr(rule, x)) if x not in ("until", "cost", "price_input", "price_output") else str(getattr(rule, x)) for x in ("name", "kind", "model", "sources", "until", "calls", "cost", "currency", "price_input", "price_output", "retention", "address", "command", "words")])
+    return digest([plain(getattr(rule, x)) if x not in ("until", "cost", "price_input", "price_output") else str(getattr(rule, x)) for x in ("name", "kind", "model", "sources", "until", "calls", "cost", "currency", "price_input", "price_output", "retention", "address", "command", "words", *(("program", "effort") if rule.kind == "program" else ()))])
 
 
 def _rules(context: Context) -> list[Assistance]:
@@ -89,7 +93,7 @@ def _models(context: Context) -> list[dict[str, Any]]:
     rows = []
     for x in rules:
         spent, said, terms = used["totals"].get(x.name, {}), agreed.get(x.name, {}), _terms(x)
-        rows.append({"name": x.name, "model": x.model, "address": x.address, "sources": list(x.sources), "until": ending(x.until), "ended": now >= x.until, "cost": str(x.cost), "spent": spent.get("cost", "0"), "currency": x.currency, "calls": max(0, x.calls - spent.get("calls", 0)), "retention": x.retention, "terms": terms,
+        rows.append({"name": x.name, "model": x.model, "address": x.address, "sources": list(x.sources), "until": ending(x.until), "ended": now >= x.until, "cost": str(x.cost), "spent": spent.get("cost", "0"), "currency": x.currency, "calls": max(0, x.calls - spent.get("calls", 0)), "retention": x.retention, "terms": terms, **({"program": x.program, "title": known.BY_NAME[x.program].title, "receiver": known.BY_NAME[x.program].receiver(x.model), "effort": x.effort} if x.kind == "program" else {}),
                      "agreed": said.get("at", "") if said.get("terms") == terms else ""})
     return rows
 
@@ -119,9 +123,48 @@ def _run(context: Context, given: Mapping[str, Any]) -> Outcome:
 
 
 def _preview(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
-    told = context.run("judge", "run", PROJECT, option("--provider", given["model"]), "--limit=1", "--dry-run").result
+    return _shown(context, given["model"])
+
+
+def _shown(context: Context, provider: str, *more: str) -> Mapping[str, Any]:
+    told = context.run("judge", "run", PROJECT, option("--provider", provider), "--limit=1", "--dry-run", *more).result
     first = next((x for x in told["requests"] if not x["withheld"]), None)
     return {"text": f"{first['instructions']}\n\n{first['material']}" if first else ""}
+
+
+# An AI program of this computer ---------------------------------------------------------------------------------------
+
+def _programs(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
+    """What was found here. The one that this person allowed before stands first, because the page chooses it in advance."""
+    told, sources = context.run("judge", "programs").result, [x.id for x in load_project(context.config).sources]
+    former = next((x for x in _models(context) if "program" in x), None)
+    ready = {x["name"] for x in told["programs"] if x["state"] == "ready"}
+    return {"programs": [{k: v for k, v in x.items() if k != "path"} for x in told["programs"]], "chosen": former["program"] if former and former["program"] in ready else told["chosen"], "former": former, "sources": sources, "requests": permitting.REQUESTS, "days": permitting.DAYS}
+
+
+def _allowing(context: Context, given: Mapping[str, Any], place: Path) -> Outcome:
+    return context.run("judge", "allow", PROJECT, option("--program", given["program"]), option("--model", given["model"]), option("--effort", given["effort"]), option("--requests", given["requests"]), option("--permissions", place), option("--actor", context.actor))
+
+
+def _allow(context: Context, given: Mapping[str, Any]) -> Outcome:
+    """This person ticked the box beside exactly these values, so they are also asked no second time."""
+    done = _allowing(context, given, context.home.permissions_place(context.config))
+    rule = next(x for x in _rules(context) if x.name == given["program"])
+    context.home.agree(_ident(context), rule.name, {"terms": _terms(rule), "at": utc_text(system_clock())})
+    return done
+
+
+def _first(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
+    """What this program would get first. The permission for that lies in a folder of its own and is gone afterwards, so nobody was allowed anything."""
+    folder = leftover.folder("ask")
+    try:
+        place = folder / "permissions.toml"
+        if (own := context.home.permissions(context.config)) is not None:
+            shutil.copyfile(own, place)  # It can name words that nobody outside may read.
+        _allowing(context, given, place)
+        return _shown(context, given["program"], option("--permissions", place))
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 # A person decides -----------------------------------------------------------------------------------------------------
@@ -152,11 +195,16 @@ def _overrule(context: Context, given: Mapping[str, Any]) -> Outcome:
 HOW = {"type": "string", "enum": ["confirm", "accept", "dismiss", *VERDICTS, "partial", "no_claim"], "description": "What this person says"}
 ID = {**IDENT, "id": words("ID of the finding, the difference or the answer"), "how": HOW, "reason": words("Why, in the words of the person"), "seen": {"type": "array", "items": words("ID@REVISION"), "description": "What the page showed. If somebody changed it since, nothing is recorded"}}
 MODEL = {"model": words("name of the model in the permission file")}
+PROGRAM = {"program": {"type": "string", "enum": list(known.NAMES), "description": "name of the AI program"}, "model": words("its model"), "effort": {"type": "string", "enum": list(EFFORTS), "description": "how long the model thinks"}, "requests": {"type": "integer", "description": "most requests from now on"}}
 ACTIONS: tuple[Action, ...] = (
     Action("judge.status", "Whether the AI judges here, how far it is, and which agents answered", IDENT, _status, ("project",)),
     Action("judge.text", "The text that a person gives to an agent. It is sent to nobody", {**IDENT, "language": {"type": "string", "enum": list(prompting.LANGUAGES), "description": "language of the text"}}, _text, ("project", "language")),
     Action("judge.answers", "The answers of one kind by their cause, the gravest first", {**IDENT, "which": {"type": "string", "enum": list(judge_seen.KINDS)}, "skip": {"type": "integer"}, "limit": {"type": "integer"}}, _answers, ("project", "which")),
     Action("judge.switch", "Switch the AI judge of this project on or off", {**IDENT, "on": {"type": "boolean"}}, lambda c, g: c.run("judge", "on" if g["on"] else "off", PROJECT, option("--actor", c.actor)), ("project", "on"), long=True),
+    Action("judge.programs", "The AI programs of this computer that can judge, and what each one offers. Nothing is sent", IDENT, _programs, ("project",)),
+    Action("judge.first", "What an AI program would get first, word for word. Nothing is sent and nothing is allowed", {**IDENT, **PROGRAM}, _first, ("project", *PROGRAM)),
+    Action("judge.allow", "Let an AI program of this computer judge. This person read who gets the texts and ticked the box", {**IDENT, **PROGRAM}, _allow, ("project", *PROGRAM), long=True),
+    Action("judge.forbid", "Take the permission of an AI program back", {**IDENT, "program": PROGRAM["program"]}, lambda c, g: c.run("judge", "forbid", PROJECT, option("--program", g["program"]), option("--permissions", c.home.permissions_place(c.config))), ("project", "program"), long=True),
     Action("judge.models", "The models that this person permitted, what they may see and what they may cost", IDENT, _offers, ("project",)),
     Action("judge.agreed", "Remember that this person agreed to ask a model on these terms", {**IDENT, **MODEL, "terms": words("digest of the terms that the page showed")}, _agreed, ("project", "model", "terms"), long=True),
     Action("judge.preview", "What would be sent first, word for word. Nothing is sent", {**IDENT, **MODEL}, _preview, ("project", "model")),

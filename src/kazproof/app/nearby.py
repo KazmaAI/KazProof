@@ -55,13 +55,13 @@ def _code(line: str) -> dict[str, float]:
     return {s: 1.0 for w in _PARTS.findall(line) if len(w) > 1 or w.isdigit() if (s := _stem(w.lower()))}
 
 
-def _numbers(text: str) -> set[str]:
+def numbers(text: str) -> set[str]:
     return {str(int(x)) for x in re.findall(r"\d+", text) if len(x) < 12}
 
 
 def _words(claim: r.Claim) -> dict[str, float]:
     found = {w: HEADED for label in claim.context for w in concepts(label, claim.language)[0]}
-    return found | {w: 1.0 for w in concepts(claim.text, claim.language)[0]} | {n: 0.6 for n in _numbers(claim.text)}
+    return found | {w: 1.0 for w in concepts(claim.text, claim.language)[0]} | {n: 0.6 for n in numbers(claim.text)}
 
 
 @dataclass
@@ -69,17 +69,21 @@ class Nearby:
     store: Store
     project: Project
     cut: list[str] = field(default_factory=list)  # what was too large to be searched
+    leave: frozenset[str] = frozenset()  # sources that the reader sees whole, so nobody has to look for places in them
 
     def __post_init__(self) -> None:
         ruling = {n for rule in self.project.rules for n in rule.authority}
         self.deciding = {s.id for s in self.project.sources if s.role in DECIDING or s.id in ruling}
         self._entries: list[_Entry] | None = None
+        self._views: dict[str, View | None] = {}
         self._holding: dict[str, list[int]] = defaultdict(list)
         self._pages: dict[tuple[str, str], list[tuple[r.Occurrence, r.Claim]]] = {}
         self._versions: dict[tuple[str, str], list[tuple[str, str]]] | None = None
 
     def view(self, source: str) -> View | None:
-        return current_view(self.store, r.named_id("source", source))
+        if source not in self._views:  # One question after another reads the same files.
+            self._views[source] = current_view(self.store, r.named_id("source", source))
+        return self._views[source]
 
     # What is searched ----------------------------------------------------------------------------------------------
 
@@ -87,7 +91,7 @@ class Nearby:
         if self._entries is not None:
             return self._entries
         found: list[_Entry] = []
-        for name in sorted(self.deciding):
+        for name in sorted(self.deciding - self.leave):
             ident, read = r.named_id("source", name), set()
             for item in self.store.referrers(ident, kind="occurrence", role="source"):
                 if item.state in ("removed", "draft", "archived") or item.method in PAIRED or item.status != "resolved":
@@ -167,13 +171,13 @@ class Nearby:
             return []
         mine = self.on_page(source, path)
         at = next((n for n, (o, _) in enumerate(mine) if o.id == occurrence.id), 0) / max(1, len(mine) - 1)
-        words, numbers, result = concepts(claim.text, claim.language)[0], _numbers(claim.text), []
+        words, figures, result = concepts(claim.text, claim.language)[0], numbers(claim.text), []
         for page in versions:
             theirs = self.on_page(*page)
             scored = []
             for n, (item, other) in enumerate(theirs):
-                known, said = concepts(other.text, other.language)[0], _numbers(other.text)
-                same = 2 * len(words & known) / max(1, len(words) + len(known)) + (0.5 * len(numbers & said) / len(numbers | said) if numbers | said else 0)
+                known, said = concepts(other.text, other.language)[0], numbers(other.text)
+                same = 2 * len(words & known) / max(1, len(words) + len(known)) + (0.5 * len(figures & said) / len(figures | said) if figures | said else 0)
                 scored.append((same - 0.8 * abs(at - n / max(1, len(theirs) - 1)), -n, item, other))
             if scored and (best := max(scored, key=lambda x: x[:2]))[0] > -0.05:
                 result.append((best[2], best[3]))
@@ -183,7 +187,7 @@ class Nearby:
         """The best places for words of two languages, each with its language."""
         words: dict[str, float] = {}
         for text, tag in texts:
-            words |= {w: 1.0 for w in concepts(text, tag)[0]} | {n: 0.6 for n in _numbers(text)}
+            words |= {w: 1.0 for w in concepts(text, tag)[0]} | {n: 0.6 for n in numbers(text)}
         return self._best(words, ("", ""), most, set())
 
     # Answers -------------------------------------------------------------------------------------------------------

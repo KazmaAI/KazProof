@@ -9,8 +9,10 @@ import socket
 import threading
 import time
 from typing import Any
+from unittest.mock import patch
 
 from kazproof.app.outcome import Outcome
+from kazproof.assist import known
 from kazproof.interfaces import cli, commands
 from kazproof.interfaces.window import home, server
 from kazproof.interfaces.window.actions import PROJECT
@@ -38,6 +40,9 @@ class WindowCase(ProjectCase):
 
     def setUp(self):
         super().setUp()
+        nothing = patch.object(known.Known, "find", lambda one: None)  # A test finds no real AI program of this computer. `Pretending` gives it invented ones.
+        nothing.start()
+        self.addCleanup(nothing.stop)
         self.home = home.Home(self.base / "home")
         self.window = server.Window(self.home, partial(cli.pressed, self.home))
         self.server = server.listen(self.window, free())

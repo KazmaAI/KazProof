@@ -235,7 +235,7 @@ class OfflineTests(SameAuditCase):
         execute = {"example show", "example run"}
         look = {"status", "documents", "settings show", "settings pairs", "settings languages", "agent prompt work"}  # read what is stored and the files of the person, and need the file to know which folders outside of the project they may look at. The prompt names the file and tells nothing that stands in it
         spare = {"export", "workspace backup"}  # only refuse more with it: a place among the documents of a folder outside of the project, which this file alone names
-        write = {"new", "permit"}  # write this file themselves, only where the person says and only outside of the project
+        write = {"new", "permit", "judge allow", "judge forbid"}  # write this file themselves, only where the person says or where the window keeps it, and only outside of the project
         found = {name for name, parser in self.commands(whole()) if any("--permissions" in a.option_strings and a.dest == "permissions" for a in parser._actions)}
         self.assertEqual(found, capture | ask | execute | look | spare | write | {"report", "change check", "connector check", "doctor"})  # the first two for others, the check stores nothing, and `doctor` reads the file only
 

@@ -65,7 +65,8 @@ class JudgeCase(ProjectCase):
         self.cli("audit", self.config, code=None)
 
     def ahead(self, *args: str) -> dict:
-        return self.run_json("judge", "next", self.config, *args, code=(0, 3))["result"]
+        """The form for programs, with one object for each question. What an agent gets is in test_judge_pages."""
+        return self.run_json("judge", "next", self.config, "--items", *args, code=(0, 3))["result"]
 
     def every(self) -> list[dict]:
         """All items, page after page is not needed for a few of them."""
@@ -135,7 +136,7 @@ class PackageTests(JudgeCase):
         self.assertIn(("product/settings.toml", 2), [(p["file"], p["line"]) for p in item["passages"]])
 
     def test_the_console_shows_the_same(self):
-        text = self.cli("judge", "next", self.config, code=(0, 3))
+        text = self.cli("judge", "next", self.config, "--items", code=(0, 3))
         for words in ("questions for the judge", "id occ:", "revision ", "rules/rules.md:3", "keep_days = 60", "hint of rules"):
             self.assertIn(words, text)
 
@@ -161,7 +162,8 @@ class PackageTests(JudgeCase):
             first, *rest = told["items"]
             self.stored(self.answer(first, "no_claim", also=[x["id"] for x in rest]))
         self.assertEqual(len(seen), 50)
-        self.assertEqual(self.status()["waiting"]["total"], 0)
+        waits = self.status()["waiting"]
+        self.assertEqual((waits["total"], waits["across"]), (1, 1))  # Only the question about all pages together is left.
 
 
 class RefusalTests(JudgeCase):
@@ -247,7 +249,7 @@ class RefusalTests(JudgeCase):
         self.cli("audit", self.config, code=None)
         item = self.item("Pens cost")
         self.assertIn("speaks_to_a_model", item["statement"])
-        self.assertIn("speak to a model", self.cli("judge", "next", self.config, "--limit", "50", "--kind", item["kind"], code=(0, 3)))
+        self.assertIn("speak to a model", self.cli("judge", "next", self.config, "--items", "--limit", "50", "--kind", item["kind"], code=(0, 3)))
         self.assertEqual(self.status()["judged"], 0)
 
 
@@ -455,7 +457,7 @@ class PlaceTests(unittest.TestCase):
     """Every place of the program that asks whether a rule, a person or an earlier audit decided. Each one either knows the judge, or has a reason to ask for a person alone."""
 
     PEOPLE = {  # Asks for a person on purpose: what a person said is never replaced, and only a person withdraws, verifies and overrules.
-        "app/findings.py": 1, "app/judge_answers.py": 2, "app/judge_queue.py": 1, "app/judge_seen.py": None, "app/judging.py": 3, "app/reviewing.py": None, "app/showing.py": 1, "app/switching.py": 1, "app/proving.py": 1, "app/settling.py": None, "evidence/assess.py": 2, "evidence/judged.py": 5}
+        "app/findings.py": 1, "app/judge_answers.py": 3, "app/judge_queue.py": 1, "app/judge_seen.py": None, "app/judging.py": 3, "app/reviewing.py": None, "app/showing.py": 1, "app/switching.py": 1, "app/proving.py": 1, "app/settling.py": None, "evidence/assess.py": 2, "evidence/judged.py": 5}
     ASKS = re.compile(r"""(?:basis|method)[^\n]{0,40}(?:==|!=|\bin\b)\s*\(?[^\n]{0,40}"review(?:ed)?\"""")
     KNOWS = re.compile(r"judged|JUDGED|SPOKEN|MADE")
 
@@ -685,13 +687,15 @@ class ModelTests(JudgeCase):
                         'calls = 50\ninput_tokens = 5000000\noutput_tokens = 500000\nretention = "Nothing leaves this computer."\ncost = "0"\ncurrency = "USD"\nprice_input = "0"\nprice_output = "0"\n', encoding="utf-8")
         return path
 
+    NOTHING = {"package": "", "wrong": [], "supported": [], "partial": [], "no_claim": [], "undecided": [], "look": []}
+
+    @staticmethod
+    def sentences(request) -> dict[str, str]:
+        return {m[1]: m[2] for m in re.finditer(r'^\[(Q\d+)\] \S+ "(.*?)"(?:  |$)', request.material, re.M)}
+
     def test_a_permitted_model_answers_the_same_packages(self):
         def answer(request):
-            rows = []
-            for x in json.loads(request.material)["items"]:
-                wrong = "30 days" in x["statement"]["text"]
-                rows.append({"id": x["id"], "reason": "Seen.", "verdict": "contradicted" if wrong else "unclear", "proof": [{"file": "rules/rules.md", "line": 3, "quote": "within 14 days"}] if wrong else [], "change": "page" if wrong else "none", "severity": "High" if wrong else "none", "cause": "", "parts": []})
-            return {"answers": rows}
+            return {**self.NOTHING, "wrong": [{"q": [q], "reason": "Seen.", "verdict": "contradicted", "proof": [{"file": "rules/rules.md", "line": 0, "quote": "within 14 days"}], "change": "A", "severity": "High", "cause": ""} for q, text in self.sentences(request).items() if "30 days" in text]}
         fake, permit = models.Fake(answer), self.permit()
         shown = self.run_json("judge", "run", self.config, "--permissions", permit, "--dry-run", code=None)["result"]
         self.assertGreater(len(shown["requests"]), 0)
@@ -704,10 +708,10 @@ class ModelTests(JudgeCase):
 
     def test_an_invented_proof_of_a_model_is_refused(self):
         def answer(request):
-            return {"answers": [{"id": x["id"], "reason": "Sure.", "verdict": "supported", "proof": [{"file": "rules/rules.md", "line": 3, "quote": "Everything is right."}], "change": "none", "severity": "none", "cause": "", "parts": []} for x in json.loads(request.material)["items"]]}
+            return {**self.NOTHING, "supported": [{"q": list(self.sentences(request)), "proof": [{"file": "rules/rules.md", "line": 3, "quote": "Everything is right."}]}]}
         with patch.object(judge_run, "provider_for", return_value=models.Fake(answer)):
             told = self.run_json("judge", "run", self.config, "--permissions", self.permit(), code=None)["result"]
-        self.assertEqual(told["stored"], 0)
+        self.assertEqual(told["stored"], 0, told["items"])
         self.assertGreater(told["refused"], 0)
         self.assertEqual(self.status()["judged"], 0)
 
@@ -717,8 +721,10 @@ class ModelTests(JudgeCase):
 
     def test_a_source_that_the_permission_does_not_name_is_not_shown(self):
         shown = self.cli("judge", "run", self.config, "--permissions", self.permit(sources='["guide", "product"]'), "--dry-run", "--json", code=None)
-        self.assertNotIn("within 14 days", shown)
-        self.assertNotIn("rules/rules.md", shown)
+        shown = json.loads(shown)["result"]
+        for words in ("within 14 days", "rules/rules.md"):
+            self.assertNotIn(words, json.dumps(shown["requests"], ensure_ascii=False))
+        self.assertEqual(shown["kept_back"], ["rules"])  # A person reads what the model did not get.
 
 
 class ServerTests(JudgeCase):
@@ -733,10 +739,10 @@ class ServerTests(JudgeCase):
     def test_an_agent_judges_through_the_server(self):
         item = self.item("30 days")
         answer = self.answer(item, "contradicted", ("rules/rules.md", "within 14 days", 3))
-        told = self.talk(("judge_next", {"limit": 3}), ("judge_record", {"answers": [answer], "agent": "Judge One"}), ("judge_record", {"answers": [answer], "agent": "--actor"}))
+        told = self.talk(("judge_next", {}), ("judge_record", {"answers": [answer], "agent": "Judge One"}), ("judge_record", {"answers": [answer], "agent": "--actor"}))
         tools = {t["name"]: t["annotations"]["readOnlyHint"] for t in told[1]["result"]["tools"]}
         self.assertEqual((tools["judge_next"], tools["judge_record"], tools["next"]), (True, False, True))
-        self.assertEqual(told[2]["result"]["structuredContent"]["result"]["items"][0]["id"], item["id"])
+        self.assertIn(item["statement"]["text"], told[2]["result"]["structuredContent"]["result"]["text"])
         self.assertEqual(told[3]["result"]["structuredContent"]["result"]["stored"], 1)
         self.assertTrue(told[4]["result"]["isError"])
         self.assertEqual(self.explained(item["id"])["actor"], "Judge One")

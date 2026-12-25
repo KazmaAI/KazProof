@@ -11,6 +11,7 @@ from ..permissions import Assistance
 from .contract import Request
 
 FRAME = 1000  # tokens for what a provider adds around the texts of a request
+OWN_WORDS = 8000  # the same for a known program for AI, which tells the model more about itself
 MILLION = Decimal(1_000_000)
 
 
@@ -37,7 +38,7 @@ def written(cost: Decimal) -> str:
 
 def reserve(rule: Assistance, request: Request) -> Amount:
     """The most that a request can use. No tokenizer makes more tokens than the text has bytes."""
-    size = len(request.instructions.encode("utf-8")) + len(request.material.encode("utf-8")) + len(canonical(request.schema).encode("utf-8")) + FRAME
+    size = len(request.instructions.encode("utf-8")) + len(request.material.encode("utf-8")) + len(canonical(request.schema).encode("utf-8")) + (OWN_WORDS if rule.kind == "program" else FRAME)
     return Amount(1, size, request.answer, priced(rule, size, request.answer))
 
 

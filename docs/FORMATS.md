@@ -159,7 +159,7 @@ until = "2027-08-31"
 | `until` | The last day in UTC, or an exact time | required |
 | `show` | The [details](REPORTS.md#7-a-report-for-others) that it may see: `conclusions`, `explanations`, `evidence`, `remarks`, `people`, `owners`, `scopes`, `revisions`, `ids`, `open`, `settled` | none |
 
-Each `[[assistance]]` table lets one model see text. No other command than `kazproof assist` reads it.
+Each `[[assistance]]` table lets one model see text. `kazproof assist`, `kazproof judge run` and `kazproof trial run` ask it.
 
 ```toml
 [[assistance]]
@@ -181,20 +181,42 @@ price_input = "3"
 price_output = "15"
 ```
 
+`kazproof judge allow` writes such a table for [an AI program of this computer](JUDGE.md#an-ai-program-on-this-computer). It names no price, because the program works with your own plan.
+
+```toml
+[[assistance]]
+name = "claude"
+kind = "program"
+program = "claude"
+path = "/home/kim/.local/bin/claude"
+model = "claude-opus-5-6"
+effort = "medium"
+sources = ["docs", "product"]
+purposes = ["judge"]
+retention = "The texts go to Anthropic. What is kept there follows from the terms and settings of that plan."
+until = "2027-08-31"
+calls = 200
+input_tokens = 8000000
+output_tokens = 6400000
+seconds = 540
+answer = 32000
+```
+
 | Key of `[[assistance]]` | Meaning | Default |
 | --- | --- | --- |
 | `name` | Its name in commands and receipts. The limits count everything that was ever asked under this name in the workspace | required |
-| `kind` | `stub` runs here and always says that it cannot tell. `command` is a program of yours. `messages` and `chat` are the two usual web interfaces | required |
+| `kind` | `stub` runs here and always says that it cannot tell. `command` is a program of yours. `messages` and `chat` are the two usual web interfaces. `program` is a known AI program of this computer | required |
 | `sources` | The sources whose text the model may see. A statement whose evidence lies elsewhere is not shown at all | required |
 | `purposes` | `judge` (look at the evidence of a statement), `classify` (say what a sentence is) and `trial` | required |
 | `until` | The last day in UTC, or an exact time | required |
 | `calls`, `input_tokens`, `output_tokens` | The most that may be used | required |
 | `model`, `retention` | The model, and what its provider does with the text as far as you know. The receipts repeat both | required, not for a stub |
-| `cost`, `currency`, `price_input`, `price_output` | The most that it may cost, and the price of a million tokens. Amounts stand in quotes, so that they stay exact | required, not for a stub |
+| `cost`, `currency`, `price_input`, `price_output` | The most that it may cost, and the price of a million tokens. Amounts stand in quotes, so that they stay exact | required, not for a stub. `program` does not take them |
 | `address` | The whole address that is asked, with `https`. Redirects are not followed | required for `messages` and `chat` |
 | `private` | Whether the address may belong to this computer or its network. Only then `http` is possible | `false` |
 | `key` | The name of the environment variable that holds the key. The key itself belongs into no file | none |
 | `command` | The program with its options. It starts with a whole path and lies outside of the project | required for `command` |
+| `program`, `path` | `claude` or `grok`, and the whole path of the program, outside of the project | required for `program` |
 | `words` | Names that nobody outside may read. They are taken out like secrets | none |
 | `seconds`, `answer` | The longest wait for one answer, up to 540, and its most tokens | 120, 4,096 |
 | `effort`, `cap` | `effort` is passed on. `cap` says whether a chat service calls the longest answer `max_completion_tokens` or `max_tokens` | none, `max_completion_tokens` |
@@ -843,7 +865,36 @@ A statement or piece of evidence has its `text` with at most 2,000 characters, `
 
 ### The judge
 
-`kazproof judge next CONFIG` returns one package. It writes nothing. [Let an AI agent judge](JUDGE.md) explains the work with it.
+`kazproof judge next CONFIG` returns one page. It writes nothing. [Let an AI agent judge](JUDGE.md) explains the work with it.
+
+| Field | Meaning |
+| --- | --- |
+| `on`, `left`, `after` | Whether the judge is on, how many questions wait by kind and in `total`, and how many remain after this package |
+| `package` | `null` if nothing waits. Otherwise `name`, `page`, `part` and `parts` of a long page, `files` with the letter of each page, the number of `questions`, `pages_left`, and `complete`, which is `false` if passages stand in place of whole files |
+| `text` | The package as an agent reads it, with the instructions, or without them after `--brief` |
+| `record`, `not_searched` | The command that takes the answer, and large files in which nobody looked for the closest places |
+
+`package.name` is the name of the page, `#2` for the second part of a long one, and after `@` a digest of all its sentences, the lines beside them and their numbers. The numbers count all statements of the page and of its versions in reading order, whether somebody judged them or not. So they stay the same until the page changes. `--page SOURCE/PATH` gives this page, and with `--with` up to 12 files that decide stand in it as a whole in place of those that KazProof chose. `--share 2/4` gives only pages of the second of four parts, `--kind` only pages with such a question.
+
+The answer is one object. Any other field is refused.
+
+| Field | Content |
+| --- | --- |
+| `package` | The name at the head of the package. If the page or its questions changed since, the whole answer is refused |
+| `wrong` | A list of objects with `q`, `verdict` (`contradicted`, `different` or `conflict`), `reason`, `proof`, `change`, `severity` and `cause` |
+| `supported` | A list of objects with `q` and `proof` |
+| `partial` | A list of objects with `q`, `reason`, `proof` and `parts` (`subject`, `verdict`, `reason`) |
+| `no_claim`, `undecided` | Lists of numbers |
+| `look` | Up to 12 files that decide, as `SOURCE/PATH`, which the judge needs for its `undecided` sentences. These stay open for a second round. Files that it saw already, and names that are none, count for nothing |
+| `looked` | Files as `SOURCE/PATH` that were read besides the package. An `undecided` sentence waits again if one of these or of the texts in the package changes |
+
+`q` is one number or a list. `proof` is a list of `file` and `quote`, and `line` if the words stand in the file more than once. `file` is `SOURCE/PATH` or the letter of a page. `change` is the letter or the name of the page that has to be corrected, `rule`, `code` or `none`. If a passage is missing, it is the page that lacks it. `different` can name a sentence that also stands in another entry of `wrong`. Every other sentence stands in one place.
+
+If a rule had called something a difference between two languages and no entry says `different` about its sentences, that finding is withdrawn. With two other values, `contradicted` and `conflict` confirm it as well.
+
+When no page waits any more, the package with the name `across@` and a digest holds the sentences that nothing decides, from all pages: those with the verdict `insufficient`, and those with `no_claim` and at least four words, because advice can contradict advice. `questions` is their number, `page` is empty, and `complete` is `false` if some do not stand in it. Its answer has only `package` and `wrong`, with at least two numbers in `q`, `reason`, `severity`, and `cause` if you like. The verdict is always `conflict`. A sentence that a refused entry names is asked again, and so is every sentence if an entry names none. A decision keeps in `extra.across` the `package`, and in `with` the statements that it contradicts.
+
+`--items` returns one object for each question instead, for programs. So does `--limit`.
 
 | Field | Meaning |
 | --- | --- |
@@ -853,9 +904,9 @@ A statement or piece of evidence has its `text` with at most 2,000 characters, `
 | `look`, `not_searched` | The sources with their role and folder, as seen from the project file, and large files in which nobody looked for the closest places |
 | `items` | `id`, `revision`, `kind`, `statement`, `passages`, `question` and `hint`. For two texts also `other`, for a page that lacks something `page`, and for two whole pages `pages` |
 
-`kind` is `contradiction`, `pair`, `open`, `unlinked` or `agreement`, in this order. A side has `text`, `file` as `SOURCE/PATH`, `line` or, for a file without lines, `at`, `language`, `around` with the lines beside it, `under` with the headings, `holds_for`, `occurrence`, and `speaks_to_a_model` if words in it try to give orders. A passage also has `id`, `source`, `role`, `decides`, `chosen` if the rules compared it, and `why`. `hint` tells who said what before: `rules`, `earlier` or `ai`.
+`kind` is `contradiction`, `pair`, `open`, `unlinked` or `agreement`, in this order. `across` in the counts is the last question, which no item has. A side has `text`, `file` as `SOURCE/PATH`, `line` or, for a file without lines, `at`, `language`, `around` with the lines beside it, `under` with the headings, `holds_for`, `occurrence`, and `speaks_to_a_model` if words in it try to give orders. A passage also has `id`, `source`, `role`, `decides`, `chosen` if the rules compared it, and `why`. `hint` tells who said what before: `rules`, `earlier` or `ai`.
 
-An answer has these fields. Any other one is refused.
+An answer about a single question has these fields. Any other one is refused.
 
 | Field | Content |
 | --- | --- |
@@ -869,9 +920,9 @@ An answer has these fields. Any other one is refused.
 | `looked` | For `insufficient`: the files that were read, at least one |
 | `also` | IDs of other items that get the same answer |
 
-`kazproof judge record CONFIG FILE` takes a JSON list or one object in each line, at most 4 MB, or `-` for the standard input. It returns `stored`, `unchanged`, `refused`, `left` and in `items` the `state`, `reason` and `notes` for each. If something was refused, it ends with 3, and the others are stored. A decision of the judge keeps in `extra` what the `rules` had said, `change`, `severity`, `cause`, `looked`, `notes`, and the `comparisons` that it answered. A finding about two languages has the verdict in `extra.judged`.
+`kazproof judge record CONFIG FILE` takes the answer about a page, or a JSON list or one object in each line with answers about single questions, at most 4 MB, or `-` for the standard input. It returns `stored`, `unchanged`, `refused`, `missing` with the sentences that have no answer yet, `open` with those that wait for a second round, `left`, and in `items` the `state`, `reason` and `notes` for each, for a page with `q` and `page`. If something was refused, is missing or is open, it ends with 3, and the others are stored. A decision of the judge keeps in `extra` what the `rules` had said, `change`, `severity`, `cause`, `looked`, `notes`, the `comparisons` that it answered, `versions` if two languages differ and nothing decides, and `lacks` with the pages that do not have the words. A finding about two languages has the verdict in `extra.judged`.
 
-`kazproof judge status CONFIG` returns `on`, `judged`, `waiting`, `verdicts`, `agents`, `refused`, `overruled`, `disagree`, `kept` for verdicts that do not count while the judge is off, and `evaluated`. `kazproof judge run CONFIG --permissions FILE` returns the same as `record`, with `requests`, `unclear`, `not_shown`, `stopped` and `usage`. It needs a model with the purpose `judge`.
+`kazproof judge status CONFIG` returns `on`, `judged`, `waiting`, `verdicts`, `agents`, `refused`, `overruled`, `disagree`, `kept` for verdicts that do not count while the judge is off, and `evaluated`. `kazproof judge run CONFIG --permissions FILE` returns the same as `record`, with `requests`, `unclear`, `not_shown` for the number of questions that the model did not get, `kept_back` for the names of the pages, documents and sources that were not sent, `stopped` and `usage`. It needs a model with the purpose `judge`.
 
 ### Checks of a change
 

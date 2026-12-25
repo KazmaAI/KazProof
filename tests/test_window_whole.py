@@ -106,6 +106,10 @@ class WindowTests(WindowCase, CauseCase):
     def setUp(self):
         super().setUp()
         self.home.set(person="Rana Test")
+        # No AI program of this computer is found or started. Python stands in their place, and it only says its version.
+        found = patch("kazproof.assist.known.Known.find", lambda one: sys.executable)
+        found.start()
+        self.addCleanup(found.stop)
         # A model that answers here and reaches nobody. The settings of this window lie beside the project, where no permission counts otherwise.
         apart = patch("kazproof.permissions.apart", lambda path, base: None)
         apart.start()

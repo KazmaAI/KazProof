@@ -496,7 +496,7 @@ def permit(config: Path, folders: Mapping[str, Path], permissions: Path, *, cloc
     except ValueError:
         raise InvalidInput("cannot read the permission file") from None
     ends = {x.source: ending(x.until) for x in parse_permissions(before.encode("utf-8"), project.project, base).folders if x.source in places and x.until is not None and x.until > clock()}
-    after = _without(before, places).rstrip("\n") + "\n" + "".join(_folder(k, v) + (f"until = {canonical(ends[k])}\n" if k in ends else "") for k, v in places.items())
+    after = without(before, "folder", "source", places).rstrip("\n") + "\n" + "".join(_folder(k, v) + (f"until = {canonical(ends[k])}\n" if k in ends else "") for k, v in places.items())
     allowed = parse_permissions(after.encode("utf-8"), project.project, base)
     for inside in places.values():
         if permissions.resolve().is_relative_to(inside.resolve()):
@@ -521,11 +521,11 @@ def _stands(path: Path) -> bytes | None:
         raise InvalidInput("cannot read the permission file") from None
 
 
-def _without(text: str, sources: Iterable[str]) -> str:
-    """The file without the folders of these sources. If it is written in a way that this cannot take apart, nothing is changed."""
-    kept, sources = [], set(sources)
+def without(text: str, table: str, key: str, names: Iterable[str]) -> str:
+    """A permission file without the tables of this kind that have one of these names, such as the folders of these sources. If it is written in a way that this cannot take apart, nothing is changed."""
+    kept, names = [], set(names)
     for part in re.split(r"(?m)^(?=[ \t]*\[)", text):
-        if part.lstrip().startswith("[[") and _sources_of(part) & sources:
+        if part.lstrip().startswith("[[") and _named(part, table, key) & names:
             lines = part.splitlines(keepends=True)
             last = max(n for n, x in enumerate(lines) if x.strip() and not x.lstrip().startswith("#"))
             rest = "".join(lines[last + 1:])  # Remarks behind it belong to what follows.
@@ -533,11 +533,11 @@ def _without(text: str, sources: Iterable[str]) -> str:
         kept.append(part)
     left = "".join(kept)
     wanted = tomllib.loads(text)
-    if "folder" in wanted:
-        wanted["folder"] = [x for x in wanted["folder"] if x["source"] not in sources]
+    if table in wanted:
+        wanted[table] = [x for x in wanted[table] if x[key] not in names]
     found = _loaded(left)
-    if found is None or {"folder": [], **found} != {"folder": [], **wanted}:
-        raise InvalidInput("this permission file is written in a way that only you can change. Write the folders into it yourself")
+    if found is None or {table: [], **found} != {table: [], **wanted}:
+        raise InvalidInput("this permission file is written in a way that only you can change. Open it and change it yourself")
     return left
 
 
@@ -548,6 +548,6 @@ def _loaded(text: str) -> dict | None:
         return None
 
 
-def _sources_of(part: str) -> set[str]:
-    rows = (_loaded(part) or {}).get("folder")
-    return {x["source"] for x in rows if isinstance(x.get("source"), str)} if isinstance(rows, list) else set()
+def _named(part: str, table: str, key: str) -> set[str]:
+    rows = (_loaded(part) or {}).get(table)
+    return {x[key] for x in rows if isinstance(x.get(key), str)} if isinstance(rows, list) else set()

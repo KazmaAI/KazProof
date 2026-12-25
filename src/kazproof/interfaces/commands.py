@@ -4,12 +4,13 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judge_queue, judge_run, judge_seen, judging, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tongues, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judge_code, judge_queue, judge_run, judge_seen, judging, keeping, listing, observing, overview, permitting, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tongues, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
+from ..assist import known
 from ..domain import records as r
 from ..domain.errors import InvalidInput, NotPermitted
 from ..domain.people import person
-from ..permissions import load_permissions
+from ..permissions import EFFORTS, load_permissions
 from ..project import load_project
 from ..report.view import SINCE
 from ..storage.database import explaining
@@ -80,7 +81,7 @@ def _spoken(value: str) -> tuple[str, str, str]:
     document, _, tag = value.rpartition("=")
     source, _, path = document.partition("/")
     if not (source and path and tag):
-        raise argparse.ArgumentTypeError(f"expected SOURCE/PATH=LANGUAGE, not {value}")
+        raise InvalidInput(f"expected SOURCE/PATH=LANGUAGE, not {value}")
     return source, path, tag
 
 
@@ -455,13 +456,18 @@ def register(commands) -> None:
     _decided(cmd)
 
     group = commands.add_parser("judge", help="let an AI agent judge what the rules find, with proof that is checked", description="let an AI agent judge what the rules find, with proof that is checked").add_subparsers(dest="action", required=True)
-    cmd = _add(group, "next", "hand out the next package: statements of one page with everything that could decide them, the gravest first",
-               lambda a: judging.ahead(a.config, limit=a.limit, kind=a.kind, typed=_typed(a), state_dir=a.state_dir))
-    cmd.add_argument("--limit", type=int, default=judging.SHOWN, metavar="N", help=f"items of one package, at most {judging.MOST}. Default is {judging.SHOWN}")
-    cmd.add_argument("--kind", choices=judge_queue.KINDS, help="only this kind. contradiction: rules say it is wrong. pair: two texts differ. open: no rule could decide. unlinked: nothing was found that decides it. agreement: rules say it is right")
+    cmd = _add(group, "next", "hand out the next package: one page with its versions in other languages, what decides, and its sentences as a numbered list, the gravest page first",
+               lambda a: judging.ahead(a.config, limit=judging.SHOWN if a.limit is None else a.limit, kind=a.kind, typed=_typed(a), state_dir=a.state_dir) if a.items or a.limit is not None else judging.page(a.config, kind=a.kind, share=a.share, brief=a.brief, only=a.page, files=a.files, typed=_typed(a), state_dir=a.state_dir))
+    cmd.add_argument("--share", metavar="K/N", help="only pages of the K-th of N parts, such as 2/4, for several agents side by side. The parts stay the same while others judge")
+    cmd.add_argument("--brief", action="store_true", help="without the instructions, for an agent that has read them")
+    cmd.add_argument("--page", metavar="SOURCE/PATH", help="only this page, whatever comes first")
+    cmd.add_argument("--with", dest="files", nargs="+", metavar="SOURCE/PATH", help=f"for --page: these files of ALL FILES as a whole in place of those that KazProof chose, at most {judge_code.AGAIN}")
+    cmd.add_argument("--items", action="store_true", help="for programs: one object for each question with everything beside it, instead of the page as one text")
+    cmd.add_argument("--limit", type=int, metavar="N", help=f"for programs: questions of one package, at most {judging.MOST}. Default is {judging.SHOWN}")
+    cmd.add_argument("--kind", choices=judge_queue.KINDS, help="only this kind. contradiction: rules say it is wrong. pair: two texts differ. open: no rule could decide. unlinked: nothing was found that decides it. agreement: rules say it is right. across: which undecided sentences contradict each other, after everything else")
     cmd = _add(group, "record", "check the answers of an agent and keep those that stand up to it. Repeating a file changes nothing",
                lambda a: judging.record(a.config, a.file, answers=a.answers, agent=a.agent, state_dir=a.state_dir))
-    rest = cmd.add_argument("file", type=Path, nargs="?", help="file with the answers as JSON, one object in each line or a list. - reads the standard input")
+    rest = cmd.add_argument("file", type=Path, nargs="?", help="file with the answer about the page as JSON, or with one object for each question. - reads the standard input")
     cmd.set_defaults(rest=rest)
     cmd.add_argument("--answers", metavar="JSON", help="the answers themselves instead of a file")
     cmd.add_argument("--agent", default=judging.AGENT, metavar="NAME", help="name of the agent and model that judged, for the history")
@@ -470,10 +476,26 @@ def register(commands) -> None:
     cmd.add_argument("--which", choices=judge_seen.KINDS, default="wrong", help="only answers of this kind. disagree is where the rules had said the opposite, and overruled where a person did. Default is wrong")
     cmd.add_argument("--skip", type=int, default=0, metavar="N", help="causes before this part of the list")
     cmd.add_argument("--limit", type=int, default=judge_seen.SHOWN, metavar="N", help=f"causes in this part, at most {judge_seen.MOST}. Default is {judge_seen.SHOWN}")
-    cmd = _add(group, "run", "let a permitted model judge. It gets the same packages, and its answers pass the same checks",
-               lambda a: judge_run.run(a.config, permissions=a.permissions, provider=a.provider, limit=a.limit, kind=a.kind, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
+    _add(group, "programs", "list the AI programs of this computer that can judge. Nothing is sent", lambda a: permitting.programs(), config=False)
+    cmd = _add(group, "allow", "let an AI program of this computer judge this project, and say what it may see and how much it may use. Nothing is sent yet", lambda a: permitting.allow(a.config, program=a.program, model=a.model, effort=a.effort, requests=a.requests, until=a.until, sources=a.source, hide=a.hide,
+                                                                                                                                                            permissions=a.permissions or _own_place(a.config), state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("--program", required=True, choices=known.NAMES, help="the program, as kazproof judge programs names it")
+    cmd.add_argument("--model", metavar="NAME", help="the model. Default is the first one that kazproof judge programs names")
+    cmd.add_argument("--effort", choices=EFFORTS, help="how long the model thinks. More takes longer and uses more of your plan")
+    cmd.add_argument("--requests", type=_most, default=permitting.REQUESTS, metavar="N", help=f"most requests from now on. Each one holds one page, and a page with code can need a second one. Default is {permitting.REQUESTS}")
+    cmd.add_argument("--until", metavar="DATE", help=f"the last day, such as 2027-08-31. Default is {permitting.DAYS} days from now")
+    cmd.add_argument("--source", action="append", default=[], metavar="NAME", help="a source that it may see, repeatable. Default is every source of the project")
+    cmd.add_argument("--hide", action="append", default=[], metavar="WORD", help="a name that nobody outside may read, repeatable. It is taken out of every text")
+    _permissions(cmd, "the permission file to write. Default is the one that the window uses for this project. Everything else in it stays")
+    cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who allows it")
+    cmd = _add(group, "forbid", "take the permission of such a program back. What it judged is kept", lambda a: permitting.forbid(a.config, program=a.program, permissions=a.permissions or _own_place(a.config)))
+    cmd.add_argument("--program", required=True, choices=known.NAMES, help="the program")
+    _permissions(cmd, "the permission file to change. Default is the one that the window uses for this project")
+    cmd = _add(group, "run", "let a permitted model judge. It gets the same pages, and its answers pass the same checks",
+               lambda a: judge_run.run(a.config, permissions=_own_permission(a), provider=a.provider, limit=a.limit, jobs=a.jobs, kind=a.kind, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
     _assistance(cmd, purpose=False)
-    cmd.add_argument("--limit", type=_most, default=judge_run.REQUESTS, metavar="N", help=f"most requests of this run. Each one holds a few questions. Default is {judge_run.REQUESTS}")
+    cmd.add_argument("--limit", type=_most, default=judge_run.REQUESTS, metavar="N", help=f"most pages of this run. A page with code can need a second request, and one more at the end compares all pages. Default is {judge_run.REQUESTS}")
+    cmd.add_argument("--jobs", type=int, default=judge_run.JOBS, metavar="N", help=f"requests at the same time, at most {judge_run.MOST_JOBS}. The limits of the permission hold for all of them together. Default is {judge_run.JOBS}")
     cmd.add_argument("--kind", choices=judge_queue.KINDS, help="only this kind")
     cmd.add_argument("--dry-run", action="store_true", help="show word by word what would be sent. Nothing is")
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="who runs this, for the history")
@@ -757,9 +779,9 @@ def register(commands) -> None:
     cmd.add_argument("--edit", metavar="JSON", help="show what a change would cover, without writing. The form is the one of settings change")
     cmd.add_argument("--was", metavar="DIGEST", help="only if the project file still has this digest")
     cmd.add_argument("--dry-run", action="store_true", help="with --take or --none, check everything without writing")
-    cmd = _add(group, "languages", "show documents that KazProof took for another language than theirs, and with which main language most pages find their counterpart", lambda a: tongues.languages(a.config, permissions=a.permissions, state_dir=a.state_dir, read=a.read, main=a.main, order=a.order, was=a.was, dry_run=a.dry_run))
+    cmd = _add(group, "languages", "show documents that KazProof took for another language than theirs, and with which main language most pages find their counterpart", lambda a: tongues.languages(a.config, permissions=a.permissions, state_dir=a.state_dir, read=[_spoken(x) for x in a.read], main=a.main, order=a.order, was=a.was, dry_run=a.dry_run))
     _permissions(cmd, "says where the folders outside of the project lie")
-    cmd.add_argument("--read", action="append", default=[], type=_spoken, metavar="SOURCE/PATH=TAG", help="read this document in this language from now on, repeatable. This changes the project file")
+    cmd.add_argument("--read", action="append", default=[], metavar="SOURCE/PATH=TAG", help="read this document in this language from now on, repeatable. This changes the project file")
     cmd.add_argument("--main", metavar="TAG", help="make this the main language, in which every document without a sign is read. The former one keeps the documents whose names tell it. This changes the project file too")
     cmd.add_argument("--order", action="append", default=[], metavar="TAG", help="with --main: all languages of the project, if some are new or leave, repeatable")
     cmd.add_argument("--was", metavar="DIGEST", help="only if the project file still has this digest")
@@ -821,6 +843,20 @@ def _mark_decisions(group) -> None:
 
 def _worded(cmd: argparse.ArgumentParser) -> None:
     cmd.add_argument("--in", dest="words", choices=prompting.LANGUAGES, default="en", help="language of the prompt. The agent answers in the language of the person")
+
+
+def _own_place(project: Path) -> Path:
+    """Where the window keeps what this person allows this project."""
+    from .window import home
+    return home.Home(home.folder()).permissions_place(project)
+
+
+def _own_permission(args: argparse.Namespace) -> Path | None:
+    if place := args.permissions or (own if (own := _own_place(args.config)).is_file() else None):
+        return place
+    if load_project(args.config, state_dir=args.state_dir).judge:
+        raise NotPermitted(permitting.NOBODY)
+    return None  # The run says that the judge is off.
 
 
 def _prompt_work(args: argparse.Namespace) -> Outcome:

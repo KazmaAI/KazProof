@@ -1,32 +1,34 @@
-"""Ask a permitted model for verdicts. It gets the same packages as any other agent, its answers pass the same checks, and what it costs passes the same limits as every request to a model."""
+"""Ask a permitted model for verdicts. It gets the same page as any other agent, its answers pass the same checks, and what it costs passes the same limits as every request to a model."""
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
+import itertools
 from pathlib import Path
+import queue as queues
+import threading
+import time
 from typing import Any
 
-from ..assist import tasks
-from ..assist.contract import Question
-from ..domain.errors import Cancelled, Conflict
+from ..assist.contract import Provider, Question, Reply
+from ..domain.errors import Cancelled, Conflict, InvalidInput
 from ..domain.wire import digest
 from ..permissions import Assistance
 from ..project import Project, load_project
-from ..storage.store import Clock, Store, system_clock
-from . import judge_answers, judge_queue, judge_texts
-from .asking import ask, interrupted, prepare, provider_for, totals
+from ..storage.store import Clock, RunHandle, Store, system_clock
+from . import judge_across, judge_answers, judge_package, judge_queue, judge_reading, judge_sheets, judge_texts
+from .asking import ENDING, Asked, Sent, begin, cancelled, finish, interrupted, prepare, provider_for, totals
 from .assisting import TOLD, _told, allowed
 from .auditing import assessor
 from .following import last_evaluation
+from .judge_across import Together
+from .judge_package import Package
 from .judging import OFF, recorded
 from .outcome import Outcome, count
+from .waiting import NAP
 from .workspace import open_store
 
-REQUESTS, AT_ONCE = 20, 5  # of one run, and items of one request
-ALONE = """
-You get nothing but this message, so you cannot open other files. Judge with the passages that you see, and quote only from them. If they do not decide an item, say insufficient, and if you cannot tell at all, say unclear. Leave "looked" empty, and give 0 as the line of a text without one.
-"""
-SIDE = ("text", "file", "line", "at", "language", "around", "under", "holds_for")
-PASSAGE = ("id", "text", "file", "line", "at", "role", "decides", "why", "language", "around", "under")
+REQUESTS, JOBS, MOST_JOBS = 100, 4, 16  # pages of one run, and requests at the same time
 
 
 def _text(told: str) -> dict[str, Any]:
@@ -41,119 +43,267 @@ def _list(items: Mapping[str, Any]) -> dict[str, Any]:
     return {"type": "array", "items": items}
 
 
-SCHEMA = _object(answers=_list(_object(
-    id=_text("The id of the item, such as Q1"), reason=_text("Why, in one or two plain sentences"), verdict={"type": "string", "enum": [*judge_answers.VERDICTS, tasks.UNCLEAR]},
-    proof=_list(_object(file=_text("The file of the passage"), line={"type": "integer", "description": "Its line, or 0"}, quote=_text("Exact words of the passage or of the lines around it"))), change={"type": "string", "enum": list(judge_answers.CHANGES)},
-    severity={"type": "string", "enum": [*judge_answers.r.SEVERITIES, "none"]}, cause=_text("Why it is wrong, in a few words, or nothing"), parts=_list(_object(subject=_text("Words of the sentence"), verdict={"type": "string", "enum": list(judge_answers.STATEMENT)}, reason=_text("Why"))))))
+_NAMES = _list(_text("The number of a sentence, such as Q1"))
+_PROOF = _list(_object(file=_text("The file, or the letter of a page"), line={"type": "integer", "description": "Its line if the words stand there more than once, or 0"}, quote=_text("Exact words of the file")))
+SCHEMA = _object(
+    package=_text("The name at the head of the package"),
+    wrong=_list(_object(q=_NAMES, reason=_text("Why, in one plain sentence"), verdict={"type": "string", "enum": list(judge_reading.WRONG)}, proof=_PROOF, change=_text("The letter of the page that has to be corrected, or rule, code or none"),
+                        severity={"type": "string", "enum": list(judge_answers.r.SEVERITIES)}, cause=_text("Why it is wrong, in a few words, or nothing"))),
+    supported=_list(_object(q=_NAMES, proof=_PROOF)),
+    partial=_list(_object(q=_NAMES, reason=_text("Why, in one plain sentence"), proof=_PROOF, parts=_list(_object(subject=_text("Words of the sentence"), verdict={"type": "string", "enum": list(judge_answers.STATEMENT)}, reason=_text("Why"))))),
+    no_claim=_NAMES, undecided=_NAMES)
 
 
-def question(items: Iterable[Mapping[str, Any]]) -> Question:
-    """One package without anything that only a workspace understands. Items are named Q1, Q2 and so on in this order."""
-    shown, names = [], []
-    for n, item in enumerate(items, 1):
-        side = lambda x: {k: x[k] for k in SIDE if x.get(k)}  # noqa: E731
-        names.append(item["statement"]["occurrence"] or item["id"])
-        shown.append({"id": f"Q{n}", "question": item["question"], "statement": side(item["statement"]), **({"other": side(item["other"])} if "other" in item else {}), "passages": [{k: p[k] for k in PASSAGE if p.get(k) or k == "decides"} for p in item["passages"]], "hint": item["hint"]})
-    nothing = {"answers": [{"id": x["id"], "reason": "This provider knows nothing.", "verdict": tasks.UNCLEAR, "proof": [], "change": "none", "severity": "none", "cause": "", "parts": []} for x in shown]}
-    return Question("judge", judge_texts.INSTRUCTIONS + ALONE, {"items": shown}, SCHEMA, nothing, tuple(names))
+LAST = _object(
+    package=_text("The name at the head of the sentences"),
+    wrong=_list(_object(q=_NAMES, reason=_text("Why, in one plain sentence"), verdict={"type": "string", "enum": ["conflict"]}, severity={"type": "string", "enum": list(judge_answers.r.SEVERITIES)})))
 
 
-def _seen(item: dict[str, Any], rule: Assistance) -> dict[str, Any] | None:
-    """The item as this model may see it, or nothing if its own sentence is not permitted. A text that speaks to a model is not sent at all."""
-    sides = [item["statement"], *([item["other"]] if "other" in item else [])]
-    if any(x["file"].partition("/")[0] not in rule.sources or "speaks_to_a_model" in x for x in sides) or item["kind"] == "open" and "pages" in item:
-        return None  # Two whole pages cannot be judged from a package either.
-    passages = [p for p in item["passages"] if p["source"] in rule.sources and "speaks_to_a_model" not in p]
-    hidden = len(passages) < len(item["passages"])
-    return {**item, "passages": passages, **({"hint": {**item["hint"], "why": ""}} if hidden else {})}  # The words of a rule can quote what may not be sent.
+def question(package: Package | Together) -> Question:
+    """One page as a request, or all undecided sentences. The names of records stay here."""
+    if isinstance(package, Together):
+        return Question("judge", judge_texts.ACROSS, judge_across.told(package, instructions=""), LAST, {"package": package.name, "wrong": []}, tuple(o.id for o in package.shown), tuple(package.texts), True)
+    nothing = {"package": package.name, "wrong": [], "supported": [], "partial": [], "no_claim": [], "undecided": []}
+    schema = SCHEMA
+    if package.can_ask:
+        nothing["look"], schema = [], _object(**SCHEMA["properties"], look=_list(_text("A file of ALL FILES")))
+    return Question("judge", f"{judge_texts.sheet(package.program, package.can_ask)}\n{judge_texts.LONELY}\n", judge_package.told(package, brief=True), schema, nothing, tuple(q.occurrence.id if q.occurrence is not None else q.hung[0].wait for q in package.asked), tuple(package.texts), True)
 
 
-def _answers(data: Mapping[str, Any], items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
-    """In the form of every other agent, and the items about which the model could not tell."""
-    named, rows, unsure = {f"Q{n}": x for n, x in enumerate(items, 1)}, [], []
-    for said in data["answers"]:
-        item = named.pop(said["id"], None)
-        if item is None:
-            continue
-        if said["verdict"] == tasks.UNCLEAR:
-            unsure.append(item["id"])
-            continue
-        looked = list(dict.fromkeys(x["file"] for x in (*item["passages"], item["statement"]))) if said["verdict"] == "insufficient" else []
-        rows.append({"id": item["id"], "revision": item["revision"], "verdict": said["verdict"], "reason": said["reason"], "proof": [{"file": p["file"], "quote": p["quote"], **({"line": p["line"]} if p["line"] > 0 else {})} for p in said["proof"]],
-                     "change": said["change"], "severity": "" if said["severity"] == "none" else said["severity"], "cause": said["cause"][:300], "parts": said["parts"], "looked": looked})
-    return rows, [*unsure, *(x["id"] for x in named.values())]
+def _answer(data: Mapping[str, Any], package: Package | Together) -> dict[str, Any]:
+    """In the form of every other agent. The name of the package is ours, whatever the model made of it."""
+    if isinstance(package, Together):
+        return {**data, "package": package.name}
+    def lined(proof: Any) -> Any:
+        return {k: v for k, v in proof.items() if k != "line" or type(v) is not int or v > 0} if isinstance(proof, Mapping) else proof  # 0 is no line.
+    entry = lambda x: {**x, "proof": [lined(p) for p in x["proof"]]} if isinstance(x, Mapping) and isinstance(x.get("proof"), (list, tuple)) else x  # noqa: E731
+    return {**data, "package": package.name, **{k: [entry(x) for x in data[k]] for k in ("wrong", "supported", "partial") if isinstance(data.get(k), (list, tuple))}}
 
 
-def _package(store: Store, project: Project, rule: Assistance, moment: str, kind: str | None, known: set[str]) -> tuple[list[dict[str, Any]], int]:
-    """The next items that this model may see and was not asked about in this run, and how many had to be left out."""
-    maker, left_out = judge_queue.Maker(store, project, assessor(store, project, moment)), 0
-    while True:
-        found = [w for w in judge_queue.queue(store) if w.id not in known]
-        chosen, _ = judge_queue.package(store, found, kind, AT_ONCE)
-        if not chosen:
-            return [], left_out
-        known.update(w.id for w in chosen)
-        items = [x for w in chosen if (x := _seen(maker.make(w), rule)) is not None]
-        left_out += len(chosen) - len(items)
-        if items:
-            return items, left_out
+@dataclass
+class _Pages:
+    """The pages that this model may see, the gravest first. Each comes once in a run."""
+
+    store: Store
+    project: Project
+    rule: Assistance
+    moment: str
+    kind: str | None
+    left_out: set[str] = field(default_factory=set)  # questions that it may not see
+    kept_back: dict[str, None] = field(default_factory=dict)  # pages, documents and sources of these pages that it does not get
+    book: judge_sheets.Book | None = None
+    compared: set[str] = field(default_factory=set)  # statements that were compared across the pages in this run
+
+    def second(self, package: Package, names: Collection[str], files: Iterable[str]) -> Package | None:
+        """The undecided sentences of a page once more, with the files that the model asked for."""
+        writer = judge_package.Writer(self.book, judge_queue.queue(self.store))
+        found = writer.write(package.sheet, package.part, sources=self.rule.sources, guarded=True, files=[tuple(x.split("/", 1)) for x in files], only=names)
+        found.before, found.can_ask = package.look, False
+        return found if found.asked and (found.whole or found.places) else None
+
+    def last(self) -> Together | None:
+        """The question across all pages, when nothing else waits. Each statement is asked once in a run, whatever became of the answer."""
+        if self.kind not in (None, judge_queue.ACROSS) or not any(w.id == judge_queue.ACROSS for w in judge_queue.queue(self.store)):
+            return None
+        package = judge_across.build(self.store, sources=self.rule.sources, guarded=True)
+        if package is None or package.asked <= self.compared:
+            self.left_out |= judge_queue.undecided(self.store)[1] - self.compared
+            return None
+        self.compared |= package.asked
+        return package
+
+    def __iter__(self) -> Iterator[Package]:
+        maker = judge_queue.Maker(self.store, self.project, assessor(self.store, self.project, self.moment))
+        book = self.book = judge_sheets.Book(self.store, self.project, maker)
+        found = judge_queue.queue(self.store)
+        names = judge_package.Writer(book, found).pages(w for w in found if self.kind in (None, w.kind))
+        for name in names:
+            for part in range(len(book.sheet(name).parts)):
+                writer = judge_package.Writer(book, judge_queue.queue(self.store))  # Others can have judged it meanwhile.
+                if part not in writer.ready(name):
+                    continue
+                everything = writer.write(book.sheet(name), part)
+                package = writer.write(book.sheet(name), part, sources=self.rule.sources, guarded=True)
+                self.left_out |= everything.waits - package.waits
+                self.kept_back |= dict.fromkeys(package.kept_back)
+                if package.asked:
+                    yield package
 
 
-def run(config: Path, *, permissions: Path | None, provider: str | None = None, limit: int = REQUESTS, kind: str | None = None, dry_run: bool = False, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
+@dataclass
+class _Work:
+    package: Package | Together
+    ordinal: int
+    question: Question
+    provider: Provider | None = None
+    sent: Sent | None = None
+    tries: int = 0
+    due: float = 0.0  # when a busy provider can be asked again
+
+
+class _Pool:
+    """Requests at the same time. Threads only wait for the provider. Everything else happens here, one after the other."""
+
+    def __init__(self, store: Store, project: Project, rule: Assistance, run: RunHandle, *, jobs: int, limit: int, actor: str, pages: _Pages):
+        self.pages, self.numbers = pages, itertools.count(1)
+        self.shared: Provider | None = None  # one that takes several requests at the same time, and that counts how many of them failed
+        self.store, self.project, self.rule, self.run, self.jobs, self.limit, self.actor = store, project, rule, run, jobs, limit, actor
+        self.came: queues.Queue[tuple[_Work, Reply]] = queues.Queue()
+        self.running: list[_Work] = []
+        self.told: list[dict[str, Any]] = []
+        self.unsure: list[str] = []
+        self.asked, self.stopped, self.ended = 0, "", False
+
+    def go(self, pages: Iterator[Package]) -> None:
+        """All pages, and when every answer about them is there, the question across them."""
+        again: list[_Work] = []
+        ordinal, held, full = 0, None, False
+        while True:
+            while not self.ended and not full and len(self.running) < self.jobs:
+                work = next((x for x in again if x.due <= time.monotonic()), None)
+                if work is not None:
+                    again.remove(work)
+                elif held is not None:
+                    work, held = held, None
+                elif ordinal < self.limit and (package := next(pages, None)) is not None:
+                    ordinal += 1
+                    work = _Work(package, next(self.numbers), question(package))
+                else:
+                    break
+                if not self._send(work):
+                    held, full = work, True  # An answer that is still to come can use less than was taken from the limits for it.
+            if self.ended:
+                again, held = [], None
+            if not self.running and not again and held is None:
+                if self.ended or ordinal >= self.limit or (package := self.pages.last()) is None:
+                    return
+                ordinal, held = ordinal + 1, _Work(package, next(self.numbers), question(package))
+                continue
+            if (done := self._next()) is not None:
+                full = False
+                if (work := self._store(*done)) is not None:
+                    again.append(work)
+
+    def _send(self, work: _Work) -> bool:
+        sent = begin(self.store, self.run, self.rule, self.project.permissions.digest, work.question, ordinal=work.ordinal, actor=self.actor)
+        if isinstance(sent, Asked):
+            if sent.status == "limit" and self.running:
+                return False
+            self._nothing(work, sent)
+            return True
+        work.sent, work.provider, work.tries = sent, self.shared or provider_for(self.rule), work.tries + 1
+        self.shared = work.provider if getattr(work.provider, "several", False) else None
+        self.asked += work.tries == 1
+        self.running.append(work)
+        threading.Thread(target=self._call, args=(work, work.provider, sent), daemon=True).start()
+        return True
+
+    def _call(self, work: _Work, provider: Provider, sent: Sent) -> None:
+        try:
+            reply = provider.ask(sent.request)
+        except BaseException as error:  # noqa: BLE001 - the thread that waits is told
+            reply = Reply("failed", detail=f"the provider broke off ({type(error).__name__})", final=True)
+        self.came.put((work, reply))
+
+    def _next(self) -> tuple[_Work, Reply] | None:
+        """An answer, or nothing for a moment. A stop ends every request, and what had been answered is kept."""
+        try:
+            if cancelled():
+                raise KeyboardInterrupt
+            return self.came.get(timeout=NAP)
+        except queues.Empty:
+            return None
+        except KeyboardInterrupt:
+            self._stop()
+            raise Cancelled(f"stopped after {count(self.asked, 'request')}, the verdicts so far are kept") from None
+
+    def _stop(self) -> None:
+        for work in self.running:
+            work.provider.stop()
+        until = time.monotonic() + ENDING
+        while self.running:
+            try:
+                work, reply = self.came.get(timeout=max(0.0, until - time.monotonic()))
+            except queues.Empty:
+                break
+            self._store(work, reply if reply.status == "answered" else replace(reply, status="cancelled", detail="stopped by the operator"))
+        for work in list(self.running):
+            self._store(work, Reply("cancelled", detail="stopped by the operator"))
+
+    def _store(self, work: _Work, reply: Reply) -> _Work | None:
+        """The receipt and the verdicts in one step, so that nothing is paid for twice. The work comes back if a busy provider wants to be asked again."""
+        self.running.remove(work)
+        last = work.tries > 1 or self.ended
+        told: list[dict[str, Any]] = []
+        try:
+            with self.store.together():
+                asked, wait = finish(self.store, self.rule, work.sent, reply, actor=self.actor, last=last)
+                if asked.status == "answered":
+                    told = judge_answers.keep(self.store, self.project, [_answer(asked.data, work.package)], f"{self.rule.name}: {self.rule.model}", package=work.package, joined=True)
+        except (Conflict, InvalidInput) as error:  # What was judged is not what stands there now. The receipt is kept all the same.
+            asked, wait = finish(self.store, self.rule, work.sent, reply, actor=self.actor, last=True)
+            self.ended, self.stopped, told = True, str(error), []
+        if wait is not None:
+            work.due = time.monotonic() + wait
+            return work
+        if (names := {x["q"] for x in told if x["state"] == "open"}) and not self.ended and (package := self.pages.second(work.package, names, next(x["look"] for x in told if x["state"] == "open"))) is not None:
+            self.told += [x for x in told if x["state"] != "open"]
+            return _Work(package, next(self.numbers), question(package))
+        self.told += told
+        if asked.status != "answered" or asked.final:
+            self._nothing(work, asked)
+        return None
+
+    def _nothing(self, work: _Work, asked: Asked) -> None:
+        if asked.status in TOLD:
+            self.unsure += work.question.items
+            self.stopped = TOLD[asked.status].format(asked.detail or "no reason was given")
+        if asked.final:
+            self.stopped, self.ended = asked.detail, True
+
+
+def run(config: Path, *, permissions: Path | None, provider: str | None = None, limit: int = REQUESTS, jobs: int = JOBS, kind: str | None = None, dry_run: bool = False, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
     """Each answer is kept at once, so whatever stops the run loses nothing."""
+    if not 1 <= jobs <= MOST_JOBS:
+        raise InvalidInput(f"--jobs expects a number from 1 to {MOST_JOBS}")
     project = load_project(config, state_dir=state_dir, permissions=permissions)
     if not project.judge:
         raise Conflict(OFF)
     rule = allowed(project, provider, "judge", clock)
-    told: list[dict[str, Any]] = []
-    unsure: list[str] = []
-    known: set[str] = set()
-    shown, stopped, asked, left_out = [], "", 0, 0
+    shown: list[dict[str, Any]] = []
+    pool = None
     with open_store(project, readonly=dry_run, clock=clock) as store:
-        moment = last_evaluation(store)["moment"]
+        pages = _Pages(store, project, rule, last_evaluation(store)["moment"], kind)
+        each = iter(pages)
         before = {u.ref for u in store.heads("usage")}
-        work = None
-        for ordinal in range(1, limit + 1):
-            items, closed = _package(store, project, rule, moment, kind, known)
-            left_out += closed
-            if not items:
-                break
-            request = question(items)
-            if dry_run:
-                prepared, redactor, withheld = prepare(rule, request)
-                shown.append({"items": [x["id"] for x in items], "withheld": withheld, "instructions": prepared.instructions, "material": prepared.material, "redacted": dict(sorted(redactor.counts.items()))})
-                continue
-            if work is None:
-                work = store.start_run("assist", digest(["judge", rule.name, store.last_event()[0]]), owner=actor)
-                interrupted(store, actor=actor)
-                client = provider_for(rule)
-            answer = ask(store, work, rule, project.permissions.digest, client, request, ordinal=ordinal, actor=actor)
-            if answer.status == "cancelled":
-                work.finish("cancelled", {"asked": asked})
-                raise Cancelled(f"stopped after {count(asked, 'request')}, the verdicts so far are kept")
-            asked += answer.status != "limit"
-            if answer.status == "answered":
-                rows, silent = _answers(answer.data, items)
-                unsure += silent
-                told += judge_answers.keep(store, project, rows, f"{rule.name}: {rule.model}") if rows else []
-            elif answer.status in TOLD:
-                unsure += [x["id"] for x in items]
-                stopped = TOLD[answer.status].format(answer.detail or "no reason was given")
-            if answer.final:
-                stopped = answer.detail
-                break
-        if work is not None:
-            work.finish("completed", {"asked": asked, **({"stopped": stopped} if stopped else {})})
+        first = None if dry_run else next(each, None)
+        ready = first is not None or not dry_run and any(w.id == judge_queue.ACROSS for w in judge_queue.queue(store))
+        for package in itertools.islice(itertools.chain(each, (x for x in [pages.last()] if x is not None)), limit) if dry_run else ():
+            prepared, redactor, withheld = prepare(rule, question(package))
+            shown.append({"package": package.name, "items": sorted(package.waits), "questions": len(package.shown) if isinstance(package, Together) else len(package.asked), "withheld": withheld, "instructions": prepared.instructions, "material": prepared.material, "redacted": dict(sorted(redactor.counts.items()))})
+        if ready:
+            work = store.start_run("assist", digest(["judge", rule.name, store.last_event()[0]]), owner=actor)
+            interrupted(store, actor=actor)
+            pool = _Pool(store, project, rule, work, jobs=jobs, limit=limit, actor=actor, pages=pages)
+            try:
+                pool.go(itertools.chain([first], each) if first is not None else each)
+            except Cancelled:
+                work.finish("cancelled", {"asked": pool.asked})
+                raise
+            work.finish("completed", {"asked": pool.asked, **({"stopped": pool.stopped} if pool.stopped else {})})
         used = totals([u for u in store.heads("usage") if u.ref not in before and u.provider == rule.name]).get(rule.name) if not dry_run else None
         left = judge_queue.counted(judge_queue.queue(store))
+    left_out = len(pages.left_out)
     about = [f"{count(left_out, 'question')} not shown to {rule.name}, because the permission does not name the source, or because a text speaks to a model. An agent or a person looks at them"] if left_out else []
+    kept_back = list(pages.kept_back)
+    about += [f"Left out and not sent: {', '.join(kept_back[:20])}" + (f" and {len(kept_back) - 20} more" if len(kept_back) > 20 else "")] if kept_back else []
     if dry_run:
         lines = [f"{count(len(shown), 'request')} would go to {rule.name} ({rule.model}). Nothing was sent", *about, *(["", "Instructions", *shown[0]["instructions"].splitlines()] if shown else [])]
-        lines += [y for x in shown for y in ("", f"Not sent, it holds {x['withheld']}" if x["withheld"] else f"Request about {', '.join(x['items'])}", *([] if x["withheld"] else x["material"].splitlines()))]
-        return Outcome("judge run", {"provider": rule.name, "model": rule.model, "dry_run": True, "requests": shown, "not_shown": left_out, "left": left}, lines)
-    outcome = recorded("judge run", told, left, f"{rule.name}: {rule.model}", provider=rule.name, model=rule.model, simulated=rule.simulated, requests=asked, unclear=unsure, not_shown=left_out, stopped=stopped or None, usage=used)
+        lines += [y for x in shown for y in ("", f"Not sent, it holds {x['withheld']}: {x['package']}" if x["withheld"] else f"Request about {x['package']}", *([] if x["withheld"] else x["material"].splitlines()))]
+        return Outcome("judge run", {"provider": rule.name, "model": rule.model, "dry_run": True, "requests": shown, "not_shown": left_out, "kept_back": kept_back, "left": left}, lines)
+    asked, unsure, stopped = (pool.asked, pool.unsure, pool.stopped) if pool is not None else (0, [], "")
+    outcome = recorded("judge run", pool.told if pool is not None else [], left, f"{rule.name}: {rule.model}", provider=rule.name, model=rule.model, simulated=rule.simulated, requests=asked, unclear=unsure, not_shown=left_out, kept_back=kept_back, stopped=stopped or None, usage=used)
     outcome.lines = [f"Asked {rule.name} ({rule.model}) with {count(asked, 'request')}" if asked else "Nothing was asked", *outcome.lines, *([f"{count(len(unsure), 'question')} without a usable answer"] if unsure else []), *about, *([f"Stopped: {stopped}"] if stopped else []), *([_told(rule.name, used)] if used else []),
                      *(["No model gave these answers"] if rule.simulated else [])]
     outcome.status = "incomplete" if stopped else outcome.status
     return outcome
-

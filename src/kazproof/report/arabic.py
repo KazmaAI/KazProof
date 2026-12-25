@@ -200,6 +200,7 @@ _PATTERNS: tuple[tuple[str, str, tuple[Callable[[str], str | None], ...]], ...] 
     (r"Correct the page that is wrong, or confirm that both say the same\.", "صحّح الصفحة الخاطئة، أو أكّد أن الصفحتين تقولان الشيء نفسه.", ()),
     (r"(\S.*?) says the same\. Nobody confirmed that both speak of the same thing\.", "يقول {} الشيء نفسه. ولم يؤكد أحد أن العبارتين عن الشيء نفسه.", (_same,)),
     (r"Correct both pages\. Neither says the same as (.+), which decides\.", "صحّح الصفحتين. كلتاهما لا تقول ما يقوله المرجع {}.", (_same,)),
+    (r"Add to (.+?) what (.+?) says\. (.+)", "أضف إلى {} ما تقوله الصفحة {}. {}", (_same,) * 3),
     (r"Correct (.+?)\. (\S.*?) says the same as (.+), which decides\.", "صحّح {}. أما {} فتقول ما يقوله المرجع {}.", (_same,) * 3),
     (r"(\S.*?) does not say the same as (.+), which decides\. Look at both pages\.", "لا تقول {} ما يقوله المرجع {}. اطّلع على الصفحتين.", (_same,) * 2),
     (r"(\S.*?) says the same as (.+), which decides\. Look at both pages\.", "تقول {} ما يقوله المرجع {}. اطّلع على الصفحتين.", (_same,) * 2),

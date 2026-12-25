@@ -38,11 +38,24 @@ def problem(value: Any, schema: Mapping[str, Any], where: str = "answer") -> str
     return ""
 
 
-def read(text: str, schema: Mapping[str, Any]) -> tuple[Any, str]:
-    """The answer, or why it is none. A text around the JSON makes it invalid."""
+def fitted(value: Any, schema: Mapping[str, Any]) -> Any:
+    """Without members that the form does not have. Nothing makes a program keep to a form, and a model likes to add a remark of its own. Whatever is missing or wrong stays so, and the check of the answer refuses it."""
+    if isinstance(value, dict) and isinstance(known_ := schema.get("properties"), Mapping):
+        closed = schema.get("additionalProperties") is False
+        return {k: fitted(v, known_.get(k, {})) for k, v in value.items() if k in known_ or not closed}
+    if isinstance(value, list):
+        return [fitted(x, schema.get("items", {})) for x in value]
+    return value
+
+
+def read(text: str, schema: Mapping[str, Any], *, apart: bool = False) -> tuple[Any, str]:
+    """The answer, or why it is none. A text around the JSON makes it invalid. `apart` if somebody else checks each member of it by itself, so that one mistake does not cost the others."""
     try:
         value = loads(text, "the answer")
     except InvalidInput as error:
         return None, str(error)
+    if apart:
+        value = fitted(value, schema)
+        return (value, "") if isinstance(value, dict) and value else (None, problem(value, schema))
     found = problem(value, schema)
     return (None, found) if found else (value, "")

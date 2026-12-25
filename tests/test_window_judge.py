@@ -5,6 +5,7 @@ from functools import partial
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -24,6 +25,7 @@ from support import judged
 from support.browser import CHROME, Browser
 from support.desk import EN, KEPT, DeskCase
 from support.models import Fake
+from support.pretending import Pretending
 from support.project import source_toml
 from support.window import WindowCase
 
@@ -43,11 +45,12 @@ def rule(program: Path) -> str:
     return f"schema = 1\nproject = \"sample-help\"\n\n[[assistance]]\nname = \"helper\"\nkind = \"command\"\nmodel = \"invented\"\nretention = \"Nothing is kept.\"\ncost = \"1.00\"\ncurrency = \"USD\"\nprice_input = \"2\"\nprice_output = \"10\"\ncommand = [{json.dumps(str(program))}]\nsources = [\"help\", \"policy\", \"product\"]\npurposes = [\"judge\"]\nuntil = \"2099-12-31\"\ncalls = 5\ninput_tokens = 1000000\noutput_tokens = 1000000\n"
 
 
-class JudgedCase(WindowCase, DeskCase):
+class JudgedCase(Pretending, WindowCase, DeskCase):
     """The library of `DeskCase`, and an invented agent that knows some answers by heart."""
 
     def setUp(self):
         super().setUp()
+        self.pretend()
         self.home.set(person="Rana")
         self.project = self.known()
 
@@ -71,15 +74,18 @@ class JudgedCase(WindowCase, DeskCase):
     def wrong(self, text: str = EN, **more) -> dict:
         return self.answer(text, "contradicted", **{"proof": [{"file": "policy/lending.md", "line": 3, "quote": "A book is returned within 21 days."}], "change": "page", "severity": "High", "cause": "former loan period", **more})
 
-    def permit(self) -> Path:
-        """Outside of the project, where no project can write it."""
+    def outside(self) -> Path:
+        """What this person allows lies outside of the project, where no project can write it."""
         other = tempfile.TemporaryDirectory()
         self.addCleanup(other.cleanup)
         self.window.home = type(self.home)(Path(other.name).resolve())
         self.window.home.remember(self.config)
         self.window.home.set(person="Rana")
         self.window.execute = partial(cli.pressed, self.window.home)
-        place = self.window.home.permissions_place(self.config)
+        return self.window.home.permissions_place(self.config)
+
+    def permit(self) -> Path:
+        place = self.outside()
         place.parent.mkdir(parents=True, exist_ok=True)
         place.write_text(rule(place.parent / "helper"), encoding="utf-8")
         return place
@@ -229,6 +235,37 @@ class ActionTests(JudgedCase):
         self.assertEqual(self.ask("judge.models", project=self.project)["models"][0]["agreed"], "")
         self.assertIn("nobody agreed", self.job("judge.run", project=self.project, model="helper", state="failed")["error"])
 
+    def test_a_program_judges_after_one_yes(self):
+        place, chosen = self.outside(), {"program": "claude", "model": "claude-haiku-5-5", "effort": "low", "requests": 50}
+        told = self.ask("judge.programs", project=self.project)
+        self.assertEqual((told["chosen"], told["former"], told["sources"]), ("claude", None, ["policy", "help", "product"]))
+        self.assertNotIn(str(self.programs), json.dumps(told))
+        first = self.ask("judge.first", project=self.project, **chosen)["text"]
+        self.assertIn("You are the judge", first)
+        self.assertFalse(place.exists())  # Whoever only looks allows nothing.
+        self.assertIn("nobody agreed", self.job("judge.run", project=self.project, model="claude", state="failed")["error"])
+        self.job("judge.allow", project=self.project, **chosen)
+        self.assertEqual(self.starts("claude"), [])
+        one, = self.status()["models"]
+        self.assertEqual((one["program"], one["receiver"], one["model"], one["effort"], one["calls"], bool(one["agreed"])), ("claude", "Anthropic", "claude-haiku-5-5", "low", 50, True))
+        self.assertEqual(self.ask("judge.programs", project=self.project)["former"]["model"], "claude-haiku-5-5")
+        self.job("judge.run", project=self.project, model="claude")
+        self.assertGreater(len(self.starts("claude")), 0)
+        self.assertGreater(self.status()["answers"]["noclaim"], 0)
+        place.write_text(place.read_text(encoding="utf-8").replace('"claude-haiku-5-5"', '"claude-opus-5-6"'), encoding="utf-8")
+        self.assertIn("nobody agreed", self.job("judge.run", project=self.project, model="claude", state="failed")["error"])
+        self.job("judge.forbid", project=self.project, program="claude")
+        self.assertEqual(self.status()["models"], [])
+
+    def test_a_reached_limit_is_told_with_arabic_words(self):
+        self.outside()
+        self.behave("claude", "limit")
+        self.job("judge.allow", project=self.project, program="claude", model="claude-opus-5-6", effort="medium", requests=50)
+        done = self.job("judge.run", project=self.project, model="claude")
+        stopped = done["outcome"]["result"]["stopped"]
+        self.assertIn("the limit of your plan for Claude Code is reached", stopped)
+        self.assertRegex(done["words"]["said"][stopped][1], "[\u0600-\u06ff]")
+
 
 @unittest.skipUnless(CHROME, "no Chromium browser")
 class PageTests(JudgedCase):
@@ -345,9 +382,40 @@ class PageTests(JudgedCase):
         self.page.wait(f"document.querySelector('.judge-head').innerText.includes({json.dumps(say('now.ready'))})")
         self.assertTrue(self.status()["on"])
 
+    def test_a_program_judges_with_a_tick_and_a_button(self):
+        self.outside()
+        for language in ("ar", "en"):
+            limit = language == "ar"  # The first run ends at a limit, and the page says why in the language of this person.
+            with self.subTest(language=language):
+                self.behave("claude", "limit" if limit else "")
+                self.show(language=language, name="installed")
+                self.page.wait("!!document.querySelector('.judge-installed button.primary')")
+                said, before = self.page.text(".judge-installed"), len(self.starts("claude"))
+                for part in ("Anthropic", "help", "policy", "product", say("installed.plan", language, program="Claude Code"), say("send.what.is", language), say("send.not.is", language)):
+                    self.assertIn(part, said)
+                self.page.click(".judge-installed details.more summary")
+                self.page.wait("document.querySelector('.judge-installed .judge-text')?.value.includes('You are the judge')")
+                go = say("installed.go", language, program="Claude Code")
+                self.page.click(".judge-installed button.primary", go)
+                self.page.wait(f"document.querySelector('.judge-installed').innerText.includes({json.dumps(say('send.yes.needed', language))})")
+                self.assertEqual((len(self.starts("claude")), self.status()["models"]), (before, []))
+                self.page.click(".judge-installed .tick input")
+                self.page.click(".judge-installed button.primary", go)
+                self.page.wait(f"document.querySelector('#said').innerText.includes({json.dumps(say('model.unfinished' if limit else 'model.ended', language, count='')[:18])})")
+                self.assertGreater(len(self.starts("claude")), before)
+                if limit:
+                    self.assertIn("بلغ", self.page.text("#said"))
+                    self.page.wait(f"document.querySelector('.judge-installed')?.innerText.includes({json.dumps(say('installed.change', language))})")
+                    self.settled("allowed")
+                    self.page.click(".judge-installed button.link", say("installed.forbid", language))
+                    self.page.wait("!!document.querySelector('.judge-installed .tick')")
+                    self.assertEqual(self.status()["models"], [])
+        self.assertGreater(self.status()["answers"]["noclaim"], 0)
+        self.assertEqual(self.page.errors, [])
+
     def test_a_model_judges_after_a_clear_yes(self):
         self.permit()
-        fake = Fake(lambda request: {"answers": [{"id": x["id"], "reason": "Nothing in it can be wrong.", "verdict": "no_claim", "proof": [], "change": "none", "severity": "none", "cause": "", "parts": []} for x in json.loads(request.material)["items"]]})
+        fake = Fake(lambda request: {"package": "", "wrong": [], "supported": [], "partial": [], "no_claim": re.findall(r"^\[(Q\d+)\]", request.material, re.M), "undecided": [], "look": []})
         with patch.object(judge_run, "provider_for", lambda rule: fake):
             self.show()
             self.page.click(".judge-ways button", say("model.look"))
@@ -357,7 +425,7 @@ class PageTests(JudgedCase):
                 self.assertIn(part, said)
             self.page.click("#page details.more summary")
             self.page.wait("document.querySelector('.judge-text')?.value.includes('You are the judge')")
-            self.assertIn(EN, self.page.js("document.querySelector('.judge-text').value"))
+            self.assertIn("Records are kept for 30 days.", self.page.js("document.querySelector('.judge-text').value"))
             self.page.click("#page .foot button.primary")
             self.page.wait(f"document.querySelector('#page').innerText.includes({json.dumps(say('send.yes.needed'))})")
             self.assertEqual(fake.requests, [])  # No box was ticked, so nothing left this computer.
@@ -402,6 +470,26 @@ class StateTests(WindowCase):
                     self.page.size(400)
                     self.assertLessEqual(self.page.js("document.documentElement.scrollWidth"), 400)
                     self.page.size(1280)
+        self.assertEqual(self.page.errors, [])
+
+    def test_the_programs_of_this_computer(self):
+        for language in TEXTS:
+            for name, more, words in (("found", {}, say("installed.untried", language, names="Codex")), ("none", {"programs": judged.NO_PROGRAMS}, say("installed.look", language)), ("allowed", {"models": [judged.ALLOWED]}, say("installed.left", language))):
+                with self.subTest(name, language=language):
+                    self.show("ready", language, **more)
+                    self.page.wait(f"document.querySelector('.judge-installed').innerText.includes({json.dumps(words)})")
+                    for width in (1280, 400):
+                        self.page.size(width)
+                        self.assertLessEqual(self.page.js("document.documentElement.scrollWidth"), width)
+                        if PICTURES:
+                            self.page.picture(Path(PICTURES, f"programs-{name}-{width}.{language}.png"))
+                    self.page.size(1280)
+        self.show("ready")
+        self.page.wait("document.querySelectorAll('.judge-installed select').length === 4")
+        self.page.click(".judge-installed .tick input")
+        self.page.js("(() => { const x = document.querySelector('.judge-installed select'); x.value = 'grok'; x.dispatchEvent(new Event('change')); })()")
+        self.assertIn("xAI", self.page.text(".judge-installed"))  # Another program, another receiver, so the box is empty again.
+        self.assertFalse(self.page.js("document.querySelector('.judge-installed .tick input').checked"))
         self.assertEqual(self.page.errors, [])
 
     def test_the_other_pages_of_the_judge(self):

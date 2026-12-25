@@ -9,7 +9,7 @@ from ...report.arabic import nameless, sentence
 from ...report.places import split
 
 PLACES = {"place", "places", "at", "was", "where", "detail", "subject", "shown_at"}
-SENTENCES = {"error", "reason", "reasons", "note", "notes", "detail", "limitations", "problem", "why", "told", "last", "impact", "set_aside", "refused"}
+SENTENCES = {"error", "reason", "reasons", "note", "notes", "detail", "limitations", "problem", "why", "told", "last", "impact", "set_aside", "refused", "stopped"}
 MOST, LONGEST = 1000, 1500  # An answer with more is a long list, and then the rest keeps the words of the program.
 
 

@@ -428,8 +428,8 @@ class FlowTests(PromptCase):
                 continue
             command = [self.found if x == "ID" else x for x in command]
             if command[:2] == ["judge", "record"]:  # The agent writes this file after it has read the package.
-                items = self.result("judge", "next", command[2], code=(0, 3))["items"]
-                Path(command[3]).write_text("\n".join(json.dumps({"id": x["id"], "revision": x["revision"], "verdict": "unrelated" if "other" in x else "no_claim", "reason": "Only a trial."}) for x in items[-1:]), encoding="utf-8")
+                page = self.result("judge", "next", command[2], code=(0, 3))
+                Path(command[3]).write_text(json.dumps({"package": page["package"]["name"], "no_claim": re.findall(r"^\[(Q\d+)\]", page["text"], re.M)[-1:]}), encoding="utf-8")
             name = " ".join(command[:2]) if command[0] in ("review", "judge", "settings") else command[0] + (" try" if "--dry-run" in command else "")
             told[name] = self.cli(*command, code=(0, 1, 3))
             if found := re.search(r"(?:finding|occ|decision):[0-9a-f]+", told[name]):
@@ -443,9 +443,9 @@ class FlowTests(PromptCase):
         self.assertIn('"captured": true', told["import try"])  # So the trial can tell whether the audit fits these folders.
         self.assertIn("6 findings of an earlier audit", told["review earlier"])
         self.assertIn("6 open findings", told["next"])
-        self.assertIn("9 found, 8 waiting", told["review search"])  # Both pages also say how fast most exports are, and not who measured that. The ninth is the answer of the judge.
-        self.assertIn("1 stored, 0 stored before, 0 refused", told["judge record"])
-        self.assertIn("NAME: 1", told["judge status"])
+        self.assertIn("9 found, 7 waiting", told["review search"])  # Both pages also say how fast most exports are, and not who measured that. The judge answered for one of them, about the sentence and with it about the figure.
+        self.assertIn("2 stored, 0 stored before, 0 refused", told["judge record"])
+        self.assertIn("NAME: 2", told["judge status"])
         self.assertIn("from the earlier audit, 2027-01-15, not judged again here", told["explain"])
         self.assertEqual({p: p.read_bytes() for p in (self.base / "old").rglob("*") if p.is_file()}, before)
         config = self.base / "new check/project.toml"

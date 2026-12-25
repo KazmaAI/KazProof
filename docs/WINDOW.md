@@ -162,8 +162,10 @@ The rules of KazProof compare words and numbers, and they do not understand a te
 
 There are two ways, and you can use either.
 
+- **With an AI program of this computer**. If Claude Code or Grok Build is installed here, the page has chosen it already. It shows who gets the texts, from which sources, and how many requests it may use at most. Tick the box and choose the button below it. KazProof asks the program without tools and files, and it uses your own plan. If the limit of that plan is reached, the page says so and every answer is kept. **Take the permission back** ends it.
 - **With your own agent**. An agent is a program such as Claude or Codex that can work on this computer. Choose **Copy the text** and paste it as a message. The agent takes one package after the other. The page counts the answers by itself, and you can close it meanwhile. If the agent stops halfway, tell it to go on. Every answer until then is kept.
-- **With a permitted model**. KazProof asks a model itself. The page shows who gets the text, what is sent, what it may cost, and the first text word for word. Only after you tick the box and choose **Let the model judge** something is sent. The first time, **How to permit a model** shows the lines for the permission file.
+
+There is a third way for a model that has an address of its own. **How to permit a model** shows the lines for the permission file. After that the page shows who gets the text, what is sent, what it may cost, and the first text word for word. Only after you tick the box and choose **Let the model judge** something is sent.
 
 Under **What the AI found** you see first what needs a correction, the gravest causes at the top. What is supported, does not belong together or cannot be checked is one line with a number. Each answer shows the sentence, its evidence, the reason, and what the rules had said before. Choose **Agree**, or **Overrule…** with a reason. Your decision counts more than the AI, and the AI never replaces it.
 
@@ -233,7 +235,7 @@ Some steps need a second person. Whoever wrote a correction can neither approve 
 
 ## 7. What the window never does
 
-- It sends nothing. The page comes from your own computer and answers only there. It loads nothing from the internet, and nobody counts what you do. KazProof uses the internet only for what you allowed: a site that a permission names, or a program that you install with a click. It asks an AI model only if your permission file names it and you agreed on the page **AI judge**. An agent that you gave the text to is another program. What it reads can reach the company that runs it. A cloud service that copies a folder of yours is another program, and KazProof cannot stop it.
+- It sends nothing. The page comes from your own computer and answers only there. It loads nothing from the internet, and nobody counts what you do. KazProof uses the internet only for what you allowed: a site that a permission names, or a program that you install with a click. It asks an AI model or an AI program only if you agreed to it on the page **AI judge**. An agent that you gave the text to is another program. What it reads can reach the company that runs it. A cloud service that copies a folder of yours is another program, and KazProof cannot stop it.
 - It changes no document. It reads your folders. You make each correction yourself.
 - It gives itself no permission. What a project may do stands in a file outside of the project. The window writes into it only when you choose a button that says so, and only for folders.
 - It hides nobody behind a result. Every answer says whether the rules, an AI or a person gave it. An AI can approve nothing, verify no correction and publish nothing. That takes a person with a name and a reason.
@@ -289,6 +291,7 @@ The buttons run the commands of the console, so both give the same answers and f
 | **Propose a correction** | `kazproof fix propose` |
 | **Switch the AI judge off** | `kazproof judge off` |
 | **Let the model judge** | `kazproof judge run` |
+| **Take the permission back** | `kazproof judge forbid` |
 | **Freeze this state** | `kazproof baseline freeze` |
 | **Make the report** | `kazproof report` |
 | **Make a backup** | `kazproof workspace backup` |
