@@ -266,8 +266,6 @@ class Passage:
         result = {w: _FOREIGN if w in foreign else 1.0 for w in sorted(body)}
         for kind in self.measures:  # What is measured identifies a statement. How much is what gets compared.
             result = {w: v for w, v in result.items() if w not in _IMPLIED.get(kind, ())} | {f"unit:{kind}": _MEASURE}
-        if self.gratis:
-            result |= {"free": _MEASURE, "unit:money": _MEASURE}  # `Free of charge` answers what something costs.
         paced = {language("en").stem(u) for f in self.values for u in f.per}
         result = {w: _QUALIFIER if w in paced else v for w, v in result.items()}
         for phrase in (*self.conditions, *self.exceptions):
@@ -686,7 +684,7 @@ class Index:
         for word, value in values.items():
             if word in words:
                 got += value
-            elif word in around or word in _AGAINST and not _AGAINST[word].isdisjoint(words):
+            elif word in around or word in _AGAINST and not _AGAINST[word].isdisjoint(words) or word in ("free", "unit:money") and one.gratis != other.gratis and ("free" in words or "unit:money" in words):  # `Free of charge` answers what something costs.
                 got += value * _CONTEXT
         return got, total
 

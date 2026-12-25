@@ -467,7 +467,12 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
     `equal` tells that none of them governs, so that either one can name something that the other one does not.
     """
     if governing.tag == other.tag and governing.wording == other.wording:
-        return Relation("same", governing, other, score=score)
+        if "cell" not in (governing.form, other.form):
+            if equal or not _headed(governing, other):
+                return Relation("same", governing, other, score=score)
+            return Relation("unclear", governing, other, (Difference("wording", governing.context[-1], other.context[-1]),), score)
+        if not (_left(governing, other) or _left(other, governing) or _more(governing, other) or _more(other, governing)):  # `24 dollars` says the same only in the same column.
+            return Relation("same", governing, other, score=score)
     found = _values(governing, other) + _recurring(governing, other) + _amounts(governing, other) + _placed(governing, other) + _priced(governing, other)
     ends, denied = governing.ends(other), governing.denied != other.denied
     complement = (ends or denied) and _complement(governing, other)  # `We remove what was left for more than 21 days` and `it may stay for at most 21 days`.
@@ -497,6 +502,7 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
     if governing.lacking != other.lacking:
         found.append(("unclear", Difference("polarity", *("denied of a part" if x.lacking else "stated" for x in (governing, other)))))
     days, others = _days(governing), _days(other)
+    hours = days and others and days.isdisjoint(others) and all(any(f.kind == "clock" for f in p.values) for p in (governing, other))  # `Monday: 9:00 to 17:00` says nothing about Tuesday.
     if (denied + len(turned)) % 2 and days and others and days.isdisjoint(others):  # `Open from Monday to Friday` and `closed on Saturday`.
         found = [x for x in found if x not in _recurring(governing, other)]
     elif (denied + len(turned)) % 2:
@@ -556,7 +562,7 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
     if score < SURE and kinds & {"conflict", "unclear"} and (weak or not _same_thing(governing, other, ())):
         kind = "similar"
     elif "conflict" in kinds:
-        kind = "conflict" if score >= SURE and alike and not (valued and _day_apart(governing, other)) and not _bare(governing) and not _bare(other) and _same_thing(governing, other, beyond) and (equal or not _short_of(governing, other)) else "unclear"
+        kind = "conflict" if score >= SURE and alike and not (valued and (hours or _day_apart(governing, other))) and not _bare(governing) and not _bare(other) and _same_thing(governing, other, beyond) and (equal or not _short_of(governing, other)) else "unclear"
     elif "unclear" in kinds:
         kind = "unclear"
     elif kinds & {"qualifier", "omitted", "added"}:
@@ -573,6 +579,11 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
         if not found and not complement and (left_out := _omitted(governing, other) + [("rate", f"every {x}") for x in paced[0]]):
             kind, found = "qualifier", [("qualifier", Difference(aspect, x, "")) for aspect, x in left_out]
     return Relation(kind, governing, other, tuple(d for _, d in found), score)
+
+
+def _headed(governing: Passage, other: Passage) -> bool:
+    """Whether equal words speak of something that only the headings name, and these name nothing in common, as `It costs 5 dollars` under `Sauna` and under `Pool`."""
+    return bool(governing.context and other.context) and (other.refers or not other.named) and governing.around.isdisjoint(other.around)
 
 
 def _same_start(one: str, other: str) -> int:

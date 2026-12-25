@@ -583,12 +583,27 @@ class FreshSentenceTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertIn(relate(rules[0], one(text, source="help"), 0.65).kind, kinds)
 
+    def test_equal_words_about_something_else(self):
+        """One answer confirms all pairs with equal words. So the names of the row, the column and the heading have to be equal as well."""
+        for tag, first, second in (("en", "| Plan | Branches | Per month |\n|---|---|---|\n| Team | 3 | $24 |", "| Plan | People | Per year |\n|---|---|---|\n| Team | 3 | $24 |"), ("en", "| Room | One night |\n|---|---|\n| Family | $60 |", "| Room | Two nights |\n|---|---|\n| Family | $60 |"),
+                                   ("ar", "| الباقة | الفروع | السعر في الشهر |\n|---|---|---|\n| الفريق | 3 | 24 دولارًا |", "| الباقة | الأشخاص | السعر في السنة |\n|---|---|---|\n| الفريق | 3 | 24 دولارًا |"),
+                                   ("en", "# Sauna\n\nIt costs $5.", "# Pool\n\nIt costs $5."), ("en", "# Sauna\n\nClosed on Friday.", "# Pool\n\nClosed on Friday.")):
+            rules, pages = page(first, tag=tag), page(second, tag=tag, source="help")
+            with self.subTest(second):
+                self.assertFalse({"same", "agrees"} & {x.kind for x in match(rules, pages, NOW).relations if x.other and x.other.form != "heading"})
+                self.assertEqual({x.kind for x in match(rules, page(first, tag=tag, source="help"), NOW).relations if x.other}, {"same"})
+        self.assertEqual([x.kind for x in match(page("# Prices of the sauna\n\nIt costs $5."), page("# Sauna\n\nIt costs $5.", source="help")[-1:], NOW).relations if x.other], ["same"])
+        self.assertEqual([x.kind for x in match(page("# House rules\n\nDogs are not allowed."), page("# Your room\n\nDogs are not allowed.", source="help")[-1:], NOW).relations if x.other], ["same"])
+
     def test_a_day_of_its_own_is_an_exception(self):
         """The hours of Sunday beside those of the shop. A rule for every day names Sunday as well."""
         for rule, text, kind in (("The shop is open from 8:00 to 20:00.", "On Sunday the shop is open from 10:00 to 14:00.", "unclear"), ("The shop is open every day from 8:00 to 20:00.", "On Sunday the shop is open from 10:00 to 14:00.", "conflict"), ("The shop is open from 8:00 to 20:00.", "The shop is open from 10:00 to 14:00.", "conflict"),
                                  ("يفتح المتجر من الساعة 8:00 إلى الساعة 20:00.", "يفتح المتجر يوم الأحد من الساعة 10:00 إلى الساعة 14:00.", "unclear"), ("يفتح المتجر كل يوم من الساعة 8:00 إلى الساعة 20:00.", "يفتح المتجر يوم الأحد من الساعة 10:00 إلى الساعة 14:00.", "conflict")):
             with self.subTest(text, rule=rule):
                 self.assertEqual(relate(one(rule, tag=script(rule)), one(text, source="help", tag=script(text)), 0.8).kind, kind)
+        for rule, text, kind in (("Monday: 9:00 to 17:00", "Tuesday: 9:00 to 17:00", "unclear"), ("Monday: 9:00 to 17:00", "Monday: 9:00 to 18:00", "conflict"), ("The office is closed on Friday.", "The office is closed on Monday.", "conflict"), ("الاثنين: 9:00 إلى 17:00", "الثلاثاء: 9:00 إلى 18:00", "unclear")):
+            with self.subTest(text, rule=rule):
+                self.assertEqual(relate(one(rule, tag=script(rule)), one(text, source="help", tag=script(text)), 1.0).kind, kind)
         rules = [one("Breakfast is served from 7:00 to 10:30."), one("On Sunday breakfast is served from 8:00 to 11:30.", path="b.md")]
         self.assertEqual(peers(rules, NOW), [])
         for text, kind in (("On Sundays we serve breakfast from 8:00 to 11:30.", "agrees"), ("On Sundays we serve breakfast from 8:00 to 12:30.", "conflict"), ("We serve breakfast from 7:00 to 10:30.", "agrees")):
@@ -611,7 +626,10 @@ class FreshSentenceTests(unittest.TestCase):
     def test_a_free_thing_finds_its_price(self):
         rules = [one("A locker costs $2 a day.", path="a.md"), one("A course can be cancelled free of charge up to 7 days before it begins.", path="b.md")]
         found = self.found(rules, "Lockers are free of charge.")
-        self.assertEqual((found.governing.path, found.kind), ("a.md", "unclear"))
+        self.assertEqual((found.governing.path, found.kind), ("a.md", "conflict"))
+        for text in ("The first locker is free of charge.", "Lockers are free of charge for children."):
+            with self.subTest(text):
+                self.assertNotIn(getattr(self.found(rules, text), "kind", "none"), ("conflict", "agrees"))
 
     def test_a_bound_beside_an_act_that_nobody_knows(self):
         """`Given away after more than 28 days` may well be what comes after `kept for at most 28 days`."""
