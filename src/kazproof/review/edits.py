@@ -101,8 +101,26 @@ def _standing(view: View, item: r.Occurrence) -> tuple[str, int, int, str]:
     return text.text, first, text.position_of(item.locator.end_byte), said
 
 
+def _differing(store: Store, item: r.Occurrence, decision: r.Decision) -> tuple[Decimal, str | None, Decimal] | None:
+    """The wrong value with its unit, and the right one in the same unit, if one value is all in which the sentence differs from the document that the decision rests on."""
+    governing = {selector.statement for ref in decision.evidence if (selector := store.get(store.get(ref).selector)).statement}
+    found = {(d.aspect, d.other, d.governing) for c in store.referrers(item.id, kind="comparison", role="other") if c.status != "closed" and c.governing in governing for d in c.differences}
+    if len(governing) != 1 or len(found) != 1 or (one := found.pop())[0] != "value" or decision.verdict == "conflict":
+        return None
+    sides = [facts(x, "en") for x in one[1:]]  # A comparison writes both sides in one way, whatever the language of the page is.
+    if any(len(x) != 1 or x[0].kind != "number" or x[0].high is not None or x[0].ambiguous for x in sides):
+        return None
+    (wrong,), (right,) = sides
+    value = convert(right.value, right.unit, wrong.unit) if right.unit and wrong.unit else right.value
+    return None if value is None else (wrong.value, wrong.unit, tidy(value))
+
+
 def _rewritten(store: Store, view: View, item: r.Occurrence, claim: r.Claim, decision: r.Decision) -> tuple[Swap, Decimal]:
     raw, first, last, said = _standing(view, item)
+    differing = _differing(store, item, decision)
+    if differing is not None and len([f for f in facts(said, item.language) if f.kind != "version"]) > 1:
+        old, unit, new = differing
+        return swap(raw, first, last, said, item.language, old, new, (unit,)), new
     old, unit = _stated(claim, said, item.language)
     new = _right(store, decision, unit, item.language)
     if new == old:

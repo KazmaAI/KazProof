@@ -68,7 +68,7 @@ REFUSALS = {
     "{others} the former text, so the claim has to be divided": "ما زالت مواضع أخرى تذكر النص السابق، وعددها: {0}. لذلك يجب تقسيم العبارة في ملف العبارات.",
     "the places do not say the same afterwards": "لا تقول المواضع الشيء نفسه بعد التغيير",
     "the evidence shows no single number": "لا يذكر الدليل رقمًا واحدًا واضحًا",
-    "the sentence states no single number": "لا تذكر الجملة رقمًا واحدًا واضحًا",
+    "the sentence states no single number": "لا تذكر الجملة رقمًا واحدًا واضحًا", "the sentence does not state the value that the comparison names": "لا تذكر الجملة القيمة التي وجدتها المقارنة",
     "the evidence disagrees, so somebody has to decide what is right": "الأدلة متعارضة، ويجب أن يقرر شخص أيها الصحيح",
     "the evidence shows several numbers": "يذكر الدليل عدة أرقام",
     "nothing shows the right number": "لا يذكر أي دليل الرقم الصحيح",

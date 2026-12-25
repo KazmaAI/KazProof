@@ -77,6 +77,19 @@ class SentenceTests(unittest.TestCase):
         self.refuses("The trial lasts 1.5 days.", "1.5", 2, "another form")
         self.refuses("Der Test dauert 30 Tage.", 30, 14, "another form", "xx")
 
+    def test_a_named_value_beside_another_one(self):
+        """The comparison has named the value that is wrong, so another number of the sentence is no obstacle."""
+        def says(said: str, old: int, unit: str | None, new: int, expected: str, tag: str = "en") -> None:
+            with self.subTest(said):
+                start, end, words = sentence(said, tag, Decimal(old), Decimal(new), named=(unit,))
+                self.assertEqual(said[:start] + words + said[end:], expected)
+        says("One file can have up to 20,000 rows.", 20000, "row", 10000, "One file can have up to 10,000 rows.")
+        says("Keep it for 30 days and check it every 7 hours.", 7, "hour", 9, "Keep it for 30 days and check it every 9 hours.")
+        says("يمكن لكل 3 موظفين حفظ الملفات 90 يومًا.", 90, "day", 30, "يمكن لكل 3 موظفين حفظ الملفات 30 يومًا.", "ar")
+        for said, old, unit, why in (("Keep 30 days, then 30 more days.", 30, "day", "2 times"), ("Keep 30 hours, then 30 days.", 30, "day", "2 times"), ("Keep 30 days, then 7 more days.", 14, "day", "another way"), ("One file can have up to twenty thousand rows.", 20000, "row", "another way"), ("3 of 5 rooms are free.", 3, "day", "does not state")):
+            with self.subTest(said), self.assertRaisesRegex(Unwritable, why):
+                sentence(said, "en", Decimal(old), Decimal(9), named=(unit,))
+
     def test_the_source_can_have_markup(self):
         raw = "Intro 30.\n\nRecords are kept for **30** days.\n"
         at = raw.index("Records")
@@ -527,6 +540,35 @@ class ComparedTests(ComparingCase):
         self.cli("group", "confirm", self.config, row["id"], "--reason", "Read it", "--actor", "sam")
         found = self.run_json("fix", "propose", self.config, row["id"], "--actor", "lee", code=1)["result"]["fix"]
         self.assertEqual((found["states"], [(x["kind"], x["title"], x["places"]) for x in found["opened"]]), ({"settled": 1}, [("comparison", "Chat messages are deleted after 30 days.", ["help/data.md:3"])]))
+
+
+class NamedTests(ComparingCase):
+    """A sentence with a second number that nothing speaks against. The difference tells which one is wrong."""
+
+    def places(self, rule: str, said: str, *, arabic: bool = False) -> list[tuple[str, str]]:
+        self.setUp()
+        if arabic:
+            self.configure(source_toml("policy", role="obligation", extra='approval = "approved"\nlanguage = "ar"'), source_toml("help", extra='language = "ar"'), rules=rule_toml("policy", "obligation", "all", ["policy"], ["help"], True))
+        self.policy("retention", [rule])
+        self.page("data", [said])
+        (row,) = self.compared("--relation", "conflict").values()
+        self.accept(row["comparison"])
+        self.watch()
+        (found,) = self.result("group", "list", self.config)["proposals"]
+        self.cli("group", "confirm", self.config, found["id"], "--reason", "Read it", "--actor", "sam")
+        fix = self.run_json("fix", "propose", self.config, found["id"], "--actor", "lee", code=None)["result"]["fix"]
+        return [(x["after"], x["note"]) for x in fix["places"]]
+
+    def test_the_named_number_is_replaced(self):
+        for rule, said, after, arabic in (("One file can have up to 10,000 rows.", "One file can have up to 20,000 rows.", "One file can have up to 10,000 rows.", False), ("Deleted files are kept for 14 days for every 2 users.", "Deleted files are kept for 30 days for every 2 users.", "Deleted files are kept for 14 days for every 2 users.", False),
+                                           ("تُحفظ الملفات المحذوفة 14 يومًا لكل 2 من المستخدمين.", "تُحفظ الملفات المحذوفة 30 يومًا لكل 2 من المستخدمين.", "تُحفظ الملفات المحذوفة 14 يومًا لكل 2 من المستخدمين.", True)):
+            with self.subTest(said):
+                self.assertEqual(self.places(rule, said, arabic=arabic), [(after, "")])
+
+    def test_a_number_that_nobody_can_name_is_left_to_a_person(self):
+        after, note = self.places("One file can have up to 10,000 rows.", "One file can have up to twenty thousand rows.")[0]
+        self.assertEqual(after, "")
+        self.assertIn("writes the number in another way", note)
 
 
 class DecisionTests(FixCase):
