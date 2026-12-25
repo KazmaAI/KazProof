@@ -155,6 +155,7 @@ EN = register(Language(
                  (r"\b(?:some|several|certain|sometimes|many|most|multiple|various|occasionally)\b", "some"), (r"\b(?:none|nobody|no one)\b", "none")),
     conditions=r"\b(?:(?<!check )(?<!checks )(?<!see )(?<!know )(?<!ask )(?<!asks )(?<!sure )(?<!decide )(?<!determine )(?<!verify )(?<!verifies )(?<!wonder )(?<!as )(?<!even )if|when|whenever|while|provided(?: that)?(?! (?:by|in|for|with|to)\b)|as long as(?! (?:\d+|an?|one|two|three|several) (?:\w+ )?(?:second|minute|hour|day|week|month|year)s?\b)|once|after|before|until|without|in case|where)\b",
     exceptions=r"\b(?:except(?: for| when| if| that| on| in)?|unless|excluding|other than|apart from|but not|with the exception of)\b",
+    names_thing=r"except(?: for)?|excluding|other than|apart from|with the exception of|without",
     separator=r"\s*;\s*|,?\s+(?:and|but|while|whereas)\s+|,\s+",
     sequence=r"^(?:first|second|third|next|then|finally|lastly|after that|afterwards)\b,?\s*",
     offers=r"\b(?P<name>[^\W\d_][\w'-]*(?:(?:, (?:and |or )?| and | or )[^\W\d_][\w'-]*)*)[ -](?:plans?|tiers?|editions?|subscriptions?)\b",

@@ -182,6 +182,7 @@ class Language:
     quantifiers: tuple[tuple[str, str], ...] = ()
     conditions: str = r"(?!)"
     exceptions: str = r"(?!)"
+    names_thing: str = r"(?!)"  # those of both that only a thing follows and no clause with a verb of its own, as `except` and `without`
     separator: str = r"(?!)"  # what may stand between two assertions of one sentence
     contrast: str = r"(?!)"  # starts a second assertion even if neither has a verb
     sequence: str = r"(?!)"

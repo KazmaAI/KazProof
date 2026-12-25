@@ -298,6 +298,22 @@ class QuantityTests(unittest.TestCase):
         for text in ("Open the gate 5 minutes before the start.", "Each room 5 people.", "The room a guest uses.", "Port 443 is open."):
             self.assertEqual(said(text), [], text)
 
+    def test_the_number_of_a_paragraph_is_no_value(self):
+        for tag, table in {
+                "en": {"8.2 A medical certificate is needed from the third day.": "", "8. Changes of these terms": "", "8.2.1 Certificates": "", "(3) Guests pay 5 dinars.": "5", "12) Guests pay.": "", "\u00a7 8.2 Guests pay.": "", "4.1 Invoices are due within 30 days.": "30", "8-2 Certificates are needed.": "", "8. 14 days are enough.": "14",
+                       "2.5 litres of water are enough.": "2.5", "3 working days": "3", "3-5 days": "3", "3-5 people": "3", "8.2 certificates": "8.2", "2.5 Million rows": "2500000", "3 people": "3", "At 8.2 A": "8.2", "5": "5", "99.5% of the time": "99.5", "9-5 Monday to Friday": "9 5"},
+                "ar": {"٨-٢ تلزم شهادة طبية من اليوم الثالث.": "", "٢-٥ يدفع البالغ ١٠ دنانير.": "10", "٨-٢ شهادة طبية": "", "8.2 الشهادة الطبية": "", "٨. تغيير الشروط": "", "٣-١ يرافق الطفل شخص بالغ.": "",
+                       "٢٫٥ لتر من الماء": "2.5", "٣-٥ أيام": "3", "٣-٥ أشخاص": "3", "٣ أيام عمل": "3"}}.items():
+            for text, values in table.items():
+                with self.subTest(text):
+                    self.assertEqual(" ".join(str(f.value) for f in facts(text, tag) if f.kind in ("number", "version")), values)
+
+    def test_two_years_are_the_name_of_a_season(self):
+        for text, tag, told_ in (("The flu campaign 2026-2027 begins.", "en", "period 2026, period 2027"), ("season 2026/27", "en", "period 2026, period 2027"), ("حملة ٢٠٢٦-٢٠٢٧", "ar", "period 2026, period 2027"), ("2000-2500 dinars", "en", "number 2000"), ("rooms with 2000-2500 people", "en", "number 2000"),
+                                ("since 2026", "en", "period 2026"), ("2026-10-01", "en", "date 2026-10-01")):
+            with self.subTest(text):
+                self.assertEqual(", ".join(f"{f.kind} {f.value}" for f in facts(text, tag)), told_)
+
     def test_an_amount_behind_a_name(self):
         """`باقة الفريق 8 أشخاص` was read as team no. 8, and the right Arabic page was then named as the one to correct."""
         said = lambda text, tag="ar": ([(x.kind, sorted(x.names)) for x in numbered(text, tag)], [(int(f.value), f.unit) for f in facts(text, tag) if f.kind == "number"])  # noqa: E731

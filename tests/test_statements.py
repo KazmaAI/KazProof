@@ -145,6 +145,14 @@ class MeaningTests(unittest.TestCase):
             with self.subTest(heading):
                 self.assertEqual([x.text for x in page(f"# {heading}\n", tag=tag).statements], [heading] if says else [])
 
+    def test_a_heading_with_a_number_before_it(self):
+        """`8. Changes of these terms` once agreed with a rule about changes of the terms."""
+        for tag, heading, says in (("en", "8. Changes of these terms", False), ("en", "7. Sign-in", False), ("en", "6. Closed accounts", False), ("en", "8.2 Medical certificates", False), ("ar", "٨-٢ الشهادات الطبية", False), ("ar", "٨. تغيير الشروط", False), ("en", "The flu campaign 2026-2027", False), ("en", "1.1 Opening hours", False),
+                                   ("en", "Refunds are not possible", True), ("en", "8. Refunds are not possible", True), ("en", "3 working days", True), ("en", "2.5 litres of water", True), ("ar", "٣ أيام عمل", True), ("ar", "٨. الاسترداد غير ممكن", True)):
+            with self.subTest(heading):
+                self.assertEqual([x.text for x in page(f"# {heading}\n", tag=tag).statements], [heading] if says else [])
+        self.assertEqual([(s.text, s.order) for s in page("1. Open the door.\n2. Wait 5 minutes.\n").statements], [("Open the door.", 1), ("Wait 5 minutes.", 2)])
+
     def test_a_mark_behind_code_that_ends_with_one(self):
         text = "Write to Who?. Then wait. Run a.b now."
         self.assertEqual([text[a:b] for a, b in sentences(text, language("en"), [(9, 13), (30, 33)])], ["Write to Who?.", "Then wait.", "Run a.b now."])
@@ -166,6 +174,9 @@ class MeaningTests(unittest.TestCase):
         self.assertEqual(analyse("Everyone except students pays the full fee.", "en").exceptions, ("except students",))
         self.assertEqual(analyse("Everyone except trial users can export.", "en").exceptions, ("except trial users",))
         self.assertEqual(analyse("Exports are free except support plans.", "en").exceptions, ("except support plans",))
+        self.assertEqual(analyse("Whoever travels without a valid ticket pays 60 dinars.", "en").conditions, ("without a valid ticket",))
+        for text in ("Tell us if you take medicines that thin the blood.", "2.4 If a patient is more than 15 minutes late, somebody else is called."):
+            self.assertRegex(analyse(text, "en").conditions[0], "blood|late", text)
 
     def test_opposite_sentences_differ(self):
         for tag, positive, negative in (("en", "Owners can delete exports.", "Owners cannot delete exports."),

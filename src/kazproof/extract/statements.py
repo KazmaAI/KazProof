@@ -14,7 +14,7 @@ import re
 from . import commands
 from .documents import VERSION as DOCUMENTS
 from .languages import Language, folded, language, supported
-from .quantities import PRICE, Fact, facts
+from .quantities import PRICE, Fact, facts, label
 from .regions import PROSE, Block, Document
 from .text import squash
 
@@ -212,7 +212,7 @@ def _qualifiers(clause: _Clause) -> tuple[list[tuple[int, int, str]], int]:
     pack, text = clause.pack, clause.text
     marks = sorted([(a, b, "exception") for a, b in clause.find(pack.exceptions) if not re.match(pack.denying, text[a:])] + [(a, b, "condition") for a, b in clause.find(pack.conditions)])
     commas = [i for i, c in enumerate(text) if c in ",،؛;" and not clause.hidden[i] and not (text[i - 1:i].isdigit() and text[i + 1:i + 2].isdigit())]
-    stated = facts(text, pack.tag)
+    stated, begins = facts(text, pack.tag), label(text, pack.tag)
 
     def bounds_value(start: int, end: int) -> bool:
         """`after 30 days` and `30 days before the end` belong to a value."""
@@ -228,10 +228,11 @@ def _qualifiers(clause: _Clause) -> tuple[list[tuple[int, int, str]], int]:
         following = next((a for a, _, _ in marks if a > end and a < stop), None)
         if following is not None and text[end:following].strip():
             stop = following
-        if text[:start].strip() and _verbal(_Clause(text[:start], pack)) is None:  # The main verb may follow behind the phrase.
+        if text[begins:start].strip() and _verbal(_Clause(text[:start], pack)) is None:  # The main verb may follow behind the phrase.
             words = [(m.start(), folded(m[0])[0]) for m in _TOKEN.finditer(text, end, stop)]
             plain = [w for _, w in words]
-            stop = next((at for i, (at, word) in enumerate(words) if i and (word in pack.auxiliaries or _finite(plain, i, pack) and not pack.verb_first and not re.search(pack.noun, f"{plain[i - 1]} {word} {(plain[i + 1:] or [''])[0]}"))), stop)
+            thing = re.fullmatch(pack.names_thing, folded(text[start:end])[0]) is not None
+            stop = next((at for i, (at, word) in enumerate(words) if i and (word in pack.auxiliaries or thing and _finite(plain, i, pack) and not re.search(pack.noun, f"{plain[i - 1]} {word} {(plain[i + 1:] or [''])[0]}"))), stop)
         body = text[start:stop].rstrip(" .!;؛،,")
         if len(body.split()) < 2:
             continue
@@ -239,7 +240,7 @@ def _qualifiers(clause: _Clause) -> tuple[list[tuple[int, int, str]], int]:
         if families[0] & families[1] and re.match(pack.separator, " " + folded(text[start:])[0]):
             continue  # `Basic keeps 30 days while Pro keeps 60 days` compares two values.
         found.append((start, start + len(body), kind))
-        if not text[:start].strip(" ,،") and stop < len(text) and text[stop] in ",،":
+        if not text[begins:start].strip(" ,،") and stop < len(text) and text[stop] in ",،":
             lead = stop + 1
     return found, lead
 

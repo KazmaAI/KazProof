@@ -243,6 +243,34 @@ def _portions(pack: Language) -> tuple[re.Pattern, re.Pattern, re.Pattern, re.Pa
     return re.compile(pack.portion), re.compile(pack.sole), re.compile(rf"(?<!\w)(?:{pack.repeated})\s+$"), re.compile(rf"\s+(?:{pack.unrated})(?!\w)")
 
 
+_MARKED = re.compile(r"\s*(?:\u00a7\s*)?(?:\(\d{1,3}\)|\d{1,3}(?:[.\u2013-]\d{1,3}){0,4}[.)])\s+(?=\S)")
+_PLAIN = re.compile(r"\s*(?P<sign>\u00a7\s*)?(?P<parts>\d{1,3}(?:[.\u2013-]\d{1,3}){1,4})\s+(?=[^\W\d_\u066a]|[\"'\u201c\u00ab(])")
+
+
+def label(text: str, tag: str) -> int:
+    """Where the number of a paragraph or heading ends that stands at its beginning, as in `8. Changes` and `8.2 A certificate`, or 0. It is the name of the paragraph and no value.
+
+    `2.5 litres`, `3-5 days` and `3 people` begin with an amount. Where only the words behind it can tell, the number stays a value unless they start like a sentence.
+    """
+    pack = language(tag)
+    if found := _MARKED.match(text):
+        return 0 if _measured(text, found.end() - 1, pack) and not re.match(r"[A-Z]", text[found.end():]) else found.end()
+    if not (found := _PLAIN.match(text)) or found["sign"]:
+        return found.end() if found else 0
+    if _measured(text, found.end("parts"), pack):
+        return 0
+    after = _FOLLOWED.match(text, found.end("parts"))
+    word = key(after[1]) if after else ""
+    if word and (pack.word(pack.scales, word) or pack.word(pack.months, word) or re.match(pack.weekday, folded(text[after.start(1):after.end()])[0])):
+        return 0
+    numbers = [_digits(x) for x in re.split(r"[.\u2013-]", found["parts"])]
+    down = "." not in found["parts"] and numbers != sorted(numbers)  # No range runs from 8 to 2.
+    if pack.capital:
+        return found.end() if down or not after or after[1][0].isupper() else 0
+    like = word.startswith(pack.article) if pack.article else False
+    return found.end() if down or not after or len(numbers) > 2 or like or word in pack.stop or pack.has(pack.verbs, word) or re.fullmatch(pack.verb, word) else 0
+
+
 def _portion(text: str, plain: str, places: Sequence[int], pack: Language) -> Iterator[Fact]:
     """`Half an hour`, `three quarters of an hour` and `an hour and a half`. The half of something that happens every half hour belongs to its rhythm."""
     part, sole, repeated, dated = _portions(pack)
@@ -449,10 +477,10 @@ def _facts(text: str, pack: Language) -> tuple[Fact, ...]:
     plain, places = folded(text)
     clocks = _clocks(text, plain, places, pack)
     found = [replace(f, operator=_comparator(text, f, pack)) for f in clocks]
-    names = numbered(text, pack.tag)
+    names, begins = numbered(text, pack.tag), label(text, pack.tag)
     prices = [*_priced(plain, places, pack)]
     said = [replace(f, operator=_comparator(text, f, pack), per=_rates(text, f.end, pack) if f.kind == "number" else ()) for f in (*_portion(text, plain, places, pack), *_aged(text, plain, places, pack))]
-    taken = [*((x.start, x.end) for x in (*clocks, *prices, *said)), *((n.at, n.end) for n in names)]
+    taken = [(0, begins), *((x.start, x.end) for x in (*clocks, *prices, *said)), *((n.at, n.end) for n in names)]
     found += [replace(f, operator=_comparator(text, f, pack), per=_rates(text, f.end, pack, bare=f.unit is None) if f.kind == "number" else ()) for f in (_halved(text, x, pack) for x in _scan(text, pack))
               if not any(start < f.end and f.start < end for start, end in taken)]
     found += [f for f in (*prices, *said) if not any(c.start < f.end and f.start < c.end for c in clocks)]
@@ -676,6 +704,7 @@ def _measured(text: str, at: int, pack: Language) -> bool:
     return _suffix(text, at, Decimal(1), None, pack)[1] is not None
 
 
+_SEASON = re.compile(r"(?P<first>[1\u0661][9\u0669]\d\d|[2\u0662][0\u0660]\d\d)\s?[/\u2013-]\s?(?P<last>[1\u0661][9\u0669]\d\d|[2\u0662][0\u0660]\d\d|\d\d)(?![\d\w/\u2013-]|[.,:]\d)")
 _CODED = re.compile(r"(?<![\w-])([A-Z]{3})[ \u00a0]?$")
 _BESIDE = re.compile(r"(?:\s*[,;]\s*(?:(?:and|but|while|or)\s+)?|\s+(?:and|but|while|or)\s+)(?:the\s+)?[A-Z][A-Za-z]+ ")
 
@@ -706,6 +735,13 @@ def _scan(text: str, pack: Language) -> Iterator[Fact]:
                 yield Fact("version", str(number(digits, GENERIC)[0]) if "." not in digits else digits, None, start, at)
                 del before
                 continue
+            if (season := _SEASON.match(text, start)) and season.end("first") == found.end() and not _measured(text, season.end(), pack):
+                first, last = (_digits(season[x]) for x in ("first", "last"))
+                if last > first or 12 < last == first % 100 + 1:  # `The campaign 2026-2027` has the name of two years.
+                    yield Fact("period", str(first), None, start, season.end("first"))
+                    yield Fact("period", str(last if last > first else first + 1), None, season.start("last"), season.end())
+                    at = season.end()
+                    continue
             if re.fullmatch(r"(?:19|20)\d\d", key(digits)) and _YEAR.search(text[:start]) and not _measured(text, found.end(), pack):
                 yield Fact("period", str(_digits(digits)), None, start, found.end())
                 continue
