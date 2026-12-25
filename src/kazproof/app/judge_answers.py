@@ -21,7 +21,7 @@ from ..evidence.view import View
 from ..extract.text import squash
 from ..project import Project
 from ..storage.store import Change, Store
-from . import comparing, judge_across, judge_reading, judge_texts, suggesting
+from . import comparing, judge_across, judge_code, judge_package, judge_reading, judge_texts, suggesting
 from .auditing import assessor, evaluated, inputs, keep as keep_finding, waiting
 from .capture import current_view
 from .findings import WRONG, beside, findings_for
@@ -375,11 +375,12 @@ def keep(store: Store, project: Project, rows: list[Any], agent: str, *, package
     run = store.start_run(OPERATION, digest([plain(rows), agent, store.last_event()[0]]), owner=agent)
     try:
         with nullcontext() if joined else store.together():
-            told = _Taker(store, project, agent, moment, package).take(rows)
+            taker = _Taker(store, project, agent, moment, package)
+            told = taker.take(rows)
     except BaseException:
         run.finish("failed", {"agent": agent, "items": []})
         raise
-    run.finish("completed", {"agent": agent, "moment": moment, "items": [{k: x[k] for k in ("id", "state", "verdict", "reason")} for x in told if x["state"] != "missing"]})
+    run.finish("completed", {"agent": agent, "moment": moment, "items": [{k: x[k] for k in ("id", "state", "verdict", "reason")} for x in told if x["state"] not in ("missing", "open")], **({"opened": taker.opened} if taker.opened else {})})
     return told
 
 
@@ -395,6 +396,7 @@ class _Taker:
         self.lost: set[str] = set()  # answers that were refused
         self.told: list[dict[str, Any]] = []
         self.book: Book | None = None
+        self.opened: list[dict[str, Any]] = []  # second rounds that somebody asked for
         self.title = ""  # of the page to which the numbers belong
 
     def take(self, rows: list[Any]) -> list[dict[str, Any]]:
@@ -460,12 +462,16 @@ class _Taker:
         package, self.title = self.package, str(row["package"]).rpartition("@")[0]
         try:
             sheet, part = judge_reading.opened(self.book, row["package"])  # Also if the page was handed out by this process, because the files can have changed since.
+            writer = judge_package.Writer(self.book, self.waits.values())
+            programs = writer.programs()
             if package is None:
-                package = Package(sheet, part, row["package"], whole=[f for f in self.book.deciding()[0] if f not in sheet.files] if self.book.deciding()[1] else [], pages=[f for f in sheet.files if f not in sheet.unread])
+                package = self._shown(writer, sheet, part, row)
                 seen = None
+                ask = programs  # Whoever has seen a file does not get it again, so this ends.
             else:
                 seen = package.hung
-            read = judge_reading.Reader(self.store, self.book, self.waits.values(), self.every.values(), self.agent).read(row, looked=package.look, hung=seen)
+                ask = judge_code.Programs(self.maker, [s for s in programs.sources if package.sources is None or s in package.sources]) if package.can_ask else None
+            read = judge_reading.Reader(self.store, self.book, self.waits.values(), self.every.values(), self.agent).read(row, looked=package.look, hung=seen, programs=ask)
         except InvalidInput as error:
             self.told.append(_told(str(row["package"])[:300], "refused", "", str(error)))
             return
@@ -480,8 +486,23 @@ class _Taker:
                 self._one(g.ident, {**g.row, "id": g.ident, "revision": self.maker.revised(self.every[g.ident]) if known else ""}, g)
             except Refusal as why:
                 self._refuse(g.ident, str(g.row.get("verdict") or "")[:40], str(why), g.name)
+        if read.again:
+            names = [package.sheet.by_name()[n] for n in read.again]
+            self.opened.append({"package": row["package"], "shown": ["/".join(f) for f in package.look], "files": ["/".join(f) for f in read.files]})
+            self.told += [{**_told(q.occurrence.id if q.occurrence is not None else q.hung[0].wait, "open", "", "", name=q.name, page=self.title), "look": self.opened[-1]["files"]} for q in names]
         open_ = [q for q in package.asked if q.name in read.missing] if self.package is not None else [package.sheet.by_name()[n] for n in read.missing]
         self.told += [_told(q.occurrence.id if q.occurrence is not None else q.hung[0].wait, "missing", "", "", name=q.name, page=self.title) for q in open_]
+
+    def _shown(self, writer: judge_package.Writer, sheet: Sheet, part: int, row: Mapping[str, Any]) -> Package:
+        """What stood in the package that somebody took with `judge next`. It is only made again if an answer rests on it."""
+        name = row["package"]
+        if not row.get("undecided"):
+            return Package(sheet, part, name)
+        if first := next((x for run in reversed(list(self.store.runs(OPERATION))) for x in (run.stats or {}).get("opened", ()) if x["package"] == name), None):
+            return Package(sheet, part, name, before=[tuple(f.split("/", 1)) for f in (*first["shown"], *first["files"])])
+        if writer.programs().sources:
+            return writer.write(sheet, part)
+        return Package(sheet, part, name, whole=[f for f in self.book.deciding()[0] if f not in sheet.files], pages=[f for f in sheet.files if f not in sheet.unread])
 
     def _one(self, ident: str, row: dict[str, Any], given: Given | None = None) -> None:
         mark, name = digest(plain(row)), given.name if given else ""

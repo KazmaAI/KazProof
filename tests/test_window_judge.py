@@ -348,7 +348,7 @@ class PageTests(JudgedCase):
 
     def test_a_model_judges_after_a_clear_yes(self):
         self.permit()
-        fake = Fake(lambda request: {"package": "", "wrong": [], "supported": [], "partial": [], "no_claim": re.findall(r"^\[(Q\d+)\]", request.material, re.M), "undecided": []})
+        fake = Fake(lambda request: {"package": "", "wrong": [], "supported": [], "partial": [], "no_claim": re.findall(r"^\[(Q\d+)\]", request.material, re.M), "undecided": [], "look": []})
         with patch.object(judge_run, "provider_for", lambda rule: fake):
             self.show()
             self.page.click(".judge-ways button", say("model.look"))

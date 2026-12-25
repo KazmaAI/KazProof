@@ -28,7 +28,11 @@ It takes one page after the other:
 kazproof judge next project.toml
 ```
 
-A package is one text, and everything stands in it once: the page with its versions in other languages and the numbers of the lines, what decides, and the sentences that wait, numbered `Q1`, `Q2` and so on. The gravest page comes first. If all documents that decide have at most 40,000 characters together, they stand there whole. Otherwise the package has the passages that rules compared or that lie closest, and says so. Of code and settings it always has passages. The agent can look into every other file itself. A very long page is cut at a heading, and the package says which part it is.
+A package is one text, and everything stands in it once: the page with its versions in other languages and the numbers of the lines, what decides, and the sentences that wait, numbered `Q1`, `Q2` and so on. The gravest page comes first. If all documents that decide have at most 40,000 characters together, they stand there whole. Otherwise the package has the passages that rules compared or that lie closest, and says so. The agent can look into every other file itself. A very long page is cut at a heading, and the package says which part it is.
+
+Code and settings (sources with the role `behavior` or `measurement`) are shown as whole files, because a switch or a default can stand far from the line that speaks of the page. Those that speak most of the page come first, up to 60,000 characters together with the documents that decide. Of a file with more than 30,000 characters, the package has the functions, classes or tables around the best places. A list names all other files.
+
+If a sentence needs one of these, the agent reads it, or answers `undecided` and names up to 12 files in `"look": ["product/limits.py"]`. These sentences then stay open, and `judge record` prints the command for the second round, such as `kazproof judge next project.toml --page guide/accounts.md --with product/limits.py`. A model that `judge run` asks gets the second round by itself, once for each page, with these files and these sentences alone. What is undecided after that is stored with all files that were shown.
 
 At the end of a line stands a `hint`, if the rules have something to say. If the rules think that two languages differ, the hint stands at the sentence that they speak of. The answer about the sentence settles that as well, so nothing is asked twice.
 

@@ -814,7 +814,7 @@ kazproof review withdraw CONFIG ID… --reason TEXT --actor NAME [--state-dir PA
 Hand out the next package: one page with its versions in other languages, what decides, and its sentences as a numbered list, the gravest page first
 
 ```sh
-kazproof judge next CONFIG [--state-dir PATH] [--json] [--share K/N] [--brief] [--items] [--limit N] [--kind VALUE]
+kazproof judge next CONFIG [--state-dir PATH] [--json] [--share K/N] [--brief] [--page SOURCE/PATH] [--with SOURCE/PATH…] [--items] [--limit N] [--kind VALUE]
 ```
 
 | Argument or option | Meaning | Default |
@@ -822,6 +822,8 @@ kazproof judge next CONFIG [--state-dir PATH] [--json] [--share K/N] [--brief] [
 | `CONFIG` | Project configuration file | required |
 | `--share` | Only pages of the K-th of N parts, such as 2/4, for several agents side by side. The parts stay the same while others judge | none |
 | `--brief` | Without the instructions, for an agent that has read them | off |
+| `--page` | Only this page, whatever comes first | none |
+| `--with` | For `--page`: these files of ALL FILES as a whole in place of those that KazProof chose, at most 12 | none |
 | `--items` | For programs: one object for each question with everything beside it, instead of the page as one text | off |
 | `--limit` | For programs: questions of one package, at most 50. Default is 15 |  |
 | `--kind` | Only this kind. contradiction: rules say it is wrong. pair: two texts differ. open: no rule could decide. unlinked: nothing was found that decides it. agreement: rules say it is right. across: which undecided sentences contradict each other, after everything else. Allowed: `contradiction`, `pair`, `open`, `unlinked`, `agreement`, `across` | none |

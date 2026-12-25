@@ -160,7 +160,8 @@ class PackageTests(JudgeCase):
             first, *rest = told["items"]
             self.stored(self.answer(first, "no_claim", also=[x["id"] for x in rest]))
         self.assertEqual(len(seen), 50)
-        self.assertEqual(self.status()["waiting"]["total"], 0)
+        waits = self.status()["waiting"]
+        self.assertEqual((waits["total"], waits["across"]), (1, 1))  # Only the question about all pages together is left.
 
 
 class RefusalTests(JudgeCase):
@@ -619,7 +620,7 @@ class ModelTests(JudgeCase):
                         'calls = 50\ninput_tokens = 5000000\noutput_tokens = 500000\nretention = "Nothing leaves this computer."\ncost = "0"\ncurrency = "USD"\nprice_input = "0"\nprice_output = "0"\n', encoding="utf-8")
         return path
 
-    NOTHING = {"package": "", "wrong": [], "supported": [], "partial": [], "no_claim": [], "undecided": []}
+    NOTHING = {"package": "", "wrong": [], "supported": [], "partial": [], "no_claim": [], "undecided": [], "look": []}
 
     @staticmethod
     def sentences(request) -> dict[str, str]:

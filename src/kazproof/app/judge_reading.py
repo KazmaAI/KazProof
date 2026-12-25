@@ -1,7 +1,7 @@
 """An answer about one page, taken apart into answers about single questions. Nothing is checked or stored here: each of them passes the same checks as an answer of its own."""
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 import re
 from typing import Any
@@ -10,12 +10,13 @@ from ..domain.errors import InvalidInput
 from ..extract.text import squash
 from ..storage.store import Store
 from . import judge_texts
+from .judge_code import AGAIN, Programs
 from .judge_package import open_in, waits_by_place
 from .judge_queue import Wait
 from .judge_sheets import Asked, Book, File, Hung, Sheet
 
 LISTS = ("wrong", "supported", "partial", "no_claim", "undecided")
-FIELDS = ("package", *LISTS, "looked")
+FIELDS = ("package", *LISTS, "look", "looked")
 SAID = {"supported": "supported", "partial": "partial", "no_claim": "no_claim", "undecided": "insufficient"}
 WRONG = ("contradicted", "different", "conflict")
 MOST = 2000  # sentences that one answer can name
@@ -50,6 +51,8 @@ class Read:
     given: list[Given] = field(default_factory=list)
     refused: list[tuple[str, str]] = field(default_factory=list)  # name and reason
     missing: list[str] = field(default_factory=list)
+    again: list[str] = field(default_factory=list)  # undecided sentences for which the judge asks for more files
+    files: list[File] = field(default_factory=list)  # these files
     package: str = ""
 
 
@@ -91,23 +94,39 @@ class Reader:
         self.store, self.book, self.maker = store, book, book.maker
         self.waits, self.every = waits_by_place(waits), waits_by_place(every)
 
-    def read(self, data: Mapping[str, Any], *, looked: Iterable[File], hung: set[str] | None = None) -> Read:
-        """Raises if the answer as a whole is about another state of the page. `hung` are the differences that the judge saw, if it did not see all."""
+    def read(self, data: Mapping[str, Any], *, looked: Iterable[File], hung: set[str] | None = None, programs: Programs | None = None) -> Read:
+        """Raises if the answer as a whole is about another state of the page. `hung` are the differences that the judge saw, if it did not see all. `programs` has the files that the judge can still ask for."""
         sheet, part = opened(self.book, data.get("package"))
         result = Read(package=data["package"])
         named = sheet.by_name()
         entries = self._entries(sheet, named, data, result)
+        looked = list(looked)
+        result.files = self._wanted(data, programs, looked, result) if programs is not None else []
+        if result.files:
+            result.again = [n for n, said in entries.items() if [e.verdict for e in said] == [SAID["undecided"]]]
+            result.files = result.files if result.again else []
+            entries = {n: said for n, said in entries.items() if n not in result.again}
         read = [f"{s}/{p}" for s, p in looked]
         more = data.get("looked")
         if isinstance(more, list) and all(isinstance(x, str) for x in more):
             read = list(dict.fromkeys([*more, *read]))
         elif more is not None:
             result.refused.append(("looked", "looked is a list with names of files"))
-        one = _One(self, sheet, named, entries, read, hung)
+        one = _One(self, sheet, named, entries, read, hung, {*result.again})
         result.given = one.all()
-        answered = {*entries, *(n for n, _ in result.refused), *one.settled}
+        answered = {*entries, *result.again, *(n for n, _ in result.refused), *one.settled}
         result.missing = [q.name for q in open_in(sheet, part, self.waits) if q.name not in answered]
         return result
+
+    @staticmethod
+    def _wanted(data: Mapping[str, Any], programs: Programs, looked: Collection[File], result: Read) -> list[File]:
+        """Files that the judge asks for and did not see. A name that is none is no reason to refuse anything."""
+        named = data.get("look")
+        if named is not None and not isinstance(named, list):
+            result.refused.append(("look", "look is a list with names of files"))
+            return []
+        found = [tuple(x.strip().replace("\\", "/").removeprefix("./").split("/", 1)) for x in named or () if isinstance(x, str) and "/" in x]
+        return [f for f in dict.fromkeys(found) if f not in looked and programs.has(f)][:AGAIN]
 
     def _entries(self, sheet: Sheet, named: Mapping[str, Asked], data: Mapping[str, Any], result: Read) -> dict[str, list[Entry]]:
         found: dict[str, list[Entry]] = {}
@@ -156,8 +175,8 @@ class Reader:
 class _One:
     """The answers about one page."""
 
-    def __init__(self, reader: Reader, sheet: Sheet, named: Mapping[str, Asked], entries: Mapping[str, list[Entry]], looked: list[str], seen: set[str] | None):
-        self.reader, self.store, self.maker, self.sheet, self.named, self.entries, self.looked, self.seen = reader, reader.store, reader.maker, sheet, named, entries, looked, seen
+    def __init__(self, reader: Reader, sheet: Sheet, named: Mapping[str, Asked], entries: Mapping[str, list[Entry]], looked: list[str], seen: set[str] | None, again: set[str]):
+        self.reader, self.store, self.maker, self.sheet, self.named, self.entries, self.looked, self.seen, self.again = reader, reader.store, reader.maker, sheet, named, entries, looked, seen, again
         self.letters = {sheet.letter(f): f for f in sheet.files}
         self.told: dict[int, list[Hung]] = {}  # differences that an entry decided, by the entry
         self.settled: set[str] = set()  # sentences that were left out and belong to another one
@@ -273,7 +292,7 @@ class _One:
         for x in related:
             if (found := next((e for e in self.entries.get(x.name, ()) if e.verdict == "different"), None)) is not None:
                 if h.lacks:  # Sentences of a passage that is missing elsewhere need no answer of their own. The package says that.
-                    self.settled |= {y.name for y in related if y.name not in self.entries and y.occurrence.id in self.reader.waits[0]}
+                    self.settled |= {y.name for y in related if y.name not in self.entries and y.name not in self.again and y.occurrence.id in self.reader.waits[0]}
                 return found, x
         for x in related if not h.lacks else ():
             for e in self.entries.get(x.name, ()):

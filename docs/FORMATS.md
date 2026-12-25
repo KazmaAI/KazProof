@@ -792,7 +792,7 @@ A statement or piece of evidence has its `text` with at most 2,000 characters, `
 | `text` | The package as an agent reads it, with the instructions, or without them after `--brief` |
 | `record`, `not_searched` | The command that takes the answer, and large files in which nobody looked for the closest places |
 
-`package.name` is the name of the page, `#2` for the second part of a long one, and after `@` a digest of all its sentences, the lines beside them and their numbers. The numbers count all statements of the page and of its versions in reading order, whether somebody judged them or not. So they stay the same until the page changes. `--share 2/4` gives only pages of the second of four parts, `--kind` only pages with such a question.
+`package.name` is the name of the page, `#2` for the second part of a long one, and after `@` a digest of all its sentences, the lines beside them and their numbers. The numbers count all statements of the page and of its versions in reading order, whether somebody judged them or not. So they stay the same until the page changes. `--page SOURCE/PATH` gives this page, and with `--with` up to 12 files that decide stand in it as a whole in place of those that KazProof chose. `--share 2/4` gives only pages of the second of four parts, `--kind` only pages with such a question.
 
 The answer is one object. Any other field is refused.
 
@@ -803,6 +803,7 @@ The answer is one object. Any other field is refused.
 | `supported` | A list of objects with `q` and `proof` |
 | `partial` | A list of objects with `q`, `reason`, `proof` and `parts` (`subject`, `verdict`, `reason`) |
 | `no_claim`, `undecided` | Lists of numbers |
+| `look` | Up to 12 files that decide, as `SOURCE/PATH`, which the judge needs for its `undecided` sentences. These stay open for a second round. Files that it saw already, and names that are none, count for nothing |
 | `looked` | Files as `SOURCE/PATH` that were read besides the package. An `undecided` sentence waits again if one of these or of the texts in the package changes |
 
 `q` is one number or a list. `proof` is a list of `file` and `quote`, and `line` if the words stand in the file more than once. `file` is `SOURCE/PATH` or the letter of a page. `change` is the letter or the name of the page that has to be corrected, `rule`, `code` or `none`. If a passage is missing, it is the page that lacks it. `different` can name a sentence that also stands in another entry of `wrong`. Every other sentence stands in one place.
@@ -837,7 +838,7 @@ An answer about a single question has these fields. Any other one is refused.
 | `looked` | For `insufficient`: the files that were read, at least one |
 | `also` | IDs of other items that get the same answer |
 
-`kazproof judge record CONFIG FILE` takes the answer about a page, or a JSON list or one object in each line with answers about single questions, at most 4 MB, or `-` for the standard input. It returns `stored`, `unchanged`, `refused`, `missing` with the sentences that have no answer yet, `left`, and in `items` the `state`, `reason` and `notes` for each, for a page with `q` and `page`. If something was refused or is missing, it ends with 3, and the others are stored. A decision of the judge keeps in `extra` what the `rules` had said, `change`, `severity`, `cause`, `looked`, `notes`, the `comparisons` that it answered, `versions` if two languages differ and nothing decides, and `lacks` with the pages that do not have the words. A finding about two languages has the verdict in `extra.judged`.
+`kazproof judge record CONFIG FILE` takes the answer about a page, or a JSON list or one object in each line with answers about single questions, at most 4 MB, or `-` for the standard input. It returns `stored`, `unchanged`, `refused`, `missing` with the sentences that have no answer yet, `open` with those that wait for a second round, `left`, and in `items` the `state`, `reason` and `notes` for each, for a page with `q` and `page`. If something was refused, is missing or is open, it ends with 3, and the others are stored. A decision of the judge keeps in `extra` what the `rules` had said, `change`, `severity`, `cause`, `looked`, `notes`, the `comparisons` that it answered, `versions` if two languages differ and nothing decides, and `lacks` with the pages that do not have the words. A finding about two languages has the verdict in `extra.judged`.
 
 `kazproof judge status CONFIG` returns `on`, `judged`, `waiting`, `verdicts`, `agents`, `refused`, `overruled`, `disagree`, `kept` for verdicts that do not count while the judge is off, and `evaluated`. `kazproof judge run CONFIG --permissions FILE` returns the same as `record`, with `requests`, `unclear`, `not_shown`, `stopped` and `usage`. It needs a model with the purpose `judge`.
 

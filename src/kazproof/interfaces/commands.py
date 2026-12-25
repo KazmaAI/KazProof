@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judge_queue, judge_run, judge_seen, judging, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judge_code, judge_queue, judge_run, judge_seen, judging, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
 from ..domain import records as r
 from ..domain.errors import InvalidInput, NotPermitted
@@ -415,9 +415,11 @@ def register(commands) -> None:
 
     group = commands.add_parser("judge", help="let an AI agent judge what the rules find, with proof that is checked", description="let an AI agent judge what the rules find, with proof that is checked").add_subparsers(dest="action", required=True)
     cmd = _add(group, "next", "hand out the next package: one page with its versions in other languages, what decides, and its sentences as a numbered list, the gravest page first",
-               lambda a: judging.ahead(a.config, limit=judging.SHOWN if a.limit is None else a.limit, kind=a.kind, typed=_typed(a), state_dir=a.state_dir) if a.items or a.limit is not None else judging.page(a.config, kind=a.kind, share=a.share, brief=a.brief, typed=_typed(a), state_dir=a.state_dir))
+               lambda a: judging.ahead(a.config, limit=judging.SHOWN if a.limit is None else a.limit, kind=a.kind, typed=_typed(a), state_dir=a.state_dir) if a.items or a.limit is not None else judging.page(a.config, kind=a.kind, share=a.share, brief=a.brief, only=a.page, files=a.files, typed=_typed(a), state_dir=a.state_dir))
     cmd.add_argument("--share", metavar="K/N", help="only pages of the K-th of N parts, such as 2/4, for several agents side by side. The parts stay the same while others judge")
     cmd.add_argument("--brief", action="store_true", help="without the instructions, for an agent that has read them")
+    cmd.add_argument("--page", metavar="SOURCE/PATH", help="only this page, whatever comes first")
+    cmd.add_argument("--with", dest="files", nargs="+", metavar="SOURCE/PATH", help=f"for --page: these files of ALL FILES as a whole in place of those that KazProof chose, at most {judge_code.AGAIN}")
     cmd.add_argument("--items", action="store_true", help="for programs: one object for each question with everything beside it, instead of the page as one text")
     cmd.add_argument("--limit", type=int, metavar="N", help=f"for programs: questions of one package, at most {judging.MOST}. Default is {judging.SHOWN}")
     cmd.add_argument("--kind", choices=judge_queue.KINDS, help="only this kind. contradiction: rules say it is wrong. pair: two texts differ. open: no rule could decide. unlinked: nothing was found that decides it. agreement: rules say it is right. across: which undecided sentences contradict each other, after everything else")

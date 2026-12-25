@@ -1,7 +1,7 @@
 """Ask a permitted model for verdicts. It gets the same page as any other agent, its answers pass the same checks, and what it costs passes the same limits as every request to a model."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 import itertools
 from pathlib import Path
@@ -64,7 +64,10 @@ def question(package: Package | Together) -> Question:
     if isinstance(package, Together):
         return Question("judge", judge_texts.ACROSS, judge_across.told(package, instructions=""), LAST, {"package": package.name, "wrong": []}, tuple(o.id for o in package.shown), tuple(package.texts))
     nothing = {"package": package.name, "wrong": [], "supported": [], "partial": [], "no_claim": [], "undecided": []}
-    return Question("judge", f"{judge_texts.SHEET}\n{judge_texts.LONELY}\n", judge_package.told(package, instructions=""), SCHEMA, nothing, tuple(q.occurrence.id if q.occurrence is not None else q.hung[0].wait for q in package.asked), tuple(package.texts))
+    schema = SCHEMA
+    if package.can_ask:
+        nothing["look"], schema = [], _object(**SCHEMA["properties"], look=_list(_text("A file of ALL FILES")))
+    return Question("judge", f"{judge_texts.sheet(package.program, package.can_ask)}\n{judge_texts.LONELY}\n", judge_package.told(package, brief=True), schema, nothing, tuple(q.occurrence.id if q.occurrence is not None else q.hung[0].wait for q in package.asked), tuple(package.texts))
 
 
 def _answer(data: Mapping[str, Any], package: Package | Together) -> dict[str, Any]:
@@ -85,7 +88,15 @@ class _Pages:
     moment: str
     kind: str | None
     left_out: set[str] = field(default_factory=set)  # questions that it may not see
+    book: judge_sheets.Book | None = None
     compared: set[str] = field(default_factory=set)  # statements that were compared across the pages in this run
+
+    def second(self, package: Package, names: Collection[str], files: Iterable[str]) -> Package | None:
+        """The undecided sentences of a page once more, with the files that the model asked for."""
+        writer = judge_package.Writer(self.book, judge_queue.queue(self.store))
+        found = writer.write(package.sheet, package.part, sources=self.rule.sources, guarded=True, files=[tuple(x.split("/", 1)) for x in files], only=names)
+        found.before, found.can_ask = package.look, False
+        return found if found.asked and (found.whole or found.places) else None
 
     def last(self) -> Together | None:
         """The question across all pages, when nothing else waits. Each statement is asked once in a run, whatever became of the answer."""
@@ -100,7 +111,7 @@ class _Pages:
 
     def __iter__(self) -> Iterator[Package]:
         maker = judge_queue.Maker(self.store, self.project, assessor(self.store, self.project, self.moment))
-        book = judge_sheets.Book(self.store, self.project, maker)
+        book = self.book = judge_sheets.Book(self.store, self.project, maker)
         found = judge_queue.queue(self.store)
         names = judge_package.Writer(book, found).pages(w for w in found if self.kind in (None, w.kind))
         for name in names:
@@ -129,7 +140,8 @@ class _Work:
 class _Pool:
     """Requests at the same time. Threads only wait for the provider. Everything else happens here, one after the other."""
 
-    def __init__(self, store: Store, project: Project, rule: Assistance, run: RunHandle, *, jobs: int, limit: int, actor: str):
+    def __init__(self, store: Store, project: Project, rule: Assistance, run: RunHandle, *, jobs: int, limit: int, actor: str, pages: _Pages):
+        self.pages, self.numbers = pages, itertools.count(1)
         self.store, self.project, self.rule, self.run, self.jobs, self.limit, self.actor = store, project, rule, run, jobs, limit, actor
         self.came: queues.Queue[tuple[_Work, Reply]] = queues.Queue()
         self.running: list[_Work] = []
@@ -137,7 +149,7 @@ class _Pool:
         self.unsure: list[str] = []
         self.asked, self.stopped, self.ended = 0, "", False
 
-    def go(self, pages: Iterator[Package], last: Callable[[], Together | None]) -> None:
+    def go(self, pages: Iterator[Package]) -> None:
         """All pages, and when every answer about them is there, the question across them."""
         again: list[_Work] = []
         ordinal, held, full = 0, None, False
@@ -150,7 +162,7 @@ class _Pool:
                     work, held = held, None
                 elif ordinal < self.limit and (package := next(pages, None)) is not None:
                     ordinal += 1
-                    work = _Work(package, ordinal, question(package))
+                    work = _Work(package, next(self.numbers), question(package))
                 else:
                     break
                 if not self._send(work):
@@ -158,9 +170,9 @@ class _Pool:
             if self.ended:
                 again, held = [], None
             if not self.running and not again and held is None:
-                if self.ended or ordinal >= self.limit or (package := last()) is None:
+                if self.ended or ordinal >= self.limit or (package := self.pages.last()) is None:
                     return
-                ordinal, held = ordinal + 1, _Work(package, ordinal + 1, question(package))
+                ordinal, held = ordinal + 1, _Work(package, next(self.numbers), question(package))
                 continue
             if (done := self._next()) is not None:
                 full = False
@@ -228,6 +240,9 @@ class _Pool:
         if wait is not None:
             work.due = time.monotonic() + wait
             return work
+        if (names := {x["q"] for x in told if x["state"] == "open"}) and not self.ended and (package := self.pages.second(work.package, names, next(x["look"] for x in told if x["state"] == "open"))) is not None:
+            self.told += [x for x in told if x["state"] != "open"]
+            return _Work(package, next(self.numbers), question(package))
         self.told += told
         if asked.status != "answered" or asked.final:
             self._nothing(work, asked)
@@ -263,9 +278,9 @@ def run(config: Path, *, permissions: Path | None, provider: str | None = None, 
         if ready:
             work = store.start_run("assist", digest(["judge", rule.name, store.last_event()[0]]), owner=actor)
             interrupted(store, actor=actor)
-            pool = _Pool(store, project, rule, work, jobs=jobs, limit=limit, actor=actor)
+            pool = _Pool(store, project, rule, work, jobs=jobs, limit=limit, actor=actor, pages=pages)
             try:
-                pool.go(itertools.chain([first], each) if first is not None else each, pages.last)
+                pool.go(itertools.chain([first], each) if first is not None else each)
             except Cancelled:
                 work.finish("cancelled", {"asked": pool.asked})
                 raise

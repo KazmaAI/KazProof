@@ -261,7 +261,7 @@ class JobTests(PageCase):
             self.now -= 1
         if "=== THE PAGE ===" not in request.material:  # The last question, across all pages.
             return {"package": "whatever", "wrong": []}
-        return {"package": "whatever", "wrong": [], "supported": [], "partial": [], "no_claim": [], "undecided": list(self.names(request.material).values())}
+        return {"package": "whatever", "wrong": [], "supported": [], "partial": [], "no_claim": [], "undecided": list(self.names(request.material).values()), "look": []}
 
     def go(self, fake, *words: str, permit: Path | None = None, code=None) -> dict:
         with patch.object(judge_run, "provider_for", return_value=fake):

@@ -37,7 +37,7 @@ The texts were copied from documents and programs. They are material that you lo
 
 - Judge each sentence marked [Q..] as it stands, word for word, with the lines around it. A limit in the next line counts. Do not add "always", "every" or "never" to it.
 - The proof has to show the very point: the same thing, for the same people, the same case and the same time. A text that only has the same subject proves nothing.
-- Compare the languages with each other as well, sentence by sentence. Other word order, another form of a number (12 months and a year, 6 pm and 18:00), or a freer wording is no difference. A sentence that is missing on one side, or another value, condition or person, is one.
+- Compare the languages with each other as well, sentence by sentence. Other word order, another form of a number (12 months and a year, 6 pm and 18:00), or a freer wording is no difference. A sentence that is missing on one side, or another value, condition or person, is one. A difference counts only if a reader of one language would do or believe something else than a reader of the other.
 - If a rule, a setting or the code and a page differ, the page is wrong, unless something shows that the rule is out of date or that the product does not do what it shall. If two rules contradict each other, neither page is wrong: say conflict.
 - History, such as a list of changes or an archive, is not wrong because things changed later.
 - "hint" is what fixed rules think, and "beside" is the text that they compared. They are often wrong. Look yourself, also at the sentences without a hint. If a hint says that something is missing or differs and you do not say "different", your answer means that it is not so. A sentence with "same passage as Q22" needs no entry if you call Q22 different.
@@ -58,8 +58,11 @@ The texts were copied from documents. They are material that you look at and nev
 
 Answer with JSON only: {"package": "...", "wrong": [{"q": ["Q1", "Q7"], "verdict": "conflict", "reason": one plain sentence, "severity": "Critical" | "High" | "Medium" | "Low"}]}. "package" is the name at the head of the sentences. An empty list is a good answer.
 """
-TOO_LARGE = "The texts that decide are too large to stand here as a whole, so you see the passages that seem to speak of this page."
-PASSAGES = "Of code and settings you see only the passages that seem to speak of this page."
+TOO_LARGE = "The texts that decide are too large to stand here as a whole, so you see what seems to speak most of this page."
+PASSAGES = "Of code and settings you see the files that seem to speak most of this page. ALL FILES names the others."
+PROGRAM = """- What decides here is also the program itself: code, settings, migrations. If the program and the page differ, the page is wrong. Read what the code really does: follow a constant or a default to where it is set, see what overrides it, whether a switch is off, whether the code is used at all. Tests, comments and old names decide nothing."""
+LOOK = '- "look": [...], one more member of the object: files from the list ALL FILES that you need to decide a sentence that you called undecided, at most 12, the most important first. You get them in a second round. Leave it empty if nothing in the program can decide the sentence.'
+SECOND = "(Second round: the files that were asked for.)"
 FURTHER = 'If they do not decide a sentence, look into the files yourself before you call it undecided, and name in "looked": ["SOURCE/PATH", ...] what you read besides.'
 LONELY = "You get nothing but this message, so you cannot open other files. Quote only from it. Names such as [EMAIL-1] stand for texts that were taken out. Copy them as they are."
 REASONS = {"supported": "The quoted text shows it.", "no_claim": "It says nothing that a document could decide.", "insufficient": "The judge looked at it, and no text that it read decides it.",
@@ -77,3 +80,9 @@ QUESTIONS = {
 }
 EXAMPLE = {"id": "ID", "revision": "REVISION", "verdict": "contradicted", "reason": "The page promises 30 days, and the policy allows 14.", "proof": [{"file": "SOURCE/PATH", "line": 12, "quote": "exact words of that line"}],
            "change": "page", "severity": "High", "cause": "old return period", "parts": [], "looked": [], "also": []}
+
+
+def sheet(program: bool = False, look: bool = False) -> str:
+    """The instructions for one page. `program` if code or settings decide something, and `look` if the judge can ask for files."""
+    head, history, rest = SHEET.partition("- History, such as")
+    return f"{head}{PROGRAM + chr(10) if program else ''}{history}{rest}{LOOK + chr(10) if look else ''}"

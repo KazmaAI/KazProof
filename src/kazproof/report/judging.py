@@ -42,6 +42,8 @@ JUDGING = {
     "--share expects a part of all pages such as 2/4": "يحتاج الخيار \u2066--share\u2069 إلى جزء من كل الصفحات مثل \u20662/4\u2069.", "--jobs expects a number from 1 to {n}": "يحتاج الخيار \u2066--jobs\u2069 إلى عدد من 1 إلى {0}.",
     "{n} follow from what {x} judged": "حُسمت عبارات عن صفحات كاملة بناءً على أحكام «{1}»، وعددها: {0}.", "{path} is no page of the project": "لا توجد في المشروع صفحة باسم {0}.",
     "{said}. {path} does not have it. Does it have to?": "{0}. لا توجد هذه العبارة في {1}. هل يجب أن تكون هناك؟",
+    "--with belongs to a page. Name it with --page": "الخيار \u2066--with\u2069 يخص صفحة محددة. حددها بالخيار \u2066--page\u2069.", "--with takes at most {n} files": "أقصى عدد للملفات مع الخيار \u2066--with\u2069: {0}",
+    "{path} is none of the files that decide. Name it as SOURCE/PATH, as it stands in ALL FILES": "{0} ليس من الملفات التي تحسم. اكتبه بالشكل \u2066SOURCE/PATH\u2069 كما يظهر في القائمة \u2066ALL FILES\u2069.", "look is a list with names of files": "الحقل \u2066look\u2069 قائمة بأسماء ملفات.",
     # Undecided statements of all pages
     "a contradiction names at least two sentences": "يحتاج التناقض إلى جملتين على الأقل.", 'an entry of wrong is an object with "q", "reason" and "severity"': "كل عنصر في \u2066wrong\u2069 كائن فيه \u2066q\u2069 و\u2066reason\u2069 و\u2066severity\u2069.",
     "here the verdict is always conflict, because nothing decides which sentence is right": "الحكم هنا دائمًا \u2066conflict\u2069، لأنه لا شيء يحسم أي الجملتين صحيحة.", "this package has no {path}": "لا توجد في الحزمة جملة بالرقم {0}.",
