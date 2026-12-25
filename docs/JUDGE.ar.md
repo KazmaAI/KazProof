@@ -17,10 +17,10 @@
 | الطريقة | ما تفعله |
 | --- | --- |
 | برنامج ذكاء اصطناعي على هذا الجهاز | `kazproof judge allow project.toml --program claude --actor Rana`، ثم `kazproof judge run project.toml`. [التفاصيل أدناه](#برنامج-ذكاء-اصطناعي-على-هذا-الجهاز) |
-| Claude أو أي وكيل آخر، بجملة واحدة | شغّل `kazproof agent skill` مرة واحدة، أو اختر **إضافة KazProof إلى وكلائي** في صفحة **تقييم الذكاء الاصطناعي**. ثم افتح الوكيل واكتب `Use KazProof to judge the project “Today”.` ومعناها: استخدم KazProof لتقييم المشروع «Today». [المزيد](AGENT-ACCESS.md#4-or-give-it-instructions) |
+| Claude أو أي وكيل آخر، بجملة واحدة | شغّل `kazproof agent skill` مرة واحدة، أو اختر **إضافة KazProof إلى وكلائي** في صفحة **تقييم الذكاء الاصطناعي**. ثم افتح الوكيل واكتب `Use KazProof to judge the project “Today”.` ومعناها: استخدم KazProof لتقييم المشروع «Today». [المزيد](AGENT-ACCESS.ar.md#4-أو-إعطاء-الوكيل-تعليمات) |
 | أي وكيل يستطيع تشغيل الأوامر | يعرض `kazproof agent prompt work project.toml --task judge` نصًا. الصقه في الوكيل. وبدون `--task judge` يفحص الوكيل المستندات أولًا. ومع `--in ar` يكون النص بالعربية |
-| وكيل يدعم Model Context Protocol | [اربطه بالخادم](AGENT-ACCESS.md#3-connect-an-agent). يحصل على الأداتين `judge_next` و`judge_record` بجانب أدوات القراءة |
-| نموذج له عنوان خاص به، أو برنامج كتبته بنفسك | يسأله `kazproof judge run project.toml --permissions ../allowed.toml`. ويحدد [ملف الأذونات](ASSISTANCE.md#2-allow-one-model) المصادر التي يجوز له أن يراها وكم يجوز له أن يستهلك. ويعرض `--dry-run` كل كلمة ستُرسل |
+| وكيل يدعم Model Context Protocol | [اربطه بالخادم](AGENT-ACCESS.ar.md#3-ربط-وكيل). يحصل على الأداتين `judge_next` و`judge_record` بجانب أدوات القراءة |
+| نموذج له عنوان خاص به، أو برنامج كتبته بنفسك | يسأله `kazproof judge run project.toml --permissions ../allowed.toml`. ويحدد [ملف الأذونات](ASSISTANCE.ar.md#2-السماح-بنموذج-واحد) المصادر التي يجوز له أن يراها وكم يجوز له أن يستهلك. ويعرض `--dry-run` كل كلمة ستُرسل |
 
 كل ما يقرؤه الوكيل يصل إلى الجهة التي تشغّل نموذجه. وينطبق هذا أيضًا على وكيل تشغّله بنفسك، ولا يستطيع أي ملف أذونات في KazProof أن يمنعه هناك.
 
