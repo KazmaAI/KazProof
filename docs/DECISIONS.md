@@ -683,6 +683,19 @@ Applies to S13. Adds to D014, D051 and D056.
 
 Applies to S13. Adds to D046, D052 and D055, and changes the point about agreement in D057.
 
+## D065 · A check repeats what something changed, and says how far it is · initial design
+
+25 December 2026. In an invented project with 5,600 pages, 57,000 open differences and 2,900 pairs of pages, a check without any change took two to five minutes, the next piece after one decision ten to twenty seconds, and a report 1.4 GB of memory.
+
+- **A sentence of the program is no statement of a document.** What KazProof writes down about a pair of pages was compared like a sentence that somebody wrote, because two names collided. It gave thousands of differences between numbers in file names, and every first check compared everything twice.
+- **An answer stands as long as everything that it rests on is the same.** For each pair of pages this is the release, the rules, the description of the project, the list of files of both sources, every file that was read with its content, and the earlier words of both pages with the time since when they stood there. A pair without such a mark, or with evidence that somebody wrote since, is compared. Everything that a page of a site shows can explain another page, so any changed file compares the whole site again. The files themselves are read in every check, because only that proves that they are the same. `watch --full` uses nothing that is known.
+- **Who links or confirms something changes no words.** Then the statements are not compared again. An answer still counts for an equal pair that was open, as before.
+- **Lists take a few fields of many records and prove each of them.** Totals and lists read only the fields that they need from the database and hold every record against its digest. A record is put together only if it is shown. A window keeps this, and after a change it reads only what the change wrote. What rests on something that was taken back, restored or withdrawn is not used, because the digest of the last change is compared first. An index with these fields in the database was not chosen. It would need a new format, and reading 170,000 records takes only a few seconds.
+- **A report is written row by row.** The bytes are the same.
+- **Each long part tells what it does and how much is done, and asks whether it has to stop.** This goes through `domain/pace.py`, because comparing and writing lie below the interfaces and must not know them. A stop loses at most one batch, or the comparison of statements, which has no part that could be kept.
+
+Applies to S13. Adds to D012, D014, D019 and D053.
+
 ## D070 · An AI agent judges, and a person can overrule it · owner-directed
 
 25 December 2026. The owner decided: "make the AI agent the judge inside KazProof and make it optional but ON by default." Fixed rules find and compare, but they do not understand. In realistic cases about two thirds of what they called a contradiction was none, and half of the real mistakes were missed.

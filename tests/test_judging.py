@@ -1,6 +1,7 @@
 """The AI agent as the judge: what it is given, which answers are refused, and where its verdict counts."""
 from __future__ import annotations
 
+from dataclasses import replace
 import io
 import json
 from pathlib import Path
@@ -16,6 +17,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app import judge_run
 from kazproof.interfaces import agent
 from kazproof.project import load_project
+from kazproof.storage.store import Store
 from support import models
 from support.project import ProjectCase, rule_toml, source_toml
 
@@ -510,6 +512,18 @@ class PairTests(JudgeCase):
         self.write("guide/visit.md", "# Visit\n\nThe newsletter has 24 pages.\n")
         self.cli("audit", self.config, code=None)
         self.assertIn("newsletter", self.pair()["statement"]["text"])
+
+    def test_the_answer_of_a_person_for_an_equal_pair_is_the_word_of_that_person(self):
+        """The judge had confirmed one of them, which went on waiting for its correction. Two documents that say the same can stand on the other side."""
+        item, state = self.pair()["id"], load_project(self.config).state
+        with Store.open(state) as store, store.change("judge", actor="Judge One", reason="x") as change:
+            found = store.get(item)
+            change.save(replace(found, role="judge", actor="Judge One", reason="different: x"))
+            change.save(replace(found, id="comparison:twin", rev=1))
+        self.cli("review", "dismiss", self.config, "comparison:twin", "--reason", "Two newsletters.", "--actor", "rana")
+        self.cli("audit", self.config, code=None)
+        with Store.open(state, readonly=True) as store:
+            self.assertEqual([(x.status, x.actor, x.role) for x in map(store.get, ("comparison:twin", item))], [("dismissed", "rana", None)] * 2)
 
     def test_nothing_decides_which_one_is_right(self):
         item = self.pair()

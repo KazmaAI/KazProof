@@ -20,6 +20,7 @@ from ..storage.store import Change, Clock, Store, system_clock
 from . import present, settling
 from .findings import decided
 from .outcome import Outcome, count
+from .reader import Reader
 from .tracing import title
 from .workspace import open_store
 
@@ -175,7 +176,6 @@ def _told(row: dict[str, Any]) -> list[str]:
 
 def listing(config: Path, *, old: bool = False, state_dir: Path | None = None) -> Outcome:
     """`old` also shows causes that were merged, split, withdrawn or resolved."""
-    from .searching import Reader  # It needs this module itself.
     project = load_project(config, state_dir=state_dir)
     with open_store(project) as opened:
         store = Reader(opened)

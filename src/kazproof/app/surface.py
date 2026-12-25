@@ -18,7 +18,7 @@ from ..evidence.view import Unreadable, View
 from ..observe import affected
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import extracting, linking
+from . import extracting, linking, pairing
 from .capture import completeness, current_view, dated, latest_snapshot, take
 from .outcome import Outcome, count, unread_line
 from .workspace import open_store
@@ -169,13 +169,13 @@ def _basis(store: Store, project: Project) -> dict[str, Any]:
     sources = [s.id for s in project.sources if s.role == linking.QUESTION or any(x.source == s.id for x in project.registries)]
     return {"version": f"{VERSION}.{INTERFACE}", "snapshots": {s: found.id if (found := latest_snapshot(store, r.named_id("source", s))) else None for s in sources},
             "scope": digest([plain(project.registries), plain(project.internal), _readers(store, project)]),
-            "statements": store.last_change(("claim", "occurrence", "binding"), ignoring=affected.EVALUATION), "withheld": store.mark}
+            "statements": store.last_change(("claim", "occurrence", "binding"), ignoring=(*affected.EVALUATION, pairing.OPERATION)), "withheld": store.mark}
 
 
 def refresh(store: Store, project: Project, *, actor: str) -> Surface | None:
     """Record the coverage of each program and registry. Without a change nothing is read, and nothing is returned."""
     basis = _basis(store, project)
-    last = next((x for x in reversed(store.runs()) if x.operation == METHOD and x.status == "completed"), None)
+    last = store.latest(METHOD)
     known = {c.id: c for c in recorded(store)}
     if last is not None and all(plain(last.stats.get(k)) == v for k, v in basis.items()) or not known and not _readers(store, project):
         return None
@@ -197,7 +197,7 @@ def gaps(store: Store) -> list[str]:
 
 def reported(store: Store) -> list[str] | None:
     """What the newest complete evaluation already told, or None if it told nothing about public names."""
-    run = next((x for x in reversed(store.runs()) if x.status == "completed" and x.operation in ("audit", "watch")), None)
+    run = store.latest("audit", "watch")
     return list(run.stats[GAP]) if run is not None and GAP in (run.stats or {}) else None
 
 

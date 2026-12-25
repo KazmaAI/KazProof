@@ -22,6 +22,7 @@ from . import comparing, grouping, present, reviewing, settling, suggesting
 from .auditing import assessor, inputs, standing, summary_line
 from .following import evaluated, last_evaluation
 from .outcome import Outcome, count
+from .reader import quick
 from .tracing import title
 from .workspace import open_store
 
@@ -179,25 +180,24 @@ def finding_stage(store: Store, today: present.Today, item: r.Finding) -> str:
     return "rule" if any(a.verdict == "contradicted" for a in answers) else "sure"
 
 
-def comparison_stage(relation: str) -> str:
-    return "rule" if relation in ("conflict", "outdated") else "sure" if relation in ("disagreement", "stale") else "question"
-
-
 def row_stage(row: Mapping[str, Any]) -> str:
-    return comparison_stage(row["comparison"]["relation"]) if row["kind"] == "comparison" else "question"
+    return comparing.stage(row["comparison"]["relation"]) if row["kind"] == "comparison" else "question"
 
 
-def _grouped(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _grouped(store: Store, found: list[reviewing.Question]) -> list[reviewing.Question]:
     """What contradicts one document that decides stands together, the document with the most places first, and there one sentence after the other."""
-    many = Counter((x["comparison"]["relation"], at["source"], at["path"]) for x in rows if row_stage(x) == "rule" and (at := x["comparison"]["governing"]))
+    store = quick(store)
+    ruling = {x.governing: store.get(x.governing) for x in found if x.governing and x.stage == "rule"}
+    places = {i: (o.source.partition(":")[2], o.locator.path or o.path) for i, o in ruling.items()}
+    many = Counter((x.relation, *places[x.governing]) for x in found if x.governing in places and x.stage == "rule")
 
-    def key(row: dict[str, Any]) -> tuple[Any, ...]:
-        stage = row_stage(row)
-        if stage != "rule" or (at := row["comparison"]["governing"]) is None:
-            return (STAGES.index(stage),)
-        relation = row["comparison"]["relation"]
-        return (0, comparing.WORK.index(relation), -many[relation, at["source"], at["path"]], at["source"], at["path"], at["line"] or 0, at["at"])
-    return sorted(rows, key=key)  # The order inside of each group stays.
+    def key(item: reviewing.Question) -> tuple[Any, ...]:
+        if item.stage != "rule" or item.governing is None:
+            return (STAGES.index(item.stage),)
+        source, path = places[item.governing]
+        at = ruling[item.governing].locator
+        return (0, comparing.WORK.index(item.relation), -many[item.relation, source, path], source, path, at.line or 0, at.inside)
+    return sorted(found, key=key)  # The order inside of each group stays.
 
 
 def cause_rows(store: Store) -> Iterator[tuple[dict[str, Any], str, r.Remediation | None]]:
@@ -237,14 +237,19 @@ def row_commands(row: dict[str, Any], ident: str, config: str) -> list[str]:
     return commands_for(_told_as(row), config, id=ident, occurrence=row["occurrence"], claim=row["claim"], question=row["question"] or "")
 
 
-def queue_rows(store: Store, worker: Assessor) -> Iterator[tuple[str, dict[str, Any]]]:
+def queue(store: Store, worker: Assessor) -> Iterator[tuple[str, reviewing.Question]]:
     """Each question for a person with its ID, in the order of `STAGES`."""
-    for row in _grouped(reviewing.waiting_rows(store, lambda: worker)):
-        yield row["packet"] or (row["comparison"]["comparison"] if row["kind"] == "comparison" else reviewing.decision_id(row["occurrence"], row["question"]) if row["question"] else row["occurrence"]), row
+    for item in _grouped(store, reviewing.questions(store, lambda: worker)):
+        yield item.packet or item.comparison or (reviewing.decision_id(item.occurrence, item.question) if item.question else item.occurrence), item
+
+
+def queue_rows(store: Store, worker: Assessor) -> Iterator[tuple[str, dict[str, Any]]]:
+    store = quick(store)
+    return ((ident, item.row(store)) for ident, item in queue(store, worker))
 
 
 def _queue(store: Store, worker: Assessor, config: str) -> list[Piece]:
-    return [Piece(ident, row["kind"], row_stage(row), lambda row=row, ident=ident: _waiting(store, worker, row, ident, config)) for ident, row in queue_rows(store, worker)]
+    return [Piece(ident, item.kind, item.stage, lambda item=item, ident=ident: _waiting(store, worker, item.row(store), ident, config)) for ident, item in queue(store, worker)]
 
 
 def stale(store: Store, project: Project, basis: Mapping[str, Any]) -> list[str]:

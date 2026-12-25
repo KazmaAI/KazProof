@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +28,7 @@ from .findings import beside, decided, findings_for
 from .grouping import editors, fixes, settle
 from .meanwhile import untouched
 from .outcome import Outcome, count
+from .reader import quick
 from .tracing import title
 from .workspace import open_store
 
@@ -53,9 +54,53 @@ def suggested(about: Iterable[r.Proposal]) -> list[dict[str, Any]]:
     return [{"id": p.id, "provider": p.provider, "model": p.model, "simulated": p.simulated, "answer": p.answer, "reason": p.reason, "against": list(p.against)} for p in about]
 
 
+@dataclass
+class Question:
+    """One thing that waits for a person. What it says is only put together for whoever shows it, because two documents can differ in many thousands of places."""
+
+    kind: str
+    occurrence: str
+    question: str | None
+    place: str
+    packet: str | None
+    relation: str  # of a comparison
+    comparison: str
+    make: Callable[[Any], dict[str, Any]]  # from the workspace
+    governing: str | None = None  # the statement that decides, in a comparison
+    urgent: int = 0
+    disputed: bool = False
+    suggestions: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def stage(self) -> str:
+        """One of `upcoming.STAGES`."""
+        return comparing.stage(self.relation) if self.kind == "comparison" else "question"
+
+    def row(self, store: Any) -> dict[str, Any]:
+        return {**self.make(store), "suggestions": self.suggestions, "disputed": self.disputed}
+
+
 def waiting_rows(store: Store, worker: Callable[[], Assessor]) -> list[dict[str, Any]]:
-    """Everything that waits for a person, in the order in which it is shown. `worker` is only needed if models suggested something."""
-    rows = []
+    """Everything that waits for a person, in the order in which it is shown."""
+    store = quick(store)
+    return [x.row(store) for x in questions(store, worker)]
+
+
+def _pair(store: Store, item: r.Comparison) -> dict[str, Any]:
+    pair = comparing.row(store, item)
+    side = pair["other"] or pair["governing"]
+    return {"kind": "comparison", "packet": None, "occurrence": side["occurrence"], "claim": side["claim"], "place": comparing.at(side), "text": side["text"],
+            "question": pair["question"], "earlier": None, "decided_by": None, "reason": pair["reason"], "comparison": pair}
+
+
+def row_of(store: Any, ident: str) -> dict[str, Any]:
+    """The row of one comparison, as in `waiting_rows`."""
+    return {**_pair(store, store.get(ident)), "suggestions": [], "disputed": False}
+
+
+def questions(store: Store, worker: Callable[[], Assessor]) -> list[Question]:
+    """The same with only what is needed to count and to sort it. `worker` is only needed if models suggested something."""
+    store, rows = quick(store), []
     for packets in waiting(store).values():
         for packet in packets:
             items = dict.fromkeys(packet.items)
@@ -80,19 +125,20 @@ def waiting_rows(store: Store, worker: Callable[[], Assessor]) -> list[dict[str,
         claim = store.get(ident)
         rows.append({"kind": "unclassified", "packet": None, "occurrence": place, "claim": ident, "place": title(store, place), "text": claim.text,
                      "question": None, "earlier": None, "decided_by": None, "reason": (claim.extra or {}).get("why") or "Nobody classified the statement."})
-    pairs = [comparing.row(store, c) for c in comparing.work(store)]
-    for pair in pairs:
-        side = pair["other"] or pair["governing"]
-        rows.append({"kind": "comparison", "packet": None, "occurrence": side["occurrence"], "claim": side["claim"], "place": comparing.at(side), "text": side["text"],
-                     "question": pair["question"], "earlier": None, "decided_by": None, "reason": pair["reason"], "comparison": pair})
+    found = [Question(x["kind"], x["occurrence"], x["question"], x["place"], x["packet"], "", "", lambda store, x=x: x) for x in rows]
+    known = store.memory("questions")
+    for ident in store.ids("comparison", status="open", relation=comparing.WORK):
+        if ident not in known:
+            pair = store.get(ident)
+            side = pair.other or pair.governing
+            known[ident] = (side,), Question("comparison", side, pair.question, comparing.spot(store, side), None, pair.relation, ident, lambda store, ident=ident: _pair(store, store.get(ident)), pair.governing, comparing.urgency(pair.relation, pair.differences))
+        found.append(known[ident][1])
     said = suggesting.by_place(suggesting.live(store, worker())) if store.count("proposal") else {}
-    for row in rows:
-        about = said.get((row["occurrence"], row["question"]), ()) if row["kind"] != "comparison" else ()
-        row["suggestions"] = suggested(about)
-        row["disputed"] = suggesting.disputed(about)
-    urgent = lambda x: comparing.urgency(x["comparison"]["relation"], x["comparison"]["differences"]) if x["kind"] == "comparison" else 0  # noqa: E731
-    rows.sort(key=lambda x: (KINDS.index(x["kind"]), not x["disputed"], urgent(x), x["place"], x["question"] or ""))
-    return rows
+    for item in found if said else ():
+        if item.kind != "comparison" and (about := said.get((item.occurrence, item.question))):
+            item.suggestions, item.disputed = suggested(about), suggesting.disputed(about)
+    found.sort(key=lambda x: (KINDS.index(x.kind), not x.disputed, x.urgent, x.place, x.question or ""))
+    return found
 
 
 def queue(config: Path, *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:

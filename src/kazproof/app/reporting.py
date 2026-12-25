@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput, NotPermitted
-from ..domain.wire import canonical, digest_bytes
+from ..domain.wire import plain
 from ..observe import baseline
 from ..project import Project, load_project
 from ..report import machine, pages, sarif, view, xlsx
@@ -24,21 +24,22 @@ from .baselines import AUDIT, frozen_states, pick, rank, state_of
 from .following import last_evaluation
 from .outcome import Outcome, count, shown_at, table
 from .projecting import Frame, Projection
-from .searching import Reader
+from .reader import Quick
 from .starting import name_of
+from .waiting import each
 from .workspace import open_store, outside
 
 __all__ = ["FORMATS", "LANGUAGES", "PROPERTIES", "report"]
 FILES = "kazproof.report-files"
 FORMATS = ("html", "markdown", "pdf", "xlsx", "json", "jsonl", "csv", "sarif")
 WRITERS: dict[str, Callable[[view.Report, Sequence[str], Sequence[Path]], Mapping[str, str | bytes]]] = {
-    "html": lambda x, languages, _: pages.html(x, languages),
+    "html": lambda x, languages, _: pages.stored(x, languages),
     "markdown": lambda x, languages, _: pages.markdown(x, languages),
     "pdf": lambda x, languages, fonts: pages.pdf(x, languages, Shelf(fonts)),
     "xlsx": lambda x, languages, _: {f"report.{language}.xlsx": xlsx.write(x, language) for language in languages},
     "sarif": lambda x, *_: {"report.sarif": sarif.write(x)},
-    "json": lambda x, *_: {"report.json": view.dumps(x)},
-    "jsonl": lambda x, *_: {"report.jsonl": "".join(machine.json_lines(x))},
+    "json": lambda x, *_: {"report.json": view.encoded(x)},
+    "jsonl": lambda x, *_: {"report.jsonl": b"".join(line.encode("utf-8") for line in machine.json_lines(x))},
     "csv": lambda x, *_: {f"{t.name}.csv": machine.csv_text(t) for t in machine.tables(x)},
 }
 
@@ -84,7 +85,7 @@ def project_view(store: Store, project: Project, *, folder: str = "", ident: str
     """`folder` is the name of the one with the project file, for a project whose ID says nothing to people."""
     shown = pick(store, ident) if ident else None
     older = _earlier(store, shown, since)
-    now = Reader(store)  # The present state is asked for the same records again and again, and the window has read most of them for the page before.
+    now = Quick(store)  # The present state is asked for the same records again and again, and the window has read most of them for the page before.
     with (frozen(store, shown) if shown else nullcontext(newest(now, project))) as frame, (frozen(store, older) if older else nullcontext(None)) as past:
         found = replace(Projection(frame, past).report(), shown_to=project.shown_to, name=name if (name := name_of(project.project, folder)) != project.project else "")
     now.share()
@@ -121,14 +122,14 @@ def report(config: Path, *, output: Path | None = None, formats: Iterable[str] =
         if audience is not None:
             shown = share(shown, project.permissions.to_share(audience, clock()), [(s.id, s.readers) for s in project.sources])
         shown = select(shown, selection or {})
-    lines, wire = _lines(shown), view.to_wire(shown)
+    lines = _lines(shown)
     if folder is None:
-        return Outcome("report", {"report": wire}, lines)
-    files = {name: content if isinstance(content, bytes) else content.encode("utf-8") for form in chosen or FORMATS[:1] for name, content in WRITERS[form](shown, tuple(dict.fromkeys(languages)) or LANGUAGES[:1], given).items()}
+        return Outcome("report", {"report": view.to_wire(shown)}, lines)
+    files = {name: content if isinstance(content, bytes) else content.encode("utf-8") for form in each(chosen or FORMATS[:1], "Writing the report") for name, content in WRITERS[form](shown, tuple(dict.fromkeys(languages)) or LANGUAGES[:1], given).items()}
     about = {"project": shown.project, "moment": shown.moment, "complete": shown.complete, **({"waiting": True} if shown.waiting else {}), "baseline": shown.baseline.id if shown.baseline else None, "since": shown.since.id if shown.since else None,
              "audience": shown.shared.audience if shown.shared else None,
-             **({"shown_to": list(shown.shown_to)} if shown.shown_to else {}), "selection": {k: list(x) for k, x in shown.selection.items()}, "release": shown.release, "view": digest_bytes(canonical(wire).encode("utf-8"))}
+             **({"shown_to": list(shown.shown_to)} if shown.shown_to else {}), "selection": {k: list(x) for k, x in shown.selection.items()}, "release": shown.release, "view": view.checksum(shown)}
     manifest = replace_all(folder, FILES, files, about)
     lines += ["", f"Wrote {count(len(files), 'file')} to {shown_at(folder)}", *(f"  {name}" for name in manifest["files"])]
-    missing = {"left_out": wire["left_out"], "hidden": list(shown.shared.hidden) if shown.shared else [], "not_read": dict(Counter(x.detail or x.kind for x in shown.open if x.kind in ("gap", "unread")))}
-    return Outcome("report", {"folder": folder.name, "manifest": manifest, "totals": wire["totals"], **missing}, lines, artifacts=[*manifest["files"]])
+    missing = {"left_out": plain(shown.left_out), "hidden": list(shown.shared.hidden) if shown.shared else [], "not_read": dict(Counter(x.detail or x.kind for x in shown.open if x.kind in ("gap", "unread")))}
+    return Outcome("report", {"folder": folder.name, "manifest": manifest, "totals": plain(shown.totals), **missing}, lines, artifacts=[*manifest["files"]])

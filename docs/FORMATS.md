@@ -486,6 +486,7 @@ Results that rest on an earlier capture of a site have `not_read` with its sourc
 | `started_at`, `finished_at` | Its time in whole seconds. `changes` goes by the numbers in the history. Only a run of an earlier version is told by its time |
 | `stats` | The results of the work, with other keys for each `operation`. Keys can be added, so ignore those that you do not know |
 | `stats.event` | Only in a completed `audit`: the number of the newest change when it ended. A later check tells with it what is new since. It fits `kazproof history CONFIG NUMBER` |
+| `stats.compared` | Only in a completed `audit` or `watch` with a site or translations: the digest of a JSON object in the content store. For each selector of the form `counterpart` it holds the evidence that has the answer, and a mark of everything that this answer rests on. The next check takes over an answer only if the mark is the same. Nothing is lost without this object, the pages are only compared once more |
 | `diagnostics` | What stayed incomplete |
 
 ## Files without lines

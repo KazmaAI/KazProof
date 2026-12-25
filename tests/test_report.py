@@ -9,10 +9,12 @@ from dataclasses import replace
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import random
 import re
 import shutil
+import subprocess
 import sys
 from typing import Any, get_args
 import unittest
@@ -25,8 +27,10 @@ from kazproof.app import projecting
 from kazproof.app.auditing import evaluated
 from kazproof.domain import records as r
 from kazproof.domain.errors import InvalidInput, KazProofError, UnsupportedSchema
+from kazproof.domain.wire import canonical
 from kazproof.project import load_project
-from kazproof.report import compose, machine, view
+from kazproof.report import compose, document, machine, pages, view
+from kazproof.report.compose import Composer
 from kazproof.report.document import Code
 from kazproof.report.select import select
 from kazproof.storage import folder
@@ -140,6 +144,28 @@ class ViewTests(Cases):
         self.cli("report", self.config, "--baseline", self.frozen, code=2)
         self.assertIn("the baseline cannot be shown", self.stderr)
 
+    def test_a_large_report_is_written_row_by_row(self):
+        """The rows of a hundred thousand questions were in memory as records, as plain values, as text and as bytes at once."""
+        self.changed()
+        found, html = self.view(), pages.html
+        self.assertEqual(view.encoded(found), view.dumps(found).encode("utf-8"))
+        self.assertEqual(view.checksum(found), hashlib.sha256(canonical(view.to_wire(found)).encode("utf-8")).hexdigest())
+        bare = replace(found, name="Another name", shown_to=("team",), causes=(), open=(), shared=None)
+        self.assertEqual((view.encoded(bare), view.checksum(bare)), (view.dumps(bare).encode("utf-8"), hashlib.sha256(canonical(view.to_wire(bare)).encode("utf-8")).hexdigest()))
+        for language in ("en", "ar"):
+            self.assertEqual(pages.stored(found, [language]), {k: v.encode("utf-8") for k, v in pages.html(found, [language]).items()})
+            large = [b.rows for b in Composer(found, language).detailed().blocks if isinstance(b, document.Table) and isinstance(b.rows, document.Later)]
+            self.assertGreater(len(large), 1)
+            for rows in large:
+                self.assertEqual([dict(x) for x in document.marked(rows)], [dict(x.tags) for x in rows])
+                self.assertEqual((len(rows), rows[0], [*rows[1:3]]), (len([*rows]), next(iter(rows)), [*rows][1:3]))
+        with patch.object(view, "dumps", side_effect=AssertionError), patch.object(pages, "html", lambda *args: html(*args) if len(args) == 3 else self.fail("as one text")):
+            self.cli("report", self.config, "--format", "json", "--format", "html", code=None)
+        real, seen = view.to_wire, []
+        with patch.object(view, "to_wire", lambda report: seen.append(len(report.places)) or real(report)):
+            view.encoded(found)
+        self.assertEqual(seen, [0], "never all rows at once")
+
     def test_a_restored_copy_gives_the_same_bytes(self):
         self.changed()
         self.cli("report", self.config, "--format", "json", "--format", "jsonl", "--format", "csv")
@@ -150,6 +176,19 @@ class ViewTests(Cases):
         self.cli("workspace", "restore", self.config, self.base / "copy")
         self.cli("report", self.config, "--format", "csv", "--format", "jsonl", "--format", "json")
         self.assertEqual(self.files(), first)
+
+    def test_another_process_gives_the_same_bytes(self):
+        """Python shuffles its sets anew in every process. A cause with places in two languages was marked with them in either order."""
+        self.changed()
+        self.cli("group", "list", self.config)
+        for item in self.result("group", "list", self.config)["proposals"]:
+            self.cli("group", "confirm", self.config, item["id"], "--reason", "The product changed", "--actor", "rana")
+        self.assertTrue(any(len({p.language for p in self.view().places if p.id in f.places}) > 1 for f in self.view().findings) or len(self.view().causes) > 1)
+        found = set()
+        for seed in range(1, 6):
+            subprocess.run([sys.executable, "-B", "-m", "kazproof", "report", str(self.config), "--format", "html"], check=True, capture_output=True, env={**os.environ, "PYTHONHASHSEED": str(seed), "PYTHONPATH": str(ROOT / "src")})
+            found.add(hashlib.sha256((self.root / "reports" / "report.en.html").read_bytes()).hexdigest())
+        self.assertEqual(len(found), 1)
 
     def test_only_a_state_that_still_holds_is_shown(self):
         reference.apply(self.root, SCENARIOS["the Regulated plan gets 14 days as well"])

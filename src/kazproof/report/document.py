@@ -4,11 +4,13 @@ Text from sources is never plain text here. It is a `Quote`, a `Name` or `Code`,
 """
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 import re
-from typing import Literal, Union
+from typing import Any, Literal, Union
 from unicodedata import bidirectional
+
+from ..domain.pace import go_on
 
 _UNSEEN = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ufeff\ufffe\uffff]")
 RIGHT_TO_LEFT = ("ar", "fa", "he", "ur", "ps", "sd", "ug", "yi", "dv", "ckb")
@@ -125,10 +127,33 @@ class Row:
     ident: str = ""  # the record that the row shows
 
 
+class Later(Sequence[Any]):
+    """Rows that are put together when somebody writes them, and not kept. A large project has a hundred thousand, and all of them at once take more memory than the report itself."""
+
+    def __init__(self, items: Sequence[Any], make: Callable[[Any], Any], tags: Callable[[Any], Tags] | None = None):
+        self.items, self.make, self.tags = items, make, tags
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+    def __iter__(self) -> Iterator[Any]:
+        for item in self.items:
+            go_on()
+            yield self.make(item)
+
+    def __getitem__(self, at: Any) -> Any:
+        return Later(self.items[at], self.make, self.tags) if isinstance(at, slice) else self.make(self.items[at])
+
+
+def marked(rows: Sequence[Row]) -> Iterator[Tags]:
+    """What each row can be filtered by. Nothing else of it is put together for that."""
+    return map(rows.tags, rows.items) if isinstance(rows, Later) and rows.tags else (row.tags for row in rows)
+
+
 @dataclass(frozen=True)
 class Table:
     columns: tuple[Text, ...]
-    rows: tuple[Row, ...]
+    rows: Sequence[Row]
     widths: tuple[int, ...] = ()  # shares of the page, for paper
     totals: bool = False  # whether the last row adds the others up
     numbers: tuple[int, ...] = ()  # columns that hold figures
@@ -178,7 +203,8 @@ def drop(table: Table, columns: Collection[int]) -> Table:
     if not columns:
         return table
     left = [n for n in range(len(table.columns)) if n not in columns]
-    rows = tuple(replace(r, cells=tuple(r.cells[n] for n in left)) for r in table.rows)
+    less = lambda row: replace(row, cells=tuple(row.cells[n] for n in left))  # noqa: E731
+    rows = Later(table.rows.items, lambda x, make=table.rows.make: less(make(x)), table.rows.tags) if isinstance(table.rows, Later) else tuple(map(less, table.rows))
     return replace(table, columns=tuple(table.columns[n] for n in left), rows=rows, widths=tuple(table.widths[n] for n in left) if table.widths else (), numbers=tuple(left.index(n) for n in table.numbers if n in left))
 
 

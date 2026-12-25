@@ -11,7 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import observing, searching, upcoming
+from kazproof.app import observing, reader, searching, upcoming
 from kazproof.domain import records as r
 from kazproof.interfaces.cli import parse, parser
 from kazproof.project import load_project
@@ -483,9 +483,10 @@ class BeginTests(ProjectCase):
         self.cli("audit", self.config, code=None)
         project, read = load_project(self.config), []
         whole = Store.manifest
-        searching.Reader._known.clear()
+        reader.Reader._known.clear()
         with Store.open(project.state, readonly=True) as store, patch.object(Store, "manifest", lambda one, x: read.append(x.source) or whole(one, x)):
-            found = searching.entries(store, None)
+            looked = reader.quick(store)
+            found = [x.make(looked) for x in searching.entries(looked, None)]
         self.assertGreater(sum(bool(x["page"]) for x in found), 6)
         self.assertLessEqual(max(map(read.count, read)), 2, read)
 

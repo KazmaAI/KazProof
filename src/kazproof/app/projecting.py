@@ -23,6 +23,8 @@ from ..storage.store import Store
 from . import comparing, extracting, findings, listing, present, surface
 from .auditing import examined, exemption, never_read, reach, standing, stands, unfound
 from .capture import UNREAD, manifest_of, read_at, too_old, unread, view_of
+from .reader import quick
+from .waiting import each, go_on
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,7 @@ def _spot(source: str, path: str, where: r.Locator | None = None) -> v.Spot:
     return v.Spot(source=source, path=where.path or path, start_line=where.line, end_line=where.end_line if where.line else None, pointer=where.pointer, page=where.page, heading=where.heading)
 
 
+MAKING = "Putting the report together"
 LOST = {present.CHANGED: "The page does not have this sentence now.", present.GONE: "The page is not in the source now.", present.UNREAD: "Nobody can tell whether this sentence still stands on its page."}
 
 
@@ -80,7 +83,7 @@ def _name(source: str) -> str:
 
 class Projection:
     def __init__(self, frame: Frame, since: Frame | None = None):
-        self.frame, self.since, self.store = frame, since, frame.store
+        self.frame, self.since, self.store = frame, since, quick(frame.store)
         self.sources = {s.id: s for s in self.store.heads("source")}
         self.claims = {c.id: c for c in self.store.heads("claim")}
         self.occurrences = {o.id: o for o in self.store.heads("occurrence")}
@@ -296,7 +299,7 @@ class Projection:
 
     def _statements(self) -> Iterator[v.Open]:
         ruling, beside = {s.id for s in self.sources.values() if s.role == "obligation"}, comparing.beside(self.store)
-        for item in self.occurrences.values():
+        for item in each([*self.occurrences.values()], MAKING):
             state, claim = self.standings[item.id], self.claims[r.split_ref(item.claim)[0]]
             if state == "removed" or item.method in PAIRED:
                 continue
@@ -326,7 +329,7 @@ class Projection:
                                  rests_on=tuple(sorted({_name(selector.source), *(_name(o.source) for o in places)})), detail=item.status)
 
     def _documents(self) -> Iterator[v.Open]:
-        for item in comparing.work(self.store):
+        for item in each(comparing.work(self.store), MAKING):
             sides = [self.occurrences[i] for i in (item.other, item.governing, item.also) if i]
             told = "; ".join(f"{d.aspect}: {d.governing or '-'} / {d.other or '-'}" for d in item.differences)
             yield v.Open(kind="comparison", id=item.id, spot=_spot(_name(sides[0].source), sides[0].path, sides[0].locator), text=self.claims[r.split_ref(sides[0].claim)[0]].text,
@@ -393,12 +396,13 @@ class Projection:
         if self.since is not None:
             known = {f.id: f.status for f in self.since.store.heads("finding")}
             verdicts = {d.id: d.verdict for d in decisions(self.since.store)}
-        findings = [self.finding_row(f, known) for f in self.store.heads("finding")]
+        findings = [self.finding_row(f, known) for f in each([*self.store.heads("finding")], MAKING)]
         needed = self.current | {a for f in findings for a in f.answers}
-        answers = [self.answer_row(self.decisions[i], verdicts or {}) for i in sorted(needed)]
+        answers = [self.answer_row(self.decisions[i], verdicts or {}) for i in each(sorted(needed), MAKING)]
         shown = {a.place for a in answers} | {i for i, stands in self.standings.items() if stands != "removed"}
-        places = sorted((self.place_row(self.occurrences[i]) for i in shown), key=lambda p: (p.spot.source, p.spot.path, p.spot.start_line or 0, p.id))
+        places = sorted((self.place_row(self.occurrences[i]) for i in each([*shown], MAKING)), key=lambda p: (p.spot.source, p.spot.path, p.spot.start_line or 0, p.id))
         proofs_ = [self.proof_row(self.proof(ref)) for ref in sorted({e for a in answers for e in a.evidence})]
+        go_on()
         opened = self.open_rows()
         rests = {f.id: f.rests_on for f in findings}
         before = {c.id: c.status for c in self.since.store.heads("cause")} if self.since else None

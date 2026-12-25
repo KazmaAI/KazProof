@@ -9,7 +9,7 @@ from typing import Any, Literal, Protocol
 
 from ..domain import records as r
 from ..domain.errors import Cancelled, InvalidInput
-from ..domain.wire import digest, plain, utc_text
+from ..domain.wire import canonical, digest, loads, plain, utc_text
 from ..evidence.assess import ENGINE, Assessment, Assessor, decision_id
 from ..evidence import judged
 from ..evidence.comparisons import method
@@ -23,15 +23,17 @@ from ..storage.store import Change, Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, present, returning, settling, surface, switching
 from .capture import completeness, current_view, dated, latest_snapshot, source_record, take, view_of
 from .findings import WAITS, findings_for, lapse, regressed
-from .following import Captures, evaluated, looked, silent
+from .following import CHECKS, Captures, evaluated, looked, silent
 from .outcome import GAPS, Outcome, count, table, unread_line
 from .pairs import captured, not_compared
 from .policy import moment_of, policy_digest, rule_wire
+from .reader import quick
 from .tracing import title
-from .waiting import stopped
+from .waiting import each, stopped
 from .workspace import open_store
 
 BATCH = 1000
+COMPARED = "compared"  # where a run names what it kept about the comparisons of whole pages
 WHOLE = {"pages": ("page", {"supported": "shown as written", "contradicted": "shown differently", "conflict": "in conflict", "insufficient": "not compared completely", "partial": "compared partly"}),
          "versions": ("translation", {"supported": "as the original", "contradicted": "different", "conflict": "in conflict", "insufficient": "not compared completely", "partial": "compared partly"})}
 
@@ -51,13 +53,20 @@ def cancelled() -> bool:
     return stopped()
 
 
-def assessor(store: Store, project: Project, moment: str, *, reuse: bool = False, current: Callable[[str], View | None] | None = None) -> Assessor:
-    """`current` gives other captures than the newest ones."""
+def assessor(store: Store, project: Project, moment: str, *, reuse: bool = False, current: Callable[[str], View | None] | None = None, anew: bool = False) -> Assessor:
+    """`current` gives other captures than the newest ones. `anew` compares whole pages also if nothing changed that their answers rest on."""
     base = evaluated(store) or {}
     return Assessor(store, [source_record(project, s) for s in project.sources], project.rules, moment,
                     current=current or (lambda source: current_view(store, source)), older=lambda ident: view_of(store, store.get(ident)), reuse=reuse,
                     looked=looked(store), since=base.get("statements", 0), max_age=project.max_age_days,
-                    pairs=pairing.specs(project), past=lambda source: pairing.past(store, source), judge=project.judge)
+                    pairs=pairing.specs(project), past=lambda source: pairing.past(store, source), judge=project.judge, compared=None if anew else lambda: _compared(store))
+
+
+def _compared(store: Store) -> Mapping[str, Any]:
+    """What the last evaluation kept about each comparison of whole pages. Without it they are only compared once more."""
+    last = store.latest(*CHECKS)
+    kept = last.stats.get(COMPARED) if last else None
+    return loads(store.blobs.get(kept).decode("utf-8"), "comparisons of pages") if kept and store.blobs.has(kept) else {}
 
 
 def packet_id(item: Assessment) -> str | None:
@@ -123,9 +132,17 @@ def inputs(store: Store, project: Project, moment: str) -> dict[str, Any]:
             "rules": [rule_wire(x) for x in project.rules], "judge": project.judge, **store.mark, **({"pairs": [{"method": method(s), **plain(s)} for s in specs], "captured": pairing.captured(store, project)} if (specs := pairing.specs(project)) else {}), **({"max_age_days": project.max_age_days} if project.max_age_days else {})}
 
 
+def unasked(store: Store, worker: Assessor) -> set[str]:
+    """Statements that `assess` has nothing to say about: they stand where the newest capture has them, nobody named evidence for them, and nobody ever answered anything about them. In a large project these are nine of ten."""
+    known = quick(store)
+    asked, answered = {claim for _, claim in known.values("binding", "claim")}, {place for _, place in known.pointing("decision", "occurrence")}
+    return {ident for ident, claim, source, snapshot, status, start, method in known.values("occurrence", "claim", "source", "snapshot", "status", "locator.start_byte", "method", state=("current", "archived", "draft", "unknown"))
+            if ident not in answered and r.split_ref(claim)[0] not in asked and method not in PAIRED and status in ("resolved", "unresolved") and start is not None and (view := worker.view(source)) is not None and snapshot == view.snapshot}
+
+
 def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: bool = False, only: Mapping[str, Any] | None = None,
              operation: str = "audit", reporter: Reports | None = None,
-             confirmed: Iterable[tuple[str, str]] = (), noted: Mapping[str, Any] | None = None) -> r.Run:
+             confirmed: Iterable[tuple[str, str]] = (), noted: Mapping[str, Any] | None = None, anew: bool = False) -> r.Run:
     """Assess occurrences in durable batches. Repeating an interrupted run continues behind the last batch.
 
     `reporter` turns assessments into rows, which are saved with their batch.
@@ -138,7 +155,7 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
     switching.follow(store, project, actor=actor)
     basis = inputs(store, project, moment)
     run = store.start_run(operation, digest([basis, operation, reuse, idents if only is not None else "by place"]), owner=actor)
-    saved = store.run(run.id).stats or {}
+    saved, resumed = store.run(run.id).stats or {}, run.cursor > 0
     rows, total, ended = list(plain(saved.get("rows", ()))), saved.get("assessed", 0), list(saved.get("ended", ()))
     if over := lapse(store, moment):
         with store.change("lapse", actor=actor, reason=f"Exceptions that ended before {moment}") as change:
@@ -152,13 +169,14 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
             for finding in gone:
                 keep(store, change, finding)
     run.advance(run.cursor, {**basis, "assessed": total, "rows": rows})
-    worker, pending = assessor(store, project, moment, reuse=reuse), waiting(store)
+    worker, pending = assessor(store, project, moment, reuse=reuse, anew=anew), waiting(store)
     worker.confirmed = frozenset(confirmed)
+    bare = unasked(store, worker)
     for start in range(run.cursor, len(idents), BATCH):
         if cancelled():
             raise Cancelled(f"stopped after {run.cursor} of {len(idents)} statements, repeat the command to continue")
         batch = idents[start:start + BATCH]
-        items = [a for ident in batch for a in worker.assess(ident)]
+        items = [a for ident in each(batch, "Checking every statement and every pair of pages", start, len(idents)) if ident not in bare for a in worker.assess(ident)]
         changed = [row for item in items if (row := reporter.row(item)) is not None] if reporter else []
         total += len(items)
         with store.change(operation, actor=actor, reason=f"Evaluated at {moment}") as change:
@@ -169,13 +187,16 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
         with store.change(operation, actor=actor, reason="What decides between two languages") as change:
             for finding in weighed:
                 keep(store, change, finding)
+    earlier = {} if operation not in CHECKS or only is None and not resumed else _compared(store)  # What this run did not look at stays known. Each answer is only used again if everything that it rests on is the same.
+    kept = {COMPARED: store.blobs.put(canonical({**earlier, **worker.compared}).encode("utf-8"))} if earlier or worker.compared else {}
     # The inputs are kept with the result, so a later run can tell which of them changed. So is the place in the history, to tell what is new since.
-    run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents), "event": store.last_event()[0], **(noted or {})})
+    run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents), "event": store.last_event()[0], **kept, **(noted or {})})
     return store.run(run.id)
 
 
 def dropped(store: Store) -> list[r.Finding]:
     """Findings about statements that were taken from their page and from the record. Taking them only from the record corrects nothing."""
+    store = quick(store)
     result, seen = [], Captures(store)
     for found in [store.get(i) for status in WAITS for i in store.lookup("status", status, kind="finding")]:
         said = [store.get(store.get(d).occurrence) for d in found.decisions]
@@ -234,10 +255,11 @@ def unopened(store: Store, described: Iterable[Mapping[str, Any]] = ()) -> Itera
 
 def unfound(store: Store, today: present.Today | None = None) -> set[str]:
     """Statements that are not at their place in the documents. If only an earlier audit has answered, a sentence that holds the old words and more counts as well: a "not" or a condition in it can make it another one, so nobody can tell whether the old answer still holds. It does not count any more as soon as a rule or a person here has answered, or somebody confirmed or accepted the finding."""
+    store = quick(store)
     here = {r.split_ref(d.occurrence)[0] for d in decisions(store) if d.basis != "imported"}
     for finding in store.heads("finding", status=("triaged", "proposed", "applied", "awaiting_verification", "accepted")):
         here.update(r.split_ref(store.get(d).occurrence)[0] for d in finding.decisions)
-    today, found, open_ = today or present.newest(store), set(), []
+    today, found, open_ = today or store.today, set(), []
     for item in store.heads("occurrence"):
         if item.state == "removed" or item.method in PAIRED:
             continue
@@ -251,7 +273,7 @@ def unfound(store: Store, today: present.Today | None = None) -> set[str]:
 
 def standing(store: Store, basis: Mapping[str, Any] | None = None, lost: Collection[str] | None = None) -> dict[str, Any]:
     """Totals of the current state, computed from the records alone. A frozen state has no runs, so its `basis` is given. `lost` is what `unfound` says, if somebody asked it already."""
-    known = basis or evaluated(store) or {}
+    known, store = basis or evaluated(store) or {}, quick(store)
     verdicts: Counter[str] = Counter()
     rests: Counter[str] = Counter()
     whole: dict[str, Counter[str]] = {name: Counter() for name in WHOLE}
@@ -271,17 +293,17 @@ def standing(store: Store, basis: Mapping[str, Any] | None = None, lost: Collect
     linked: Counter[str] = Counter()
     ruling = {s.id for s in store.heads("source") if s.role == "obligation"}
     demands = set(store.ids("claim", disposition="checkable", modality=("must", "must_not"))) if ruling else set()
-    telling, told = {}, 0  # statements without evidence that give a value, deny something or name a duty
+    bare: list[str] = []  # what is said without evidence, once for each place
     duties = 0  # What a policy demands and nobody compared with the product. Many duties bind people, so this alone is no gap.
     for occurrence in store.heads("occurrence"):
         if occurrence.state != "removed" and occurrence.id not in shown_:
             places[occurrence.status] += 1
             linked[how := "decided" if occurrence.id in decided else needless(occurrence) or stands(beside, occurrence.id)] += 1
             if how == "unlinked":
-                if (claim := r.split_ref(occurrence.claim)[0]) not in telling:
-                    telling[claim] = comparing.telling(store.get(claim))
-                told += telling[claim]
+                bare.append(r.split_ref(occurrence.claim)[0])
         duties += occurrence.state == "current" and occurrence.source in ruling and occurrence.id not in decided and r.split_ref(occurrence.claim)[0] in demands
+    telling = comparing.tellings(store, bare)
+    told = sum(telling[x] for x in bare)
     found = list(store.heads("finding"))
     findings = Counter(f.status for f in found)
     severity = Counter(f.severity for f in found if f.status not in r.IDLE)
@@ -326,6 +348,7 @@ LACKING = ("evidence", "proof", "agrees")
 def lacks(store: Store, what: str) -> set[str]:
     """The statements that keep a check incomplete, as `standing` counts them. Without `evidence`: they need some, and nobody named any and no document that decides was found to speak of them.
     `agrees`: a document that decides says the same, and nobody confirmed it. Without `proof`: their evidence was compared and does not show enough, or a person said so."""
+    store = quick(store)
     current = [d for d in decisions(store) if store.get(r.split_ref(d.occurrence)[0]).method not in PAIRED]
     if what == "proof":
         return {r.split_ref(d.occurrence)[0] for d in current if d.verdict in ("insufficient", "partial") and d.method != "unjudged"}

@@ -5,6 +5,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from functools import cached_property
 from typing import Any
 
 from ..compare import figures, usage, values
@@ -28,6 +29,7 @@ from .points import ANSWERS, Comparison, judge, news, points_of, said_of
 from .points import key as mark
 from .resolve import Prior, Resolution, cut, quotes, resolve, wording
 from .stated import Glossary, passage_of
+from .unchanged import Unchanged
 from .view import Unreadable, View
 
 ENGINE = f"assess-3.{AUTHORITY}.{values.VERSION}.{COMPARISON}.{documents.VERSION}.{figures.VERSION}.{usage.VERSION}.{interface.VERSION}.{comparisons.VERSION}"
@@ -80,9 +82,9 @@ APART = "apart"  # in `extra` of a withdrawn decision, that the page is still th
 class Assessor:
     def __init__(self, store: Store, sources: Iterable[r.SourceRecord], rules: Iterable[Any], moment: str, *,
                  current: Callable[[str], View | None], older: Callable[[str], View], reuse: bool = False, looked: Mapping[str, str] | None = None, since: int = 0, max_age: int | None = None,
-                 pairs: Iterable[comparisons.Spec] = (), past: Callable[[str], Past] | None = None, judge: bool = True):
+                 pairs: Iterable[comparisons.Spec] = (), past: Callable[[str], Past] | None = None, judge: bool = True, compared: Callable[[], Mapping[str, Any]] | None = None):
         """`max_age` ends recorded runs after that many days. `looked` names the snapshot of each source that the last evaluation of the whole workspace used,
-        and `since` the event with the newest statement that it knew. Without `judge`, what an AI decided stays in the history and does not count."""
+        and `since` the event with the newest statement that it knew. Without `judge`, what an AI decided stays in the history and does not count. `compared` tells for each comparison of whole pages which record holds its answer, and what stood in the files then."""
         self.judge = judge
         self.store, self.moment, self.reuse, self.max_age = store, moment, reuse, max_age
         self.authority = Authority(tuple(rules))
@@ -94,7 +96,9 @@ class Assessor:
         self._stated: dict[str, tuple[r.Occurrence, r.Claim]] = {}
         self.pairs = {(comparisons.method(x), x.id): x for x in pairs}
         self._comparisons: dict[tuple[str, str], Comparison] = {}
-        self._past = past or (lambda source: past_of(store, source))
+        self._read_past, self._pasts = past or (lambda source: past_of(store, source)), {}
+        self._last_compared, self._marks = compared, {}
+        self.compared: dict[str, list[str]] = {}  # what `compared` can tell the next evaluation
         self._looked, self._order, self._since = dict(looked or {}), {}, since
         self.said: dict[str, Mapping[str, Any]] = {}  # by decision, what a person is about to say about single differences of two pages
         self.lost: set[str] = set()  # earlier snapshots that cannot be read any more
@@ -235,6 +239,21 @@ class Assessor:
         self._evidence[ident] = result
         return result
 
+    def _past(self, source: str) -> Past:
+        if source not in self._pasts:
+            self._pasts[source] = self._read_past(source)
+        return self._pasts[source]
+
+    @cached_property
+    def _known(self) -> Mapping[str, Any]:
+        return self._last_compared() if self._last_compared else {}
+
+    def _mark(self, method: str, name: str, selector: r.Selector, reads: Iterable[str]) -> str:
+        """Everything that decides how these two pages differ, in one word."""
+        if (method, name) not in self._marks:
+            self._marks[method, name] = Unchanged(self.pairs[method, name], ENGINE, self.view, lambda source: self.sources[source].languages, self._past)
+        return self._marks[method, name].mark(selector.key.split(":")[2], selector.context[0], selector.path, reads)
+
     def comparison(self, method: str, name: str) -> Comparison | None:
         """A configured site or translation with the newest captures of both sides."""
         if (method, name) not in self._comparisons:
@@ -251,15 +270,20 @@ class Assessor:
         comparison = self.comparison(method, name)
         if comparison is None:
             return None, f"the pages of the {method} {name} have no snapshot" if (method, name) in self.pairs else f"the project no longer describes the {method} {name}"
-        found = comparison.check(kind, selector.context[0])
         absent, prior = digest(None), self.store.find(r.make_id("evidence", ident))
+        if prior is not None and self._known.get(ident) == [prior.ref, self._mark(method, name, selector, prior.dependencies)]:
+            self.compared[ident] = self._known[ident]
+            return prior, ""  # The same files under the same rules can only give the same answer.
+        found = comparison.check(kind, selector.context[0])
         if prior is not None and isinstance(prior.observed, Mapping):
             found.recall(points_of(prior.observed))
         record = r.Evidence(id=r.make_id("evidence", ident), rev=1, project=self.store.project, selector=selector.id, snapshot=view.snapshot, status="resolved",
                             locator=r.Locator(path=selector.path), content_digest=found.content(), dependencies={k: v or absent for k, v in sorted(found.reads.items())}, observed=found.wire(),
                             excerpt=f"{found.found} of {found.written} passages have a counterpart" if found.written else "", limitations=tuple(found.notes))
         same = prior is not None and prior.dependencies.keys() == record.dependencies.keys()
-        return self._next(record, ignore=("snapshot", "dependencies") if same else ("snapshot",))[0], ""
+        record = self._next(record, ignore=("snapshot", "dependencies") if same else ("snapshot",))[0]
+        self.compared[ident] = [record.ref, self._mark(method, name, selector, found.reads)]
+        return record, ""
 
     def _governing(self, selector: r.Selector) -> tuple[r.Occurrence, r.Claim]:
         """The statement that a selector names, at its newest place."""

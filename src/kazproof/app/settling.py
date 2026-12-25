@@ -17,6 +17,8 @@ from ..evidence.points import Point, key, points_of
 from ..extract.quantities import counted, facts, named, rhythms
 from ..storage.store import Store
 from .findings import WAITS
+from .reader import quick
+from .waiting import go_on
 
 FITS, DIFFERS = ("same", "agrees"), ("conflict", "outdated")
 KINDS = ("value", "meaning", "scope")  # differences that a statement of another document can settle. It says nothing about the name of a button or a link
@@ -201,8 +203,9 @@ def _of(store: Store, found: r.Finding) -> tuple[Settled | None, str, str]:
 
 def changes(store: Store) -> list[r.Finding]:
     """Findings between two languages whose words about the right page are not those of now."""
-    result = []
+    store, result = quick(store), []
     for found in [store.get(i) for status in (*WAITS, "accepted") for i in store.lookup("status", status, kind="finding")]:
+        go_on()
         extra = plain(found.extra) or {}
         if not found.type.startswith(f"{TRANSLATED}/") or found.origin is not None or found.suggested_fix and MARK not in extra:
             continue

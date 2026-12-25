@@ -103,8 +103,36 @@ class Origin(Structure):
     run: Text | None = None
 
 
+class Place:
+    """How a place in a file is named, for whoever knows its coordinates."""
+
+    __slots__ = ()
+    path: str | None
+    start_line: int | None
+    end_line: int | None
+    pointer: str | None
+    page: int | None
+    reader: str | None
+
+    @property
+    def line(self) -> int | None:
+        """The first line in the file itself. The text that was read out of a PDF has lines, the PDF has none."""
+        return None if self.reader else self.start_line
+
+    @property
+    def inside(self) -> str:
+        """Where it is inside of the file: `:12`, `page 3 box 72 60 118 72` or `Prices!B4`."""
+        if self.line:
+            return f":{self.start_line}" + (f"-{self.end_line}" if self.end_line != self.start_line else "")
+        return " ".join(x for x in (f"page {self.page}" if self.page else "", self.pointer or "") if x)
+
+    def label(self) -> str:
+        where, inside = self.path or "?", self.inside
+        return where + inside if inside.startswith(":") else f"{where} {inside}".rstrip()
+
+
 @dataclass(frozen=True)
-class Locator(Structure):
+class Locator(Structure, Place):
     """Coordinates inside one captured artifact. Never an identity."""
 
     path: RelativePath | None = None
@@ -125,22 +153,6 @@ class Locator(Structure):
             start, end = getattr(self, f"start_{name}"), getattr(self, f"end_{name}")
             if (start is None) != (end is None) or start is not None and start > end:
                 raise InvalidInput(f"locator {name} range must have an ordered start and end")
-
-    @property
-    def line(self) -> int | None:
-        """The first line in the file itself. The text that was read out of a PDF has lines, the PDF has none."""
-        return None if self.reader else self.start_line
-
-    @property
-    def inside(self) -> str:
-        """Where it is inside of the file: `:12`, `page 3 box 72 60 118 72` or `Prices!B4`."""
-        if self.line:
-            return f":{self.start_line}" + (f"-{self.end_line}" if self.end_line != self.start_line else "")
-        return " ".join(x for x in (f"page {self.page}" if self.page else "", self.pointer or "") if x)
-
-    def label(self) -> str:
-        where, inside = self.path or "?", self.inside
-        return where + inside if inside.startswith(":") else f"{where} {inside}".rstrip()
 
 
 @dataclass(frozen=True)

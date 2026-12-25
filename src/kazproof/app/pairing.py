@@ -16,6 +16,7 @@ from ..project import Project
 from ..storage.store import Store
 from .capture import current_view, latest_snapshot, source_record
 from .outcome import count
+from .waiting import each, go_on
 
 OPERATION = "pair"
 BATCH = 1000
@@ -29,7 +30,7 @@ class Paired:
 
 
 def _last(store: Store) -> r.Run | None:
-    return next((x for x in reversed(store.runs()) if x.operation == OPERATION and x.status == "completed"), None)
+    return store.latest(OPERATION)
 
 
 def past(store: Store, source: str) -> Past:
@@ -109,6 +110,7 @@ def refresh(store: Store, project: Project, *, actor: str) -> Paired:
     wanted: list[Pair] = []
     kept: set[tuple[str, str]] = set()  # what was not captured completely keeps what is known
     for spec in wanted_specs:
+        go_on()
         found = open_comparison(store, project, spec)
         if found is None:
             kept.add((comparisons.method(spec), spec.id))
@@ -120,7 +122,7 @@ def refresh(store: Store, project: Project, *, actor: str) -> Paired:
     seen: set[str] = set()
     for start in range(0, len(wanted), BATCH):
         with store.change(OPERATION, actor=actor, reason=f"Pages of {', '.join(s.id for s in wanted_specs)}") as change:
-            for pair in wanted[start:start + BATCH]:
+            for pair in each(wanted[start:start + BATCH], "Looking for the pages that belong together", start, len(wanted)):
                 claim, occurrence, selector, binding = _records(store, pair)
                 saved = change.save(claim)
                 change.save(replace(occurrence, claim=saved.ref))

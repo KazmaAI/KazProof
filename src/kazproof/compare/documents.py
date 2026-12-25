@@ -9,6 +9,7 @@ from decimal import Decimal
 from itertools import groupby
 import re
 
+from ..domain.pace import each
 from ..domain.scope import ANY, Scope
 from ..extract.languages import folded, key, language
 from ..extract.quantities import PRICE, UNITS, WEEKDAYS, Fact, convert, counted, facts, named, opposed, pace, rhythms, same_clock, told_rate, told_side
@@ -830,7 +831,7 @@ def match(governing: Iterable[Passage], others: Iterable[Passage], moment: str, 
     around: dict[tuple[str, str], list[Passage]] = defaultdict(list)
     for passage in present:
         around[passage.at[:2]].append(passage)
-    for other in theirs:
+    for other in each(theirs, "Comparing the documents with those that decide"):
         at = _time(other.scope, moment)
         current, later = [], []
         excluded = 0
@@ -1095,7 +1096,7 @@ def peers(passages: Iterable[Passage], moment: str, beside: Iterable[Passage] = 
         around[passage.at[:2]].append(passage)
     current = [p for p in passages if p.state == "current" and p.scope.effective(moment)]
     index, frames, result, seen = Index(current), Frames(current), [], set()
-    for passage in index.passages:
+    for passage in each(index.passages, "Comparing the documents with each other"):
         spread = frames.spread(passage)  # The same sentence stands on the page of every station. Only the other pages of this station can say something else about it.
         for score, near in [(s, p) for p in frames.beside(passage) if (p.at > passage.at or not frames.spread(p)) and (s := _likely(index, passage, p)) and not index.series.apart(passage, p)] if spread else index.nearest(passage):
             if not spread and frames.apart(passage, near):
