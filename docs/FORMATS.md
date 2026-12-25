@@ -610,7 +610,7 @@ A name of a registry is found in the text and headings of a statement as a whole
 
 | `relation` | Meaning |
 | --- | --- |
-| `same`, `agrees` | Equal wording, or everything that the page says has its answer in the governing statement: each value, number word, date, day, rhythm, place in an order and denial, and each word that says what it is about. The governing statement may say more, unless that is a value. A heading supports nothing |
+| `same`, `agrees` | Equal wording, in a table also of the row and the column, or everything that the page says has its answer in the governing statement: each value, number word, date, day, rhythm, place in an order and denial, and each word that says what it is about. The governing statement may say more, unless that is a value. A heading supports nothing |
 | `conflict` | A value, a count, a currency, a code, a denial, a state such as `open` and `closed`, or a relation such as `before` and `after` differs, and the statements are clearly about the same subject: both name it, and the page names nothing that the governing statement lacks |
 | `outdated` | The page repeats an earlier edition. `since` names the date of the change |
 | `upcoming` | The page is right until the governing statement of `since` takes effect. `also` names what governs until then |

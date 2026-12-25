@@ -37,6 +37,8 @@ APART = {frozenset(x.split()) for x in ("before during", "after during", "before
 _TELLING = frozenset("another others again instead both few several own".split())  # Short words that change what a sentence says.
 _BEFORE_NOUN = frozenset("a an the this that these those each every any no all some of for by with from in on per your our their its his her my whose".split())
 _DEGREE = frozenset(key(w) for w in "enough sufficient necessary possible كاف كافية ضروري ممكن longest shortest latest earliest highest lowest largest smallest longer shorter later earlier higher lower larger smaller أطول أقصر أقصى أدنى أعلى أقل أكبر أصغر".split())  # They tell how much or how well, and not of what.
+SOONER, LATER = (frozenset(key(w) for w in words.split()) for words in ("before until till up under below قبل حتى لغاية دون تحت", "after from since over above بعد من منذ فوق"))  # What stands before a value and says on which side of it something is.
+FEWER, MORE = (frozenset(key(w) for w in words.split()) for words in ("less fewer lower shorter smaller cheaper earlier younger أقل أدنى أقصر أصغر أرخص أبكر", "more higher longer larger bigger dearer later older أكثر أعلى أطول أكبر أغلى"))
 _IDLE = frozenset(key(w) for w in "us me him them itself themselves ourselves yourself yourselves myself anything something everything anyone someone everyone anybody somebody everybody value values date dates لنا لكم لهم إياه إياها قيمة قيم تاريخ تواريخ".split())  # Who is spoken to, and that a value or a day follows.
 _BEFORE_VERB = frozenset("i you we they he she it to not never who".split())
 GENERAL = frozenset(language(tag).concept(w) for tag, words in (("en", "thing item object article product goods piece amount sum file content kind type sort person people"), ("ar", "شخص أشخاص شيء أشياء غرض أغراض منتج منتجات سلعة سلع قطعة قطع مبلغ مبالغ ملف ملفات محتوى عملية عمليات نوع"))
@@ -417,6 +419,15 @@ class Passage:
     def priced(self, phrase: str) -> bool:
         """Whether a condition such as `without a fee` only says that something has no price."""
         return self.gratis and _FREE[self._short].search(folded(phrase)[0]) is not None
+
+    @cached_property
+    def refused(self) -> bool:
+        """Whether its conditions deny something, as in `if the first key is not broken`. `Unless it is broken` says the same."""
+        pack, times = language(self.tag), len(self.exceptions)
+        for phrase in (*self.conditions, *self.exceptions):
+            plain = re.sub(rf"{pack.neutral}|^ما لم ", " ", folded(phrase)[0])  # `ما لم` is `unless`.
+            times += len(re.findall(pack.negation, plain)) + len(_NOBODY.findall(plain)) + concepts(phrase, self.tag)[1]
+        return times % 2 == 1
 
     @cached_property
     def lacking(self) -> bool:

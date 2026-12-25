@@ -610,6 +610,24 @@ class FreshSentenceTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertIn(relate(one(governing, tag=script(governing)), one(text, source="help", tag=script(text)), 0.85).kind, kinds)
 
+    def test_a_small_word_turns_the_meaning_around(self):
+        """Each of these was called an agreement, because every other word has its answer."""
+        for rule, text, right in (("A booking is deleted if it is not paid.", "A booking is deleted if it is paid.", "If it is not paid, a booking is deleted."), ("A second key is free if the first one is broken.", "A second key is free if the first one is not broken.", "If the first key is broken, a second key is free."),
+                                  ("إذا دُفع الحجز فإنه يُحفظ 3 أيام.", "إذا لم يُدفع الحجز فإنه يُحفظ 3 أيام.", "يُحفظ الحجز 3 أيام إذا دُفع."),
+                                  ("Night coaches cost $5 more than coaches during the day.", "Night coaches cost $5 less than coaches during the day.", "Coaches at night cost $5 more than during the day."), ("تكلفة التذكرة الليلية أقل من النهارية بمقدار 5 دولارات.", "تكلفة التذكرة الليلية أكثر من النهارية بمقدار 5 دولارات.", None),
+                                  ("Guests pay after 2 nights.", "Guests pay before 2 nights.", "After 2 nights, guests pay."), ("يسري الخصم حتى سن 27.", "يسري الخصم من سن 27.", "الخصم يسري حتى سن 27."),
+                                  ("A yearly plan renews unless the customer cancels it.", "A yearly plan renews if the customer cancels it.", "A yearly plan renews if the customer does not cancel it.")):
+            with self.subTest(text):
+                self.assertNotIn(relate(one(rule, tag=script(rule)), one(text, source="help", tag=script(text)), 0.85).kind, ("agrees", "same"))
+                if right:
+                    self.assertIn(relate(one(rule, tag=script(rule)), one(right, source="help", tag=script(right)), 0.85).kind, ("agrees", "qualifier") if "night" in right and "$" in right else ("agrees",))
+
+    def test_unless_and_if_not(self):
+        for rule, text in (("The office is open unless it snows.", "The office is open if it does not snow."), ("The office is open if it does not snow.", "The office is open unless it snows."), ("يتجدد الاشتراك ما لم يلغه العميل.", "يتجدد الاشتراك إذا لم يلغه العميل.")):
+            with self.subTest(text):
+                self.assertNotEqual(relate(one(rule, tag=script(rule)), one(text, source="help", tag=script(text)), 0.85).kind, "conflict")
+        self.assertEqual(relate(one("The office is open unless it snows."), one("The office is open if it snows.", source="help"), 0.85).kind, "conflict")
+
     def test_a_list_and_what_introduces_it(self):
         for text, tag in (("هناك علاجات لا تُدفع تكاليفها إلا إذا وافقت الشركة عليها، وأكثرها شيوعًا:\n\n- العلاج الطبيعي\n- التصوير في المستشفى\n", "ar"), ("Not every treatment is paid for. The most usual ones are not allowed:\n\n- a massage\n- a cure\n", "en")):
             with self.subTest(text):

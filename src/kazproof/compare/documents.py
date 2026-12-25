@@ -10,11 +10,11 @@ from itertools import groupby
 import re
 
 from ..domain.scope import ANY, Scope
-from ..extract.languages import folded, language
+from ..extract.languages import folded, key, language
 from ..extract.quantities import UNITS, WEEKDAYS, Fact, convert, counted, facts, named, opposed, pace, rhythms, same_clock, told_rate, told_side
 from ..extract.text import squash
 from .groups import bounded, groups, limits, mentions
-from .matching import ACTIONS, APART, CONTRARY, CROWD, DENYING, ENDING, GENERAL, HAVING, LASTING, NEAR, PRICED, SURE, Frames, Index, Link, Passage, Series, concepts, leading, measure, ordinals, spans, unvalued
+from .matching import ACTIONS, APART, CONTRARY, CROWD, DENYING, ENDING, FEWER, GENERAL, HAVING, LASTING, LATER, MORE, NEAR, PRICED, SOONER, SURE, Frames, Index, Link, Passage, Series, concepts, leading, measure, ordinals, spans, unvalued
 from .values import _SIGN, show
 
 VERSION = "12"
@@ -299,6 +299,31 @@ def _omitted(governing: Passage, other: Passage) -> list[tuple[str, str]]:
     return [(aspect, x) for aspect, x in _more(governing, other) if x not in passed and not (x in WEEKDAYS and _days(other))]
 
 
+def _facing(passage: Passage) -> dict[tuple[str, str], tuple[bool, str]]:
+    """For each value whether the sentence means what comes before it, such as `until the age of 27`, with these words."""
+    result, behind = {}, 0
+    for fact in _everything(passage):
+        words, behind = [*re.compile(r"[^\W\d_]+").finditer(passage.text, behind, fact.start)][-4:], fact.end
+        if fact.kind == "number" and fact.operator == "eq" and (word := next((w for w in reversed(words) if key(w[0]) in SOONER | LATER), None)):
+            result[fact.kind, str(fact.base)] = key(word[0]) in SOONER, squash(passage.text[word.start():fact.end])
+    return result
+
+
+def _turned(governing: Passage, other: Passage, ends: bool) -> list[tuple[str, Difference]]:
+    """Small words that turn the meaning around although every other word has its answer: a denial in a condition, `more` and `less`, `until` and `from`."""
+    result, sides = [], (governing, other)
+    if all(p.conditions or p.exceptions for p in sides) and governing.refused != other.refused:
+        result.append(Difference("condition", *("; ".join(map(squash, (*p.conditions, *p.exceptions))) for p in sides)))
+    if all(f.operator == "eq" for p in sides for f in p.values):  # Otherwise the words belong to a bound, which is compared as a value.
+        told = [[w for w in re.findall(r"[^\W\d_]+", p.text) if key(w) in FEWER | MORE] for p in sides]
+        if any(told[0]) and any(told[1]) and {key(w) in MORE for w in told[0]} != {key(w) in MORE for w in told[1]}:
+            result.append(Difference("wording", *(", ".join(x) for x in told)))
+    if not ends and governing.denied == other.denied:
+        mine, theirs = map(_facing, sides)
+        result += [Difference("condition", mine[x][1], theirs[x][1]) for x in sorted(mine.keys() & theirs.keys()) if mine[x][0] != theirs[x][0]]
+    return [("unclear", d) for d in result]
+
+
 def _span(passage: Passage) -> dict[str, str]:
     """The first and the last day that a statement gives, as in `from 1 October to 31 January`."""
     found = [f for f in facts(passage.text, passage.tag) if f.kind == "date" and not f.ambiguous]
@@ -361,6 +386,8 @@ def _links(governing: Passage, other: Passage) -> tuple[list[Difference], list[D
         if common := names[0] & names[1]:
             if any(frozenset((a, b)) in CONTRARY for a in common for b in names[0] ^ names[1]):  # `Before and after lunch`, and only `before lunch`.
                 unsure.append(told)
+            continue
+        if names[0] | names[1] == {"if", "unless"} and governing.refused == other.refused:  # `Unless you cancel` and `if you do not cancel`.
             continue
         if any(frozenset((a, b)) in CONTRARY for a in names[0] for b in names[1]) or _asserted(mine, theirs, head, other) or _asserted(theirs, mine, head, governing):
             turned.append(told)
@@ -583,6 +610,7 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
         found = [("unclear", Difference(aspect, "", x)) for aspect, x in _more(other, governing) if not complement or aspect != "value"]
         if theirs and not found:
             found = [("unclear", Difference("wording", ", ".join(sorted(mine)), ", ".join(sorted(theirs))))]
+        found = found or _turned(governing, other, ends)
         kind = "unclear" if found else "agrees"
         if not found and not complement and (left_out := _omitted(governing, other) + [("rate", f"every {x}") for x in paced[0]]):
             kind, found = "qualifier", [("qualifier", Difference(aspect, x, "")) for aspect, x in left_out]
