@@ -30,6 +30,7 @@ from .workspace import open_store, outside
 BATCH = 2000
 IMPORTER = "2"
 EXPORT_FORMAT = "kazproof.export"
+EXPORT = "export"  # stands in place of the name of an audit
 DOCUMENTS, EVIDENCE = "documents", "evidence"
 
 
@@ -345,9 +346,36 @@ def _only_places(old: r.Record, new: r.Record) -> bool:
     return old.kind == "decision" and replace(old, extra=new.extra) == new and {**(old.extra or {}), "revisions": None} == {**(new.extra or {}), "revisions": None}
 
 
+def _written(store: Store, ref: str) -> str:
+    """What an import wrote a revision: `audit`, `export` for the history of another computer, in which nobody can tell any more who wrote what, or nothing for a person or a rule."""
+    _, _, operation, reason = store.event_of(ref)
+    return "" if operation != "import" else "audit" if reason.startswith("Imported ") and reason != f"Imported {EXPORT}" else "export"
+
+
+def _cited(converter: Converter) -> dict[str, set[tuple[str, tuple[int, ...]]]]:
+    """The places that the audit names for each statement, by the end of their path. The source and the folder before it can be others now."""
+    found: dict[str, set[tuple[str, tuple[int, ...]]]] = {}
+    for item in converter.audit.passes:
+        for row in item.claims:
+            spots = found.setdefault(converter.id("claim", row.data["id"]), set())
+            spots |= {(path, (start, end)) for _, path, start, end in map(a.citation, row.data.get("evidence", ()))}
+            spots |= {(a.namespace(path)[1], ()) for path in row.data.get("evidence_files", ())}
+    return found
+
+
+def _of_audit(store: Store, link: r.Binding, spots: Iterable[tuple[str, tuple[int, ...]]]) -> bool:
+    """Whether the audit made this link and no person did."""
+    if (by := _written(store, f"{link.id}@1")) != "export":
+        return by == "audit"
+    selector = store.get(link.selector)
+    ends = lambda one, other: f"/{one}".endswith(f"/{other}")  # noqa: E731
+    return selector.origin is None and selector.quote is None and selector.at is None and selector.form in ("lines", "file") and any(
+        tuple(selector.lines) == lines and (ends(selector.path, path) or ends(path, selector.path)) for path, lines in spots)
+
+
 def _differs(store: Store, now: r.Record, new: r.Record) -> bool:
     """Whether this import has to change a link of an earlier one. A link that somebody took away here stays away."""
-    return now.role != new.role and now.method is None and store.event_of(now.ref)[2] == "import"
+    return now.role != new.role and now.method is None and _written(store, now.ref) == "audit"
 
 
 def _elsewhere(store: Store, converter: Converter) -> int:
@@ -394,9 +422,10 @@ def _move(store: Store, run: Any, report: dict[str, Any], converter: Converter, 
                 if answer is None or answer.basis == "imported":  # The next evaluation takes the old answer over once more, now with the evidence that is meant. What a person said stays.
                     change.save(replace(now, occurrence=place.ref, extra=new.extra))
                     written += 1
+        cited = _cited(converter)
         for claim in [x.id for x in converter.heads.values() if x.kind == "claim"]:
             for link in store.referrers(claim, kind="binding", role="claim"):
-                if link.id not in converter.heads and link.role != "none" and link.method is None and store.event_of(f"{link.id}@1")[2] == "import":
+                if link.id not in converter.heads and link.role != "none" and link.method is None and _of_audit(store, link, cited.get(claim, ())):
                     change.save(replace(link, role="none"))  # It named a place in a source that is not meant any more.
                     written += 1
         report = {**report, "activated": True, "records": written + len(placed), "kept_local": sorted(set(kept))}
@@ -548,7 +577,7 @@ def _import_export(store: Store, archive: Archive, *, dry_run: bool, actor: str)
     done = store.completed_run("import", key)
     if done is None and any((stored := store.body(x.id, x.rev)) and stored[0] != r.dump(x) for x in records()):  # A preview has to say it too, or it promises what the import refuses.
         raise Conflict("this project holds other data than the export, which only goes on from the same history. Put the project file into a new folder, start it there and import the export into that one")
-    report = {"archive": "export", "format": EXPORT_FORMAT, "unique": counts, "events": meta.get("events"),
+    report = {"archive": EXPORT, "format": EXPORT_FORMAT, "unique": counts, "events": meta.get("events"),
               "last_event": meta.get("last_event"), "activated": False}
     if dry_run:
         return _finished(report, "")

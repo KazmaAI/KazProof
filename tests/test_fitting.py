@@ -184,6 +184,36 @@ class AgainTests(FitCase):
         self.assertEqual(named(), [])
         self.assertEqual([x["became"] for x in self.earlier()["findings"]], STATES)
 
+    def links(self, number: str) -> set[str]:
+        return {x["place"] for x in self.result("review", "show", self.config, self.seen(number)["claim"], code=None)["links"]}
+
+    def move(self) -> None:
+        """The project goes to another computer with an exchange file."""
+        out = self.base.parent / f"{self.base.name}-moved.zip"
+        self.addCleanup(out.unlink, True)
+        self.cli("export", self.config, out)
+        shutil.rmtree(self.base / ".kazproof")
+        self.cli("init", self.config)
+        self.cli("import", self.config, out, "--actor", "Omar")
+        self.check()
+
+    def test_what_a_person_took_away_on_another_computer_stays_away(self):
+        """An exchange file brings the whole history in one event. What people did there is no part of the audit."""
+        self.bring("--map", "documents=policy", "--map", "evidence=policy")
+        self.cli("review", "unlink", self.config, self.seen("F-2")["claim"], "--reason", "It is about something else", "--actor", "Omar")
+        self.move()
+        self.bring()
+        self.assertEqual(self.links("F-2"), set())
+        self.assertEqual([x["became"] for x in self.earlier()["findings"]], STATES)
+
+    def test_what_a_person_named_on_another_computer_stays(self):
+        self.bring("--map", "documents=policy", "--map", "evidence=help")
+        self.cli("review", "link", self.config, self.seen("F-1")["claim"], "--source", "policy", "--path", "rules.md", "--quote", "We deliver every chair within 5 days.", "--reason", "This is meant", "--actor", "Omar")
+        self.move()
+        self.assertEqual(self.links("F-1"), {"help/rules.md:3", "policy/rules.md We deliver every chair within 5 days."})
+        self.bring()
+        self.assertEqual(self.links("F-1"), {"policy/rules.md:3", "policy/rules.md We deliver every chair within 5 days."})  # Only the place that the audit had named in the wrong source is gone.
+
     def test_another_audit_is_no_move(self):
         self.bring()
         self.check()
