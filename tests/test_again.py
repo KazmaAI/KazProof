@@ -433,6 +433,7 @@ class RememberedTests(AgainCase):
     def test_a_decision_reads_only_what_is_new(self):
         """With 60,000 differences every decision took as long as the first look."""
         self.write("docs/en/more.md", "# More\n\n" + "".join(f"Returns in hall {n} are possible within {n + 20} days.\n\n" for n in range(40)))
+        self.write("docs/ar/p1.md", AR.format(n=1).replace("14", "30"))
         self.ready()
         self.looks()
         first = searching.search(self.config, kinds=["comparison"], limit=200).result["items"]
@@ -456,6 +457,8 @@ class RememberedTests(AgainCase):
         self.assertEqual((after["found"], after["around"]["at"]), (len(first) - 1, 0))
         self.assertEqual(made, [], "nothing is put together again, and no kind of record is read as a whole")
         self.assertLess(len(read), 25)
+        self.assertGreater(len(searching.search(self.config, kinds=["finding"]).result["items"]), 0)
+        self.assertEqual([x for x in read if x.startswith("finding:")], [], "the list forgot what the overview had read")
 
 
 class StoppedTests(AgainCase):

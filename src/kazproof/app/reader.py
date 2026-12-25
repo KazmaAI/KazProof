@@ -76,8 +76,8 @@ class Reader:
         self.kept.update(records={**{k: v for k, v in self.kept.get("records", {}).items() if k.partition("@")[0] not in used}, **self._used}, until=self._store.last_event())
 
     def keep(self, **found: Any) -> None:
-        """Older revisions are forgotten with this."""
-        self.kept.update(records=self._used, until=self._store.last_event(), **found)
+        self.share()
+        self.kept.update(found)
 
 
 class _At(r.Place):
