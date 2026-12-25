@@ -345,7 +345,7 @@ class ActionTests(PageCase):
         words = ["--documents", self.docs, "--decided-by", self.rules, "--language", "en", "--permissions"]
         told = self.cli("new", self.base / "a", *words, self.base / "own/a.toml", "--dry-run")
         self.assertIn(f"--exclude \"{self.rules / 'Old rules'}\"", told)
-        self.assertIn("They decide like all others", told)
+        self.assertIn("What lies there decides like all others", told)
         self.assertEqual(told.count("looks old or unfinished"), 3)
         made = self.result("new", self.base / "a", *words, self.base / "own/a.toml", "--exclude", self.docs / "archive", "--exclude", self.rules / "Old rules")
         self.assertEqual(made["old"], [{"source": "documents", "folder": "drafts", "documents": 1}])
@@ -605,11 +605,13 @@ class FolderTests(PageCase):
     def test_folders_and_files_that_somebody_has_to_know_about(self):
         """Names only make the program ask. An old Word file counts with those that nobody can read, before the check refuses it."""
         for name in ("Old versions/a.md", "Old versions/deep/b.md", "x/archive-2019/c.docx", "مسودات/d.md", "الأرشيف/e.md", "نسخ قديمة/f.pdf", "Archive policy/g.md", "ReturnsDrafts/h.md", "not-in-force/m.md", "سياسات غير سارية/n.md",
-                     "gold/i.md", "folder/j.md", "scaffold/k.md", "القاعدة/l.md", "archive.md", "Drafts/photo.png", "terms.doc", "x/list.xls", "note.rtf"):
+                     "retired/o.md", "Work in progress/p.md", "no longer valid/q.md", "سياسات منسوخة/r.md", "قيد المراجعة/s.md", "لم تعد سارية/t.md", "لوائح غير نهائية/u.md", "gold/i.md", "progress/v.md", "final/w.md", "المراجعة/x.md", "valid/y.md", "folder/j.md", "scaffold/k.md", "القاعدة/l.md", "archive.md", "Drafts/photo.png", "terms.doc", "x/list.xls", "note.rtf"):
             self.write(f"Company/Help/{name}", "x")
         found = self.ask("folders.look", path=str(self.docs))
-        self.assertEqual({x["path"]: x["documents"] for x in found["old"]}, {"Old versions": 2, "x/archive-2019": 1, "مسودات": 1, "الأرشيف": 1, "نسخ قديمة": 1, "Archive policy": 1, "ReturnsDrafts": 1, "not-in-force": 1, "سياسات غير سارية": 1})
-        self.assertEqual((found["foreign"], found["unreadable"], found["documents"]), (3, ["note.rtf", "terms.doc", "x/list.xls"], 16))
+        self.assertEqual({x["path"]: x["documents"] for x in found["old"]}, {"Old versions": 2, "x/archive-2019": 1, "مسودات": 1, "الأرشيف": 1, "نسخ قديمة": 1, "Archive policy": 1, "ReturnsDrafts": 1, "not-in-force": 1, "سياسات غير سارية": 1,
+                                                                           "retired": 1, "Work in progress": 1, "no longer valid": 1, "سياسات منسوخة": 1, "قيد المراجعة": 1, "لم تعد سارية": 1, "لوائح غير نهائية": 1})
+        self.assertEqual((found["foreign"], found["unreadable"], found["documents"]), (3, ["note.rtf", "terms.doc", "x/list.xls"], 27))
+        self.assertEqual([x["path"] for x in starting.counted(self.docs, most=1)["old"]][:1], ["Archive policy"], "a folder that nobody had time to look into is asked about too")
 
     def test_which_languages_the_names_tell(self):
         """The same names that a new project reads by. A folder that only looks like one, or holds no document, tells nothing."""

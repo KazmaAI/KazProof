@@ -197,13 +197,13 @@ def obstacles(folders: Sequence[Path], place: Path | None = None, permissions: P
 
 
 def counted(path: Path, most: int = 20_000, seconds: float = 2.0) -> dict[str, Any]:
-    """How many files of a folder can be read as documents, by their names alone, which ones nobody can read, and which languages these names tell. `old` lists folders whose names say that their documents are old or unfinished, with how many there are. `more` tells that not everything was looked at."""
+    """How many files of a folder can be read as documents, by their names alone, which ones nobody can read, and which languages these names tell. `old` lists folders whose names say that their documents are old or unfinished, with how many there are, or none if there was no time to look into one of them. `more` tells that not everything was looked at."""
     told, until, pending = {"documents": 0, "foreign": 0, "other": 0}, time.monotonic() + seconds, [path]
     found: set[str] = set()
     old: dict[Path, int] = {}
     above: dict[Path, Path] = {}  # the folder in `old` that holds this one
     refused: list[str] = []
-    result = lambda more: {**told, "unreadable": sorted(refused)[:NAMED], "languages": sorted(found), "old": [{"path": k.relative_to(path).as_posix(), "documents": n} for k, n in sorted(old.items()) if n], "more": more}  # noqa: E731
+    result = lambda more: {**told, "unreadable": sorted(refused)[:NAMED], "languages": sorted(found), "old": [{"path": k.relative_to(path).as_posix(), "documents": n} for k, n in sorted(old.items()) if n or more], "more": more}  # noqa: E731
     while pending:
         try:
             with os.scandir(folder := pending.pop()) as listing:
@@ -387,7 +387,7 @@ def _without_folders(documents: Sequence[Place], deciding: Sequence[Place], with
 def _old(found: Sequence[Mapping[str, Any]], sources: Iterable[tuple[str, Place | None]]) -> list[str]:
     """A name is only a hint, so the documents are read, and the person is asked."""
     places = {ident: x.path for ident, x in sources if x}
-    lines = [f"{places[x['source']] / x['folder']} looks old or unfinished by its name and holds {count(x['documents'], 'document')}. {'They decide' if x['source'].startswith('governing') else 'They are checked'} like all others. If they do not count, add --exclude {quoted(places[x['source']] / x['folder'])}" for x in found]
+    lines = [f"{places[x['source']] / x['folder']} looks old or unfinished by its name{' and holds ' + count(x['documents'], 'document') if x['documents'] else ''}. {'What lies there decides' if x['source'].startswith('governing') else 'What lies there is checked'} like all others. If it does not count, add --exclude {quoted(places[x['source']] / x['folder'])}" for x in found]
     return ["", *lines] if lines else []
 
 

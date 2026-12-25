@@ -121,7 +121,7 @@ const pages_ = {
   decides(app, body, alert) {
     const boxes = draft.folders.map((x) => { const box = el("input", { type: "checkbox", checked: x.decides, on: { change: () => { x.decides = box.checked; alert.replaceChildren(); } } }); return el("label", { class: "choice" }, box, where(x.path)); });
     const old = draft.folders.flatMap((x) => (x.holds.old ?? []).map((y) => [x, y]));
-    const ask = ([x, y], n) => el("fieldset", { data: { old: y.path } }, el("legend", {}, where(inside(x.path, y.path)), " ", el("span", { class: "muted" }, app.t("start.old.holds", { count: app.number(y.documents) }))),
+    const ask = ([x, y], n) => el("fieldset", { data: { old: y.path } }, el("legend", {}, where(inside(x.path, y.path)), " ", y.documents ? el("span", { class: "muted" }, app.t("start.old.holds", { count: app.number(y.documents) })) : null),
       ["out", "in"].map((z) => el("label", { class: "choice" }, el("input", { type: "radio", name: `old-${n}`, value: z, checked: x.old[y.path] === z, on: { change: () => { x.old[y.path] = z; alert.replaceChildren(); } } }), app.t(`start.old.${z}`))));
     put(body, text(app.t("start.decides.text")), muted(app.t("start.decides.none")), el("fieldset", {}, el("legend", {}, app.t("start.decides.legend")), boxes), draft.folders.length < 2 ? muted(app.t("start.decides.one")) : null,
       old.length ? [head(app.t("start.old")), text(app.t("start.old.text")), old.map(ask)] : null);
@@ -205,7 +205,7 @@ const pages_ = {
     const plan = await app.ask("projects.plan", whole());
     alert.replaceChildren(...plan.obstacles.map((x) => why(app, x.kind, x.path, x.other)));
     const names = spoken().map((x) => named(app, x));
-    put(body, card(head(app.t("start.summary.read")), muted(app.t("start.summary.allow")), draft.folders.map((x) => el("div", { class: "folder" }, tag(app.t(x.decides ? "start.decides.yes" : "start.decides.no"), x.decides ? "decide" : "info"), " ", where(x.path), (x.holds.old ?? []).map((y) => el("div", { class: "muted" }, app.t(`start.summary.old.${x.old[y.path] ?? "in"}`), " ", where(y.path), " · ", app.t("start.old.holds", { count: app.number(y.documents) })))))),
+    put(body, card(head(app.t("start.summary.read")), muted(app.t("start.summary.allow")), draft.folders.map((x) => el("div", { class: "folder" }, tag(app.t(x.decides ? "start.decides.yes" : "start.decides.no"), x.decides ? "decide" : "info"), " ", where(x.path), (x.holds.old ?? []).map((y) => el("div", { class: "muted" }, app.t(`start.summary.old.${x.old[y.path] ?? "in"}`), " ", where(y.path), y.documents ? [" · ", app.t("start.old.holds", { count: app.number(y.documents) })] : null))))),
       card(head(app.t("start.languages")), text(new Intl.ListFormat(app.language).format(names)), names.length > 1 ? muted(app.t(`start.summary.pairs.${draft.pairs || "none"}`)) : null),
       card(head(app.t("start.summary.made")), el("p", {}, where(plan.folder || inside(draft.place, draft.name))), muted(app.t("start.summary.note")), plan.permissions ? el("p", {}, where(plan.permissions)) : null),
       muted(app.t("start.summary.next")));
