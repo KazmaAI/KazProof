@@ -538,7 +538,7 @@ Applies to S02-03, S04-02, S08-04, S11-01, S11-03, S11-05, S12-01 and S12-03.
 - **The person at the window is the operator.** So the window may write a permission file, after it said which folders will be read. It lies in the settings of the person and not in the project, because D009 still holds: a project never gives itself a right.
 - **One piece of work at a time.** A workspace has one writer. Reading goes on beside it, and stopping keeps what was stored.
 - **Standard library and plain modules.** No framework, no build step and nothing from the internet, so the package stays as small to review as before.
-- **The version with the window is 0.1.0rc2, and the one with the AI judge is 0.1.0rc3.** An installation can tell it from the first candidate. The format of the stored data is the same.
+- **The version with the window is 0.1.0rc2, the one with the AI judge is 0.1.0rc3, and the one with all guides in Arabic is 0.1.0rc4.** An installation can tell it from the first candidate. The format of the stored data is the same.
 
 Applies to S13.
 

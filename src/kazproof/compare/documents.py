@@ -18,7 +18,7 @@ from .groups import bounded, groups, limits, mentions
 from .matching import ACTIONS, APART, CONTRARY, CROWD, DENYING, ENDING, FEWER, GENERAL, HAVING, LASTING, LATER, MORE, NEAR, PRICED, SOONER, SURE, Frames, Index, Link, Passage, Series, concepts, leading, measure, nothing, ordinals, spans, unvalued
 from .values import _SIGN, show
 
-VERSION = "14"
+VERSION = "15"
 CLOSE = 0.25  # a statement without a counterpart is shown beside the nearest rule from here on
 SIGN = 0.1  # what each equal value adds to that, and half as much again between two languages
 MARGIN = 0.1  # candidates this close to the best one are considered together

@@ -20,7 +20,7 @@ from ..extract.quantities import facts as facts_in
 from ..extract.regions import Document
 from ..extract.structured import Node
 
-VERSION = f"2.{INTERFACE}.{lines.VERSION}"
+VERSION = f"3.{INTERFACE}.{lines.VERSION}"
 _OPTION = re.compile(r"(?<![\w-])--?[A-Za-z][\w-]*")
 _NAME = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[a-z][\w-]*(?:\.[\w-]+)+")
 ANY = "*"
@@ -248,6 +248,10 @@ class Interface:
         values = self._values(said, codes, mentioned)
         command = next((c for code in codes if not code.startswith("-") and code not in values and (c := self._command_in(code, mentioned))), None)
         spoken_of = certain = command is not None
+        if form == "cell" and (subject := said.text.partition(" \u203a ")[0].split(" ")[0]).startswith("-"):  # A row about an option can mention another command.
+            shown, sure = self.topic(said.context, mentioned)
+            if shown is not None and any(subject in (*o.names, *o.off) for level in shown.chain for o in level.options):
+                command, certain = shown, sure
         if command is None:
             command, certain = self.topic(said.context, mentioned)
         option = self._subject(said, codes, command, named) or (earlier if self._speaks_of_values(said) else None)

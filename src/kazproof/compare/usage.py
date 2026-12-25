@@ -16,7 +16,7 @@ from ..extract.text import blanked, squash
 from .matching import Passage, concepts
 from .values import Judgment, key_unit, show
 
-VERSION = "7"
+VERSION = "8"
 _OPTION = re.compile(r"(?<![\w-])--?[A-Za-z][\w-]*")
 _VARIABLE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
 _SETTING = re.compile(r"[a-z][\w-]*(?:\.[\w-]+)+")
@@ -25,11 +25,13 @@ _PART = re.compile(r"[,;:.]\s+(?:but\b|and\b)?|\s+but\b")
 _FORMAT = {key(w) for w in ("format", "value", "صيغة", "تنسيق")}  # `Default is csv format`
 _STATED = re.compile(r"\w*(?:\s+(?:value|format|is|to|=|:|هي|هو|الي)|\s+(?:(?:of|for)(?: the(?: option)?)?|للخيار|لخيار)?\s*\0\s*)*\s+([\w./+-]*[\w])")  # `default value of --format is csv`
 _FIXED = ("duration", "calendar", "data", "mass", "length", "ratio")
+_NEXT_ONE = re.compile(r"\b(?:a|the|every|each|another|its|their) second (?!(?:and|or|of|to|is|are|was|at|in|on|for|until|before|after|than|with|when|if|by|from|between|since|per|as|has|have|can|may|must|long)\b)(?=[a-z])", re.I)
 
 
 @lru_cache(maxsize=4096)
 def _units(text: str, tag: str) -> tuple[str, ...]:
-    """Every unit that a description names."""
+    """Every unit that a description names. `A second request` counts requests."""
+    text = _NEXT_ONE.sub(" ", text) if tag == "en" else text
     found = [u for w in re.findall(WORD, text) if len(w) > 1 and (u := unit_name(w, tag)) and u not in ("time", "version", "copy")]
     return tuple(dict.fromkeys(found))
 

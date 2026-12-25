@@ -90,6 +90,7 @@ What KazProof cannot do, does only in part or was never tried with. The [evidenc
 ## Window
 
 - **No person has used it.** The newcomers, attackers and editors of S13 were agents that the builder started. They found and corrected much, and they share the builder's blind spots. The Arabic of the window, the guide and the prompts was read by no Arabic speaker.
+- **The Arabic guides were written by a Claude agent.** Tests compare their structure, code, links and numbers with the English pages, not what the sentences mean. The five pages for builders and the files in `handoff` are in English only.
 - Tried with Chrome and Edge on Windows. The server, the actions and the guides also ran on Linux. No other browser, no screen reader, no touch screen, no screen with strong scaling.
 - **The setup was tested with stand-ins** for the registry, the Start menu and `winget`, and its windows on a desktop that nobody sees. A real click in the Start menu, a real download of Python or another program, Smart App Control, a second account and Windows in Arabic were never tried. The setup file is not signed, so Windows warns about it.
 - The window serves one person on one computer. Whoever can run programs under the same account can use it, as with every program. On Linux, other accounts can read the one-time word of a start in the list of processes. The address that `--no-browser` prints holds the key until the window ends.

@@ -4,8 +4,8 @@ KazProof finds out which statements in documents are still true, shows why, and 
 
 ## Result
 
-- **All 68 tasks of the builder are done.** 15 tasks are open because they need somebody else: twelve independent acceptances, the pilot with a real model, the decisions about distribution and the final decision.
-- Of 196 requirements in plan, design, quality checks and register, 166 are implemented and tested, 5 wait for the judgement of somebody else, 4 are done in part, 20 are blocked and one is left out on purpose. The [matrix](ACCEPTANCE_MATRIX.md) has them all.
+- **All 69 tasks of the builder are done.** 15 tasks are open because they need somebody else: twelve independent acceptances, the pilot with a real model, the decisions about distribution and the final decision.
+- Of 197 requirements in plan, design, quality checks and register, 167 are implemented and tested, 5 wait for the judgement of somebody else, 4 are done in part, 20 are blocked and one is left out on purpose. The [matrix](ACCEPTANCE_MATRIX.md) has them all.
 - The package needs only Python 3.11 or later. It opens no connection, starts no AI program and asks no model unless a person permitted it.
 
 | | |
@@ -15,7 +15,7 @@ KazProof finds out which statements in documents are still true, shows why, and 
 | Lines of tests and their helpers | 67,894 |
 | Tests | 4,335 |
 | Commands | 121 |
-| Pages for users | 26 |
+| Pages for users, each in English and Arabic | 26 |
 | Rules broken on purpose to test the tests | about 3,000 |
 
 ## What it can do

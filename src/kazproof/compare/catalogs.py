@@ -14,7 +14,7 @@ from ..extract.text import squash
 from .published import Compared, Point, Unit, gravity, quote, tidy
 from .translated import WORD, Comparison, Context, Sense, Version, foreign, name_of
 
-VERSION = "2"
+VERSION = "3"
 NAMED = 5  # keys that the text of a point names
 SMALL = {"zero": 0, "one": 1, "two": 2, "=0": 0, "=1": 1, "=2": 2}  # forms that can say their number with a word or not at all
 _TOLD = {"missing": "missing", "untranslated": "still in {original}", "draft": "marked as unfinished, so programs show the original", "added": "without an original", "twice": "given twice, and programs use only one of them"}

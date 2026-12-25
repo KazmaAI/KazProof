@@ -177,13 +177,14 @@ def _comparator(text: str, fact: Fact, pack: Language) -> str:
     """Words directly before or after a value that turn it into a bound."""
     before = key(re.sub(r"\s+", " ", text[max(0, fact.start - 60):fact.start])).replace("\u2019", "'").rstrip()
     after = key(re.sub(r"\s+", " ", text[fact.end:fact.end + 20])).lstrip()
+    behind = next((op for phrase, op in pack.comparators if phrase in pack.postfix and re.match(rf"{re.escape(phrase)}(?!\w| \d)", after)), None)
+    if behind is not None:  # `اقتباس محدد واحد على الأقل`: the word before it only describes the thing.
+        return behind
     for pattern, operator in pack.bounds:
         if re.search(rf"(?:^|[^\w])(?:{pattern})(?: (?:a|the))?$", before):
             return operator
     for phrase, operator in pack.comparators:
         if re.search(rf"(?:^|[^\w])(?:[وفبل]|[وفبك]?ال|لل)?{re.escape(phrase)}(?: (?:a|the|of))?$", before):
-            return operator
-        if phrase in pack.postfix and re.match(rf"{re.escape(phrase)}(?!\w| \d)", after):
             return operator
     return "eq"
 
@@ -842,7 +843,7 @@ def _suffix(text: str, at: int, value: Decimal, unit: str | None, pack: Language
             return value, unit, after.end()
         word = after["word"]
         attached = after.start("word") == at
-        scale = pack.word(pack.scales, word)
+        scale = _scale(pack, word)
         if scale and (len(word) > 1 or attached):
             value, at = tidy(value * int(scale)), after.end()
             continue
@@ -921,6 +922,12 @@ _SPOKEN = re.compile(rf"{WORD}(?:-{WORD})?")
 _NEXT = re.compile(rf"[\s-]+({WORD})")
 
 
+def _scale(pack: Language, word: str) -> int | None:
+    """What a word multiplies a number with. `بالمئة` is a unit, although it is `مئة` behind a particle."""
+    found = None if key(word) in pack.units and key(word) not in pack.scales else pack.word(pack.scales, word)
+    return None if found is None else int(str(found))
+
+
 def _numeral(text: str, at: int, pack: Language) -> tuple[Decimal, int] | None:
     """A number of one or more words, such as `one hundred and twenty`, and where it ends."""
     first = _SPOKEN.match(text, at)
@@ -934,7 +941,7 @@ def _numeral(text: str, at: int, pack: Language) -> tuple[Decimal, int] | None:
             if (after := _NEXT.match(text, found.end())) is None or part < 100:
                 break
             found, word = after, key(after[1])
-        number, scale = pack.word(pack.numbers, word), pack.word(pack.scales, word)
+        number, scale = pack.word(pack.numbers, word), _scale(pack, word)
         short = word if word in pack.before_ten else word[1:] if word[:1] in pack.prefixes else ""  # Never without an article, `الأحد` is Sunday.
         if number is None and end == at and short in pack.before_ten and (after := _NEXT.match(text, found.end())) and pack.word(pack.numbers, after[1]) == 10:
             number = pack.before_ten[short]

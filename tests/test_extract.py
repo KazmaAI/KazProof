@@ -182,6 +182,21 @@ class Store:
 
 
 class QuantityTests(unittest.TestCase):
+    def test_a_limit_behind_a_number(self):
+        for text, tag, wanted in (("ملف محدد مستخدم واحد", "ar", "le"), ("ملف محدد لـ 3 مستخدمين على الأقل", "ar", "ge"), ("مقتصر على 3 مستخدمين", "ar", "le"), ("3 مستخدمين على الأكثر", "ar", "le"),
+                                  ("a limited 3 users or more", "en", "ge"), ("limited to 3 users", "en", "le")):
+            with self.subTest(text):
+                self.assertEqual([x[2] for x in self.read(text, tag)], [wanted])
+
+    def test_a_percentage_in_arabic_words(self):
+        """`90 بالمئة` was read as 9000, because `مئة` alone multiplies."""
+        for text, value in (("الخصم 90 بالمئة", 90), ("الخصم 90 بالمائة", 90), ("الخصم 90 في المئة", 90), ("خصم ٥ في المائة من السعر", 5), ("الخصم تسعون بالمئة", 90), ("مئة بالمئة", 100), ("خصم 12.5 بالمئة", "12.5")):
+            with self.subTest(text):
+                self.assertEqual(self.read(text, "ar"), [(str(value), "percent", "eq")])
+        for text, value in (("مئة مستخدم", 100), ("3 مئة مستخدم", 300), ("خمس مئة مستخدم", 500), ("3 آلاف مستخدم", 3000)):
+            with self.subTest(text):
+                self.assertEqual(self.read(text, "ar"), [(str(value), "user", "eq")])
+
     def read(self, text: str, tag: str = "en") -> list[tuple]:
         return [(str(f.value), f.unit, f.operator) for f in facts(text, tag)]
 

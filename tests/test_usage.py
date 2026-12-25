@@ -9,7 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.compare.usage import judge
+from kazproof.compare.usage import judge, unit_of
 from kazproof.evidence.stated import Glossary, passage_of, read_page
 from kazproof.extract.documents import read
 from support import programs
@@ -87,7 +87,8 @@ class LabelledSetTests(unittest.TestCase):
         known, none = programs.fixtures(), "unknown"
         columns = {"en": {"default": "Default", "takes": "Type", "allowed": "Allowed values"}, "ar": {"default": "القيمة الافتراضية", "takes": "النوع", "allowed": "القيم المسموح بها"}}
         for about, name, column, words, wanted in (
-                ("records purge", "--before", "default", ("required", "مطلوب"), "agrees"), ("records export", "--days", "default", ("Required", "إلزامي"), "disagrees"),
+                ("records purge", "--before", "default", ("required", "مطلوب"), "agrees"), ("records purge", "--before", "default", ("mandatory", "لازم"), "agrees"), ("records export", "--days", "default", ("mandatory", "لازم"), "disagrees"),
+                ("records export", "--days", "default", ("Required", "إلزامي"), "disagrees"),
                 ("records purge", "--before", "default", ("none", "لا يوجد"), "agrees"),
                 ("records export", "--limit", "default", ("none", "لا يوجد"), "disagrees"), ("records export", "--limit", "default", ("not set", "غير محددة"), "disagrees"),
                 ("records export", "--state-dir", "default", ("not set", "غير محدد"), "agrees"), ("records export", "--compress", "default", ("off", "معطّل"), "agrees"), ("records export", "--compress", "default", ("on", "مُفعَّل"), "disagrees"),
@@ -214,6 +215,12 @@ class SentenceTests(unittest.TestCase):
         self.assertEqual(self.state("`--days` is at most 90.")[0], "unknown")
         self.assertEqual(self.state("Without `--days`, at most 7 days are kept.", most=90, default=[{"value": 7}], meaning="days to keep")[0], "agrees")
 
+    def test_a_second_request_is_no_time(self):
+        for meaning, wanted in (("most pages of this run. A page can need a second request", None), ("each second request is counted", "request"), ("how long to wait, in seconds", "second"), ("the pause of a second between two requests", "second"),
+                                ("limit for every second of the run", "second")):
+            with self.subTest(meaning):
+                self.assertEqual(unit_of({"name": "--limit", "takes": "int", "meaning": meaning}), wanted)
+
     def test_an_absent_option(self):
         absent = {"absent": True, "similar": "--day"}
         self.assertEqual(self.state("`--days` filters by age.", **absent)[0], "disagrees")
@@ -252,7 +259,7 @@ class SentenceTests(unittest.TestCase):
     def test_arabic(self):
         for text, option, expected in (
                 ("القيمة الافتراضية للخيار `--days` هي 30 يوما.", {"default": [{"value": 30}]}, "agrees"), ("القيمة الافتراضية للخيار `--days` هي ٣٠ يوما.", {"default": [{"value": 14}]}, "disagrees"),
-                ("الخيار `--days` مطلوب.", {"required": True}, "agrees"), ("الخيار `--days` غير مطلوب.", {"required": True}, "disagrees"), ("الخيار `--days` لا يزيد عن 9 أيام.", {"most": 9}, "agrees"),
+                ("الخيار `--days` مطلوب.", {"required": True}, "agrees"), ("`--days` هو الخيار المطلوب.", {"required": False}, "disagrees"), ("`--days` هو عدد الأيام المطلوبة.", {"required": False}, "agrees"), ("الخيار `--days` غير مطلوب.", {"required": True}, "disagrees"), ("الخيار `--days` لا يزيد عن 9 أيام.", {"most": 9}, "agrees"),
                 ("الخيار `--days` لا يزيد عن 9 أيام.", {"most": 5}, "disagrees"), ("`--days` هو عدد الساعات.", {"meaning": "days to keep files"}, "disagrees"),
                 ("لا يمكن استخدام `--days` مع `--all`.", {"excludes": ["--all"]}, "agrees"), ("استخدم `--days` مع `--all`.", {"excludes": ["--all"]}, "disagrees")):
             with self.subTest(text):
@@ -288,6 +295,15 @@ class PageTests(unittest.TestCase):
                 self.assertEqual(self.keys(table.format(name, "File to write", "required")), [("records export <target>", "agrees")] * 2)
         self.assertEqual(self.keys(table.format("`TARGET`", "File to write", "`a.txt`"))[1], ("records export <target>", "disagrees"))
         self.assertEqual([k for k, _ in self.keys(table.format("`OTHER`", "File to write", "required"))], [])
+
+    def test_a_row_that_mentions_another_command(self):
+        """The heading names the command of the option in the first cell. Without one, the row may name it."""
+        known = programs.fixtures()
+        for tag, head, words in (("en", "What it does", "At most 1000 rows, as many as `records purge` removes"), ("ar", "ما يفعله", "لا أكثر من 1000 صف، بقدر ما يحذفه `records purge`")):
+            for title, wanted in (("records export", {("records export --limit")}), ("Rows", {"records purge --limit"})):
+                with self.subTest(title, language=tag):
+                    page = f"# {title}\n\n| Option | {head} |\n|---|---|\n| `--limit` | {words} |\n"
+                    self.assertEqual({x[1] for x in programs.said(page, tag, known)}, wanted)
 
     def test_a_section_about_something_else(self):
         found = self.keys("# records export\n\n`--limit` defaults to 1000.\n\n## Other tools\n\n`--color` is common.\n")

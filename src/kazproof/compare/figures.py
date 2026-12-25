@@ -14,7 +14,7 @@ from ..extract.statements import window
 from .documents import Difference, Relation
 from .matching import Passage
 
-VERSION = "6"
+VERSION = "7"
 NEEDS = {"count": ("date",), "result": ("date",), "share": ("population", "date"), "score": ("population", "date"), "change": ("reference", "date"), "performance": ("revision", "date")}
 LACKS = {"population": "how many were counted", "date": "when it was measured", "reference": "what it is compared with", "revision": "which version or environment was measured", "notation": "whether the day or the month comes first"}
 

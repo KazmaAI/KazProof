@@ -16,7 +16,7 @@ Code lies below `src/kazproof/` unless the path begins with `tools`, `examples` 
 
 | Status | Register | Plan | Design | Quality | All |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `IMPLEMENTED_AND_TESTED` | 68 | 35 | 35 | 28 | 166 |
+| `IMPLEMENTED_AND_TESTED` | 69 | 35 | 35 | 28 | 167 |
 | `IMPLEMENTED_AWAITING_INDEPENDENT_REVIEW` | 0 | 1 | 0 | 4 | 5 |
 | `PARTIAL` | 0 | 2 | 1 | 1 | 4 |
 | `BLOCKED` | 15 | 0 | 0 | 5 | 20 |
@@ -109,6 +109,7 @@ Code lies below `src/kazproof/` unless the path begins with `tools`, `examples` 
 | S13-09 | `IMPLEMENTED_AND_TESTED` | `app/prompting.py`, `app/prompt_texts.py`, `interfaces/window/actions/agents.py`, `docs/AGENT-START.md` | `test_prompting`, `test_window_agents` | [S13](../evidence/S13.md) | A text asks and cannot force. No agent of another maker was given one |
 | S13-10 | `IMPLEMENTED_AND_TESTED` | `app/judging.py`, `app/judge_queue.py`, `app/judge_run.py`, `app/judge_answers.py`, `app/judge_seen.py`, `assist/known.py`, `interfaces/window/web/pages/judge.js`, `docs/JUDGE.md` | `test_judging`, `test_judge_met`, `test_window_judge` | [S13](../evidence/S13.md) | An AI can be wrong with a true quotation. Measured with four invented collections only |
 | S13-11 | `IMPLEMENTED_AND_TESTED` | `app/skills.py`, `app/earlier.py`, `interfaces/window/web/taught.js`, `docs/AGENT-ACCESS.md` | `test_skill`, `test_window_earlier`, `test_window_judge` | [S13](../evidence/S13.md) | Only Claude Code was tried with the instructions |
+| S13-12 | `IMPLEMENTED_AND_TESTED` | `docs/README.md`, `tools/commands.py`, `extract/quantities.py`, `extract/languages/ar.py`, `compare/usage.py` | `test_guide_pairs`, `test_own_guides`, `test_extract`, `test_usage` | [S13](../evidence/S13.md) | A Claude agent wrote the Arabic pages. No Arabic reader has checked them |
 
 ## Plan
 
