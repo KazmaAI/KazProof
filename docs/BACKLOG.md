@@ -41,6 +41,7 @@ $ kazproof audit project.toml
 Evaluated at 2027-07-02T00:00:00Z
 contradicted                     5
 insufficient                     1
+said by the earlier audit only   6
 pages shown as written           4
 translations as the original     2
 open findings                    6  (docs 6)
@@ -49,7 +50,26 @@ statements waiting for a person  0
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
 
-An imported verdict is what somebody said in January. KazProof keeps it, but it does not count as verified. The findings already form groups, because the old audit named the same line of the product and the same correction for four of them.
+An imported verdict is what somebody said in January. KazProof keeps it, but it does not count as verified. That is why the check counts it apart.
+
+Which of the old sentences are still there? This list has the numbers of the old audit. It compares only words, and it says so.
+
+```console
+$ kazproof review earlier project.toml --text F-1
+1 finding of an earlier audit
+  the sentence still stands there  1
+
+F-1  High  open  Its sentence still stands there
+  How long export files are kept
+  guide/en/export.md:3  Export files are kept for 30 days.
+  finding:68b83de14b11cf3365d6b88c
+
+This compares words and judges nothing. A sentence that is not there any more can be corrected, moved or only put in another way
+```
+
+If a page has other words now, the list shows the most similar sentence of today. `--became changed` lists only those, and `--became gone` what stood on pages that are not there any more. Every other list and every report tells an old sentence in the same way: never as the text of today, if the page does not have it.
+
+The findings already form groups, because the old audit named the same line of the product and the same correction for four of them.
 
 ```console
 $ kazproof group list project.toml
@@ -104,6 +124,7 @@ Evaluated at 2027-07-02T00:00:00Z
 contradicted                     4
 insufficient                     1
 supported                        1
+said by the earlier audit only   1
 pages shown as written           4
 translations as the original     2
 open findings                    6  (docs 6, 1 to verify)

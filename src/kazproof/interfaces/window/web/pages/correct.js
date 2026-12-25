@@ -1,5 +1,6 @@
 // Causes and corrections. The program decides who may do what, and the page says it before the click.
 import { el, button, icon, primary, link, to, row, card, tag, state, quote, code, title, head, muted, text, field, input, area, select, details, empty, filters, copy, differ, lost, spot, sentence, program, visible } from "../parts.js";
+import { standing as present } from "../present.js";
 
 const STEPS = ["group", "words", "approve", "change", "check"];
 const OPEN = ["candidate", "confirmed", "disputed", "proposal"];
@@ -201,14 +202,14 @@ async function oneCause(root, app, id) {
 
 const seeing = (app, finding) => to(app.t("correct.problem.open"), `/project/${app.project}/review/finding/${finding}`);
 const problem = (app, found, known) => el("div", { class: "card item" }, row(severity(app, found.severity), el("span", { class: "muted" }, app.t(`correct.finding.${found.status}`)), found.until ? el("span", { class: "muted" }, app.t("correct.until", { day: day(found.until) })) : null),
-  many(app, found.places, (p) => [spot(p.place), p.text ? quote(p.text) : null], 5), found.places.every((p) => !p.text) && found.actual ? said(app, known, found.actual) : null, seeing(app, found.id));
+  many(app, found.places, (p) => [spot(p.place), p.text ? quote(p.text) : null, present(app, p.today)], 5), found.places.every((p) => !p.text) && found.actual ? said(app, known, found.actual) : null, seeing(app, found.id));
 
 const joining = (app, cause, findings, path, label) => { const [box, asked] = why(app); return decision(app, { fields: [asked], needs: [box], label: app.t(label), act: async () => { await run(app, "join", { cause, findings, reason: box.value }, "correct.doing.save"); after(app, path, "correct.done.join"); } }); };
 
 // Findings to choose from, each with its place and its sentence.
 function choice(app, members, on, checked) {
   const boxes = members.map((x) => el("input", { type: "checkbox", checked, value: x.id, on: { change: on } }));
-  return [boxes, el("div", { class: "choice" }, members.map((x, n) => el("label", { class: "tick" }, boxes[n], el("span", {}, spot(x.places[0]?.place ?? ""), " ", el("bdi", {}, x.places[0]?.text || x.title)))))];
+  return [boxes, el("div", { class: "choice" }, members.map((x, n) => el("label", { class: "tick" }, boxes[n], el("span", {}, spot(x.places[0]?.place ?? ""), " ", el("bdi", {}, x.places[0]?.text || x.title), x.places[0]?.today ? [" ", el("span", { class: "muted" }, `(${app.t(`earlier.became.${x.places[0].today.became}`)})`)] : null))))];
 }
 function some(app, boxes) {
   const taken = boxes.filter((x) => x.checked).map((x) => x.value);

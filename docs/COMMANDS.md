@@ -15,7 +15,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 - Single commands: [doctor](#kazproof-doctor), [verify](#kazproof-verify), [gate](#kazproof-gate), [find](#kazproof-find), [focus](#kazproof-focus), [impact](#kazproof-impact), [compare](#kazproof-compare), [new](#kazproof-new), [permit](#kazproof-permit), [init](#kazproof-init), [snapshot](#kazproof-snapshot), [sources](#kazproof-sources), [extract](#kazproof-extract), [read](#kazproof-read), [documents](#kazproof-documents), [statements](#kazproof-statements), [claims](#kazproof-claims), [inventory](#kazproof-inventory), [site](#kazproof-site), [translations](#kazproof-translations), [status](#kazproof-status), [audit](#kazproof-audit), [watch](#kazproof-watch), [resume](#kazproof-resume), [reference](#kazproof-reference), [next](#kazproof-next), [inbox](#kazproof-inbox), [dashboard](#kazproof-dashboard), [explain](#kazproof-explain), [report](#kazproof-report), [uses](#kazproof-uses), [import](#kazproof-import), [export](#kazproof-export), [access](#kazproof-access), [runs](#kazproof-runs), [history](#kazproof-history), [app](#kazproof-app)
 - `workspace`: [check](#kazproof-workspace-check), [status](#kazproof-workspace-status), [tidy](#kazproof-workspace-tidy), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore), [saved](#kazproof-workspace-saved), [repair](#kazproof-workspace-repair), [swap](#kazproof-workspace-swap)
 - `connector`: [status](#kazproof-connector-status), [check](#kazproof-connector-check)
-- `review`: [list](#kazproof-review-list), [search](#kazproof-review-search), [show](#kazproof-review-show), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
+- `review`: [list](#kazproof-review-list), [search](#kazproof-review-search), [show](#kazproof-review-show), [earlier](#kazproof-review-earlier), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
 - `assist`: [check](#kazproof-assist-check), [show](#kazproof-assist-show), [run](#kazproof-assist-run), [list](#kazproof-assist-list), [accept](#kazproof-assist-accept), [dismiss](#kazproof-assist-dismiss), [usage](#kazproof-assist-usage)
 - `trial`: [lock](#kazproof-trial-lock), [run](#kazproof-trial-run), [score](#kazproof-trial-score)
 - `example`: [list](#kazproof-example-list), [show](#kazproof-example-show), [run](#kazproof-example-run)
@@ -616,6 +616,23 @@ kazproof review show CONFIG ID [--as NAME…] [--state-dir PATH] [--json] [--act
 | `CONFIG` | Project configuration file | required |
 | `ID` | Finding, comparison, decision, statement or recheck, as review search and next name it | required |
 | `--actor` | Who would answer. Some answers need another person than the one before | `operator` |
+
+## kazproof review earlier
+
+List the findings of an earlier audit by their own numbers, with what became of the sentence of each
+
+```sh
+kazproof review earlier CONFIG [--state-dir PATH] [--json] [--audit NAME] [--became VALUE…] [--text WORDS] [--skip N] [--limit N]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--audit` | Only findings of this earlier audit | none |
+| `--became` | Only these, repeatable. stands: the sentence is still there. changed: the page does not have it now. gone: the page is not there. unread: nobody can tell. Allowed: `stands`, `unread`, `changed`, `gone` | none |
+| `--text` | Only what holds all of these words, such as an old number | none |
+| `--skip` | Leave out the first ones | `0` |
+| `--limit` | How many to show, at most 500 | `50` |
 
 ## kazproof review decide
 

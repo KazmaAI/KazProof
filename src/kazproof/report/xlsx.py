@@ -121,6 +121,9 @@ def summary(document: Document, name: str) -> Sheet:
     return sheet
 
 
+SELDOM = ("number", "audit", "earlier_statement", "became", "today")  # Without an earlier audit nobody needs these columns.
+
+
 def _translated(words: Words, table: str, name: str) -> Callable[[Value], Value]:
     """How this language writes the values of one column. A value that somebody else made up stays as it is."""
     def one(group: str) -> Callable[[str], str]:
@@ -138,7 +141,7 @@ def _translated(words: Words, table: str, name: str) -> Callable[[Value], Value]
         return several
     if name == "type":
         return lambda x: kind(str(x)) if x else x
-    if group in ("status", "read", "severity", "owner", "since", "verdict", "basis", "standing", "state", "role", "approval", "completeness", "open", "kind", "found", "language", "cause", "changed cause", "correction") and not (table, name) == ("findings", "cause"):
+    if group in ("status", "read", "severity", "owner", "since", "verdict", "basis", "became", "standing", "state", "role", "approval", "completeness", "open", "kind", "found", "language", "cause", "changed cause", "correction") and not (table, name) == ("findings", "cause"):
         return lambda x: one(group)(str(x)) if x and x != NONE else x
     return lambda x: x
 
@@ -149,7 +152,7 @@ def sheets(report: Report, words: Words) -> Iterator[Sheet]:
     for table in tables(report):
         if table.name not in names or not table.rows and report.shared:
             continue
-        shown = [n for n, name in enumerate(table.columns) if not report.shared or any(row[n] not in (None, "") for row in table.rows) and not (name == "owner" and report.hides("owners"))]
+        shown = [n for n, name in enumerate(table.columns) if not (report.shared or name in SELDOM) or any(row[n] not in (None, "") for row in table.rows) and not (name == "owner" and report.hides("owners"))]
         yield _sheet(table, shown, names[table.name], words)
 
 

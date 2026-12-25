@@ -273,11 +273,11 @@ First evaluation at 2027-07-15T00:00:00Z
 
 Direct effects: 0 of 5 rechecked answers
 Never read: policy, drafts, help-v1, site. Use kazproof extract to find what their pages state
-Standing: 1 insufficient, 4 supported, 0 statements waiting for a person, 1 open finding (docs 1)
+Standing: 1 insufficient, 4 supported, 5 of these said by the earlier audit only, 0 statements waiting for a person, 1 open finding (docs 1)
 
 $ kazproof watch project.toml
 No change since the evaluation at 2027-07-15T00:00:00Z.
-Standing: 1 insufficient, 4 supported, 0 statements waiting for a person, 1 open finding (docs 1)
+Standing: 1 insufficient, 4 supported, 5 of these said by the earlier audit only, 0 statements waiting for a person, 1 open finding (docs 1)
 ```
 
 `Never read` is told once. The five statements came with the earlier audit, and nobody has looked for others in these sources yet.
@@ -304,7 +304,7 @@ needs a new review  Medium  تُحفظ السجلات في الخطة الأسا
     help/ar/guide.md:5  ar
   behavior: was supported. settings.toml:3: “days = 30” became “days = 14”
   because of product/settings.toml
-Standing: 1 insufficient, 4 supported, 2 statements waiting for a person, 1 open finding (docs 1)
+Standing: 1 insufficient, 4 supported, 5 of these said by the earlier audit only, 2 statements waiting for a person, 1 open finding (docs 1)
 
 $ kazproof review list project.toml
 2 statements waiting for a person

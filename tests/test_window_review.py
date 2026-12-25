@@ -395,7 +395,7 @@ class PageTests(ReviewCase):
                 self.assertIn({"en": "Judged for the day 2", "ar": "التقييم على أساس يوم "}[language], self.page.text("#page"))  # Not the day on which somebody checked.
                 self.open(f"/finding/{found[name]}", language)
                 told = self.page.text(".content")
-                for part in ("A chair costs 9 EUR.", "A chair costs 7 EUR.", {"en": "policy:lending.md, line 3", "ar": "policy:lending.md، السطر 3"}[language], say("side.earlier", language), say("earlier.unverified", language), say("why.earlier", language)):
+                for part in ("A chair costs 9 EUR.", "A chair costs 7 EUR.", {"en": "policy:lending.md, line 3", "ar": "policy:lending.md، السطر 3"}[language], say("side.earlier", language), say("earlier.unverified", language), say("why.earlier.unread", language)):
                     self.assertIn(part, told)
                 for part in (say("noevidence", language), say("type.contradicted", language), say("why.contradicted", language)):
                     self.assertNotIn(part, told.partition(say("history", language, count=3))[0])

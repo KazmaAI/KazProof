@@ -62,7 +62,7 @@ class Writer:
 
     def place(self, item: Place) -> dict[str, Any]:
         about = {"statement": item.id, "language": item.language, **({"stated": spoken(self.words.value(item.stated), "ltr")} if item.stated else {}), **({"scope": scope_text(item.scope)} if item.scope != type(item.scope)() else {})}
-        return location(item.spot, self.roots, snippet=item.text if item.kind == "statement" else "", about=about)
+        return location(item.spot, self.roots, snippet=(item.today.text if item.today else item.text) if item.kind == "statement" else "", about=about)
 
     def related(self, item: Finding) -> Iterable[dict[str, Any]]:
         cited = dict.fromkeys(e for a in item.answers for e in self.answers[a].evidence)
@@ -75,7 +75,7 @@ class Writer:
         text = sentence(f"{self.kind(item.type)}: “{item.title}”" if item.type in ("contradiction", "conflict") else item.title, item.detail, *([] if item.detail else changes))
         shared, hidden = self.report.shared, self.report.hides
         about: dict[str, Any] = {"finding": item.id, "status": item.status, "severity": item.severity, "questions": list(item.questions), **({} if hidden("owners") else {"owner": item.owner}),
-                                 **{k: x for k, x in (("impact", item.impact), ("suggestedFix", item.fix), ("reason", item.reason), ("cause", item.cause), ("supersedes", item.supersedes), ("origin", item.origin)) if x}}
+                                 **{k: x for k, x in (("impact", item.impact), ("suggestedFix", item.fix), ("reason", item.reason), ("cause", item.cause), ("supersedes", item.supersedes), ("origin", item.origin), ("earlierAudit", item.audit), ("became", item.became)) if x}}
         fix = self.fixes.get(item.cause or "")
         if fix and (words := fix.among(item.places).words):
             about["correction"] = {"status": fix.status, "words": [{"statement": x.place, "before": x.before, "after": x.after} for x in words]}

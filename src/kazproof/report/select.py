@@ -26,7 +26,7 @@ def kept(report: Report, *, place: Callable[[Place], bool] = lambda _: True, ans
             continue
         if left != item.answers:
             stand = tuple(dict.fromkeys(answers[a].place for a in left))
-            item = replace(item, answers=left, places=stand, questions=tuple(sorted({answers[a].question for a in left})), differences=tuple(d for d in item.differences if d.place in stand))
+            item = replace(item, answers=left, places=stand, questions=tuple(sorted({answers[a].question for a in left})), differences=tuple(d for d in item.differences if d.place in stand), earlier=tuple(x for x in item.earlier if x.place in stand))
         findings.append(item)
     # An answer that is no longer current only explains a finding.
     needed = {a for f in findings for a in f.answers}

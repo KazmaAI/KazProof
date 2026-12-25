@@ -16,12 +16,13 @@ from ..domain.wire import utc_text
 from ..evidence import comparisons
 from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs
 from ..evidence.points import key, points_of
+from ..evidence.view import View
 from ..report import view as v
 from ..review import causes
 from ..storage.store import Store
-from . import comparing, extracting, findings, surface
+from . import comparing, extracting, findings, present, surface
 from .auditing import examined, exemption, incomplete, never_read, standing
-from .capture import UNREAD, manifest_of, read_at, too_old, unread
+from .capture import UNREAD, manifest_of, read_at, too_old, unread, view_of
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,13 @@ def _spot(source: str, path: str, where: r.Locator | None = None) -> v.Spot:
     return v.Spot(source=source, path=where.path or path, start_line=where.line, end_line=where.end_line if where.line else None, pointer=where.pointer, page=where.page, heading=where.heading)
 
 
+LOST = {present.CHANGED: "The page does not have this sentence now.", present.GONE: "The page is not in the source now.", present.UNREAD: "Nobody can tell whether this sentence still stands on its page."}
+
+
+def _now(found: present.Now) -> v.Today:
+    return v.Today(became=found.became, text=found.text, near=found.near, line=found.line)
+
+
 def _name(source: str) -> str:
     return source.partition(":")[2]
 
@@ -86,6 +94,16 @@ class Projection:
         self.evidence: dict[str, r.Evidence] = {}
         self.rests: dict[str, tuple[str, ...]] = {}
         self.captured: dict[str, str] = {}
+        self.views: dict[str, View | None] = {}
+        self.today = present.Today(self.store, self._view)
+
+    def _view(self, source: str) -> View | None:
+        """The capture that the shown state was evaluated with."""
+        if source not in self.views:
+            ident = self.frame.basis["snapshots"].get(_name(source))
+            found = self.store.find(ident) if ident else None
+            self.views[source] = view_of(self.store, found) if found is not None else None
+        return self.views[source]
 
     # What a text can quote -------------------------------------------------------------------------------------
 
@@ -151,7 +169,12 @@ class Projection:
         return v.Place(id=item.id, claim=item.claim, kind="statement" if item.method not in PAIRED else "page" if item.method == SITE_PAGE else "version", text=claim.text,
                        spot=_spot(source.name, item.path, item.locator), language=item.language, edition=item.edition, state=item.state, found=item.status, standing=self.standings[item.id],
                        scope=claim.scope.inherit(source.scope), rests_on=self.place_rests(item), stated=replace(value_of(stated.value, stated.unit), relation=stated.operator) if stated and stated.value is not None else None,
-                       copy_of=item.copy_of, translation_of=item.translation_of)
+                       copy_of=item.copy_of, translation_of=item.translation_of, today=_now(now) if (now := self.today.of(item)).became != present.STANDS else None)
+
+    def _old(self, item: r.Finding, places: Iterable[str]) -> tuple[v.Earlier, ...]:
+        """What became of the sentences that an earlier audit had read."""
+        said = {i: self.today.said(i) for i in places} if item.origin else {}
+        return tuple(v.Earlier(place=i, said=words, now=_now(self.today.of(self.occurrences[i], words))) for i, words in said.items() if words)
 
     def proof_row(self, item: r.Evidence) -> v.Proof:
         selector, observed = self.selectors[item.selector], item.observed
@@ -197,7 +220,7 @@ class Projection:
         return v.Finding(id=item.id, revision=item.rev, status=item.status, severity=item.severity, type=item.type, title=item.title, detail=item.actual, impact=item.impact if item.impact not in findings.SILENT else "", fix=item.suggested_fix,
                          reason=item.reason, owner=item.owner, cause=item.cause, answers=item.decisions, places=places, questions=tuple(sorted({a.question for a in answers})), rests_on=tuple(sorted(rests)),
                          differences=tuple(self._differences(item)), since=None if before is None else _since(before.get(item.id), item.status), supersedes=item.supersedes,
-                         origin=item.origin.id if item.origin else None, person=item.origin is not None or bool(item.reason) and (item.reason in written or item.status in ("accepted", "withdrawn", "deferred", "closed")),
+                         origin=item.origin.id if item.origin else None, audit=item.origin.namespace if item.origin else None, earlier=self._old(item, places), person=item.origin is not None or bool(item.reason) and (item.reason in written or item.status in ("accepted", "withdrawn", "deferred", "closed")),
                          history=self._steps(item, "status", written))
 
     def earlier(self, item: r.Cause) -> set[str]:
@@ -272,7 +295,7 @@ class Projection:
             if claim.disposition == "unclassified" and stands != "decided":  # Also in a governing document: the sentence can be a duty that nobody noticed.
                 yield self._about("unclassified", item, item.id, (claim.extra or {}).get("why") or "Nobody classified the statement.")
             if item.status != "resolved":
-                yield self._about("place", item, item.id, f"The place of the statement is {item.status}.")
+                yield self._about("place", item, item.id, LOST.get(self.today.of(item).became) or f"The place of the statement is {item.status}.")
             if stands != "decided" and item.source in ruling and item.state == "current" and claim.disposition == "checkable" and claim.modality in ("must", "must_not"):
                 yield self._about("duty", item, item.id, "Nobody compared this duty with the product.", question="behavior")
 

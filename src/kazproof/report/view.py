@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 import json
+import re
 from typing import Any, Literal
 
 from ..domain.errors import IntegrityError, UnsupportedSchema
@@ -82,6 +83,20 @@ class Value(Structure):
     relation: Operator = "eq"  # what a statement says about it, `le` for `at most`
 
 
+Became = Literal["stands", "changed", "gone", "unread"]
+BECAME = ("stands", "unread", "changed", "gone")
+
+
+@dataclass(frozen=True)
+class Today(Structure):
+    """What a page says now in place of a recorded sentence. `text` is empty if nothing there resembles it, and `near` tells that it is the most similar sentence and not only what stands at the same line."""
+
+    became: Became
+    text: str = ""
+    near: bool = False
+    line: Positive | None = None
+
+
 @dataclass(frozen=True)
 class Place(Structure):
     """One statement where a reader meets it, or one whole page that is compared with another one."""
@@ -101,6 +116,16 @@ class Place(Structure):
     stated: Value | None = None  # what can be checked
     copy_of: Text | None = None
     translation_of: Text | None = None
+    today: Today | None = None  # only if the page does not have the words of `text` now
+
+
+@dataclass(frozen=True)
+class Earlier(Structure):
+    """What an earlier audit had read at one place, and what became of that sentence. Nobody judged this, only words are compared."""
+
+    place: Text
+    said: str
+    now: Today
 
 
 @dataclass(frozen=True)
@@ -189,6 +214,14 @@ class Finding(Structure):
     origin: Text | None = None
     person: bool = False  # whether somebody wrote the reason
     history: tuple[Step, ...] = ()
+    audit: Text | None = None  # the earlier audit that `origin` is a number of
+    earlier: tuple[Earlier, ...] = ()  # one for each place of such a finding
+
+    @property
+    def became(self) -> str | None:
+        """What became of a finding of an earlier audit. It is still there as long as one place has the old sentence."""
+        states = {x.now.became for x in self.earlier}
+        return next((x for x in BECAME if x in states), None)
 
     @property
     def outstanding(self) -> bool:
@@ -337,6 +370,11 @@ class Report(Structure):
         return self.shared is not None and detail in self.shared.hidden
 
 
+def numbered(text: str) -> tuple[Any, ...]:
+    """The order in which people read the numbers of an earlier audit: F-2 stands before F-10."""
+    return tuple((0, int(x), "") if x.isdecimal() else (1, 0, x.casefold()) for x in re.findall(r"\d+|\D+", text))
+
+
 TABLES = ("sources", "findings", "places", "answers", "proofs", "open", "causes")
 
 
@@ -455,6 +493,7 @@ def problems(report: Report) -> list[str]:
     linked(report.findings, "answers", "answers")
     linked(report.findings, "places", "places")
     linked(report.findings, "causes", "cause")
+    found += [f"{f.id} tells about {x.place}, which is none of its places" for f in report.findings for x in f.earlier if x.place not in f.places]
     linked([c.correction for c in report.causes if c.correction], "places", "outstanding")
     linked([c.correction for c in report.causes if c.correction], "places", "rewritten")
     linked(report.answers, "places", "place")

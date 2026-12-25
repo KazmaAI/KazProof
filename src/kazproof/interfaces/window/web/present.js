@@ -1,0 +1,13 @@
+// What stands today where an earlier audit had read a sentence. Every page that shows an old sentence takes this from here, so that none of them tells it as the text of today.
+import { el, quote, spot, tag, text } from "./parts.js";
+
+const TONES = { stands: "medium", unread: "low", changed: "info", gone: "info" };
+export const became = (app, kind) => tag(app.t(`earlier.became.${kind}`), TONES[kind]);
+// `now` is the part `today` of an answer. A sentence that still stands there needs no words.
+export const about = (app, now) => app.t(`earlier.today.${now.became === "changed" ? (now.text ? (now.near ? "near" : "line") : "changed") : now.unmapped ? "unmapped" : now.became}`, { line: now.line ? app.number(now.line) : "" });
+export function standing(app, now, given = {}) {
+  if (!now || now.became === "stands") return null;
+  return el("div", { class: "k-today" }, text(about(app, now)), now.text ? quote(now.text.replaceAll("\uFFFC", "[…]"), given) : null);
+}
+// The same for a list, where the sentence of today only needs one line.
+export const also = (app, places) => (places?.length ? el("p", { class: "muted" }, app.t("earlier.also"), " ", places.map((x, n) => [n ? " · " : "", spot(x)])) : null);

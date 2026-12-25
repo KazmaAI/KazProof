@@ -12,7 +12,7 @@ from ..evidence.assess import Assessor
 from ..project import load_project
 from ..report.board import REVIEW, Task, days_since, queues
 from ..storage.store import Clock, Store, system_clock
-from . import upcoming
+from . import present, upcoming
 from .auditing import assessor
 from .following import last_evaluation
 from .outcome import Outcome, count
@@ -45,13 +45,15 @@ def _acts_on(store: Store, side: str, decisions: list[r.Decision], places: list[
 
 
 def _causes(store: Store, config: str) -> Iterator[Task]:
+    today = present.newest(store)
     for row, kind, fix in upcoming.cause_rows(store):
         found = [f for f in map(store.get, row["findings"]) if upcoming.waits(f)]
         decisions = [store.get(d) for f in found for d in f.decisions]
         places = [store.get(i) for i in dict.fromkeys(r.split_ref(d.occurrence)[0] for d in decisions)]
-        first, language = (places[0], places[0].language) if places else (None, "")
+        first = places[0] if places else None
         since = _step(store, kind, fix, found)
-        yield Task(row["id"], kind, row["owner"], _owners(store, _acts_on(store, row["owner"], decisions, places), row["owner"]), row["severity"], store.get(first.claim).text if first else row["title"], language,
+        said = next((o for o in places if today.of(o).became == present.STANDS), None)  # An old sentence is not told as the words of a page of today.
+        yield Task(row["id"], kind, row["owner"], _owners(store, _acts_on(store, row["owner"], decisions, places), row["owner"]), row["severity"], store.get(said.claim).text if said else row["title"], said.language if said else "",
                    upcoming.title(store, first.id) if first else "", len(places), decisions[0].question if decisions else None, fix.editor if fix and kind == "apply" else None, fix.editor if fix and kind in ("approve", "verify") else None,
                    since, tuple(upcoming.cause_commands(row, kind, fix, config)))
 

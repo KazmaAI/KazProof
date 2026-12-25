@@ -213,6 +213,7 @@ cause:52614d54ad96c3086d0c0b76  record  Medium  for docs
   The branch at the harbour has 60 seats.
   State “40” in every place, or show why the statement is right.
   help/welcome.docx word/document.xml /body/p[3]  The branch at the harbour has 60 seats.
+    Not on the page now. The most similar sentence: “The branch at the harbour has 40 seats.” (help/welcome.docx word/document.xml /body/p[3])
     seats: stated 60 seats, observed 40 seats.  E1
     E1  product/branches.xlsx Branches!B2  40
   The evidence no longer speaks against these places, but nobody recorded a correction. Whoever corrected them records it, and somebody else verifies it.
@@ -221,6 +222,7 @@ cause:52614d54ad96c3086d0c0b76  record  Medium  for docs
 
 packet:1bd076535abea46c31ac5ae2  recheck  help/welcome.docx word/document.xml /body/p[3]
   The branch at the harbour has 60 seats.
+  Not on the page now. The most similar sentence: “The branch at the harbour has 40 seats.” (help/welcome.docx word/document.xml /body/p[3])
   Lost statement. the statement is no longer in welcome.docx
     E1  product/branches.xlsx Branches!B2  40
   The evidence changed after somebody decided. A person decides again.

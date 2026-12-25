@@ -20,7 +20,7 @@ from ..extract.regions import PROSE
 from ..extract.text import squash
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, reviewing, searching, suggesting, upcoming
+from . import comparing, present, reviewing, searching, suggesting, upcoming
 from .auditing import assessor, evaluated
 from .capture import current_view, latest_snapshot, read_at
 from .findings import SILENT, WRONG
@@ -36,6 +36,8 @@ PEOPLE = ("review", "accept", "dismiss", "classify", "triage", "withdraw", "remo
 FOLLOWED = {"finding": ("status", "severity", "owner", "impact"), "decision": ("verdict",), "comparison": ("status",), "claim": ("disposition",), "packet": ("status",), "binding": ("role",)}
 PLACES, STEPS, DIFFERENCES = 50, 100, 200  # that are shown of one piece
 AROUND = 2  # passages before and after a statement
+STILL = {"became": present.STANDS}
+ALSO = 5  # other documents that still say what an earlier audit had read
 
 
 @dataclass
@@ -62,6 +64,7 @@ class Desk:
     def __init__(self, store: Store, project: Project, moment: str, actor: str):
         self.store, self.project, self.moment, self.actor = store, project, moment, actor
         self.worker: Assessor = assessor(store, project, moment)
+        self.today = present.newest(store)
 
     # Sides ---------------------------------------------------------------------------------------------------------
 
@@ -90,9 +93,10 @@ class Desk:
     def statement(self, ident: str, role: str) -> dict[str, Any]:
         item = self.store.get(ident)
         claim, whole = self.store.get(item.claim), item.method in PAIRED
-        source, path = item.source.partition(":")[2], item.locator.path or item.path
+        source, path, now = item.source.partition(":")[2], item.locator.path or item.path, self.today.of(item)
+        stands = now.became == present.STANDS  # Only then its neighbours of today are its neighbours. Otherwise `today` tells what the page says.
         return {"role": role, "form": "page" if whole else "statement", "occurrence": item.id, "source": source, "path": path, "document": f"{source}/{path}", "at": item.locator.inside, "place": title(self.store, item.id), "heading": list(claim.context or item.locator.heading), "language": item.language,
-                **({"text": "", "complete": True} if whole else upcoming.quoted(claim.text)), "state": item.state, "found": item.status, "ended": item.ended, "edition": item.edition, "strength": self._strength(item.source, claim.scope), **({} if whole else self._around(item.source, item.locator))}
+                **({"text": "", "complete": True} if whole else upcoming.quoted(claim.text)), "state": item.state, "found": item.status, "ended": item.ended, "edition": item.edition, "strength": self._strength(item.source, claim.scope), **({} if whole else self._around(item.source, now.at) if stands else {"today": now.wire(source)})}
 
     def evidence(self, one: r.Evidence, role: str, aside: str = "") -> dict[str, Any]:
         """One piece of evidence. That from another document is a statement as well."""
@@ -125,11 +129,22 @@ class Desk:
         piece.sides = [self.statement(place.id, "statement"), *(self.evidence(e, "aside" if e.ref in aside else "evidence", aside.get(e.ref, "")) for e in first)]
         piece.records += [self.store.get(r.split_ref(place.claim)[0]), place, *([decision] if decision else []), *(e for e in found if (now := self.store.find(e.id)) and now.ref == e.ref)]
         self._mark(piece)
+        self._alike(piece)
         self._listed(piece, first)
+
+    @staticmethod
+    def _alike(piece: Piece) -> None:
+        """Evidence that says word for word what the page says now. Nobody has to compare the two again, and an old answer about them is out of date."""
+        now = piece.sides[0].get("today", piece.sides[0])
+        for side in piece.sides[1:]:
+            if now["text"] and side.get("text") and present.same(now["text"], side["text"]):
+                side["equal"] = True
 
     def _mark(self, piece: Piece) -> None:
         """The values and words in which the sides differ."""
         said, stated = piece.sides[0], self.store.get(piece.place.claim).predicate
+        if "today" in said:
+            return  # Nobody compares words that the page does not have any more.
         others = [s for s in piece.sides[1:] if s["role"] == "evidence" and s["text"]]
         if not others or not said["text"] or (piece.decision and piece.decision.verdict not in WRONG):
             return
@@ -165,10 +180,21 @@ class Desk:
         cause = self.store.find(item.cause) if item.cause else None
         spots = [(a, self.store.get(r.split_ref(a.occurrence)[0])) for a in answers]
         piece.more |= {"title": item.title, "severity": item.severity, "owner": item.owner, "impact": "" if item.impact in SILENT else item.impact, "until": (item.extra or {}).get("until"), "suggested_fix": item.suggested_fix, "cause": {"id": cause.id, "title": cause.title, "status": cause.status} if cause else None,
-                       "note": item.reason, "places": [{"decision": a.id, "occurrence": o.id, "place": title(self.store, o.id), "verdict": a.verdict} for a, o in spots[:PLACES]], "in_places": len(spots),
-                       "earlier": {"audit": first.actor.partition(":")[2], "found": item.actual, "places": list(first.citations)} if first.basis == "imported" else None}
+                       "note": item.reason, "places": [{"decision": a.id, "occurrence": o.id, "place": title(self.store, o.id), "verdict": a.verdict, **({"became": self.today.of(o, self.today.said(o.id)).became} if item.origin else {})} for a, o in spots[:PLACES]], "in_places": len(spots),
+                       "earlier": self._earlier(item, place, first)}
         self._judged(piece)
         return piece
+
+    def _earlier(self, item: r.Finding, place: r.Occurrence, now: r.Decision) -> dict[str, Any] | None:
+        """What an earlier audit wrote down about this place, and what became of its sentence. `judged` tells whether a rule or a person here has answered since."""
+        told = self.today.audited(place.id) if item.origin else None
+        if told is None:
+            return None
+        said = self.today.said(place.id)
+        found = self.today.of(place, said)
+        words, there = marking.apart(said, found.text) if found.near else ([], [])
+        return {"audit": told.actor.partition(":")[2], "number": item.origin.id, "at": told.decided_at, "said": said, "pieces": marking.pieces(said, words), "found": (item.extra or {}).get("actual") or "", "fix": (item.extra or {}).get("suggested_fix") or "", "places": list(told.citations), "verdict": told.verdict,
+                "judged": now.basis != "imported", "became": found.became, "today": {**found.wire(place.source.partition(":")[2]), "pieces": marking.pieces(found.text, there)}, "also": [title(self.store, o.id) for o in self.today.elsewhere(place, said)[:ALSO]] if found.became != present.STANDS else []}
 
     def comparison(self, item: r.Comparison) -> Piece:
         state = {"open": "waiting", "closed": "closed"}.get(item.status, "answered")
@@ -358,8 +384,12 @@ def show(config: Path, ident: str, *, actor: str = "operator", state_dir: Path |
 def _lines(item: Mapping[str, Any], changed: list[dict[str, str]]) -> list[str]:
     short = lambda x, size=300: " ".join(x.split())[:size]  # noqa: E731
     lines = [f"{item['id']}  {item['relation'] or item['kind']}  {item['status']}", *([f"  {item['severity']}  for {item['owner']}"] if "severity" in item else []), *([f"  {short(item['reason'])}"] if item["reason"] else [])]
+    if before := item.get("earlier"):
+        when = f", {before['at'][:10]}" if before["at"] else ""
+        lines += [f"Finding {before['number']} of the earlier audit {before['audit']}{when}{'' if before['judged'] else ', not judged again here'}", f"  It read: {short(before['said'])}", *([f"  It said: {short(before['found'])}"] if before["found"] else []), *(["  The sentence still stands there"] if before["became"] == present.STANDS else (f"  {x}" for x in present.told(before["today"]))),
+                  *([f"  The same sentence stands in {', '.join(before['also'])}"] if before["also"] else [])]
     for side in item["sides"]:
-        lines += [f"{side['role']}  {side['place']}{'  approved' if side['strength']['approval'] == 'approved' else ''}", *([f"  {short(side['text'])}"] if side["text"] else []), *([f"  set aside: {side['set_aside']}"] if side.get("set_aside") else [])]
+        lines += [f"{side['role']}  {side['place']}{'  approved' if side['strength']['approval'] == 'approved' else ''}", *([f"  {short(side['text'])}"] if side["text"] else []), *(f"  {x}" for x in present.told(side.get("today", STILL))), *(["  This says the same, word for word"] if side.get("equal") else []), *([f"  set aside: {side['set_aside']}"] if side.get("set_aside") else [])]
     lines += [f"  {p['told'][:300]}" for p in item["points"][:upcoming.PLACES]]
     if len(item["points"]) > upcoming.PLACES:
         lines.append(f"  and {count(len(item['points']) - upcoming.PLACES, 'more difference')}")

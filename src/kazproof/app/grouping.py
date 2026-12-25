@@ -16,6 +16,7 @@ from ..evidence.links import PAIRED
 from ..project import load_project
 from ..review import causes
 from ..storage.store import Change, Clock, Store, system_clock
+from . import present
 from .findings import decided
 from .outcome import Outcome, count
 from .tracing import title
@@ -186,11 +187,11 @@ def listing(config: Path, *, old: bool = False, state_dir: Path | None = None) -
     return Outcome("group list", {**found, "open": total, "in_causes": held, "in_proposals": waiting}, lines + ([f"{hidden} more in --json"] if hidden else []), suppressed=hidden + (0 if old else len(past)))
 
 
-def _member(store: Store, found: r.Finding) -> dict[str, Any]:
+def _member(store: Store, today: present.Today, found: r.Finding) -> dict[str, Any]:
     """A finding with what is said at each of its places."""
     placed = [store.get(r.split_ref(store.get(d).occurrence)[0]) for d in found.decisions]
     return {"id": found.id, "title": found.title, "type": found.type, "severity": found.severity, "status": found.status, "owner": found.owner, "actual": found.actual, "impact": found.impact, "reason": found.reason, "until": str((found.extra or {}).get("until", "")),
-            "places": [{"occurrence": o.id, "place": title(store, o.id), "language": o.language, "text": "" if o.method in PAIRED else store.get(o.claim).text} for o in placed]}
+            "places": [{"occurrence": o.id, "place": title(store, o.id), "language": o.language, "text": "" if o.method in PAIRED else store.get(o.claim).text, **today.beside(o)} for o in placed]}
 
 
 def show(config: Path, ident: str, *, state_dir: Path | None = None) -> Outcome:
@@ -203,12 +204,12 @@ def show(config: Path, ident: str, *, state_dir: Path | None = None) -> Outcome:
         chosen = next((p for p in offered if p.id == ident), None)
         if record is None and chosen is None:
             raise NotFound(f"{ident} is no cause, and it is not proposed any more. Use kazproof group list")
-        members = [store.get(f) for f in record.members] if record is not None else chosen.members
-        row = {**(_recorded(store, record) if record is not None else _offered(store, chosen)), "members": [_member(store, f) for f in members], "same": [p.id for p in offered if p.joins == ident],
+        members, today = [store.get(f) for f in record.members] if record is not None else chosen.members, present.newest(store)
+        row = {**(_recorded(store, record) if record is not None else _offered(store, chosen)), "members": [_member(store, today, f) for f in members], "same": [p.id for p in offered if p.joins == ident],
                "history": [{"revision": x.rev, "status": x.status, "owner": x.owner, "reason": x.reason, "actor": who, "at": at} for x in (store.history(ident) if record is not None else ()) for who, at in [store.written(x.ref)]]}
     lines = _told(row)[:-len(row["places"][:SHOWN + 1]) or None]  # The places stand with their findings.
     for found in row["members"][:SHOWN]:
-        lines += ["", f"{found['id']}  {found['severity']}  {found['status']}  {found['owner']}" + (f"  until {found['until']}" if found["until"] else ""), *(f"  {p['place']}  {p['text'][:200]}".rstrip() for p in found["places"][:SHOWN])]
+        lines += ["", f"{found['id']}  {found['severity']}  {found['status']}  {found['owner']}" + (f"  until {found['until']}" if found["until"] else ""), *(x for p in found["places"][:SHOWN] for x in (f"  {p['place']}  {p['text'][:200]}".rstrip(), *(f"    {y}" for y in (present.told(p["today"]) if "today" in p else ()))))]
     hidden = max(0, len(row["members"]) - SHOWN) + sum(max(0, len(f["places"]) - SHOWN) for f in row["members"][:SHOWN])
     lines += [*([f"{hidden} more in --json"] if hidden else []), *(["", f"The same cause: {', '.join(row['same'])}. Use kazproof group join"] if row["same"] else []), *(["", *(f"{x['at']}  {x['status']} by {x['actor']}  {x['reason'][:200]}".rstrip() for x in row["history"])] if row["history"] else [])]
     return Outcome("group show", {"cause": row}, lines, suppressed=hidden)

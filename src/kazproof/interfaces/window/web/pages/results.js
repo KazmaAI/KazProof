@@ -1,5 +1,6 @@
 // Overview, checks, documents and what was read from them. What a result means is decided by the commands and only put into words here.
 import { back, button, card, check, details, el, empty, facts, field, head, input, link, muted, primary, program, quote, row, select, sentence, spot as stands, state, tabs, tag, text, to } from "../parts.js";
+import { standing as present } from "../present.js";
 
 const ROWS = 50, PARTS = 100;
 const POINTS = 5; // of one statement. The one that decides can stand against hundreds of pages
@@ -145,14 +146,15 @@ function waiting(app, seen) {
   const { waiting: found } = seen, checked = Boolean(seen.check);
   const asked = Object.entries(found.kinds).filter(([k]) => ["recheck", "undecided", "uncertain", "unclassified"].includes(k));
   const causes = sum(Object.fromEntries(Object.entries(found.kinds).filter(([k]) => ["disputed", "correct", "approve", "apply", "record", "verify"].includes(k))));
-  if (!found.total && !found.findings) return checked ? card(head(app.t("results.waits")), text(app.t("results.waits.none")), muted(app.t("results.waits.scope"))) : null;
+  const old = seen.earlier ? to(`${app.t("earlier.title")}: ${app.number(seen.earlier)}`, `/project/${app.project}/earlier`) : null;
+  if (!found.total && !found.findings) return checked || old ? card(head(app.t("results.waits")), checked ? [text(app.t("results.waits.none")), muted(app.t("results.waits.scope"))] : null, old ? row(old) : null) : null;
   const part = (key, count, rows, more) => el("div", { class: "results-part" }, el("h3", {}, counted(app, key, count)), rows, more);
   const numbers = (group, entries) => el("dl", { class: "results-numbers" }, entries.map(([k, n]) => el("div", {}, el("dt", {}, app.t(`results.${group}.${k}`)), el("dd", {}, app.number(n)))));
   return card(head(app.t("results.waits")),
     found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), [found.correct || found.corrected ? text(counted(app, "results.findings.open", undecided(found))) : null, found.correct ? text(counted(app, "results.incomplete.correct", found.correct)) : null, found.corrected ? text(counted(app, "results.incomplete.corrected", found.corrected)) : null, causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null]) : null,
     found.kinds.comparison ? part("results.differences", found.kinds.comparison, numbers("relation", Object.entries(found.relations))) : null,
     asked.length ? part("results.questions", asked.reduce((a, [, n]) => a + n, 0), numbers("kind", asked)) : null,
-    row(found.decide ? to(app.t("results.review"), place.review(app)) : null, found.correct || found.corrected ? to(app.t("results.correct"), place.correct(app)) : null));
+    row(found.decide ? to(app.t("results.review"), place.review(app)) : null, found.correct || found.corrected ? to(app.t("results.correct"), place.correct(app)) : null, old));
 }
 
 function changes(app, rows, total) {
@@ -177,7 +179,7 @@ function fresh(app, seen) {
 
 // One thing that waits, with what the document says and what is wrong with it.
 const spot = (app, x) => [row(grade(app, x), x.path ? el("span", {}, file(x), x.line ? el("span", { class: "muted" }, ` · ${app.t("results.line", { line: app.number(x.line) })}`) : null) : null, el("span", { class: "gap" }), button(app.t("results.show"), () => app.go(place.point(app, x)), { "aria-label": `${app.t("results.show")}: ${x.text || x.path || ""}` })),
-  x.text ? quote(x.text) : null, x.told ? el("p", { class: "muted", dir: "auto" }, x.told) : null];
+  x.text ? quote(x.text) : null, present(app, x.today), x.told ? el("p", { class: "muted", dir: "auto" }, x.told) : null];
 
 function unread(app, seen) {
   const silent = seen.now?.not_asked ?? [], gaps = seen.sources.flatMap((s) => s.gaps.map((g) => ({ ...g, source: s.source }))), left = seen.files["left-out"] ?? 0;
@@ -307,7 +309,7 @@ async function documents(root, app, asked) {
 // One statement with its place, what was answered and what waits there.
 function statement(app, x, where) {
   return el("li", {}, row(where ? to(file(x), place.file(app, x)) : null, el("span", { class: "muted" }, x.line ? app.t("results.line", { line: app.number(x.line) }) : x.at ? stands(x.at) : null, x.context.at(-1)?.trim() ? [" · ", el("bdi", { dir: "auto" }, x.context.at(-1))] : null), el("span", { class: "gap" }), tag(app.t(`results.sort.${x.disposition}`))),
-    quote(x.text, { lang: x.language }), x.answers.map((a) => el("p", { class: "muted" }, `${app.t(`results.question.${a.question}`)}: ${verdict(app, a.verdict)}`)),
+    quote(x.text, { lang: x.language }), present(app, x.today, { lang: x.language }), x.answers.map((a) => el("p", { class: "muted" }, `${app.t(`results.question.${a.question}`)}: ${verdict(app, a.verdict)}`)),
     x.open.slice(0, POINTS).map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p), { "aria-label": `${app.t("results.show")}: ${x.text}` }))), x.open.length > POINTS ? muted(counted(app, "results.more", x.open.length - POINTS)) : null);
 }
 
