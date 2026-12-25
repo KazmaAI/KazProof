@@ -83,6 +83,18 @@ class PageTests(OldWindowCase):
         self.page.js("document.querySelector('.earlier-line a').click()")
         self.assertIn("Finding F-10 of the earlier audit", self.told("location.hash.includes('/review/finding/')"))
 
+    def test_the_overview_says_why_the_check_is_not_complete(self):
+        """An old sentence that is not on its page keeps the check open, so the reason stands there with the number of the report."""
+        self.bring()
+        self.check()
+        lost = self.result("status", self.config, code=None)["standing"]["unfound"]
+        self.assertEqual(lost, sum(x[5] != "stands" for x in SAID.values()))
+        for language in TEXTS:
+            texts = json.loads((WEB / f"texts/results.{language}.json").read_text(encoding="utf-8"))
+            self.home.set(language=language)
+            self.page.open(self.address(f"/project/{self.project}"))
+            self.assertIn(texts["results.incomplete.unfound"].replace("{count}", str(lost)), self.told())
+
     def test_a_filter_stays_when_somebody_comes_back(self):
         self.bring()
         self.open("earlier/became=gone")

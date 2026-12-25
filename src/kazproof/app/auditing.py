@@ -235,9 +235,16 @@ def unfound(store: Store, today: present.Today | None = None) -> set[str]:
     here = {r.split_ref(d.occurrence)[0] for d in decisions(store) if d.basis != "imported"}
     for finding in store.heads("finding", status=("triaged", "proposed", "applied", "awaiting_verification", "accepted")):
         here.update(r.split_ref(store.get(d).occurrence)[0] for d in finding.decisions)
-    today = today or present.newest(store)
-    return {o.id for o in store.heads("occurrence") if o.state != "removed" and o.method not in PAIRED
-            and (o.status != "resolved" or o.method == "import" and o.id not in here and today.of(o).became == present.UNREAD)}
+    today, found, open_ = today or present.newest(store), set(), []
+    for item in store.heads("occurrence"):
+        if item.state == "removed" or item.method in PAIRED:
+            continue
+        if item.status != "resolved":
+            found.add(item.id)
+        elif item.method == "import" and item.id not in here:
+            open_.append(item)
+    said = dict(store.values("claim", "text")) if open_ else {}
+    return found | {o.id for o in open_ if not today.alone(o, said[r.split_ref(o.claim)[0]]) and today.of(o).became == present.UNREAD}
 
 
 def standing(store: Store, basis: Mapping[str, Any] | None = None, lost: Collection[str] | None = None) -> dict[str, Any]:

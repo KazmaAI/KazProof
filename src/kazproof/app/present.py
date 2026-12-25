@@ -79,6 +79,14 @@ class _Passage:
     block: int
     at: int = 0  # where it begins in the text of its block
 
+    @cached_property
+    def bare(self) -> str:
+        return _bare(self.text)
+
+    @cached_property
+    def squashed(self) -> str:
+        return squash(self.text)
+
 
 @dataclass
 class Today:
@@ -87,6 +95,7 @@ class Today:
     store: Any
     view: Callable[[str], View | None]
     _passages: dict[tuple[str, str, str], list[_Passage]] = field(default_factory=dict)
+    _alone: dict[tuple[str, str, str], frozenset[str]] = field(default_factory=dict)
     _then: dict[str, View] = field(default_factory=dict)  # former captures, by snapshot
 
     def of(self, item: r.Occurrence, said: str = "") -> Now:
@@ -147,21 +156,21 @@ class Today:
             hit = min(hits, key=lambda h: abs(text.line_of(h.start) - line))
             return view.locate(path, hit.start, hit.end, heading=hit.chain)
         plain = _bare(said)
-        same = next((p for p in self.passages(view, path, tag) if _bare(p.text) == plain), None)
+        same = next((p for p in self.passages(view, path, tag) if p.bare == plain), None)
         return view.locate(path, same.start, same.end) if same else None
 
     def longer(self, view: View, path: str, said: str, tag: str) -> list[_Passage] | None:
         """The sentences that hold these words and more, or nothing if a sentence has them alone. A file that is no document has no sentences."""
         if not view.is_document(path):
             return None
-        found, plain, first = [], _bare(said), squash(said).partition(" ")[0]
+        found, plain, wanted = [], _bare(said), squash(said)
         blocks: dict[int, list[_Passage]] = defaultdict(list)
         for p in self.passages(view, path, tag):
-            if _bare(p.text) == plain:
+            if p.bare == plain:
                 return None
             blocks[p.block].append(p)
         for *parts, whole in blocks.values():
-            for a, b in find(whole.text, said) if first in whole.text else ():
+            for a, b in find(whole.text, said) if wanted in whole.squashed else ():
                 if cut(whole.text, a, b):
                     continue
                 around = [p for p in parts if p.at < b and a < p.at + len(p.text)] or [whole]
@@ -169,6 +178,19 @@ class Today:
                     return None
                 found.append(around[0] if len(around) == 1 else whole)
         return found
+
+    def alone(self, item: r.Occurrence, text: str) -> bool:
+        """Whether the page has these words as a sentence of their own. This is the quick answer for most of thousands of statements, and `of` is asked for the others."""
+        view, path = self.view(item.source), item.page or item.locator.path or item.path
+        if view is None or view.entry(path) is None or view.unread(path) or not view.is_document(path):
+            return False
+        name = (view.snapshot, path, item.language)
+        try:
+            if name not in self._alone:
+                self._alone[name] = frozenset(p.bare for p in self.passages(view, path, item.language))
+        except (InvalidInput, NotFound, IntegrityError, KeyError):
+            return False
+        return _bare(text) in self._alone[name]
 
     def beside(self, item: r.Occurrence) -> dict[str, Any]:
         """What has to stand beside the recorded words of a statement if its page does not have them now, and nothing otherwise."""
