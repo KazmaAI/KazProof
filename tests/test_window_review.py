@@ -20,6 +20,7 @@ from kazproof.app import comparing, searching, showing
 from kazproof.domain import records as r
 from kazproof.interfaces.window import server
 from kazproof.project import load_project
+from kazproof.report.places import split
 from kazproof.report.texts import VALUES
 from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
@@ -206,6 +207,8 @@ class ActionTests(ReviewCase):
                 self.do("link", ident, source="product", path=name, way="quote", what=said, at=parts[2]["at"])  # The window says the same.
                 link, = self.looked(ident)["links"]
                 self.assertEqual((link["side"]["text"], link["side"]["at"]), (said, parts[2]["at"]))
+                self.assertEqual(link["place"], f"product/{name} {parts[2]['at']}")  # The window and the reports have words for this name.
+                self.assertIsNotNone(split(link["place"], "ar"))
                 self.cli("watch", self.config, "--no-snapshot", code=None)
                 self.write(f"product/{name}", make("News come first.", said, "Returned later.", said))
                 self.cli("audit", self.config, code=None)

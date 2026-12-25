@@ -422,7 +422,7 @@ class Assessor:
             if judgment is not None and judgment.state in ("agrees", "disagrees") and selector.form not in ("statement", "counterpart", *PROGRAM) and (why_not := values.denied_by_words(claim.predicate, claim.text, claim.language)):
                 judgment = values.Judgment("unknown", why_not)
             name = selector.origin.id if selector.origin else f"{source.name}: {selector.key}" if selector.form in PROGRAM else f"{source.name}/{selector.path}" if selector.form == "counterpart" else \
-                f"{source.name}/{selector.path}" + (f" {f'{selector.at} ' if selector.at else ''}{selector.key or selector.quote or ''}".rstrip()[:80] if selector.form != "lines" else f":{selector.lines[0]}")
+                f"{source.name}/{selector.path}" + (f" {selector.at or selector.key or selector.quote or ''}".rstrip()[:80] if selector.form != "lines" else f":{selector.lines[0]}")
             if selector.form == "statement":
                 place = self._governing(selector)[0]
                 name = f"{source.name}/{place.locator.label() if place.locator.path else place.path}"
