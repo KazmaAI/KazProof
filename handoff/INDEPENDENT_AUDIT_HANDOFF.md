@@ -7,19 +7,19 @@ For the reviewer who did not build KazProof. The builder cannot accept their own
 | | |
 | --- | --- |
 | Repository | `KazmaAI/KazProof`, private |
-| Branch | `claude/s13-window` |
+| Branch | `main` |
 | Last commit that changes the program, its tests, tools, guides or samples | `2e9d909dedec5d746d031bf0ccb28aafee2be76f` |
 | Commits after it | Only `handoff/` and `work/events/`. `git diff --stat 2e9d909dedec HEAD -- . ":!handoff" ":!work/events"` prints nothing |
 | Version | `0.1.0rc4` |
 
-The branch is the top of a stack of draft pull requests, one for each stage. `main` still holds the first plan. Nothing was merged, and nothing was published.
+The owner had `main` moved forward to this work on 25 December 2026. That is no acceptance: the independent reviews are still open. Nothing was published.
 
 **Do not audit `bc7278485199` (`0.1.0rc1`), which an earlier form of this page named.** Building the window found defects in it that this revision corrects, among them: `fix approve` revived a rejected correction, a program ended while it saved could leave a state that nothing opened for reading, a database from somebody else could bring a trigger that changed results while they were stored, a title such as `..\..\out` wrote a packed report outside of its folder, and some long Markdown pages never ended. [S13](../evidence/S13.md#defects-in-what-s12-handed-over) has the list.
 
 **One command checks everything that a computer can check.** It needs a full clone with its history, Python 3.11 or later with pip and setuptools, and Git. It installs only into temporary folders and downloads nothing.
 
 ```sh
-git clone --branch claude/s13-window https://github.com/KazmaAI/KazProof.git
+git clone https://github.com/KazmaAI/KazProof.git
 cd KazProof
 git checkout 2e9d909dedec
 python -B tools/verify.py
