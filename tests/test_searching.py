@@ -460,7 +460,8 @@ class NamedTests(DeskCase):
                 self.say("unlink", self.place)
 
     def test_a_long_name_of_a_file_does_not_cut_the_place(self):
-        name = f"{'سياسة الإلغاء والاسترداد ' * 7}rules.docx"
+        words = "سياسة الإلغاء والاسترداد "
+        name = f"{(words * 4).strip()}/{words * 3}rules.docx"  # In a folder, because Linux allows 255 bytes for one name, and an Arabic letter takes two.
         self.read(name, self.word(*self.summer))
         self.link(name, "--quote", self.SAID, "--at", "word/document.xml /body/p[2]")
         self.read(name, self.word("Only this."))
