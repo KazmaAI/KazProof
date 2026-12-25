@@ -185,6 +185,7 @@ class Language:
     conditions: str = r"(?!)"
     exceptions: str = r"(?!)"
     answer: str = r"(?!)"  # starts the main clause behind a condition without a comma
+    resumes: Callable[[str, str], int] | None = None  # where the main clause starts behind a phrase that begins the sentence and has no comma, with the folded words of the phrase and what follows them, or 0
     subjects: frozenset[str] = frozenset()  # words that can only be the subject of a clause of their own behind a condition, as in `where it is forbidden`
     names_thing: str = r"(?!)"  # those of both that only a thing follows and no clause with a verb of its own, as `except` and `without`
     separator: str = r"(?!)"  # what may stand between two assertions of one sentence

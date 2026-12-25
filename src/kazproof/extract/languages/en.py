@@ -103,6 +103,7 @@ _DENIED = r"(?:cannot|(?:is|are|was|were|has|have|had|does|do|did|ca|could|wo|wo
 _ABOUT = r"(?:an?|the|any|every|each|all|some|this|these|those|your|our|their|its|his|her|my|for|of|to|in|on|at|with|from|by|about|like|into|one|two|three|four|five|\d+)"
 # `that` tells of the thing before it if this is a thing, and not of what somebody says, knows or makes sure of.
 _THING = re.compile(rf"(?:\b{_ABOUT} (?:(?!(?:i|we|you|they|he|she|it|not|to)\b)[\w'-]+ ){{0,2}}(?!(?:fact|sure|certain|clear|true|way|{_ABOUT}|{_AUXILIARY})\b)[\w'-]+|^\W*(?!(?:remember|notice|this|means)\b)[\w'-]*(?:[^su]s|people|children|staff)|\b(?:those|people|persons?|things?|anything|something|everything|items?|ones?|children|staff))\s+$")
+_IS_ONE = re.compile(r"\b(?:is|are|was|were)(?: (?:\w+ly|also|still|only))?(?: (?:an?|the|one|some|many|several|no|\d+))?(?: [\w'-]+){1,3}\s+$")
 _OWNER = r"(?:(?:you|we|they|he|she|it|i|somebody|someone|people|(?:the|your|our|their|an?) [a-z]+) )?"
 _FIRST = re.compile(rf"(?:that|which|who|whom|whose \w+)\s+{_OWNER}(?:(?:{_AUXILIARY}|be|been|being|yet|still|also|ever|\w+ly)\s+)*(?:{_DENIED}(?!\w)(?: ever| yet)?|(?!{_AUXILIARY}\b)[a-z]+ (?:no|nothing|nobody)\b(?! (?:longer|later|more|less|fewer)\b)(?=.* {_AUXILIARY} ))")
 _WHO = re.compile(r"(?<!, )(?<!\w)(?:that|which|who|whom|whose)(?!\w)")
@@ -119,6 +120,27 @@ _SAY = ("(?:say|state|claim|regret|mean|show|think|believe|hope|know|note|explai
 _SAYS = re.compile(rf"\b(?:{_SAY}(?:s|es)|(?:[\w'-]*[^\Ws]s|people|we|you|they|i) {_SAY}|[a-z]{{2,}}ed|said|told|wrote|found|knew|thought|meant|felt|understood|heard|saw)\s+$")
 
 
+_ALONE = frozenset("it you we they he she i somebody someone nobody everybody everyone anybody anyone nothing".split())
+_LEADS = frozenset("the a an no your our their its his her all every each any this these those that which who whom whose what how why where when if whether than as so because and or but not of to in on at by for from with without into over under about before after until till up only both very more less".split())
+_NEEDS = frozenset(re.sub(r"[(?:)]", "", _AUXILIARY).split("|"))
+
+
+def _resumes(mark: str, rest: str) -> int:
+    """`If you are late | you cannot enter`. A new subject with its verb behind a complete clause begins the main clause."""
+    found = [*re.finditer(r"[\w'-]+", rest)]
+    words = [m[0] for m in found]
+    for at in range(2, len(words) - 1):
+        known, word, after = words[:at], words[at], words[at + 1]
+        complete = mark == "without" or any(w in _NEEDS for w in known[1:]) or known[0] in _ALONE and known[1] in _EVERY_VERB or known[0] in _LEADS and any(w in _EVERY_VERB for w in known[2:])
+        if not complete or known[-1] in _LEADS or known[-1] in _NEEDS or re.fullmatch(rf"{_SAY}s?", known[-1]):
+            continue
+        if word in _ALONE and (after in _NEEDS or after in _EVERY_VERB) or word in ("do", "never", "don't", "please") and (word != "do" or after == "not"):
+            return found[at].start()
+        if word in _LEADS and word not in ("not", "that") and (verb := next((n for n in range(at + 2, min(at + 5, len(words))) if words[n] in _NEEDS), None)) and not any(w in _LEADS or w in _ALONE for w in words[at + 1:verb]):
+            return found[at].start()
+    return 0
+
+
 def _object(before: str) -> bool:
     """`We keep cards that nobody collected`: several things behind a verb or at the beginning. In `the author claims that nobody came` the word before is no verb."""
     words = re.findall(r"[\w'-]+", before)
@@ -131,6 +153,8 @@ def _relatives(plain: str) -> Iterator[tuple[int, int]]:
         if match[0] == "that" and (_SAYS.search(plain[:match.start()]) or not _THING.search(plain[:match.start()]) and not _object(plain[:match.start()])):
             continue
         first = _FIRST.match(plain, match.start())
+        if first and _IS_ONE.search(plain[:match.start()]) and not re.search(rf"\b{_AUXILIARY}\b", re.sub(rf"^ {_AUXILIARY}\b", "", re.split(r"[.,;:!?]", plain[first.end():])[0])):
+            continue  # `A gold ticket is a ticket that cannot be refunded` says so of the gold ticket.
         if first:
             yield first.span()
         rest = re.compile(r"[^.,;:!?\u2013\u2014()\0]*?(?=\bbut\b|[.,;:!?\u2013\u2014()\0]|$)").match(plain, first.end() if first else match.end())
@@ -232,7 +256,7 @@ EN = register(Language(
     quantifiers=((r"(?<!-)\bonly\b|\bexclusively\b|\bsolely\b", "only"), (r"\b(?:all|every|each|any|always|everyone|anyone|everybody)\b", "all"),
                  (r"\b(?:some|several|certain|sometimes|many|most|multiple|various|occasionally)\b", "some"), (r"\b(?:none|nobody|no one)\b", "none")),
     conditions=rf"\b(?:(?<!check )(?<!checks )(?<!see )(?<!know )(?<!ask )(?<!asks )(?<!sure )(?<!decide )(?<!determine )(?<!verify )(?<!verifies )(?<!wonder )(?<!as )(?<!even )if|when|whenever|while|provided(?: that)?(?! (?:by|in|for|with|to)\b)|as long as(?! (?:\d+|an?|one|two|three|several) (?:\w+ )?(?:second|minute|hour|day|week|month|year)s?\b)|{_ONCE}|after|before|until|(?<!\bgo )(?<!\bgoes )(?<!\bgoing )(?<!\bdo )(?<!\bstay )(?<!\bstays )(?<!\bremain )(?<!\bremains )without|in case|where)\b",
-    exceptions=r"\b(?:except(?: for| when| if| that| on| in)?|unless|excluding|other than|apart from|but not|with the exception of)\b",
+    resumes=_resumes, exceptions=r"\b(?:except(?: for| when| if| that| on| in)?|unless|excluding|other than|apart from|but not|with the exception of)\b",
     subjects=frozenset("it you we they he she i there somebody someone nobody everybody everyone".split()), names_thing=r"except(?: for)?|excluding|other than|apart from|with the exception of|without",
     separator=r"\s*;\s*|,?\s+(?:and|but|while|whereas)\s+|,\s+",
     sequence=r"^(?:first|second|third|next|then|finally|lastly|after that|afterwards)\b,?\s*",

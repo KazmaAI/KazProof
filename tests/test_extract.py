@@ -297,7 +297,7 @@ class QuantityTests(unittest.TestCase):
 
     def test_an_age_counts_years(self):
         for text, tag, value in (("Children under 12 pay less.", "en", "lt 12 year"), ("Children under 6 travel by coach.", "en", "lt 6 year"), ("A child under 6 travels by coach.", "en", "lt 6 year"), ("Children under 12 months pay less.", "en", "lt 12 month"), ("For children under 12, it costs 5 dinars.", "en", "lt 12 year eq 5 dinar"), ("Patients can have an account from the age of 16.", "en", "eq 16 year"), ("Anyone aged 65 pays less.", "en", "eq 65 year"), ("Nobody under 18 may enter.", "en", "lt 18 year"),
-                                 ("Students are not older than 30.", "en", "le 30 year"), ("People over 40 kilograms wait.", "en", "gt 40 kilogram"), ("Orders over 50 wait.", "en", "gt 50 None"), ("Rooms for guests over 40 beds.", "en", "gt 40 None"),
+                                 ("Students are not older than 30.", "en", "le 30 year"), ("People over 40 kilograms wait.", "en", "gt 40 kilogram"), ("Orders over 50 wait.", "en", "gt 50 None"), ("Orders from customers over 200 wait.", "en", "gt 200 None"), ("On Friday 3 trains run.", "en", "eq 3 None"), ("Rooms for guests over 40 beds.", "en", "gt 40 None"),
                                  ("الأطفال دون سن 12", "ar", "lt 12 year"), ("الأطفال دون سن الثانية عشرة", "ar", "lt 12 year"), ("الأطفال دون ١٢ عامًا", "ar", "lt 12 year"), ("ابتداءً من سن 16 عامًا", "ar", "eq 16 year"), ("المجموعات التي لا يقل عددها عن 8 سنوات", "ar", "ge 8 year")):
             with self.subTest(text):
                 self.assertEqual(" ".join(f"{f.operator} {f.value} {f.unit}" for f in facts(text, tag)), value)
@@ -449,7 +449,7 @@ class QuantityTests(unittest.TestCase):
     def test_two_of_a_thing_in_one_word(self):
         said = lambda text: [(str(f.value), text[f.start:f.end]) for _, f in counted(text, "ar")]  # noqa: E731
         self.assertEqual((said("تتسع باقة البداية لشخصين."), said("لك حقيبتان."), said("خذ حقيبتين معك.")), ([("2", "لشخصين")], [("2", "حقيبتان")], [("2", "حقيبتين")]))
-        self.assertEqual((said("يكفي طبيبان في المناوبة."), said("مديران يوقعان.")), ([("2", "طبيبان")], [("2", "مديران")]))
+        self.assertEqual((said("يكفي طبيبان في المناوبة."), said("يوقّع الوالدان."), said("الاسم والسعر مطلوبان.")), ([("2", "طبيبان")], [], []))
         self.assertEqual(said("شخصين اثنين"), [("2", "اثنين")])
         for text in ("يحق للموظفين الدخول.", "عنوان المكتب في لبنان", "ستين يومًا", "يوم الاثنين", "بين المدينتين حافلة", "تمرين اليوم", "الطيران فوق البحر", "لبنان وعمان", "يستخدمان الباب", "بعد حين", "بساتين المدينة"):
             self.assertEqual([x for x in said(text) if x[0] == "2"], [("2", "المدينتين")] if "المدينتين" in text else [], text)

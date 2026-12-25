@@ -182,7 +182,7 @@ class MeaningTests(unittest.TestCase):
         """`الضيف الذي لا يملك تذكرة لا يدخل` was read as if he may enter, and `the app is not free` as if it were."""
         for tag, positive, negative in (
                 ("en", ("We keep cards that nobody collected.", "The order that was not paid is deleted.", "A report that nobody read is deleted.", "Old cards that nobody used are deleted.", "Items you do not need can be returned.", "Meals that contain no meat are marked green.", "Whoever has not paid by Friday is told by mail.", "What is not used is thrown away.", "The no-show fee is 20 dollars."),
-                 ("We do not keep cards that nobody collected.", "Items you do not need cannot be returned.", "The author claims that nobody came.", "The council regrets that no money is left.", "The house rules state that nobody may smoke.", "The council decided that no dog may enter.", "This year you do not pay for what is included.", "What is not used is not thrown away.", "The app is not free.", "The app isn't free.", "Parking is not always free.", "This is a no-smoking area.",
+                 ("We do not keep cards that nobody collected.", "Items you do not need cannot be returned.", "The author claims that nobody came.", "A gold ticket is a ticket that cannot be refunded.", "There are rooms that nobody can book.", "The council regrets that no money is left.", "The house rules state that nobody may smoke.", "The council decided that no dog may enter.", "This year you do not pay for what is included.", "What is not used is not thrown away.", "The app is not free.", "The app isn't free.", "Parking is not always free.", "This is a no-smoking area.",
                   "The first month you do not need a card that is valid.", "Meals that contain no meat are not marked.")),
                 ("ar", ("الضيف الذي لا يملك تذكرة يدفع عند المكتب.", "كل ما لا يُستخدم يُرمى.", "الضيف الذي يملك تذكرة لم تُستخدم يدخل مرة أخرى.", "لا يزال المكتب مفتوحًا."),
                  ("الضيف الذي لا يملك تذكرة لا يدخل.", "الضيف الذي لا يملك بطاقة لا يستلم تذكرة.", "العضو الذي لا يحضر الدرس لا يستطيع أن يسترد المبلغ.", "من يحمل بطاقة لا يدفع.", "كل ضيف يحمل بطاقة لا يدفع.", "يُسمح لمن يحمل بطاقة ولا يدفع.", "كل ما لا يُستخدم لا يُرمى.", "الدراجة التي لا تُستخدم 30 يومًا لا تُزال."))):
@@ -215,7 +215,20 @@ class MeaningTests(unittest.TestCase):
         self.assertEqual(item.conditions, ("إذا وصلت حافلتك متأخرة 60 دقيقة على الأقل",))
         for text, condition in (("إذا طلبت المساعدة فاحضر إلى نقطة اللقاء.", "إذا طلبت المساعدة"), ("إن لم تزورونا من قبل فابدؤوا بهذه الصفحة.", "إن لم تزورونا من قبل"), ("إذا كانت الخزانة مكسورة فأبلغنا خلال 24 ساعة.", "إذا كانت الخزانة مكسورة")):
             self.assertEqual(analyse(text, "ar").conditions, (condition,))
-        self.assertEqual(analyse("عند الدفع في فرع المدينة يُطلب فحص البطاقة.", "ar").conditions, ("عند الدفع في فرع المدينة يُطلب فحص البطاقة",))
+        self.assertEqual(analyse("عند الدفع في فرع المدينة يُطلب فحص البطاقة.", "ar").conditions, ("عند الدفع في فرع المدينة",))
+
+    def test_a_condition_without_a_comma_ends_where_the_main_clause_begins(self):
+        """The whole sentence was a condition, and `if you are late you cannot enter` agreed with `if you are late you can enter`."""
+        for tag, table in {
+                "en": {"If you are late | you cannot enter the hall.": "negative", "When the lamp is red | the door must stay closed.": "positive", "If the card is in the box | it can be used.": "positive", "If the door is open | do not enter.": "negative", "Without a ticket | nobody may enter.": "negative", "If you have questions | we help you.": "positive",
+                       "When the hall that the club uses is closed | the pool is not open.": "negative", "If you think you can win": "", "If you want to change the date of your visit": "", "If the order you have is late": "", "After the lamp in the hall is red": "", "If the bus is late and does not come": ""},
+                "ar": {"إذا تأخرت 15 دقيقة | لا يُلغى الموعد.": "negative", "إذا كانت لديك بطاقة | لا تنتظر في الصف.": "negative", "إذا كنت لا تستطيع الحضور | يمكنك الإلغاء.": "positive", "إذا كان الجهاز لا يعمل | نستبدله خلال يومين.": "positive", "إذا كان الجهاز مغلقًا | لا يصل التنبيه.": "negative", "إذا دفعت 5 يورو | نرسل لك البطاقة.": "positive",
+                       "بعد أن يصل الطلب | نرسل لك رسالة.": "positive", "عندما يصل الباص | لا تفتح البوابة.": "negative", "إذا تعطل الجهاز الذي تستخدمه | يبدله المكتب.": "positive", "بدون بطاقة | لا يمكنك الدخول.": "negative", "إذا أردت أن تغير الموعد": "", "قبل أن تدخل القاعة": "", "إذا كان الجهاز لا يعمل": "", "إذا ظهر طفح لا يختفي": "", "بعد ذلك أعد البضاعة بعملية نقل ثانية": ""}}.items():
+            for text, polarity in table.items():
+                condition, _, rest = text.partition(" | ")
+                with self.subTest(text):
+                    item = analyse(text.replace(" | ", " "), tag)
+                    self.assertEqual((item.conditions, item.polarity if rest else ""), ((condition,), polarity))
 
     def test_what_was_is_planned_or_only_an_example(self):
         """`Until September 2026 the free trial lasted 14 days` was compared with the rule of today."""
@@ -228,10 +241,10 @@ class MeaningTests(unittest.TestCase):
                        "": ("After your trial has ended, we keep the data for 60 days.", "Example pages are deleted after 30 days.", "We consider a request within 5 days.", "The price was raised and is now $24.", "Bookings that were made before 2026 stay valid for 12 months.", "Before the 2027 season starts, book your locker within 5 days.", "Before the appointment, adults do not eat for 10 hours.", "Until September 2026 the free trial lasts 14 days.", "The tool used to delete files needs 5 minutes.",
                             "Customers are used to 14 days.", "If you are considering a change, tell us 5 days before.", "Exports that were kept for 14 days are deleted.", "Last year we reached 99.9%.", "Measured in May 2027, an export took 9 seconds.", "In the past year we sold 500 tickets.", "For example, exports are kept for 30 days.", "Older versions are deleted after 30 days.", "The page says “Saved” after 5 seconds.",
                             "Until 2030 we keep the records.")},
-                "ar": {"tells how it was": ("كانت مدة التجربة المجانية 14 يومًا حتى سبتمبر 2026، وقد زادت الآن أسبوعًا.", "حتى نهاية عام 2019 كانت القاعدة مختلفة: «تُحذف تسجيلات الكاميرات بعد 48 ساعة.»", "وكانت نتائج تحاليل الدم المعتادة تستغرق آنذاك خمسة أيام عمل.", "كانت أجرة الاستشارة 18 دينارًا.", "كان الإيداع 10 دنانير قبل عام 2024.", "وكان في السابق سوقًا للتمر."),
+                "ar": {"tells how it was": ("كانت مدة التجربة المجانية 14 يومًا حتى سبتمبر 2026، وقد زادت الآن أسبوعًا.", "حتى نهاية عام 2019 كانت القاعدة مختلفة: «تُحذف تسجيلات الكاميرات بعد 48 ساعة.»", "وكانت نتائج تحاليل الدم المعتادة تستغرق آنذاك خمسة أيام عمل.", "كانت أجرة الاستشارة 18 دينارًا.", "كان الإيداع 10 دنانير قبل عام 2024.", "حتى عام 2024 كانت تذكرة اليوم تكلف 3 دنانير.", "وكان في السابق سوقًا للتمر."),
                        "an example": ("مثال: وصلت حافلة لينا متأخرة 75 دقيقة، فاستردت نصف الثمن.", "نموذج – الموافقة رقم 0000 سارية حتى 14 مايو.", "مثلًا: يحجز عضو الملعب 90 دقيقة.", "مثال 2: يدفع العضو 6 دنانير."), "a plan": ("يناقش المجلس فرض رسم قدره 3 دنانير.", "ونحن ندرس إبقاء العيادة مفتوحة حتى الساعة ١٧:٠٠.", "نخطط لفتح فرع خلال 6 أشهر."),
                        "quotes others": ("لا تزال منشورات قديمة من عام 2020 تقول: «تسدد الشركات فواتيرنا خلال 14 يومًا.»", "يقول المنشور القديم: «المناشف مجانية».", "كتيب قديم يقول: «المناشف مجانية»."),
-                       "": ("إذا كانت الرسوم 5 دنانير فادفعها نقدًا.", "بعد انتهاء التجربة نحفظ البيانات 60 يومًا.", "كان السعر 20 دولارًا وأصبح الآن 24 دولارًا.", "ندرس كل طلب خلال 5 أيام.", "ندرس التقرير خلال يومين.", "يناقش المدير التقارير خلال 3 أيام.", "تُحذف الأمثلة بعد 30 يومًا.")}}.items():
+                       "": ("إذا كانت الرسوم 5 دنانير فادفعها نقدًا.", "بعد انتهاء التجربة نحفظ البيانات 60 يومًا.", "كان السعر 20 دولارًا وأصبح الآن 24 دولارًا.", "كان السعر 20 دولارًا وهو اليوم 24 دولارًا.", "ندرس كل طلب خلال 5 أيام.", "ندرس التقرير خلال يومين.", "يناقش المدير التقارير خلال 3 أيام.", "تُحذف الأمثلة بعد 30 يومًا.")}}.items():
             for why, texts in table.items():
                 for text in texts:
                     with self.subTest(text):

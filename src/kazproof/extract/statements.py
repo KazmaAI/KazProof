@@ -240,9 +240,12 @@ def _qualifiers(clause: _Clause) -> tuple[list[tuple[int, int, str]], int]:
             at = next((i for i, (x, _) in enumerate(words) if x == stop), 0)
             if thing and at > 1 and re.fullmatch(pack.negation, plain[at - 1]):  # In `دون حجز لا يمكن الدخول` the denial belongs to the verb.
                 stop = words[at - 1][0]
-        answer, (plain, places) = None, folded(text[end:stop])
+        answer: object = None
+        plain, places = folded(text[end:stop])
         if kind == "condition" and (answer := next((m for m in re.finditer(pack.answer, plain) if plain[:m.start()].strip()), None)):
             stop = end + places[answer.start()]
+        if answer is None and kind == "condition" and pack.resumes and not text[begins:start].strip(" ,،") and text[stop:stop + 1] not in (",", "،", ";", "؛") and (again := pack.resumes(folded(text[start:end])[0], plain)):
+            answer, stop = True, end + places[again]  # In `If you are late you cannot enter` the whole sentence was a condition, and it agreed with `you can enter`.
         body = text[start:stop].rstrip(" .!;؛،,")
         if pack.joint and not pack.prefixes:  # The word before another phrase, as in `as long as we are open and without an appointment`.
             body = body.removesuffix(f" {pack.joint}")
@@ -266,10 +269,6 @@ def _signals(clause: _Clause) -> tuple[str, str, str | None]:
             plain = plain[:start] + re.sub(pattern, lambda m: "\0" * len(m[0]), plain[start:end]) + plain[end:]
     for pattern in (pack.unlimited, *(p for p, _ in pack.bounds)):  # `must not exceed 10` is an obligation with an upper bound.
         plain = re.sub(rf"(?<!\w)(?:{pattern})(?!\w)", lambda m: "\0" * len(m[0]), plain)
-    for fact in facts(clause.text, pack.tag):  # `At no cost` denies nothing.
-        if fact.unit == PRICE:
-            first, last = bisect_left(clause.places, fact.start), bisect_left(clause.places, fact.end)
-            plain = plain[:first] + "\0" * (last - first) + plain[last:]
     for phrase, _ in pack.comparators:
         plain = plain.replace(phrase, "\0" * len(phrase)) if " " in phrase else plain
     modality = next((name for pattern, name in pack.modality if re.search(pattern, plain)), "is")

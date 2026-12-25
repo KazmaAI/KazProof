@@ -357,7 +357,7 @@ _PLACED = re.compile(r"(?<![\w.,])(\d{1,3})(?:st|nd|rd|th)(?!\w)")
 
 def _years(text: str, plain: str, places: Sequence[int], fact: Fact, pack: Language) -> Fact:
     """The 12 of `children under 12` counts years, unless another thing is counted behind it."""
-    if fact.kind != "number" or fact.unit is not None or fact.per or not re.search(pack.age, plain[:bisect_left(places, fact.start)][-60:]):
+    if fact.kind != "number" or fact.unit is not None or fact.per or fact.value > 120 or not re.search(pack.age, plain[:bisect_left(places, fact.start)][-60:]):
         return fact
     return fact if _counts(plain, bisect_left(places, fact.end), int(fact.value), pack) else replace(fact, unit="year")
 
@@ -803,7 +803,7 @@ def _scan(text: str, pack: Language) -> Iterator[Fact]:
                 yield Fact("period", str(_digits(digits)), None, start, found.end())
                 continue
             code = _CODED.search(text[max(0, start - 8):start]) if not found["symbol"] else None
-            if not code and re.search(r"(?<=[\w,] )(?!The\b|A\b)[A-Z][A-Za-z]+ $", text[:start]) and not found["symbol"] and not _measured(text, found.end(), pack) and not (bare is not None and _BESIDE.fullmatch(text[bare:start])):
+            if not code and (name := re.search(r"(?<=[\w,] )(?!The\b|A\b)([A-Z][A-Za-z]+) $", text[:start])) and not re.fullmatch(pack.weekday, folded(name[1])[0]) and not found["symbol"] and not _measured(text, found.end(), pack) and not (bare is not None and _BESIDE.fullmatch(text[bare:start])):
                 continue  # Part of a name such as `Windows 7`. In `Team includes 8 and Business 25` the second number is a value like the first one.
             value, unsure = number(digits, pack)
             if found["sign"] in ("-", "\u2212"):
