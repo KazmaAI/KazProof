@@ -36,8 +36,8 @@ CONTRARY = {frozenset(x.split()) for x in ("before after", "before from", "until
 APART = {frozenset(x.split()) for x in ("before during", "after during", "before at", "after at", "before if", "to from", "into out", "at outside", "until during")}  # They say something else, and nobody can tell whether it matters.
 _TELLING = frozenset("another others again instead both few several own".split())  # Short words that change what a sentence says.
 _BEFORE_NOUN = frozenset("a an the this that these those each every any no all some of for by with from in on per your our their its his her my whose".split())
-_DEGREE = frozenset(key(w) for w in "enough sufficient necessary possible كاف كافية ضروري ممكن longest shortest latest earliest highest lowest largest smallest أطول أقصر أقصى أدنى أعلى أقل أكبر أصغر".split())  # They tell how much or how well, and not of what.
-_IDLE = frozenset(key(w) for w in "us me him them itself themselves ourselves yourself yourselves myself value values date dates لنا لكم لهم إياه إياها قيمة قيم تاريخ تواريخ".split())  # Who is spoken to, and that a value or a day follows.
+_DEGREE = frozenset(key(w) for w in "enough sufficient necessary possible كاف كافية ضروري ممكن longest shortest latest earliest highest lowest largest smallest longer shorter later earlier higher lower larger smaller أطول أقصر أقصى أدنى أعلى أقل أكبر أصغر".split())  # They tell how much or how well, and not of what.
+_IDLE = frozenset(key(w) for w in "us me him them itself themselves ourselves yourself yourselves myself anything something everything anyone someone everyone anybody somebody everybody value values date dates لنا لكم لهم إياه إياها قيمة قيم تاريخ تواريخ".split())  # Who is spoken to, and that a value or a day follows.
 _BEFORE_VERB = frozenset("i you we they he she it to not never who".split())
 GENERAL = frozenset(language(tag).concept(w) for tag, words in (("en", "thing item object article product goods piece amount sum file content kind type sort person people"), ("ar", "شخص أشخاص شيء أشياء غرض أغراض منتج منتجات سلعة سلع قطعة قطع مبلغ مبالغ ملف ملفات محتوى عملية عمليات نوع"))
                     for w in words.split())  # They stand for nearly every other noun.
@@ -54,6 +54,8 @@ _PART = {"en": re.compile(r"(?P<noun>[\w'-]+),? (?:that|which|who|whom|whose)(?:
 _REFERS = {"en": (re.compile(r"\b(?:it|they|them|these|those)\b"), re.compile(r"^(?:which|who|whose)\b|^(?:(?:on|with|in|for|at) [^,.;]{1,40}?,? )?(?:it|they)\b(?! (?:is|was)(?: \w+){1,3} (?:to|that)\b)"), re.compile(r"\bthen\b")),
            "ar": (re.compile(r"(?<!\w)(?:من|ل|في|ب|عن|علي)(?:ها|هم|هما|هن)(?!\w)|(?<!\w)(?:هي|هم|هما|هن)(?!\w)"), re.compile(r"^(?:و|ف)?(?:هو|هي|هم)(?!\w)"), re.compile(r"(?<!\w)(?:عندئذ|حينئذ|حينها|بعدئذ)(?!\w)|(?<!\w)ف[ت]صبح(?!\w)"))}
 ENDING, LASTING = (frozenset(map(language("en").stem, words.split())) for words in ("delete remove discard destroy erase expire end close lose dispose stop leave depart empty", "keep stay remain hold store last continue valid"))
+PRICED = frozenset(language("en").stem(w) for w in "free fee price pay cost charge money".split()) | {"unit:money"}  # What says no more than that something has a price, or none.
+HAVING = frozenset(language("en").stem(w) for w in "include cover contain comprise offer provide give get allow permit bring".split())  # What a table says without a verb.
 DENYING = frozenset(("without", "except", "unless"))
 
 
@@ -264,6 +266,8 @@ class Passage:
         result = {w: _FOREIGN if w in foreign else 1.0 for w in sorted(body)}
         for kind in self.measures:  # What is measured identifies a statement. How much is what gets compared.
             result = {w: v for w, v in result.items() if w not in _IMPLIED.get(kind, ())} | {f"unit:{kind}": _MEASURE}
+        if self.gratis:
+            result |= {"free": _MEASURE, "unit:money": _MEASURE}  # `Free of charge` answers what something costs.
         paced = {language("en").stem(u) for f in self.values for u in f.per}
         result = {w: _QUALIFIER if w in paced else v for w, v in result.items()}
         for phrase in (*self.conditions, *self.exceptions):
@@ -348,7 +352,7 @@ class Passage:
             (acts if act else names).update(concepts(word, self.tag)[0])
         for phrase in (*self.conditions, *self.exceptions):
             names |= concepts(unvalued(phrase, self.tag), self.tag)[0] if phrase not in self.main else set()
-        return frozenset(w for w in self.words if not w.startswith("unit:") and (w not in acts or w in names or w in self.proper)) - _spans()
+        return frozenset(w for w in self.words if not w.startswith("unit:") and (w not in acts or w in names or w in self.proper)) - spans()
 
     @cached_property
     def home(self) -> frozenset[str]:
@@ -394,7 +398,7 @@ class Passage:
         for word in words:
             plain = key(word[0])
             forms = (plain, *(plain[len(p):] for p in pack.prefixes if plain.startswith(p)))
-            idle = plain in pack.filler and plain not in _TELLING or any(x in _IDLE for x in forms) or any(x in pack.stop for x in forms[1:]) or any(a <= word.start() < b for a, b in found)
+            idle = plain == "مقابل" and self.gratis or plain in pack.filler and plain not in _TELLING or any(x in _IDLE for x in forms) or any(x in pack.stop for x in forms[1:]) or any(a <= word.start() < b for a, b in found)
             for name in concepts(word[0], self.tag)[0]:
                 (often if idle else seldom)[name] += 1
         return frozenset(often.keys() - seldom.keys())
@@ -468,7 +472,7 @@ class Passage:
 
 
 @lru_cache(maxsize=1)
-def _spans() -> frozenset[str]:
+def spans() -> frozenset[str]:
     """Stems of the units of time, which name nothing."""
     pack = language("en")
     return frozenset(pack.stem(w) for w, unit in pack.units.items() if UNITS.get(unit, ("",))[0] in _TIME)

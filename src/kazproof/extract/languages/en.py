@@ -203,7 +203,7 @@ EN = register(Language(
     abbreviations=frozenset("e.g i.e etc vs mr mrs dr no fig approx inc ltd st sec min max dept est jan feb mar apr jun jul aug sep sept oct nov dec".split()),
     booleans={"true": True, "yes": True, "on": True, "enabled": True, "enable": True, "false": False, "no": False, "off": False,
               "disabled": False, "disable": False},
-    endings=((r"(?<=\w{2})ies$", "y"), (r"^(\w*[aeiouy]\w*[^aeiou\W])(?:ed|ing|es|e)$", r"\1"), (r"(?<=\w[^suai])s$", "")),
+    endings=((r"(?<=\w{2})ie[sd]$", "y"), (r"^(\w*[aeiouy]\w*[^aeiou\W])(?:ed|ing|es|e)$", r"\1"), (r"(?<=\w[^suai])s$", "")),
     opposites={"exclude": "include", "omit": "include", "disable": "enable", "reject": "allow", "deny": "allow", "block": "allow", "prohibit": "allow", "forbid": "allow",
                "refuse": "allow", "ban": "allow", "disallow": "allow", "decrease": "increase", "unavailable": "available", "unsupported": "support", "unencrypted": "encrypt", "invalid": "valid", "impossible": "possible", "inaccessible": "accessible"},
     synonyms=_stems({
