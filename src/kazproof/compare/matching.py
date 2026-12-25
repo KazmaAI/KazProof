@@ -727,9 +727,9 @@ class Index:
             self._sets[word] = frozenset(self._postings[word])
         return self._sets[word]
 
-    def nearest(self, passage: Passage, *, least: float = NEAR, limit: int = CANDIDATES) -> list[tuple[float, Passage]]:
-        """Best passages first."""
+    def nearest(self, passage: Passage, *, least: float = NEAR, limit: int = CANDIDATES, every: bool = False) -> list[tuple[float, Passage]]:
+        """Best passages first. `every` keeps those about another thing of a list."""
         best = self._choose(passage, limit * 8)
         scored = [(round(self.score(self.passages[n], passage), 6), n) for n in best if self.passages[n].id != passage.id]
         close = [(s, self.passages[n]) for s, n in sorted(scored, key=lambda x: (-x[0], x[1])) if s >= least]
-        return [(s, p) for s, p in close if not self.series.apart(p, passage) and not self._misnamed(p, passage)][:limit]
+        return [(s, p) for s, p in close if (every or not self.series.apart(p, passage)) and not self._misnamed(p, passage)][:limit]

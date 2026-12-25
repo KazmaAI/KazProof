@@ -363,6 +363,10 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
         keys = sorted((names[at], place or page, -1 if byte is None else byte, ident)
                       for ident, claim, at, page, place, byte, state, method in store.values("occurrence", "claim", "source", "path", "locator.path", "locator.start_byte", "state", "method")
                       if at in names and state != "removed" and method not in PAIRED and path in (None, place or page) and (bare is None or ident in bare) and fits(r.split_ref(claim)[0]))
+        if lacking == "evidence":  # What gives a value, denies something or names a duty comes first. Greetings and explanations can wait.
+            of = {i: r.split_ref(claim)[0] for i, claim in store.values("occurrence", "claim") if i in bare}
+            said = {i: comparing.telling(store.get(i)) for i in set(of.values())}
+            keys.sort(key=lambda x: not said[of[x[-1]]])
         shown = [x[-1] for x in (keys[skip:] if limit is None else keys[skip:skip + limit])]
         answers, open_ = _answers(store, frozenset(shown)), defaultdict(list)
         for item in waiting(store, project).points:
@@ -370,6 +374,11 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
                 open_[place].append(item.wire)
         today = present.newest(store)
         rows = [_statement(store, today, names, store.get(ident), answers.get(ident, []), open_.get(ident, [])) for ident in shown]
+        near = comparing.nearest(store) if lacking == "evidence" else {}
+        for row in rows if near else ():
+            if row["occurrence"] in near:
+                rule, score = near[row["occurrence"]]
+                row["closest"] = {**{k: v for k, v in comparing.place(store, rule).items() if k in ("source", "path", "line", "at", "text", "language")}, "score": plain(score)}
         beside = comparing.beside(store) if lacking == "agrees" else {}
         for row in rows if beside else ():
             pair = beside[row["occurrence"]]
@@ -383,6 +392,9 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
         lines += [f"      {x}" for x in (present.told(row["today"]) if "today" in row else ())]
         if other := row.get("agrees_with"):
             lines.append(f"      agrees with {comparing.at(other)}  {other['text'][:160]}")
+        if other := row.get("closest"):
+            lines.append(f"      nearest that decides {comparing.at(other)}  {other['text'][:160]}. KazProof could not tell whether both speak of the same thing")
+        other = row.get("agrees_with")
         lines.append(f"      {row['claim']}  {('confirmed, the next check takes it into account' if other['confirmed'] else 'waits for somebody who confirms it') if other else count(row['evidence'], 'piece') + ' of evidence' if row['evidence'] else 'no evidence' if row['disposition'] in NEEDS_EVIDENCE else row['why']}")
     left = max(0, len(keys) - skip - len(rows))
     if left:

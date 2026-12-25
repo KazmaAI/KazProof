@@ -269,11 +269,16 @@ def standing(store: Store, basis: Mapping[str, Any] | None = None, lost: Collect
     linked: Counter[str] = Counter()
     ruling = {s.id for s in store.heads("source") if s.role == "obligation"}
     demands = set(store.ids("claim", disposition="checkable", modality=("must", "must_not"))) if ruling else set()
+    telling, told = {}, 0  # statements without evidence that give a value, deny something or name a duty
     duties = 0  # What a policy demands and nobody compared with the product. Many duties bind people, so this alone is no gap.
     for occurrence in store.heads("occurrence"):
         if occurrence.state != "removed" and occurrence.id not in shown_:
             places[occurrence.status] += 1
-            linked["decided" if occurrence.id in decided else needless(occurrence) or stands(beside, occurrence.id)] += 1
+            linked[how := "decided" if occurrence.id in decided else needless(occurrence) or stands(beside, occurrence.id)] += 1
+            if how == "unlinked":
+                if (claim := r.split_ref(occurrence.claim)[0]) not in telling:
+                    telling[claim] = comparing.telling(store.get(claim))
+                told += telling[claim]
         duties += occurrence.state == "current" and occurrence.source in ruling and occurrence.id not in decided and r.split_ref(occurrence.claim)[0] in demands
     found = list(store.heads("finding"))
     findings = Counter(f.status for f in found)
@@ -285,7 +290,7 @@ def standing(store: Store, basis: Mapping[str, Any] | None = None, lost: Collect
     sort = lambda c: dict(sorted(c.items()))  # noqa: E731
     pairs = Counter(c.relation for c in comparing.work(store))
     shown = surface.recorded(store)
-    return {"verdicts": sort(verdicts), **{k: sort(v) for k, v in whole.items()}, "comparisons": sort(pairs), "basis": sort(rests), "occurrences": sort(places), "unfound": len(unfound(store) if lost is None else lost), "unlinked": linked["unlinked"], "agreeing": linked["agrees"], "differing": linked["differs"], "set_aside": linked["set aside"],
+    return {"verdicts": sort(verdicts), **{k: sort(v) for k, v in whole.items()}, "comparisons": sort(pairs), "basis": sort(rests), "occurrences": sort(places), "unfound": len(unfound(store) if lost is None else lost), "unlinked": linked["unlinked"], "stated": told, "agreeing": linked["agrees"], "differing": linked["differs"], "set_aside": linked["set aside"],
             "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
             "undecided": undecided, "unclassified": len(unclassified(store, decided)), "duties": duties,
             "undocumented": sum(len((c.extra or {}).get(surface.GAP, ())) for c in shown), "unread": sum(bool(c.inaccessible) for c in shown),
@@ -416,7 +421,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     if links.new:
         lines.append(f"Linked {count(links.new, 'statement')} to command lines in the code")
     if state["agreeing"]:
-        lines.append("Statements that agree with a document that decides wait for somebody who confirms it. Use kazproof review accept with --relation same --relation agrees")
+        lines.append("Statements that agree with a document that decides wait for somebody who confirms it. kazproof statements --lacking agrees shows both sentences. Confirm them with kazproof review accept and their IDs, or with --relation same if the words are equal")
     if state["undocumented"]:
         lines.append("Use kazproof inventory to see the public names that no document describes")
     told = list(dict.fromkeys(unread_line(g, "Incomplete" if partial else "Note") for g in gaps))

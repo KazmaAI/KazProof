@@ -15,10 +15,12 @@ from ..extract.languages import folded, language
 from ..extract.quantities import UNITS, WEEKDAYS, Fact, convert, counted, facts, named, opposed, pace, rhythms, same_clock, told_rate, told_side
 from ..extract.text import squash
 from .groups import bounded, groups, limits, mentions
-from .matching import ACTIONS, APART, CONTRARY, DENYING, ENDING, GENERAL, LASTING, NEAR, SURE, Frames, Index, Link, Passage, Series, concepts, leading, measure, ordinals, unvalued
+from .matching import ACTIONS, APART, CONTRARY, CROWD, DENYING, ENDING, GENERAL, LASTING, NEAR, SURE, Frames, Index, Link, Passage, Series, concepts, leading, measure, ordinals, unvalued
 from .values import _SIGN, show
 
 VERSION = "11"
+CLOSE = 0.25  # a statement without a counterpart is shown beside the nearest rule from here on
+SIGN = 0.1  # what each equal value adds to that, and half as much again between two languages
 MARGIN = 0.1  # candidates this close to the best one are considered together
 SAME_STEP = 0.4
 REVIEW = ("conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order")  # in order of urgency
@@ -53,6 +55,7 @@ class Result:
     uncovered: list[Passage] = field(default_factory=list)  # governing statements about subjects that no page mentions
     skipped: Counter[str] = field(default_factory=Counter)  # reasons why passages were not compared
     duplicates: list[tuple[Passage, ...]] = field(default_factory=list)
+    index: Index | None = None  # of the governing statements that hold now
     clashes: list[Relation] = field(default_factory=list)  # two governing statements that disagree, found because a page repeats one of them
 
 
@@ -690,6 +693,7 @@ def match(governing: Iterable[Passage], others: Iterable[Passage], moment: str, 
     known = {p.id for p in [*drafts, *past]}
     present = [p for p in mine if p.id not in known]
     now, before = Index(present, theirs), Index(past, theirs)
+    result.index = now
     used: dict[str, list[Relation]] = defaultdict(list)
     around: dict[tuple[str, str], list[Passage]] = defaultdict(list)
     for passage in present:
@@ -735,6 +739,34 @@ def match(governing: Iterable[Passage], others: Iterable[Passage], moment: str, 
     rank = {k: n for n, k in enumerate((*REVIEW, "similar", "agrees", "same"))}
     result.relations.sort(key=lambda x: (rank[x.kind], *(p.at if (p := x.other or x.governing) else ())))
     result.skipped = Counter({k: v for k, v in result.skipped.items() if v})
+    return result
+
+
+def states(passage: Passage) -> bool:
+    """Whether a statement gives a value, denies something, or says what somebody has to do or may do only. If nothing decides about it, somebody has to know."""
+    return bool(passage.denied or passage.modality in ("must", "must_not", "should") or passage.quantifier == "only" or passage.exceptions or _everything(passage) or rhythms(passage.text, passage.tag))
+
+
+def closest(index: Index, passages: Iterable[Passage]) -> dict[str, tuple[Passage, float]]:
+    """The governing statement that comes nearest to one without a counterpart. Nobody knows whether both speak of the same thing, so this is no finding, and a person reads both.
+
+    Between two languages few words are known. Then an equal value is a sign as well.
+    """
+    result, valued = {}, defaultdict(list)
+    for rule in index.passages:
+        for fact in _everything(rule):
+            valued[fact.kind, str(fact.base)].append(rule)
+    for passage in passages:
+        found = {p.id: (s, p) for s, p in index.nearest(passage, least=0.0, every=True)}
+        same = [p for key in {(f.kind, str(f.base)) for f in _everything(passage)} for p in valued.get(key, ())]
+        for rule in same if len(same) <= CROWD else ():  # An amount that half of the rules have says nothing.
+            if rule.tag != passage.tag or rule.id in found:
+                score = found[rule.id][0] if rule.id in found else round(index.score(rule, passage), 6)
+                found[rule.id] = (min(1.0, score + (SIGN if rule.tag == passage.tag else 1.5 * SIGN)), rule)
+        kept = [(s, p) for s, p in found.values() if s >= CLOSE and not _bare(p)]
+        if kept:
+            score, rule = min(kept, key=lambda x: (-x[0], x[1].at))
+            result[passage.id] = rule, round(score, 2)
     return result
 
 

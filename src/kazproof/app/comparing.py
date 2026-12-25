@@ -4,17 +4,18 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 from ..compare import figures
-from ..compare.documents import VERSION, Difference, Relation, duplicates, match, peers
+from ..compare.documents import VERSION, Difference, Relation, closest, duplicates, match, peers, states
 from ..compare.matching import Passage
 from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import digest, plain
 from ..evidence.authority import Authority, next_boundary
-from ..evidence.links import PAIRED
+from ..evidence.links import PAIRED as WHOLE_PAGES
 from ..evidence.stated import Glossary, passage_of
 from ..extract.statements import LONGEST
 from ..observe import affected
@@ -34,7 +35,7 @@ WORK = ("conflict", "outdated", "disagreement", "stale", "upcoming", "unclear", 
 AGREES = ("same", "agrees")
 PAIRED = (*AGREES, "conflict", "outdated", "upcoming", "unclear", "qualifier")
 FIGURES = ("basis", "stale")  # About one statement alone.
-SAVED = ("totals", "pages", "skipped", "unmatched", "uncovered", "duplicates", "notes", "foreign")
+SAVED = ("totals", "pages", "skipped", "unmatched", "uncovered", "duplicates", "notes", "foreign", "closest", "aside")
 
 
 @dataclass
@@ -50,6 +51,9 @@ class Compared:
     duplicates: list[list[str]] = field(default_factory=list)
     notes: list[dict[str, str]] = field(default_factory=list)
     foreign: dict[str, dict[str, int]] = field(default_factory=dict)  # statements without a governing one by language, if nothing that governs is in it
+
+    closest: dict[str, dict[str, list[Any]]] = field(default_factory=dict)  # by rule and statement, the nearest one that governs and how near it is, for what has no counterpart
+    aside: list[dict[str, Any]] = field(default_factory=list)  # pages that call themselves replaced, a draft or an archive, so that nobody compared them
 
     @property
     def opened(self) -> list[r.Comparison]:
@@ -76,7 +80,7 @@ def _lost(store: Store, items: Iterable[r.Occurrence]) -> set[str]:
 def _passages(store: Store, project: Project, name: str, glossary: Glossary, followed_: set[str]) -> Iterator[tuple[Passage, r.Claim, bool]]:
     """`True` marks a statement of a page that has a later edition."""
     source = source_record(project, next(s for s in project.sources if s.id == name))
-    items = [x for x in store.referrers(source.id, kind="occurrence", role="source") if x.state != "removed" and x.method not in PAIRED and (x.status == "resolved" or x.status == "missing" and x.method != extracting.METHOD)]
+    items = [x for x in store.referrers(source.id, kind="occurrence", role="source") if x.state != "removed" and x.method not in WHOLE_PAGES and (x.status == "resolved" or x.status == "missing" and x.method != extracting.METHOD)]
     recorded = [x for x in items if x.method != extracting.METHOD]  # One that was lost can be back. The evaluation notices that later than this comparison.
     if recorded:
         followed_.add(name)
@@ -201,15 +205,21 @@ def _apply(rule: Rule, pages: Collection, result: Compared, moment: str) -> tupl
     unmatched = sorted([*found.unmatched, *(x.other for x in alike if x.other)], key=lambda p: p.at)
     uncovered = sorted({p.id: p for p in (*found.uncovered, *(x.governing for x in alike if x.governing and x.governing.id not in paired))}.values(), key=lambda p: p.at)
     beside = [p for n in (*rule.authority, *rule.targets) for p in (*pages.of([n]), *pages.asides[n])]
-    relations = [*(x for x in found.relations if x.kind != "similar"), *(replace(x, kind="disagreement") for x in (*peers(mine, moment, beside), *peers(unmatched, moment, beside)))]
+    relations = [*(x for x in found.relations if x.kind != "similar"), *(replace(x, kind="disagreement") for x in (*_together(peers(mine, moment, beside), found.clashes), *peers(unmatched, moment, beside)))]
     relations = [x for x in relations if any(p and p.id in covered for p in (x.governing, x.other))]
     result.unmatched[rule.id] = [p.id for p in unmatched if p.id in covered]
+    result.closest[rule.id] = {ident: [near.id, Decimal(str(score))] for ident, (near, score) in closest(found.index, [p for p in unmatched if p.id in covered and states(p)]).items()} if found.index else {}
     result.uncovered[rule.id] = [p.id for p in uncovered if p.id in covered]
     spoken = {p.tag.partition("-")[0] for p in mine}
     result.foreign[rule.id] = dict(sorted(Counter(p.tag for p in unmatched if spoken and p.id in covered and p.tag.partition("-")[0] not in spoken).items()))
     result.skipped[rule.id] = dict(sorted(found.skipped.items()))
     result.totals[rule.id] = {**dict(sorted(Counter(x.kind for x in relations).items())), "unmatched": len(result.unmatched[rule.id]), "uncovered": len(result.uncovered[rule.id])}
     return relations, {p.id for p in unmatched}
+
+
+def _together(*lists: Iterable[Relation]) -> list[Relation]:
+    """Each pair once."""
+    return list({(x.governing.id, x.other.id): x for found in reversed(lists) for x in found}.values())
 
 
 def _alone(pages: Collection, result: Compared, moment: str, governed_: list[tuple[Rule, set[str]]], paired: set[frozenset[str]]) -> tuple[list[Relation], str | None]:
@@ -224,6 +234,31 @@ def _alone(pages: Collection, result: Compared, moment: str, governed_: list[tup
                                     proven=frozenset(p.id for p in everything if pages.claims[p.id].id in measured))
     result.pages = dict(sorted(Counter(x.kind for x in (*relations, *doubts)).items()))
     return [*relations, *doubts], until
+
+
+def _aside(store: Store, project: Project, moment: str) -> list[dict[str, Any]]:
+    """Pages that hold no more or not yet, by what they say about themselves, by a later edition or by their date. Nothing on them was compared, and whoever expects that has to hear it."""
+    found, deciding = [], {n for rule in governed(store, project) for n in rule.authority}
+    for name in sorted({*deciding, *(n for rule in governed(store, project) for n in rule.targets), *published(project)}):
+        for page in store.referrers(r.named_id("source", name), kind="coverage"):
+            if page.method != extracting.METHOD_COVERAGE or page.status not in ("checked", "partial"):
+                continue
+            extra = page.extra or {}
+            state, until = extra.get("state") or "current", min(filter(None, (extra.get("ends"), (extra.get("scope") or {}).get("effective_to"))), default=None)
+            if state == "current":
+                state = "archived" if extra.get("ends") == "" else "ended" if until and until <= moment else state
+            if state != "current":
+                found.append({"source": name, "path": page.path, "state": state, "told": extra.get("told") or "", "governs": name in deciding})
+    return sorted(found, key=lambda x: (not x["governs"], x["source"], x["path"]))
+
+
+ASIDE = {"archived": "holds no more", "draft": "is a draft", "ended": "ended"}
+
+
+def aside_lines(found: Iterable[dict[str, Any]]) -> list[str]:
+    found = [*found]
+    lines = [f"  {x['source']}/{x['path']}  {ASIDE.get(x['state'], x['state'])}{' and decides nothing' if x['governs'] else ''}" + (f": {x['told'][:160]}" if x["told"] else "") for x in found[:SHOWN]]
+    return [f"Set aside, and compared with nothing: {count(len(found), 'page')}", *lines, *([f"  {len(found) - SHOWN} more in --json"] if len(found) > SHOWN else [])] if found else []
 
 
 def _captures(store: Store, names: Iterable[str]) -> dict[str, str | None]:
@@ -259,6 +294,7 @@ def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compa
                 item = replace(item, status=before.status, actor=before.actor, reason=before.reason)
                 carried += [item] if item.status == "accepted" else []
             pending[name] = item
+    result.aside = _aside(store, project, moment)
     result.duplicates = [[p.id for p in group] for group in duplicates(p for name in sorted(pages.known) for p in pages.known[name])]
     for item in known.values():  # An answer outlives a pair that is only out of sight, such as while a page is a draft.
         if item.id not in pending and item.status != "closed" and (item.status == "open" or _removed(store, item)):
@@ -361,6 +397,27 @@ def beside(store: Store) -> dict[str, r.Comparison]:
     return found
 
 
+def nearest(store: Store) -> dict[str, tuple[str, Decimal]]:
+    """For statements without a counterpart, the governing one that comes nearest, as the last comparison found it. KazProof could not tell whether both speak of the same thing."""
+    last, found = compared(store), {}
+    for rows in (last.stats.get("closest") or {}).values() if last is not None else ():
+        for ident, (near, score) in rows.items():
+            if ident not in found or found[ident][1] < score:
+                found[ident] = near, score
+    return found
+
+
+def aside(store: Store) -> list[dict[str, Any]]:
+    """What the last comparison set aside."""
+    last = compared(store)
+    return plain(last.stats.get("aside")) or [] if last is not None else []
+
+
+def telling(claim: r.Claim) -> bool:
+    """Whether a statement gives a value, denies something, or says a duty or a limit. If nothing decides about it, somebody has to know."""
+    return states(passage_of("", claim, Glossary(()), source="", path=""))
+
+
 def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rule: str | None = None, relations: Iterable[str] = (), state_dir: Path | None = None,
             actor: str = "operator", clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:
     project = load_project(config, state_dir=state_dir, permissions=permissions)
@@ -392,6 +449,7 @@ def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rul
             lines.append(f"  {count(totals['unmatched'], 'statement')} without a governing one, {totals['uncovered']} governing without a page")
             lines += [f"    {n} of them in {tag}. Between languages, only words connect that KazProof knows or that [[terms]] lists" for tag, n in done.foreign.get(name, {}).items()]
             lines += [f"  not compared: {n}, {why}" for why, n in done.skipped[name].items()]
+    lines += aside_lines(done.aside) if rule is None else []
     if empty and len(empty) < len(pages):
         lines.append(f"No page was found in {', '.join(g['source'] for g in empty)}")
     if rule is None and done.pages:
@@ -403,7 +461,7 @@ def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rul
     if hidden:
         lines.append(f"{hidden} more groups in --json. After an audit, kazproof next hands out one after the other and kazproof inbox lists all of them")
     lines += [unread_line(g) for g in gaps[:SHOWN]]
-    result = {"moment": moment, "totals": {k: v for k, v in done.totals.items() if rule in (None, k)}, "pages": done.pages if rule is None else {}, "skipped": done.skipped, "foreign": {k: v for k, v in done.foreign.items() if v and rule in (None, k)}, "comparisons": rows, "duplicates": same, **lost}
+    result = {"moment": moment, "totals": {k: v for k, v in done.totals.items() if rule in (None, k)}, "pages": done.pages if rule is None else {}, "skipped": done.skipped, "foreign": {k: v for k, v in done.foreign.items() if v and rule in (None, k)}, "comparisons": rows, "duplicates": same, "aside": done.aside, **lost}
     return dated(Outcome("compare", result, lines, "findings" if any(x["status"] == "open" and x["relation"] in WORK for x in rows) else "ok",
                          completeness="partial" if gaps or completeness(reports) != "complete" else "complete",
                          revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=gaps, suppressed=hidden + max(0, len(gaps) - SHOWN)), reports)
@@ -463,6 +521,8 @@ def answer(config: Path, idents: Iterable[str], *, accept: bool, reason: str, ac
         raise InvalidInput(f"to {name} a comparison needs a reason")
     if bool(idents) == bool(relations):
         raise InvalidInput("name comparisons, or choose them with --relation")
+    if accept and "agrees" in relations:  # A wrong agreement would hide a mistake for good, and one answer for all reads none of them.
+        raise InvalidInput("agreements in other words are confirmed by their IDs, after somebody read both sentences. kazproof statements --lacking agrees lists them. Only same, for equal words, takes one answer for all")
     apart = 0
     with open_store(project, readonly=False, clock=clock) as store, untouched(store, seen):
         if idents:
