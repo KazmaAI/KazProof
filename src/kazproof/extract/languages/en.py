@@ -103,7 +103,7 @@ _DENIED = r"(?:cannot|(?:is|are|was|were|has|have|had|does|do|did|ca|could|wo|wo
 _ABOUT = r"(?:an?|the|any|every|each|all|some|this|these|those|your|our|their|its|his|her|my|for|of|to|in|on|at|with|from|by|about|like|into|one|two|three|four|five|\d+)"
 # `that` tells of the thing before it if this is a thing, and not of what somebody says, knows or makes sure of.
 _THING = re.compile(rf"(?:\b{_ABOUT} (?:(?!(?:i|we|you|they|he|she|it|not|to)\b)[\w'-]+ ){{0,2}}(?!(?:fact|sure|certain|clear|true|way|{_ABOUT}|{_AUXILIARY})\b)[\w'-]+|^\W*(?!(?:remember|notice|this|means)\b)[\w'-]*(?:[^su]s|people|children|staff)|\b(?:those|people|persons?|things?|anything|something|everything|items?|ones?|children|staff))\s+$")
-_IS_ONE = re.compile(r"\b(?:is|are|was|were)(?: (?:\w+ly|also|still|only))?(?: (?:an?|the|one|some|many|several|no|\d+))?(?: [\w'-]+){1,3}\s+$")
+_IS_ONE = re.compile(r"\b(?:is|are|was|were)(?: (?:\w+ly|also|still|only))?(?: (?:an?|the|one|some|many|several|no|\d+))?(?: (?!(?:about|for|in|on|of|at|with|from|to|like|by)\b)[\w'-]+){1,3}\s+$")
 _OWNER = r"(?:(?:you|we|they|he|she|it|i|somebody|someone|people|(?:the|your|our|their|an?) [a-z]+) )?"
 _FIRST = re.compile(rf"(?:that|which|who|whom|whose \w+)\s+{_OWNER}(?:(?:{_AUXILIARY}|be|been|being|yet|still|also|ever|\w+ly)\s+)*(?:{_DENIED}(?!\w)(?: ever| yet)?|(?!{_AUXILIARY}\b)[a-z]+ (?:no|nothing|nobody)\b(?! (?:longer|later|more|less|fewer)\b)(?=.* {_AUXILIARY} ))")
 _WHO = re.compile(r"(?<!, )(?<!\w)(?:that|which|who|whom|whose)(?!\w)")
