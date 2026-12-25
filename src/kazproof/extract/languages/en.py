@@ -217,7 +217,7 @@ EN = register(Language(
     numbered={w: n for n in ("""room ward line bus tram train flight gate floor level building block hall house apartment suite office desk counter window table locker aisle bay dock platform track terminal station route road exit door zone area
         sector district lane pier depot warehouse plant site unit branch class grade group team phase stage step chapter section article clause paragraph appendix annex figure lesson module volume tier channel camera pump tank machine
         engine lift elevator pool court field pitch cabin berth carriage car vehicle truck cell bed studio lab laboratory shelf rack slot""".split()) for w, n in ((n, n), (n + "s", n + "+"))}, numbering=r"no\.?|number|nr\.?|#",
-    lasting=r"within|for(?: up to| at least| at most| more than| less than)?|after|(?:up to|at least|at most|more than|less than|longer than|shorter than)", lone=r"an? ", dated=r"\w+ or two\b|an? \w+ or two\b|an? second \w",
+    lasting=r"lasts?|lasted|takes?|took|within|for(?: up to| at least| at most| more than| less than)?|after|(?:up to|at least|at most|more than|less than|longer than|shorter than)", lone=r"an? ", dated=r"\w+ or two\b|an? \w+ or two\b|an? second \w",
     workdays=r"(?:business|working|work)[ -]?days?|weekdays", workhours=r"(?:business|working|work|office)[ -]?hours?",
     numbers={"zero": 0, **_ONES, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
              "seventeen": 17, "eighteen": 18, "nineteen": 19, **_TENS,

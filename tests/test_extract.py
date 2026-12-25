@@ -366,11 +366,11 @@ class QuantityTests(unittest.TestCase):
         for tag, table in {
                 "en": {"at least an hour and a half late": ("5400", "duration", "ge"), "It takes an hour and a half.": ("5400", "duration", "eq"), "one hour and a half": ("5400", "duration", "eq"), "a year and a half": ("18", "calendar", "eq"), "an hour and a quarter": ("4500", "duration", "eq"),
                        "half an hour before arrival": ("1800", "duration", "eq"), "within half a year": ("6", "calendar", "le"), "for a quarter of an hour": ("900", "duration", "eq"), "for the first quarter of an hour": ("900", "duration", "eq"), "three quarters of an hour": ("2700", "duration", "eq"),
-                       "at least half a litre": ("0.5", "volume", "ge"), "half a million rows": ("500000", "count:row", "eq"), "an hour": None, "after an hour": ("3600", "duration", "eq"),
+                       "at least half a litre": ("0.5", "volume", "ge"), "half a million rows": ("500000", "count:row", "eq"), "The course lasts an hour.": ("3600", "duration", "eq"), "It takes a day.": ("86400", "duration", "eq"), "It takes a second look.": None, "It takes an hour or two.": None, "an hour": None, "after an hour": ("3600", "duration", "eq"),
                        "a half-day course": None, "the second half of the year": None, "half of the users": None, "every half hour": None},
                 "ar": {"متأخرة ساعة ونصف الساعة على الأقل": ("5400", "duration", "ge"), "سنة ونصف السنة": ("18", "calendar", "eq"), "خلال ساعة ونصف": ("5400", "duration", "le"), "ساعتين ونصف الساعة": ("9000", "duration", "eq"), "ساعة وربع": ("4500", "duration", "eq"), "3 ساعات ونصف": ("12600", "duration", "eq"), "يستغرق ساعة ونصفًا": ("5400", "duration", "eq"),
                        "يُقفل الحساب ربع ساعة": ("900", "duration", "eq"), "بمدة نصف ساعة": ("1800", "duration", "eq"), "خلال نصف سنة": ("6", "calendar", "le"), "ثلاثة أرباع الساعة": ("2700", "duration", "eq"), "نصف لتر": ("0.5", "volume", "eq"),
-                       "النصف الثاني من السنة": None, "نصف السنة الأول": None, "كل نصف ساعة": None, "تقرير نصف سنوي": None, "نصف المستخدمين": None, "ساعة": None}}.items():
+                       "النصف الثاني من السنة": None, "نصف السنة الأول": None, "كل نصف ساعة": None, "تقرير نصف سنوي": None, "نصف المستخدمين": None, "ساعة": None, "الدورة تستغرق ساعة": ("3600", "duration", "eq"), "تدوم الساعة": None}}.items():
             for text, value in table.items():
                 with self.subTest(text):
                     self.assertEqual(base(text, tag), [value] if value else [])
