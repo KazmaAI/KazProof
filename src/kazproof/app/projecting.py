@@ -71,7 +71,7 @@ LOST = {present.CHANGED: "The page does not have this sentence now.", present.GO
 
 
 def _now(found: present.Now) -> v.Today:
-    return v.Today(became=found.became, text=found.text, near=found.near, line=found.line, corrected=found.corrected)
+    return v.Today(became=found.became, text=found.text, near=found.near, line=found.line, corrected=found.corrected, valued=found.valued)
 
 
 def _name(source: str) -> str:

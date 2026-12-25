@@ -89,13 +89,14 @@ BECAME = ("stands", "unread", "changed", "gone")
 
 @dataclass(frozen=True)
 class Today(Structure):
-    """What a page says now in place of a recorded sentence. `text` is empty if nothing there resembles it, and `near` tells that it is the most similar sentence and not only what stands at the old line. `corrected` tells that the earlier audit itself recorded it there later."""
+    """What a page says now in place of a recorded sentence. `text` is empty if nothing there resembles it, and `near` tells that it is the most similar sentence and not only what stands at the old line. `corrected` tells that the earlier audit itself recorded it there later, and `valued` that nothing is like the old sentence and only this one has the same value."""
 
     became: Became
     text: str = ""
     near: bool = False
     line: Positive | None = None
     corrected: bool = False
+    valued: bool = False
 
 
 @dataclass(frozen=True)

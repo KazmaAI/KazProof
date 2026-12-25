@@ -1,6 +1,6 @@
 // The area `review`: what waits for a person, one piece of it with both sides, and the decisions that are possible. The program says what is allowed, and this page only shows it.
 import { area, button, copy, details, el, empty, facts, field, foot, head, icon, input, known, link, muted, primary, program, prompt, quote, row, select, sentence, spot, state, tag, text, title, to, sense } from "../parts.js";
-import { about, also, became } from "../present.js";
+import { about, also, became, decides } from "../present.js";
 import { LACKS, evidence, lacking, onward as further } from "./evidence.js";
 
 const FILTERS = ["text", "kind", "state", "severity", "owner", "language", "source", "document"], MORE = ["owner", "language", "source", "document"], SIZE = 25;
@@ -212,7 +212,7 @@ const marked = (all) => all.map((x) => (x.marked ? el("mark", {}, gaps(x.text)) 
 function before(app, now) {
   const t = app.t, { number, audit, at, pieces, found, fix, places: seen, became: state_, also: others, judged } = now.earlier;
   return el("figure", { class: "review-side", data: { role: "earlier" } }, el("figcaption", {}, el("strong", {}, t("review.side.earlier"))), state_ === "stands" && !judged ? null : [muted(t("review.earlier.read")), quote(marked(pieces), { class: "review-said", lang: now.sides[0].language })],
-    found ? [muted(t("review.earlier.found")), quote(gaps(found), { class: "review-said" })] : muted(t("review.earlier.nothing")), fix ? [muted(t("review.earlier.fix")), quote(gaps(fix))] : null, also(app, others),
+    found ? [muted(t("review.earlier.found")), quote(gaps(found), { class: "review-said" })] : muted(t("review.earlier.nothing")), fix ? [muted(t("review.earlier.fix")), quote(gaps(fix))] : null, decides(app, now.earlier.decides), also(app, others),
     facts([[t("review.oldnumber"), el("bdi", {}, number)], [t("review.earlier.audit"), words(audit)], at ? [t("review.earlier.at"), at.slice(0, 10)] : null, seen.length ? [t("review.earlier.places"), seen.slice(0, 8).map((x, n) => [n ? " · " : "", path(x)])] : null]), judged ? null : muted(t("review.earlier.unverified")));
 }
 const bare = (point) => point.kind === "unread"; // It tells what was not compared, and neither page says it.

@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from difflib import SequenceMatcher
 from functools import cached_property
 import re
@@ -18,6 +19,7 @@ from ..evidence.links import PAIRED
 from ..evidence.resolve import cut, quotes, wording
 from ..evidence.view import Row, View
 from ..extract.languages import key, language, sought
+from ..extract.quantities import convert, facts
 from ..extract.regions import PROSE
 from ..extract.statements import sentences
 from ..extract.text import find, squash
@@ -51,6 +53,7 @@ class Now:
     why: str = ""  # nobody can tell
     unmapped: bool = False  # because the import did not name the source
     corrected: bool = False  # `text` is what the earlier audit itself recorded there later
+    valued: bool = False  # nothing is like the old sentence, and `text` is the only sentence of the page with the same value
     before: tuple[str, ...] = ()
     after: tuple[str, ...] = ()
 
@@ -60,7 +63,7 @@ class Now:
 
     def wire(self, source: str) -> dict[str, Any]:
         place = f"{source}/{self.at.label()}" if self.at and self.at.path else f"{source}/{self.path}"
-        return {"became": self.became, "text": self.text, "near": self.near, "line": self.line, "place": place, "why": self.why, "unmapped": self.unmapped, "corrected": self.corrected, "before": list(self.before), "after": list(self.after)}
+        return {"became": self.became, "text": self.text, "near": self.near, "line": self.line, "place": place, "why": self.why, "unmapped": self.unmapped, "corrected": self.corrected, "valued": self.valued, "before": list(self.before), "after": list(self.after)}
 
 
 def told(now: Mapping[str, Any]) -> list[str]:
@@ -75,7 +78,7 @@ def told(now: Mapping[str, Any]) -> list[str]:
         return ["Not in the source now: the page itself"]
     if not now["text"]:
         return ["Not on the page now: this sentence. KazProof found none that is like it"]
-    found = "The correction of the earlier audit stands there" if now["corrected"] else "The most similar sentence" if now["near"] else "KazProof found no sentence that is like it. At the old place stands now"
+    found = "The correction of the earlier audit stands there" if now["corrected"] else "The most similar sentence" if now["near"] else "KazProof found no sentence that is like it. Only this one has the same value and can be the old one in other words" if now["valued"] else "KazProof found no sentence that is like it. At the old place stands now"
     return [f"Not on the page now. {found}: “{' '.join(now['text'].split())[:SHOWN]}” ({now['place']})"]
 
 
@@ -149,6 +152,8 @@ class Today:
             found = min(longer, key=lambda p: abs(text.line_of(p.start) - (line or 0)))
             return self._beside(view, path, passages, found, UNREAD, True)
         found, near = _nearest(passages, said, item.language, lambda p: abs(text.line_of(p.start) - (line or 0))), True
+        if found is None and (valued := _valued(passages, said, item.language)) is not None:
+            return replace(self._beside(view, path, passages, valued, CHANGED, False), valued=True)
         if found is None and line and view.transcript(path) is None:
             found, near = self._at_line(view, path, passages, said, item), False
         if found is None:
@@ -334,6 +339,26 @@ def _shared(one: str, other: str, tag: str) -> tuple[float, float]:
     left, right = (_subject(x[:LONGEST], tag) for x in (one, other))
     common = len(left & right)
     return (common / min(len(left), len(right)) if left and right else float(left == right)), 2 * common / (len(left) + len(right) or 1)
+
+
+def values(text: str, tag: str) -> list[tuple[Decimal, str]]:
+    """The amounts of a sentence with their units. A bare number is on too many places of a page to say anything."""
+    return [(f.value, f.unit) for f in facts(text, tag) if f.unit and f.value is not None and f.high is None and not f.ambiguous]
+
+
+def shares(one: Iterable[tuple[Decimal, str]], other: Iterable[tuple[Decimal, str]]) -> bool:
+    """Whether an amount stands on both sides. Two weeks and 14 days are one."""
+    return any(convert(value, unit, to) == amount for value, unit in one for amount, to in other)
+
+
+def _valued(passages: Iterable[_Passage], said: str, tag: str) -> _Passage | None:
+    """The sentence that has the old value, if the page has only one."""
+    wanted, found = values(said[:LONGEST], tag), {}
+    for item in passages if wanted else ():
+        if not (item.row or item.form in TITLES) and shares(wanted, values(item.text[:LONGEST], tag)):
+            found.setdefault(item.bare, item)
+    alone = [x for x in found.values() if not any(o is not x and o.block == x.block and o.start >= x.start and o.end <= x.end for o in found.values())]  # A sentence counts, and not its paragraph as well.
+    return alone[0] if len(alone) == 1 else None
 
 
 def _nearest(passages: Iterable[_Passage], said: str, tag: str, away: Callable[[_Passage], int]) -> _Passage | None:

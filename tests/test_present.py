@@ -497,7 +497,7 @@ class OldLineTests(OldCase):
         return now["text"], now["near"], self.cli("review", "earlier", self.config, "--audit", f"a{number}", code=None)
 
     def test_the_same_subject_in_other_words(self):
-        for name, said, now in (("en/words.md", "A password needs at least 8 characters.", "Choose a password with eight characters or more."), ("ar/words.md", "تحتاج كلمة المرور إلى 8 أحرف على الأقل.", "اختر كلمة مرور لا تقل عن ثمانية أحرف.")):
+        for name, said, now in (("en/words.md", "A password needs at least 8 characters.", "Choose a password with twelve characters or more."), ("ar/words.md", "تحتاج كلمة المرور إلى 8 أحرف على الأقل.", "اختر كلمة مرور لا تقل عن عشرة أحرف.")):
             text, near, console = self.told(f"# W\n\n{now}\n", (3, said), name=name)
             self.assertEqual((text, near), (now, False))
             self.assertIn(f"KazProof found no sentence that is like it. At the old place stands now: “{now}”", console)
@@ -511,7 +511,7 @@ class OldLineTests(OldCase):
 
     def test_a_page_that_became_longer(self):
         """Another old sentence of the page stands further down now, so its lines do not say what they said."""
-        said, stays, fresh = "A password needs at least 8 characters.", "Nobody works at night.", "Choose a password with eight characters or more."
+        said, stays, fresh = "A password needs at least 8 characters.", "Nobody works at night.", "Choose a password with twelve characters or more."
         self.assertEqual(self.told(f"# W\n\n{fresh}\n\n{stays}\n", (3, said), (5, stays))[0], fresh)
         self.assertEqual(self.told(f"# W\n\n{fresh}\n\nA new one.\n\n{stays}\n", (3, said), (5, stays))[0], "")
 
@@ -522,10 +522,81 @@ class OldLineTests(OldCase):
             self.assertEqual(text, "")
             self.assertIn("KazProof found none that is like it", console)
 
+    def test_the_only_sentence_with_the_old_value(self):
+        """It says the same in quite other words. That is an open question and no successor, and a value that stands twice names neither."""
+        for name, said, now in (("en/words.md", "Refunds take 14 days.", "The money is on your account after two weeks."), ("ar/words.md", "انتظر 10 دقائق بعد اللقاح.", "نرجو أن تبقى عندنا عشر دقائق حتى نطمئن عليك.")):
+            with self.subTest(name):
+                text, near, console = self.told(f"# W\n\nOne.\n\n{now}\n", (None, said), name=name)
+                self.assertEqual((text, near), (now, False))
+                self.assertIn("Only this one has the same value and can be the old one in other words", console)
+                self.assertEqual(self.told(f"# W\n\n{now}\n\n{now.rstrip('.')} x.\n", (None, said), name=name)[0], "")
+        for now in ("The money is on your account after 15 days.", "The money is on your account after 14 hours.", "Our 14 shops are open."):
+            self.assertEqual(self.told(f"# W\n\n{now}\n", (None, "Refunds take 14 days."))[0], "")
+
     def test_several_sentences_at_one_line(self):
         """Nobody can say which of them took its place."""
         now = "You pay 6 dinars for a bicycle on the coach. Bicycles travel free on our ferries."
         self.assertEqual(self.told(f"# W\n\n{now}\n", (3, "Your bicycle crosses with you on the ferry for a fee of 5 dinars."))[:2], (now, False))
+
+
+class DecidingTests(OldCase):
+    """An old finding stands beside what the documents that decide say today about the same place. Nothing is judged, and nothing is closed."""
+
+    def setUp(self):
+        super().setUp()
+        self.bring()
+        self.cli("compare", self.config, code=None)
+        self.check()
+
+    def decides(self, number: str) -> tuple | None:
+        found = next(x for x in self.earlier()["findings"] if x["number"] == number)["places"][0]["decides"]
+        self.assertEqual(found, self.seen(number)["earlier"]["decides"])
+        return found and (found["says"], found["old"], [(x["page"]["text"], x["governing"]["text"], x["governing"]["place"]) for x in found["pairs"]])
+
+    def test_each_old_finding(self):
+        said = {k: SAID[k][3] for k in SAID}
+        self.assertEqual(self.decides("F-1"), ("against", True, [(said["F-1"], "A chair can be returned within 21 days.", "policy/rules.md:3")]))
+        self.assertEqual(self.decides("F-2"), ("same", False, [(NOW["F-2"], "A return costs 4 EUR.", "policy/rules.md:5")]))
+        self.assertEqual(self.decides("F-10"), ("same", True, [(said["F-10"], said["F-10"], "policy/rules.md:7")]))
+        self.assertEqual([self.decides(x) for x in ("F-4", "F-5")], [None, None])  # Nothing speaks about these.
+        self.assertEqual({x["number"]: x["status"] for x in self.earlier()["findings"]}, dict.fromkeys(SAID, "open"))
+        told = self.cli("review", "earlier", self.config, "--text", "F-10", code=None)
+        self.assertIn("A document that decides says the same as this sentence. So the earlier audit may be wrong here", told)
+        self.assertIn(f"“{said['F-10']}” (policy/rules.md:7)", told)
+        self.assertIn("A document that decides says something else than this sentence", self.cli("review", "show", self.config, self.of("F-1"), code=None))
+
+    def test_a_part_that_agrees_does_not_speak_for_the_whole_sentence(self):
+        """One of two values is right, and nobody has compared the other one."""
+        said = "We deliver every chair within 5 days, and we store it for 12 months."
+        self.write("help/en/delivery.md", f"# Delivery\n\n{said}\n")
+        claims, findings = rows()
+        self.archive = write(self.base / "two", [{**claims[5], "id": "C-1", "line": 3, "claim": said}], findings[:1], name="two")
+        self.check()
+        self.bring()
+        found = self.earlier("--audit", "two")["findings"][0]["places"][0]
+        self.assertEqual((found["became"], (found["decides"] or {}).get("says")), ("stands", None))
+
+    def test_the_old_mistake_in_other_words(self):
+        """Two sentences of the page have the old value. The one that a document contradicts is named."""
+        now = "You can return a chair for 30 days after you have it."
+        self.write("help/en/returns.md", f"# Returns\n\n{now}\n\nOur letters reach you in 30 days.\n")
+        claims, findings = rows()
+        self.archive = write(self.base / "other", [{**claims[0], "id": "C-1", "line": None, "claim": "The time for sending goods back is 30 days."}], findings[:1], name="other")
+        self.check()
+        self.bring()
+        found = self.earlier("--audit", "other")["findings"][0]["places"][0]
+        self.assertEqual((found["today"]["text"], found["decides"]["says"], [x["page"]["text"] for x in found["decides"]["pairs"]]), ("", "words", [now]))
+        self.assertIn("It can be the old mistake in other words", self.cli("review", "earlier", self.config, "--audit", "other", code=None))
+
+    def test_a_check_without_a_comparison(self):
+        self.shop_without()
+        self.assertIsNone(self.earlier()["findings"][0]["places"][0]["decides"])
+
+    def shop_without(self) -> None:
+        shutil.rmtree(self.base / ".kazproof")
+        self.cli("init", self.config)
+        self.check()
+        self.bring()
 
 
 class LaterPassTests(OldCase):
