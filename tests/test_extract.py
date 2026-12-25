@@ -221,6 +221,12 @@ class QuantityTests(unittest.TestCase):
                 with self.subTest(text):
                     self.assertEqual([*facts(text, tag)[0].per], units)
 
+    def test_how_many_times(self):
+        for text, value in (("It can be changed once.", "eq 1"), ("It works only once.", "eq 1"), ("It can be changed twice.", "eq 2"), ("at most twice", "le 2"), ("The rooms are cleaned twice, once in the morning.", "eq 2 eq 1"), ("once a year", ""), ("twice per day", ""), ("Call at once.", ""), ("twice as fast", ""), ("twice the price", ""), ("once more", ""), ("once you have paid", ""),
+                            ("It was once a factory.", "")):
+            with self.subTest(text):
+                self.assertEqual(" ".join(f"{f.operator} {f.value}" for f in facts(text, "en") if f.unit == "time"), value)
+
     def test_how_often_something_happens(self):
         for tag, table in {
                 "en": {"Backups run every night": "every day", "Runs hourly": "every hour", "every other week": "every 2 weeks", "every second day": "every 2 days", "every second": "every second", "twice a week": "2 times per week",

@@ -58,6 +58,10 @@ _SMALL = "one|two|three|four|five|six|seven|eight|nine|ten"
 _MORE = "faster|slower|quicker|more|less|fewer|higher|lower|better|cheaper|smaller|larger|shorter|longer|increase|decrease|reduction|improvement|drop|growth|gain"
 _MOVED = "reduces?|reduced|cuts?|increases?|increased|improves?|improved|raises?|raised|lowers?|lowered|boosts?|boosted|drops?|dropped|falls?|fell|rises?|rose|grows?|grew|shrinks?|shrank|decreases?|decreased"
 _MAY = r"(?<!\d )(?<!\bin )(?<!\bof )(?<!\bby )(?<!\bsince )(?<!\buntil )(?<!\bfrom )(?<!\bto )(?<!\bearly )(?<!\blate )\bmay\b(?! \d)"  # not the month
+# `Once` as a word for `as soon as`, before a clause or a participle. `Once a year` says how often, and `once.` how many times.
+_SPAN = r"(?:(?:business|working|school|calendar) )?(?:second|minute|hour|day|night|morning|evening|week|weekend|fortnight|month|quarter|season|term|semester|shift|year|decade|lifetime)s?"
+_ONCE = (rf"(?<!\bat )(?<!\bonly )(?<!\bjust )(?<!\bleast )(?<!\bmost )(?<!\beven )once(?! (?:an?|every|each|per) (?:(?:\w+|\d+) )?{_SPAN}\b)(?= (?:you|we|they|he|she|it|i|the|this|that|these|those|your|our|their|its|his|her|all|an?|every|each|both|any|one)\b"
+         rf"| (?:\w+ed|{'|'.join(_PAST)})\b| (?!(?:in|on|for|at|to|and|or|more|again|only|during|within|with|by|too|before|after|from|per)\b)\w+ (?:\w+ )?{_AUXILIARY}\b)")
 _VAGUE = r"(?:before|ever|usual|normal|others?|other \w+|competitors|the competition|any)\b"
 
 # Whatever is more of something than another thing, except words that only look like it. `Newer` is less for an age and more for a version, so nobody can tell.
@@ -136,7 +140,7 @@ EN = register(Language(
     }.items() for w in words.split()}},
     per=r"\bper\b|/|\beach\b", rated=r"per|for each|for every", repeated=r"each|every", briefly=r"an?",
     recurring={"hourly": "hour", "daily": "day", "nightly": "day", "weekly": "week", "monthly": "month", "quarterly": "quarter", "yearly": "year", "annually": "year", "annual": "year"},
-    often={"once": 1, "twice": 2}, moments={"night": "day", "morning": "day", "evening": "day", "weekday": "workday", "weekend": "week", "quarter": "quarter"}, alternate="other|second(?= (?:day|week|month|year))",
+    often={"once": 1, "twice": 2}, tally=rf"(?<!\bat )(?<!\bfor )(?<!\ball )(?!{_ONCE})\b(?:once|twice)\b(?! (?:more|again|too|upon|or twice|as|the|that|this|your|our|its|their|an?|every|each|per|in an?|daily|weekly|monthly)\b)", moments={"night": "day", "morning": "day", "evening": "day", "weekday": "workday", "weekend": "week", "quarter": "quarter"}, alternate="other|second(?= (?:day|week|month|year))",
     parts={"half": 2, "quarter": 4}, partitive=r"(?:of )?an? ",
     weekdays={w: n for n, w in enumerate(_WEEKDAYS)}, weekday=rf"\b(?P<day>{'|'.join(_WEEKDAYS)})s?\b", capital=True,
     morning=r"a\.?\s?m\b\.?|in the morning", evening=r"p\.?\s?m\b\.?|in the (?:afternoon|evening)", night=r"at night", clock=r"(?P<hour>\w+)(?P<more>(?!))?(?P<part>(?!))? o'?clock",
@@ -181,7 +185,7 @@ EN = register(Language(
     neutral=r"\bnot (?:only|just|merely|simply)\b|\bbut also\b|\bno matter\b|\bwhether or not\b|\bno later than\b|\bno more than\b|\bnot more than\b|\bno less than\b|\bnot less than\b|\bno fewer than\b|\bno limits?\b|^\s*no(?=,)|\bnot (?:prohibited|forbidden|banned|disallowed)\b|\bno\.(?=\s*(?:\d|[a-z]{1,5}-?\d))|\b[a-z]{3,} (?<!\bare )(?<!\bwas )(?<!\bhas )(?<!\bwith )(?<!\bwere )(?<!\bhave )(?<!there )no(?= (?:\d{3,}|0\d*)\b(?!-?[a-z]))",
     quantifiers=((r"(?<!-)\bonly\b|\bexclusively\b|\bsolely\b", "only"), (r"\b(?:all|every|each|any|always|everyone|anyone|everybody)\b", "all"),
                  (r"\b(?:some|several|certain|sometimes|many|most|multiple|various|occasionally)\b", "some"), (r"\b(?:none|nobody|no one)\b", "none")),
-    conditions=r"\b(?:(?<!check )(?<!checks )(?<!see )(?<!know )(?<!ask )(?<!asks )(?<!sure )(?<!decide )(?<!determine )(?<!verify )(?<!verifies )(?<!wonder )(?<!as )(?<!even )if|when|whenever|while|provided(?: that)?(?! (?:by|in|for|with|to)\b)|as long as(?! (?:\d+|an?|one|two|three|several) (?:\w+ )?(?:second|minute|hour|day|week|month|year)s?\b)|once|after|before|until|(?<!\bgo )(?<!\bgoes )(?<!\bgoing )(?<!\bdo )(?<!\bstay )(?<!\bstays )(?<!\bremain )(?<!\bremains )without|in case|where)\b",
+    conditions=rf"\b(?:(?<!check )(?<!checks )(?<!see )(?<!know )(?<!ask )(?<!asks )(?<!sure )(?<!decide )(?<!determine )(?<!verify )(?<!verifies )(?<!wonder )(?<!as )(?<!even )if|when|whenever|while|provided(?: that)?(?! (?:by|in|for|with|to)\b)|as long as(?! (?:\d+|an?|one|two|three|several) (?:\w+ )?(?:second|minute|hour|day|week|month|year)s?\b)|{_ONCE}|after|before|until|(?<!\bgo )(?<!\bgoes )(?<!\bgoing )(?<!\bdo )(?<!\bstay )(?<!\bstays )(?<!\bremain )(?<!\bremains )without|in case|where)\b",
     exceptions=r"\b(?:except(?: for| when| if| that| on| in)?|unless|excluding|other than|apart from|but not|with the exception of)\b",
     names_thing=r"except(?: for)?|excluding|other than|apart from|with the exception of|without",
     separator=r"\s*;\s*|,?\s+(?:and|but|while|whereas)\s+|,\s+",
@@ -317,7 +321,7 @@ EN = register(Language(
     obliges=r"\b(?:must|shall|ha(?:ve|s) to|mandatory|obligatory|compulsory|(?:is|are|be|was|were)(?: \w+ly)? required(?! by)|needs? to|obliged)\b(?! not)",
     restricts=r"\b(?:just|merely|limited|restricted to|reserved for|nothing but|alone|sole|solely|exclusive(?:ly)?|\w+-only)\b",
     plurals=("one", "other"), counts={"one": 1, "other": 2}, grammar=check,
-    relations=(("except", r"except(?: for| when| if| that| on| in)?|excluding|other than|apart from|but not|with the exception of"), ("before", r"before|prior to|ahead of|earlier than"), ("after", r"after|following|once"), ("until", r"until|till"),
+    relations=(("except", r"except(?: for| when| if| that| on| in)?|excluding|other than|apart from|but not|with the exception of"), ("before", r"before|prior to|ahead of|earlier than"), ("after", rf"after|following|{_ONCE}"), ("until", r"until|till"),
                ("from", r"from|since|as of|starting(?: with| on| from)?"), ("during", r"during|while|throughout"), ("unless", r"unless"), ("if", r"if|provided(?: that)?|as long as|in case"), ("without", r"without"), ("with", r"with|using"), ("including", r"including"),
                ("into", r"into"), ("out", r"out of"), ("to", r"to"), ("above", r"above"), ("below", r"below|beneath"), ("inside", r"inside"), ("outside", r"outside(?: of)?"), ("at", r"when|whenever|on|at|upon")),
     states=rf"(?<![\w-]){_BEING} (?P<state>open|closed|shut|locked|unlocked|visible|hidden|public|private|automatic|manual|temporary|permanent|empty|full|internal|external)(?![\w-])|(?<![\w-])(?P<way>automatically|manually|by hand|temporarily|permanently|publicly|privately)(?![\w-])",

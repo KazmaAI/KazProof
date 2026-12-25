@@ -122,6 +122,7 @@ class Language:
     briefly: str = r"(?!)"  # the same directly behind the amount and only for a time, as in `twice a day`
     recurring: Mapping[str, str] = field(default_factory=dict)  # `monthly` and its like
     often: Mapping[str, int] = field(default_factory=dict)  # `once` and `twice`
+    tally: str = r"(?!)"  # one of them that counts the times and tells no rhythm, as in `it works once`
     moments: Mapping[str, str] = field(default_factory=dict)  # what comes again with a unit, such as the night with every day
     alternate: str = r"(?!)"  # `every other week`
     parts: Mapping[str, int] = field(default_factory=dict)  # `half` and `quarter` of a unit

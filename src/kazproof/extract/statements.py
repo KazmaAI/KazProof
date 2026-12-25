@@ -14,7 +14,7 @@ import re
 from . import commands
 from .documents import VERSION as DOCUMENTS
 from .languages import Language, folded, language, supported
-from .quantities import PRICE, Fact, facts, label
+from .quantities import PRICE, Fact, facts, label, rhythms
 from .regions import PROSE, Block, Document
 from .text import squash
 
@@ -25,6 +25,8 @@ _END = re.compile(r"(?<![.!?؟。！？])[.!?؟。！？]+[\"'\u201d\u2019\u00bb
 _OPEN = {"(": ")", "[": "]", "«": "»", "\u201c": "\u201d", '"': '"'}
 _NUMBERED = re.compile(r"[^\W\d_][^:=\d]*\s\d[\d.]*")  # a heading that ends with a bare number
 _TOKEN = re.compile(r"[^\W_](?:[^\W_]|['\u2019\u0300-\u036f\u064b-\u065f\u0670](?=\w)|[\u064b-\u065f\u0670])*")
+_IDENT = re.compile(r"[A-Z]{0,5}-?\d")
+_UNIT = re.compile(r"[\u00b0\u00ba\d][ \u00a0]?[A-Z]$")  # `8 °C`, `5 V` and `10 A`, where the letter is no name
 _CODE = re.compile(r"(?<![\w-])--?[A-Za-z][\w-]*|\b[a-z][a-z0-9]*(?:[._][a-z0-9]+)+\b|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b")
 _YES = {"yes", "no", "نعم", "لا"}
 INTERFACE = ("label", "alt", "caption", "title", "description")
@@ -157,7 +159,7 @@ def sentences(text: str, pack: Language, protected: Iterable[tuple[int, int]] = 
         if text[first] == ".":
             word = _before(text, first)
             name = folded(word)[0] if word else ""
-            if name in pack.abbreviations and not (name == "no" and not after.isdigit()) or len(name) == 1 and name.isalpha() and word.isupper() or name and not name.isascii() and re.fullmatch(r"(?:[^\W\d_]\.)+[^\W\d_]", name) or after.islower() and not code:
+            if name in pack.abbreviations and not (name == "no" and not _IDENT.match(text, behind)) or len(name) == 1 and name.isalpha() and word.isupper() and not _UNIT.search(text, max(0, first - 4), first) or name and not name.isascii() and re.fullmatch(r"(?:[^\W\d_]\.)+[^\W\d_]", name) or after.islower() and not code:
                 if after:
                     continue
             if _STEP.fullmatch(text, start, first) and after:
@@ -303,7 +305,8 @@ def _measure(earlier: Statement, part: _Clause) -> str:
 def _segments(clause: _Clause, start: int, end: int, phrases: list[tuple[int, int, str]]) -> list[tuple[int, int]]:
     """Independent assertions inside the main clause. When in doubt, the clause stays whole."""
     pack, text = clause.pack, clause.text
-    cuts = [(a, b) for a, b in clause.find(pack.separator) if start < a and b < end and not any(a < x < b or x < a < y for x, y, _ in phrases)
+    ranges = [f for f in facts(text, pack.tag) if f.high is not None]  # `Between 2 °C and 8 °C` is one value.
+    cuts = [(a, b) for a, b in clause.find(pack.separator) if start < a and b < end and not any(a < x < b or x < a < y for x, y, _ in phrases) and not any(f.start < a < f.end for f in ranges)
             and not (text[a:b].strip() == "," and text[a - 1].isdigit() and text[b].isdigit())]
     pieces, at = [], start
     for a, b in cuts:
@@ -466,7 +469,7 @@ def analyse(text: str, tag: str, *, form: str = "paragraph", protected: Iterable
     if verb is None and not signals[2] and phrases and not start:  # A fragment such as "Except on Sundays."
         verb = _verbal(clause)
     disposition, why = _classify(clause if not start else main, form, ordered=ordered, verb=verb, signals=signals, qualified=bool(phrases),
-                                 values=any(f.kind != "version" for f in facts(text, tag)), codes=bool(codes), lead=lead)
+                                 values=any(f.kind != "version" for f in facts(text, tag)) or form not in INTERFACE and bool(rhythms(text, tag)), codes=bool(codes), lead=lead)
     conditions = tuple(squash(text[a:b]) for a, b, kind in phrases if kind == "condition")
     exceptions = tuple(squash(text[a:b]) for a, b, kind in phrases if kind == "exception")
     if disposition == "narrative":

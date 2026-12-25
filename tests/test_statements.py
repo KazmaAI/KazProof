@@ -177,6 +177,26 @@ class MeaningTests(unittest.TestCase):
                     item = analyse(text, tag)
                     self.assertEqual((item.polarity, item.modality == "must_not" and polarity == "positive"), (polarity, False))
 
+    def test_once_a_year_is_no_condition(self):
+        for text, condition in (("We practise the evacuation once a year.", None), ("Read it once a day and write it down.", None), ("Rooms are cleaned once per shift.", None), ("It can be changed once.", None), ("It works only once.", None), ("Count the shelf once more.", None), ("Call at once, at any time.", None),
+                                ("The link works once and only for an hour.", None), ("Tax is rounded once on the total.", None), ("Once a week we meet.", None), ("Once every hour it saves.", None),
+                                ("Once you have paid, we send it.", "Once you have paid"), ("We send it once the order is sent.", "once the order is sent"), ("We send it once a request is approved.", "once a request is approved"), ("Once payment is received, we ship.", "Once payment is received"),
+                                ("Once opened, the milk keeps for 3 days.", "Once opened"), ("It starts once every member has agreed.", "once every member has agreed")):
+            with self.subTest(text):
+                self.assertEqual(analyse(text, "en").conditions, (condition,) if condition else ())
+
+        self.assertEqual([analyse("We practise the evacuation once a year.", "en", form=x).disposition for x in ("paragraph", "label")], ["checkable", "narrative"])
+
+    def test_a_range_is_no_two_assertions(self):
+        self.assertEqual(analyse("Vaccines are kept between 2 °C and 8 °C.", "en").parts, ())
+        self.assertEqual(len(analyse("Vaccines are kept for 2 days and drugs for 8 days.", "en").parts), 2)
+
+    def test_a_sentence_ends_behind_a_unit_of_one_letter(self):
+        for text, tag, pieces in (("Keep it at 2 to 8 °C. Do not freeze it.", "en", 2), ("Up to 46 °F. It is cold.", "en", 2), ("Use 5 V. Do not use more.", "en", 2), ("A fuse of 10 A. Never bridge it.", "en", 2), ("Ask J. Smith about it.", "en", 1), ("It is sold in the U.S. and here.", "en", 1), ("Take vitamin C. difficile is a germ.", "en", 1),
+                                  ("احفظه في حرارة 8 °م. لا تجمده.", "ar", 2), ("Approval no. HC-12 is valid. It ends soon.", "en", 2), ("Is it open? No. It is closed.", "en", 3)):
+            with self.subTest(text):
+                self.assertEqual(len(sentences(text, language(tag))), pieces, [text[a:b] for a, b in sentences(text, language(tag))])
+
     def test_the_answer_behind_an_arabic_condition(self):
         item = analyse("إذا وصلت حافلتك متأخرة 60 دقيقة على الأقل فإننا نرد إليك نصف الثمن.", "ar")
         self.assertEqual(item.conditions, ("إذا وصلت حافلتك متأخرة 60 دقيقة على الأقل",))
