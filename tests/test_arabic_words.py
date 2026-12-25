@@ -222,6 +222,8 @@ def written(path: str, code: str | None = None) -> set[str]:
             name = getattr(node.func, "id", getattr(node.func, "attr", ""))
             if name in TOLD and (name != "replace" or path == "extract/statements.py"):
                 given = [*node.args, *(k.value for k in node.keywords)]
+            elif name == "each":  # What long work does now.
+                given = [named.get(x.id, x) if isinstance(x, ast.Name) else x for x in node.args[1:2]]
             elif name in ("append", "add") and isinstance(node.func, ast.Attribute) and getattr(node.func.value, "attr", getattr(node.func.value, "id", "")) in COLLECTED:
                 given = node.args
             else:

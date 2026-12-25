@@ -27,6 +27,7 @@ from .meanwhile import untouched
 from .outcome import Outcome, count, unread_line
 from .policy import moment_of, policy_digest
 from .reader import quick
+from .waiting import each
 from .workspace import open_store
 
 BATCH = 1000
@@ -83,7 +84,7 @@ def _passages(store: Store, project: Project, name: str, glossary: Glossary, fol
     if recorded:
         followed_.add(name)
     lost = _lost(store, recorded)
-    for item in items:
+    for item in each(items, f"Collecting the statements of {name}"):
         if item.id in lost:
             continue
         claim = store.get(item.claim)

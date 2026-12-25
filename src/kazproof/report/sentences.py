@@ -294,6 +294,12 @@ REFUSALS = {
 # Reasons that the program writes into the history and beside findings -------------------------------------------------
 REASONS = {
     "What decides between two languages": "أُعيد النظر في اللغتين مقارنةً بالمستند المرجعي",
+    "Somebody gave the answer for an equal pair": "أُجيب من قبل عن عبارتين مطابقتين",
+    # What long work does now
+    "Reading the pages of {name}": "تُقرأ صفحات المصدر «{0}»", "Collecting the statements of {name}": "تُجمع عبارات المصدر «{0}»", "Comparing the documents with those that decide": "تُقارن المستندات بالمستندات المرجعية",
+    "Comparing the documents with each other": "تُقارن المستندات بعضها ببعض", "Looking for the pages that belong together": "يُبحث عن الصفحات المتقابلة", "Checking every statement and every pair of pages": "تُفحص كل العبارات وكل الصفحات المتقابلة",
+    "Putting the report together": "يُعدّ التقرير", "Writing the report": "يُكتب التقرير",
+    # What was stored
     "Evaluated at {day}": "قُيّمت المستندات على أساس {0}", "Compared at {day}": "قورنت المستندات على أساس {0}", "Configured sources": "مصادر المشروع",
     "Read {n} pages of {name}": "قُرئت صفحات من المصدر «{1}»، وعددها: {0}", "Editions of {name}": "نسخ المصدر «{0}»", "Captured {name}": "قُرئ المصدر «{0}»", "Captured {name} with the permissions {at}": "قُرئ المصدر «{0}» حسب ملف الأذونات {1}", "{name} could not be read": "تعذّرت قراءة المصدر «{0}»",
     "Exceptions that ended before {day}": "استثناءات انتهت قبل {0}", "Statements that nobody makes any more": "عبارات لم تعد في أي مستند", "Statements about {x}": "عبارات عن {0}", "Pages of {name}": "صفحات {0}", "Pages that are no longer compared": "صفحات لم تعد تُقارن",

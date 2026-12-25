@@ -16,6 +16,7 @@ from ..project import Project
 from ..storage.store import Store
 from .capture import current_view, latest_snapshot, source_record
 from .outcome import count
+from .waiting import each
 
 OPERATION = "pair"
 BATCH = 1000
@@ -120,7 +121,7 @@ def refresh(store: Store, project: Project, *, actor: str) -> Paired:
     seen: set[str] = set()
     for start in range(0, len(wanted), BATCH):
         with store.change(OPERATION, actor=actor, reason=f"Pages of {', '.join(s.id for s in wanted_specs)}") as change:
-            for pair in wanted[start:start + BATCH]:
+            for pair in each(wanted[start:start + BATCH], "Looking for the pages that belong together", start, len(wanted)):
                 claim, occurrence, selector, binding = _records(store, pair)
                 saved = change.save(claim)
                 change.save(replace(occurrence, claim=saved.ref))

@@ -22,6 +22,7 @@ from ..storage.store import Change, Clock, Store, system_clock
 from .capture import current_view, pick, source_record
 from .following import by_page, followed
 from .outcome import Outcome, count
+from .waiting import each
 from .workspace import open_store
 
 PAGES = 100  # pages in one event, so an interrupted run repeats little
@@ -278,7 +279,7 @@ def refresh(store: Store, project: Project, sources: Iterable[str], *, actor: st
             if not batch and not gone:
                 break
             with store.change("extract", actor=actor, reason=f"Read {len(batch)} pages of {source.partition(':')[2]}") as change:
-                for path, former, key in batch:
+                for path, former, key in each(batch, f"Reading the pages of {source.partition(':')[2]}", start, len(work)):
                     writer = PageWriter(store, change, view, path, report, recorded.get(path, ()))
                     language = view.entries[path].language or project.languages[0]
                     try:

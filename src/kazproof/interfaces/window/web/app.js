@@ -248,7 +248,7 @@ function draw() {
     box.classList.toggle("waits", told.state === "waiting");
     if (some) { share.max = told.whole; share.value = told.done; }
     time.textContent = stopping ? app.t("app.stopping") : told.state === "waiting" ? app.t("app.waiting") : [app.t("app.since", { time: app.lasting(told.seconds) }), some ? app.t("app.share", { done: app.number(told.done), whole: app.number(told.whole) }) : told.steps ? app.t("app.stored", { steps: app.number(told.steps) }) : ""].filter(Boolean).join(" · ");
-    last.textContent = told.last ? app.t(told.steps ? "app.laststep" : "app.now", { step: parts.sentence(told.last) }) : told.seconds > 20 ? app.t("app.goon") : "";
+    last.textContent = told.last ? app.t(told.steps && !told.now ? "app.laststep" : "app.now", { step: parts.sentence(told.last) }) : told.seconds > 20 ? app.t("app.goon") : "";
     stop.disabled = Boolean(stopping);
   }
 }

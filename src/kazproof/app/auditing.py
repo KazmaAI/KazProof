@@ -28,7 +28,7 @@ from .pairs import captured, not_compared
 from .policy import moment_of, policy_digest, rule_wire
 from .reader import quick
 from .tracing import title
-from .waiting import stopped
+from .waiting import each, stopped
 from .workspace import open_store
 
 BATCH = 1000
@@ -165,7 +165,7 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
         if cancelled():
             raise Cancelled(f"stopped after {run.cursor} of {len(idents)} statements, repeat the command to continue")
         batch = idents[start:start + BATCH]
-        items = [a for ident in batch for a in worker.assess(ident)]
+        items = [a for ident in each(batch, "Checking every statement and every pair of pages", start, len(idents)) for a in worker.assess(ident)]
         changed = [row for item in items if (row := reporter.row(item)) is not None] if reporter else []
         total += len(items)
         with store.change(operation, actor=actor, reason=f"Evaluated at {moment}") as change:

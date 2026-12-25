@@ -8,6 +8,7 @@ from decimal import Decimal
 from itertools import groupby
 import re
 
+from ..domain.pace import each
 from ..domain.scope import ANY, Scope
 from ..extract.languages import folded, language
 from ..extract.quantities import UNITS, WEEKDAYS, Fact, convert, named, opposed, pace, rhythms, same_clock, told_rate, told_side
@@ -491,7 +492,7 @@ def match(governing: Iterable[Passage], others: Iterable[Passage], moment: str, 
     present = [p for p in mine if p.id not in known]
     now, before = Index(present, theirs), Index(past, theirs)
     used: dict[str, list[Relation]] = defaultdict(list)
-    for other in theirs:
+    for other in each(theirs, "Comparing the documents with those that decide"):
         at = _time(other.scope, moment)
         current, later = [], []
         excluded = 0
@@ -651,7 +652,7 @@ def peers(passages: Iterable[Passage], moment: str, beside: Iterable[Passage] = 
         around[passage.at[:2]].append(passage)
     current = [p for p in passages if p.state == "current" and p.scope.effective(moment)]
     index, result, seen = Index(current), [], set()
-    for passage in index.passages:
+    for passage in each(index.passages, "Comparing the documents with each other"):
         for score, near in index.nearest(passage, least=SURE):
             pair = tuple(sorted((passage.id, near.id)))
             if pair in seen or near.section == passage.section and passage.form == near.form == "cell":
