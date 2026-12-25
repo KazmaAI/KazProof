@@ -53,6 +53,7 @@ class Result:
     uncovered: list[Passage] = field(default_factory=list)  # governing statements about subjects that no page mentions
     skipped: Counter[str] = field(default_factory=Counter)  # reasons why passages were not compared
     duplicates: list[tuple[Passage, ...]] = field(default_factory=list)
+    clashes: list[Relation] = field(default_factory=list)  # two governing statements that disagree, found because a page repeats one of them
 
 
 # Two statements ------------------------------------------------------------------------------------------------
@@ -135,6 +136,11 @@ def _bounds(governing: Passage, other: Passage) -> bool:
     return mine[0].value == theirs[0].value and {*governing.measures, *other.measures} <= {"date", "period"} if opposed(mine[0], theirs[0]) else True
 
 
+def _counts(passage: Passage, fact: Fact) -> str | None:
+    """The word for what a plain number counts."""
+    return next((name for name, x in passage.amounts.items() if x == fact), None)
+
+
 def _values(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
     """Values are paired by kind of unit. Several of a kind are paired in the order of the text."""
     result = []
@@ -155,6 +161,8 @@ def _values(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
         mine, theirs = left.get(family, []), right.get(family, [])
         if (not mine or not theirs) and family.startswith("count:") and family != "count:" and len(mine or theirs) == 1:
             plain = (right if mine else left).get("count:", [])  # `5 retries` and `retried 5 times`
+            if len(plain) == 1 and (named_ := _counts(other if mine else governing, plain[0])) and named_ not in (governing if mine else other).words:
+                plain = []  # `4 dinars` are no answer to `3 times`.
             if len(plain) == 1:
                 if plain[0].value != (mine or theirs)[0].value:
                     result.append(("conflict", Difference("value", _tell((mine or plain)[0]), _tell((theirs or plain)[0]))))
@@ -175,6 +183,8 @@ def _values(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
             mine, theirs = sorted(mine, key=lambda f: f.per), sorted(theirs, key=lambda f: f.per)
         for a, b in zip(mine, theirs):
             state, aspect = _value(a, b)
+            if state == "conflict" and a.unit is None and b.unit is None and _counts(governing, a) and _counts(other, b) and _counts(governing, a) not in other.words and _counts(other, b) not in governing.words:
+                state = "unclear"  # `5 bicycles` and `6 suitcases`.
             if state == "bound" and other.form == "cell" and b.operator == "eq" and b.high is None and a.value == b.value:
                 state = "equal"  # A table states a limit without the words around it.
             if state != "equal":
@@ -640,6 +650,28 @@ def _misses(governing: Passage, other: Passage) -> tuple[int, float]:
     return (0 if not theirs or days & theirs else 1 if not days else 2), round(sum(other.words[w] for w in _left(other, governing)), 2)
 
 
+def _fits(relation: Relation) -> bool:
+    """Whether the page states a value and this governing statement has it."""
+    stated = [f for f in _everything(relation.other) if f.kind != "version"]
+    known = _everything(relation.governing)
+    return bool(stated) and all(any(_answered(f, x) for x in known) for f in stated) and not any(d.aspect in ("value", "rate", "polarity") and d.governing and d.other for d in relation.differences)
+
+
+def _rival(best: Relation, found: Sequence[Relation], index: Index, around: Mapping[tuple[str, str], Sequence[Passage]]) -> tuple[Relation, Relation] | None:
+    """Another governing statement about the same thing that says the opposite about the page, and how both of them differ. Then nobody may accuse the page or call it right, because the documents that decide have to agree first."""
+    agreed = best.kind in ("same", "agrees")
+    if not best.other.values or not agreed and not any(d.aspect in ("value", "rate", "date", "currency") and d.governing and d.other for d in best.differences):
+        return None
+    for near in sorted(found, key=lambda x: (-x.score, x.governing.at)):
+        if near.governing.id == best.governing.id or _fits(near) == agreed or near.governing.scope.applies_to(best.governing.scope).state == "no":
+            continue
+        one, far = sorted((best.governing, near.governing), key=lambda p: p.at)
+        clash = _disagree(one, far, round(index.score(one, far), 6), index.series)
+        if clash is not None and any(d.aspect in ("value", "rate", "date", "currency") for d in clash.differences) and not any(_narrower(a, b, around) for a, b in ((one, far), (far, one))):
+            return near, clash
+    return None
+
+
 def match(governing: Iterable[Passage], others: Iterable[Passage], moment: str, *, least: float = NEAR) -> Result:
     """Compare each statement with the governing statements that hold for it at that time."""
     result = Result()
@@ -658,6 +690,9 @@ def match(governing: Iterable[Passage], others: Iterable[Passage], moment: str, 
     present = [p for p in mine if p.id not in known]
     now, before = Index(present, theirs), Index(past, theirs)
     used: dict[str, list[Relation]] = defaultdict(list)
+    around: dict[tuple[str, str], list[Passage]] = defaultdict(list)
+    for passage in present:
+        around[passage.at[:2]].append(passage)
     for other in theirs:
         at = _time(other.scope, moment)
         current, later = [], []
@@ -672,6 +707,14 @@ def match(governing: Iterable[Passage], others: Iterable[Passage], moment: str, 
         for known in (best, soon):
             if known is not None:
                 used[known.governing.id].append(known)
+        if best is not None and best.governing is not None and (rival := _rival(best, current, now, around)):
+            rival, clash = rival
+            if not any((x.governing.id, x.other.id) == (clash.governing.id, clash.other.id) for x in result.clashes):
+                result.clashes.append(clash)
+            best = replace(best, kind="unclear", also=rival.governing, differences=(*best.differences, *rival.differences, Difference("scope", "two statements that decide disagree", ""))[:6])
+            if used[best.governing.id]:
+                used[best.governing.id][-1] = best
+            used[rival.governing.id].append(best)
         old = _settle([x for s, p in before.nearest(other, least=SURE) if p.scope.applies_to(other.scope).state != "no" and (x := relate(p, other, s)).kind != "apart"], other)
         if old is not None and old.kind in ("same", "agrees", "qualifier") and (best is None and soon is None or best is not None and best.kind == "conflict"):
             fresh = best or old
@@ -814,6 +857,12 @@ def _past(passage: Passage) -> bool:
     return re.search(language(passage.tag).measures.past, folded(passage.main)[0]) is not None
 
 
+def _around(passage: Passage, names: Iterable[str]) -> list[str]:
+    """The words of a sentence in their order, without its values and these names."""
+    names = frozenset(names)
+    return [w for w in re.findall(r"[^\W\d_]+", folded(unvalued(passage.text, passage.tag))[0]) if concepts(w, passage.tag)[0].isdisjoint(names)]
+
+
 def _likely(index: Index, one: Passage, other: Passage) -> float:
     """How alike two sentences are that stand on pages about the same thing, or zero if they measure nothing in common and share few words."""
     if one.values and other.values and not one.denied and not other.denied and set(one.measures).isdisjoint(other.measures):
@@ -838,7 +887,7 @@ def _disagree(first: Passage, second: Passage, score: float, series: Series) -> 
         return None
     relation = replace(relation, score=score)
     mine, theirs = (((_left(a, b) & a.named) | _conditioned(a, b)) - GENERAL for a, b in ((first, second), (second, first)))
-    named = [{w for w in a.named - b.words.keys() - GENERAL - a.light if a.words[w] > 0.4} for a, b in ((first, second), (second, first))]  # Without the headings, which can name all the districts.
+    named = [a.named - b.words.keys() - GENERAL - a.light for a, b in ((first, second), (second, first))]  # Without the headings, which can name all the districts.
     mixed = (first.form == "cell") != (second.form == "cell")
     if sure and score >= 0.75 and not (first.alone(second) and second.alone(first) or all(named)) and not (mixed and (mine or theirs)):
         return relation
@@ -848,15 +897,16 @@ def _disagree(first: Passage, second: Passage, score: float, series: Series) -> 
         return None
     if sure and score >= SURE and not (mine and theirs or all(named)):
         return relation
-    if series.differ(*named):
-        return None
+    if series.differ(*named) or all(named) and _around(first, named[0]) == _around(second, named[1]):
+        return None  # The same words around another name: `on coaches 2 suitcases are free` and `on ferries 3 suitcases are free`.
     told = replace(relation, differences=(*relation.differences, Difference("wording", ", ".join(sorted(mine)), ", ".join(sorted(theirs))))) if mine or theirs else relation
     if (first.named & second.named) - GENERAL and first.measures == second.measures and len(first.values) == len(second.values) > 1 and any(_answered(a, b) for a, b in zip(first.values, second.values)):
         return told  # `Opens at 8:15 and closes at 17:15` and `is there from 10:15 to 17:15`.
     if score < NEAR:
         return None
     units = [{f.unit for f in p.values if f.family.startswith("count:") and f.unit} for p in (first, second)]
-    if not (units[0] & units[1] or (first.amounts.keys() | second.amounts.keys()) & first.named & second.named) or max(len(mine), len(theirs)) > 3 or (mine or theirs) and len((first.named & second.named) - GENERAL) < 2:
+    nouns = [{name for f in p.values if (name := _counts(p, f))} or {name for name in p.amounts} for p in (first, second)]
+    if not (units[0] & units[1] or all(nouns) and nouns[0] <= second.words.keys() and nouns[1] <= first.words.keys()) or max(len(mine), len(theirs)) > 3 or (mine or theirs) and len((first.named & second.named) - GENERAL) < 2:
         return None
     return told
 

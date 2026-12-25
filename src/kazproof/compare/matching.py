@@ -345,7 +345,7 @@ class Passage:
             (acts if act else names).update(concepts(word, self.tag)[0])
         for phrase in (*self.conditions, *self.exceptions):
             names |= concepts(unvalued(phrase, self.tag), self.tag)[0]
-        return frozenset(w for w in self.words if not w.startswith("unit:") and (w not in acts or w in names)) - _spans()
+        return frozenset(w for w in self.words if not w.startswith("unit:") and (w not in acts or w in names or w in self.proper)) - _spans()
 
     @cached_property
     def home(self) -> frozenset[str]:
