@@ -93,6 +93,20 @@ class ProposalTests(ComparingCase):
         self.page("data", ["We keep invoices for 9 years.", "The office has 12 rooms."])
         self.assertEqual([state()[k] for k in ("unlinked", "agreeing", "differing")], [1, 0, 0])
 
+    def test_one_answer_for_many_leaves_out_what_another_document_contradicts(self):
+        """With two rules a statement can agree with one document that decides and differ from another one."""
+        self.write("contract/a.md", "---\neffective_from: 2027-01-01\n---\n# Contract\n\nInvoices are kept for 10 years.\n")
+        self.configure(source_toml("policy", role="obligation", extra='approval = "approved"'), source_toml("contract", role="obligation", extra='approval = "approved"'), source_toml("help"),
+                       rules=rule_toml("policy", "obligation", "all", ["policy"], ["help"], True) + rule_toml("contract", "obligation", "all", ["contract"], ["help"], True))
+        self.compared()
+        self.result("audit", self.config, code=None)
+        listed = [x["agrees_with"]["comparison"] for x in self.result("statements", self.config, "--lacking", "agrees")["statements"]]
+        told = self.cli("review", "accept", self.config, "--relation", "same", "--relation", "agrees", "--reason", "the same", "--actor", "rana")
+        self.assertIn("another document that decides says something else: 1", told)
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            self.assertEqual({c.id for c in store.heads("comparison") if c.status == "accepted"}, set(listed))
+        self.assertEqual(len(listed), 2)
+
     def test_a_contradiction_comes_before_what_is_only_unclear(self):
         """By place alone it would be the last one."""
         self.write("help/access.md", "# Access\n\nCustomers can export their data at any time if they pay for it.\n")

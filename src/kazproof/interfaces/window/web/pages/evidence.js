@@ -9,8 +9,8 @@ const NEEDS = ["checkable", "procedure"];
 // The list. `kit` holds what the page `review` offers: addresses, the card about changes since the last check, and small parts.
 export async function lacking(root, app, chosen, kit) {
   const t = app.t, what = LACKS.includes(chosen.lack) ? chosen.lack : "evidence", notes = el("div");
-  const count = async (x) => (await app.ask("review.lacking", { project: app.project, what: x, limit: 1 })).result.total;
-  let counts, answer;
+  let counts, answer, left = 0; // agreements that nobody confirmed. Those that somebody confirmed stay in the list until the next check.
+  const count = async (x) => { const { total, confirmed = 0 } = (await app.ask("review.lacking", { project: app.project, what: x, limit: 1 })).result; if (x === "agrees") left = total - confirmed; return total; };
   try { [counts, answer] = await Promise.all([Promise.all(LACKS.map(count)), app.ask("review.list", { project: app.project, limit: 0 })]); }
   catch (problem) {
     if (!problem.message.includes("kazproof init")) throw problem;
@@ -19,12 +19,12 @@ export async function lacking(root, app, chosen, kit) {
   const words = input(chosen.find ?? "", { type: "search", dir: "auto", maxlength: 200, on: { input: () => { clearTimeout(pause); pause = setTimeout(() => { chosen.find = words.value.trim(); history.replaceState(history.state, "", `/#${kit.lackAt(app, { ...chosen, lack: what })}`); list.again(0); }, 250); } } });
   let pause;
   const load = async (skip, limit) => { const { statements, total } = (await app.ask("review.lacking", { project: app.project, what, find: words.value.trim(), skip, limit })).result; return { rows: statements, total }; };
-  const one = (x, at) => el("div", { class: "review-line" }, el("div", { class: "row" }, tag(t(`review.sort.${x.disposition}`), "low"), what === "evidence" && x.evidence ? tag(t("review.lack.named"), "good") : null),
+  const one = (x, at) => el("div", { class: "review-line" }, el("div", { class: "row" }, tag(t(`review.sort.${x.disposition}`), "low"), what === "evidence" && x.evidence ? tag(t("review.lack.named"), "good") : x.agrees_with?.confirmed ? tag(t("review.lack.agrees.confirmed"), "good") : null),
     el("a", { class: "review-open", href: `#${kit.pieceAt(app, x.agrees_with?.comparison ?? x.occurrence, { lack: what, at: String(at), find: words.value.trim() })}` }, kit.words(kit.clip(x.text))),
     x.agrees_with ? el("p", {}, el("span", { class: "muted" }, t("review.lack.agrees.with")), " ", kit.words(kit.clip(x.agrees_with.text)), " ", kit.path(`${x.agrees_with.source}/${x.agrees_with.path}${x.agrees_with.line ? `:${x.agrees_with.line}` : ""}`)) : null,
     el("p", { class: "muted" }, kit.path(`${x.source}/${x.path}${x.line ? `:${x.line}` : x.at ? ` ${x.at}` : ""}`)));
   async function all() { // One answer for many. What each of them agrees with stands in the list below.
-    const said = await prompt(t("review.lack.agrees.all"), [t("review.lack.agrees.ask", { count: app.number(counts[LACKS.indexOf("agrees")]) })], [{ name: "reason", label: t("review.reason"), hint: t("review.reason.about"), needed: true, area: true }], t("review.lack.agrees.all"), t("review.cancel"));
+    const said = await prompt(t("review.lack.agrees.all"), [t("review.lack.agrees.ask", { count: app.number(left) })], [{ name: "reason", label: t("review.reason"), hint: t("review.reason.about"), needed: true, area: true }], t("review.lack.agrees.all"), t("review.cancel"));
     if (!said || !(await kit.named(app))) return;
     await app.start("review.agree", { project: app.project, reason: said.reason }, { title: t("review.saving"), quiet: true });
     app.say(t("review.lack.agrees.done"));
@@ -33,7 +33,7 @@ export async function lacking(root, app, chosen, kit) {
   const list = paged({ load, draw: one, size: SIZE, label: t("review.lack"), none: () => (words.value.trim() ? empty(t("review.nofit"), t("review.lack.nofit")) : empty(t(`review.lack.${what}.none`), t("review.lack.none.about"), to(t("review.overview"), `/project/${app.project}`))) });
   notes.replaceChildren(...kit.stale(app, answer, () => app.go(kit.lackAt(app, { lack: what }))));
   root.append(el("nav", { class: "review-way" }, to([icon("back", { turns: true }), t("review.list")], `/project/${app.project}/review`)), title(t(what === "evidence" ? "review.lack" : `review.lack.${what}`)), notes,
-    tabs(t("review.lack"), LACKS.map((x, n) => [`${t(`review.lack.${x}`)} (${app.number(counts[n])})`, kit.lackAt(app, { lack: x }), x === what])), text(t(`review.lack.${what}.about`)), what === "agrees" && counts[LACKS.indexOf(what)] ? el("div", { class: "row" }, button(t("review.lack.agrees.all"), app.attempt(all), { class: "primary" })) : "",
+    tabs(t("review.lack"), LACKS.map((x, n) => [`${t(`review.lack.${x}`)} (${app.number(counts[n])})`, kit.lackAt(app, { lack: x }), x === what])), text(t(`review.lack.${what}.about`)), what === "agrees" && left ? el("div", { class: "row" }, button(t("review.lack.agrees.all"), app.attempt(all), { class: "primary" })) : "",
     el("div", { role: "search", class: "filters" }, el("label", {}, el("span", {}, t("review.filter.text")), words)), list);
   await list.ready;
 }

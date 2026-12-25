@@ -6,7 +6,7 @@ from dataclasses import replace
 import re
 from typing import Any
 
-from ....app import auditing, comparing
+from ....app import auditing
 from ....app.outcome import Outcome
 from ....app.searching import KINDS, STATES
 from ....app.showing import SORTS, VERDICTS
@@ -61,10 +61,13 @@ def _lacking(context: Context, given: Mapping[str, Any]) -> Outcome:
 
 
 def _agree(context: Context, given: Mapping[str, Any]) -> Outcome:
-    """One answer for every statement that a document that decides repeats. What differs is never among them."""
+    """One answer for every statement of the list, and for nothing that does not stand in it. What differs from another document that decides is never among them."""
     if not context.home.person:
         raise InvalidInput("say who you are first, the history keeps the name with every answer")
-    return context.run("review", "accept", PROJECT, *(option("--relation", x) for x in comparing.AGREES), option("--reason", given["reason"]), option("--actor", context.actor))
+    listed = [x for x in context.run("statements", PROJECT, option("--lacking", "agrees")).result["statements"] if not x["agrees_with"]["confirmed"]]
+    if not listed:
+        raise InvalidInput("no agreement waits for a person")
+    return context.run("review", "accept", PROJECT, *dict.fromkeys(name(x["agrees_with"]["comparison"]) for x in listed), option("--reason", given["reason"]), option("--actor", context.actor))
 
 
 def _files(context: Context, given: Mapping[str, Any]) -> Outcome:

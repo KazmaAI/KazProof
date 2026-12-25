@@ -463,11 +463,16 @@ def answer(config: Path, idents: Iterable[str], *, accept: bool, reason: str, ac
         raise InvalidInput(f"to {name} a comparison needs a reason")
     if bool(idents) == bool(relations):
         raise InvalidInput("name comparisons, or choose them with --relation")
+    apart = 0
     with open_store(project, readonly=False, clock=clock) as store, untouched(store, seen):
         if idents:
             items = [store.get(i) for i in dict.fromkeys(idents)]
         else:
             items = [c for c in store.heads("comparison") if c.status == "open" and c.relation in relations and rule in (None, c.rule)]
+            if accept:  # Where another document that decides says something else, one answer for many would hide that.
+                known = beside(store)
+                chosen = [c for c in items if c.relation not in AGREES or c.other not in known or known[c.other].relation in AGREES]
+                items, apart = chosen, len(items) - len(chosen)
         for item in items:
             if item.kind != "comparison":
                 raise InvalidInput(f"{item.id} is no comparison")
@@ -487,4 +492,6 @@ def answer(config: Path, idents: Iterable[str], *, accept: bool, reason: str, ac
         lines.append(f"{len(rows)} in total")
     if accept and rows:
         lines.append("Run kazproof watch to decide them.")
+    if apart:
+        lines.append(f"Left out, because another document that decides says something else: {apart}. Decide each of them by its ID")
     return Outcome(f"review {name}", {"comparisons": rows}, lines or ["Nothing matches."], suppressed=max(0, len(rows) - 20))

@@ -395,6 +395,7 @@
  "review.lack.agrees.with": "يقول المستند المرجعي:",
  "review.lack.agrees.all": "تأكيدها كلها",
  "review.lack.agrees.ask": "العبارات التي تؤكدها: {count}. اطّلع على القائمة أولًا. ومن الآن فصاعدًا يكون المستند المرجعي دليلًا عليها.",
+ "review.lack.agrees.confirmed": "مؤكَّدة ولم تُفحص بعد",
  "review.lack.agrees.done": "تم تأكيدها. يأخذ الفحص التالي ذلك في الحسبان.",
  "review.lack.agrees.none": "لا يوجد اتفاق ينتظر أحدًا",
  "review.lack.proof": "لا تثبتها أدلتها",

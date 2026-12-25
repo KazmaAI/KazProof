@@ -395,6 +395,7 @@
  "review.lack.agrees.with": "The document that decides says:",
  "review.lack.agrees.all": "Confirm all of them",
  "review.lack.agrees.ask": "Statements that you confirm: {count}. Look at the list first. From then on the document that decides is their evidence.",
+ "review.lack.agrees.confirmed": "Confirmed, not checked yet",
  "review.lack.agrees.done": "They are confirmed. The next check takes it into account.",
  "review.lack.agrees.none": "No agreement waits for a person",
  "review.lack.proof": "Not proven by their evidence",

@@ -222,6 +222,7 @@ REFUSALS = {
     "this cannot be the name of a folder": "لا يمكن أن يكون هذا اسم مجلد.",
     "nothing was checked yet, so there is nothing to freeze": "لم يُفحص شيء بعد، فلا شيء يمكن تجميده.",
     "say who you are first. The history keeps the name, and nobody approves or verifies the own work": "اكتب اسمك أولًا. يحفظ السجل الاسم، ولا يوافق أحد على عمله أو يتحقق منه.",
+    "no agreement waits for a person": "لا يوجد اتفاق ينتظر أحدًا.",
     "say who you are first, the history keeps the name with every answer": "اكتب اسمك أولًا. يحفظ السجل الاسم مع كل إجابة.",
     "nothing was installed. Accept the terms of the program first, nobody can do that for you": "لم يُثبَّت شيء. وافق أولًا على شروط البرنامج بنفسك.",
     "{x} is not there after the installation ({x})": "لم يُعثر على {0} بعد التثبيت.",

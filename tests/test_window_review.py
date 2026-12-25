@@ -196,10 +196,17 @@ class ActionTests(ReviewCase):
         self.home.set(person="")
         self.assertIn("say who you are", self.job("review.agree", state="failed", project=self.project, reason="x")["error"])
         self.home.set(person="Rana")
+        hidden = found[0]["agrees_with"]["comparison"]
+        self.job("review.classify", project=self.project, id=found[0]["claim"], reason="x", **{"as": "narrative"})  # The list says nothing of it any more, although the comparison is still open.
+        listed = self.ask("review.lacking", project=self.project, what="agrees")["result"]["statements"]
+        self.assertEqual(len(listed), len(found) - 1)
         self.job("review.agree", project=self.project, reason="The same rules")
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            self.assertEqual([store.get(x).status == "accepted" for x in (hidden, listed[0]["agrees_with"]["comparison"])], [False, True])
+        self.assertIn("no agreement waits", self.job("review.agree", state="failed", project=self.project, reason="x")["error"])
         self.job("results.check", project=self.project)
         after = self.ask("results.status", project=self.project)["result"]["standing"]
-        self.assertEqual((after["agreeing"], after["verdicts"].get("supported", 0) - before["verdicts"].get("supported", 0), after["comparisons"]), (0, before["agreeing"], before["comparisons"]))
+        self.assertEqual((after["agreeing"], after["verdicts"].get("supported", 0) - before["verdicts"].get("supported", 0), after["comparisons"]), (0, len(listed), before["comparisons"]))
 
     def test_the_list_and_one_piece_are_those_of_the_console(self):
         for given, words in (({}, ()), ({"kind": ["comparison"], "language": ["ar"]}, ("--kind", "comparison", "--language", "ar")), ({"text": "--limit 3", "state": ["all"]}, ("--text=--limit 3", "--state", "all")),
@@ -351,6 +358,8 @@ class PageTests(ReviewCase):
         self.page.fill("dialog textarea", "The same rules")
         self.page.click("dialog button.primary")
         self.page.wait(f"document.querySelector('#said').innerText.includes({json.dumps(say('lack.agrees.done', 'ar'))})")
+        self.ready(f"document.querySelector('.review-line')?.innerText.includes({json.dumps(say('lack.agrees.confirmed', 'ar'))})")  # They stay in the list until the next check, and nobody is asked again.
+        self.assertFalse(self.page.js("!!document.querySelector('#page button.primary')"))
         self.job("results.check", project=self.project)
         standing = self.ask("results.status", project=self.project)["result"]["standing"]
         self.assertEqual((standing["agreeing"], standing["verdicts"]["supported"]), (0, 2))
