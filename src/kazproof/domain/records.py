@@ -27,9 +27,10 @@ Severity = Literal["Critical", "High", "Medium", "Low"]
 # The same values for whoever lists them. A test compares them with the types.
 QUESTIONS = ("behavior", "obligation", "publication", "measurement", "translation")
 SEVERITIES = ("Critical", "High", "Medium", "Low")
-FindingStatus = Literal["open", "triaged", "proposed", "applied", "awaiting_verification", "closed", "accepted", "withdrawn", "deferred"]
-STATUSES = ("open", "triaged", "proposed", "applied", "awaiting_verification", "closed", "accepted", "withdrawn", "deferred")
+FindingStatus = Literal["open", "triaged", "proposed", "applied", "awaiting_verification", "closed", "accepted", "withdrawn", "deferred", "uncompared"]
+STATUSES = ("open", "triaged", "proposed", "applied", "awaiting_verification", "closed", "accepted", "withdrawn", "deferred", "uncompared")  # `uncompared` is one whose two pages are still there and that the project no longer compares
 CLOSED = ("closed", "withdrawn", "accepted")  # findings that need nothing more
+IDLE = (*CLOSED, "uncompared")  # and those of which nobody can say anything now
 Owner = Literal["docs", "product", "publication", "translation", "policy", "unassigned"]
 SIDES = ("docs", "product", "publication", "translation", "policy")  # who can act
 OWNERS = (*SIDES, "unassigned")

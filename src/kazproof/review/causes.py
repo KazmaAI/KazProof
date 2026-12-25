@@ -46,7 +46,7 @@ class Proposal:
 
 
 def outstanding(store: Store) -> Iterator[r.Finding]:
-    return (f for f in store.heads("finding") if f.status not in r.CLOSED)
+    return (f for f in store.heads("finding") if f.status not in r.IDLE)
 
 
 def side(findings: Iterable[r.Finding]) -> r.Owner:
@@ -161,7 +161,7 @@ def _pages(store: Store, found: r.Finding, decisions: list[r.Decision], occurren
     if occurrence.method == SITE_PAGE:
         return Mechanism(_late(name), f"The site {name} shows earlier texts", "The written pages changed and the site was not published again.", "Publish the site again and capture it.")
     page = store.get(store.get(decisions[0].evidence[0]).selector).path
-    passages = sorted({squash(p.text) for p in points})
+    passages = sorted({squash(p.text or p.shown) for p in points})
     return Mechanism(digest(["not translated", name, page, passages]), f"{page} changed and a version did not follow", f"The original of “{passages[0][:200]}” changed later than its version.", "Translate the passage again in every language that is named.")
 
 

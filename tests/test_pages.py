@@ -238,7 +238,7 @@ class ToldTests(unittest.TestCase):
         report = invented.report(100)
         urgent = list(tables(Composer(report, "en").brief().blocks))[1]
         self.assertEqual([said(x.cells[0]) for x in urgent.rows], ["Critical"] * 5)
-        order = [r.SEVERITIES.index(x.tags["severity"][0]) for t in tables(Composer(report, "en").detailed().blocks) for x in t.rows if any(a.startswith("f-") for a in x.anchors) and x.tags["status"][0] not in r.CLOSED]
+        order = [r.SEVERITIES.index(x.tags["severity"][0]) for t in tables(Composer(report, "en").detailed().blocks) for x in t.rows if any(a.startswith("f-") for a in x.anchors) and x.tags["status"][0] not in r.IDLE]
         self.assertEqual(order, sorted(order))
 
     def test_what_was_corrected_is_not_told_as_a_mistake(self):

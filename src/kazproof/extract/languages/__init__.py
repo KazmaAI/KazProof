@@ -148,6 +148,10 @@ class Language:
     reckoned: tuple[str, str] = (r"(?!)", r"(?!)")  # behind an amount of time, as in `14 days before` and `14 days from`
     parted: str = r"(?!)"  # behind an amount that the word in front of it counts from there, as if `before 14 days from the end` meant `14 days before the end`
     beside: str = ""  # what can stand between such a word and the time
+    zone: str = r"(?!)"  # unfolded words that name the time zone of the times beside them, as `zone`
+    ending: str = r"(?!)"  # right before a month of which only the last day is meant, as in `the end of January`
+    opening: str = r"(?!)"  # the same for its first day
+    aside: str = r"(?!)"  # a bound that describes a group, as in `children under 12`, so that a denial of the verb leaves it as it is
     unrated: str = r"(?!)"  # words behind such a unit that make it a date, as in `in the last month`
     per: str = r"(?!)"  # between a measure and what it refers to, as in `requests per minute`
     workdays: str = r"(?!)"  # days on which a business works
@@ -248,12 +252,21 @@ class Language:
     bounding: str = r"(?!)"  # a denial that makes a bound, as `not more than`
     denying: str = r"(?!)"  # unfolded words that deny, although they look like an exception once their marks are gone
     unlike: str = r"(?!)"  # unfolded words that look like a denial once their marks are gone
+    thereby: str = r"(?!)"  # unfolded words that look like a condition once their marks are gone, such as `then`
+    continued: str = r"(?!)"  # a denial that only goes on with the one before it, as `nor`
     exclusive: str = r"(?!)"  # a denial with an exception, which is what `only` says
     strict: str = r"(?!)"  # conditions that nobody states in passing, as `if` and `unless`
     restricts: str = r"(?!)"  # restrictions beyond the words of `quantifiers`
+    whose: str = r"(?!)"  # begins a clause that describes a group, as in `children who are younger than 12`
+    overall: str = r"(?!)"  # no limit to a place, which contradicts one as the words for `all` do
+    needs: str = r"(?!)"  # something has to be there, which is what `only with it` says
+    spared: str = r"(?!)"  # what is not asked for, as the group `word` of `without registration`
+    supposes: str = r"(?!)"  # a condition in other words than those of `conditions`, as in `should you` and `whoever`
+    scant: str = r"(?!)"  # a word of `quantifiers` that says how little something is and restricts nothing, as in `only a few`
     plurals: tuple[str, ...] = ()  # forms that a counted text needs, as the Unicode plural rules name them
     counts: Mapping[str, int] = field(default_factory=dict)  # a number for each of them
     grammar: Grammar | None = None
+    regions: Mapping[str, str] = field(default_factory=dict)  # a country or a union to its patterns, unfolded in a language with capitals
     roles: frozenset[str] = frozenset()  # English stems of people whose rights can differ
     contraries: Mapping[str, str] = field(default_factory=dict)  # English word to its opposite
     relations: tuple[tuple[str, str], ...] = ()  # words that say how something stands to what follows, by one of the names in `compare.matching`, the longest first

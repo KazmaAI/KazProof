@@ -6,9 +6,11 @@ both languages would notice. They cannot tell whether a sentence is well written
 from __future__ import annotations
 
 from bisect import bisect_left
+from calendar import monthrange
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from difflib import SequenceMatcher
 from functools import cached_property, lru_cache
 from math import ceil, floor, log
@@ -16,7 +18,7 @@ import re
 import unicodedata
 
 from ..extract.languages import GENERIC, NAMES, Language, folded, key, language, vocabulary
-from ..extract.quantities import Fact, Rhythm, convert, facts, named, numerals, opposed, pace, rhythms, same_clock, told_rate, told_side
+from ..extract.quantities import UNITS, Fact, Rhythm, convert, counted, facts, named, numerals, opposed, pace, rhythms, same_clock, told_rate, told_side
 from ..extract.regions import Document
 from ..extract.statements import analyse, sentences
 from ..extract.text import blanked, spots, squash
@@ -30,6 +32,8 @@ KINDS = ("page", "draft", "missing", "section", "untranslated", "added", "value"
          "direction", "language", "title", "description", "image", "link", "stale", "twice")  # differences that a project can declare as intended
 MERGED = ((1, 1), (1, 2), (2, 1), (2, 2))  # how many sentences can stand for how many
 WEAK = 0.25  # share of passages matched by nothing but their place, above which the comparison proves too little
+NAMED = 5  # passages that a report names one by one
+WORDS = 5  # words on each side from which on a pair without common ones is a question
 MERGE = {2: 0.0, 3: 0.05, 4: 0.6}  # what it costs, so that single pairs are preferred
 NEUTRAL = 0.3  # what two sentences without any known word have in common
 ALIKE = 0.36  # what two sentences need in common beyond their place
@@ -143,8 +147,8 @@ def _idioms(text: str, pack: Language) -> list[tuple[int, int, str]]:
     """Several words that stand for one, with their place."""
     plain, places = folded(text)
     found: list[tuple[int, int, str]] = []
-    for pattern, name in pack.idioms:
-        for match in re.finditer(rf"(?<!\w)(?:{pattern})(?!\w)", plain):
+    for name, pattern in _phrases(pack.tag):
+        for match in pattern.finditer(plain):
             start, end = places[match.start()], places[match.end() - 1] + 1
             if not any(a < end and start < b for a, b, _ in found):
                 found.append((start, end, name))
@@ -447,7 +451,39 @@ def _sections(units: Sequence[Unit]) -> list[tuple[int | None, list[int]]]:
     return found if found[0][1] or len(found) == 1 else found[1:]
 
 
-# Pairs of sentences ---------------------------------------------------------------------------------------------
+def _content(one: Sense) -> list[tuple[str, frozenset[str]]]:
+    """Words that carry meaning, with what they stand for."""
+    pack = language(one.tag)
+    return [(w, x) for w, x in one.ideas if x != {""} and (" " in w or key(w) not in pack.stop and key(w) not in pack.filler and all(pack.word(t, w) is None for t in (pack.numbers, pack.units, pack.ordinals, pack.months)))]
+
+
+def _apart(left: Sense, right: Sense) -> bool:
+    """Whether two texts surely speak of different things. Another word proves little, because a vocabulary does not know every meaning. Figures of other kinds do."""
+    pools = [frozenset().union(*x.known, *x.timed, frozenset()) for x in (left, right)]
+    if pools[0] & pools[1] or left.values & right.values or left.times & right.times:
+        return False
+    kinds = [{*(measure(f) for f in x.facts), *(["time"] if x.times else [])} for x in (left, right)]
+    return all(kinds) and not kinds[0] & kinds[1] or all(len(x.known) > 3 and 2 * x.unknown <= len(x.known) for x in (left, right))
+
+
+def _long(left: Sense, right: Sense) -> bool:
+    return abs(log((right.length + 6) / (left.length + 6))) < 1.1
+
+
+def _room(piece: Sense, before: Sense, other: Sense) -> tuple[float, float]:
+    """How much of a sentence can stand on the other side beside what stands for its neighbour already: the share of its words that is found there, and how many words are left over for each of its own."""
+    if piece.values - (other.values - before.values) or set(piece.codes) - set(other.codes):
+        return 0.0, 0.0
+    pool, words = frozenset().union(*(x for _, x in before.ideas), frozenset()), _content(piece)
+    every, there = list({x or w: (w, x) for w, x in _content(other)}.values()), frozenset().union(*(y for _, y in other.ideas), frozenset())
+    free = [x for _, x in every if not x & pool]
+    clauses = [len(re.findall(r"[,;:\u060c\u061b]\s", x.plain)) for x in (other, before)]
+    known = 1.0 if clauses[0] > clauses[1] else 0.5  # A known word says something else, as far as the vocabulary goes. But another part of the sentence says something.
+    spare = sum(known if x else 1.0 for x in free) - sum(known if x else 1.0 for _, x in _content(before) if not x & there)
+    return sum(bool(x & frozenset().union(*free, frozenset())) for _, x in words) / max(1, len(words)), max(0, spare) / max(1, len(words))
+
+
+# Pairs of sentences ------# Pairs of sentences ---------------------------------------------------------------------------------------------
 
 def _equal(a: Fact, b: Fact) -> bool:
     if a.kind == b.kind == "number" and a.unit and b.unit:
@@ -469,16 +505,26 @@ _FLIPPED = {"gt": "le", "ge": "lt", "lt": "ge", "le": "gt"}
 
 
 def _turned(fact: Fact, sense: Sense) -> bool:
-    """`Not more than five` is a bound and no denial."""
-    before = folded(re.split(r"[.:;,\n\u060c\u061b]", sense.plain[:fact.start])[-1])[0]
-    return fact.operator in ("gt", "lt") and re.search(language(sense.tag).negation, re.sub(language(sense.tag).neutral, " ", before)) is not None
+    """`Not more than five` is a bound and no denial. `Children under five are not seen` is both."""
+    pack = language(sense.tag)
+    before = re.sub(pack.neutral, " ", folded(re.split(r"[.:;,\n\u060c\u061b]", sense.plain[:fact.start])[-1])[0])
+    if fact.operator not in ("gt", "lt") or not (denials := list(re.finditer(pack.negation, before))):
+        return False
+    if any(m.end() > denials[-1].start() for p, _ in pack.bounds if (m := re.search(rf"(?<!\w)(?:{p})\s*$", before)) and re.search(pack.negation, m[0])):
+        return False  # The bound was read together with its denial.
+    if re.search(rf"(?<!\w)(?:{pack.whose})(?!\w)", before[denials[-1].end():]):
+        return False
+    group = re.search(rf"(?<!\w)(?:[وف]?(?:{pack.aside}))\s*$", before)
+    return group is None or not re.search(r"\w+\s+\w", before[denials[-1].end():group.start()])  # It has to stand right before such a word.
 
 
 def _sign(fact: Fact, sense: Sense) -> str:
     """The bound of a value, also if its words stand behind the counted noun."""
+    pack = language(sense.tag)
+    if fact.operator == "le" and fact.side[1] == "before" and re.search(rf"(?<!\w)(?:{pack.sooner[1]})\s+$", folded(sense.plain[:fact.start])[0]):
+        return "ge"  # Whoever can come until two hours before has to come at least two hours before.
     if fact.operator != "eq":
         return _FLIPPED[fact.operator] if _turned(fact, sense) else fact.operator
-    pack = language(sense.tag)
     after = folded(re.split(r"[.;\n\u061b]|\d", sense.plain[fact.end:fact.end + 40])[0])[0]
     return next((op for phrase, op in pack.comparators if phrase in pack.postfix and re.match(rf"\s*(?:\S+\s+){{0,2}}{re.escape(phrase)}(?!\w)", after)), "eq")
 
@@ -505,17 +551,93 @@ def _single(fact: Fact, other: Sense) -> bool:
     return any(convert(fact.value, fact.unit, u) == 1 for u in units)
 
 
-def _said(other: Sense) -> set[int]:
-    """Numbers and ordinals that a text writes as words."""
-    pack = language(other.tag)
-    folds = [key(w) for w in WORD.findall(other.plain)]
-    said = numerals(other.plain, other.tag) | {int(n) for w in folds for n in (pack.word(pack.ordinals, w), pack.behind.get(w)) if n is not None}
-    return said | ({2} if any(re.fullmatch(pack.dual, w) for w in folds) else set())
+@dataclass(frozen=True)
+class Spoken:
+    """A number that a text writes with words and that is no measure, such as `three people`, `the first` or `at nine`. Each one can stand for one number of the other text."""
+
+    value: Decimal
+    text: str
+    noun: str = ""  # what it counts
+    clock: str = ""  # the time, if the words around it say that it is one
+    sure: bool = False  # `One`, `second` and other ordinals are often no numbers
 
 
-def _hour(fact: Fact, other: Sense) -> bool:
-    """Whether another text says a full hour with a word: `at nine`, `in the ninth`. Such a word alone is no time yet."""
-    return fact.kind == "clock" and str(fact.value).endswith(":00") and any(n <= 24 and n % 12 == int(str(fact.value)[:2]) % 12 for n in _said(other))
+def _spoken(sense: Sense) -> list[Spoken]:
+    pack, plain = language(sense.tag), sense.plain
+    for fact in sense.facts:
+        plain = plain[:fact.start] + " " * (fact.end - fact.start) + plain[fact.end:]
+    found, taken = [], []
+    denial = lambda w: re.fullmatch(pack.negation, key(w)) is not None  # noqa: E731  In Arabic `I am not` looks like `for six`.
+    for noun, fact in counted(plain, sense.tag):
+        if not re.search(r"\d", text := plain[fact.start:fact.end]) and not denial(text) and not (pack.article and key(text).startswith(key(pack.article)) and pack.word(pack.scales, text)):  # `In the hundred` is a share.
+            before = WORD.findall(plain[:fact.start])[-1:]  # `Twelfth` is written as `second ten` in some languages.
+            found.append(Spoken(fact.value, squash(text), noun, sure=(fact.value > 2 or squash(text) == noun) and not any(pack.word(pack.ordinals, w) for w in before)))
+            taken.append((fact.start, fact.end))
+    for word in WORD.finditer(plain):
+        if denial(word[0]) or any(a < word.end() and word.start() < b for a, b in taken):
+            continue
+        if pack.article and key(word[0]).startswith(key(pack.article)) and pack.word(pack.scales, word[0]):
+            taken.append(word.span())
+            continue
+        value = pack.word(pack.ordinals, word[0]) or pack.behind.get(key(word[0]))
+        if value is None and not (values := numerals(word[0], sense.tag)):
+            continue
+        hour = int(str(value or min(values)))
+        half = next((h for h, pattern in (("am", pack.morning), ("pm", pack.evening)) if re.match(rf"\s+(?:{pattern})(?!\w)", folded(plain[word.end():word.end() + 30])[0])), "") if hour <= 12 else ""
+        found.append(Spoken(Decimal(hour), word[0], clock=f"{hour % 12 + 12 * (half == 'pm'):02}:00" if half else "", sure=bool(half)))
+    known = {x.value for x in found}
+    return found + [Spoken(Decimal(n), str(n)) for n in sorted(numerals(plain, sense.tag)) if n not in known and not taken and not any(denial(w) for w in WORD.findall(plain))]
+
+
+def _digits_of(sense: Sense, fact: Fact) -> str:
+    return next(iter(_NUMBER.findall(_western(sense.plain)[fact.start:fact.end])), "")
+
+
+def _pairs_of(sense: Sense) -> int:
+    """How many words can mean two of something."""
+    return sum(re.fullmatch(language(sense.tag).dual, key(w)) is not None for w in WORD.findall(sense.plain))
+
+
+def _zones(sense: Sense) -> set[tuple[str, str]]:
+    """Time zones that a text names. A place can be written in many ways, a zone cannot."""
+    found = set()
+    for hit in re.finditer(language(sense.tag).zone, sense.plain):
+        groups = hit.groupdict()
+        name = groups.get("zone") or groups.get("code")
+        found.add(("zone", name if name in ("CET", "CEST", "EST", "EDT", "CST", "CDT", "PST", "PDT", "BST", "AST") else "UTC") if name else ("place", groups["place"]))
+    return found
+
+
+def _readings(fact: Fact) -> frozenset[str]:
+    """Every day that a date can mean. `03/04/2026` is in March or in April."""
+    year, _, rest = str(fact.value).partition("-")
+    return frozenset((str(fact.value), f"{year}-{rest[3:]}-{rest[:2]}")) if fact.kind == "date" and fact.ambiguous else frozenset((str(fact.value),))
+
+
+def _within_month(day: Fact, month: Fact, other: Sense, words: list[Spoken]) -> bool:
+    """Whether `the end of January` or `the first of October` is this day."""
+    if (day.kind, month.kind) != ("date", "period") or str(day.value)[:7] != str(month.value):
+        return False
+    pack, number = language(other.tag), int(str(day.value)[8:])
+    before = folded(other.plain[:month.start])[0]
+    if number == monthrange(*map(int, str(month.value).split("-")))[1] and re.search(rf"(?<!\w)(?:{pack.ending})\s+$", before):
+        return True
+    hit = next((x for x in words if x.value == number), None)
+    if hit is not None:
+        words.remove(hit)
+    return hit is not None or number == 1 and re.search(rf"(?<!\w)(?:{pack.opening})\s+$", before) is not None
+
+
+def _as_word(fact: Fact, word: Spoken, other: Sense) -> bool:
+    """Whether a word can stand for this value."""
+    if fact.kind == "clock":
+        return str(fact.value).endswith(":00") and word.value <= 24 and int(word.value) % 12 == int(str(fact.value)[:2]) % 12 and word.clock in ("", str(fact.value))
+    if fact.kind != "number" or fact.high is not None or fact.value != word.value:
+        return False
+    if fact.unit is None or fact.family.startswith("count:") or not word.noun:
+        return True
+    pack = language(other.tag)  # `The last six months`, where the number can stand behind its noun.
+    return any(pack.word(pack.units, w) == fact.unit for w in WORD.findall(other.plain))
 
 
 def _alike(a: Fact, one: Sense, b: Fact, two: Sense) -> bool:
@@ -532,20 +654,23 @@ def _tokens(sense: Sense, fact: Fact) -> set[str]:
     return {m[0] for m in re.finditer(r"\w+", sense.plain) if m.start() < fact.end and fact.start < m.end()}
 
 
-def _spelled(fact: Fact, words: str, other: Sense) -> bool:
-    """Whether the other text can say a small number or an ordinal with a word."""
-    if re.fullmatch(r"\d+(?:st|nd|rd|th)", words.strip(), re.I):
+def _implied(fact: Fact, words: str, other: Sense) -> bool:
+    """Whether the other text can say this without any number."""
+    if re.fullmatch(r"\d+(?:st|nd|rd|th)", words.strip(), re.I) or _single(fact, other):
         return True
     if fact.kind != "number":
         return False
-    if fact.value == 0 and any(re.search(rf"(?<!\w)(?:{p})(?!\w)", folded(other.plain)[0]) for p, name in language(other.tag).denials if name in ("without", "lack", "none")):
-        return True
     pack = language(other.tag)
-    folds = [key(w) for w in WORD.findall(other.plain)]
-    said = _said(other)
-    if fact.unit is not None and not fact.family.startswith("count:"):  # `The last six months`, where the number can stand behind its noun.
-        return fact.value == int(fact.value) and int(fact.value) in said and any(pack.word(pack.units, w) == fact.unit for w in folds)
-    return all(n in said or n == 1 for n in (fact.value, fact.high) if n is not None)
+    if fact.value == 0 and any(re.search(rf"(?<!\w)(?:{p})(?!\w)", folded(other.plain)[0]) for p, name in pack.denials if name in ("without", "lack", "none")):
+        return True
+    return fact.value == 1 and (fact.unit is None or fact.family.startswith("count:") or any(pack.word(pack.units, w) == fact.unit for w in WORD.findall(other.plain)))
+
+
+def _nouns(sense: Sense) -> dict[int, frozenset[str]]:
+    """What each number of a text counts, by its place, in words that both languages share."""
+    pack = language(sense.tag)
+    found = {f.start: pack.senses(noun) for noun, f in counted(sense.plain, sense.tag)}
+    return {f.start: found.get(f.start, frozenset()) | ({language("en").stem(f.unit)} if f.unit and f.family.startswith("count:") else frozenset()) for f in sense.facts} | found
 
 
 def _recurring(left: Sense, right: Sense, mine: list[Fact], theirs: list[Fact]) -> list[tuple[str, str]]:
@@ -566,60 +691,164 @@ def _timed(sense: Sense, unit: str) -> bool:
     return any(unit in (pack.word(pack.units, w), pack.word(pack.moments, w), pack.word(pack.recurring, w)) for w in WORD.findall(sense.plain)) or any(f.unit == unit or unit in f.per for f in sense.facts)
 
 
-def _figures(left: Sense, right: Sense) -> tuple[list[tuple[str, str]], list[tuple[str, str, str]]]:
-    """Pairs that differ, and values without a counterpart as name, value and side."""
-    mine, theirs = list(left.facts), list(right.facts)
-    wrong = _recurring(left, right, mine, theirs)
-    for a in left.facts:
-        if (b := next((x for x in theirs if _equal(a, x)), None)) is not None:
-            mine.remove(a)
-            theirs.remove(b)
-            signs = {_sign(a, left), _sign(b, right)}
-            if signs & set(_LOWER) and signs & set(_UPPER):
-                tell = {"le": "at most", "lt": "less than", "ge": "at least", "gt": "more than"}
-                wrong.append((f"{tell[_sign(a, left)]} {_tell(a)}", f"{tell[_sign(b, right)]} {_tell(b)}"))
-            elif opposed(a, b):
-                wrong.append((told_side(a, _tell(a)), told_side(b, _tell(b))))
-            elif pace(a, b) == "other":
-                wrong.append((_tell(a), _tell(b)))
-    kind = lambda f: "number" if (name := measure(f)).startswith("count:") else name  # noqa: E731
+@dataclass
+class Figures:
+    """What two texts say in numbers. `doubts` names what could not be compared, `days` a date with its two readings, `zones` two time zones."""
+
+    wrong: list[tuple[str, str]]  # pairs that differ
+    alone: list[tuple[str, str, str]]  # values without a counterpart as name, value and side
+    doubts: list[str]
+    days: list[tuple[str, str, str]] = field(default_factory=list)
+    zones: tuple[str, str] | None = None
+    alike: int = 0  # how many of the pairs that differ are two values of the same kind
+
+
+_SPANS = ("duration", "calendar")
+_BOUNDS = {"le": "at most", "lt": "less than", "ge": "at least", "gt": "more than"}
+
+
+def _figures(left: Sense, right: Sense) -> Figures:
+    """Each number, also a word, stands for one number of the other text only."""
+    texts, words = (left, right), [_spoken(left), _spoken(right)]
+    rest = [list(left.facts), list(right.facts)]
+    found = Figures(_recurring(left, right, *rest), [], [])
+    zones = [_zones(x) for x in texts]
+    if all(zones) and {k for x in zones for k, _ in x} != {"place"} and zones[0] != zones[1]:
+        clocks = [[f for f in x if f.kind == "clock"] for x in rest]
+        said = [[w for w in x if w.clock] for x in words]
+        if all(a or b for a, b in zip(clocks, said)):
+            found.zones = tuple(" ".join(sorted(n for _, n in x)) for x in zones)
+            rest = [[f for f in x if f.kind != "clock"] for x in rest]
+            words = [[] if n else x for x, n in zip(words, clocks[::-1])]  # Hours that nobody could read as times stand among them.
+    mine, theirs = rest
+    nouns = [_nouns(x) for x in texts]
+    used: list[list[Fact]] = [[], []]
+
+    def take(a: Fact, b: Fact) -> None:
+        """Both are the same value. Their bounds and what they are for can still differ."""
+        for side, fact in enumerate((a, b)):
+            rest[side].remove(fact)
+            used[side].append(fact)
+        signs = _sign(a, left), _sign(b, right)
+        if set(signs) & set(_LOWER) and set(signs) & set(_UPPER):
+            found.wrong.append((f"{_BOUNDS[signs[0]]} {_tell(a)}", f"{_BOUNDS[signs[1]]} {_tell(b)}"))
+        elif opposed(a, b):
+            found.wrong.append((told_side(a, _tell(a)), told_side(b, _tell(b))))
+        elif pace(a, b) == "other":
+            found.wrong.append((_tell(a), _tell(b)))
     for a in list(mine):
-        if (b := next((x for x in theirs if kind(x) == kind(a)), None)) is not None:
+        if a.kind == "date" or any(b.kind == "date" for b in theirs):
+            if (b := next((x for x in theirs if x.kind == "date" and a.kind == "date" and _readings(a) & _readings(x)), None)) is not None:
+                take(a, b)
+                if a.ambiguous != b.ambiguous and len(both := _readings(a) | _readings(b)) > 1:
+                    sense, day = (left, a) if a.ambiguous else (right, b)
+                    found.days.append((quote(sense.plain[day.start:day.end]), *sorted(both)))
+            elif (b := next((x for x in theirs if _within_month(a, x, right, words[1]) or _within_month(x, a, left, words[0])), None)) is not None:
+                take(a, b)
+    for a in list(mine):
+        if same := [x for x in theirs if _equal(a, x)]:
+            b = min(same, key=lambda x: (pace(a, x) == "other", opposed(a, x), not nouns[0].get(a.start, frozenset()) & nouns[1].get(x.start, frozenset())))
+            take(a, b)
+    twos, loose = [_pairs_of(x) for x in texts], [Counter(x.numbers) for x in texts]
+    for side in (0, 1):
+        for fact in list(rest[side]):
+            other = 1 - side
+            hit = next((w for w in sorted(words[other], key=lambda w: w.clock != str(fact.value)) if _as_word(fact, w, texts[other])), None)
+            ends = [n for n in (fact.value, fact.high) if fact.kind == "number" and fact.high is not None]
+            there = [next((x for x in (*words[other], *rest[other]) if x.value == n), None) for n in ends]
+            if hit is not None:
+                words[other].remove(hit)
+            elif fact.kind == "number" and fact.high is None and loose[other][plain := _digits_of(texts[side], fact)] > 0:
+                loose[other][plain] -= 1  # `Room 8` names a room. Only one of both texts can look like that.
+            elif fact.kind == "number" and fact.value == 2 and twos[other] and (fact.unit is None or fact.family.startswith("count:") or _timed(texts[other], fact.unit)):
+                twos[other] -= 1
+            elif any(there):
+                for x in filter(None, there):
+                    (words if isinstance(x, Spoken) else rest)[other].remove(x)
+                if None in there:
+                    found.doubts += [f"“{_tell(fact)}”", f"“{next(x.text if isinstance(x, Spoken) else _tell(x) for x in there if x)}”"]
+            else:
+                continue
+            rest[side].remove(fact)
+    for word in list(words[0]):
+        if (same := next((w for w in words[1] if w.value == word.value and (not w.clock or not word.clock or w.clock == word.clock)), None)) is not None:
+            words[0].remove(word)
+            words[1].remove(same)
+    kind = lambda f: "money" if f.unit == "price" or f.family == "money" else "number" if (name := measure(f)).startswith("count:") else name  # noqa: E731  `Free` and `half the price` are prices.
+    near = lambda a, b: (not nouns[0].get(a.start, frozenset()) & nouns[1].get(b.start, frozenset()), a.family != b.family, bool(a.unit) != bool(b.unit))  # noqa: E731
+    apart = lambda a, b: a.family.startswith("count:") and b.family.startswith("count:") and a.unit and b.unit and a.unit != b.unit  # noqa: E731  A file is no row.
+    for _, _, a, b in sorted(((near(a, b), n * len(theirs) + m, a, b) for n, a in enumerate(mine) for m, b in enumerate(theirs) if kind(a) == kind(b) and not apart(a, b)), key=lambda x: x[:2]):
+        if a in mine and b in theirs:
             mine.remove(a)
             theirs.remove(b)
             if not _alike(a, left, b, right):
-                wrong.append((_tell(a), _tell(b)))
-    numbers = [left.numbers - right.numbers, right.numbers - left.numbers]
-    alone = []
-    for side, (rest, sense, other, loose) in enumerate(((mine, left, right, numbers[0]), (theirs, right, left, numbers[1]))):
+                found.wrong.append((_tell(a), _tell(b)))
+                found.alike += 1
+    loose = [loose[0] - loose[1], loose[1] - loose[0]]
+    bare: dict[tuple[str, str, str], str] = {}  # what can be the same thing without the same unit. `Under 6` is an age as well as `under 6 years`
+    for side, (sense, other) in enumerate((texts, texts[::-1])):
         digits = Counter(_NUMBER.findall(_western(other.plain)))
-        for fact in rest:
-            words = sense.plain[fact.start:fact.end]
-            spelled = not re.search(r"\d", words)
-            if spelled and fact.value in _said(other) or _hour(fact, other):
+        for fact in rest[side]:
+            text = sense.plain[fact.start:fact.end]
+            spelled = not re.search(r"\d", text)
+            if fact.unit == "price" and any(language(sense.tag).senses(w) & s for w in WORD.findall(text) for _, s in other.ideas):
+                continue
+            if spelled and fact.kind == "number" and (fact.value == 2 and fact.unit in UNITS or fact.unit == "price"):
+                found.doubts.append(f"“{squash(text)}”")
                 continue
             if spelled and (fact.unit is None or fact.kind == "number" and fact.value <= 2) or fact.kind == "unlimited" and spelled:
                 continue  # `one of them` or `twice` can be said without a number.
             if re.match(r"-?[dD]\b", sense.plain[fact.end:]):
                 continue  # `3D` has its own word in many languages.
-            plain = str(fact.value)
-            if digits[plain] or any(_equal(fact, x) for x in other.facts) or _single(fact, other) or not spelled and _spelled(fact, words, other):
-                continue
-            alone.append((_tell(fact), str(fact.base), "left" if not side else "right"))
-        for text, count in loose.items():
-            if not any(text.replace(",", "") == str(f.value) for f in other.facts) and not (text.isdigit() and int(text) in _said(other)):
-                alone += [(text, text, "left" if not side else "right")] * count
-    for kind in ("weekday", "month"):
-        one, two = (list(dict.fromkeys(x.name for x in named(s.plain, s.tag) if x.kind == kind)) for s in (left, right))
+            if digits[str(fact.value)] or any(_equal(fact, x) for x in used[1 - side]) or _implied(fact, text, other):
+                continue  # What a text says twice, the other one can say once.
+            found.alone.append((_tell(fact), str(fact.base), "right" if side else "left"))
+            if fact.kind in ("date", "period") or fact.kind == "number" and (fact.unit is None or fact.family in _SPANS):
+                bare[found.alone[-1]] = "number" if fact.kind == "number" else "date"
+        for text, count in loose[side].items():
+            for _ in range(count):
+                hit = next((w for w in words[1 - side] if text.isdigit() and w.value == int(text)), None)
+                if hit is not None:
+                    words[1 - side].remove(hit)
+                elif not any(text.replace(",", "") == str(f.value) for f in other.facts):
+                    found.alone.append((text, text, "right" if side else "left"))
+                    bare[found.alone[-1]] = "number"
+    for name in ("weekday", "month"):
+        one, two = (list(dict.fromkeys(x.name for x in named(s.plain, s.tag) if x.kind == name)) for s in texts)
         lost, new = [x for x in one if x not in two], [x for x in two if x not in one]
-        wrong += zip(lost, new)
+        found.wrong += zip(lost, new)
         if one and two:  # A day that only one side names at all can be said in another way.
-            alone += [(x, x, side) for side, rest in (("left", lost[len(new):]), ("right", new[len(lost):])) for x in rest]
-    pairs = {"left": [x for x in alone if x[2] == "left"], "right": [x for x in alone if x[2] == "right"]}
+            found.alone += [(x, x, side) for side, more in (("left", lost[len(new):]), ("right", new[len(lost):])) for x in more]
+    pairs = {"left": [x for x in found.alone if x[2] == "left"], "right": [x for x in found.alone if x[2] == "right"]}
     while pairs["left"] and pairs["right"]:
         a, b = pairs["left"].pop(0), pairs["right"].pop(0)
-        wrong.append((a[0], b[0]))
-    return wrong, pairs["left"] + pairs["right"]
+        found.alike += a in bare and bare[a] == bare.get(b)
+        found.wrong.append((a[0], b[0]))
+    found.alone = pairs["left"] + pairs["right"]
+    _words_left(found, words)
+    return found
+
+
+def _words_left(found: Figures, words: list[list[Spoken]]) -> None:
+    """Numbers in words that nothing stands for. Two that surely count or time something differ. Everything else is a question."""
+    sure = [[w for w in x if w.sure] for x in words]
+    told = lambda w: w.clock or str(w.value)  # noqa: E731
+    while sure[0] and sure[1] and bool(sure[0][0].clock) == bool(sure[1][0].clock):
+        a, b = sure[0].pop(0), sure[1].pop(0)
+        words[0].remove(a)
+        words[1].remove(b)
+        found.wrong.append((told(a), told(b)))
+    for side, name in enumerate(("left", "right")):
+        for value in [x for x in found.alone if x[2] != name]:
+            hits = [w for w in words[side] if w.sure] or [w for w in words[side] if w.value > 2]
+            if hits:  # A number is left on both sides.
+                words[side].remove(hits[0])
+                found.alone.remove(value)
+                if hits[0].sure and bool(hits[0].clock) == (":" in value[0]) or ":" in value[0] and not hits[0].noun and hits[0].value <= 12:
+                    found.wrong.append((told(hits[0]), value[0]) if not side else (value[0], told(hits[0])))
+                else:
+                    found.doubts += [f"“{value[0].strip('“”')}”", f"“{hits[0].text}”"]
+    found.doubts += [f"“{w.text}”" for x in words for w in x if w.sure and (w.value > 2 or w.clock)]
 
 
 @dataclass(frozen=True)
@@ -634,6 +863,11 @@ class Force:
     advises: bool
     restricts: bool
     conditions: tuple[tuple[str, bool], ...]  # with whether nobody says it in passing
+    only: bool  # with a word that says it, and not of a small amount
+    scant: bool  # it says how little something is, as in `only a part`, which others say with the same word as a restriction
+    needs: bool
+    bounds: bool  # what it allows or demands is the most or the least of something
+    supposes: int  # conditions that no word such as `if` starts
 
     @property
     def denies(self) -> bool:
@@ -648,6 +882,7 @@ def _force(sense: Sense, other: Sense) -> Force:
         if fact.kind == "unlimited":  # `No limit` is a value and denies nothing.
             said = said[:fact.start] + " " * (fact.end - fact.start) + said[fact.end:]
     counts = duty(said, sense.tag)
+    counts["only"] -= len(re.findall(pack.scant, plain))
     signals = {name for pattern, name in pack.modality if name in ("may", "can", "should") and re.search(pattern, plain)}
     counts["not"] -= len(re.findall(pack.unlike, sense.plain))
     bounds = len(re.findall(pack.bounding, plain))
@@ -657,20 +892,30 @@ def _force(sense: Sense, other: Sense) -> Force:
     ideas |= {x for word in (key(w) for w, _ in other.ideas) if word.startswith(("un", "in")) for x in language(other.tag).senses(word[2:]) | {language("en").stem(word[2:])}}
     ideas |= {b for a, b in _contraries().items() if a in ideas}
     lacking = sum(not (pack.senses(m["word"]) & ideas) for m in re.finditer(pack.undoes, plain))  # `Not suitable` can stand for one word that denies nothing.
-    counts["not"] -= lacking
+    counts["not"] -= max(0, lacking)
+    told = len(re.findall(pack.undoes, plain)) - len(re.findall(pack.undoes, re.sub(pack.neutral, " ", plain)))  # `The unpaid booking` only describes it, where others say `a booking that was not paid`.
     denials = max(0, counts["not"]) + max(0, counts["must_not"])
+    denials = max(min(denials, 1), denials - len(re.findall(pack.continued, plain)))
     rest = re.sub("|".join(p for p, name in pack.modality if name == "must_not") or r"(?!)", " ", plain)  # `Prohibited` is no second denial.
-    whole = [analyse(squash(line), sense.tag) for line in sense.plain.splitlines() if line.strip()]
+    whole = [analyse(squash(re.sub(pack.thereby, " ", line)), sense.tag) for line in sense.plain.splitlines() if line.strip()]
     phrases = tuple(dict.fromkeys((x, re.match(rf"\s*(?:{pack.strict})", folded(x)[0]) is not None) for item in whole for leaf in item.leaves for x in (*leaf.conditions, *leaf.exceptions)))
-    limited = bool(bounds or counts["only"] or re.search(pack.restricts, plain) or re.search(pack.exclusive, plain) or denials and (counts["except"] or phrases))
-    carriers = Counter(name for pattern, name in pack.denials for _ in re.finditer(rf"(?<!\w)[وفبل]?(?:{pattern})(?!\w)" if pack.prefixes else rf"\b(?:{pattern})\b", rest)) + Counter({"un": lacking} if lacking > 0 else {})
-    return Force(counts, denials, carriers, re.search(pack.obliges, plain) is not None and not counts["must_not"], bool(signals & {"may", "can"}), "should" in signals, limited, phrases)
+    limited = bool(bounds or counts["only"] > 0 or re.search(pack.restricts, plain) or re.search(pack.exclusive, plain) or denials and (counts["except"] or phrases))
+    carriers = Counter(name for name, pattern in _carried(sense.tag) for _ in pattern.finditer(rest)) + Counter({"un": lacking + told} if lacking + told > 0 else {})
+    return Force(counts, denials, carriers, re.search(pack.obliges, plain) is not None and not counts["must_not"], bool(signals & {"may", "can"}), "should" in signals, limited, phrases,
+                 counts["only"] > 0, re.search(pack.scant, plain) is not None, re.search(pack.needs, plain) is not None, bool(bounds) or any(_sign(f, sense) in (*_LOWER, *_UPPER) for f in sense.facts), len(re.findall(pack.supposes, plain)))
 
 
 def _instructs(sense: Sense) -> bool:
     pack = language(sense.tag)
     first = WORD.search(sense.plain)
     return first is not None and (key(first[0]) in pack.imperatives or bool(re.search(pack.sequence, folded(sense.plain)[0])))
+
+
+def _spare(one: Sense, other: Sense) -> list[str]:
+    """Words of a text that nothing in the other text stands for, as far as the vocabulary tells."""
+    pack, pool = language(one.tag), frozenset().union(*(s for _, s in other.ideas), *other.known, frozenset())
+    quiet = lambda w: key(w) in pack.stop or key(w) in pack.filler or any(pack.word(x, w) is not None for x in (pack.numbers, pack.units, pack.ordinals, pack.months))  # noqa: E731
+    return [w for w, senses in one.ideas if not senses & pool and not (" " not in w and quiet(w)) and senses != {""}]
 
 
 def _covered(phrase: str, tag: str, other: Sense) -> tuple[int, int, float]:
@@ -718,6 +963,40 @@ def _people(left: Sense, right: Sense) -> tuple[list[str], list[str]]:
     return ([w for w, s in sides[0] if not s & pools[1]], [w for w, s in sides[1] if not s & pools[0]])
 
 
+@lru_cache(maxsize=16)
+def _lands(tag: str) -> tuple[tuple[str, re.Pattern], ...]:
+    return tuple((name, re.compile(pattern)) for name, pattern in language(tag).regions.items())
+
+
+@lru_cache(maxsize=16)
+def _carried(tag: str) -> tuple[tuple[str, re.Pattern], ...]:
+    """Words that can carry a denial, by what they say."""
+    pack = language(tag)
+    return tuple((name, re.compile(rf"(?<!\w)[وفبل]?(?:{pattern})(?!\w)" if pack.prefixes else rf"\b(?:{pattern})\b")) for pattern, name in pack.denials)
+
+
+@lru_cache(maxsize=16)
+def _phrases(tag: str) -> tuple[tuple[str, re.Pattern], ...]:
+    return tuple((name, re.compile(rf"(?<!\w)(?:{pattern})(?!\w)")) for pattern, name in language(tag).idioms)
+
+
+def _regions(sense: Sense) -> dict[str, str]:
+    """Countries and unions of them that a text names, with the words on the page."""
+    text, places = (sense.plain, range(len(sense.plain) + 1)) if language(sense.tag).capital else folded(sense.plain)
+    found = ((name, pattern.search(text)) for name, pattern in _lands(sense.tag))
+    return {name: squash(sense.plain[places[m.start()]:places[m.end() - 1] + 1]) for name, m in found if m}
+
+
+def _offered(sense: Sense) -> str:
+    """The plans or editions that a text names, as it writes them. `Whatever plan` names none."""
+    pack, (plain, places) = language(sense.tag), folded(sense.plain)
+    for hit in re.finditer(pack.offers, plain):
+        name = (WORD.findall(hit["name"]) or [""])[-1]
+        if key(name) not in pack.stop and key(name) not in pack.filler and not re.search("|".join((pack.supposes, *(p for p, _ in pack.quantifiers))), name):
+            return squash(sense.plain[places[hit.start()]:places[hit.end() - 1] + 1])
+    return ""
+
+
 def _limits(text: str, tag: str) -> bool:
     """Whether a text speaks of a limit."""
     return any(language(tag).senses(w) & {language("en").stem(x) for x in ("limit", "unlimited")} for w in WORD.findall(text))
@@ -726,11 +1005,50 @@ def _limits(text: str, tag: str) -> bool:
 _CLASSES = {"must": 3, "should": 2, "may": 1}
 
 
-def _meaning(left: Sense, right: Sense) -> tuple[list[tuple[str, bool]], list[tuple[str, bool]]]:
-    """Reasons why the meaning differs, and why it holds for others or under other conditions. Each with whether it is certain."""
+def _understood(one: Sense, other: Sense) -> bool:
+    """Whether the words of a text are explained by the other one, so that nothing in it can say what seems to be missing."""
+    spare, words = _spare(one, other), sum(1 for w, _ in one.ideas if key(w) not in language(one.tag).stop)
+    pack = language(one.tag)
+    told = "|".join((pack.negation, pack.neutral, *(p for p, _ in (*pack.modality, *pack.quantifiers))))
+    return sum(not re.search(told, folded(w)[0]) for w in spare) <= max(1, 0.34 * words)
+
+
+def _denied(text: Sense, other: Sense, force: Force) -> bool:
+    """Whether the other text allows, with a word for it, what this one forbids."""
+    pack, pool = language(text.tag), frozenset().union(*(s for _, s in other.ideas), frozenset())
+    banned = [w for p, name in pack.modality if name == "must_not" for m in re.finditer(p, folded(text.plain)[0]) for w in m[0].split()]
+    if any(pack.senses(w) & pool for w in (*banned, *(m["word"] for m in re.finditer(pack.undoes, folded(text.plain)[0]))) if key(w) not in pack.stop):
+        return True  # `Allowed` and `not allowed`
+    return bool(force.counts["must_not"] > 0 and {name for p, name in language(other.tag).modality if name in ("may", "can") and re.search(p, folded(other.plain)[0])})
+
+
+def _spared(text: Sense, other: Sense, theirs: Force) -> str:
+    """What this text does without and the other one asks for, as in `without registration` and `only after registration`."""
+    pack, far, mine = language(text.tag), language(other.tag), folded(text.plain)
+    if re.search(far.spared, folded(other.plain)[0]):
+        return ""
+    asked = [other.plain] if (theirs.only or theirs.needs or theirs.obliges) and not theirs.denies else [x for x, _ in theirs.conditions if not re.search(far.negation, folded(x)[0])]
+    pool = frozenset().union(*(far.senses(w) for x in asked for w in WORD.findall(x) if key(w) not in far.stop), frozenset())
+    return next((squash(text.plain[mine[1][m.start()]:mine[1][m.end() - 1] + 1]) for m in re.finditer(pack.spared, mine[0]) if pack.senses(m["word"] or m["other"]) & pool), "")
+
+
+def _answers(sense: Sense) -> bool:
+    """`No, if ...` says with a word of its own what `not if ...` says."""
+    first = WORD.search(sense.plain)
+    return first is not None and re.fullmatch(language(sense.tag).negation, key(first[0])) is not None and re.match(r"\s*[,\u060c:.]", sense.plain[first.end():]) is not None
+
+
+STATED = 2  # both texts say it, each the opposite
+
+
+def _meaning(left: Sense, right: Sense) -> tuple[list[tuple[str, int]], list[tuple[str, int]]]:
+    """Reasons why the meaning differs, and why it holds for others or under other conditions. Each with how certain it is.
+
+    What both texts state is certain. What only one of them seems to state is certain only if every word of the other one is understood."""
     if GENERIC in (language(left.tag), language(right.tag)):
         return [], []
     a, b = _force(left, right), _force(right, left)
+    clear = {id(left): _understood(left, right), id(right): _understood(right, left)}
     meaning, scope = [], []
     for one, other, told in ((left, right, "is missing"), (right, left, "was added")):
         meaning += [(f"“{x}” {told}", False) for x in one.rhythms if not other.rhythms and not _timed(other, x.unit)][:1]
@@ -738,49 +1056,75 @@ def _meaning(left: Sense, right: Sense) -> tuple[list[tuple[str, bool]], list[tu
         free = next((one.plain[f.start:f.end] for f in one.facts if f.kind == "unlimited"), None)
         if free is not None and not other.facts and _limits(free, one.tag):  # `Forever` can be said in many ways.
             meaning.append((f"“{squash(free)}” {told}", _limits(other.plain, other.tag)))
+    for one, other, force, told in ((left, right, b, "is missing"), (right, left, a, "was added")):
+        if (without := _spared(one, other, force)):
+            meaning.append((f"“{without}” {told}", STATED))
+    spared = bool(meaning)  # That tells what a restriction or a condition of the other text says as well.
     opposites = _opposites(left, right)
     meaning += [(f"“{x}” became “{y}”", True) for x, y in opposites]
     if a.denies != b.denies and len(opposites) == 1:  # `Disabled` and `not enabled` are the same.
         meaning, opposites = [], [("", "")]
-    if not opposites and not (a.denies != b.denies and a.restricts and b.restricts):  # `Nobody except the owner` is `only the owner`.
-        for mine, theirs, told in ((a, b, "the denial is missing"), (b, a, "a denial was added")):
-            if mine.denials > theirs.denials + sum((theirs.carriers - mine.carriers).values()):
-                meaning.append((told, not theirs.denials and not theirs.carriers - mine.carriers))
-    if a.obliges and not a.denies and not a.allows and not b.obliges and not b.denies:
+    same = spared or a.needs and b.restricts or b.needs and a.restricts  # `Only with an adult` is what `needs an adult` says.
+    if not opposites and not (a.denies != b.denies and a.restricts and b.restricts) and not same:  # `Nobody except the owner` is `only the owner`.
+        for one, other, mine, theirs, told in ((left, right, a, b, "the denial is missing"), (right, left, b, a, "a denial was added")):
+            if mine.denials > theirs.denials + sum((theirs.carriers - mine.carriers).values()) and not _answers(other):
+                meaning.append((told, 0 if theirs.denials or theirs.carriers - mine.carriers else STATED if _denied(one, other, mine) else clear[id(other)] and clear[id(one)]))
+    if a.bounds and b.bounds:
+        pass  # `May weigh at most 20` and `must not weigh more than 20` are one bound.
+    elif a.obliges and not a.denies and not a.allows and not b.obliges and not b.denies:
         if b.allows or b.advises:
             meaning.append((f"a duty became a {'recommendation' if b.advises else 'possibility'}", True))
         elif not _instructs(right):
             meaning.append(("no word says that this is a duty", False))
-    elif b.obliges and not b.denies and a.allows and not b.allows and not a.conditions and not a.obliges and not a.denies and not a.advises:
-        meaning.append(("a possibility became a duty", True))
+    elif b.obliges and not b.denies and a.allows and not b.allows and not a.conditions and not a.obliges and not a.denies and not a.advises and not same:
+        meaning.append(("a possibility became a duty", not a.only and not a.restricts))
     lost, gained = _people(left, right)
     if lost and gained and not {x for w in (*lost, *gained) for x in (language(left.tag).senses(w) | language(right.tag).senses(w))} <= _GENERAL:
-        scope.append((f"“{lost[0]}” became “{gained[0]}”", True))
-    if a.counts["only"] and not b.restricts:
-        scope.append(("the restriction is missing", True))
-    elif b.counts["only"] and not a.restricts:
-        scope.append(("a restriction was added", True))
-    sizes = [{name for pattern, name in language(x.tag).quantifiers if name in ("all", "some") and re.search(pattern, folded(x.plain)[0])} for x in (left, right)]
+        scope.append((f"“{lost[0]}” became “{gained[0]}”", all(clear.values())))
+    sizes = [{name for pattern, name in (*language(x.tag).quantifiers, (language(x.tag).overall, "all")) if name in ("all", "some") and re.search(pattern, re.sub(language(x.tag).scant, " ", folded(x.plain)[0]))} for x in (left, right)]
+    lands = _regions(left), _regions(right)
+    if (gone := [w for k, w in lands[0].items() if k not in lands[1]]) and (new := [w for k, w in lands[1].items() if k not in lands[0]]):
+        scope.append((f"“{gone[0]}” became “{new[0]}”", STATED))
+    offers = _offered(left), _offered(right)
+    for one, two, told in ((0, 1, "is missing"), (1, 0, "was added")):
+        if offers[one] and not offers[two] and "all" in sizes[two] and "all" not in sizes[one]:  # `Everybody` and `customers of the large plan`
+            scope.append((f"“{offers[one]}” {told}", 0))
+    if a.only and not b.restricts and not b.scant and not same:
+        scope.append(("the restriction is missing", STATED if sizes[1] == {"all"} else clear[id(right)]))
+    elif b.only and not a.restricts and not a.scant and not same:
+        scope.append(("a restriction was added", STATED if sizes[0] == {"all"} else clear[id(left)]))
     if a.denies or b.denies:
         pass  # `Not always` is `sometimes`.
     elif sizes[0] == {"some"} and sizes[1] == {"all"} or sizes[0] == {"all"} and sizes[1] == {"some"}:
-        scope.append(("“some” became “all”" if sizes[1] == {"all"} else "“all” became “some”", True))
+        scope.append(("“some” became “all”" if sizes[1] == {"all"} else "“all” became “some”", all(clear.values())))
     for mine, theirs, tag, other, told in ((a, b, left.tag, right, "is missing"), (b, a, right.tag, left, "was added")):
-        spare = len(mine.conditions) - len(theirs.conditions)
-        firm = sum(x for _, x in mine.conditions) - sum(x for _, x in theirs.conditions)
+        if same:
+            break
+        spare = len(mine.conditions) - len(theirs.conditions) - theirs.supposes
+        firm = sum(x for _, x in mine.conditions) - sum(x for _, x in theirs.conditions) - theirs.supposes
         for phrase, strict in sorted(mine.conditions, key=lambda x: not x[1]):
             if theirs.restricts and re.match(rf"\s*(?:{language(tag).exceptions})", folded(phrase)[0]) and mine.denies:
                 continue  # `Not except for administrators` is what others call `only`.
+            if len(WORD.findall(phrase)) < 7 and squash(phrase).strip(" .:!?\u061f") == squash((left if mine is a else right).plain).strip(" .:!?\u061f"):
+                continue  # Nothing depends on a condition that stands for itself, such as a heading.
+            if re.match(rf"\s*(?:{language(tag).bounding})", folded(phrase)[0]) or _bound(phrase, tag, other):
+                continue  # The value tells whether both say the same.
             known, unknown, share = _covered(phrase, tag, other)
             if share >= 0.75 and known > 1 and not theirs.conditions:
                 continue  # `Whoever has an account` says it without an `if`.
             if strict and firm > 0 and (not theirs.conditions or share < (0.5 if spare > 0 else 0.34)):
-                scope.append((f"the condition “{squash(phrase)}” {told}", spare > 0 and known >= unknown and share < 0.5))
+                scope.append((f"the condition “{squash(phrase)}” {told}", spare > 0 and known >= unknown and not share and clear[id(other)]))
                 firm, spare = firm - 1, spare - 1
-            elif not strict and spare > 0 and known > 1 and known >= unknown and not share:  # `At checkout` can become `when you pay`.
+            elif not strict and spare > 0 and known > 1 and known >= unknown and not share and clear[id(other)]:  # `At checkout` can become `when you pay`.
                 scope.append((f"the condition “{squash(phrase)}” {told}", False))
                 spare -= 1
     return meaning, scope
+
+
+def _bound(phrase: str, tag: str, other: Sense) -> bool:
+    """Whether a condition is about a value that the other text has as well, as in `if you are older than 60`."""
+    values = facts(phrase, tag)
+    return bool(values) and all(any(_equal(f, x) for x in other.facts) for f in values)
 
 
 # Code -----------------------------------------------------------------------------------------------------------
@@ -869,11 +1213,17 @@ def name_of(tag: str) -> str:
     return f"{name} ({rest})" if rest else name
 
 
+def _usual(text: str, tag: str) -> int:
+    """How many words of a text are ordinary words of this language and no names."""
+    pack = language(tag)
+    return sum(key(w) in pack.stop or key(w) in pack.filler or any(pack.word(t, w) is not None for t in (pack.synonyms, pack.units, pack.numbers)) or key(w) in pack.verbs for w in WORD.findall(_CODE.sub(" ", text)))
+
+
 def foreign(text: str, tag: str, other: str, original: str = "") -> bool:
     """Whether a text that should be in one language is still in `other`. Names and code need no translation."""
     pack, far = language(tag), language(other)
     letters = [bool(re.search(p.letters, text)) for p in (pack, far)]
-    words = [w for w in WORD.findall(_CODE.sub(" ", text)) if len(w) > 1]
+    words = [w for w in WORD.findall(_CODE.sub(" ", text)) if len(w) > 1 and not w.isdigit()]
     if pack is not GENERIC and re.search(pack.letters, "a") is None:  # Another script.
         if letters[0]:
             return False
@@ -893,6 +1243,9 @@ class Comparison:
         self.result = Compared(written=len(left.units))
         self.blind = GENERIC in (language(left.tag), language(right.tag))
         self.gaps: list[Gap] = []
+        self.usual = 0.0  # how much longer a sentence of the version is as a rule
+        self.unmatched: list[tuple[list[Piece], list[Piece]]] = []  # sentences at the same place that nothing pairs
+        self.kept = False  # whether the whole page is still in the original language
         self.foreign: set[int] = set()  # units of the version that nobody translated
         self.stands: dict[int, int] = {}  # unit of the original to a unit of the version
         self.everywhere = frozenset(c for u in right.units for c in u.codes) | frozenset(m[0] for u in right.units for m in _CODE.finditer(u.text))
@@ -910,6 +1263,13 @@ class Comparison:
             if unit.form != "code" and foreign(unit.text, self.right.tag, self.left.tag, next((u.text for u in self.left.units if u.plain == unit.plain), "")):
                 self.foreign.add(index)
 
+    def _left_out(self, piece: Piece) -> bool:
+        """Whether nobody translated this sentence of a passage in the other language. A quotation has its translation beside it."""
+        unit = self.right.units[piece.unit]
+        words = [w for w in WORD.findall(piece.text) if w.isascii()]
+        return unit.form not in ("code", "label") and len(words) > 3 and unit.text[:piece.start].rstrip()[-1:] not in ("\"", "\u201c", "\u00ab", "\u2018", "'", "(", ":") and piece.text[:1] not in ("\"", "\u201c", "\u00ab", "\u2018", "'", "(") and \
+            foreign(piece.text, self.right.tag, self.left.tag) and _usual(piece.text, self.left.tag) > 2
+
     def _align(self) -> tuple[list[Group], list[Piece], list[Piece]]:
         sides = _sections(self.left.units), _sections(self.right.units)
         versions = (self.left, self.right)
@@ -924,7 +1284,7 @@ class Comparison:
             parts.append(rows)
         for title, pieces in parts[1]:  # A passage in the original language is compared in that language.
             for piece in [*([title] if title else []), *pieces]:
-                if piece.unit in self.foreign:
+                if piece.unit in self.foreign or self._left_out(piece):
                     piece.foreign = True
                     piece.sense = Sense(piece.text, self.left.tag, self.right.tag, piece.sense.codes, piece.sense.terms)
         every = [p.sense for rows in parts for title, pieces in rows for p in (*([title] if title else []), *pieces)]
@@ -973,19 +1333,158 @@ class Comparison:
             for n, (title, pieces) in enumerate(parts[side]):
                 if n not in used[side]:
                     rest[side] += [*([title] if title else []), *pieces]
+        blocks = self._unpaired(parts, used, rows)
         moved = self._moved(rest, scale, MOVED)
         groups += moved
         self._part(groups, rest)
         moved += self._split(groups, rest, scale)
         code = lambda side, p: versions[side].units[p.unit].form == "code"  # noqa: E731
-        for left, right, found in paired:
-            weak = [Group([p], [q], weak=not code(0, p) and scale.alike(p.sense, q.sense) < NEUTRAL + 0.01) for p, q in _between(
-                left, right, [*found, *moved], lambda p, q: code(0, p) == code(1, q) and (_few(p, q, self.blind) or not self.blind and scale.alike(p.sense, q.sense) >= BETWEEN))]
-            groups += weak
-            taken = {id(p) for g in weak for p in (*g.left, *g.right)}
-            rest = [[p for p in side if id(p) not in taken] for side in rest]
+        few = lambda p, q: code(0, p) == code(1, q) and (_few(p, q, self.blind) or not self.blind and scale.alike(p.sense, q.sense) >= BETWEEN)  # noqa: E731
+        near = lambda p, q: not self.blind and not code(0, p) and self._shape(0, p) == self._shape(1, q) and not _apart(p.sense, q.sense) and _long(p.sense, q.sense)  # noqa: E731
+        placed = lambda p: any(p is x for side in rest for x in side)  # noqa: E731
+
+        def between(fits: Callable[[Piece, Piece], bool]) -> None:
+            for left, right, found in paired:
+                here = [g for g in [*found, *moved] if not any(placed(p) for p in (*g.left, *g.right))]
+                weak = [Group([p], [q], weak=not code(0, p) and scale.alike(p.sense, q.sense) < NEUTRAL + 0.01) for p, q in _between(left, right, here, lambda p, q: placed(p) and placed(q) and fits(p, q))]
+                groups.extend(weak)
+                found.extend(weak)
+                taken = {id(p) for g in weak for p in (*g.left, *g.right)}
+                rest[:] = [[p for p in side if id(p) not in taken] for side in rest]
+        between(few)
+        grown = sorted(log((_joined([p.sense for p in g.right]).length + 6) / (_joined([p.sense for p in g.left]).length + 6)) for g in groups if not g.weak and len(g.left) == len(g.right) == 1 and not code(0, g.left[0]))
+        self.usual = grown[len(grown) // 2] if len(grown) > 4 else 0.0
         self._absorb(groups, rest, scale)
+        self._share(groups, rest, scale)
+        between(near)
+        for heads, left, right in blocks:  # Sections that nothing pairs, at the same place and with as many others.
+            still = [[p for p in side if placed(p)] for side in (left, right)]
+            if not all(still) or self.blind or _apart(*(_joined([p.sense for p in side]) for side in still)):
+                continue
+            if heads and all(map(placed, heads)):
+                groups.append(Group([heads[0]], [heads[1]], weak=True))
+                rest[:] = [[p for p in side if p is not heads[n]] for n, side in enumerate(rest)]
+            paired.append((left, right, []))
+        between(few)
+        between(near)
+        self._heads(parts, groups, rest)
+        for left, right, _ in paired:
+            self._leave(left, right, groups, rest, scale)
+        self._heads(parts, groups, rest)
+        for heads, left, right in blocks:  # Their passages went to other places, and nothing else is left for them.
+            if heads and all(map(placed, heads)) and not any(map(placed, (*left, *right))):
+                groups.append(Group([heads[0]], [heads[1]], weak=True))
+                rest[:] = [[p for p in side if p is not heads[n]] for n, side in enumerate(rest)]
         return groups, rest[0], rest[1]
+
+    def _share(self, groups: list[Group], rest: list[list[Piece]], scale: Scale) -> None:
+        """A short sentence that was joined with its neighbour although its counterpart stands alone."""
+        for side in (0, 1) if not self.blind else ():
+            order = self._places(1 - side, groups, rest[1 - side])
+            row = [p for unit in sorted(order) for p in order[unit]]
+            for piece in list(rest[1 - side]):
+                at = next(n for n, p in enumerate(row) if p is piece)
+                for near, edge in ((at - 1, -1), (at + 1, 0)):
+                    group = next((g for g in groups if 0 <= near < len(row) and not g.moved and any(p is row[near] for p in (g.left if side else g.right))), None)
+                    mine = [] if group is None else group.right if side else group.left
+                    if len(mine) < 2:
+                        continue
+                    other, alone = _joined([p.sense for p in (group.left if side else group.right)]), mine[edge]
+                    if (_room(alone.sense, _joined([p.sense for p in mine if p is not alone]), other)[0] < 0.34 or scale.alike(alone.sense, piece.sense) > scale.alike(alone.sense, other) + 0.1) and _long(alone.sense, piece.sense):
+                        mine.remove(alone)
+                        rest[1 - side].remove(piece)
+                        groups.append(Group([piece], [alone], weak=True) if side else Group([alone], [piece], weak=True))
+                        break
+
+    def _heads(self, parts: list[list[tuple[Piece | None, list[Piece]]]], groups: list[Group], rest: list[list[Piece]]) -> None:
+        """Headings whose passages belong together."""
+        heads = [{id(p): title for title, pieces in rows for p in pieces if title is not None} for rows in parts]
+        for title in [p for p in rest[0] if self.left.units[p.unit].form == "heading"]:
+            under = [heads[1].get(id(q)) for g in groups if any(heads[0].get(id(p)) is title for p in g.left) for q in g.right]
+            other = under[0] if under and all(x is under[0] for x in under) else None
+            if other is not None and any(other is q for q in rest[1]):
+                groups.append(Group([title], [other], weak=True))
+                rest[:] = [[p for p in side if p is not (title, other)[n]] for n, side in enumerate(rest)]
+
+    def _shape(self, side: int, piece: Piece) -> str:
+        form = (self.left, self.right)[side].units[piece.unit].form
+        return form if form in ("heading", "code", "label") else "text"
+
+    @staticmethod
+    def _unpaired(parts: list[list[tuple[Piece | None, list[Piece]]]], used: list[set[int]], rows: list[tuple[int, int]]) -> list[tuple[tuple[Piece, Piece] | None, list[Piece], list[Piece]]]:
+        """Sections of both sides without a counterpart that stand between the same two pairs, one by one if there are as many of them. Each with both headings and all sentences."""
+        found, before = [], (-1, -1)
+        for i, j in [*sorted(rows), (len(parts[0]), len(parts[1]))]:
+            if i in used[0] and j in used[1] or i == len(parts[0]):
+                gaps = [[k for k in range(a + 1, b) if k not in done] for a, b, done in ((before[0], i, used[0]), (before[1], j, used[1]))]
+                if len(gaps[0]) == len(gaps[1]):
+                    for x, y in zip(*gaps):
+                        (head, left), (title, right) = parts[0][x], parts[1][y]
+                        found.append(((head, title) if head and title else None, left if head and title or not head else [head, *left], right if head and title or not title else [title, *right]))
+                elif all(gaps):
+                    found.append((None, *([p for k in gap for p in (*([rows_[k][0]] if rows_[k][0] else []), *rows_[k][1])] for gap, rows_ in zip(gaps, parts))))
+                before = i, j
+        return found
+
+    def _nearest(self, gaps: tuple[list[Piece], list[Piece]], scale: Scale) -> list[Group]:
+        """Sentences between two pairs of which one side has more. What fits best belongs together, alone or with its neighbour, if nothing else fits nearly as well."""
+        small = 0 if len(gaps[0]) <= len(gaps[1]) else 1
+        few, many, last, found = gaps[small], gaps[1 - small], -1, []
+        if len(many) == 1 or len(many) > 12 or any(self._shape(n, p) == "code" or p.foreign for n, side in enumerate(gaps) for p in side):
+            return []
+        entries = all((self.left, self.right)[n].units[p.unit].form == "list_item" for n, side in enumerate(gaps) for p in side)
+        whole = lambda run: not entries or {p.unit for p in run}.isdisjoint(p.unit for p in many if not any(p is x for x in run)) and len({p.unit for p in run}) == 1  # noqa: E731  Nobody splits an entry.
+        for piece in few:
+            options = []
+            for n in range(last + 1, len(many)):
+                for size in (1, 2):
+                    run = many[n:n + size]
+                    if len(run) == size and whole(run) and all(self._shape(1 - small, p) == self._shape(small, piece) for p in run):
+                        other = _joined([p.sense for p in run])
+                        away = abs(log((other.length + 6) / (piece.sense.length + 6)) * (-1 if small else 1) - self.usual)
+                        like = scale.alike(*((other, piece.sense) if small else (piece.sense, other)))
+                        options.append((like - LENGTH * max(0.0, away - 0.1) - 0.02 * (size - 1) + (0.1 if piece.sense.values and piece.sense.values == other.values else 0.0), n, size, like))
+            best = max(options, default=None)
+            others = [x for x in options if best and (x[1] >= best[1] + best[2] or x[1] + x[2] <= best[1])]
+            if best is None or best[0] < (0.15 if entries else LIKELY) or best[0] - max((x[0] for x in others), default=0.0) < 0.05 or best[3] - max((x[3] for x in others), default=0.0) < 0.02:  # The length alone proves nothing.
+                continue
+            run, last = many[best[1]:best[1] + best[2]], best[1] + best[2] - 1
+            found.append(Group(*((run, [piece]) if small else ([piece], run)), weak=best[0] < NEUTRAL + 0.01))
+        return found
+
+    def _whole(self, gaps: tuple[list[Piece], list[Piece]], most: float = 0.35) -> bool:
+        """Whether both sides of a gap are as long as one text and its translation are, so that sentences were only joined or split."""
+        if any(self._shape(n, p) != "text" or p.foreign for n, side in enumerate(gaps) for p in side):
+            return False
+        one, two = (_joined([p.sense for p in side]) for side in gaps)
+        return not _apart(one, two) and abs(log((two.length + 6) / (one.length + 6)) - self.usual) < most
+
+    def _leave(self, left: list[Piece], right: list[Piece], groups: list[Group], rest: list[list[Piece]], scale: Scale) -> None:
+        """What stands on both sides at the same place and could not be matched is one question. A sentence is only missing if nothing there can be its counterpart."""
+        where = [{id(p): n for n, p in enumerate(side)} for side in (left, right)]
+        fixed = sorted((where[0][id(p)], where[1][id(q)]) for g in groups if not g.moved for p in g.left for q in g.right if id(p) in where[0] and id(q) in where[1])
+        open_ = [{id(p) for p in side} for side in rest]
+        i = j = 0
+        for a, b in [*fixed, (len(left), len(right))]:
+            if a >= i and b >= j:
+                gaps = [p for p in left[i:a] if id(p) in open_[0]], [q for q in right[j:b] if id(q) in open_[1]]
+                if all(gaps) and not self.blind and not (min(map(len, gaps)) == 1 and self._whole(gaps, 0.3)) and (near := self._nearest(gaps, scale)):
+                    groups += near
+                    taken = {id(p) for g in near for p in (*g.left, *g.right)}
+                    for side in (0, 1):
+                        rest[side][:] = [p for p in rest[side] if id(p) not in taken]
+                    self._leave(left[i:a], right[j:b], groups, rest, scale)
+                elif all(gaps) and not self.blind and max(map(len, gaps)) < 4 and self._whole(gaps):
+                    groups.append(Group(*gaps, weak=True))
+                    taken = {id(p) for p in (*gaps[0], *gaps[1])}
+                    for side in (0, 1):
+                        rest[side][:] = [p for p in rest[side] if id(p) not in taken]
+                elif all(gaps) and not any(p.foreign for p in gaps[1]) and not self.blind and not _apart(*(_joined([p.sense for p in side]) for side in gaps)):
+                    self.unmatched.append(gaps)
+                    for side in (0, 1):
+                        gone = {id(p) for p in gaps[side]}
+                        rest[side][:] = [p for p in rest[side] if id(p) not in gone]
+            i, j = max(i, a + 1), max(j, b + 1)
 
     @staticmethod
     def _turned(rows: list[tuple[int, int]], left: int, right: int, like: Callable[[int, int], float]) -> list[tuple[int, int]]:
@@ -1004,7 +1503,7 @@ class Comparison:
     def _absorb(self, groups: list[Group], rest: list[list[Piece]], scale: Scale) -> None:
         """A sentence that others joined with its neighbour. It makes the lengths of both sides more alike."""
         units = self.left.units, self.right.units
-        where = [{id(p): g for g in groups if not g.moved for p in side(g)} for side in (lambda g: g.left, lambda g: g.right)]
+        where = [{id(p): g for g in groups for p in side(g)} for side in (lambda g: g.left, lambda g: g.right)]
         order = [self._places(side, groups, rest[side]) for side in (0, 1)]
         for side in (0, 1):
             for piece in list(rest[side]):
@@ -1018,11 +1517,20 @@ class Comparison:
                     longer = sorted([*mine, piece], key=lambda p: next(n for n, q in enumerate(row) if q is p)) if all(p.unit == piece.unit for p in mine) else [*mine, piece]
                     before, after, other = _joined([p.sense for p in mine]), _joined([p.sense for p in longer]), _joined([p.sense for p in theirs])
                     ratios = [abs(log((x.length + 6) / (other.length + 6))) for x in (before, after)]
-                    if (ratios[1] < ratios[0] - 0.2 and not self._strange(piece, other) or self._open(piece, before, other)) and scale.alike(after, other) >= scale.alike(before, other) - 0.06:
+                    if not group.moved and (ratios[1] < ratios[0] - 0.2 and not self._strange(piece, other) or self._open(piece, before, other)) and scale.alike(after, other) >= scale.alike(before, other) - 0.06 or not self.blind and self._joins(piece.sense, before, after, other, side):
                         mine[:] = longer
                         where[side][id(piece)] = group
                         rest[side].remove(piece)
                         break
+
+    def _joins(self, piece: Sense, before: Sense, after: Sense, other: Sense, side: int) -> bool:
+        """Whether the other side says two sentences in one."""
+        away = [abs(log((x.length + 6) / (other.length + 6)) * (-1 if side else 1) + self.usual) for x in (before, after)]
+        open_ = lambda x: sum(map(len, (y.wrong, y.alone, y.doubts, y.days))) if (y := _figures(*((other, x) if side else (x, other)))) else 0  # noqa: E731
+        if away[1] < away[0] + 0.25 and other.facts and open_(after) < open_(before):
+            return True  # It has the number that its neighbour lacks.
+        found, spare = _room(piece, before, other)
+        return found >= 0.5 and away[1] < away[0] + 0.25 or spare >= 0.6 and away[1] < away[0] + 0.05 and (found > 0 or len(piece.known) < 2)
 
     @staticmethod
     def _open(piece: Piece, before: Sense, other: Sense) -> bool:
@@ -1109,28 +1617,36 @@ class Comparison:
         """Everything that two aligned texts have to say alike."""
         left, right = _joined([p.sense for p in group.left]), _joined([p.sense for p in group.right])
         one, two = self.left.units[group.left[0].unit], self.right.units[group.right[0].unit]
-        self.compare(left, right, one, two)
+        self.compare(left, right, one, two, weak=group.weak)
         kinds = one.attrs.get("notice"), two.attrs.get("notice")
         first = not any(self.left.units[k].attrs.get("notice") == kinds[0] for k in (group.left[0].unit - 1,) if k >= 0 and self.left.units[k].form != "label")
         if kinds[0] != kinds[1] and kinds[0] in SEVERE and kinds[1] not in SEVERE and one.form != "label" and first:
             self.add("notice", "High" if kinds[1] else "Medium", f"The {kinds[0]} {quote(one.text)} is {f'only a {kinds[1]}' if kinds[1] else 'ordinary text'} in the {name_of(self.right.tag)} version", one, two)
 
-    def compare(self, left: Sense, right: Sense, one: Unit | None, two: Unit | None, what: str = "The passage") -> None:
+    def compare(self, left: Sense, right: Sense, one: Unit | None, two: Unit | None, what: str = "The passage", weak: bool = False) -> None:
+        """`weak` tells that nothing but their place says that both belong together. Then only as many values of the same kinds on both sides are a sure difference."""
         if tidy(left.text) == tidy(right.text):
             return
         told = f"{what} {quote(left.text)}"
         said = dict(left=one, right=two, text=left.text, shown=right.text)
-        wrong, alone = _figures(left, right)
-        for before, after in wrong:
-            self.add("value", "High", f"{told} says {before}, the {name_of(self.right.tag)} version says {after}", **said)
-        for text, base, side in alone:
-            point = self.add("value", "High", f"{told} says {text}, which the {name_of(self.right.tag)} version leaves out" if side == "left" else f"The {name_of(self.right.tag)} version of {quote(left.text)} adds {text}", **said)
+        figures = _figures(left, right)
+        doubt = dict(severity="Medium", open=True) if weak and (len(figures.wrong) != figures.alike or figures.alone) else dict(severity="High")
+        for before, after in figures.wrong:
+            self.add("value", told=f"{told} says {before}, the {name_of(self.right.tag)} version says {after}", **doubt, **said)
+        for text, base, side in figures.alone:
+            point = self.add("value", told=f"{told} says {text}, which the {name_of(self.right.tag)} version leaves out" if side == "left" else f"The {name_of(self.right.tag)} version of {quote(left.text)} adds {text}", **doubt, **said)
             self.gaps.append(Gap(point, **{"lost" if side == "left" else "extra": f"value {base}"}))
+        if figures.doubts:
+            self.add("value", "Medium", f"{told} has a number that could not be compared: {', '.join(figures.doubts)}", open=True, **said)
+        for day, first, second in figures.days:
+            self.add("value", "Medium", f"{told} has a date that can be read in two ways, {first} or {second}: {day}", open=True, **said)
+        if figures.zones:
+            self.add("value", "Medium", f"{told} and its {name_of(self.right.tag)} version name times in two time zones, {figures.zones[0]} and {figures.zones[1]}. They were not converted", open=True, **said)
         meaning, scope = _meaning(left, right)
         for kind, reasons in (("meaning", meaning), ("scope", scope)):
-            sure = [x for x, certain in reasons if certain]
+            sure = [x for x, certain in reasons if certain > weak]
             if sure:
-                self.add(kind, "High", f"{told} differs: {', '.join(sure)}", **said)
+                self.add(kind, "High", f"{told} differs: {', '.join(sure)}", opposed=all(certain == STATED for _, certain in reasons if certain > weak), **said)
             elif reasons:
                 self.add(kind, "Medium", f"{told} may differ: {', '.join(x for x, _ in reasons)}", open=True, **said)
         for name in sorted(left.terms & self.context.scoped - right.terms):
@@ -1225,7 +1741,7 @@ class Comparison:
         if shown:
             sense = Sense(shown, self.right.tag, self.left.tag)
             grave = sense.facts or sense.numbers or duty(shown, self.right.tag)
-            self.add("added", "Medium" if grave else "Low", f"The {what} {quote(shown)} has no original", None, self.right.units[cells[0]], text=shown, shown=shown)
+            self.add("added", "Medium" if grave else "Low", f"The {what} {quote(shown)} has no original", None, self.right.units[cells[0]], shown=shown)
 
     def _columns(self, mine: list[list[int]], theirs: list[list[int]], senses: list[dict[int, Sense]], scale: Scale) -> list[tuple[int, int]]:
         columns = [[_joined([senses[side][row[n]] for row in table if n < len(row)]) for n in range(max(map(len, table)))] for side, table in ((0, mine), (1, theirs))]
@@ -1265,7 +1781,8 @@ class Comparison:
         units, name = self.right.units, name_of(self.left.tag)
         spoken = [i for i, u in enumerate(units) if u.form != "code" and re.search(r"[^\W\d_]{2}", _CODE.sub("", u.text))]
         if self.foreign and len(self.foreign) >= 0.8 * len(spoken):
-            self.add("untranslated", "Medium", f"The page is still in {name}", None, units[min(self.foreign)], text="page", shown=units[min(self.foreign)].text)
+            self.add("untranslated", "Medium", f"The page is still in {name}", None, units[min(self.foreign)])
+            self.kept = True
             return
         done: set[int] = set()
         for index in sorted(self.foreign):
@@ -1281,7 +1798,12 @@ class Comparison:
             done.update(members)
             what = f"The section {quote(unit.text)} with {len(members) - 1} passage{'s' if len(members) != 2 else ''} is" if len(members) > 1 and unit.form == "heading" else f"{quote(' | '.join(units[k].text for k in sorted(members)))} is"
             source = next((self.left.units[i] for i, j in self.stands.items() if j == index), None)
-            self.add("untranslated", "High" if unit.attrs.get("notice") in SEVERE else "Medium", f"{what} still in {name}", source, unit, text=unit.text)
+            self.add("untranslated", "High" if unit.attrs.get("notice") in SEVERE else "Medium", f"{what} still in {name}", source, unit)
+
+    def _kept(self, piece: Piece, source: Unit | None) -> None:
+        """A sentence in the original language among translated ones."""
+        unit = self.right.units[piece.unit]
+        self.add("untranslated", "High" if unit.attrs.get("notice") in SEVERE else "Medium", f"{quote(piece.text)} is still in {name_of(self.left.tag)}", source, unit, shown=piece.text)
 
     def _links(self) -> None:
         """Links and pictures. One that stands in a missing passage is no further defect."""
@@ -1337,7 +1859,7 @@ class Comparison:
             if other is None:
                 self.result.points.append(Point(kind, severity, text, f"The {key_} {quote(text)} is missing in the {name} version", line))
             elif foreign(other[0], self.right.tag, self.left.tag, text):
-                if not any(p.kind == "untranslated" and p.text == "page" for p in self.result.points):
+                if not self.kept:
                     self.result.points.append(Point(kind, severity, text, f"The {key_} {quote(other[0])} is still in {name_of(self.left.tag)}", line, *other))
             else:
                 unit = Unit(kind, text, text, line, 0)
@@ -1351,8 +1873,7 @@ class Comparison:
         for group in groups:
             for piece in group.left:
                 self.stands.setdefault(piece.unit, group.right[0].unit)
-        alone = Counter(p.unit for p in missing)
-        self.lost = {i for i in alone if i not in self.stands}
+        self.lost = {p.unit for p in missing if p.unit not in self.stands} - {p.unit for x, _ in self.unmatched for p in x}
         for group in groups:
             one, two = left[group.left[0].unit], right[group.right[0].unit]
             if one.form == "code":
@@ -1361,13 +1882,25 @@ class Comparison:
                     self.add(kind, "High", told, one, two, text=before or after, shown=after)
             elif not any(p.foreign for p in group.right):
                 self._pair(group)
+            else:
+                for piece in group.right:
+                    if piece.foreign and piece.unit not in self.foreign:
+                        self._kept(piece, one)
         self._tables()
+        asked = [p for p in missing if not self.foreign and not self.blind and p.unit not in self.lost and self._doubtful(p, 0, groups)]
+        for piece in asked:
+            self._wonder(piece, left[piece.unit], right[self.stands[piece.unit]])
         for piece in missing:
-            if piece.unit not in self.lost and not self.foreign:
+            if piece.unit not in self.lost and not self.foreign and not any(piece is x for x in asked):
                 self.add("missing", gravity(piece.text, self.left.tag, left[piece.unit].attrs.get("notice", "")), f"The sentence {quote(piece.text)} is missing in the {name_of(self.right.tag)} version", left[piece.unit], right[self.stands[piece.unit]], text=piece.text)
+        for lost, more in self.unmatched:
+            self._ask(lost, more)
         self.result.points += lost_points(left, {i for i in self.lost if left[i].form != "label"}, "", self.left.tag, f"is missing in the {name_of(self.right.tag)} version")
         self._order(groups)
-        self._added(extra)
+        for piece in extra:
+            if piece.foreign and piece.unit not in self.foreign:
+                self._kept(piece, None)
+        self._added([p for p in extra if p.unit in self.foreign or not p.foreign if self.blind or not self._doubtful(p, 1, groups)])
         for index, unit in enumerate(right):
             if index not in self.foreign and unit.form != "code":
                 self._language(unit)
@@ -1379,12 +1912,58 @@ class Comparison:
             other = self.right.tag if language(self.right.tag) is GENERIC else self.left.tag
             self.result.points = [replace(p, open=True) if p.kind in ("missing", "section", "added") else p for p in self.result.points]
             self.result.points.append(Point("unread", "Medium", other, f"There is no vocabulary for {name_of(other)}, so only figures, code, links and the number of passages were compared", open=True, cause=f"unread {other}"))
-        weak = [g for g in groups if g.weak]
-        if not self.blind and len(weak) > max(2, WEAK * len(groups)):
-            first = left[weak[0].left[0].unit]
-            self.result.points.append(Point("unread", "Medium", "place", f"{len(weak)} of {len(groups)} passages share too few words to tell that they belong together. Only their place matches, as in {quote(first.text, 80)}", first.line, open=True))
+        weak = sorted((g for g in groups if g.weak), key=lambda g: (g.left[0].unit, g.left[0].start))
+        weak = weak if len(weak) > max(2, WEAK * len(groups)) else [g for g in weak if self._unproven(g)]
+        weak = sorted([*weak, *(x for g in groups if not g.weak for x in self._silent(g))], key=lambda g: (g.left[0].unit, g.left[0].start))
+        if not self.blind and weak:
+            quoted = ", ".join(quote(" ".join(p.text for p in g.left), 80) for g in weak[:NAMED])
+            self.result.points.append(Point("unread", "Medium", "place", f"KazProof compared the numbers, denials and conditions here, not the words. {len(weak)} of {len(groups)} passages share too few words to tell whether both say the same: {quoted}",
+                                            left[weak[0].left[0].unit].line, open=True))
         self.result.found = sum(1 for i in range(len(left)) if i in self.stands)
         return self.result
+
+    def _silent(self, group: Group) -> list[Group]:
+        """Sentences that were joined with others and share no word with the other side."""
+        if len(group.left) < 2 or self.left.units[group.left[0].unit].form == "code" or any(p.foreign for p in group.right):
+            return []
+        other = _joined([p.sense for p in group.right])
+        pool = frozenset().union(*(x for _, x in other.ideas), *other.known, frozenset())
+        return [Group([p], group.right, weak=True) for p in group.left if len(words := _content(p.sense)) > 2 and not any(x & pool for _, x in words) and not p.sense.values & other.values and not set(p.sense.codes) & set(other.codes)]
+
+    @staticmethod
+    def _unproven(group: Group) -> bool:
+        """Whether a pair has enough words that somebody would have to compare. A short one says little beside its figures."""
+        return min(len(_content(_joined([p.sense for p in side]))) for side in (group.left, group.right)) >= WORDS
+
+    def _doubtful(self, piece: Piece, side: int, groups: Iterable[Group]) -> bool:
+        """Whether the sentence that stands for a neighbour can say this as well. Nobody can tell without knowing its words."""
+        near = [g for g in groups if any(p.unit == piece.unit for p in (g.right if side else g.left))]
+        for group in near:
+            mine, theirs = (_joined([p.sense for p in x]) for x in ((group.right, group.left) if side else (group.left, group.right)))
+            if max(_room(piece.sense, mine, theirs)) >= 0.34:
+                if side:
+                    self._wonder(piece, self.left.units[group.left[0].unit], self.right.units[piece.unit], added=True)
+                return True
+        return False
+
+    def _wonder(self, piece: Piece, one: Unit, two: Unit, added: bool = False) -> None:
+        name = name_of(self.right.tag)
+        if added:
+            self.add("added", "Low", f"The sentence {quote(piece.text)} of the {name} version could not be found in the original. A sentence beside it can say the same", None, two, shown=piece.text, open=True)
+        else:
+            self.add("missing", "Medium", f"The sentence {quote(piece.text)} could not be found in the {name} version. A sentence beside it can say the same", one, two, text=piece.text, open=True)
+
+    def _ask(self, lost: list[Piece], more: list[Piece]) -> None:
+        """Sentences of both sides at the same place. If each side has one value of the same kind there, these are compared."""
+        one, two = _joined([p.sense for p in lost]), _joined([p.sense for p in more])
+        units = self.left.units[lost[0].unit], self.right.units[more[0].unit]
+        said = dict(left=units[0], right=units[1], text=squash(one.text), shown=squash(two.text))
+        name = name_of(self.right.tag)
+        figures = _figures(one, two)
+        if len(figures.wrong) == figures.alike == 1 and not figures.alone:
+            self.add("value", "High", f"The passage {quote(one.text)} says {figures.wrong[0][0]}, the {name} version says {figures.wrong[0][1]}", **said)
+            return
+        self.add("missing", "Medium", f"The passage {quote(one.text)} could not be matched. At its place the {name} version says {quote(two.text)}", open=True, **said)
 
     def _added(self, extra: Sequence[Piece]) -> None:
         for index in dict.fromkeys(p.unit for p in extra):
@@ -1394,7 +1973,7 @@ class Comparison:
                 continue
             sense = Sense(text, self.right.tag, self.left.tag, unit.codes)
             grave = bool(sense.facts or sense.numbers or duty(text, self.right.tag)) or unit.attrs.get("notice") in SEVERE
-            point = self.add("added", "Medium" if grave else "Low", f"{'The heading' if unit.form == 'heading' else 'The passage'} {quote(text)} has no original", None, unit, text=text, shown=text)
+            point = self.add("added", "Medium" if grave else "Low", f"{'The heading' if unit.form == 'heading' else 'The passage'} {quote(text)} has no original", None, unit, shown=text)
             self.gaps += [Gap(point, extra=f"value {f.base}") for f in sense.facts]
 
     def _settle(self) -> None:

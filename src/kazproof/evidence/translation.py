@@ -201,6 +201,12 @@ class Translated:
             return self._settled(result, place, title)
         if other != "current" and state == "current":  # Readers do not get it, so its text does not matter yet.
             return self._settled(result, place, title)
+        if why := next((f"{path_} has no text that could be read" for path_, side in ((place.original, left), (path, right)) if not side.units), ""):
+            result.shut(Point("page", "Medium", title, why, open=True))
+            return self._settled(result, place, title)
+        for view, seen in ((self.source, place.original), (self.versions, path)):
+            if count := (read_.pictures if (read_ := view.transcript(seen)) else 0):
+                result.points.append(Point("unread", "Medium", seen, f"{seen} holds pictures of text that nobody recognized, so nothing in them was compared. There are {count}", open=True, cause=f"pictures {seen}"))
         labels, links = set(), set()  # further files that decide what a button is called and where a link leads
         rules = Pages(left, right, self._context(result, place, labels, links))
         found = rules.run()
@@ -210,7 +216,7 @@ class Translated:
         self._stale(result, place, rules)
         self._declared(result, path, tag)
         result.basis = digest([[u.plain, u.form] for u in (*left.units, *right.units)])
-        return self._settled(result, place, title, f"the {name} version says the same, {found.found} of {found.written} passages were compared")
+        return self._settled(result, place, title, f"{found.found} of {found.written} passages have the same figures, denials and conditions in the {name} version")
 
     def _absent(self, result: Examined, place: Place, title: str, state: str) -> None:
         name = name_of(place.language)

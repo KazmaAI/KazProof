@@ -59,6 +59,7 @@ class Point:
     open: bool = False
     note: str = ""  # what explains it, for example an earlier revision
     rests: tuple[str, ...] = ()  # further files that decide it, each with its source
+    opposed: bool = False  # both texts say something about it, each the opposite, as `only members` and `everybody`
     recalled: bool = False  # seen earlier, and what decides it cannot be read now
 
 

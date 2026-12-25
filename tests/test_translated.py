@@ -14,7 +14,9 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.compare import translated as pairing
+from kazproof.compare.published import Point
 from kazproof.compare.translated import Scale, Sense, name_of
+from kazproof.evidence.points import key, written
 from kazproof.extract.text import blanked
 from kazproof.sources.translations import Exemption, Labels, Term, Translation, Way, alone, missing_fields, origin, places
 from support.site import page, told
@@ -74,7 +76,7 @@ class PageTests(unittest.TestCase):
 
     def test_the_same_page_is_proven_with_its_measure(self):
         found = translated({"en/a.md": EN, "ar/a.md": AR}).page("ar/a.md")
-        self.assertEqual((told(found), found.says), ([], "the Arabic version says the same, 3 of 3 passages were compared"))
+        self.assertEqual((told(found), found.says), ([], "3 of 3 passages have the same figures, denials and conditions in the Arabic version"))
         self.assertEqual({*found.reads}, {"file:source:docs en/a.md", "file:source:docs ar/a.md"})
 
     def test_both_directions(self):
@@ -89,6 +91,9 @@ class PageTests(unittest.TestCase):
 
     def test_drafts_and_old_pages_need_no_version(self):
         self.assertEqual(self.one({"en/a.md": f"---\ndraft: true\n---\n{EN}"}), [])
+        self.assertEqual(self.one({"en/a.md": f"---\nstatus: archived\n---\n{EN}"}), [])
+        self.assertEqual(self.one({"en/a.md": EN.replace("\n\n", "\n\nNo longer valid. This page is kept for the record.\n\n", 1)}), [])
+        self.assertEqual(self.one({"en/a.md": EN + "\nAn old card is no longer valid.\n"}), ["Medium page: There is no Arabic version of en/a.md. It belongs at ar/a.md"])
         self.assertEqual(self.one({"en/a.md": f"---\ndraft: true\n---\n{EN}", "ar/a.md": AR}), ["High draft: The original is a draft, the Arabic version does not say so"])
         self.assertEqual(self.one({"en/a.md": EN, "ar/a.md": f"---\ndraft: true\n---\n{AR.replace('30', '14')}"}), ["Medium draft: The Arabic version is a draft, the original is valid"])
 
@@ -277,7 +282,7 @@ class RuleTests(unittest.TestCase):
         names = (("quorl", "bandrix", "flims"), ("tresk", "nubble", "gorps"), ("plinth", "cromlech", "tarries"), ("zither", "mandrel", "squeaks"))
         version = "تطنّ السدفة في الدجى.\n\nيخفق النجاد على العتبة.\n\nتهمس الأسنّة للغدير.\n\nيرتجّ الخوان من القعقعة."
         found = self.one("\n\n".join(f"The {a} of the {b} {c}." for a, b, c in names), version)
-        self.assertEqual(found, ["open Medium unread: 4 of 4 passages share too few words to tell that they belong together. Only their place matches, as in “The quorl of the bandrix flims.”"])
+        self.assertEqual(found, ["open Medium unread: KazProof compared the numbers, denials and conditions here, not the words. 4 of 4 passages share too few words to tell whether both say the same: “The quorl of the bandrix flims.”, “The tresk of the nubble gorps.”, “The plinth of the cromlech tarries.”, “The zither of the mandrel squeaks.”"])
 
     def test_figures_and_lengths_pair_passages_of_an_unknown_language(self):
         found = self.one("Exports are kept for 30 days.\n\nOnly administrators can delete them.\n\nAsk them.", "Les exports sont conservés pendant 30 jours.\n\nDemandez-leur.", "fr")
@@ -356,6 +361,127 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(self.one("Open the menu.\n\n![The menu](menu.png)\n", "افتح القائمة.\n\n![](menu.png)\n"), ["Low image: The picture “The menu” has no description in the Arabic version"])
         self.assertEqual(self.one("---\ntitle: Prices\ndescription: What our plans cost\n---\nExport the records.\n", "---\ntitle: الأسعار\n---\nصدّر السجلات.\n"),
                          ["Low description: The description “What our plans cost” is missing in the Arabic version"])
+
+
+class SaidTests(unittest.TestCase):
+    """What two sentences say in numbers, bounds, denials and restrictions. Each line has its near cases beside it, because a question is better than a wrong statement, and silence is as bad."""
+
+    def one(self, english: str, arabic: str) -> list[str]:
+        return [x.partition(": The passage")[0].removesuffix(":") + (" " + x.partition("” ")[2] if "”" in x else "") for x in told(translated({"en/a.md": english, "ar/a.md": arabic}).page("ar/a.md"))]
+
+    def check(self, *cases: tuple[str, str, str]) -> None:
+        """`wanted` is nothing, or how the report begins and words that it has."""
+        for english, arabic, wanted in cases:
+            with self.subTest(english, arabic=arabic):
+                found = self.one(english, arabic)
+                self.assertEqual(len(found), bool(wanted), found)
+                if wanted:
+                    kind, _, words = wanted.partition(": ")
+                    self.assertTrue(found[0].startswith(kind), found)
+                    self.assertIn(words, found[0])
+
+    def test_a_number_in_words_counts_like_any_other(self):
+        self.check(("The room is for up to three people.", "الغرفة تتسع لخمسة أشخاص على الأكثر.", "High value: says 3, the Arabic version says 5"), ("The room is for up to three people.", "الغرفة تتسع لثلاثة أشخاص على الأكثر.", ""),
+                   ("You can pay in up to six instalments.", "يمكنك الدفع على أربعة أقساط على الأكثر.", "High value: says 6, the Arabic version says 4"),
+                   ("Everyone gets three keys.", "يحصل الجميع على مفاتيح.", "open Medium value: “three”"), ("We keep the files for two years.", "نحفظ الملفات سنة.", "open Medium value: “two years”"), ("We keep the files for two years.", "نحفظ الملفات سنتين.", ""),
+                   ("You can use it twice.", "يمكنك استخدامه مرتين.", ""), ("Choose one of them.", "اختر أحدها.", ""), ("A visit is free within two weeks.", "الزيارة مجانية خلال ١٤ يومًا.", ""), ("Links work for a day.", "تعمل الروابط 24 ساعة.", ""), ("I am not satisfied.", "لست راضيًا.", ""))
+
+    def test_one_word_stands_for_one_time_only(self):
+        self.check(("Open 8:00 am – 8:00 pm.", "مفتوح من الثامنة صباحًا إلى السابعة مساءً.", "High value: says “20:00”"), ("Open 8:00 am – 8:00 pm.", "مفتوح من الثامنة صباحًا إلى الثامنة مساءً.", ""), ("Open 9:00 am – 2:00 pm.", "مفتوح من التاسعة صباحًا إلى الثانية بعد الظهر.", ""))
+
+    def test_numbers_are_paired_by_what_they_count(self):
+        self.check(("One file can have up to 20,000 rows.", "يتسع الملف الواحد لما يصل إلى 10,000 صف.", "High value: says 20000 rows, the Arabic version says 10000 rows"), ("Team includes 8 and Business 25.", "تشمل باقة الفريق 8 أشخاص وباقة الأعمال 25 شخصًا.", ""),
+                   ("Rooms hold 8 beds and 8 chairs.", "تتسع الغرف لـ 8 أسرّة و6 كراسي.", "High value: says 8, the Arabic version says 6"), ("It locks itself after 5 minutes, but a lot can happen in five minutes.", "يُقفل بعد 5 دقائق، ويمكن أن يحدث الكثير.", ""))
+
+    def test_a_bound_can_be_said_in_two_ways(self):
+        self.check(("A suitcase may weigh at most 20 kilograms.", "يجب ألا يزيد وزن الحقيبة على 20 كيلوغرامًا.", ""), ("Return your ticket at least 24 hours before departure.", "أعد التذكرة حتى 24 ساعة قبل الانطلاق.", ""),
+                   ("Children under 2 years are not seen by video.", "لا نقدم استشارة الفيديو للأطفال دون سن السنتين.", ""), ("Do not use more than 5 files.", "استخدم 5 ملفات على الأكثر.", ""),
+                   ("Children who are younger than 12 need an adult.", "لا يجوز للأطفال الذين تقل أعمارهم عن 12 سنة السفر إلا برفقة شخص بالغ.", ""),
+                   ("Use at least 20 characters.", "استخدم 20 حرفًا على الأكثر.", "High value: says at least 20 characters, the Arabic version says at most 20 characters"), ("You may add a message.", "يجب أن تضيف رسالة.", "High meaning: a possibility became a duty"))
+
+    def test_a_date_that_can_be_read_in_two_ways(self):
+        self.check(("The rota applies from 03/04/2026.", "يسري الجدول من ٤ مارس ٢٠٢٦.", "open Medium value: 2026-03-04 or 2026-04-03: “03/04/2026”"), ("The rota applies from 03/04/2026.", "يسري الجدول من ٥ مارس ٢٠٢٦.", "High value: 2026-03-05"),
+                   ("The rota applies from 25/12/2026.", "يسري الجدول من ٢٤ ديسمبر ٢٠٢٦.", "High value: 2026-12-24"), ("The rota applies from 05/05/2026.", "يسري الجدول من ٥ مايو ٢٠٢٦.", ""),
+                   ("Open from 1 October 2026 to 31 January 2027.", "مفتوح من الأول من أكتوبر ٢٠٢٦ حتى نهاية يناير ٢٠٢٧.", ""), ("Open until 30 January 2027.", "مفتوح حتى نهاية يناير ٢٠٢٧.", "High value: 2027-01"))
+
+    def test_two_time_zones_are_not_converted(self):
+        self.check(("Open from 5:00 to 15:00 GMT.", "مفتوح من الثامنة صباحًا حتى السادسة مساءً بتوقيت الكويت.", "open Medium value: UTC and الكويت"), ("Open from 5:00 to 15:00 GMT.", "مفتوح من 5:00 إلى 15:00 بتوقيت غرينتش.", ""),
+                   ("Open from 8:00 to 17:00 Kuwait time.", "مفتوح من 8:00 إلى 18:00 بتوقيت الكويت.", "High value: says “17:00”"))
+
+    def test_a_restriction_in_other_words(self):
+        self.check(("Only the name and the price are required.", "الاسم والسعر وحدهما مطلوبان.", ""), ("Children may only travel together with an adult.", "يحتاج كل طفل إلى مرافق بالغ في الرحلة.", ""), ("Send a message when only a few pieces are left.", "أرسل رسالة عندما تبقى قطع قليلة.", ""),
+                   ("Members only.", "للجميع.", "High scope: the restriction is missing"), ("Only administrators can delete records.", "يمكن للمسؤولين حذف السجلات.", "High scope: the restriction is missing"),
+                   ("The app on your phone is only as new as its last update.", "أما التطبيق على هاتفك فهو حديث بقدر آخر تحديث ثبّتّه.", ""))
+
+    def test_a_condition_in_other_words(self):
+        self.check(("Without a card you pay 5 dollars.", "إذا لم تكن لديك بطاقة فادفع 5 دولارات.", ""), ("Should your data be lost, we call you.", "إذا ضاعت بياناتك اتصلنا بك.", ""), ("Whoever loses the card pays 5 dollars.", "إذا فقدت البطاقة فادفع 5 دولارات.", ""),
+                   ("Our network works without registration.", "يمكنك استعمال شبكتنا بعد التسجيل فقط.", "High meaning: “without registration” is missing"), ("Our network works without registration.", "تعمل شبكتنا بلا تسجيل.", ""))
+
+    def test_a_denial_that_only_one_word_shows_is_a_question(self):
+        found = self.one("The message sometimes lands in the spam folder.", "ابحث عنها في البريد غير المرغوب فيه إن لم تجدها.")
+        self.assertTrue(found and all(x.startswith("open Medium") for x in found), found)
+        self.check(("The fee is not refunded.", "تُسترد الرسوم.", "High meaning: the denial is missing"),
+                   ("It is allowed to eat hot meals.", "تناول الوجبات الساخنة غير مسموح به.", "High meaning: a denial was added"), ("Save the file before you close the window.", "احفظ الملف بعد إغلاق النافذة.", "High meaning: “before” became “بعد”"))
+
+    def test_countries_and_plans_have_a_name_in_each_language(self):
+        self.check(("We store the data in data centres in the European Union.", "نحفظ البيانات في مراكز بيانات في الولايات المتحدة.", "High scope: “European Union” became “الولايات المتحدة”"), ("We store the data in data centres in the European Union.", "نحفظ البيانات في مراكز بيانات في الاتحاد الأوروبي.", ""),
+                   ("Everyone can call us, whatever plan they have.", "الاتصال بالهاتف متاح لعملاء باقتي الفريق والأعمال.", "open Medium scope: “باقتي الفريق والأعمال” was added"))
+
+
+class PlacedTests(unittest.TestCase):
+    """Sentences at the same place, joined ones and those that nobody translated."""
+
+    def one(self, english: str, arabic: str) -> list[str]:
+        return told(translated({"en/a.md": english, "ar/a.md": arabic}).page("ar/a.md"))
+
+    def test_two_sentences_in_one_are_there(self):
+        around = "Open the list.\n\n{}\n\nClose the list.\n", "افتح القائمة.\n\n{}\n\nأغلق القائمة.\n"
+        for english, arabic, wanted in (("Do not throw anything away. The maker decides what can be used.", "لا ترموا شيئًا، فالشركة هي التي تقرر ما يصلح للاستعمال.", []), ("Do not write to us. We cannot delete files.", "لا تكتب إلينا، فنحن لا نستطيع حذف الملفات.", []),
+                                        ("The bus stop is 93 metres away. A covered path leads to the hall.", "يوصلك ممر مسقوف طوله 93 مترًا إلى الصالة.", ["open Medium missing"])):  # Nobody can tell this one without the words.
+            with self.subTest(english):
+                self.assertEqual([x.partition(":")[0] for x in self.one(around[0].format(english), around[1].format(arabic))], wanted)
+
+    def test_what_stands_at_the_same_place_is_one_question(self):
+        """Nobody can tell without the words. A sentence is only missing if nothing is left for it."""
+        unknown = ["The quorl of the bandrix flims.", "The tresk of the nubble gorps.", "The plinth of the cromlech tarries.", "The zither of the mandrel squeaks."]
+        page = lambda *rows: "# Rules\n\nYou can delete files.\n\n" + "".join(f"{x}\n\n" for x in rows) + "Close the list.\n"  # noqa: E731
+        version = lambda *rows: "# القواعد\n\nيمكنك حذف الملفات.\n\n" + "".join(f"{x}\n\n" for x in rows) + "أغلق القائمة.\n"  # noqa: E731
+        found = self.one(page(*unknown), version("تطنّ السدفة في الدجى ويخفق النجاد على العتبة."))
+        self.assertEqual([x.partition(":")[0] for x in found], ["open Medium missing"], found)
+        self.assertIn("could not be matched. At its place the Arabic version says “تطنّ السدفة", found[0])
+        self.assertEqual([x.partition(":")[0] for x in self.one(page(*unknown[:2]), version())], ["Medium missing", "Medium missing"])
+
+    def test_a_sentence_without_common_words_is_always_named(self):
+        found = self.one("You can delete files. The quorl bandrix flims every tresk of nubble gorps.\n\nClose the list.\n", "يمكنك حذف الملفات. تطنّ السدفة في الدجى ويخفق النجاد على العتبة.\n\nأغلق القائمة.\n")
+        self.assertEqual([x.partition(":")[0] for x in found], ["open Medium unread"], found)
+        self.assertIn("1 of 3 passages share too few words to tell whether both say the same: “The quorl bandrix flims every tresk of nubble gorps.”", found[0])
+
+    def test_the_only_values_of_both_sentences_are_compared(self):
+        found = self.one("# Files\n\nOpen the list.\n\nThe quorl flims at most 20,000 rows. If it tarries, split it.\n\nClose the list.\n", "# الملفات\n\nافتح القائمة.\n\nتطنّ السدفة عند 10,000 صف، وإن زادت على ذلك فقسّمها.\n\nأغلق القائمة.\n")
+        self.assertEqual([x.partition(":")[0] for x in found if not x.startswith("open")], ["High value"], found)
+        self.assertIn("20000 rows", found[0])
+
+    def test_a_sentence_that_nobody_translated(self):
+        first, last = "يمكنك حذف الملفات.", "تُحفظ لمدة 30 يومًا."
+        english = "You can delete files. The café closes half an hour before the ferry arrives. They are kept for 30 days.\n"
+        found = self.one(english, f"{first} The café closes half an hour before the ferry arrives. {last}\n")
+        self.assertEqual(found, ["Medium untranslated: “The café closes half an hour before the ferry arrives.” is still in English"])
+        for kept in ("Khan Murjan Terminal 2.", "`records export --days 7`.", "https://example.com/the/way/to/the/list.html."):
+            with self.subTest(kept):
+                self.assertEqual([x for x in self.one(f"You can delete files. {kept} They are kept for 30 days.\n", f"{first} {kept} {last}\n") if "untranslated" in x], [])
+        self.assertEqual([x for x in self.one("The sign says: “You can leave at any time.”\n", "تقول اللافتة: “You can leave at any time.” أي يمكنك المغادرة في أي وقت.\n") if "untranslated" in x], [])
+
+    def test_a_page_without_text_is_not_compared(self):
+        for docs in ({"en/a.md": EN, "ar/a.md": "\n"}, {"en/a.md": "<!-- nothing -->\n", "ar/a.md": AR}):
+            found = translated(docs).page("ar/a.md")
+            self.assertEqual([x.partition(":")[0] for x in told(found)], ["open Medium page"])
+            self.assertIn("has no text that could be read", told(found)[0])
+            self.assertEqual((found.says, found.blind), ("", {None}))
+
+    def test_words_of_the_version_are_never_those_of_the_original(self):
+        found, = translated({"en/a.md": EN, "ar/a.md": AR + "\nنتمنى لك يومًا سعيدًا في المكتبة الجديدة.\n"}).page("ar/a.md").points
+        self.assertEqual((found.kind, found.text, written(found), found.shown), ("added", "", "", "نتمنى لك يومًا سعيدًا في المكتبة الجديدة."))
+        self.assertEqual(key(found), key(Point("added", "Low", found.shown, "", shown=found.shown)), "what was decided about it before still counts")
 
 
 class WayTests(unittest.TestCase):
