@@ -8,7 +8,7 @@ export function taught(app, sentence, after = null) {
     : [text(t("agents.skill.about")), row(button(t(known.places.some((x) => x.state === "old") ? "agents.skill.renew" : "agents.skill.add"), app.attempt(add), { class: "primary" })), muted(t("agents.skill.where"))]), ...(problem ? [state("error", t("agents.skill.refused")), program(problem)] : []));
   const look = async () => { const answer = await app.ask("agents.skill", {}); return answer.result ?? answer; };
   async function add() {
-    try { await app.start("agents.teach", {}, { title: t("agents.skill.add"), quiet: true }); } catch (problem) { if (problem.kind) throw problem; draw(await look(), problem.message); return; }
+    try { await app.start("agents.teach", {}, { title: t("agents.skill.add"), quiet: true }); } catch (problem) { if (problem.kind && problem.kind !== "failed") throw problem; draw(await look(), problem.message); return; }
     draw(await look());
     app.say(t("agents.skill.done"));
   }

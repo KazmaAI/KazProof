@@ -62,9 +62,9 @@ class BecameTests(OldCase):
         self.assertEqual(self.earlier("--audit", "winter")["total"], 0)
         self.assertIn("No earlier audit here is called winter, only october", self.cli("review", "earlier", self.config, "--audit", "winter", code=None))
 
-    def test_the_console_says_that_it_judges_nothing(self):
+    def test_the_console_says_that_only_words_were_compared(self):
         told = self.cli("review", "earlier", self.config, code=None)
-        for part in ("F-2  High  open  Its sentence is not on the page now", f"The most similar sentence: “{NOW['F-3']}” (help/ar/returns.md:3)", "Not in the source now: the page itself", "This compares words and judges nothing"):
+        for part in ("F-2  High  open  Its sentence is not on the page now", f"The most similar sentence: “{NOW['F-3']}” (help/ar/returns.md:3)", "Not in the source now: the page itself", "What became of a sentence compares only words"):
             self.assertIn(part, told)
         self.assertNotIn("corrected since", told)
 

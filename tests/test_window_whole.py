@@ -54,7 +54,7 @@ CONSOLE = {
     "connector status": "It is for whoever writes a connector to another system.",
     "connector check": "It is for whoever writes a connector to another system.",
     "change check": BUILD, "change comment": BUILD,
-    "agent serve": AGENT, "agent skill": AGENT, "judge next": AGENT, "judge record": AGENT,
+    "agent serve": AGENT, "agent projects": AGENT, "judge next": AGENT, "judge record": AGENT,
     **dict.fromkeys(("assist check", "assist show", "assist run", "assist list", "assist accept", "assist dismiss"), SENDS),
     **dict.fromkeys(("example list", "example show", "example run"), RUNS),
     **dict.fromkeys(("trial lock", "trial run", "trial score"), TRIAL),

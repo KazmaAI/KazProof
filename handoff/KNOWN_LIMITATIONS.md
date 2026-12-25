@@ -5,11 +5,22 @@ What KazProof cannot do, does only in part or was never tried with. The [evidenc
 ## Never tried
 
 - **A real audit.** Everything was built and tested with invented data. The private archive of the owner was not read (decision P02).
-- **A real model.** No provider was ever asked. The two web interfaces follow published descriptions and ran against an invented service. The 60 cases of the trial have one author, who also wrote this program. They show that the way works and say nothing about any model (P03, S09-06).
-- **A real connector, a real agent and a real CI service.** The connector, the client of the agent server and the change checks ran on this computer with counterparts written for the tests (P04).
+- **An AI service with a key of its own.** The two web interfaces follow published descriptions and ran against an invented service (P03). The programs `claude` and `grok` of the owner's computer did judge, with invented documents only. [The judge](#the-ai-judge) says how well. The 60 cases of the older trial of suggestions have one author, who also wrote this program, and say nothing about any model.
+- **A real connector and a real CI service.** The connector and the change checks ran on this computer with counterparts written for the tests (P04). Of the agents, only Claude Code followed the instructions of KazProof to the end. Codex, Grok and OpenCode read the same open format for skills according to their own descriptions, and nobody tried them with it here.
 - **Other people.** Two language models that the builder started tried the guides and attacked the program. No person but the builder has used a guide, labelled a set, judged a translation or reviewed a result. An Arabic speaker should review the vocabulary, the labelled sets and the Arabic texts.
 - macOS, Podman, network drives, a loss of power, screen readers and browsers other than one Chromium.
 - A type checker. None was installed, and nothing was downloaded.
+
+## The AI judge
+
+- **An AI can be wrong, also with a true quotation.** KazProof checks letter by letter that the quoted words stand in the named file. It cannot check whether the conclusion follows from them. A person can overrule every answer.
+- **The numbers come from four invented collections** that the builder wrote, with an answer sheet that the model did not see. Real documents are less tidy. [Evidence](../evidence/S13.md) has the numbers for each model.
+- Smaller models miss more in program code and in traps. The page shows which model answered.
+- A mistake that no other document contradicts is not found. Neither is one in a document that could not be read, and KazProof names these.
+- What the judge reads goes to the company of the model. The person agrees to that for each project and each program. Passwords and addresses are taken out as far as KazProof knows their form.
+- An AI program changes with its updates. KazProof reads what the program reports about its tools and stops if one is there. It cannot see what a program does not report.
+- An old finding has an answer only if KazProof finds a sentence on the page that it can compare with the old one. The others say **Not judged**.
+- The answers of one model are not repeated by a second one.
 
 ## What it understands
 
