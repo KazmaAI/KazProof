@@ -820,6 +820,20 @@ class PageTests(ResultCase):
                     if rest == "/documents":  # Side by side if there is room, and one below the other if not.
                         self.assertEqual(self.page.js(f"getComputedStyle(document.querySelector('{PAGE} .results-files > li')).gridTemplateColumns.split(' ').length"), 1 if width == 400 else 3)
 
+    def test_a_page_that_a_damaged_project_file_prevents_says_so_in_arabic(self):
+        """The whole page is refused then, with the words of the program in the language of the window and the English ones below."""
+        self.check()
+        self.config.write_text(self.config.read_text(encoding="utf-8") + '\n[[internal]]\nid = "x"\nnames = ["y"]\n', encoding="utf-8", newline="\n")
+        self.ask("person.set", language="ar", look="light")
+        self.visit("/review", anew=True)
+        self.assertIn("تعذّر عرض هذه الصفحة", self.page.text("main"))
+        self.assertRegex(self.page.text("main .state, main .k-state, main [class*=state]"), "ينقص الإعداد .*internal\\[0\\]\\.reason")
+        self.assertEqual(self.page.text("main [lang=en]"), "missing internal[0].reason")
+        self.assertEqual(self.page.js(FOREIGN), [])
+        self.ask("person.set", language="en", look="light")
+        self.visit("/review", anew=True)
+        self.assertEqual(self.page.text("main").count("missing internal[0].reason"), 1)
+
     def test_a_statement_with_many_points_stays_short(self):
         """The sentence that decides stands against every page that says something else."""
         for n in range(9):
