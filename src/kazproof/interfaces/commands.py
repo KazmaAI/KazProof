@@ -367,10 +367,11 @@ def register(commands) -> None:
     _allows(cmd)
     cmd.add_argument("id", help="finding, comparison, decision, statement or recheck, as review search and next name it")
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="who would answer. Some answers need another person than the one before")
-    cmd = _add(group, "earlier", "list the findings of an earlier audit by their own numbers, with what became of the sentence of each", lambda a: earlier.listing(a.config, audit=a.audit, became=a.became, text=a.text, skip=a.skip, limit=a.limit, state_dir=a.state_dir))
+    cmd = _add(group, "earlier", "list the findings of an earlier audit by their own numbers, with what became of the sentence of each", lambda a: earlier.listing(a.config, audit=a.audit, became=a.became, answer=a.answer, text=a.text, skip=a.skip, limit=a.limit, state_dir=a.state_dir))
     _allows(cmd)
     cmd.add_argument("--audit", metavar="NAME", help="only findings of this earlier audit")
     cmd.add_argument("--became", action="append", default=[], choices=present.BECAME, help="only these, repeatable. stands: the sentence is still there. changed: the page does not have it now. gone: the page is not there. unread: nobody can tell")
+    cmd.add_argument("--answer", action="append", default=[], choices=earlier.ANSWERS, help="only these, repeatable, by what the AI judge or a person says about the sentence of today. wrong: it is wrong. unsure: the documents do not tell. right: it is not wrong. nobody: nobody has judged it")
     cmd.add_argument("--text", default="", metavar="WORDS", help="only what holds all of these words, such as an old number")
     cmd.add_argument("--skip", type=_number, default=0, metavar="N", help="leave out the first ones")
     cmd.add_argument("--limit", type=_number, default=earlier.SHOWN, metavar="N", help=f"how many to show, at most {earlier.MOST}")
@@ -798,8 +799,12 @@ def register(commands) -> None:
                                 description="Connect agents that work beside this workspace.").add_subparsers(dest="action", required=True)
     cmd = _add(group, "serve", "answer an agent over standard input and output (Model Context Protocol) until it disconnects", None)
     _as(cmd)
-    cmd = _add(group, "skill", "write a folder with instructions for agents that can use this console", lambda a: skills.write(a.output), config=False)
-    cmd.add_argument("--output", type=Path, required=True, metavar="FOLDER", help="where the folder kazproof is put. An existing one is only replaced if nobody changed it")
+    cmd = _add(group, "skill", "teach your agents to use KazProof, so that one sentence to them is enough", _skill, config=False)
+    one = cmd.add_mutually_exclusive_group()
+    one.add_argument("--output", type=Path, metavar="FOLDER", help="put the folder kazproof here. Without it, it goes to .claude/skills and .agents/skills in your home folder, where Claude and most other agents look for skills")
+    one.add_argument("--state", action="store_true", help="only tell whether your agents have it")
+    one.add_argument("--remove", action="store_true", help="take out of your home folder what this command wrote there. A file that somebody changed stays")
+    _add(group, "projects", "list the projects that you opened in the window, for an agent that was told only a name", _known, config=False)
     group = group.add_parser("prompt", help="print a text that a person pastes into an agent of their choice",
                              description="Print a text for an agent. It is sent to nobody, and no agent is started.").add_subparsers(dest="prompt", required=True)
     cmd = _add(group, "install", "print the prompt with which an agent installs KazProof from the files of a release", lambda a: prompting.install(a.folder, language=a.words), config=False)
@@ -876,6 +881,21 @@ def _prompt_work(args: argparse.Namespace) -> Outcome:
         allowed = own.permissions_place(args.place.absolute() / starting.FILE)
     return prompting.work(args.project, task=args.task, documents=args.documents, deciding=args.decided_by, languages=args.language, place=args.place, earlier=args.earlier,
                           permissions=allowed, program=installed.python(), language=args.words)
+
+
+def _skill(args: argparse.Namespace) -> Outcome:
+    from .window import installed
+    if args.output:
+        return skills.write(args.output)
+    program = prompting.begun(installed.python())
+    return (skills.state if args.state else skills.remove if args.remove else skills.install)(program)
+
+
+def _known(args: argparse.Namespace) -> Outcome:
+    """What the window remembers of this person. An agent gets the project file and never has to search a disk for it."""
+    from .window import home
+    found = [{"name": x["name"], "file": x["path"], "problem": x["problem"]} for x in home.Home(home.folder()).projects()]
+    return Outcome("agent projects", {"projects": found}, [f"{x['name']}  {x['file']}{'  ' + x['problem'] if x['problem'] else ''}" for x in found] or ["No project was opened in the window yet"])
 
 
 def _setup(args: argparse.Namespace) -> Outcome:

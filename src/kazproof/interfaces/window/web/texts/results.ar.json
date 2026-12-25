@@ -56,7 +56,7 @@
  "results.incomplete.open": "بانتظار قرار: {count}",
  "results.incomplete.open.of": "منها الملاحظات: {findings}، والاختلافات: {differences}، والأسئلة الأخرى: {questions}",
  "results.incomplete.correct": "مؤكدة، وهي الآن في التصحيحات: {count}",
- "results.incomplete.corrected": "مصحَّحة ولم يُتحقق منها: {count}",
+ "results.incomplete.corrected": "ليست خطأ الآن ولم يُتحقق منها: {count}",
  "results.incomplete.uncompared": "لم تعد تُقارن: {count}",
  "results.incomplete.agreeing": "يبدو أنها تقول ما يقوله مستند مرجعي، ولم تُؤكَّد: {count}",
  "results.incomplete.unlinked": "العبارات بلا أي دليل: {count}",

@@ -358,6 +358,29 @@ class PageTests(JudgedCase):
             self.assertIn(say("now.more", language), said)
             self.assertNotIn(say("now.working", language), said)
 
+    def test_one_sentence_is_enough_for_an_agent(self):
+        for language, words in TEXTS.items():
+            agents = json.loads((server.WEB / "texts" / f"agents.{language}.json").read_text(encoding="utf-8"))
+            sentence = agents["agents.skill.judge"].replace("{name}", self.window.home.projects()[0]["name"])
+            self.show(language=language)
+            if language == "en":
+                self.page.wait("!!document.querySelector('.taught button.primary')")
+                self.assertNotIn(sentence, self.page.text("#page"))
+                self.assertFalse((self.base / "account").exists())
+                self.page.click(".taught button", agents["agents.skill.add"])
+            self.page.wait(f"document.querySelector('.taught code')?.innerText === {json.dumps(sentence)}")
+            self.assertIn(say("own.copy", language), self.page.text("#page"))  # The whole text is still there for an agent without skills.
+        self.assertTrue((self.base / "account/.claude/skills/kazproof/SKILL.md").is_file())
+        self.assertEqual(self.page.errors, [])
+
+    def test_the_agents_were_changed_by_somebody(self):
+        self.write("account/.claude/skills/kazproof/SKILL.md", "Mine")
+        self.show()
+        self.page.wait("!!document.querySelector('.taught button.primary')")
+        self.page.click(".taught button.primary")
+        self.page.wait("document.querySelector('.taught').innerText.includes('Nothing was written')")
+        self.assertEqual((self.base / "account/.claude/skills/kazproof/SKILL.md").read_text(encoding="utf-8"), "Mine")
+
     def test_overrule_with_a_reason(self):
         for language in TEXTS:
             with self.subTest(language=language):

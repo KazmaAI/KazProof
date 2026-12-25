@@ -11,6 +11,7 @@ import time
 from typing import Any
 from unittest.mock import patch
 
+from kazproof.app import skills
 from kazproof.app.outcome import Outcome
 from kazproof.assist import known
 from kazproof.interfaces import cli, commands
@@ -43,6 +44,9 @@ class WindowCase(ProjectCase):
         nothing = patch.object(known.Known, "find", lambda one: None)  # A test finds no real AI program of this computer. `Pretending` gives it invented ones.
         nothing.start()
         self.addCleanup(nothing.stop)
+        account = patch.object(skills, "home", lambda: self.base / "account")  # A test writes no instructions into the folders of the person who runs it.
+        account.start()
+        self.addCleanup(account.stop)
         self.home = home.Home(self.base / "home")
         self.window = server.Window(self.home, partial(cli.pressed, self.home))
         self.server = server.listen(self.window, free())

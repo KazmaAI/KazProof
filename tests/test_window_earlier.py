@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app import ruling
+from kazproof.app.earlier import ANSWERS
 from kazproof.app.present import BECAME
 from kazproof.interfaces.window.server import WEB
 from support.browser import CHROME, Browser
@@ -33,10 +34,47 @@ class OldWindowCase(WindowCase, OldCase):
 class ActionTests(OldWindowCase):
     def test_the_list_is_that_of_the_console(self):
         self.bring()
-        for given, words in (({}, ()), ({"text": "F-2"}, ("--text", "F-2")), ({"became": ["gone", "stands"], "skip": 1, "limit": 1}, ("--became", "gone", "--became", "stands", "--skip", "1", "--limit", "1")), ({"audit": "october"}, ("--audit", "october"))):
+        for given, words in (({}, ()), ({"text": "F-2"}, ("--text", "F-2")), ({"became": ["gone", "stands"], "skip": 1, "limit": 1}, ("--became", "gone", "--became", "stands", "--skip", "1", "--limit", "1")), ({"answer": ["wrong", "nobody"]}, ("--answer", "wrong", "--answer", "nobody")), ({"audit": "october"}, ("--audit", "october"))):
             with self.subTest(given):
                 self.assertEqual(self.ask("review.earlier", project=self.project, **given)["result"], self.earlier(*words))
         self.ask("review.earlier", ok=False, project=self.project, became=["corrected"])
+
+    TODAY = "A return costs 5 EUR."  # Not what the rules say, so the rules alone cannot tell.
+
+    def says(self, text: str) -> None:
+        """What the page of F-2 says today."""
+        self.write("help/en/returns.md", f"# Returns\n\n{SAID['F-1'][3]}\n\n{text}\n\nThe shop sends a label.\n")
+        self.cli("compare", self.config, code=None)  # As a check in the window does. Only then the sentences of today are known.
+        self.check()
+
+    def answers(self) -> dict[str, str]:
+        return {x["number"]: x["answer"] for x in self.earlier()["findings"]}
+
+    def test_what_the_judge_says_about_the_sentence_of_today(self):
+        """Somebody imported an audit, let the AI judge everything, and the list still said only that a sentence stands there."""
+        self.bring()
+        self.says(self.TODAY)
+        self.assertEqual(set(self.answers().values()), {"nobody"})
+        self.judge(SAID["F-1"][3], "contradicted", "A chair can be returned within 21 days.", severity="High", change="page", cause="old return period")
+        self.judge(SAID["F-10"][3], "supported", "We deliver every chair within 5 days.")
+        self.judge(self.TODAY, "contradicted", "A return costs 4 EUR.", severity="High", change="page", cause="price of a return")
+        self.assertEqual(self.answers(), {"F-1": "wrong", "F-2": "wrong", "F-3": "nobody", "F-4": "nobody", "F-5": "nobody", "F-10": "right"})
+        found = {x["number"]: x["places"][0]["answer"] for x in self.earlier()["findings"]}
+        self.assertEqual({k: found["F-1"][k] for k in ("old", "who", "by", "verdict", "reason")}, {"old": True, "who": "ai", "by": "Claude", "verdict": "contradicted", "reason": "Looked at it: contradicted."})
+        self.assertEqual(found["F-1"]["proof"][0]["text"], "A chair can be returned within 21 days.")
+        self.assertFalse(found["F-2"]["old"])  # The old sentence is gone, and the answer is about the one of today.
+        self.assertIsNone(found["F-5"])  # What only stands at the old line has no answer of its own.
+        self.assertEqual([x["number"] for x in self.earlier("--answer", "wrong")["findings"]], ["F-1", "F-2"])
+        self.assertEqual(self.earlier("--became", "stands")["answers"], {"wrong": 1, "right": 1})
+        self.assertIn("The AI judge says about the sentence of today: contradicted. Looked at it: contradicted.", self.cli("review", "earlier", self.config, code=None).stdout)
+
+    def test_an_answer_about_other_words_does_not_count(self):
+        self.bring()
+        self.says(self.TODAY)
+        self.judge(self.TODAY, "contradicted", "A return costs 4 EUR.", severity="High", change="page", cause="price of a return")
+        self.assertEqual(self.answers()["F-2"], "wrong")
+        self.says(self.TODAY.replace("5", "6"))
+        self.assertEqual(self.answers()["F-2"], "nobody")
 
     def test_every_state_has_words_in_both_languages(self):
         for language, texts in TEXTS.items():
@@ -44,6 +82,8 @@ class ActionTests(OldWindowCase):
                 self.assertIn(f"earlier.became.{kind}", texts, language)
             for kind in ("near", "line", "changed", "gone", "unread", "unmapped", "longer", "corrected", "valued"):
                 self.assertIn(f"earlier.today.{kind}", texts, language)
+            for kind in (*ANSWERS, "old", "now"):
+                self.assertIn(f"earlier.answer.{kind}", texts, language)
             for says, old in ruling.TOLD:
                 self.assertIn("earlier.decides.words" if says == ruling.WORDS else f"earlier.decides.{says}.{'old' if old else 'now'}", texts, language)
 
@@ -85,6 +125,22 @@ class PageTests(OldWindowCase):
         self.assertIn("F-10", self.page.text(".earlier-line"))
         self.page.js("document.querySelector('.earlier-line a').click()")
         self.assertIn("Finding F-10 of the earlier audit", self.told("location.hash.includes('/review/finding/')"))
+
+    def test_the_answer_stands_beside_the_old_finding(self):
+        self.bring()
+        self.check()
+        self.judge(SAID["F-1"][3], "contradicted", "A chair can be returned within 21 days.", severity="High", change="page", cause="old return period")
+        for language, texts in TEXTS.items():
+            with self.subTest(language):
+                self.open("earlier", language)
+                line = self.page.js("[...document.querySelectorAll('.earlier-line')].map(x => x.innerText)")
+                for words in ("Looked at it: contradicted.", "A chair can be returned within 21 days.", texts["earlier.answer.old"]):
+                    self.assertIn(words, line[0])
+                    self.assertNotIn(words, "".join(line[1:]).replace(texts["earlier.decides.same.now"], ""))
+        self.open("earlier/answer=wrong")
+        self.told("document.querySelectorAll('.earlier-number').length === 1")
+        self.assertIn("F-1", self.page.text(".earlier-line"))
+        self.assertIn("Still wrong (1)", self.page.text("select:has(option[value=wrong])"))
 
     def test_the_overview_says_why_the_check_is_not_complete(self):
         """An old sentence that is not on its page keeps the check open, so the reason stands there with the number of the report."""

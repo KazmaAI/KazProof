@@ -285,6 +285,8 @@ A program inside can write into its own results, so an example that wants to loo
 - **The protocol is written here.** The part that a server with four tools needs is small, and the project has no dependency so far. Both ways of the protocol are answered: the one without a handshake, and the earlier one with it.
 - **The instructions are files.** `agent skill` writes them where the operator says. KazProof never looks for the settings of an agent and never changes them.
 
+D072 changes the last point: somebody can let KazProof put its instructions where agents look for them.
+
 An agent with a console can still run every command. The history shows a name and cannot prove who typed it. Only the rights on the computer can prevent that. Applies to S10. D070 changes one point: the server of a project with a judge has one tool that stores verdicts.
 
 ## D036 · A step with several parts is stored whole or not at all · initial design
@@ -739,6 +741,15 @@ An agent can lie about its name and about what it understood. The name in the hi
 - **What is sent is said as it is.** A request holds whole pages and mostly whole documents and files of code. The page, `judge allow` and the guide say so. Whatever may not be sent is left out, and the result names it for the person. The model does not read these names.
 
 What remains: the program adds a few lines of its own, such as the date, the system and the path of the empty folder, and KazProof cannot see what its maker keeps. Applies to S13. Adds to D009, D057 and D070.
+
+## D072 · One sentence to an agent is enough · owner-directed
+
+25 December 2026. Whoever wanted an agent to judge had to copy a long text each time. The owner asked for the way that agents have for this: open Claude, or any other agent, and tell it to use KazProof. No provider is built into KazProof for it.
+
+- **Instructions, no connection.** `kazproof agent skill` and one button in the window write the same folder in the open format for agent skills to two places in the home folder: `.claude/skills`, which Claude reads, and `.agents/skills`, the common place that Codex, Grok and OpenCode read. KazProof starts no agent there, sends nothing and changes no settings.
+- **Only when asked.** Nothing is written by an installation, a check or an update. `--state` looks, and `--remove` takes out what KazProof wrote.
+- **Its own files only.** KazProof notes the digest of each file that it wrote. So an update can replace these, and a file that somebody changed stops the whole command.
+- **The skill stays short.** It says how to find the project (`kazproof agent projects`) and lets `kazproof agent prompt work` print the steps. So there is one text for the steps, and it always fits the installed version. The limits of the agent are those of D070.
 
 ## Pending owner choices
 

@@ -810,7 +810,7 @@ class PageTests(ResultCase):
         over = [x for x in told["since"]["listed_points"] if x["change"] == "over"]
         self.assertEqual(len(over), told["since"]["points"]["over"])
         self.assertEqual((told["waiting"]["decide"], told["waiting"]["correct"]), tuple(self.ask("review.list", project=self.id, limit=0)["result"]["counts"]["state"].get(x, 0) for x in ("waiting", "confirmed")))  # One number means one thing on both pages.
-        for language, corrected in (("en", "Corrected, not verified: "), ("ar", "مصحَّحة ولم يُتحقق منها: ")):
+        for language, corrected in (("en", "Not wrong now, not verified: "), ("ar", "ليست خطأ الآن ولم يُتحقق منها: ")):
             self.home.set(language=language)
             self.visit(anew=True)
             self.assertIn(f"{corrected}{told['waiting']['corrected']}", page.text(PAGE))

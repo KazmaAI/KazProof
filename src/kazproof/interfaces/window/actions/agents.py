@@ -1,4 +1,4 @@
-"""Actions for the prompts that a person gives to an agent. The window only shows them: it sends them to nobody and starts no agent."""
+"""Actions for the prompts that a person gives to an agent. The window only shows them: it sends them to nobody and starts no agent. It can also teach the agents of this account to use KazProof."""
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -51,6 +51,8 @@ def _work(context: Context, given: Mapping[str, Any]) -> Outcome:
 
 
 ACTIONS = (
+    Action("agents.skill", "Whether the agents of this account know KazProof", {}, lambda c, g: c.run("agent", "skill", "--state")),
+    Action("agents.teach", "Write the instructions for agents into the two folders in which they look for skills. No agent is started", {}, lambda c, g: c.run("agent", "skill"), long=True),
     Action("agents.install", "The prompt with which an agent installs KazProof. Nothing is sent or started", {**LANGUAGE, "folder": words("whole path of the folder with the files of a release, or nothing for marked places")}, _install, ("language",)),
     Action("agents.work", "The prompt with which an agent checks documents. Nothing is sent or started",
            {**IDENT, **LANGUAGE, "task": {"type": "string", "enum": list(prompting.TASKS), "description": "what the agent does"}, "documents": _paths("folders with documents to check"), "deciding": _paths("folders with documents that decide"),

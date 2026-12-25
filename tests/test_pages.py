@@ -244,7 +244,7 @@ class ToldTests(unittest.TestCase):
     def test_what_was_corrected_is_not_told_as_a_mistake(self):
         """The documents are right already. Only the verification is missing, and it is not the gravest thing to do."""
         report = self.alike({"severity": "Critical", "status": "awaiting_verification", "title": "Done", "origin": "origin:1"}, {"severity": "Low", "title": "Left", "origin": "origin:2"})
-        for language, corrected in (("en", "Corrected, not verified"), ("ar", "مصحَّحة ولم يُتحقق منها")):
+        for language, corrected in (("en", "Not wrong now, not verified"), ("ar", "ليست خطأ الآن ولم يُتحقق منها")):
             brief = Composer(report, language).brief()
             rows = [said(x.cells[1]) for x in list(tables(brief.blocks))[1].rows]
             self.assertEqual((rows[0], rows[1].startswith("Done"), rows[1].endswith(corrected)), ("Left", True, True))

@@ -278,7 +278,7 @@
  "correct.finding.triaged": "مؤكدة",
  "correct.finding.proposed": "اقتُرح تصحيح لها",
  "correct.finding.applied": "طُبِّق تصحيحها",
- "correct.finding.awaiting_verification": "مصحَّحة ولم يُتحقق منها",
+ "correct.finding.awaiting_verification": "ليست خطأ الآن ولم يُتحقق منها",
  "correct.finding.closed": "مغلقة",
  "correct.finding.accepted": "مقبولة كما هي",
  "correct.finding.withdrawn": "مسحوبة",

@@ -278,7 +278,7 @@
  "correct.finding.triaged": "Confirmed",
  "correct.finding.proposed": "Correction proposed",
  "correct.finding.applied": "Correction applied",
- "correct.finding.awaiting_verification": "Corrected, not verified",
+ "correct.finding.awaiting_verification": "Not wrong now, not verified",
  "correct.finding.closed": "Closed",
  "correct.finding.accepted": "Accepted as it is",
  "correct.finding.withdrawn": "Withdrawn",

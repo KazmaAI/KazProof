@@ -78,19 +78,21 @@ Did you import with the wrong sources? Import the same audit again with the righ
 
 An imported verdict is what somebody said in January. KazProof keeps it, but it does not count as verified. That is why the check counts it apart.
 
-Which of the old sentences are still there? This list has the numbers of the old audit. It compares only words, and it says so.
+Which of the old sentences are still there? This list has the numbers of the old audit. It compares only words, and it says so. Once the [AI judge](JUDGE.md) or a person has answered, it also tells whether the sentence of today is wrong. `--answer wrong` lists only those.
 
 ```console
 $ kazproof review earlier project.toml --text F-1
 1 finding of an earlier audit
   the sentence still stands there  1
+What the AI judge or a person says:
+  nobody has judged the sentence of today  1
 
 F-1  High  open  Its sentence still stands there
   How long export files are kept
   guide/en/export.md:3  Export files are kept for 30 days.
   finding:68b83de14b11cf3365d6b88c
 
-This compares words and judges nothing. A sentence that is not there any more can be corrected, moved or only put in another way
+What became of a sentence compares only words. A sentence that is not there any more can be corrected, moved or only put in another way
 ```
 
 Was a sentence corrected before you imported the audit? Then no capture of KazProof shows the mistake. Confirm the cause and use `fix applied` as below. KazProof records the most similar sentence of today, somebody compares it with the evidence, and somebody who did not record it verifies it.

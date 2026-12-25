@@ -15,6 +15,7 @@ There are four ways. All of them use the same pages and the same checks.
 | Way | What you do |
 | --- | --- |
 | An AI program on this computer | `kazproof judge allow project.toml --program claude --actor Rana`, then `kazproof judge run project.toml`. [More below](#an-ai-program-on-this-computer) |
+| Claude or any other agent, with one sentence | Run `kazproof agent skill` once, or choose **Add KazProof to my agents** on the page **AI judge**. Then open the agent and write `Use KazProof to judge the project “Today”.` [More](AGENT-ACCESS.md#4-or-give-it-instructions) |
 | Any agent that can run commands | `kazproof agent prompt work project.toml --task judge` prints a text. Paste it into the agent. Without `--task judge` the agent checks the documents first. With `--in ar` the text is in Arabic |
 | An agent with the Model Context Protocol | [Connect it](AGENT-ACCESS.md#3-connect-an-agent). It gets the tools `judge_next` and `judge_record` beside those that read |
 | A model with an address of its own, or a program that you wrote | `kazproof judge run project.toml --permissions ../allowed.toml` asks it. The [permission file](ASSISTANCE.md#2-allow-one-model) says which sources it may see and how much it may use. `--dry-run` shows every word that would be sent |

@@ -1,11 +1,13 @@
 """The instructions for agents: a folder that follows the open format, and says only what the console can do."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import re
 import shlex
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
@@ -39,8 +41,13 @@ class FormatTests(unittest.TestCase):
                 self.assertIn((Path(name).parent / link).as_posix(), GIVEN)
 
     def test_every_command_exists_and_only_reads(self):
-        self.assertEqual({"_".join(x.split()[1:3]) if x.split()[1] == "judge" else x.split()[1] for x in COMMANDS}, {t.name for t in agent.TOOLS})
-        for command in COMMANDS:
+        asked = [x for x in COMMANDS if x.split()[1] == "agent"]
+        self.assertEqual(len(asked), 3)
+        for command in asked:  # They print something, and the printed text says what to do.
+            args = parse(parser(), shlex.split(command)[1:])
+            self.assertIn(args.action, ("projects", "prompt"), command)
+        self.assertEqual({"_".join(x.split()[1:3]) if x.split()[1] == "judge" else x.split()[1] for x in COMMANDS if x not in asked}, {t.name for t in agent.TOOLS})
+        for command in set(COMMANDS) - set(asked):
             args = parse(parser(), shlex.split(command)[1:])
             self.assertTrue(args.json, command)
             if args.command == "impact":
@@ -117,6 +124,68 @@ class WriteTests(ProjectCase):
         self.write("skills/kazproof", "")
         self.skill(code=2)
         self.assertIn("name a folder", self.stderr)
+
+
+class TeachTests(ProjectCase):
+    """The two folders of an account in which agents look for skills."""
+
+    def setUp(self):
+        super().setUp()
+        account = patch.object(skills, "home", lambda: self.base / "account")
+        account.start()
+        self.addCleanup(account.stop)
+        self.places = [self.base / "account" / x / "kazproof" for x in (".claude/skills", ".agents/skills")]
+
+    def teach(self, *words: str, code: int = 0) -> dict:
+        return self.result("agent", "skill", *words, code=code)
+
+    def states(self) -> list[str]:
+        return [x["state"] for x in self.teach("--state")["places"]]
+
+    def test_once_for_every_agent(self):
+        self.assertEqual(self.states(), ["none", "none"])
+        self.assertFalse((self.base / "account").exists(), "looking writes nothing")
+        self.assertEqual(self.teach()["written"], [str(x) for x in self.places])
+        for place in self.places:
+            for name, data in skills.files().items():
+                self.assertEqual((place / name).read_bytes(), data)
+            self.assertIn("-m kazproof", (place / skills.HERE).read_text(encoding="utf-8"))
+        self.assertEqual(self.states(), ["ready", "ready"])
+        self.assertEqual(self.teach()["written"], [])
+
+    def test_an_update_replaces_its_own_files_only(self):
+        with patch.object(skills, "files", lambda: {"SKILL.md": b"Older\n", "references/former.md": b"Gone later\n"}):
+            self.teach()
+        self.assertEqual(self.states(), ["old", "old"])
+        self.teach()
+        self.assertEqual(self.states(), ["ready", "ready"])
+        self.assertFalse((self.places[0] / "references/former.md").exists())
+        (self.places[1] / "SKILL.md").write_text("Mine", encoding="utf-8")
+        self.assertEqual(self.states(), ["ready", "changed"])
+        with patch.object(skills, "files", lambda: {"SKILL.md": b"Newer\n"}):
+            self.cli("agent", "skill", code=2)
+        self.assertEqual((self.places[1] / "SKILL.md").read_text(encoding="utf-8"), "Mine")
+        self.assertEqual((self.places[0] / "SKILL.md").read_bytes(), skills.files()["SKILL.md"], "a refusal writes nothing at all")
+
+    def test_a_folder_of_somebody_else_stays(self):
+        mine = self.write("account/.claude/skills/kazproof/notes.md", "Mine")
+        self.cli("agent", "skill", code=2)
+        self.assertEqual(mine.read_text(encoding="utf-8"), "Mine")
+        self.assertFalse(self.places[1].exists())
+
+    def test_take_it_out_again(self):
+        other = self.write("account/.agents/skills/another/SKILL.md", "Another")
+        self.teach()
+        (self.places[1] / "SKILL.md").write_text("Mine", encoding="utf-8")
+        told = self.teach("--remove")
+        self.assertEqual(told["kept"], [str(self.places[1] / "SKILL.md")])
+        self.assertFalse(self.places[0].exists())
+        self.assertEqual([x.name for x in self.places[1].iterdir()], ["SKILL.md"])
+        self.assertTrue(other.exists())
+        self.assertEqual(self.teach("--remove")["removed"], [])
+
+    def test_the_projects_of_this_person(self):
+        self.assertIsInstance(json.loads(self.cli("agent", "projects", "--json"))["result"]["projects"], list)
 
 
 if __name__ == "__main__":

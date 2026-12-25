@@ -1,5 +1,6 @@
 // The AI as the judge: who judges, how far it is, and what it found. KazProof starts no agent and sends nothing before a person agreed.
 import { back, button, busy, card, check, copy, details, el, empty, facts, field, head, muted, paged, primary, program, quote, row, select, state, text, title, to } from "../parts.js";
+import { taught } from "../taught.js";
 import { at, deciding, flip, headed, place, sides, told } from "../judged.js";
 
 const SOON = 2500, LATE = 20000, SILENT = 10 * 60; // milliseconds until the page counts again, and seconds without an answer after which an agent counts as stopped
@@ -46,11 +47,12 @@ function notes(app, now) {
 }
 
 // Two ways side by side, and what a person can do who wants neither -------------------------------------------------
+const named = (app) => app.projects.find((x) => x.id === app.project)?.name ?? "";
 function own(app, prepared) {
   const t = app.t, place_ = el("textarea", { class: "judge-text", rows: 14, readonly: true, spellcheck: "false", lang: app.language, dir: app.language === "ar" ? "rtl" : "ltr" });
-  const inside = prepared.text ? (() => { const take = copy(prepared.text, t("judge.own.copy")); take.className = "primary"; place_.value = prepared.text; return [row(take), details(t("judge.own.show"), field(t("judge.own.text"), place_))]; })()
+  const inside = prepared.text ? (() => { const take = copy(prepared.text, t("judge.own.copy")); place_.value = prepared.text; return [muted(t("judge.own.or")), row(take), details(t("judge.own.show"), field(t("judge.own.text"), place_))]; })()
     : [state("error", t("judge.own.refused")), program(prepared.problem)];
-  return card(el("h3", {}, t("judge.own")), text(t("judge.own.about")), el("ol", {}, ["copy", "paste", "wait"].map((x) => el("li", {}, t(`judge.own.step.${x}`)))), inside, muted(t("judge.own.trust")));
+  return card(el("h3", {}, t("judge.own")), text(t("judge.own.about")), taught(app, t("agents.skill.judge", { name: named(app) }), t("judge.own.step.wait")), inside, muted(t("judge.own.trust")));
 }
 const usable = (now) => now.models.filter((x) => !x.ended && !x.program);
 function model(app, now, act) {

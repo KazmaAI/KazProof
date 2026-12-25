@@ -24,6 +24,8 @@ If KazProof runs already, `kazproof agent prompt install FOLDER` prints the text
 
 ## 2. Let the agent work
 
+The short way: choose **Add KazProof to my agents** on the page **AI judge**, or run `kazproof agent skill`. Then open your agent and write `Use KazProof to check my documents.` [Give it instructions](AGENT-ACCESS.md#4-or-give-it-instructions) says more. The rest of this part is for an agent that knows no skills.
+
 Ask the agent to open KazProof, and choose **Work with an agent**. There you choose the documents and a task, and copy the text. It is sent to nobody.
 
 The console prints the same one. You need these commands only in a terminal:

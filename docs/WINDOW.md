@@ -142,6 +142,8 @@ An import takes over what another tool or person found in your documents earlier
 
 If a document that decides speaks about the same place today, it stands there too. It can say the same as the old sentence. Then the earlier audit may have been wrong. KazProof closes no finding because of that.
 
+Then choose **Check now**, and let the [AI judge](#ai-judge) go on. After that, each old finding also says whether the sentence of today is wrong, with the reason and the proof. **What the AI or a person says** shows only one kind, such as **Still wrong**. **Not judged** means that KazProof found no sentence on the page that it can compare with the old one, or that nobody has judged it.
+
 You find this list again on the page **Overview** and through **Old findings by their number** on the page **Review**. If you imported with the wrong sources, import the same audit again with the right ones. What you decided stays. [From an old audit to a release](BACKLOG.md) says more.
 
 ### New check
@@ -163,7 +165,7 @@ The rules of KazProof compare words and numbers, and they do not understand a te
 There are two ways, and you can use either.
 
 - **With an AI program of this computer**. If Claude Code or Grok Build is installed here, the page has chosen it already. It shows who gets the texts, from which sources, and how many requests it may use at most. Tick the box and choose the button below it. KazProof asks the program without tools and files, and it uses your own plan. If the limit of that plan is reached, the page says so and every answer is kept. **Take the permission back** ends it.
-- **With your own agent**. An agent is a program such as Claude or Codex that can work on this computer. Choose **Copy the text** and paste it as a message. The agent takes one package after the other. The page counts the answers by itself, and you can close it meanwhile. If the agent stops halfway, tell it to go on. Every answer until then is kept.
+- **With your own agent**. An agent is a program such as Claude or Codex that can work on this computer. Choose **Add KazProof to my agents** once. From then on you open your agent and write one sentence, such as `Use KazProof to judge the project “Today”.` The page shows the sentence for your project. For an agent that knows no skills, choose **Copy the text** and paste it as a message. The agent takes one package after the other. The page counts the answers by itself, and you can close it meanwhile. If the agent stops halfway, tell it to go on. Every answer until then is kept.
 
 There is a third way for a model that has an address of its own. **How to permit a model** shows the lines for the permission file. After that the page shows who gets the text, what is sent, what it may cost, and the first text word for word. Only after you tick the box and choose **Let the model judge** something is sent.
 

@@ -1,8 +1,13 @@
 """A small shop with pages in two languages, and an earlier audit of it that is out of date by now. Everything is invented."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+from kazproof.app import judge_queue
+from kazproof.app.auditing import assessor, evaluated
+from kazproof.app.workspace import open_store
+from kazproof.project import load_project
 from support import archive
 from support.project import ProjectCase, rule_toml, source_toml
 
@@ -66,6 +71,18 @@ class OldCase(ProjectCase):
 
     def of(self, number: str) -> str:
         return next(x["id"] for x in self.earlier()["findings"] if x["number"] == number)
+
+    def judge(self, text: str, verdict: str, quote: str = "", **more) -> None:
+        """An invented agent answers everything that waits with these words. `quote` stands in the rules."""
+        project = load_project(self.config)
+        with open_store(project) as store:
+            maker = judge_queue.Maker(store, project, assessor(store, project, evaluated(store)["moment"]))
+            found = [x for x in map(maker.make, judge_queue.queue(store)) if text in ((x.get("statement") or {}).get("text") or "")]
+        self.assertTrue(found, f"{text} does not wait for the judge")
+        line = next((n for n, x in enumerate(PAGES["policy/rules.md"].splitlines(), 1) if quote and quote in x), None)
+        proof = {"proof": [{"file": "policy/rules.md", "line": line, "quote": quote}]} if quote else {}
+        said = [{"id": x["id"], "revision": x["revision"], "verdict": verdict, "reason": f"Looked at it: {verdict}.", **proof, **more} for x in found]
+        self.result("judge", "record", self.config, "--answers", json.dumps(said), "--agent", "Claude")
 
     def seen(self, number: str) -> dict:
         return self.result("review", "show", self.config, self.of(number), code=None)

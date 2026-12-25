@@ -164,7 +164,22 @@ If the agent works for somebody who may not read everything, start the server wi
 
 ## 4. Or give it instructions
 
-An agent that can run commands needs no server. This writes a folder in the open format for agent skills, with instructions in `SKILL.md` and a list of all fields:
+An agent that can run commands needs no server. Teach it KazProof once:
+
+```sh
+kazproof agent skill
+```
+
+This writes a folder in the open format for agent skills to `.claude/skills` and `.agents/skills` in your home folder. Claude reads the first one, and Codex, Grok and OpenCode read the second one. In the window, the page **AI judge** has a button for the same. After that, one sentence to your agent is enough:
+
+- `Use KazProof to check my documents.`
+- `Use KazProof to judge the project “Today”.`
+- `Use KazProof and explain what waits for me in “Today”.`
+- `Use KazProof to take over an earlier audit.`
+
+The agent finds your projects with `kazproof agent projects`, and lets KazProof print the steps of the task for this computer. KazProof has no part of any company in it here: it starts no agent, sends nothing and changes no settings of an agent. An update of KazProof renews its own files when you run the command again, and never replaces one that you changed. `kazproof agent skill --state` tells whether your agents have it, and `--remove` takes it out.
+
+To put the folder somewhere else, name the place. It has instructions in `SKILL.md` and a list of all fields:
 
 ```console
 $ kazproof agent skill --output skills

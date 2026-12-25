@@ -1,5 +1,6 @@
 // The two texts for an agent: one to install KazProof, one to work with it. This page only shows them. It sends them nowhere and starts no agent.
 import { busy, button, card, check, choose, copy, details, el, field, head, input, muted, program, row, select, state, text, title, words } from "../parts.js";
+import { taught } from "../taught.js";
 import { clouded, plain, tidy, where } from "../picker.js";
 
 const TASKS = ["first", "explain", "earlier"], FOLDERS = "folders"; // What stands in the list of projects for documents without one.
@@ -112,6 +113,6 @@ async function work(app, wanted) {
 export const pages = [
   { path: "/agents", title: "agents.title", icon: "agent", hidden: true, async show(root, app, rest) {
     root.classList.add("agents");
-    root.append(title(app.t("agents.title")), text(app.t("agents.lead")), muted(app.t("agents.trust")), await work(app, rest), details(app.t("agents.install"), () => install(app)));
+    root.append(title(app.t("agents.title")), text(app.t("agents.lead")), muted(app.t("agents.trust")), el("section", {}, head(app.t("agents.skill")), taught(app, app.t("agents.skill.first"))), await work(app, rest), details(app.t("agents.install"), () => install(app)));
   } },
 ];

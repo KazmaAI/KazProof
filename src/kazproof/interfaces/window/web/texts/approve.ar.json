@@ -152,7 +152,7 @@
  "approve.severity.Low": "منخفضة",
  "approve.since.new": "جديدة",
  "approve.since.reopened": "فُتحت مجددًا",
- "approve.since.corrected": "مصحَّحة ولم يُتحقق منها",
+ "approve.since.corrected": "ليست خطأ الآن ولم يُتحقق منها",
  "approve.since.closed": "أُغلقت",
  "approve.since.withdrawn": "سُحبت",
  "approve.since.accepted": "قُبلت كما هي",

@@ -25,7 +25,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 - `baseline`: [freeze](#kazproof-baseline-freeze), [verify](#kazproof-baseline-verify), [compare](#kazproof-baseline-compare), [list](#kazproof-baseline-list), [promote](#kazproof-baseline-promote), [rollback](#kazproof-baseline-rollback)
 - `change`: [check](#kazproof-change-check), [comment](#kazproof-change-comment)
 - `settings`: [show](#kazproof-settings-show), [change](#kazproof-settings-change), [pairs](#kazproof-settings-pairs), [languages](#kazproof-settings-languages)
-- `agent`: [serve](#kazproof-agent-serve), [skill](#kazproof-agent-skill), [prompt install](#kazproof-agent-prompt-install), [prompt work](#kazproof-agent-prompt-work)
+- `agent`: [serve](#kazproof-agent-serve), [skill](#kazproof-agent-skill), [projects](#kazproof-agent-projects), [prompt install](#kazproof-agent-prompt-install), [prompt work](#kazproof-agent-prompt-work)
 - `setup`: [show](#kazproof-setup-show), [add](#kazproof-setup-add), [remove](#kazproof-setup-remove)
 
 ## kazproof doctor
@@ -635,7 +635,7 @@ kazproof review show CONFIG ID [--as NAME…] [--state-dir PATH] [--json] [--per
 List the findings of an earlier audit by their own numbers, with what became of the sentence of each
 
 ```sh
-kazproof review earlier CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--audit NAME] [--became VALUE…] [--text WORDS] [--skip N] [--limit N]
+kazproof review earlier CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--audit NAME] [--became VALUE…] [--answer VALUE…] [--text WORDS] [--skip N] [--limit N]
 ```
 
 | Argument or option | Meaning | Default |
@@ -644,6 +644,7 @@ kazproof review earlier CONFIG [--state-dir PATH] [--json] [--permissions FILE] 
 | `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--audit` | Only findings of this earlier audit | none |
 | `--became` | Only these, repeatable. stands: the sentence is still there. changed: the page does not have it now. gone: the page is not there. unread: nobody can tell. Allowed: `stands`, `unread`, `changed`, `gone` | none |
+| `--answer` | Only these, repeatable, by what the AI judge or a person says about the sentence of today. wrong: it is wrong. unsure: the documents do not tell. right: it is not wrong. nobody: nobody has judged it. Allowed: `wrong`, `unsure`, `right`, `nobody` | none |
 | `--text` | Only what holds all of these words, such as an old number | none |
 | `--skip` | Leave out the first ones | `0` |
 | `--limit` | How many to show, at most 500 | `50` |
@@ -1815,15 +1816,25 @@ kazproof agent serve CONFIG [--state-dir PATH] [--json] [--as NAME…]
 
 ## kazproof agent skill
 
-Write a folder with instructions for agents that can use this console
+Teach your agents to use KazProof, so that one sentence to them is enough
 
 ```sh
-kazproof agent skill --output FOLDER [--json]
+kazproof agent skill [--json] [--output FOLDER | --state | --remove]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
-| `--output` | Where the folder kazproof is put. An existing one is only replaced if nobody changed it | required |
+| `--output` | Put the folder kazproof here. Without it, it goes to .claude/skills and .agents/skills in your home folder, where Claude and most other agents look for skills | none |
+| `--state` | Only tell whether your agents have it | off |
+| `--remove` | Take out of your home folder what this command wrote there. A file that somebody changed stays | off |
+
+## kazproof agent projects
+
+List the projects that you opened in the window, for an agent that was told only a name
+
+```sh
+kazproof agent projects [--json]
+```
 
 ## kazproof agent prompt install
 

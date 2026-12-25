@@ -152,7 +152,7 @@
  "approve.severity.Low": "Low",
  "approve.since.new": "New",
  "approve.since.reopened": "Open again",
- "approve.since.corrected": "Corrected, not verified",
+ "approve.since.corrected": "Not wrong now, not verified",
  "approve.since.closed": "Closed",
  "approve.since.withdrawn": "Withdrawn",
  "approve.since.accepted": "Accepted as it is",

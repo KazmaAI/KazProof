@@ -129,6 +129,11 @@ def _python(windows: bool) -> str:
     return f'"{ENV}/Scripts/python.exe"' if windows else f'"{ENV}/bin/python"'
 
 
+def begun(python: Path | None, windows: bool = os.name == "nt") -> str:
+    """How a command of KazProof begins on this computer."""
+    return f"{'& ' if windows else ''}{named(python) if python else _python(windows)} -P -m kazproof"
+
+
 def _steps(say, file: str, package: str, windows: bool) -> list[str]:
     """With -P, Python takes no module from the folder in which the agent happens to stand. With --isolated, pip follows no settings of this computer."""
     program, python = _program(windows), f"{'& ' if windows else ''}{_python(windows)}"
@@ -173,7 +178,7 @@ def work(project: Path | None = None, *, task: str = "first", documents: Sequenc
     else:
         documents, deciding = _spoken(documents, languages), _spoken(deciding, languages)
         config, making = _new(task, documents, deciding, languages, place, permissions)
-    run = f"{'& ' if windows else ''}{named(program) if program else _python(windows)} -P -m kazproof"
+    run = begun(program, windows)
     archive = _archive(earlier) if earlier else None
     judge = task != "explain" and (known is None or known.judge)  # The agent has the last word after the rules, unless the person switched that off.
     answers = config.parent / ANSWERS

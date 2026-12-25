@@ -56,7 +56,7 @@
  "results.incomplete.open": "Waiting for a decision: {count}",
  "results.incomplete.open.of": "Of these, findings: {findings}, differences: {differences}, other questions: {questions}",
  "results.incomplete.correct": "Confirmed, now in the corrections: {count}",
- "results.incomplete.corrected": "Corrected, not verified: {count}",
+ "results.incomplete.corrected": "Not wrong now, not verified: {count}",
  "results.incomplete.uncompared": "No longer compared: {count}",
  "results.incomplete.agreeing": "Seem to say the same as a document that decides, not confirmed: {count}",
  "results.incomplete.unlinked": "Statements without any evidence: {count}",
