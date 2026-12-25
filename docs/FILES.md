@@ -196,13 +196,14 @@ Incomplete: help handbook.pdf page 3 box 60 82 460 142 (unsupported) the text of
 
 $ kazproof audit project.toml
 Evaluated at 2027-07-01T00:00:00Z
-contradicted                       1
-open findings                      1  (docs 1, 1 to verify)
-not linked                         6
-agree, not confirmed               3
-statements waiting for a person    1
-statements that nobody classified  1
-pages read in part                 1
+contradicted                          1
+open findings                         1  (docs 1, 1 to verify)
+not linked                            6
+agree, not confirmed                  3
+statements waiting for a person       1
+statements that were not found again  1
+statements that nobody classified     1
+pages read in part                    1
 Statements that agree with a document that decides wait for somebody who confirms it. Use kazproof review accept with --relation same --relation agrees
 Incomplete: help handbook.pdf (unrecognized) 1 picture of text in it was not recognized
 Incomplete: help (recognition) recognizing text in pictures needs a permission file with a table [[recognition]], name it with --permissions
