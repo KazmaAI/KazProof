@@ -23,6 +23,7 @@ SIGN = 0.1  # what each equal value adds to that, and half as much again between
 MARGIN = 0.1  # candidates this close to the best one are considered together
 SAME_STEP = 0.4
 REVIEW = ("conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order")  # in order of urgency
+_DAILY = rhythms("every day", "en")[0].pace
 _STRENGTH = {"must": 3, "should": 2, "may": 1, "can": 1}
 
 
@@ -206,6 +207,11 @@ def _days(passage: Passage) -> frozenset[str]:
             start, end = WEEKDAYS.index(first.name), WEEKDAYS.index(last.name)
             result.update(WEEKDAYS[n % 7] for n in range(start, end + 1 if end >= start else end + 8))
     return frozenset(result)
+
+
+def _day_apart(general: Passage, special: Passage) -> bool:
+    """Whether only one of them names a day or two, such as the hours of Sunday beside those of the shop. `Every day` names it as well."""
+    return not _days(general) and 0 < len(_days(special)) < 3 and not any(x.pace == _DAILY for x in rhythms(general.text, general.tag))
 
 
 def _recurring(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
@@ -550,7 +556,7 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
     if score < SURE and kinds & {"conflict", "unclear"} and (weak or not _same_thing(governing, other, ())):
         kind = "similar"
     elif "conflict" in kinds:
-        kind = "conflict" if score >= SURE and alike and not _bare(governing) and not _bare(other) and _same_thing(governing, other, beyond) and (equal or not _short_of(governing, other)) else "unclear"
+        kind = "conflict" if score >= SURE and alike and not (valued and _day_apart(governing, other)) and not _bare(governing) and not _bare(other) and _same_thing(governing, other, beyond) and (equal or not _short_of(governing, other)) else "unclear"
     elif "unclear" in kinds:
         kind = "unclear"
     elif kinds & {"qualifier", "omitted", "added"}:
@@ -964,6 +970,8 @@ def _disagree(first: Passage, second: Passage, score: float, series: Series) -> 
         return None
     if first.values and second.values and (days := _days(first)) and (others := _days(second)) and days.isdisjoint(others):
         return None  # The hours of Saturday and those of the week.
+    if first.values and second.values and (_day_apart(first, second) or _day_apart(second, first)):
+        return None  # What holds on Sunday is an exception to what holds.
     paces = [{x.pace for x in rhythms(p.text, p.tag) if x.stated is None} for p in (first, second)]
     if first.values and second.values and all(paces) and not paces[0] & paces[1]:
         return None  # The prices of a weekly and of a yearly ticket.

@@ -583,6 +583,18 @@ class FreshSentenceTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertIn(relate(rules[0], one(text, source="help"), 0.65).kind, kinds)
 
+    def test_a_day_of_its_own_is_an_exception(self):
+        """The hours of Sunday beside those of the shop. A rule for every day names Sunday as well."""
+        for rule, text, kind in (("The shop is open from 8:00 to 20:00.", "On Sunday the shop is open from 10:00 to 14:00.", "unclear"), ("The shop is open every day from 8:00 to 20:00.", "On Sunday the shop is open from 10:00 to 14:00.", "conflict"), ("The shop is open from 8:00 to 20:00.", "The shop is open from 10:00 to 14:00.", "conflict"),
+                                 ("يفتح المتجر من الساعة 8:00 إلى الساعة 20:00.", "يفتح المتجر يوم الأحد من الساعة 10:00 إلى الساعة 14:00.", "unclear"), ("يفتح المتجر كل يوم من الساعة 8:00 إلى الساعة 20:00.", "يفتح المتجر يوم الأحد من الساعة 10:00 إلى الساعة 14:00.", "conflict")):
+            with self.subTest(text, rule=rule):
+                self.assertEqual(relate(one(rule, tag=script(rule)), one(text, source="help", tag=script(text)), 0.8).kind, kind)
+        rules = [one("Breakfast is served from 7:00 to 10:30."), one("On Sunday breakfast is served from 8:00 to 11:30.", path="b.md")]
+        self.assertEqual(peers(rules, NOW), [])
+        for text, kind in (("On Sundays we serve breakfast from 8:00 to 11:30.", "agrees"), ("On Sundays we serve breakfast from 8:00 to 12:30.", "conflict"), ("We serve breakfast from 7:00 to 10:30.", "agrees")):
+            with self.subTest(text):
+                self.assertEqual(self.found(rules, text).kind, kind)
+
     def test_anything_names_nothing(self):
         rule = one("Before a fasting blood test, adults do not eat for 10 hours.")
         for text, kind in (("Adults do not eat anything for 8 hours before the test.", "conflict"), ("Adults do not eat bread for 8 hours before the test.", "unclear")):

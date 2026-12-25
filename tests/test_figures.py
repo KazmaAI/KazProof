@@ -127,10 +127,10 @@ class NotationTests(unittest.TestCase):
 class TimeTests(unittest.TestCase):
     def test_a_notice_that_names_its_own_period(self):
         """It never read as current. `The offer ends on 30 June` is the control."""
-        for text, tag, aspect in (("From 2 May 2026 to 23 June 2026 the lift is out of order.", "en", "over"), ("المصعد متوقف عن العمل من 2 مايو 2026 إلى 23 يونيو 2026.", "ar", "over"), ("The offer ends on 30 June 2026.", "en", "ended")):
+        for text, tag, aspect in (("From 2 May 2026 to 23 June 2026 the lift is out of order.", "en", "over"), ("المصعد متوقف عن العمل من 2 مايو 2026 إلى 23 يونيو 2026.", "ar", "over"), ("The offer ends on 30 June 2026.", "en", "ended"),
+                                   ("From 5 May 2026 to 9 June 2026 the bridge is closed.", "en", "over"), ("The bridge is closed until 9 June 2026.", "en", "ended"), ("The bridges are closed until 9 June 2026.", "en", "ended"), ("The bridge closed on 9 June 2026.", "en", None), ("The bridge was closed until 9 June 2026.", "en", None)):  # Told as history.
             with self.subTest(text):
-                found, = inspect(page(text, tag), NOW)[0]
-                self.assertEqual((found.kind, found.differences[0].aspect), ("stale", aspect))
+                self.assertEqual([(x.kind, x.differences[0].aspect) for x in inspect(page(text, tag), NOW)[0]], [("stale", aspect)] if aspect else [])
 
     def test_a_date_passes_at_the_end_of_its_day(self):
         text = "The offer ends on 30 June 2027."
