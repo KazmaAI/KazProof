@@ -21,7 +21,10 @@ OPERATION = "judge"
 def _links(store: Store, on: bool) -> Iterator[r.Record]:
     """With the judge on, a place has the evidence that its last verdict rests on."""
     for item in store.heads("binding", method=judged.METHOD):
-        said = judged.last(store, store.find(decision_id(item.place, item.question))) if on else None
+        head = store.find(decision_id(item.place, item.question))
+        if head is not None and head.basis == "reviewed":
+            continue  # A person decided with this evidence in view, and that answer stays as it is.
+        said = judged.last(store, head) if on else None
         wanted = said is not None and any(r.split_ref(store.get(e).selector)[0] == item.selector for e in said.evidence) or on and _marked(store, item)
         role = "context" if wanted else "none"
         if item.role != role:

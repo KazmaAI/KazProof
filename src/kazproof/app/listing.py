@@ -190,7 +190,7 @@ def moment_of(store: Store) -> str | None:
 def once(name: str, store: Store, count_: Callable[[Any], T]) -> T:
     """The same history gives the same answer. So a window that asks for one page after the other does not count tens of thousands of records each time.
     `count_` gets the workspace as a `Reader`, so after a decision only what is new has to be read."""
-    key = (str(store.root), store.last_event(), str(store.mark), moment_of(store))
+    key = (str(store.root), store.last_event(), str(store.mark), moment_of(store), [x.id for x in store.runs(limit=1)])  # A check can find nothing new and still count by another switch.
     with _COUNTING[name, str(store.root)]:
         if (held := _HELD.get(name)) is None or held[0] != key:
             reader = Reader(store)
