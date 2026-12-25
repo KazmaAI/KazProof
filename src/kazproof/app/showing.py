@@ -129,6 +129,7 @@ class Desk:
         place, piece.asked = piece.place, self.ask(piece.place.id, piece.question)
         decision = piece.decision
         found = [x for x in piece.asked.records if x.kind == "evidence"] if piece.asked else [self.store.get(e) for e in decision.evidence] if decision else []
+        found = [x for x in found if self.store.get(x.selector).statement != place.id]  # The sentence stands beside it anyway, and it is no proof against itself.
         ruling = piece.asked.ruling if piece.asked else None
         aside = {c.ref: why for c, why in ruling.set_aside} if ruling else {}
         used = [c.ref for c in ruling.used] if ruling else [e.ref for e in found]

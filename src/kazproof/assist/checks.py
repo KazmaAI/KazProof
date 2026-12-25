@@ -83,6 +83,25 @@ def against(verdict: str, claim: Claim, passages: Sequence[Passage], found: Sequ
     return tuple(told)
 
 
+def _equal(one: Fact, other: Fact) -> bool:
+    """A day can lack its year, and an amount can lie in a range."""
+    if one.kind == "date":
+        return other.kind == "date" and (str(one.value).endswith(str(other.value).lstrip("-")) or str(other.value).endswith(str(one.value).lstrip("-")))
+    return _stands(one, [other]) or other.high is not None and one.family == other.family and other.unit == one.unit and other.value <= one.value <= other.high
+
+
+def differing(claim: Claim, quotes: Iterable[str], languages: Iterable[str]) -> str:
+    """A day or an amount of the statement, if the quotations have one other of the same kind in its place, or an empty text. A value that merely is not quoted says nothing, because whoever judged has read the documents.
+    A quotation can be in any language of the project, so it is read in each."""
+    tags = tuple(dict.fromkeys((claim.language, *languages)))
+    comparable = lambda f: f.kind == "date" or f.kind == "number" and f.unit is not None and not f.family.startswith("count:")  # noqa: E731
+    mine = [f for f in _numbers(claim) if comparable(f)]
+    shown = [f for q in quotes for tag in tags for f in facts(q, tag) if f.kind in ("date", "number")]
+    values = lambda f: {x.base for x in shown if comparable(x) and x.family == f.family}  # noqa: E731
+    wrong = [f for f in mine if not any(_equal(f, x) for x in shown) and len(values(f)) == 1]  # With several values, such as a row of prices, the statement can follow from them.
+    return f"The statement says {_words(claim, wrong)}, and no cited passage does." if wrong else ""
+
+
 def doubts(kind: str, claim: Claim) -> tuple[str, ...]:
     """What speaks against calling a sentence something that needs no evidence."""
     if kind not in ("narrative", "example"):

@@ -169,6 +169,9 @@ SENTENCES: dict[str, tuple[str, str]] = {
     "work.answers": (
         "- The only file that you write is the one with your answers:",
         "- الملف الوحيد الذي تكتبه هو ملف إجاباتك:"),
+    "work.package": (
+        "- With `--output`, KazProof writes a long package into this file. You only read it:",
+        "- مع `--output` يكتب KazProof الحزمة الطويلة في هذا الملف، وأنت تقرؤه فقط:"),
     "work.read.explain": (
         "- You read and explain, and you run no check. You never decide, approve, verify, close or publish anything, and you never correct a document. Only I do that.",
         "- أنت تقرأ وتشرح ولا تشغّل أي فحص. لا تقرر شيئًا أبدًا، ولا توافق على شيء، ولا تتحقق من تصحيح، ولا تغلق ملاحظة، ولا تنشر شيئًا، ولا تصحح مستندًا. أنا وحدي أفعل ذلك."),
@@ -230,8 +233,8 @@ SENTENCES: dict[str, tuple[str, str]] = {
         "The commands are for PowerShell.",
         "هذه الأوامر مكتوبة لـ PowerShell."),
     "work.program": (
-        "Every command names the whole path of the program. Do not shorten it, even if `kazproof` is known in your terminal, because that can be another KazProof. If the program is not there, stop and ask me. Do not look for another one and do not install it.",
-        "يذكر كل أمر المسار الكامل للبرنامج. لا تختصره، حتى إذا كان الأمر `kazproof` معروفًا في الطرفية لديك، فقد يكون نسخة أخرى من KazProof. إذا لم يكن البرنامج هناك، فتوقف واسألني. لا تبحث عن غيره ولا تثبّته."),
+        "Every command names the whole path of the program. Do not shorten it, even if `kazproof` is known in your terminal, because that can be another KazProof. If the program is not there, stop and ask me. Do not look for another one and do not install it. If KazProof itself names a command that begins with the bare word `kazproof`, write the beginning of the commands below in place of that word.",
+        "يذكر كل أمر المسار الكامل للبرنامج. لا تختصره، حتى إذا كان الأمر `kazproof` معروفًا في الطرفية لديك، فقد يكون نسخة أخرى من KazProof. إذا لم يكن البرنامج هناك، فتوقف واسألني. لا تبحث عن غيره ولا تثبّته. وإذا ذكر KazProof نفسه أمرًا يبدأ بكلمة `kazproof` وحدها، فاكتب مكانها بداية الأوامر المذكورة أدناه."),
     "work.more": (
         "Every command shows its options with `--help`, and most give the whole result with `--json`. These are all commands:",
         "يعرض كل أمر خياراته مع `--help`، ويعطي معظمها النتيجة كاملة مع `--json`. وهذه هي الأوامر كلها:"),
@@ -245,20 +248,23 @@ SENTENCES: dict[str, tuple[str, str]] = {
         "Compare the documents and evaluate the result. This can take some minutes.",
         "قارن المستندات وقيّم النتيجة. قد يستغرق ذلك بضع دقائق."),
     "do.judge.next": (
-        "Now you judge. This command gives you one page with its versions in other languages, the texts that decide, its sentences with the numbers Q1, Q2 and so on, and the instructions. The gravest page comes first. Read the instructions the first time as a whole and follow them. From the second page on, `--brief` leaves them out. If several agents judge side by side, `--share 1/3`, `--share 2/3` and `--share 3/3` give each of them other pages.",
-        "الآن تحكم أنت. يعطيك هذا الأمر صفحة واحدة مع نسخها باللغات الأخرى، والنصوص التي تحسم، وجمل الصفحة بأرقامها Q1 وQ2 وهكذا، والتعليمات. الصفحة الأخطر تأتي أولًا. اقرأ التعليمات كاملة في المرة الأولى واتبعها. ومن الصفحة الثانية يحذفها الخيار `--brief`. وإذا حكم عدة وكلاء معًا، فإن `--share 1/3` و`--share 2/3` و`--share 3/3` تعطي كلًّا منهم صفحات أخرى."),
+        "Now you judge. This command gives you one page with its versions in other languages, the texts that decide, its sentences with the numbers Q1, Q2 and so on, and the instructions. The gravest page comes first. Read the instructions the first time as a whole and follow them. From the second page on, add `--brief`, which leaves them out, and `--seen MARK` with the mark that the package gives the documents that decide, which leaves those out as well. If you do not have them before you any more, take the page again without these options. If your program cuts long outputs, add `--output` with the file for packages that is named above, and read that file as a whole. If several agents judge side by side, `--share 1/3`, `--share 2/3` and `--share 3/3` give each of them other pages.",
+        "الآن تحكم أنت. يعطيك هذا الأمر صفحة واحدة مع نسخها باللغات الأخرى، والنصوص التي تحسم، وجمل الصفحة بأرقامها Q1 وQ2 وهكذا، والتعليمات. الصفحة الأخطر تأتي أولًا. اقرأ التعليمات كاملة في المرة الأولى واتبعها. ومن الصفحة الثانية أضف `--brief` الذي يحذفها، و`--seen MARK` بالعلامة التي تذكرها الحزمة للمستندات الحاسمة، فيحذف هذه المستندات أيضًا. وإذا لم تعد أمامك، فاطلب الصفحة من جديد من دون هذين الخيارين. وإذا كان برنامجك يقتطع المخرجات الطويلة، فأضف `--output` مع ملف الحزم المذكور أعلاه واقرأ الملف كاملًا. وإذا حكم عدة وكلاء معًا، فإن `--share 1/3` و`--share 2/3` و`--share 3/3` تعطي كلًّا منهم صفحات أخرى."),
     "do.judge.record": (
         "Judge every sentence. If the package says that not everything that decides stands in it, look into the files yourself before you say `undecided`, or name them in `look` and take the second round that the output tells you. Write the one JSON object into the file with your answer, replace what was in it, and record it. In place of NAME put the name of yourself and of your model. Then look at the output: it names each sentence that was refused or has no answer yet. Correct these and record again with the same `package`.",
         "احكم في كل جملة. إذا ذكرت الحزمة أن فيها جزءًا فقط مما يحسم، فابحث بنفسك في الملفات قبل أن تقول `undecided`، أو اذكرها في `look` ثم نفّذ أمر الجولة الثانية الذي يظهر في النتيجة. اكتب كائن JSON الواحد في ملف إجابتك بدلًا مما كان فيه، ثم سجّله. ضع مكان NAME اسمك واسم نموذجك. ثم انظر إلى النتيجة: فهي تذكر كل جملة رُفضت إجابتها أو لم تُجب عنها بعد. صحح هذه وسجّلها مجددًا بقيمة `package` نفسها."),
     "do.judge.again": (
-        "Repeat the last two steps until KazProof says that nothing waits for the judge, or until I stop you. The gravest come first. The last package is another one: all sentences that nothing decides, from all pages, with the question which of them contradict each other. If you have to end earlier, say how many are left. The next agent goes on there. Then see what was judged and what is left, and delete the file with your answers.",
-        "كرر الخطوتين الأخيرتين حتى يقول KazProof إنه لا شيء ينتظر الحَكَم، أو حتى أوقفك. الأخطر يأتي أولًا. والحزمة الأخيرة مختلفة: فيها كل الجمل التي لا يحسمها شيء، من جميع الصفحات، والسؤال هو أيها يناقض الآخر. إذا اضطررت إلى التوقف قبل ذلك، فاذكر كم بقي، ويتابع الوكيل التالي من هناك. ثم انظر ما حُكم فيه وما بقي، واحذف ملف إجاباتك."),
+        "Repeat the last two steps until KazProof says that nothing waits for the judge, or until I stop you. The gravest come first. The last package is another one: all sentences that nothing decides, from all pages, with the question which of them contradict each other. If you have to end earlier, say how many are left. The next agent goes on there. Then see what was judged and what is left, and delete the file with your answers and the one for packages.",
+        "كرر الخطوتين الأخيرتين حتى يقول KazProof إنه لا شيء ينتظر الحَكَم، أو حتى أوقفك. الأخطر يأتي أولًا. والحزمة الأخيرة مختلفة: فيها كل الجمل التي لا يحسمها شيء، من جميع الصفحات، والسؤال هو أيها يناقض الآخر. إذا اضطررت إلى التوقف قبل ذلك، فاذكر كم بقي، ويتابع الوكيل التالي من هناك. ثم انظر ما حُكم فيه وما بقي، واحذف ملف إجاباتك وملف الحزم."),
     "do.now": (
         "See whether the files are still those of the last check. This only looks and stores nothing. If files differ, or if a source was not looked at, begin your report with that: the date of the results, how many files changed since then, that a mistake below may be corrected already, and that new mistakes are missing. Then offer me a new check, and do not run it yourself.",
         "تحقق مما إذا كانت الملفات ما زالت كما كانت في آخر فحص. هذا الأمر ينظر فقط ولا يحفظ شيئًا. إذا اختلفت ملفات أو لم يُنظر في أحد المصادر، فابدأ تقريرك بذلك: تاريخ النتائج، وعدد الملفات التي تغيّرت منذ ذلك الحين، وأن خطأ مذكورًا أدناه ربما صُحح، وأن الأخطاء الجديدة غير مذكورة. ثم اعرض عليّ فحصًا جديدًا، ولا تشغّله بنفسك."),
     "do.look": (
         "Look at what waits for me and at every finding, also at those on which somebody decided already. A long list goes on with the option that its last line names.",
         "اطّلع على ما ينتظرني وعلى كل ملاحظة، وكذلك ما اتخذ فيه شخص قرارًا من قبل. تستمر القائمة الطويلة بالخيار الذي يذكره سطرها الأخير."),
+    "do.look.judge": (
+        "Look at what waits for me and at the open findings. A long list goes on with the option that its last line names.",
+        "اطّلع على ما ينتظرني وعلى الملاحظات المفتوحة. تستمر القائمة الطويلة بالخيار الذي يذكره سطرها الأخير."),
     "do.why": (
         "Look at the evidence before you explain a finding. The output of `next` holds it for each piece of work. For a code that begins with `finding:`, `occ:` or `decision:` this command shows more, with the code in place of ID. It takes no other codes, such as `comparison:` and `cause:`. If there is no code that it takes, leave this step out.",
         "اطّلع على الأدلة قبل أن تشرح ملاحظة. تعرضها نتيجة `next` لكل بند. إذا بدأ الرمز بـ `finding:` أو `occ:` أو `decision:`، فهذا الأمر يعرض المزيد، ويُكتب الرمز مكان ID. ولا يقبل رموزًا أخرى مثل `comparison:` و`cause:`. إذا لم يوجد رمز يقبله، فاترك هذه الخطوة."),

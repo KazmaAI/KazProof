@@ -14,7 +14,7 @@ from ..domain.errors import InvalidInput
 from ..domain.wire import canonical, digest
 from ..storage.store import Store
 from . import judge_fields, judge_texts
-from .judge_queue import ACROSS, page_of, pages_with_versions, undecided
+from .judge_queue import ACROSS, BESIDE, page_of, pages_with_versions, undecided
 from .judge_reading import CHANGED, names
 from .nearby import numbers
 
@@ -107,7 +107,8 @@ def build(store: Store, *, sources: Collection[str] | None = None, guarded: bool
     fresh &= claims.keys()
     if not fresh or len(claims) < 2:
         return None
-    rows = {i: _row(c) for i, c in claims.items()}
+    told_ = {r.split_ref(d.occurrence)[0] for d in store.heads("decision", basis="judged") if (d.extra or {}).get(BESIDE)}
+    rows = {i: _row(c) + (f"  ({judge_texts.TOLD})" if i in told_ else "") for i, c in claims.items()}
     chosen = _chosen(claims, fresh, {i: len(x) + 8 for i, x in rows.items()})
     shown = sorted((found[i] for i in chosen), key=lambda o: (page_of(o), o.locator.start_byte or 0, o.id))
     lines, at = [], None

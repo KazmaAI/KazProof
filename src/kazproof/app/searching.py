@@ -16,7 +16,7 @@ from ..evidence.points import key, points_of
 from ..extract.text import fold
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, present, reviewing, upcoming
+from . import comparing, judge_seen, present, reviewing, upcoming
 from .auditing import ENGINE, assessor, evaluated, inputs, standing
 from .outcome import Outcome, count
 from .policy import moment_of
@@ -127,6 +127,8 @@ def _said_by(store: Any, answer: r.Decision) -> dict[str, Any] | None:
     for ref in answer.evidence:
         one = store.get(ref)
         selector = store.get(one.selector)
+        if selector.statement == r.split_ref(answer.occurrence)[0]:
+            continue  # A sentence is no proof against itself.
         if selector.statement:
             return {k: v for k, v in _side(store, selector.statement).items() if k != "occurrence"}
         if selector.form in r.VALUES and one.observed is not None and not isinstance(one.observed, Mapping):
@@ -151,7 +153,7 @@ def _finding(store: Any, item: r.Finding, today: present.Today, judge: bool = Tr
     told = next((a for a in answers if a.id == first), answers[0])
     side = _side(store, r.split_ref(told.occurrence)[0])
     whole = store.get(side["occurrence"]).method in PAIRED  # Such a finding is about a difference of two pages, and nobody wrote the statement that they agree.
-    return _entry("finding", item.id, {**side, **({"text": item.title} if whole or item.origin else {})}, state=FINDINGS[item.status], status=item.status, question=told.question, reason=item.actual or told.reason, judged=judged.by(item, answers), doubted=judged.doubted(item, answers, judge), severity=item.severity, owner=item.owner, **(_became(store, today, item, answers) if item.origin else {}),
+    return _entry("finding", item.id, {**side, **({"text": item.title} if whole or item.origin else {})}, state=FINDINGS[item.status], status=item.status, question=told.question, reason=item.actual or told.reason, judged=judged.by(item, answers), doubted=judged.doubted(item, answers, judge), severity=item.severity if item.status != "withdrawn" else None, owner=item.owner, **(_became(store, today, item, answers) if item.origin else {}),
                   places=len({r.split_ref(a.occurrence)[0] for a in answers}), documents=[*_read_from(store, told), *((s["source"], s["path"]) for a in answers for s in [_side(store, r.split_ref(a.occurrence)[0])])], **(_pages(store, told, item) if whole else {"against": _said_by(store, told)}))
 
 
@@ -199,12 +201,13 @@ def entries(store: Any, worker: Any, judge: bool = True) -> list[dict[str, Any]]
     """Everything that waits, the gravest findings first and the questions in the order of `review list`, and then everything that somebody answered, the newest first."""
     today = present.newest(store)
     found = [_finding(store, f, today, judge) for f in store.heads("finding")]
-    found.sort(key=lambda x: (r.SEVERITIES.index(x["severity"]), r.OWNERS.index(x["owner"]), x["place"], x["id"]))
+    found.sort(key=lambda x: (r.SEVERITIES.index(x["severity"]) if x["severity"] else len(r.SEVERITIES), r.OWNERS.index(x["owner"]), x["place"], x["id"]))
     questions = [_question(store, ident, row, today) for ident, row in upcoming.queue_rows(store, worker, judge)]
     waiting = {x["id"] for x in questions} | {reviewing.decision_id(x["occurrence"], x["question"]) for x in questions if x["kind"] == "recheck" and x["question"]}
     again = {r.split_ref(i)[0]: p.reason for status in ("open", "claimed") for p in store.heads("packet", status=status) if judged.asks(store, p, judge) for i in p.items if i.startswith("decision:")}
+    opposite = {x["piece"] for x in judge_seen.Reader(store).rows() if judge_seen.belongs(x, "disagree")} if judge else set()
     said = sorted(({**x, "again": again.get(x["id"], "")} for x in _answered(store, waiting, today)), key=lambda x: (_moment(store, x["id"]), x["at"], x["id"]), reverse=True)  # Times are whole seconds, and two people can answer in one of them.
-    return [_sort(store, x, judge) for x in (*sorted((*found, *questions), key=lambda x: STATES.index(x["state"])), *said)]
+    return [_sort(store, x, judge, opposite) for x in (*sorted((*found, *questions), key=lambda x: STATES.index(x["state"])), *said)]
 
 
 def _values(item: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
@@ -213,7 +216,7 @@ def _values(item: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
             "source": tuple(dict.fromkeys(x.partition("/")[0] for x in item["documents"])), "document": tuple(item["documents"]), "language": (item["language"],), "judged": item["marks"]}
 
 
-def _sort(store: Any, item: dict[str, Any], judge: bool) -> dict[str, Any]:
+def _sort(store: Any, item: dict[str, Any], judge: bool, opposite: Container[str]) -> dict[str, Any]:
     """`who` said this last: `ai`, `person`, or `rules` as long as the judge or a person still has to look. Nothing if the judge is off and only a rule spoke. `marks` are the values of the filter."""
     who, marks = item["judged"] if item["judged"] in (judged.AI, judged.PERSON) else judged.AI if item["kind"] == "comparison" and store.get(item["id"]).role == judged.ROLE else None, []
     if who is None and judge and (item["doubted"] and item["state"] == STATES[0] or item["kind"] in ASKED and item["state"] == STATES[0]):

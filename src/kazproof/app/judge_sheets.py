@@ -155,6 +155,7 @@ class Book:
         self._sheets: dict[str, Sheet] = {}
         self._order: dict[str, int] | None = None
         self._decides: tuple[list[File], bool] | None = None
+        self._mark: str | None = None
 
     def look(self) -> Book:
         """The same with everything that changed since. Only the pages that it is about are put together again."""
@@ -259,7 +260,7 @@ class Book:
         for record, wait in sorted(self._about_two().get(name, ()), key=lambda x: x[0].id):
             self._hang(found, record, wait)
         for ident, (one, other) in sorted(self.compared.items()):
-            if one in files:
+            if one in files and not self.line.unread(ident):
                 self._add(found, Hung(ident, "page", judge_texts.QUESTIONS["page"], one, other, alone=True), one, None, "")
         found.parts = _parts(found)
         self._sheets[name] = found
@@ -352,6 +353,18 @@ class Book:
                 found.append((name, path))
         self._decides = found, size <= TOGETHER
         return self._decides
+
+
+    def mark(self) -> str:
+        """The same as long as these documents have the same words."""
+        if self._mark is None:
+            self._mark = "D" + digest([["/".join(f), lines_of(self.maker.view(f[0]), f[1])] for f in self.deciding()[0]]).partition(":")[2][:12]
+        return self._mark
+
+    def left_out(self) -> list[str]:
+        """Files beside the documents that decide which the project file leaves out. A reader who opens the folder sees them."""
+        chosen = {s.id: s.exclude for s in self.project.sources if s.id in self.maker.near.deciding and s.role not in PASSED}
+        return [f"{name}/{x.path}" for name in sorted(chosen) if (view := self.maker.view(name)) is not None for x in view.manifest.ignored if x.rule in chosen[name] or x.rule == "not included"]
 
 
 def _cuts(rows: list[tuple[int, str]], asked: list[Asked], wanted: int, like: tuple[list[int], int] | None) -> tuple[list[int], tuple[list[int], int]]:

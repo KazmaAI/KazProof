@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 import re
 from typing import Any
 
-from ..assist import checks, tasks
+from ..assist import checks
 from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
 from ..domain.people import person
@@ -21,13 +21,14 @@ from ..evidence.view import View
 from ..extract.text import squash
 from ..project import Project
 from ..storage.store import Change, Store
-from . import comparing, judge_across, judge_code, judge_package, judge_reading, judge_texts, suggesting
+from . import comparing, judge_across, judge_code, judge_package, judge_reading, judge_texts, nearby, suggesting
 from .auditing import assessor, evaluated, inputs, keep as keep_finding, waiting
 from .capture import current_view
 from .findings import WRONG, beside, findings_for
+from .following import left_out
 from .judge_fields import told
 from .judge_package import Package
-from .judge_queue import ACROSS, OPEN, Maker, Wait, page_of, queue
+from .judge_queue import ACROSS, BESIDE, OPEN, Maker, Wait, page_of, queue
 from .judge_reading import Given
 from .judge_sheets import Book, Sheet, displayed
 
@@ -81,6 +82,7 @@ class Answer:
     notes: list[str] = field(default_factory=list)
     versions: bool = False  # two versions of one page differ, and nothing decides which one is right
     lacks: tuple[str, ...] = ()  # pages that do not have the words
+    beside: bool = False  # nothing decides it, and its other language lacks it or says something else, which is told at the difference
     across: Mapping[str, Any] = field(default_factory=dict)  # the other undecided statements that it contradicts
 
 
@@ -117,6 +119,10 @@ class Files:
         self._composed: dict[tuple[str, str], dict[str, list[r.Occurrence]]] = {}
         self.roots = {s.id: s.root for s in project.sources if s.root is not None and not s.address}
 
+    def _left_out(self, source: str, path: str, name: str) -> str:
+        """The rule of the project that leaves this file out, by any of its names."""
+        return next((rule for s, p in ((source, path), *((s, name) for s in self.views)) if p and s in self.views and (rule := left_out(self.views[s], p))), "")
+
     def composed(self, source: str, path: str, quote: str) -> list[r.Occurrence]:
         """Statements of this file with exactly these words. What a package shows of a table names the row and the column with the cell, and no file has that in one piece."""
         if (source, path) not in self._composed:
@@ -147,6 +153,8 @@ class Files:
             return found.pop()
         if found:
             raise Refusal(f"{name} is the name of several files: {', '.join(sorted(f'{s}/{p}' for s, p in found))}. Name one of them like this")
+        if rule := self._left_out(source, path, plain_name):
+            raise Refusal(f"{name} is left out by the project ({rule}), so it proves nothing here. Quote a file that the package shows")
         near = [f"{s}/{p}" for s, view in self.views.items() for p in view.entries if PurePosixPath(p).name.casefold() == PurePosixPath(plain_name).name.casefold()]
         raise Refusal(f"{name} is no captured file of the project" + (f". Did you mean {', '.join(near[:3])}" if near else ". Name it as SOURCE/PATH"))
 
@@ -249,9 +257,10 @@ def _parts(row: Mapping[str, Any]) -> tuple[r.Part, ...]:
         one = {"subject": one} if isinstance(one, str) else one
         if not isinstance(one, Mapping):
             raise Refusal('a part is an object with "subject", "verdict" and "reason"')
-        subject, verdict = _text(one, "subject") or _text(one, "text"), _text(one, "verdict", 40) or "insufficient"
+        subject, verdict = _text(one, "subject") or _text(one, "text"), _text(one, "verdict", 40).casefold() or "undecided"
+        verdict = {"undecided": "insufficient", "not shown": "insufficient"}.get(verdict, verdict)
         if not subject or verdict not in STATEMENT:
-            raise Refusal("a part names its words in subject, and its verdict is one of " + ", ".join(STATEMENT))
+            raise Refusal("a part names its words in subject, and its verdict is one of supported, contradicted, undecided and no_claim. The part that is shown needs no entry")
         result.append(r.Part(subject=subject, verdict=verdict, reason=_text(one, "reason") or "No reason was given."))
     return tuple(result)
 
@@ -274,7 +283,7 @@ def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mappin
     verdict, reason = _verdict(wait, row), _text(row, "reason")
     if not reason:
         raise Refusal("a verdict needs a reason")
-    answer = Answer(wait, verdict, reason, cause=_text(row, "cause", 300), versions=given is not None and given.versions, lacks=given.lacks if given is not None else (), notes=list(given.notes) if given is not None else [])
+    answer = Answer(wait, verdict, reason, cause=_text(row, "cause", 300), versions=given is not None and given.versions, lacks=given.lacks if given is not None else (), beside=given is not None and given.beside, notes=list(given.notes) if given is not None else [])
     for one in _list(row, "proof", QUOTES):
         proof, notes = shown(files, one, loose=given is not None)
         answer.proofs = (*answer.proofs, *([proof] if proof not in answer.proofs else []))
@@ -303,7 +312,7 @@ def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mappin
     if verdict == "insufficient" and not answer.looked:
         raise Refusal("insufficient needs the files that you read, in looked, as SOURCE/PATH. The verdict waits again when one of them changes")
     if verdict == "partial" and not (parts := _parts(row)):
-        raise Refusal("partial needs its parts: what is shown, and what is not")
+        raise Refusal("partial needs its parts: the words that are not shown, each with subject, verdict and reason")
     answer.parts = _parts(row)
     wrong = verdict in ("contradicted", "conflict", "different")
     answer.change = _text(row, "change") or "none"
@@ -330,11 +339,8 @@ def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mappin
     deciding = maker.near.deciding
     if verdict in ("supported", "contradicted") and not any(p.source in deciding for p in answer.proofs):
         answer.notes.append("no proof comes from a source that decides, only from pages")
-    if verdict == "supported":
-        claim = store.get(store.get(wait.occurrence).claim)
-        passages = [tasks.Passage("quote", p.quote) for p in answer.proofs]
-        cited = checks.cited([{"passage": f"E{n}", "quote": p.quote} for n, p in enumerate(answer.proofs, 1)], passages)
-        answer.notes += checks.against("supported", claim, passages, cited)
+    if verdict == "supported" and (note := checks.differing(store.get(store.get(wait.occurrence).claim), [p.quote for p in answer.proofs], maker.project.languages)):
+        answer.notes.append(note)
     return answer
 
 
@@ -742,7 +748,7 @@ class Writer:
             before = {"says": a.wait.comparisons[0].relation if a.wait.comparisons else "nothing", "by": judged.RULES}
         page = item.occurrence.source
         owner = OWNERS[a.change] if a.change != "page" or store.get(page).role != "translation" else "translation"
-        extra = {"rules": before, "change": a.change, "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, "comparisons": [c.id for c in a.wait.comparisons], **({"versions": True} if a.versions else {}), **({ACROSS: a.across} if a.across else {}), **({"lacks": list(a.lacks)} if a.lacks else {}), **({"severity": a.severity} if a.severity else {}), **({"cause": a.cause} if a.cause else {}), **({"alarm": True} if alarm and verdict not in WRONG else {})}
+        extra = {"rules": before, "change": a.change, "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, "comparisons": [c.id for c in a.wait.comparisons], **({"versions": True} if a.versions else {}), **({BESIDE: True} if a.beside else {}), **({ACROSS: a.across} if a.across else {}), **({"lacks": list(a.lacks)} if a.lacks else {}), **({"severity": a.severity} if a.severity else {}), **({"cause": a.cause} if a.cause else {}), **({"alarm": True} if alarm and verdict not in WRONG else {})}
         decision = r.Decision(id=decision_id(place, question), rev=prior.rev + 1 if prior else 1, project=store.project, occurrence=item.occurrence.ref, question=question, verdict=verdict, reason=a.reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE,
                               actor=self.agent, decided_at=self.now, evidence=tuple(dict.fromkeys(own)), citations=tuple(p.cited for p in a.proofs), breakdown=a.parts, supersedes=item.decision.supersedes if item.decision else None, dependency_key=item.read,
                               expires_at=item.ruling.expires_at if item.ruling else None, decision_owner=owner if verdict in WRONG else None, extra=extra)
@@ -795,7 +801,8 @@ class Writer:
         was = former.get("was") or {"severity": found.severity, "owner": found.owner, "suggested_fix": found.suggested_fix, "status": found.status, "reason": found.reason}
         proof = {e.id: e.content_digest or e.status for e in item.records if e.kind == "evidence" and e.selector in self.named[id(a)]}
         mark = {"verdict": a.verdict, "reason": a.reason, "by": self.agent, "at": self.now, "change": a.change, "severity": a.severity, "cause": a.cause, "proof": [p.cited for p in a.proofs], "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, **({"lacks": list(a.lacks)} if a.lacks else {}), "decision": shows, "members": extra["members"], "evidence": proof, "was": was}
-        owner = {"page": "translation" if store.get(item.occurrence.source).role == "translation" or extra.get("translation") else "docs", "other": "docs"}.get(a.change, OWNERS[a.change])
+        decides = any(p.source in nearby.deciding(self.project) for p in a.proofs)  # Then the sentence itself is wrong as well, and both are one piece of work for one side.
+        owner = {"page": "translation" if store.get(item.occurrence.source).role == "translation" or extra.get("translation") and not decides else "docs", "other": "docs"}.get(a.change, OWNERS[a.change])
         words = f"Add to {a.lacks[0]} what {original if a.lacks[0] == version else version} says. {a.reason}" if a.lacks else {"page": f"Correct {version}. {a.reason}", "other": f"Correct {original}. {a.reason}", "none": f"They differ, and nothing in the project decides which one is right. {a.reason}"}.get(a.change, a.reason)
         chosen = extra.get("decided", {})
         if wrong or a.verdict == "insufficient":

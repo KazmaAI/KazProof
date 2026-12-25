@@ -64,6 +64,12 @@ def _words(claim: r.Claim) -> dict[str, float]:
     return found | {w: 1.0 for w in concepts(claim.text, claim.language)[0]} | {n: 0.6 for n in numbers(claim.text)}
 
 
+def deciding(project: Project) -> set[str]:
+    """Sources that can show whether a page is right."""
+    ruling = {n for rule in project.rules for n in rule.authority}
+    return {s.id for s in project.sources if s.role in DECIDING or s.id in ruling}
+
+
 @dataclass
 class Nearby:
     store: Store
@@ -72,8 +78,7 @@ class Nearby:
     leave: frozenset[str] = frozenset()  # sources that the reader sees whole, so nobody has to look for places in them
 
     def __post_init__(self) -> None:
-        ruling = {n for rule in self.project.rules for n in rule.authority}
-        self.deciding = {s.id for s in self.project.sources if s.role in DECIDING or s.id in ruling}
+        self.deciding = deciding(self.project)
         self._entries: list[_Entry] | None = None
         self._views: dict[str, View | None] = {}
         self._holding: dict[str, list[int]] = defaultdict(list)

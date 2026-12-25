@@ -31,6 +31,12 @@ def decisions(store: Store) -> list[r.Decision]:
     return [d for d in store.heads("decision", without=replaced(store)) if d.method != WITHDRAWN]
 
 
+def names_itself(text: str) -> bool:
+    """`Length: Length`, the name of a row that a table without a name for this column repeats. Nothing in it can be right or wrong."""
+    name, colon, same = text.partition(": ")
+    return bool(colon) and name.strip().casefold() == same.strip().casefold()
+
+
 def unclassified(store: Store, decided: Container[str]) -> list[tuple[str, str]]:
     """Statements that nobody classified and that have no answer: the claim and the place."""
     unknown = set(store.lookup("disposition", "unclassified", kind="claim"))

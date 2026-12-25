@@ -176,6 +176,11 @@ def workspace_compare(args: argparse.Namespace) -> Outcome:
     return comparing.compare(args.left, as_of=args.as_of, capture=not args.no_snapshot, permissions=args.permissions, rule=args.rule, relations=args.relation, state_dir=args.state_dir, actor=args.actor)
 
 
+def _package(a: argparse.Namespace) -> Outcome:
+    done = judging.ahead(a.config, limit=judging.SHOWN if a.limit is None else a.limit, kind=a.kind, typed=_typed(a), state_dir=a.state_dir) if a.items or a.limit is not None else judging.page(a.config, kind=a.kind, share=a.share, brief=a.brief, only=a.page, files=a.files, seen=a.seen, typed=_typed(a), state_dir=a.state_dir)
+    return judging.put(done, a.output) if a.output else done
+
+
 def register(commands) -> None:
     cmd = _add(commands, "new", "make a folder with a project file for a first check",
                lambda a: starting.prepare(a.folder, name=a.name, languages=tuple(a.language), governing=a.governing, documents=a.documents, deciding=a.decided_by, permissions=a.permissions, pair=None if a.pairs is None else a.pairs == "yes", example=a.example, dry_run=a.dry_run, actor=a.actor), config=False)
@@ -418,9 +423,11 @@ def register(commands) -> None:
 
     group = commands.add_parser("judge", help="let an AI agent judge what the rules find, with proof that is checked", description="let an AI agent judge what the rules find, with proof that is checked").add_subparsers(dest="action", required=True)
     cmd = _add(group, "next", "hand out the next package: one page with its versions in other languages, what decides, and its sentences as a numbered list, the gravest page first",
-               lambda a: judging.ahead(a.config, limit=judging.SHOWN if a.limit is None else a.limit, kind=a.kind, typed=_typed(a), state_dir=a.state_dir) if a.items or a.limit is not None else judging.page(a.config, kind=a.kind, share=a.share, brief=a.brief, only=a.page, files=a.files, typed=_typed(a), state_dir=a.state_dir))
+               _package)
     cmd.add_argument("--share", metavar="K/N", help="only pages of the K-th of N parts, such as 2/4, for several agents side by side. The parts stay the same while others judge")
     cmd.add_argument("--brief", action="store_true", help="without the instructions, for an agent that has read them")
+    cmd.add_argument("--seen", metavar="MARK", help="leave out the documents that decide, if they still have this mark. The package before names it")
+    cmd.add_argument("--output", type=Path, metavar="FILE", help="write the package into this file instead, for a program that cuts long outputs. Only a file with an earlier package is replaced")
     cmd.add_argument("--page", metavar="SOURCE/PATH", help="only this page, whatever comes first")
     cmd.add_argument("--with", dest="files", nargs="+", metavar="SOURCE/PATH", help=f"for --page: these files of ALL FILES as a whole in place of those that KazProof chose, at most {judge_code.AGAIN}")
     cmd.add_argument("--items", action="store_true", help="for programs: one object for each question with everything beside it, instead of the page as one text")

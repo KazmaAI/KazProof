@@ -18,6 +18,7 @@ from .judge_sheets import PASSED, Asked, Book, File, Sheet, lines_of
 
 HINT = 260  # characters of a hint
 PASSAGES = 40_000  # characters of all passages that decide
+NAMED = 10  # files that are left out, by their names
 BESIDE = 1  # lines before and after a passage
 SILENT = ("nothing", "undecided")
 _QUOTED = re.compile(r"^The [a-z]+ “([^”]+)” ")  # The words stand there already.
@@ -47,6 +48,7 @@ class Package:
     can_ask: bool = False  # the judge can ask for more files
     sources: Collection[str] | None = None  # what the reader may see
     kept_back: list[str] = field(default_factory=list)  # pages, documents and sources that this reader does not get
+    mark: str = ""  # of the documents that decide, for a reader who comes again
     before: list[File] = field(default_factory=list)  # what an earlier package about these sentences showed
 
     @property
@@ -101,8 +103,8 @@ class Writer:
         sheet = self.book.sheet(name)
         return [n for n in range(len(sheet.parts)) if open_in(sheet, n, self.waits)]
 
-    def write(self, sheet: Sheet, part: int = 0, *, sources: Collection[str] | None = None, guarded: bool = False, files: Iterable[File] | None = None, only: Collection[str] | None = None, refused: Mapping[str, str] | None = None, ahead: Iterable[File] = ()) -> Package:
-        """`sources` are those that the reader may see. With `guarded` no text is shown that speaks to a model. `files` are those that the judge asked for, and `only` the sentences that it could not decide. `refused` are the only sentences that are asked once more, each with the reason, and `ahead` files that have to stand there then."""
+    def write(self, sheet: Sheet, part: int = 0, *, sources: Collection[str] | None = None, guarded: bool = False, files: Iterable[File] | None = None, only: Collection[str] | None = None, refused: Mapping[str, str] | None = None, ahead: Iterable[File] = (), known: str | None = None) -> Package:
+        """`sources` are those that the reader may see. With `guarded` no text is shown that speaks to a model. `files` are those that the judge asked for, and `only` the sentences that it could not decide. `refused` are the only sentences that are asked once more, each with the reason, and `ahead` files that have to stand there then. `known` is the mark of the documents that the reader has seen, or an empty text for one who may come again."""
         seen = lambda f: sources is None or f[0] in sources  # noqa: E731
         own, other = self.waits
         result = Package(sheet, part, sheet.package(part), sources=sources)
@@ -124,8 +126,10 @@ class Writer:
                 continue
             if q.file in shown or q.occurrence is None and any(h.alone and (h.page in shown or h.other in shown) for h in q.hung):
                 result.asked.append(q)
-        body += self._deciding(result, seen, guarded, files, None if refused is None else [f for f in ahead if seen(f)])
-        body += ["", "=== THE SENTENCES TO JUDGE ===", *([judge_texts.AGAIN] if refused is not None else []), *self._questions(result, {*shown, *result.whole}, own, other, hidden, guarded, refused or {})]
+        body += self._deciding(result, seen, guarded, files, None if refused is None else [f for f in ahead if seen(f)], known)
+        rows = self._questions(result, {*shown, *result.whole}, own, other, hidden, guarded, refused or {})
+        numbers = [int(q.name[1:]) for q in result.asked]
+        body += ["", "=== THE SENTENCES TO JUDGE ===", *([judge_texts.AGAIN] if refused is not None else []), *([judge_texts.GAPS] if only is None and numbers and len(numbers) <= max(numbers) - min(numbers) else []), *rows]
         result.text = "\n".join(body)
         return result
 
@@ -167,11 +171,15 @@ class Writer:
         """What a judge can ask for: everything that decides and does not stand in every package."""
         return Programs(self.maker, [s for s in self.maker.near.deciding if self.maker.roles.get(s) in PASSED or not self.book.deciding()[1]])
 
-    def _deciding(self, result: Package, seen: Any, guarded: bool, asked: Iterable[File] | None, first: Collection[File] | None = None) -> list[str]:
+    def _deciding(self, result: Package, seen: Any, guarded: bool, asked: Iterable[File] | None, first: Collection[File] | None = None, known: str | None = None) -> list[str]:
         """`asked` are the files of a second round, which stand there alone. `first` is given if refused sentences are asked once more: these files come before the others then, and nobody can ask for more."""
         files, small = self.book.deciding()
         body: list[str] = []
         page = set(result.sheet.files)
+        result.mark = self.book.mark() if known is not None and small and files and asked is None else ""
+        again = bool(result.mark) and result.mark == known
+        if result.mark:
+            body.append(f"THE DOCUMENTS THAT DECIDE: as before ({known})" if again else f"(The mark of these documents is {result.mark}. With --seen {result.mark} the next page comes without them.)")
         for file in files if small and asked is None else ():
             if file in page:
                 continue
@@ -186,8 +194,12 @@ class Writer:
                 result.complete = False
                 continue
             result.whole.append(file)
+            if again:
+                continue
             result.texts += words
             body += [f"--- {'/'.join(file)}", *([SPEAKS] if speaks else []), *(words or [judge_texts.UNREAD])]
+        if asked is None and (left := [x for x in self.book.left_out() if seen(tuple(x.split("/", 1)))]):
+            body.append(f"(The project leaves these out, so they prove nothing: {', '.join(left[:NAMED])}{f' and {len(left) - NAMED} more' if len(left) > NAMED else ''})")
         programs = self.programs()
         result.complete = result.complete and not programs.sources
         result.program = any(self.maker.roles.get(s) in PASSED and seen((s, "")) for s in programs.sources)

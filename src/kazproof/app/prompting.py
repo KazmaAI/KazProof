@@ -31,6 +31,7 @@ ACTOR = "agent"  # In the history, no person has run what an agent ran.
 LONGEST = starting.LONGEST
 READS = ("status", "next", "review search", "review show", "explain", "documents", "sources", "uses", "history", "read", "judge status")  # what an agent may run besides its steps
 WIDER = ("network", "sharing", "assistance", "execution", "recognition", "connections")  # what a permission file can allow besides reading folders
+PACKAGE_FILE = "judge-package.txt"  # beside it, for a package that is too long for the output of a program
 ANSWERS = "judge-answers.json"  # beside the project file, for the agent that judges
 SHOWN, NEXT = 20, 10  # findings in one list, and pieces of work, of which `next` shows no more
 WHEEL = re.compile(r"kazproof-(\d{1,4}(?:\.\d{1,4}){1,3}(?:(?:a|b|rc)\d{1,4})?(?:\.dev\d{1,4})?)-py3-none-any\.whl")
@@ -174,7 +175,7 @@ def work(project: Path | None = None, *, task: str = "first", documents: Sequenc
     judge = task != "explain" and (known is None or known.judge)  # The agent has the last word after the rules, unless the person switched that off.
     answers = config.parent / ANSWERS
     lines = [say(f"work.{task}"), "", say(f"work.{task}.about"), say("work.about.judge" if judge else "work.about"), say("language"), say("english"), "", say("names"), "", say("names.about"), ""]
-    names = [("project", config), *(("documents", x) for x in documents), *(("deciding", x) for x in deciding), *([("place", config.parent)] if making else []), *([("archive", archive)] if archive else []), *([("permissions", permissions)] if permissions else []), *([("answers", answers)] if judge else [])]
+    names = [("project", config), *(("documents", x) for x in documents), *(("deciding", x) for x in deciding), *([("place", config.parent)] if making else []), *([("archive", archive)] if archive else []), *([("permissions", permissions)] if permissions else []), *([("answers", answers), ("package", config.parent / PACKAGE_FILE)] if judge else [])]
     lines += [x for name, path in names for x in (say(f"work.{name}"), *_fenced([named(path)], 2))]  # On a line of its own, a path keeps its order also in Arabic.
     reads = ("، " if language == "ar" else ", ").join(f"`{x}`" for x in READS)
     lines += ["", say("borders"), "", say("work.read.explain" if task == "explain" else "work.read.judge" if judge else "work.read"), say("work.commands.judge" if judge else "work.commands", reads=reads), *([] if task == "explain" else [say("work.actor")]), *map(say, ("home", "work.untouched", "work.data"))]
@@ -229,7 +230,7 @@ def _work(run: str, task: str, project: str, making: Sequence[str], archive: str
     unread = ("do.unread", [f"{run} documents {project}"], "")
     judging = [("do.judge.next", [f"{run} judge next {project}"], ""), ("do.judge.record", [f'{run} judge record {project} {answers} --agent "NAME"'], ""), ("do.judge.again", [f"{run} judge status {project}"], "")] if answers else []
     if task == "judge":
-        return [*judging, look, why, unread]
+        return [*judging, ("do.look.judge", [f"{run} next {project} --limit {NEXT}", f"{run} review search {project} --kind finding --limit {SHOWN}"], ""), why, unread]  # Everything together would be the whole project.
     if task == "explain":
         return [("do.now", [f"{run} status {project} --now{allowed}"], ""), look, why, unread]
     if task == "first":

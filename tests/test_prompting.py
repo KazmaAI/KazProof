@@ -98,7 +98,7 @@ class SentenceTests(unittest.TestCase):
 
     def test_every_sentence_is_used(self):
         code = Path(prompting.__file__).read_text(encoding="utf-8")
-        self.assertEqual([x for x in SENTENCES if f'"{x}"' not in code and not re.fullmatch(r"work\.(first|explain|earlier|judge|project|documents|deciding|place|archive|permissions|answers)(\.about)?|install\.(python|look|settings)\.(windows|posix)|permit\.(" + "|".join(prompting.WIDER) + ")", x)], [])
+        self.assertEqual([x for x in SENTENCES if f'"{x}"' not in code and not re.fullmatch(r"work\.(first|explain|earlier|judge|project|documents|deciding|place|archive|permissions|answers|package)(\.about)?|install\.(python|look|settings)\.(windows|posix)|permit\.(" + "|".join(prompting.WIDER) + ")", x)], [])
 
 
 class TextTests(PromptCase):

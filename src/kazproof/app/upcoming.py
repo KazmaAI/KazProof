@@ -95,7 +95,7 @@ def _differences(one: r.Evidence) -> tasks.Passage:
 def evidence(store: Store, worker: Assessor, item: Assessment) -> tuple[list[dict[str, Any]], int]:
     """What was found about one question, and how many pieces are left out."""
     aside = {c.ref: why for c, why in item.ruling.set_aside} if item.ruling else {}
-    found, rows = [x for x in item.records if x.kind == "evidence"], []
+    found, rows = [x for x in item.records if x.kind == "evidence" and store.get(x.selector).statement != item.occurrence.id], []  # A sentence is no proof against itself.
     for one in found[:PIECES]:
         selector = store.get(one.selector)
         words = tasks.Passage(selector.form, "") if one.status not in ("resolved", "moved") else _differences(one) if selector.form == "counterpart" else suggesting.passage(worker, selector, one)

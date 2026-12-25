@@ -13,7 +13,7 @@ from ..domain.wire import digest, plain, utc_text
 from ..evidence.assess import ENGINE, Assessment, Assessor, decision_id
 from ..evidence import judged
 from ..evidence.comparisons import method
-from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs, unclassified
+from ..evidence.links import PAIRED, SITE_PAGE, decisions, names_itself, proofs, unclassified
 from ..evidence.view import View
 from ..observe import affected
 from ..project import Project, load_project
@@ -299,7 +299,7 @@ def standing(store: Store, basis: Mapping[str, Any] | None = None, lost: Collect
 
 def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]:
     """Why a statement needs no evidence, or an empty text."""
-    quiet = {i for kind in ("narrative", "example") for i in store.lookup("disposition", kind, kind="claim")}
+    quiet = {i for kind in ("narrative", "example") for i in store.lookup("disposition", kind, kind="claim")} | {i for i, text in store.values("claim", "text") if names_itself(text)}
     ruling = {s.id for s in store.heads("source") if s.role == "obligation"}  # What a policy demands is evidence for others.
 
     def why(occurrence: r.Occurrence) -> str:
@@ -446,9 +446,9 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
     if ident.startswith(("comparison:", "cause:")):  # Both stand in the lists beside the others.
         raise InvalidInput("explain expects a claim, occurrence, decision or finding ID. For a comparison or a cause, kazproof next shows both sides and the evidence")
     with open_store(project, clock=clock) as store:
-        record, about = store.get(ident), []
+        record, about, mark = store.get(ident), [], None
         if record.kind == "finding":
-            about = _finding(store, record)
+            about, mark = _finding(store, record), (record.extra or {}).get(judged.MARKED)
             record = store.get(record.decisions[0])
         if record.kind == "decision":
             record = store.get(r.split_ref(record.occurrence)[0])
@@ -474,7 +474,7 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
                     said = judged.before(store, item.decision)
                     lines.append(f"    judged by AI, {item.decision.actor}, {item.decision.decided_at[:10]}" + (f". Before that {'rules' if said['by'] == judged.RULES else 'the earlier audit'} said {said['says']}" if said["says"] else ""))
                     lines += [f"      proof  {x[:300]}" for x in item.decision.citations]
-                elif item.decision.basis == "verified" and project.judge and item.decision.method != "unjudged":
+                elif item.decision.basis == "verified" and project.judge and item.decision.method != "unjudged" and not mark:
                     lines.append("    found by rules, not judged yet")
                 if item.decision.basis == "imported":
                     lines.append(f"    from the earlier audit{f', {item.decision.decided_at[:10]}' if item.decision.decided_at else ''}, not judged again here")
@@ -495,10 +495,12 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
 
 def _finding(store: Store, found: r.Finding) -> list[str]:
     """What a finding says, and the other places that share it."""
-    lines = [f"{found.severity}  {found.status}  {found.actual}", *([f"  {found.impact}"] if found.impact else []), *([f"  {found.reason}"] if found.reason else [])]
+    lines = ["  ".join([*([found.severity] if found.status != "withdrawn" else []), found.status, found.actual]), *([f"  {found.impact}"] if found.impact else []), *([f"  {found.reason}"] if found.reason else [])]
     if len(found.decisions) > 1:
         places = [title(store, r.split_ref(store.get(d).occurrence)[0]) for d in found.decisions]
         lines += [f"  in {count(len(places), 'place')}", *(f"    {x}" for x in places[:20]), *([f"    and {len(places) - 20} more"] if len(places) > 20 else [])]
+    if mark := (found.extra or {}).get(judged.MARKED):  # The answer about the two pages below sums up all of their differences, and this one was judged alone.
+        lines += [f"  judged by AI, {mark['by']}, {mark['at'][:10]}: {mark['verdict']}. {mark['reason']}", *(f"    proof  {x[:300]}" for x in mark["proof"])]
     return [*lines, ""]
 
 

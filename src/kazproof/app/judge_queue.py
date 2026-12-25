@@ -15,18 +15,21 @@ from ..domain.errors import InvalidInput
 from ..domain.wire import digest, plain
 from ..evidence import judged
 from ..evidence.assess import Assessor
-from ..evidence.links import PAIRED, WITHDRAWN
+from ..evidence.links import PAIRED, WITHDRAWN, names_itself
 from ..evidence.points import Point, key, points_of
 from ..evidence.view import View
+from ..extract.quantities import facts
 from ..project import Project
 from ..storage.store import Store
 from . import comparing, judge_texts, nearby, suggesting
 from .auditing import evaluated, exemption, waiting
+from .capture import current_view
 from .findings import WRONG
 from .following import CHECKS
 
 KINDS = ("contradiction", "pair", "open", "unlinked", "agreement", "across")  # the order in which the judge gets them
 SHOWN, MOST = 15, 50
+BESIDE = "beside"  # in `extra` of a decision: nothing decides the sentence, and its page in the other language lacks it or says something else, which was judged as a difference
 ACROSS = "across"  # the ID of the question which undecided statements contradict each other, and in `extra` of a decision that this was asked
 OPEN, WORDS = ("insufficient", "no_claim"), 4  # verdicts that nothing decided. Advice can contradict advice, but a heading cannot, so it needs this many words
 KIND_OF = {r.prefix(k): k for k in r.KINDS}
@@ -144,7 +147,12 @@ class Line:
         self._needless = exemption(store, (evaluated(store) or {}).get("moment"))
         self._unknown = set(store.lookup("disposition", "unclassified", kind="claim"))
         self._pages: dict[str, tuple[tuple[str, str], tuple[str, str]] | None] = {}
-        self._weights: dict[str, int] | None = None
+        self._views: dict[str, View | None] = {}
+        self._weights, self._empty = {}, set()
+        for i, value, modality, polarity, text in store.values("claim", "predicate", "modality", "polarity", "text"):  # This only orders the questions, so no claim is read as a whole for it.
+            self._weights[i] = 1 if value is not None or modality in ("must", "must_not") else 2 if polarity == "negative" or any(c.isdigit() for c in text) else 3
+            if names_itself(text):
+                self._empty.add(i)
         self._lanes: dict[bool, _Lane] = {}
         self._left: tuple[dict[str, r.Occurrence], set[str]] | None = None
         self._versions: dict[tuple[str, str], set[tuple[str, str]]] | None = None
@@ -273,16 +281,25 @@ class Line:
             self._versions = joined(x for i, o in self.places.items() if o.method in PAIRED and (x := self.pages(i)) is not None)
         return self._versions
 
+    def unread(self, ident: str) -> bool:
+        """Whether one of the two pages of a statement about whole pages could not be read, such as an encrypted one. Nobody can compare it then."""
+        for source, path in self.pages(ident) or ():
+            if source not in self._views:
+                self._views[source] = current_view(self.store, r.named_id("source", source))
+            view = self._views[source]
+            if view is not None and path in view.entries and view.unread(path):
+                return True
+        return False
+
     def _weigh(self, place: r.Occurrence) -> int:
-        """A sentence that states a number or a duty is more often wrong, and it matters more. This only orders the questions, so no claim is read as a whole for it."""
-        if self._weights is None:
-            self._weights = {i: 1 if value is not None or modality in ("must", "must_not") else 2 if polarity == "negative" or any(c.isdigit() for c in text) else 3
-                             for i, value, modality, polarity, text in self.store.values("claim", "predicate", "modality", "polarity", "text")}
+        """A sentence that states a number or a duty is more often wrong, and it matters more."""
         return self._weights[r.split_ref(place.claim)[0]]
 
     def asks(self, ident: str, judged_too: bool) -> list[Wait]:
         """The questions that are asked at one place."""
         place, result = self.places[ident], {}
+        if r.split_ref(place.claim)[0] in self._empty or place.method in PAIRED and self.unread(ident):
+            return []
         current, settled = self.current(ident), self.settled(ident)
         for d in current:
             if settled or place.status != "resolved" and place.method not in PAIRED:
@@ -353,12 +370,12 @@ class Line:
             place = self.places.get(r.split_ref(d.occurrence)[0])
             if place is None or d.verdict not in OPEN and not (d.verdict == "conflict" and done) or self._asked.get(d.id) or all(d.id != x.id for x in self.current(place.id)) or self.settled(place.id):
                 continue
-            if d.verdict == "no_claim" and len(re.findall(r"\w+", self.store.get(place.claim).text)) < WORDS:
+            if d.verdict == "no_claim" and not _binds(self.store.get(place.claim)):
                 continue
             if place.status != "resolved" or place.method in PAIRED:
                 continue
             found[place.id] = place
-            if not done:
+            if not done and not (d.extra or {}).get(BESIDE):
                 fresh.add(place.id)
         if fresh:
             groups = self.versions()
@@ -398,6 +415,20 @@ class _Lane:
         if self._found is None:  # Whether two pages say the same follows from the answers about their sentences, so nobody is asked before those are there.
             self._found = [w for _, w in self.rows if w.asks != "page" or self.judged_too or not any(self.busy[p] > 0 for p in self.line.pages(w.occurrence) or ())]
         return self._found
+
+
+def _binds(claim: r.Claim) -> bool:
+    """Whether advice or an example names a value or tells somebody what to do. Only then something can contradict it."""
+    return len(re.findall(r"\w+", claim.text)) >= WORDS and (claim.disposition == "procedure" or claim.predicate is not None or claim.modality != "is" or any(f.kind != "unlimited" for f in facts(claim.text, claim.language or "en")))
+
+
+def unreadable(store: Store, project: Project) -> list[dict[str, str]]:
+    """Documents that nobody here can read, with the reason. Nothing is asked about them."""
+    found = []
+    for source in project.sources:
+        view = current_view(store, r.named_id("source", source.id)) if source.role not in ("behavior", "measurement") else None
+        found += [{"file": f"{source.id}/{path}", "why": why} for path in sorted(view.entries) if (why := view.unread(path))] if view is not None else []
+    return found
 
 
 def _about(packet: r.Packet) -> list[str]:

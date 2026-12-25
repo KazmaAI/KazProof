@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 import json
 from pathlib import Path
 import sys
@@ -15,7 +16,7 @@ from ..evidence import judged
 from ..evidence.links import decisions
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import judge_across, judge_answers, judge_code, judge_package, judge_queue, judge_sheets, judge_texts, settings, upcoming
+from . import judge_across, judge_answers, judge_code, judge_package, judge_queue, judge_seen, judge_sheets, judge_texts, settings, upcoming
 from .auditing import assessor, evaluate, evaluated
 from .following import last_evaluation
 from .judge_queue import ACROSS, MOST, SHOWN, counts_line
@@ -23,6 +24,8 @@ from .outcome import Outcome, count, quoted
 from .workspace import made, open_store
 
 LARGEST = 4_000_000  # bytes of one file with answers
+HEAD = "Package of KazProof for the AI judge"  # first line of a file with a package
+LONG = 25_000  # characters from which on many programs cut an output
 AGENT = "ai"  # the name if an agent says none
 OFF = "the judge is off in this project, so rules and people decide. Switch it on first"
 FOUND = "Found by rules, not judged yet"
@@ -84,7 +87,7 @@ def shared(text: str | None) -> tuple[int, int]:
     return int(one), int(all_)
 
 
-def page(config: Path, *, kind: str | None = None, share: str | None = None, brief: bool = False, only: str | None = None, files: Sequence[str] | None = None, typed: str | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+def page(config: Path, *, kind: str | None = None, share: str | None = None, brief: bool = False, only: str | None = None, files: Sequence[str] | None = None, seen: str | None = None, typed: str | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """The page with the gravest question, with its versions, what decides and its sentences, each once."""
     mine, of = shared(share)
     if files and only is None:
@@ -104,15 +107,16 @@ def page(config: Path, *, kind: str | None = None, share: str | None = None, bri
         named_ = _page_of(book, only) if only is not None else None
         here = [x for x in waiting if named_ is None and book.belongs(x, mine, of) or x == named_]
         more = [_asked(writer.programs(), x) for x in files or ()]
-        package = next((writer.write(book.sheet(x), part, files=more or None) for x in here for part in writer.ready(x)), None)
+        package = next((writer.write(book.sheet(x), part, files=more or None, known=seen or "") for x in here for part in writer.ready(x)), None)
         every = judge_across.build(store) if mine == 1 and only is None and kind in (None, ACROSS) and any(w.id == ACROSS for w in found) else None
         diagnostics, cut = upcoming.outdated(store, project, basis), list(maker.near.cut)
+        blind = judge_queue.unreadable(store, project)
     left = judge_queue.counted(found)
     record = f"kazproof judge record {named} FILE --agent NAME"
     if every is not None:
         text = judge_across.told(every, **({"instructions": ""} if brief else {}))
         result = {"on": True, "left": left, "after": 0 if every.whole else left["total"], "package": {"name": every.name, "page": "", "part": 1, "parts": 1, "files": {}, "questions": len(every.shown), "pages_left": 0, "complete": not every.others}, "text": text, "not_searched": [], "record": record}
-        lines = [f"The last question: which of these {len(every.shown)} undecided sentences contradict each other?", f"Write your answer into a file and run {record}", "", *text.split("\n")]
+        lines = [f"The last question: which of these {len(every.shown)} undecided sentences contradict each other?", *_long(text), f"Write your answer into a file and run {record}", "", *text.split("\n")]
     elif package is None and only is not None:
         lines, result = [f"Nothing waits on {only}"], {"on": True, "left": left, "after": left["total"], "package": None, "text": ""}
     elif package is None:
@@ -121,9 +125,35 @@ def page(config: Path, *, kind: str | None = None, share: str | None = None, bri
     else:
         look = [f"  {x['source']}  {x['role']}  {x['folder'] or 'not in a folder'}" for x in _folders(project, config.parent)] + [f"  A Word file, a PDF and the like: kazproof read {named} SOURCE PATH --json"]
         text = judge_package.told(package, brief=brief, look=look)
-        result = {"on": True, "left": left, "after": left["total"] - len(package.waits), "package": {"name": package.name, "page": package.sheet.name, "part": package.part + 1, "parts": len(package.sheet.parts), "files": {package.sheet.letter(f): "/".join(f) for f in package.pages}, "questions": len(package.asked), "pages_left": len(here), "complete": package.complete and not package.left_out}, "text": text, "not_searched": cut[:20], "record": record}
-        lines = [f"{count(left['total'], 'question')} on {count(len(waiting), 'page')} for the judge: {counts_line(left)}", f"Write your answer into a file and run {record}", "", *text.split("\n")]
+        result = {"on": True, "left": left, "after": left["total"] - len(package.waits), "package": {"name": package.name, "page": package.sheet.name, "part": package.part + 1, "parts": len(package.sheet.parts), "files": {package.sheet.letter(f): "/".join(f) for f in package.pages}, "questions": len(package.asked), "seen": package.mark, "pages_left": len(here), "complete": package.complete and not package.left_out}, "text": text, "not_searched": cut[:20], "record": record}
+        lines = [f"{count(left['total'], 'question')} on {count(len(waiting), 'page')} for the judge: {counts_line(left)}", *_long(text), f"Write your answer into a file and run {record}", "", *text.split("\n")]
+    if package is None:
+        result["unreadable"], lines = blind, [*lines, *_unreadable(blind)]
     return Outcome("judge next", result, [*lines, *(f"Incomplete: {x['detail']}" for x in diagnostics)], completeness="partial" if diagnostics else "complete", diagnostics=diagnostics, suppressed=result["after"])
+
+
+def _long(text: str) -> list[str]:
+    return [f"This package has {len(text)} characters. If your program cuts it, take it again with --output FILE and read the file"] if len(text) > LONG else []
+
+
+def _unreadable(found: Sequence[Mapping[str, str]]) -> list[str]:
+    return [f"{count(len(found), 'document')} could not be read, so nobody is asked about {'it' if len(found) == 1 else 'them'}", *(f"  {x['file']}  {x['why']}" for x in found[:10]), *([f"  and {len(found) - 10} more"] if len(found) > 10 else [])] if found else []
+
+
+def put(done: Outcome, file: Path) -> Outcome:
+    """The whole package as a file, because many programs cut a long output. Only a file that this wrote before is replaced."""
+    try:
+        if file.exists() or file.is_symlink():
+            with file.open("rb") as stream:
+                if file.is_symlink() or not stream.read(len(HEAD) + 3).removeprefix(b"\xef\xbb\xbf").startswith(HEAD.encode()):
+                    raise Conflict(f"{file.name} exists and holds something else than a package. Name another file")
+        text = "\n".join([HEAD, "", *done.lines, ""])
+        file.write_text(text, encoding="utf-8", newline="\n")
+    except OSError as error:
+        raise InvalidInput(f"cannot write {file.name} ({error.strerror or error})") from None
+    name = (done.result.get("package") or {}).get("name", "")
+    told = [f"{'The package ' + name if name else 'The answer'} stands in {file}, {count(text.count(chr(10)), 'line')} with {len(text)} characters. Read all of it, in parts if your program cuts long files"]
+    return replace(done, result={**done.result, "text": "", "output": str(file)}, lines=[*told, *(x for x in done.lines if x.startswith("Incomplete: "))])
 
 
 def _page_of(book: judge_sheets.Book, name: str) -> str:
@@ -263,14 +293,6 @@ def recorded(command: str, told: list[dict[str, Any]], left: Mapping[str, int], 
 
 # State ------------------------------------------------------------------------------------------------------------
 
-def _disagreed(item: r.Decision) -> bool:
-    """Whether the rules had said the opposite of what the judge says."""
-    said, wrong = ((item.extra or {}).get("rules") or {}).get("says", ""), ("contradicted", "conflict", "outdated")
-    if said in wrong:
-        return item.verdict not in ("contradicted", "conflict")
-    return said in ("supported", "same", "agrees") and item.verdict not in ("supported",)
-
-
 def tally(store: Store, project: Project) -> dict[str, Any]:
     """What the judge did and what waits for it. `on` is what the project file says, and the numbers are those of the stored state."""
     found = judge_queue.queue(store) if project.judge else []
@@ -286,7 +308,7 @@ def tally(store: Store, project: Project) -> dict[str, Any]:
         before = next((x for x in reversed(store.history(d.id)[:-1]) if x.basis != "reviewed"), None)
         if before is not None and before.basis == judged.BASIS and before.verdict != d.verdict:
             overruled.append(d)
-    return {"on": project.judge, "judged": sum(by.values()), "waiting": judge_queue.counted(found), "refused": judge_answers.refused(store, found), "overruled": [_row(store, d) for d in overruled], "disagree": [_row(store, d) for d in single if _disagreed(d)],
+    return {"on": project.judge, "judged": sum(by.values()), "waiting": judge_queue.counted(found), "refused": judge_answers.refused(store, found), "overruled": [_row(store, d) for d in overruled], "disagree": [_other(x) for x in judge_seen.Reader(store).rows() if judge_seen.belongs(x, "disagree")] if project.judge else [],
             "verdicts": dict(sorted(Counter([*(d.verdict for d in single), *(f.extra[judged.MARKED]["verdict"] for f in marked)]).items())), "agents": dict(sorted(by.items())), "kept": 0 if project.judge else sum(1 for _ in _silent(store))}
 
 
@@ -302,22 +324,29 @@ def _row(store: Store, item: r.Decision) -> dict[str, Any]:
     return {"id": item.id, "occurrence": place, "place": title(store, place), "text": store.get(store.get(place).claim).text, "verdict": item.verdict, "by": item.actor, "reason": item.reason, "judge": {"verdict": before.verdict, "agent": before.actor, "reason": before.reason} if before else None, "rules": judged.before(store, item) if item.basis == judged.BASIS else judged.before(store, before) if before else None}
 
 
+def _other(row: Mapping[str, Any]) -> dict[str, Any]:
+    """An answer that is the opposite of what the rules had said, as `judge answers` counts it."""
+    return {"id": row["piece"], "place": row["place"], "text": row["text"], "verdict": row["verdict"], "by": row["agent"], "reason": row["reason"], "judge": {"verdict": row["verdict"], "agent": row["agent"], "reason": row["reason"]}, "rules": row["rules"]}
+
+
 def status(config: Path, *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     if not made(project):
         return Outcome("judge status", {"on": project.judge, "judged": 0, "waiting": judge_queue.counted(()), "refused": [], "overruled": [], "disagree": [], "verdicts": {}, "agents": {}, "kept": 0, "evaluated": None}, [("The judge is on" if project.judge else "The judge is off") + ". Nothing was checked yet"])
     with open_store(project, clock=clock) as store:
         basis = evaluated(store)
+        blind = judge_queue.unreadable(store, project) if project.judge and basis else []
         told = tally(store, project) if basis else {"on": project.judge, "judged": 0, "waiting": judge_queue.counted(()), "refused": [], "overruled": [], "disagree": [], "verdicts": {}, "agents": {}, "kept": 0}
     waiting = told["waiting"]
     lines = ["The judge is on" if told["on"] else "The judge is off"]
     lines += [f"{told['judged']} judged by AI" + (f" ({', '.join(f'{k} {n}' for k, n in told['verdicts'].items())})" if told["verdicts"] else ""), *(f"  {name}: {n}" for name, n in told["agents"].items())] if told["on"] else [f"{told['kept']} verdicts of the judge are kept and do not count"]
     if told["on"]:
         lines.append(f"{FOUND}: {waiting['total']}" + (f" ({counts_line(waiting)})" if waiting["total"] else ""))
-    lines += [f"{len(told[k])} {words}" + "".join(f"\n  {x['place']}  {x['text'][:120]}" for x in told[k][:5]) for k, words in (("overruled", "overruled by a person"), ("disagree", "where the judge does not say what the rules said")) if told[k]]
+    lines += [f"{len(told[k])} {words}" + "".join(f"\n  {x['place']}  {x['text'][:120]}" for x in told[k][:5]) + more for k, words in (("overruled", "overruled by a person"), ("disagree", "where the judge says the opposite of what the rules said")) if told[k] for more in [f"\n  {len(told[k]) - 5} more, all with kazproof judge answers {quoted(config)} --which {k}" if len(told[k]) > 5 else ""]]
+    lines += _unreadable(blind)
     lines += [f"{len(told['refused'])} refused and still open", *(f"  {x['id']}  {x['reason']}" for x in told["refused"][:5])] if told["refused"] else []
     lines += ["Nothing was checked yet"] if basis is None else []
-    return Outcome("judge status", {**told, "evaluated": basis["moment"] if basis else None}, [y for x in lines for y in x.split("\n")])
+    return Outcome("judge status", {**told, "unreadable": blind, "evaluated": basis["moment"] if basis else None}, [y for x in lines for y in x.split("\n")])
 
 
 def switch(config: Path, on: bool, *, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock) -> Outcome:

@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from ..domain.errors import InvalidInput
+from ..evidence import judged
 from ..extract.text import squash
 from ..storage.store import Store
 from . import judge_fields, judge_texts
@@ -44,6 +45,7 @@ class Given:
     needs: tuple[str, ...] = ()  # other answers without which this one says nothing
     versions: bool = False  # two versions of one page differ, and nothing that decides is quoted
     lacks: tuple[str, ...] = ()  # pages that do not have the sentence at all
+    beside: bool = False  # nothing decides it, and its other language lacks it or says something else
     quiet: bool = False  # a consequence of another answer, which is not refused by itself
     notes: tuple[str, ...] = ()
 
@@ -268,7 +270,8 @@ class _One:
             unasked = [e for x in related if x.occurrence is not None and x.occurrence.id not in waits[0] for e in self.entries.get(x.name, ())]
             quoted = [p for e in unasked for p in self.proof(e) or ()] if all(isinstance(self.proof(e), (list, type(None))) for e in unasked) else []  # Nothing else checks what is quoted for such a sentence.
             agreed = any(self._agrees(e, h) for x in related for e in self.entries.get(x.name, ()))
-            later.append(self._given(q, h, "same", {"reason": judge_texts.REASONS["both" if agreed else "same"], **({"proof": quoted} if quoted else {})}, related))
+            there = self._told_there(h, related)
+            later.append(self._given(q, h, "same", {"reason": f"{judge_texts.REASONS['again']} {self._reason(there)}".strip() if there else judge_texts.REASONS["both" if agreed else "same"], **({"proof": quoted} if quoted else {})}, related))
         chosen = self._chosen(plans)
         for (q, h, entry, by), first in zip(plans, chosen, strict=True):
             self.told.setdefault(id(entry), []).append(h)
@@ -300,11 +303,41 @@ class _One:
                 if h.lacks:  # Sentences of a passage that is missing elsewhere need no answer of their own. The package says that.
                     self.settled |= {y.name for y in related if y.name not in self.entries and y.name not in self.again and y.occurrence.id in self.reader.waits[0]}
                 return found, x
+        for x in related if h.lacks else ():  # Rules did not find the sentence on the other page. If a text that decides proves only this one wrong, the other page says something else or nothing, as anywhere else.
+            for e in self.entries.get(x.name, ()):
+                if self._only_here(e, x, h):
+                    return e, x
         for x in related if not h.lacks else ():
             for e in self.entries.get(x.name, ()):
                 if e.verdict in ("contradicted", "conflict") and not self._agrees(e, h) and (not h.loose or e.verdict == "conflict" or self._speaks_of(e, [y for y in related if y is not x], h)):
                     return e, x
         return None
+
+    def _shares(self, one: Entry, other: Entry) -> bool:
+        """Whether both quote the same words of a text that decides."""
+        rows = [[(str(x["file"]), squash(str(x.get("quote") or ""))) for x in self.decisive(e)] for e in (one, other)]
+        return any(f == g and a and b and (a in b or b in a) for f, a in rows[0] for g, b in rows[1])
+
+    def _wrong_on(self, page: File) -> list[Entry]:
+        """What was said to be wrong on one page by a text that decides."""
+        return list({id(e): e for name, said in self.entries.items() if self.named[name].file == page for e in said if e.verdict == "contradicted" and self.decisive(e)}.values())
+
+    def _only_here(self, entry: Entry, x: Asked, h: Hung) -> bool:
+        if entry.verdict != "contradicted" or not self.decisive(entry):
+            return False
+        files, word = self.change(entry, x)
+        cause = lambda row: squash(str(row.get("cause") or "")).casefold()  # noqa: E731
+        if h.lacks in files or word in ("other", "rule", "code"):
+            return False
+        if any(e is entry or self._shares(e, entry) or cause(e.row) and cause(e.row) == cause(entry.row) for e in self._wrong_on(h.lacks)):
+            return False
+        before = [d for q in self.sheet.asked if q.file == h.lacks and q.occurrence is not None and q.name not in self.entries for d in self.store.referrers(q.occurrence.id, kind="decision", role="occurrence")]
+        return not any(d.method in judged.SPOKEN and d.verdict == "contradicted" and cause(d.extra or {}) == cause(entry.row) for d in before)
+
+    def _told_there(self, h: Hung, related: list[Asked]) -> Entry | None:
+        """The mistake on the other page that this right sentence was compared with, by the same words that decide."""
+        said = [e for x in related for e in self.entries.get(x.name, ()) if e.verdict == "supported"]
+        return next((w for w in self._wrong_on(h.lacks) for e in said if self._shares(e, w)), None) if h.lacks and said else None
 
     def _agrees(self, entry: Entry, h: Hung) -> bool:
         """Whether one entry says the same of both sides: both are wrong for the same reason, or texts that decide disagree about both. If a page is quoted, one side is held against the other."""
@@ -357,7 +390,9 @@ class _One:
         files, word = self.change(entry, by)
         named = bool(judge_fields.pages(entry.row.get("change"), self.letters)[0])
         both = h.other is not None and {h.page, h.other} <= self.quoted(entry)
-        if h.lacks and not both and (h.lacks in files or not named and word not in ("rule", "code")):
+        if h.lacks and entry.verdict == "contradicted":  # This sentence is wrong. Nothing has to be added elsewhere.
+            files, word = frozenset({by.file}), ""
+        elif h.lacks and not both and (h.lacks in files or not named and word not in ("rule", "code")):
             files, word = frozenset({h.lacks}), ""  # Whatever else was said, the page without the passage lacks it.
         said = word if not files else "page" if h.page in files else "other"
         proof = self.proof(entry)
@@ -411,6 +446,6 @@ class _One:
                 return Given(ident, {"verdict": "supported", "reason": row.get("reason"), "proof": decisive}, q.name, notes=notes)
             return Given(ident, {**row, "verdict": "contradicted", "change": "page"}, q.name, notes=notes)
         if covered:
-            return Given(ident, {"verdict": "insufficient", "reason": row.get("reason"), "looked": self._looked(q)}, q.name, notes=notes)
+            return Given(ident, {"verdict": "insufficient", "reason": row.get("reason"), "looked": self._looked(q)}, q.name, beside=True, notes=notes)
         lacks = tuple("/".join(f) for f in self.sheet.files if f != q.file) if self.quoted(entry) <= {q.file} else ()
         return Given(ident, {**row, "verdict": "conflict", "change": "none" if not files else "page" if q.file in files else "other"}, q.name, versions=True, lacks=lacks, notes=notes)
