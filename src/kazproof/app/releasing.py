@@ -12,7 +12,7 @@ from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
 from . import differing, gating
 from .baselines import APPROVED, AUDIT, frozen_states, pick, rank, told
-from .outcome import Outcome
+from .outcome import Outcome, count
 from .projecting import Projection
 from .reporting import frozen, newest
 from .workspace import open_store
@@ -50,10 +50,11 @@ def compare(config: Path, ident: str | None = None, *, earlier: str = APPROVED, 
     gate = gating.judge(project.gate, differing.introduced(fresh, remembered), fresh.open, None, complete=not gaps)
     accepted = {s: n for s in r.SEVERITIES if (n := sum(f.status == "accepted" and f.severity == s for f in whole.findings))}
     result: dict[str, Any] = {
-        "later": {"id": shown.id if shown else None, "moment": whole.moment}, "earlier": {"id": before.id, "label": before.label, "standing": standing, "created_at": before.created_at, "complete": remembered.complete},
+        "later": {"id": shown.id if shown else None, "moment": whole.moment}, "earlier": {"id": before.id, "label": before.label, "standing": standing, "created_at": before.created_at, "complete": remembered.complete, "unread": remembered.unread},
         **differing.wire(whole, fresh, {}), "accepted": accepted, "gate": gate}
     short = differing.cut(result, differing.LISTS, limit)
-    lines = [f"Compared {shown.id if shown else 'the last evaluation'} with {before.id}" + (f" ({about})" if before.label != AUDIT else ", which nobody approved"), *([] if remembered.complete else ["The earlier state had sources with gaps, so something new may be old"]), "",
+    lines = [f"Compared {shown.id if shown else 'the last evaluation'} with {before.id}" + (f" ({about})" if before.label != AUDIT else ", which nobody approved"), *([] if remembered.complete else ["The earlier state had sources with gaps, so something new may be old"]),
+             *([f"In the earlier state {count(remembered.unread, 'document')} {'was' if remembered.unread == 1 else 'were'} not read or only in part, so something new there may be old"] if remembered.unread else []), "",
              *differing.lines(short, False, "No longer outstanding"), f"Outstanding in both: {differing.counts(result['existing'])}", *([f"Accepted: {differing.counts(accepted)}"] if accepted else []), *differing.shortened(short), *gating.lines(gate, config.name, gate_only),
              *(f"Incomplete: {x.spot.source} {x.spot.path} {x.reason}".replace("  ", " ") for x in gaps[:differing.SHOWN])]
     return Outcome("baseline compare", short, lines, "findings" if gating.fails(gate, differing.weighty(fresh), gate_only) else "ok", completeness="partial" if gaps else "complete",

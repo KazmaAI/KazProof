@@ -136,6 +136,7 @@
  "approve.compare.same": "لم يبتعد شيء عن الحالة السابقة فيما فُحص",
  "approve.compare.range": "من حالة {earlier} إلى فحص {later}",
  "approve.compare.gaps": "كانت الحالة السابقة غير مكتملة. قد يكون ما يظهر هنا جديدًا موجودًا من قبل.",
+ "approve.compare.unread": "في الحالة السابقة مستندات لم يقرأها KazProof، أو قرأ جزءًا منها فقط: {count}. قد يكون ما يظهر هنا جديدًا موجودًا فيها من قبل.",
  "approve.compare.new": "الملاحظات الجديدة:",
  "approve.compare.changed": "ملاحظات تغيّرت حالتها:",
  "approve.compare.settled": "ما حُسم منذ ذلك الوقت:",

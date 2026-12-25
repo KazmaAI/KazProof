@@ -136,6 +136,7 @@
  "approve.compare.same": "Nothing moved away from the earlier state in what was checked",
  "approve.compare.range": "From the state of {earlier} to the check for {later}",
  "approve.compare.gaps": "The earlier state was incomplete. Something that stands here as new may have been there already.",
+ "approve.compare.unread": "In the earlier state KazProof had not read these documents, or only a part of them: {count}. Something that stands here as new may have been there already.",
  "approve.compare.new": "New findings:",
  "approve.compare.changed": "Findings with another state:",
  "approve.compare.settled": "Settled since then:",
