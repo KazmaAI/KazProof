@@ -233,6 +233,9 @@ def _qualifiers(clause: _Clause) -> tuple[list[tuple[int, int, str]], int]:
             plain = [w for _, w in words]
             thing = re.fullmatch(pack.names_thing, folded(text[start:end])[0]) is not None
             stop = next((at for i, (at, word) in enumerate(words) if i and (word in pack.auxiliaries or thing and _finite(plain, i, pack) and not re.search(pack.noun, f"{plain[i - 1]} {word} {(plain[i + 1:] or [''])[0]}"))), stop)
+        answer, (plain, places) = None, folded(text[end:stop])
+        if kind == "condition" and (answer := next((m for m in re.finditer(pack.answer, plain) if plain[:m.start()].strip()), None)):
+            stop = end + places[answer.start()]
         body = text[start:stop].rstrip(" .!;؛،,")
         if len(body.split()) < 2:
             continue
@@ -240,8 +243,8 @@ def _qualifiers(clause: _Clause) -> tuple[list[tuple[int, int, str]], int]:
         if families[0] & families[1] and re.match(pack.separator, " " + folded(text[start:])[0]):
             continue  # `Basic keeps 30 days while Pro keeps 60 days` compares two values.
         found.append((start, start + len(body), kind))
-        if not text[begins:start].strip(" ,،") and stop < len(text) and text[stop] in ",،":
-            lead = stop + 1
+        if not text[begins:start].strip(" ,،") and stop < len(text) and (text[stop] in ",،" or answer):
+            lead = stop + (text[stop] in ",،")
     return found, lead
 
 
@@ -249,6 +252,9 @@ def _signals(clause: _Clause) -> tuple[str, str, str | None]:
     """Modality, polarity and quantifier of the words outside conditions and exceptions."""
     pack = clause.pack
     plain = re.sub(pack.neutral, lambda m: "\0" * len(m[0]), clause.masked)
+    for start, end in pack.relatives(plain) if pack.relatives else ():
+        for pattern in (next((p for p, name in pack.modality if name == "must_not"), r"(?!)"), pack.negation):  # What the clause demands stays, because it often says the rule: `a code that you must enter`.
+            plain = plain[:start] + re.sub(pattern, lambda m: "\0" * len(m[0]), plain[start:end]) + plain[end:]
     for pattern in (pack.unlimited, *(p for p, _ in pack.bounds)):  # `must not exceed 10` is an obligation with an upper bound.
         plain = re.sub(rf"(?<!\w)(?:{pattern})(?!\w)", lambda m: "\0" * len(m[0]), plain)
     for fact in facts(clause.text, pack.tag):  # `At no cost` denies nothing.

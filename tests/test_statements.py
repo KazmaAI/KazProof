@@ -161,6 +161,29 @@ class MeaningTests(unittest.TestCase):
         for text, unit in (("180 مللي ثانية", "millisecond"), ("5 ميغا بايت", "megabyte"), ("5 ثوان", "second")):
             self.assertEqual([f.unit for f in facts(text, "ar")], [unit], text)
 
+    def test_a_denial_inside_a_clause_belongs_to_the_clause(self):
+        for tag, positive, negative in (
+                ("en", ("A device that has not been used for 14 days is signed out.", "A device nobody uses for 14 days is signed out.", "A device that nobody uses for 14 days is signed out.", "We keep a booking that was not paid for 15 minutes.", "An account that was not used is deleted.", "A fine that is unpaid is doubled.", "We delete an account that was not used and not paid.",
+                        "A customer who does not agree can cancel.", "A person who cannot walk can call us.", "Bookings not paid within 2 days are cancelled.", "A room that you no longer need can be given back.", "Items which have never been opened can be returned.", "If nobody answers, we close the request.", "A product the customer did not order is taken back.",
+                        "Approval no. 0000-0000 is valid until 14 May.", "Approval no. HC-12 is valid.", "Rule No. 5 applies.", "Order no 4711 was sent.", "The fee is not only for adults."),
+                 ("You cannot cancel a device that was used.", "Nobody may enter.", "No one may enter.", "Nothing is stored.", "No.", "Messages that expired are not returned.", "Files that are too large cannot be sent.", "A dog that barks cannot enter.", "An order that has been sent can no longer be changed.", "An order that was not paid cannot be sent.", "We regret that dogs are not allowed.",
+                  "Please note that the fee is not refunded.", "Make sure that the door is not open.", "It is a fact that tickets are not refunded.", "The deposit, which is not refunded, is 50 dinars.", "Smoking not allowed.", "Children who are ill do not come to school.", "There is no 24-hour service.", "The plan has no 5 GB limit.", "Adults go without food for 10 hours.", "Patients refrain from eating.",
+                  "Remember that we do not open on Friday.", "The rule that guests cannot smoke applies to all.", "On the Start plan nobody can be added beyond the people who are included.", "In spring nobody works where it is cold.")),
+                ("ar", ("الجهاز الذي لم يُستخدم لمدة 14 يومًا يُسجَّل خروجه.", "نحذف الحساب الذي لم يُستعمل لمدة 24 شهرًا.", "قاعة الانتظار مفتوحة لمن لا يحمل تذكرة.", "الغرامة التي لم تُدفع تتضاعف.", "نحتفظ بحجز لم يُدفع ثمنه 15 دقيقة.", "إن لم تنطلق آخر رحلة، فإننا ندفع أجرة الفندق.", "إذا لم يستخدمه أحد فإنه يخرج من الحساب.", "الموافقة رقم 0000 سارية.",
+                        "ويُسمح لكم بشرب الماء غير الغازي."),
+                 ("لا يمكنك إلغاء الجهاز الذي استُخدم.", "الرسائل التي انتهت صلاحيتها لا تُعاد.", "التذكرة التي لا تُقرأ غير صالحة.", "لا يُسمح لأحد بالدخول.", "لا.", "الخدمة غير متاحة.", "من غير المسموح التدخين.", "يمتنع البالغون عن الطعام 8 ساعات.", "مكتب دبي لا يفتح يوم الجمعة.", "الموظف لم يحضر.", "الرسوم، التي لا تُرد، تبلغ 50 دينارًا.", "رسوم الحجز لا تُسترد."))):
+            for text, polarity in (*((x, "positive") for x in positive), *((x, "negative") for x in negative)):
+                with self.subTest(text):
+                    item = analyse(text, tag)
+                    self.assertEqual((item.polarity, item.modality == "must_not" and polarity == "positive"), (polarity, False))
+
+    def test_the_answer_behind_an_arabic_condition(self):
+        item = analyse("إذا وصلت حافلتك متأخرة 60 دقيقة على الأقل فإننا نرد إليك نصف الثمن.", "ar")
+        self.assertEqual(item.conditions, ("إذا وصلت حافلتك متأخرة 60 دقيقة على الأقل",))
+        for text, condition in (("إذا طلبت المساعدة فاحضر إلى نقطة اللقاء.", "إذا طلبت المساعدة"), ("إن لم تزورونا من قبل فابدؤوا بهذه الصفحة.", "إن لم تزورونا من قبل")):
+            self.assertEqual(analyse(text, "ar").conditions, (condition,))
+        self.assertEqual(analyse("عند الدفع في فرع المدينة يُطلب فحص البطاقة.", "ar").conditions, ("عند الدفع في فرع المدينة يُطلب فحص البطاقة",))
+
     def test_what_costs_nothing_is_no_denial(self):
         for text, tag, polarity in (("Each passenger can bring 2 suitcases at no cost.", "en", "positive"), ("We charge nothing for children.", "en", "positive"), ("It is included without charge.", "en", "positive"), ("There is no charge for returns.", "en", "positive"),
                                     ("لا تدفعون شيئًا عن أول ساعتين.", "ar", "positive"), ("التوصيل بدون رسوم.", "ar", "positive"), ("Parking is not free of charge.", "en", "negative"), ("Travel at no cost is not possible.", "en", "negative"),

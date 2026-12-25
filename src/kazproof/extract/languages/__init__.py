@@ -182,6 +182,7 @@ class Language:
     quantifiers: tuple[tuple[str, str], ...] = ()
     conditions: str = r"(?!)"
     exceptions: str = r"(?!)"
+    answer: str = r"(?!)"  # starts the main clause behind a condition without a comma
     names_thing: str = r"(?!)"  # those of both that only a thing follows and no clause with a verb of its own, as `except` and `without`
     separator: str = r"(?!)"  # what may stand between two assertions of one sentence
     contrast: str = r"(?!)"  # starts a second assertion even if neither has a verb
@@ -198,6 +199,7 @@ class Language:
     prohibition: str = r"(?!)"  # an instruction not to do something
     narrative: str = r"(?!)"  # greetings, references and descriptions of the page itself
     neutral: str = r"(?!)"  # phrases with a negative word that state something positive
+    relatives: Callable[[str], Iterable[tuple[int, int]]] | None = None  # parts of a folded sentence whose denial belongs to a clause that describes a thing, as in `a device that nobody uses is signed out`
     notices: str = r"(?!)"  # titles that a site puts above a notice
     errors: str = r"(?!)"  # titles of error pages
     attached: str = r"(?!)"  # ends right before a date phrase that describes a thing, as in `accounts created` before a day

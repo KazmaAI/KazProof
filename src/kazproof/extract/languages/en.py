@@ -1,4 +1,5 @@
 """English."""
+from collections.abc import Iterator
 import re
 
 from . import Language, Measures, Usage, register
@@ -89,6 +90,33 @@ def _countable(word: str, number: int, behind: str) -> bool:
 _MANY = frozenset("people children men women staff feet mice teeth geese".split())
 _EVERY_VERB = frozenset(f for v in _VERBS for f in _forms(v))
 
+_DENIED = r"(?:cannot|(?:is|are|was|were|has|have|had|does|do|did|ca|could|wo|would|must|should)n't|not|never|no longer|no one|nobody|nothing|no)"
+_ABOUT = r"(?:an?|the|any|every|each|all|some|this|these|those|your|our|their|its|his|her|my|for|of|to|in|on|at|with|from|by|about|like|into|one|two|three|four|five|\d+)"
+# `that` tells of the thing before it if this is a thing, and not of what somebody says, knows or makes sure of.
+_THING = re.compile(rf"(?:\b{_ABOUT} (?:(?!(?:i|we|you|they|he|she|it|not|to)\b)[\w'-]+ ){{0,2}}(?!(?:fact|sure|certain|clear|true|way|{_ABOUT}|{_AUXILIARY})\b)[\w'-]+|^\W*(?!(?:remember|notice|this|means)\b)[\w'-]*(?:[^su]s|people|children|staff)|\b(?:those|people|persons?|things?|anything|something|everything|items?|ones?|children|staff))\s+$")
+_OWNER = r"(?:(?:you|we|they|he|she|it|i|somebody|someone|people|(?:the|your|our|their|an?) [a-z]+) )?"
+_FIRST = re.compile(rf"(?:that|which|who|whom|whose \w+)\s+{_OWNER}(?:(?:{_AUXILIARY}|be|been|being|yet|still|also|ever|\w+ly)\s+)*{_DENIED}(?!\w)(?: ever| yet)?")
+_WHO = re.compile(r"(?<!, )(?<!\w)(?:that|which|who|whom|whose)(?!\w)")
+_BARE = re.compile(rf"(?:^|[,;:] )\W*(?!(?:on|in|at|for|from|with|to|by|after|before|during|of|here|there|today|often|then|so|and|or|but|if|when)\b)(?:(?:an?|the|any|every|each|all) )?(?:[\w'-]+ )?(?!(?:{_AUXILIARY}|be|been|and|or|but|that|if|when|so)\b)[\w'-]+ (?P<deny>(?:nobody|no one|(?:the|your|our|their) [a-z]+ (?:did|does|do|has|have) not) (?!{_AUXILIARY}\b)[a-z]+)(?=.* {_AUXILIARY} )")
+_LEFT = re.compile(rf"(?<!\w)(?!(?:{_AUXILIARY}|be|been|being|and|or|but|if|when|it|they|you|we|he|she|i|to|also|still|always|\w+ly)\b)[a-z'-]+ (?P<deny>not)(?= (?:yet )?(?!allowed|permitted|included|supported|required|needed)(?:\w+ed|{'|'.join(_PAST)})\b.* {_AUXILIARY} )")
+
+
+def _relatives(plain: str) -> Iterator[tuple[int, int]]:
+    """`That has not been used`, `nobody uses` and `not paid` behind the thing that they describe. Only the first verb of such a clause is certain to belong to it, unless the main verb stands before it and none follows."""
+    for match in _WHO.finditer(plain):
+        if match[0] == "that" and not _THING.search(plain[:match.start()]):
+            continue
+        first = _FIRST.match(plain, match.start())
+        if first:
+            yield first.span()
+        rest = re.compile(r"[^.,;:!?\u2013\u2014()\0]*?(?=\bbut\b|[.,;:!?\u2013\u2014()\0]|$)").match(plain, first.end() if first else match.end())
+        if re.search(rf"\b(?:{_AUXILIARY}|(?:we|you|they|i|he|she) [a-z]+|(?<=[a-z] )[a-z]+(?:[^s]s|ed))\b(?= .*\w)", plain[:match.start()]) and not re.search(rf"(?<!\band )(?<!\bor )\b{_AUXILIARY}\b", rest[0]):
+            yield match.start(), rest.end()
+    for pattern in (_BARE, _LEFT):
+        for match in pattern.finditer(plain):
+            yield match.span("deny")
+
+
 EN = register(Language(
     tag="en", name="English", letters=r"[A-Za-z]",
     units={**{w: u for u, words in {
@@ -149,11 +177,11 @@ EN = register(Language(
               (r"\b(?:should|recommended|ought to|we recommend)\b", "should"),
               (rf"{_MAY}|\b(?:optional|optionally|voluntary|voluntarily|might|(?:is|are) (?:allowed|permitted) to)\b", "may"),
               (r"\b(?:can|able to|lets you|allows you)\b", "can"), (r"\b(?:will|won't|going to)\b", "will")),
-    negation=r"\b(?:not|no|never|none|neither|nor|cannot|nowhere|unavailable|unsupported)\b|n't\b",
-    neutral=r"\bnot (?:only|just|merely|simply)\b|\bbut also\b|\bno matter\b|\bwhether or not\b|\bno later than\b|\bno more than\b|\bnot more than\b|\bno less than\b|\bnot less than\b|\bno fewer than\b|\bno limits?\b|^\s*no(?=,)|\bnot (?:prohibited|forbidden|banned|disallowed)\b",
+    negation=r"\b(?:not|no|never|none|nobody|nothing(?! but\b)|neither|nor|cannot|nowhere|unavailable|unsupported)\b|n't\b|\b(?:go|goes|going|gone|went|do|stay|stays|remain|remains) without\b|\b(?:refrain|abstain)(?:s|ed|ing)? from\b", relatives=_relatives,
+    neutral=r"\bnot (?:only|just|merely|simply)\b|\bbut also\b|\bno matter\b|\bwhether or not\b|\bno later than\b|\bno more than\b|\bnot more than\b|\bno less than\b|\bnot less than\b|\bno fewer than\b|\bno limits?\b|^\s*no(?=,)|\bnot (?:prohibited|forbidden|banned|disallowed)\b|\bno\.(?=\s*(?:\d|[a-z]{1,5}-?\d))|\b[a-z]{3,} (?<!\bare )(?<!\bwas )(?<!\bhas )(?<!\bwith )(?<!\bwere )(?<!\bhave )(?<!there )no(?= (?:\d{3,}|0\d*)\b(?!-?[a-z]))",
     quantifiers=((r"(?<!-)\bonly\b|\bexclusively\b|\bsolely\b", "only"), (r"\b(?:all|every|each|any|always|everyone|anyone|everybody)\b", "all"),
                  (r"\b(?:some|several|certain|sometimes|many|most|multiple|various|occasionally)\b", "some"), (r"\b(?:none|nobody|no one)\b", "none")),
-    conditions=r"\b(?:(?<!check )(?<!checks )(?<!see )(?<!know )(?<!ask )(?<!asks )(?<!sure )(?<!decide )(?<!determine )(?<!verify )(?<!verifies )(?<!wonder )(?<!as )(?<!even )if|when|whenever|while|provided(?: that)?(?! (?:by|in|for|with|to)\b)|as long as(?! (?:\d+|an?|one|two|three|several) (?:\w+ )?(?:second|minute|hour|day|week|month|year)s?\b)|once|after|before|until|without|in case|where)\b",
+    conditions=r"\b(?:(?<!check )(?<!checks )(?<!see )(?<!know )(?<!ask )(?<!asks )(?<!sure )(?<!decide )(?<!determine )(?<!verify )(?<!verifies )(?<!wonder )(?<!as )(?<!even )if|when|whenever|while|provided(?: that)?(?! (?:by|in|for|with|to)\b)|as long as(?! (?:\d+|an?|one|two|three|several) (?:\w+ )?(?:second|minute|hour|day|week|month|year)s?\b)|once|after|before|until|(?<!\bgo )(?<!\bgoes )(?<!\bgoing )(?<!\bdo )(?<!\bstay )(?<!\bstays )(?<!\bremain )(?<!\bremains )without|in case|where)\b",
     exceptions=r"\b(?:except(?: for| when| if| that| on| in)?|unless|excluding|other than|apart from|but not|with the exception of)\b",
     names_thing=r"except(?: for)?|excluding|other than|apart from|with the exception of|without",
     separator=r"\s*;\s*|,?\s+(?:and|but|while|whereas)\s+|,\s+",
