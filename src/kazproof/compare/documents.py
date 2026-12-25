@@ -536,7 +536,8 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
     beyond = theirs | _conditioned(other, governing, inherited=bool(valued))
     if equal or governing.tag != other.tag and (valued or turned) and len(beyond & other.named) <= len(mine & governing.named):  # Words without a translation can be those that the other side has left over.
         beyond = set()
-    if score < SURE and kinds & {"conflict", "unclear"} and not _same_thing(governing, other, ()):
+    weak = governing.tag == other.tag and not any(d.aspect in ("value", "rate", "unit", "currency", "date", "period", "code") for _, d in found) and len(other.named & governing.named) < 2  # One word in common and a denial.
+    if score < SURE and kinds & {"conflict", "unclear"} and (weak or not _same_thing(governing, other, ())):
         kind = "similar"
     elif "conflict" in kinds:
         kind = "conflict" if score >= SURE and alike and _same_thing(governing, other, beyond) and (equal or not _short_of(governing, other)) else "unclear"
@@ -665,7 +666,7 @@ def _settle(found: Sequence[Relation], other: Passage) -> Relation | None:
     settled = [x for x in near if x.governing.scope.applies_to(other.scope).state == "yes"]
     pool = settled if settled and max(x.score for x in settled) >= top - MARGIN / 2 else near
     order = ("same", "agrees", "qualifier", "conflict", "unclear", "similar")
-    return min(pool, key=lambda x: (x.kind != "same", *_misses(x.governing, other), -round(x.score / 0.03), order.index(x.kind), x.governing.at))  # A name would depend on the history of the workspace.
+    return min(pool, key=lambda x: (x.kind != "same", *_misses(x.governing, other), -round(x.score / 0.03), x.kind == "unclear" and not _fits(x), order.index(x.kind), x.governing.at))  # A name would depend on the history of the workspace.
 
 
 def _misses(governing: Passage, other: Passage) -> tuple[int, float]:
@@ -683,7 +684,7 @@ def _fits(relation: Relation) -> bool:
 
 def _rival(best: Relation, found: Sequence[Relation], index: Index, around: Mapping[tuple[str, str], Sequence[Passage]]) -> tuple[Relation, Relation] | None:
     """Another governing statement about the same thing that says the opposite about the page, and how both of them differ. Then nobody may accuse the page or call it right, because the documents that decide have to agree first."""
-    agreed = best.kind in ("same", "agrees")
+    agreed = best.kind in ("same", "agrees") or _fits(best)
     if not best.other.values or not agreed and not any(d.aspect in ("value", "rate", "date", "currency") and d.governing and d.other for d in best.differences):
         return None
     for near in sorted(found, key=lambda x: (-x.score, x.governing.at)):
