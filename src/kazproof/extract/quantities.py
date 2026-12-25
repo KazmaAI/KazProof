@@ -344,9 +344,7 @@ def _years(text: str, plain: str, places: Sequence[int], fact: Fact, pack: Langu
     """The 12 of `children under 12` counts years, unless another thing is counted behind it."""
     if fact.kind != "number" or fact.unit is not None or fact.per or not re.search(pack.age, plain[:bisect_left(places, fact.start)][-60:]):
         return fact
-    after = _FOLLOWED.match(text, fact.end)
-    word = key(after[1]) if after else ""
-    return fact if word and pack.capital and not (word in pack.stop or pack.has(pack.verbs, word) or word in pack.auxiliaries) else replace(fact, unit="year")
+    return fact if _counts(plain, bisect_left(places, fact.end), int(fact.value), pack) else replace(fact, unit="year")
 
 
 _AMONG = re.compile(r"(?:\bbetween|(?:^|\s)بين)\s+$", re.I)
