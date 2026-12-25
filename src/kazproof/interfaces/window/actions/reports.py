@@ -60,6 +60,7 @@ SHELF = Shelf()
 
 # Reports -----------------------------------------------------------------------------------
 
+STORED = ("needs kazproof workspace upgrade", "is newer than this release", "is damaged")  # what is wrong with the stored data itself, which only the care of the project can settle
 _KNOWN: dict[Path, tuple[tuple[Any, ...], dict[str, Any]]] = {}  # by project, what `_shown` said last
 
 
@@ -76,6 +77,8 @@ def _about(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
         if known is None or known[0] != state:
             known = _KNOWN[context.config] = state, _shown(context)
     except KazProofError as error:
+        if any(x in str(error) for x in STORED):
+            raise  # Another check would be refused as well, so the page must not ask for one.
         return {"ready": False, "reason": str(error)}
     told = dict(known[1])
     if context.home.permissions(context.config):

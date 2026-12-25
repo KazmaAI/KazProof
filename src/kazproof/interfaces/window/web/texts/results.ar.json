@@ -38,6 +38,7 @@
  "results.now.complete.findings": "قُرئ كل مستند وجده KazProof، ولكل سؤال فيما فُحص إجابة. تنتظر الملاحظات أدناه المتابعة. ما لا يقوله أي مستند يبقى غير معروف.",
  "results.now.incomplete": "آخر فحص غير مكتمل",
  "results.now.incomplete.about": "وصل الفحص إلى نهايته، لكن بعض الأسئلة بلا إجابة حتى الآن.",
+ "results.now.incomplete.waiting": "لكل سؤال حتى الآن إجابة، لكن لم يقرأ أحد بعض المستندات بعد. وقد تكون فيها أخطاء أخرى.",
  "results.incomplete": "النقاط المفتوحة:",
  "results.incomplete.unread": "المستندات التي لم تُقرأ أو قُرئت جزئيًا: {count}",
  "results.incomplete.waiting": "المستندات التي تنتظر الفحص التالي: {count}",

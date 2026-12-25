@@ -38,6 +38,7 @@
  "results.now.complete.findings": "Every document that KazProof found was read, and every question in what was checked has an answer. The findings below wait for a person. What no document says stays unknown.",
  "results.now.incomplete": "The last check is incomplete",
  "results.now.incomplete.about": "It ran to its end, but some questions have no answer yet.",
+ "results.now.incomplete.waiting": "Every question so far has an answer, but nobody has read some documents yet. They can hold more that is wrong.",
  "results.incomplete": "These points are open:",
  "results.incomplete.unread": "Documents that were not read, or only in part: {count}",
  "results.incomplete.waiting": "Documents that wait for the next check: {count}",

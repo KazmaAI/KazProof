@@ -109,7 +109,7 @@ function answer(app, seen, act) {
     evidence: () => primary(app.t("results.evidence"), () => app.go(place.lacking(app, seen.standing.unlinked ? "evidence" : "proof"))),
   };
   const step = busy ? "wait" : ["review", "documents"].includes(next) && seen.listed.some((x) => x.why.some(misfit)) ? "languages" : next === "report" && !seen.complete && (seen.standing.unlinked || weak(seen)) ? "evidence" : next; // A report settles nothing that is still open.
-  const about = busy && !last ? "running.first" : key === "complete" && seen.files.waiting ? "complete.waiting" : key === "complete" && (seen.waiting.total || seen.waiting.findings) ? "complete.findings" : `${key}.about`;
+  const about = busy && !last ? "running.first" : key === "complete" && seen.files.waiting ? "complete.waiting" : key === "complete" && (seen.waiting.total || seen.waiting.findings) ? "complete.findings" : key === "incomplete" && seen.reach === "waiting" ? "incomplete.waiting" : `${key}.about`;
   return card(
     el("h2", { class: "results-standing" }, state(tone, app.t(`results.now.${key}`))),
     last ? mix(app, "results.last", { time: app.time(last.finished), day: day(last.moment) }) : null,
@@ -187,6 +187,7 @@ function unread(app, seen) {
   if (seen.never_read.length) parts.push(mix(app, "results.missed.never", { sources: seen.never_read.map((x, n) => [n ? " " : "", named(x)]) }));
   if (left) parts.push(row(text(counted(app, "results.missed.left", left)), to(app.t("results.show"), place.list(app, { state: "left-out" }), { "aria-label": `${app.t("results.show")}: ${app.t("results.state.left-out")}` })));
   if (silent.length) parts.push(mix(app, "results.missed.silent", { sources: silent.map((x, n) => [n ? " " : "", named(x)]) }, { class: "muted" }));
+  if (seen.files.waiting) parts.push(row(text(counted(app, "results.incomplete.waiting", seen.files.waiting)), to(app.t("results.show"), place.list(app, { state: "waiting" }), { "aria-label": `${app.t("results.show")}: ${app.t("results.state.waiting")}` })));
   if (!parts.length) parts.push(text(app.t("results.missed.none")));
   return card(head(app.t("results.missed")), ...parts);
 }

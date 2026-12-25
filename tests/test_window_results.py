@@ -933,10 +933,11 @@ class PageTests(ResultCase):
             self.home.set(language=language)
             self.visit(anew=True)
             said, own = self.page.text(PAGE), json.loads((WEB / f"texts/results.{language}.json").read_text(encoding="utf-8"))
-            for key in ("now.complete", "now.complete.about", "now.complete.findings"):
+            for key in ("now.complete", "now.complete.about", "now.complete.findings", "now.incomplete.about", "missed.none"):
                 self.assertNotIn(own[f"results.{key}"], said)
             self.assertIn(own["results.now.incomplete"], said)
-            self.assertIn(own["results.incomplete.waiting"].format(count=5), said)
+            self.assertEqual(said.count(own["results.incomplete.waiting"].format(count=5)), 2)  # Also under "What was not read", which said that every document was.
+            self.assertIn(own["results.now.incomplete.waiting"], said)
             reports = json.loads((WEB / f"texts/reports.{language}.json").read_text(encoding="utf-8"))
             self.page.js(f"location.hash = '/project/{self.id}/reports'")
             self.page.wait(f"document.querySelector('#page').innerText.includes({json.dumps(reports['reports.waiting'])})")

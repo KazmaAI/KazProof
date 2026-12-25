@@ -790,10 +790,11 @@ class WholeWayTests(WindowCase, ProjectCase):
             self.assertIn("needs kazproof workspace upgrade", self.ask("review.list", ok=False, project=project)["error"])
             for language, said in (("en", "needs “Convert the data” on the page “Care of the project”"), ("ar", next(v for k, v in REFUSALS.items() if "needs kazproof workspace upgrade" in k).partition("{")[0])):
                 self.home.set(person="Rana", language=language)
-                page.open(self.address(f"/project/{project}/review"))
-                page.wait("document.body.dataset.ready && !!document.querySelector('#page .state[data-tone=error]')")
-                self.assertIn(said, page.text("#page"))
-                self.assertNotIn("kazproof workspace", page.text("#page"))
+                for name in ("review", "correct", "reports"):  # Reports said that nothing was checked yet, and asked for a check that is refused as well.
+                    page.open(self.address(f"/project/{project}/{name}"))
+                    page.wait("document.body.dataset.ready && !!document.querySelector('#page .state[data-tone=error]')")
+                    self.assertIn(said, page.text("#page"))
+                    self.assertNotIn("kazproof workspace", page.text("#page"))
 
     def test_a_check_becomes_complete_in_the_window(self):
         text = {x: {y: json.loads((server.WEB / "texts" / f"{y}.{x}.json").read_text(encoding="utf-8")) for y in ("results", "approve", "review")} for x in ("en", "ar")}
