@@ -9,10 +9,12 @@ from dataclasses import replace
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import random
 import re
 import shutil
+import subprocess
 import sys
 from typing import Any, get_args
 import unittest
@@ -149,6 +151,19 @@ class ViewTests(Cases):
         self.cli("workspace", "restore", self.config, self.base / "copy")
         self.cli("report", self.config, "--format", "csv", "--format", "jsonl", "--format", "json")
         self.assertEqual(self.files(), first)
+
+    def test_another_process_gives_the_same_bytes(self):
+        """Python shuffles its sets anew in every process. A cause with places in two languages was marked with them in either order."""
+        self.changed()
+        self.cli("group", "list", self.config)
+        for item in self.result("group", "list", self.config)["proposals"]:
+            self.cli("group", "confirm", self.config, item["id"], "--reason", "The product changed", "--actor", "rana")
+        self.assertTrue(any(len({p.language for p in self.view().places if p.id in f.places}) > 1 for f in self.view().findings) or len(self.view().causes) > 1)
+        found = set()
+        for seed in range(1, 6):
+            subprocess.run([sys.executable, "-B", "-m", "kazproof", "report", str(self.config), "--format", "html"], check=True, capture_output=True, env={**os.environ, "PYTHONHASHSEED": str(seed), "PYTHONPATH": str(ROOT / "src")})
+            found.add(hashlib.sha256((self.root / "reports" / "report.en.html").read_bytes()).hexdigest())
+        self.assertEqual(len(found), 1)
 
     def test_only_a_state_that_still_holds_is_shown(self):
         reference.apply(self.root, SCENARIOS["the Regulated plan gets 14 days as well"])

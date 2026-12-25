@@ -319,7 +319,7 @@ class Composer:
             found.setdefault(finding.cause, []).append(finding)
         live = [(c, found.get(c.id, [])) for c in self.report.causes if c.status in LIVE and c.findings]
         for item, members in sorted(live, key=lambda x: (x[0].status == "resolved", *(self._order(x[1][0]) if x[1] else ()))):  # What still needs somebody comes first.
-            places = {p for f in members for p in f.places}
+            places = list(dict.fromkeys(p for f in members for p in f.places))  # The same report has the same bytes, whatever order a set has.
             done, cell = item.correction, ("–",)
             if done:
                 people = [w("done by", role=self.named("part", k), name=Name(name)) for k in PARTS if (name := getattr(done, k))]
