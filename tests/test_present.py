@@ -5,6 +5,7 @@ import csv
 import io
 import json
 from pathlib import Path
+import shutil
 import sys
 import unittest
 
@@ -250,6 +251,32 @@ class ClosingTests(OldCase):
         self.cli("fix", "verify", self.config, cause, "--actor", "Rana", "--reason", "Read it", code=2)
         self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
         self.assertEqual(self.status("F-5"), "closed")
+
+
+class OwnReadingTests(OldCase):
+    """An earlier audit called a sentence right that contradicts a rule. Nobody read the values in its record, so it must not take the place of what KazProof reads there itself."""
+
+    def test_the_difference_stays_whenever_the_audit_comes(self):
+        said = SAID["F-1"][3]  # 30 days. The rules say 21.
+        claims, _ = rows()
+        self.archive = write(self.base / "right", [{**claims[0], "verdict": "TRUE"}], [], name="right")
+        for first in (False, True):
+            with self.subTest(imported_first=first):
+                self.shop_again()
+                steps = [self.bring, self.check_all] if first else [self.check_all, self.bring]
+                for step in (*steps, self.check_all, self.check_all):  # The second check after the import lost it.
+                    step()
+                found = self.result("compare", self.config, code=None)["comparisons"]
+                self.assertIn(said, [side["text"] for x in found for side in (x["governing"], x["other"]) if side])
+
+    def shop_again(self) -> None:
+        shutil.rmtree(self.base / ".kazproof")
+        self.cli("init", self.config)
+        self.cli("snapshot", self.config, code=None)
+
+    def check_all(self) -> None:
+        self.cli("compare", self.config, code=None)
+        self.cli("audit", self.config, code=None)
 
 
 class LongerTests(OldCase):
