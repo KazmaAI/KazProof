@@ -496,10 +496,12 @@ A directory or ZIP file with `archive.json` and JSON Lines or CSV members. The f
 | `format`, `schema`, `archive` | `kazproof.audit-archive`, `1`, and a short name that becomes the namespace of every original ID |
 | `passes` | Ordered audit runs with `id`, `scope` (`full` or `sample`), `members`, and optional `performed_at`, `predecessor`, `limits`, `revisions`, `question` and `declared` totals |
 | `files` | Byte count and SHA-256 of every member. An unlisted, unused or altered member stops the import |
-| `namespaces` | Binds `documents`, `evidence` or a citation prefix to a source of the project. `--map` overrides it. Anything else gets a placeholder source |
+| `namespaces` | Binds `documents`, `evidence` or a citation prefix to a source of the project. `--map` overrides it, and with `--map FOLDER/=SOURCE` or `SOURCE/FOLDER/` it can say for the beginning of a path where it lies. Anything else gets a placeholder source |
 | `verdicts`, `owners`, `fields` | Maps for the vocabulary and column names of the earlier tool |
 
 A claim row needs `id`, `doc`, `lang`, `line`, `claim`, `verdict` and `evidence`, with citations as `PATH:LINE`, `PATH:START-END` or `NAMESPACE:PATH:LINE`. `also_at` adds locations, `inherited_from` names an earlier pass. Findings, withdrawals, coverage and groups refer to those IDs. Fields without a counterpart are kept in `extra`, and the raw row stays reachable through its content digest and row number.
+
+The result of `kazproof import` has `fit`, which compares the archive with the last captures and is about this moment only. `captured` is false if no source was read yet. Otherwise `found` counts the old sentences that are `found` in the chosen sources, `changed` (the page is there without them), `absent` (their page is not), `unread` and `unmapped` (no source was chosen), and `evidence` does the same for the places of evidence. `warning` names the largest of these reasons if fewer than half of the sentences were found. `proposal` is null, or a mapping in `all` with what would be `found` with it. A source is only proposed if it finds at least twice as many sentences as any other one for the same paths. `folders` lists the first folders in the paths of the archive. `moved` counts the statements that change their source, because the same archive was imported before with other ones.
 
 What the import guarantees and what it does not:
 

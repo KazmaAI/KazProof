@@ -228,8 +228,8 @@ def _work(run: str, task: str, project: str, making: Sequence[str], archive: str
         return [begin, ("do.check", check, ""), look, why, unread]
     maps = (" --map documents=documents" if making and documents else "") + (" --map evidence=governing" if making and deciding else "")  # With several folders, only the trial run can tell.
     bring = f"{run} import {project} {archive}{maps}"
-    return [begin, ("do.try", [f"{bring} --dry-run --json", f"{run} sources {project}"], "do.map"), ("do.ask", [], ""), ("do.import", [f"{bring}{actor}", *check], ""),
-            ("do.became", [f"{run} review search {project} --kind finding --state all --limit {SHOWN}", f"{run} explain {project} ID"], ""), look, unread]
+    return [begin, ("do.read", [f"{run} snapshot {project}{allowed}{actor}"], ""), ("do.try", [f"{bring} --dry-run --json", f"{run} sources {project}"], "do.map"), ("do.ask", [], ""), ("do.import", [f"{bring}{actor}", *check], ""),
+            ("do.became", [f"{run} review earlier {project}", f"{run} explain {project} ID"], ""), look, unread]
 
 
 # Both ----------------------------------------------------------------------------------------

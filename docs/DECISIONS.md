@@ -555,6 +555,20 @@ Applies to S13.
 
 Applies to S13. Adds to D035 and D054.
 
+## D056 · What became of an old finding · owner-directed
+
+25 December 2026. The owner has an audit that another tool made months ago, and documents that were corrected since. For each old finding they want to know whether it is still there, whether it was corrected, or whether nobody can tell. The window put the old sentence into the page of today.
+
+- **What a page shows as the text of today is the text of today.** A recorded sentence is looked for in the last capture each time it is shown. If the page does not have it, the answer says so and shows what stands there. This holds for the window, the console, the reports and the text for an agent.
+- **Words are compared, and nothing is judged.** The states are `stands`, `changed`, `gone` and `unread`. None of them is called corrected, because words can also be moved or put in another way. The most similar sentence is shown as the most similar one, and what only stands at the same line is told as that.
+- **A verdict has a name beside it.** What only the earlier audit said is told as said by it, also in counts and headings. Evidence that says the same as the page now is named, because then the old verdict is out of date.
+- **Old findings have their old numbers.** A list has all of them, also the closed ones, and each stays findable by its number after somebody here decided about it.
+- **An import says first whether it fits.** A preview that found less than half of the old sentences is a warning. Another source is only proposed if it finds at least twice as many sentences of the same paths as any other one. A person takes it with a click or an option, and nothing is chosen for them.
+- **One audit can lie in several sources.** The beginning of a path says where it lies. All checks of the archive stay as they are, and a beginning that no path has is refused.
+- **Wrong sources can be put right.** The same archive with another mapping moves the statements and links their evidence again. The former place stays in the history. An answer that a person gave here is kept, and one of the earlier audit is taken over once more.
+
+Applies to S13. Adds to D027, D030 and D054.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

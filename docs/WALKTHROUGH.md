@@ -266,6 +266,7 @@ withdrawn  0
 documents  2
 groups     0
 spring  full  5 claims, 1 finding, 0 withdrawn
+No source was read yet, so nobody can tell whether the sentences of this audit stand in your documents. Read them first with kazproof snapshot
 Imported verdicts are attributed to the earlier audit. They are not verified by this workspace.
 
 $ kazproof watch project.toml

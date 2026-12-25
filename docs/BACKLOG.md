@@ -30,6 +30,7 @@ withdrawn  0
 documents  4
 groups     0
 winter  full  6 claims, 6 findings, 0 withdrawn
+No source was read yet, so nobody can tell whether the sentences of this audit stand in your documents. Read them first with kazproof snapshot
 Imported verdicts are attributed to the earlier audit. They are not verified by this workspace.
 
 $ kazproof snapshot project.toml
@@ -49,6 +50,31 @@ not linked                       0
 statements waiting for a person  0
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
+
+This archive says itself which sources of the project it means. Most audits do not, so look first with `--dry-run`. It writes nothing, and it counts how many of the old sentences and of the places of evidence are found:
+
+```console
+$ kazproof import project.toml audit --dry-run --map documents=site
+Dry run. Nothing was written.
+This audit was imported before with other sources. 6 statements would lie in the chosen ones now, and what was decided here stays.
+claims     6
+findings   6
+withdrawn  0
+documents  4
+groups     0
+winter  full  6 claims, 6 findings, 0 withdrawn
+Of 6 old sentences, 0 still stand in the chosen sources
+  6 are on pages that the chosen source does not have
+Of 2 places of evidence, 2 are there
+Warning: most of the old sentences were not found. The chosen source does not have these pages, so it is probably another one
+These sources fit better, 6 sentences and 2 places of evidence are found with them:
+  --map documents=guide --map product=product
+Imported verdicts are attributed to the earlier audit. They are not verified by this workspace.
+```
+
+If most sentences are not found, that is a warning. If other sources fit clearly better, the command names them. `--map documents=guide` takes one source for all documents. An audit of a whole product often names its paths from the top, such as `Help/en/start.md` and `Website/index.html`, and there each folder is a source of its own. Then the beginning of a path gets the source: `--map Help/=guide --map Website/=site`. In the source the path goes on without this beginning. If the pages lie deeper there, name that folder as well, such as `--map Help/=guide/v2/`. The longest beginning counts, for documents and for evidence. A beginning that no path has is refused.
+
+Did you import with the wrong sources? Import the same audit again with the right ones. The statements move there, and what was decided here stays.
 
 An imported verdict is what somebody said in January. KazProof keeps it, but it does not count as verified. That is why the check counts it apart.
 

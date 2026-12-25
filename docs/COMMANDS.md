@@ -1528,14 +1528,14 @@ kazproof change comment FOLDER --comments FILE --author NAME --head COMMIT [--js
 Stage, reconcile and activate an earlier audit or a portable export
 
 ```sh
-kazproof import CONFIG ARCHIVE [--state-dir PATH] [--json] [--map NAMESPACE=SOURCE…] [--name NAME] [--dry-run] [--keep-local] [--actor NAME]
+kazproof import CONFIG ARCHIVE [--state-dir PATH] [--json] [--map NAME=SOURCE…] [--name NAME] [--dry-run] [--keep-local] [--actor NAME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `ARCHIVE` | Directory or ZIP file, opened read-only | required |
-| `--map` | Bind documents, evidence or a citation prefix to a configured source | none |
+| `--map` | Which source holds the documents, the evidence or a citation prefix of the earlier audit, repeatable. Help/=guide says it for all paths that begin with Help/, which the source does not have in front. guide/old/ names a folder in the source | none |
 | `--name` | Namespace for a flat ledger that does not name itself | `ledger` |
 | `--dry-run` | Check and reconcile without writing | off |
 | `--keep-local` | Skip records that were reviewed here since the last import | off |

@@ -240,12 +240,15 @@ SENTENCES: dict[str, tuple[str, str]] = {
     "do.unread": (
         "See which documents were not read, or only in part.",
         "تعرّف على المستندات التي لم تُقرأ أو قُرئ جزء منها فقط."),
+    "do.read": (
+        "Read the documents once, so that the trial run can tell whether the earlier audit fits them. KazProof only stores what it read.",
+        "اقرأ المستندات مرة واحدة، حتى تبيّن التجربة هل يناسبها التدقيق السابق. يحفظ KazProof ما قرأه فقط."),
     "do.try": (
         "Try the import. Nothing of it is written.",
         "جرّب الاستيراد. لا يُكتب منه شيء."),
     "do.map": (
-        "   `sources` in the result says which source of the project each name of the earlier audit means. If that source is not in the list of the second command, for example because it begins with the name of the archive, the name has no source. If a name has the wrong source or none, try again with `import … --map NAME=SOURCE` for it, and ask me if you are not sure.",
-        "   يبيّن `sources` في النتيجة أي مصدر في المشروع يقصده كل اسم في التدقيق السابق. إذا لم يكن هذا المصدر في قائمة الأمر الثاني، مثلًا لأنه يبدأ باسم الأرشيف، فليس للاسم مصدر. إذا كان لاسم مصدر خاطئ أو لم يكن له مصدر، فأعد التجربة بالشكل `import … --map NAME=SOURCE` لهذا الاسم، واسألني إذا لم تكن متأكدًا."),
+        "   `sources` in the result says which source of the project each name of the earlier audit means. `fit` says whether they are the right ones: `found` counts how many of the old sentences are still in these sources. If there is a `warning`, most of them are not. `proposal.all` then names the sources that fit better, if there are some. Try again with `import … --map NAME=SOURCE` for each of them. A name such as `Help/` stands for all paths that begin with it. Ask me if you are not sure.",
+        "   يبيّن `sources` في النتيجة أي مصدر في المشروع يقصده كل اسم في التدقيق السابق. ويبيّن `fit` هل هي المصادر المناسبة: يعدّ `found` العبارات القديمة التي ما زالت في هذه المصادر. إذا ظهر `warning`، فمعظمها غير موجود فيها. عندها يذكر `proposal.all` المصادر الأنسب إن وُجدت. أعد التجربة بالشكل `import … --map NAME=SOURCE` لكل منها. ويشمل اسم مثل `Help/` كل المسارات التي تبدأ به. واسألني إذا لم تكن متأكدًا."),
     "do.ask": (
         "Tell me what would come in: how many statements and findings, and what KazProof noticed. Then ask me whether you may import it, and wait. Without my yes, end here.",
         "أخبرني بما سيدخل: عدد العبارات والملاحظات وما لاحظه KazProof. ثم اسألني هل يمكنك استيراده، وانتظر. من دون موافقتي توقف هنا."),
@@ -253,12 +256,12 @@ SENTENCES: dict[str, tuple[str, str]] = {
         "Only after my yes: import it, with the same options `map` as in the trial run, and check again. The old answers stay under the name of the earlier audit.",
         "بعد موافقتي فقط: استورده، بخيارات `map` نفسها التي استُخدمت في التجربة، وأعد الفحص. تبقى الإجابات القديمة باسم التدقيق السابق."),
     "do.became": (
-        "Look at every old finding, also at closed ones, and at its evidence. “from the earlier audit” in the output means that an answer was taken over and not judged again. Tell me that with its date. `awaiting_verification` means that the evidence no longer speaks against the place, and that a person still has to confirm the correction.",
-        "اطّلع على كل ملاحظة قديمة، وكذلك المغلقة، وعلى أدلتها. تعني العبارة «from the earlier audit» في النتيجة أن الإجابة نُقلت ولم يُعد تقييمها. أخبرني بذلك مع تاريخها. وتعني `awaiting_verification` أن الأدلة لم تعد تخالف الموضع، وأن شخصًا ما زال عليه أن يؤكد التصحيح."),
+        "The first command lists every old finding by its old number, also closed ones, with what became of its sentence: `stands` means that the page still has it, `changed` that the page has other words now, `gone` that the page is not there, and `unread` that nobody can tell. This compares only words. So for `changed` tell me the old and the new words, and say that it was corrected only if the new words fit the evidence. The second command shows more about one finding. “from the earlier audit” in its output means that an answer was taken over and not judged again. Tell me that with its date. `unresolved` at a place means that the page does not have the sentence word for word, and that only its line is known. `awaiting_verification` means that the evidence no longer speaks against the place, and that a person still has to confirm the correction.",
+        "يعرض الأمر الأول كل ملاحظة قديمة برقمها القديم، وكذلك المغلقة، وما آلت إليه عبارتها: تعني `stands` أن العبارة ما زالت في الصفحة، و`changed` أن في الصفحة كلمات أخرى الآن، و`gone` أن الصفحة غير موجودة، و`unread` أن ذلك غير معروف. تُقارن هنا الكلمات فقط. لذلك اذكر لي عند `changed` الكلمات القديمة والجديدة، ولا تقل إنها صُححت إلا إذا وافقت الكلمات الجديدة الأدلة. ويعرض الأمر الثاني المزيد عن ملاحظة واحدة. تعني العبارة «from the earlier audit» في نتيجته أن الإجابة نُقلت ولم يُعد تقييمها. أخبرني بذلك مع تاريخها. وتعني `unresolved` عند موضع أن العبارة ليست في الصفحة بنصها، وأن سطرها فقط معروف. وتعني `awaiting_verification` أن الأدلة لم تعد تخالف الموضع، وأن شخصًا ما زال عليه أن يؤكد التصحيح."),
     "hand": ("## What you hand over", "## ما تسلّمه"),
     "hand.old": (
-        "- Every finding of the earlier audit with what became of it: still wrong, corrected since, no longer found, or not known. Say what this rests on.",
-        "- كل ملاحظة من التدقيق السابق وما آلت إليه: ما زالت خطأ، أو صُححت منذ ذلك الحين، أو لم تعد موجودة، أو غير معروف. اذكر ما يستند إليه ذلك."),
+        "- Every finding of the earlier audit by its old number, with what became of it: still there, corrected since, no longer there, or not known. Say what this rests on, and call nothing corrected of which you only know that the words are gone.",
+        "- كل ملاحظة من التدقيق السابق برقمها القديم وما آلت إليه: ما زالت موجودة، أو صُححت منذ ذلك الحين، أو لم تعد موجودة، أو غير معروف. اذكر ما يستند إليه ذلك، ولا تصف ملاحظة بأنها صُححت إذا كنت لا تعرف إلا أن كلماتها اختفت."),
     "hand.findings": (
         "- Every finding, in the order of `next`: the document and the place in words with which I can find it, such as the heading and the sentence, the words that stand there, the words that would fit the evidence, and the evidence with its place. The new words are only a suggestion.",
         "- كل ملاحظة بترتيب `next`: المستند والموضع بكلمات أستطيع بها العثور عليه، مثل العنوان والجملة، والكلمات الموجودة هناك، والكلمات التي توافق الأدلة، والدليل مع موضعه. الكلمات الجديدة اقتراح فقط."),
