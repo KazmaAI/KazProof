@@ -369,11 +369,14 @@ class SaidTests(unittest.TestCase):
     def one(self, english: str, arabic: str) -> list[str]:
         return [x.partition(": The passage")[0].removesuffix(":") + (" " + x.partition("” ")[2] if "”" in x else "") for x in told(translated({"en/a.md": english, "ar/a.md": arabic}).page("ar/a.md"))]
 
-    def check(self, *cases: tuple[str, str, str]) -> None:
-        """`wanted` is nothing, or how the report begins and words that it has."""
+    def check(self, *cases: tuple[str, str, str | None]) -> None:
+        """`wanted` is nothing, or how the report begins and words that it has. None means that nothing is told for certain."""
         for english, arabic, wanted in cases:
             with self.subTest(english, arabic=arabic):
                 found = self.one(english, arabic)
+                if wanted is None:
+                    self.assertEqual([x for x in found if not x.startswith("open")], [])
+                    continue
                 self.assertEqual(len(found), bool(wanted), found)
                 if wanted:
                     kind, _, words = wanted.partition(": ")
@@ -387,7 +390,8 @@ class SaidTests(unittest.TestCase):
                    ("You can use it twice.", "يمكنك استخدامه مرتين.", ""), ("Choose one of them.", "اختر أحدها.", ""), ("A visit is free within two weeks.", "الزيارة مجانية خلال ١٤ يومًا.", ""), ("Links work for a day.", "تعمل الروابط 24 ساعة.", ""), ("I am not satisfied.", "لست راضيًا.", ""))
 
     def test_one_word_stands_for_one_time_only(self):
-        self.check(("Open 8:00 am – 8:00 pm.", "مفتوح من الثامنة صباحًا إلى السابعة مساءً.", "High value: says “20:00”"), ("Open 8:00 am – 8:00 pm.", "مفتوح من الثامنة صباحًا إلى الثامنة مساءً.", ""), ("Open 9:00 am – 2:00 pm.", "مفتوح من التاسعة صباحًا إلى الثانية بعد الظهر.", ""))
+        self.check(("Doors close at eight in the evening.", "تغلق الأبواب الساعة 8:00 صباحًا.", "High value: says 20:00, the Arabic version says “08:00”"), ("Doors close at eight in the evening.", "تغلق الأبواب الساعة 20:00.", ""),
+                   ("Open 8:00 am – 8:00 pm.", "مفتوح من الثامنة صباحًا إلى السابعة مساءً.", "High value: says “20:00”"), ("Open 8:00 am – 8:00 pm.", "مفتوح من الثامنة صباحًا إلى الثامنة مساءً.", ""), ("Open 9:00 am – 2:00 pm.", "مفتوح من التاسعة صباحًا إلى الثانية بعد الظهر.", ""))
 
     def test_numbers_are_paired_by_what_they_count(self):
         self.check(("One file can have up to 20,000 rows.", "يتسع الملف الواحد لما يصل إلى 10,000 صف.", "High value: says 20000 rows, the Arabic version says 10000 rows"), ("Team includes 8 and Business 25.", "تشمل باقة الفريق 8 أشخاص وباقة الأعمال 25 شخصًا.", ""),
@@ -397,7 +401,11 @@ class SaidTests(unittest.TestCase):
         self.check(("A suitcase may weigh at most 20 kilograms.", "يجب ألا يزيد وزن الحقيبة على 20 كيلوغرامًا.", ""), ("Return your ticket at least 24 hours before departure.", "أعد التذكرة حتى 24 ساعة قبل الانطلاق.", ""),
                    ("Children under 2 years are not seen by video.", "لا نقدم استشارة الفيديو للأطفال دون سن السنتين.", ""), ("Do not use more than 5 files.", "استخدم 5 ملفات على الأكثر.", ""),
                    ("Children who are younger than 12 need an adult.", "لا يجوز للأطفال الذين تقل أعمارهم عن 12 سنة السفر إلا برفقة شخص بالغ.", ""),
+                   ("Up to 6 people fit into the lift.", "يتسع المصعد لستة أشخاص على الأقل.", "High value: says at most 6"), ("At least three people sign.", "يوقع ثلاثة أشخاص على الأكثر.", "High value: says at least 3"), ("At least three people sign.", "يوقع ثلاثة أشخاص على الأقل.", ""),
                    ("Use at least 20 characters.", "استخدم 20 حرفًا على الأكثر.", "High value: says at least 20 characters, the Arabic version says at most 20 characters"), ("You may add a message.", "يجب أن تضيف رسالة.", "High meaning: a possibility became a duty"))
+
+    def test_a_denial_among_words_that_nobody_knows_is_a_question(self):
+        self.check(("The office keeps your passport safe.", "يحفظ المكتب جواز سفرك في خزانة لا تفتح.", "open Medium meaning: may differ: a denial was added"), ("Only members of the library varnish the lute with shellac on Monday.", "يطلي أعضاء المكتبة العود بالورنيش اللك يوم الاثنين.", "open Medium scope: may differ: the restriction is missing"))
 
     def test_a_denial_beside_a_bound(self):
         """A group of which something is denied keeps its bound, and the same rule can be said the other way round."""
@@ -410,6 +418,7 @@ class SaidTests(unittest.TestCase):
 
     def test_the_latest_time_before_something(self):
         self.check(("Cancel no later than 3 days before arrival.", "ألغِ الحجز قبل الوصول بثلاثة أيام على الأقل.", ""), ("Cancel no later than 3 days before arrival.", "ألغِ الحجز قبل الوصول بثلاثة أيام على الأكثر.", "High value: says at least 3 days, the Arabic version says at most 3 days"),
+                   ("Applications sent after 31 May are not considered.", "لا يُنظر في الطلبات التي تصل قبل 31 مايو.", "High meaning: “after” became “قبل”"), ("Applications sent after 31 May are not considered.", "لا يُنظر في الطلبات التي تصل بعد 31 مايو.", ""), ("Applications sent after 31 May are not considered.", "أرسل طلبك قبل 31 مايو.", None),
                    ("Cancel at most 3 days before arrival.", "ألغِ الحجز قبل الوصول بثلاثة أيام على الأكثر.", ""), ("You cannot cancel within 5 days before arrival.", "يمكنك الإلغاء قبل الوصول بخمسة أيام على الأقل.", ""))
 
     def test_two_ordinals_that_differ(self):

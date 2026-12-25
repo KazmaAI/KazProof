@@ -18,6 +18,7 @@ import re
 import unicodedata
 
 from ..extract.languages import GENERIC, NAMES, Language, folded, key, language, vocabulary
+from ..extract.quantities import _comparator as comparator
 from ..extract.quantities import UNITS, Fact, Rhythm, convert, counted, facts, named, numerals, opposed, pace, rhythms, same_clock, told_rate, told_side
 from ..extract.regions import Document
 from ..extract.statements import analyse, sentences
@@ -33,6 +34,7 @@ KINDS = ("page", "draft", "missing", "section", "untranslated", "added", "value"
 MERGED = ((1, 1), (1, 2), (2, 1), (2, 2))  # how many sentences can stand for how many
 WEAK = 0.25  # share of passages matched by nothing but their place, above which the comparison proves too little
 NAMED = 5  # passages that a report names one by one
+NEAR = 400  # signs beside a value in which its clause is looked for
 WORDS = 5  # words on each side from which on a pair without common ones is a question
 MERGE = {2: 0.0, 3: 0.05, 4: 0.6}  # what it costs, so that single pairs are preferred
 NEUTRAL = 0.3  # what two sentences without any known word have in common
@@ -488,7 +490,7 @@ def _room(piece: Sense, before: Sense, other: Sense) -> tuple[float, float]:
     return sum(bool(x & frozenset().union(*free, frozenset())) for _, x in words) / max(1, len(words)), max(0, spare) / max(1, len(words))
 
 
-# Pairs of sentences ------# Pairs of sentences ---------------------------------------------------------------------------------------------
+# Pairs of sentences ---------------------------------------------------------------------------------------------
 
 def _equal(a: Fact, b: Fact) -> bool:
     if a.kind == b.kind == "number" and a.unit and b.unit:
@@ -538,7 +540,7 @@ def _sign(fact: Fact, sense: Sense) -> str:
 def _refused(fact: Fact, sense: Sense, whole: bool = True) -> bool:
     """Whether the clause of a value denies or forbids something, before the value or anywhere."""
     pack = language(sense.tag)
-    clause = re.split(_CLAUSE, sense.plain[:fact.start])[-1] + (" 0 " + re.split(_CLAUSE, sense.plain[fact.end:])[0] if whole else "")
+    clause = re.split(_CLAUSE, sense.plain[max(0, fact.start - NEAR):fact.start])[-1] + (" 0 " + re.split(_CLAUSE, sense.plain[fact.end:fact.end + NEAR])[0] if whole else "")
     plain = folded(clause)[0]
     return any(re.match(pack.denying, w) for w in WORD.findall(clause)) or any(re.search(p, plain) for p, name in pack.modality if name == "must_not") or re.search(pack.negation, plain) is not None
 
@@ -547,7 +549,7 @@ def _bound_of(fact: Fact, sense: Sense) -> tuple[bool, bool, bool] | None:
     """Whether the words of a value reach upwards, whether something denies them, and whether that denial surely belongs to them. `No more than five` reaches upwards and is denied."""
     if (sign := _sign(fact, sense)) not in _FLIPPED:
         return None
-    pack, before = language(sense.tag), folded(sense.plain[:fact.start])[0]
+    pack, before = language(sense.tag), folded(sense.plain[max(0, fact.start - NEAR):fact.start])[0]
     alone = any(op == sign and re.search(rf"(?<!\w){re.escape(phrase)}\s*$", before) and not re.search(pack.negation, phrase) for phrase, op in pack.comparators)
     if sign in ("ge", "le") and fact.operator == sign and not alone and _refused(fact, sense, whole=False):
         return sign == "le", True, True
@@ -567,12 +569,11 @@ def _against(a: Fact, left: Sense, b: Fact, right: Sense) -> bool:
     return denied[2] and denied[0] == plain[0]
 
 
-def _beside(a: Fact, one: Sense, b: Fact, two: Sense) -> str:
-    """What a denial says that only the first text has beside a bound. `more` if both have the same bound, so it changes the meaning. `same` if the other text has the opposite bound instead."""
-    mine, theirs = _bound_of(a, one), _bound_of(b, two)
-    if mine is None or theirs is None or not _equal(a, b) or not mine[1] or mine[2] or theirs[1]:
-        return ""
-    return "more" if mine[0] == theirs[0] else "same"
+def _beside(one: Sense, two: Sense) -> list[bool]:
+    """What denials say that only the first text has beside a bound. True if both have the same bound, so it changes the meaning. False if the other text has the opposite bound instead."""
+    mine = [(f, x) for f in one.facts if (x := _bound_of(f, one)) and x[1] and not x[2]]
+    theirs = [(f, x) for f in two.facts if (x := _bound_of(f, two)) and not x[1]] if mine else []
+    return [x[0] == y[0] for a, x in mine for b, y in theirs if _equal(a, b)]
 
 
 def _tell(fact: Fact) -> str:
@@ -607,6 +608,7 @@ class Spoken:
     clock: str = ""  # the time, if the words around it say that it is one
     sure: bool = False  # `One`, `second` and other ordinals are often no numbers
     rank: bool = False  # an ordinal
+    fact: Fact | None = None  # the amount with its bound, if it counts something
 
 
 def _spoken(sense: Sense) -> list[Spoken]:
@@ -618,7 +620,7 @@ def _spoken(sense: Sense) -> list[Spoken]:
     for noun, fact in counted(plain, sense.tag):
         if not re.search(r"\d", text := plain[fact.start:fact.end]) and not denial(text) and not (pack.article and key(text).startswith(key(pack.article)) and pack.word(pack.scales, text)):  # `In the hundred` is a share.
             before = WORD.findall(plain[:fact.start])[-1:]  # `Twelfth` is written as `second ten` in some languages.
-            found.append(Spoken(fact.value, squash(text), noun, sure=(fact.value > 2 or squash(text) == noun) and not any(pack.word(pack.ordinals, w) for w in before)))
+            found.append(Spoken(fact.value, squash(text), noun, sure=(fact.value > 2 or squash(text) == noun) and not any(pack.word(pack.ordinals, w) for w in before), fact=replace(fact, operator=comparator(sense.plain, fact, pack))))
             taken.append((fact.start, fact.end))
     for word in WORD.finditer(plain):
         if denial(word[0]) or any(a < word.end() and word.start() < b for a, b in taken):
@@ -792,6 +794,10 @@ def _figures(left: Sense, right: Sense) -> Figures:
             found.wrong.append((told_side(a, _tell(a)), told_side(b, _tell(b))))
         elif pace(a, b) == "other":
             found.wrong.append((_tell(a), _tell(b)))
+    def bounded(a: Fact | None, b: Fact | None) -> None:
+        """The same amount, of which at least one side writes the number as a word."""
+        if a is not None and b is not None and _against(a, left, b, right):
+            found.wrong.append((f"{_BOUNDS[_sign(a, left)]} {_tell(a)}", f"{_BOUNDS[_sign(b, right)]} {_tell(b)}"))
     for a in list(mine):
         if a.kind == "date" or any(b.kind == "date" for b in theirs):
             if (b := next((x for x in theirs if x.kind == "date" and a.kind == "date" and _readings(a) & _readings(x)), None)) is not None:
@@ -814,6 +820,7 @@ def _figures(left: Sense, right: Sense) -> Figures:
             there = [next((x for x in (*words[other], *rest[other]) if x.value == n), None) for n in ends]
             if hit is not None:
                 words[other].remove(hit)
+                bounded(*((hit.fact, fact) if side else (fact, hit.fact)))
             elif fact.kind == "number" and fact.high is None and loose[other][plain := _digits_of(texts[side], fact)] > 0:
                 loose[other][plain] -= 1  # `Room 8` names a room. Only one of both texts can look like that.
             elif fact.kind == "number" and fact.value == 2 and twos[other] and (fact.unit is None or fact.family.startswith("count:") or _timed(texts[other], fact.unit)):
@@ -830,6 +837,7 @@ def _figures(left: Sense, right: Sense) -> Figures:
         if (same := next((w for w in words[1] if w.value == word.value and (not w.clock or not word.clock or w.clock == word.clock)), None)) is not None:
             words[0].remove(word)
             words[1].remove(same)
+            bounded(word.fact, same.fact)
     kind = lambda f: "money" if f.unit == "price" or f.family == "money" else "number" if (name := measure(f)).startswith("count:") else name  # noqa: E731  `Free` and `half the price` are prices.
     near = lambda a, b: (not nouns[0].get(a.start, frozenset()) & nouns[1].get(b.start, frozenset()), a.family != b.family, bool(a.unit) != bool(b.unit))  # noqa: E731
     apart = lambda a, b: a.family.startswith("count:") and b.family.startswith("count:") and a.unit and b.unit and a.unit != b.unit  # noqa: E731  A file is no row.
@@ -945,8 +953,8 @@ def _force(sense: Sense, other: Sense) -> Force:
     signals = {name for pattern, name in pack.modality if name in ("may", "can", "should") and re.search(pattern, plain)}
     counts["not"] -= len(re.findall(pack.unlike, sense.plain))
     bounds = len(re.findall(pack.bounding, plain))
-    told_ = [_beside(f, sense, x, other) for f in sense.facts for x in other.facts]
-    spent = 0 if "more" in told_ else min(max(bounds, told_.count("same"), sum(_turned(f, sense) for f in sense.facts)), sum(max(0, counts[x]) for x in ("not", "must_not")))
+    beside = _beside(sense, other)
+    spent = 0 if any(beside) else min(max(bounds, len(beside), sum(_turned(f, sense) for f in sense.facts)), sum(max(0, counts[x]) for x in ("not", "must_not")))
     for _ in range(spent):
         counts["not" if counts["not"] else "must_not"] -= 1  # `Not more than five` denies nothing.
     ideas = frozenset().union(*(s for _, s in other.ideas), frozenset())
@@ -1005,6 +1013,13 @@ def _behind(sense: Sense, stem: str) -> frozenset[str]:
     return frozenset().union(*found, frozenset())
 
 
+def _day_behind(sense: Sense, word: str) -> tuple[frozenset[object], bool]:
+    """The day without a year that stands right behind `before` or `after`, as in `after 31 May`, and whether the text denies something."""
+    tail = _western(sense.plain[sense.plain.find(word) + len(word):])[:30]
+    found = {x.name for x in named(tail, sense.tag)[:1]}
+    return frozenset(found | set(_NUMBER.findall(tail)[:1])) if found else frozenset(), re.search(language(sense.tag).negation, folded(sense.plain)[0]) is not None
+
+
 def _opposites(left: Sense, right: Sense) -> list[tuple[str, str]]:
     """Words of the version that say the opposite of a word of the original."""
     pairs, before, after = _contraries(), *map(language("en").stem, ("before", "after"))
@@ -1017,7 +1032,8 @@ def _opposites(left: Sense, right: Sense) -> list[tuple[str, str]]:
             if other is None or senses & theirs or other in mine or other not in theirs:
                 continue
             hit = next((w for w, s in right.ideas if other in s and stem not in s), None)
-            if hit is None or stem in (before, after) and (turned or not _behind(left, stem) & _behind(right, other)):
+            days = [_day_behind(left, word), _day_behind(right, hit)] if hit is not None and stem in (before, after) else []
+            if hit is None or stem in (before, after) and (turned or not _behind(left, stem) & _behind(right, other) and not (days[0][0] and days[0] == days[1])):
                 continue  # `Save it before you close it` can become `close it after you saved it`.
             found.append((word, hit))
             break
