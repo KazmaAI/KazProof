@@ -120,8 +120,9 @@ async function answers(root, app, which) {
 async function run(app, one) {
   const t = app.t;
   try {
-    const done = await app.start("judge.run", { project: app.project, model: one.name }, { title: t("judge.model.running") }), used = done.result;
-    app.say(`${t("judge.model.ended", { count: app.number(used.judged) })} ${used.cost ? t("judge.model.used", { calls: app.number(used.calls), cost: `${used.cost} ${used.currency}` }) : t("judge.model.used.free", { calls: app.number(used.calls) })}`);
+    const done = await app.start("judge.run", { project: app.project, model: one.name }, { title: t("judge.model.running") }), told = done.outcome.result, used = told.usage;
+    const spent = !used ? "" : used.currency ? t("judge.model.used", { calls: app.number(used.calls), cost: `${used.cost} ${used.currency}` }) : t("judge.model.used.free", { calls: app.number(used.calls) });
+    app.say([told.stopped ? t("judge.model.unfinished") : t("judge.model.ended", { count: app.number(told.stored) }), spent, told.stopped ? app.parts.sentence(told.stopped) : "", !told.stopped && told.left.total ? t("judge.model.rest", { count: app.number(told.left.total) }) : ""].filter(Boolean).join(" "), told.stopped ? "warn" : "ok");
   } catch (problem) {
     if (problem.kind === "gone" || problem.kind === "earlier") throw problem;
     app.say(problem.code === 130 ? t("judge.model.stopped") : `${t("judge.model.unfinished")} ${app.parts.sentence(problem.message)}`, "warn");

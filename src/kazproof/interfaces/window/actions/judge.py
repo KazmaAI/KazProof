@@ -14,6 +14,7 @@ from ....storage.store import system_clock
 from . import IDENT, PROJECT, Action, Context, name, option, words
 
 PURPOSE = "judge"  # in the permission file
+MANY = 500  # requests of one run at most. The limits of the permission count besides
 REASONS = 10  # refused answers that the page explains
 VERDICTS = ("supported", "contradicted", "insufficient", "conflict")  # what a person can say about a statement
 AGREED = "I agree with the AI. "
@@ -50,7 +51,7 @@ def _status(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _text(context: Context, given: Mapping[str, Any]) -> Outcome:
-    return context.run("agent", "prompt", "judge", option("--in", given["language"]), PROJECT)
+    return context.run("agent", "prompt", "work", "--task=judge", option("--in", given["language"]), PROJECT)
 
 
 def _answers(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -111,14 +112,16 @@ def _agreed(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def _run(context: Context, given: Mapping[str, Any]) -> Outcome:
     """Nothing is sent before this person agreed to exactly these terms. The page asks for that, and this makes sure of it."""
-    if not any(x["name"] == given["model"] and x["agreed"] for x in _models(context)):
+    rule = next((x for x in _models(context) if x["name"] == given["model"] and x["agreed"]), None)
+    if rule is None:
         raise NotPermitted("nobody agreed yet that this model is asked. Read on the page of the AI judge what is sent, and agree there")
-    return context.run("judge", "run", PROJECT, option("--provider", given["model"]), option("--actor", context.actor))
+    return context.run("judge", "run", PROJECT, option("--provider", given["model"]), option("--limit", max(1, min(MANY, rule["calls"]))), option("--actor", context.actor))
 
 
 def _preview(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
-    told = context.run("judge", "run", PROJECT, option("--provider", given["model"]), "--dry-run")
-    return {"text": "\n".join(told.lines)}
+    told = context.run("judge", "run", PROJECT, option("--provider", given["model"]), "--limit=1", "--dry-run").result
+    first = next((x for x in told["requests"] if not x["withheld"]), None)
+    return {"text": f"{first['instructions']}\n\n{first['material']}" if first else ""}
 
 
 # A person decides -----------------------------------------------------------------------------------------------------

@@ -25,7 +25,7 @@ RUNS = 5
 TROUBLE = ("refused", "partly", "unknown")  # states of a file that somebody has to know about
 STEPS = {
     "add": "put documents into the folders of the project, there is none yet", "check": "check now, with kazproof audit", "continue": "go on where the check was stopped, with kazproof resume", "wait": "a check is under way, wait until it has ended",
-    "judge": "let the AI judge look at what the rules found. kazproof agent prompt judge prints the text for your agent, and kazproof judge run asks a permitted model",
+    "judge": "let the AI judge look at what the rules found. kazproof agent prompt work prints the text for your agent, and kazproof judge run asks a permitted model",
     "review": "look at what waits for a person, with kazproof next", "correct": "go on with the corrections, with kazproof next", "documents": "look at the documents that were not read, with kazproof documents", "report": "write a report with kazproof report, or check again after the next change",
 }
 

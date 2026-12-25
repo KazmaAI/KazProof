@@ -11,12 +11,18 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.app import judge_queue
+from kazproof.app.auditing import assessor, evaluated
+from kazproof.app.workspace import open_store
+from kazproof.interfaces import cli
 from kazproof.interfaces.window import server
+from kazproof.interfaces.window.actions import PROJECT
+from kazproof.project import load_project
 from support import judged
 from support.browser import CHROME, Browser
 from support.desk import AR, EN, KEPT, DeskCase
 from support.project import source_toml
-from support.window import WindowCase, execute
+from support.window import WindowCase
 
 TEXTS = {x: json.loads((server.WEB / "texts" / f"judge.{x}.json").read_text(encoding="utf-8")) for x in ("en", "ar")}
 PICTURES = os.environ.get("KAZPROOF_PICTURES")  # a folder for pictures of every state, for whoever wants to look at them
@@ -40,16 +46,14 @@ class JudgedCase(WindowCase, DeskCase):
     def status(self) -> dict:
         return self.ask("judge.status", project=self.project)
 
-    def package(self) -> dict[str, dict]:
-        """What waits for the judge, by the first words of its statement."""
-        return {x["statement"]["text"]: x for x in self.result("judge", "next", self.config, "--limit", "50", code=None)["items"]} | {x["statement"]["text"]: x for x in self.result("judge", "next", self.config, "--limit", "50", "--kind", "open", code=None)["items"]}
-
     def item(self, text: str) -> dict:
-        for kind in ("contradiction", "pair", "open", "unlinked", "agreement"):
-            for x in self.result("judge", "next", self.config, "--limit", "50", "--kind", kind, code=None)["items"]:
-                if text in x["statement"]["text"]:
-                    return x
-        self.fail(f"{text} does not wait for the judge")
+        """As it stands in its package, wherever it comes in the queue."""
+        project = load_project(self.config)
+        with open_store(project) as store:
+            maker = judge_queue.Maker(store, project, assessor(store, project, evaluated(store)["moment"]))
+            found = next((x for w in judge_queue.queue(store) if text in (x := maker.make(w))["statement"]["text"]), None)
+        self.assertIsNotNone(found, f"{text} does not wait for the judge")
+        return found
 
     def answer(self, text: str, verdict: str, *, agent: str = "Claude", code: int = 0, **more) -> dict:
         found = self.item(text)
@@ -80,10 +84,9 @@ class ActionTests(JudgedCase):
     def test_the_text_is_that_of_the_console(self):
         for language in ("en", "ar"):
             text = self.ask("judge.text", project=self.project, language=language)["result"]["text"]
-            self.assertEqual(text, "\n".join(execute(self.config, ["agent", "prompt", "judge", str(self.config), "--in", language]).lines))
+            self.assertEqual(text, "\n".join(cli.pressed(self.home, self.config, ["agent", "prompt", "work", "--task=judge", PROJECT, "--in", language]).lines))
             self.assertIn("judge next", text)
             self.assertIn("judge record", text)
-            self.assertIn(say("title", language), text)
             self.assertNotIn(self.window.key, text)
 
     def test_an_answer_with_everything_that_a_person_needs(self):
@@ -179,7 +182,7 @@ class ActionTests(JudgedCase):
         self.window.home.set(person="Rana")
         place = self.window.home.permissions_place(self.config)
         place.parent.mkdir(parents=True, exist_ok=True)
-        rule = f"schema = 1\nproject = \"sample-help\"\n\n[[assistance]]\nname = \"helper\"\nkind = \"command\"\nmodel = \"invented\"\nretention = \"Nothing is kept.\"\ncost = \"1.00\"\ncurrency = \"USD\"\nprice_input = \"2\"\nprice_output = \"10\"\ncommand = [{json.dumps(str(self.base / 'helper'))}]\nsources = [\"help\", \"policy\", \"product\"]\npurposes = [\"judge\"]\nuntil = \"2099-12-31\"\ncalls = 5\ninput_tokens = 1000000\noutput_tokens = 1000000\n"
+        rule = f"schema = 1\nproject = \"sample-help\"\n\n[[assistance]]\nname = \"helper\"\nkind = \"command\"\nmodel = \"invented\"\nretention = \"Nothing is kept.\"\ncost = \"1.00\"\ncurrency = \"USD\"\nprice_input = \"2\"\nprice_output = \"10\"\ncommand = [{json.dumps(str(place.parent / 'helper'))}]\nsources = [\"help\", \"policy\", \"product\"]\npurposes = [\"judge\"]\nuntil = \"2099-12-31\"\ncalls = 5\ninput_tokens = 1000000\noutput_tokens = 1000000\n"
         place.write_text(rule, encoding="utf-8")
         one, = self.ask("judge.models", project=self.project)["models"]
         self.assertEqual((one["name"], one["agreed"], one["calls"], one["cost"]), ("helper", "", 5, "1.00"))

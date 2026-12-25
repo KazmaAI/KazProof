@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judge_seen, judging, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judge_run, judge_seen, judging, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
 from ..domain import records as r
 from ..domain.errors import InvalidInput, NotPermitted
@@ -429,6 +429,13 @@ def register(commands) -> None:
     cmd.add_argument("--which", choices=judge_seen.KINDS, default="wrong", help="wrong: something has to change. true, unrelated and noclaim: nothing has to. nothing and partial: not decided. disagree: the rules had said the opposite. overruled: a person decided against it. Default is wrong")
     cmd.add_argument("--skip", type=int, default=0, metavar="N", help="causes before this part of the list")
     cmd.add_argument("--limit", type=int, default=judge_seen.SHOWN, metavar="N", help=f"causes in this part, at most {judge_seen.MOST}. Default is {judge_seen.SHOWN}")
+    cmd = _add(group, "run", "let a permitted model judge. It gets the same packages, and its answers pass the same checks",
+               lambda a: judge_run.run(a.config, permissions=a.permissions, provider=a.provider, limit=a.limit, kind=a.kind, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
+    _assistance(cmd, purpose=False)
+    cmd.add_argument("--limit", type=_most, default=judge_run.REQUESTS, metavar="N", help=f"most requests of this run, each with up to {judge_run.AT_ONCE} questions. Default is {judge_run.REQUESTS}")
+    cmd.add_argument("--kind", choices=judging.KINDS, help="only this kind")
+    cmd.add_argument("--dry-run", action="store_true", help="show word by word what would be sent. Nothing is")
+    cmd.add_argument("--actor", default="operator", metavar="NAME", help="who runs this, for the history")
     for word, text in (("on", "let the judge have the last word after the rules. Its former verdicts count again, as far as nothing changed since"), ("off", "let rules and people decide alone. The verdicts of the judge are kept and stop counting")):
         cmd = _add(group, word, text, lambda a, on=word == "on": judging.switch(a.config, on, state_dir=a.state_dir, actor=a.actor))
         cmd.add_argument("--actor", default="operator", metavar="NAME", help="who switches, for the history")
@@ -727,9 +734,6 @@ def register(commands) -> None:
     cmd.add_argument("--earlier", type=Path, metavar="PATH", help="folder or ZIP file of the earlier audit, for --task earlier")
     _permissions(cmd, "the permission file that the commands of the prompt name. Default is the one that the window uses for this project")
     _worded(cmd)
-    cmd = _add(group, "judge", "print the prompt with which an agent judges what the rules found", _prompt_judge)
-    _permissions(cmd, "the permission file that says where folders outside of the project lie. Default is the one that the window uses for this project")
-    _worded(cmd)
     cmd = _add(commands, "access", "show who may read which sources, and the copies that were made for others", lambda a: viewing.access(a.config, a.who, clear=a.clear, state_dir=a.state_dir))
     rest = cmd.add_argument("who", nargs="*", metavar="NAME", help="show what these people or groups may read together")
     cmd.set_defaults(rest=rest)
@@ -777,11 +781,6 @@ def _prompt_work(args: argparse.Namespace) -> Outcome:
         allowed = own.permissions_place(args.place.absolute() / starting.FILE)
     return prompting.work(args.project, task=args.task, documents=args.documents, deciding=args.decided_by, languages=args.language, place=args.place, earlier=args.earlier,
                           permissions=allowed, program=installed.python(), language=args.words)
-
-
-def _prompt_judge(args: argparse.Namespace) -> Outcome:
-    from .window import home, installed
-    return prompting.judge(args.config, permissions=args.permissions or home.Home(home.folder()).permissions(args.config), program=installed.python(), language=args.words)
 
 
 def _setup(args: argparse.Namespace) -> Outcome:
