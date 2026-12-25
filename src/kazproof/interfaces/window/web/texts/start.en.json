@@ -147,6 +147,7 @@
  "start.import.would": "What would come in",
  "start.import.unwritten": "Nothing was written yet. Choose “Import” to go on.",
  "start.import.doubt": "Nothing was written yet. Choose the right sources first and look again.",
+ "start.import.early": "Nothing was written yet. Let KazProof read the documents first.",
  "start.import.anyway": "Import anyway",
  "start.import.moved": "This audit was imported before with other sources. Statements that change their source: {count}",
  "start.import.moved.about": "What was decided here stays. The next check looks for them in the new sources.",

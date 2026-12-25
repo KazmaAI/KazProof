@@ -306,9 +306,10 @@ async function earlier(root, app, id) {
   const run = primary(app.t("start.import.run"), attempt("import.run", (rows, r) => { told.replaceChildren(card(state("ok", app.t(r.already_imported ? "start.import.before" : "start.import.done")), ...rows)); buttons.replaceChildren(button(app.t("earlier.show"), () => app.go(`/project/${into.value}/earlier`)), primary(app.t("start.done.overview"), () => app.go(`/project/${into.value}`))); }));
   const look = primary(app.t("start.import.look"), attempt("import.try", (rows, r) => {
     const doubt = r.fit?.captured && r.fit.warning && (r.fit.proposal || r.fit.warning !== "changed"); // If only the sentences changed, the sources can well be the right ones.
-    told.replaceChildren(card(head(app.t("start.import.would")), muted(app.t(doubt ? "start.import.doubt" : "start.import.unwritten")), ...rows));
+    const early = r.fit && !r.fit.captured; // Nobody can tell whether it fits, so this is no reason to go on.
+    told.replaceChildren(card(head(app.t("start.import.would")), muted(app.t(doubt ? "start.import.doubt" : early ? "start.import.early" : "start.import.unwritten")), ...rows));
     if (r.fit?.warning) told.scrollIntoView({ block: "start" }); // The choices above it opened and moved it away.
-    buttons.replaceChildren(cancel, look2, doubt ? anyway : run); // Whoever goes on although most of it was not found does it knowingly.
+    buttons.replaceChildren(cancel, look2, doubt || early ? anyway : run); // Whoever goes on although most of it was not found does it knowingly.
   }));
   const anyway = button(app.t("start.import.anyway"), () => run.click());
   const look2 = button(app.t("start.import.look"), () => { again(); look.click(); }), cancel = button(app.t("start.cancel"), () => app.go("/")), buttons = foot(cancel, look);

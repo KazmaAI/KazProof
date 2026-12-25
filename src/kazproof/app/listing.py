@@ -343,9 +343,9 @@ def _answers(store: Store, places: Collection[str]) -> dict[str, list[dict[str, 
     """What was decided about these statements."""
     found: dict[str, list[dict[str, str]]] = defaultdict(list)
     past = replaced(store)
-    for ident, occurrence, question, verdict, method in store.values("decision", "occurrence", "question", "verdict", "method"):
+    for ident, occurrence, question, verdict, method, basis in store.values("decision", "occurrence", "question", "verdict", "method", "basis"):
         if ident not in past and method != WITHDRAWN and (place := r.split_ref(occurrence)[0]) in places:
-            found[place].append({"decision": ident, "question": question, "verdict": verdict, "method": method})
+            found[place].append({"decision": ident, "question": question, "verdict": verdict, "method": method, "basis": basis})
     return found
 
 

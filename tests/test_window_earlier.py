@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import shutil
 import sys
 import unittest
 
@@ -155,6 +156,16 @@ class PageTests(OldWindowCase):
         self.assertIn("Old findings: 6", self.open(""))
         self.assertIn(TEXTS["en"]["review.oldlist"], self.open("review"))
 
+    def test_the_documents_page_names_who_said_it(self):
+        """The answer stands right below the sentence of today, so it must not read like a verdict about that one."""
+        self.bring()
+        self.cli("extract", self.config, "--source", "help", code=None)
+        self.check()
+        for language, texts in TEXTS.items():
+            self.open("documents/file/help/en%2Freturns.md", language)
+            told = self.page.js("[...document.querySelectorAll('li')].filter(x => x.querySelector('.k-today')).map(x => [...x.querySelectorAll(':scope > p.muted')].map(y => y.innerText).join())")
+            self.assertEqual([texts["review.earlieraudit"] in x for x in told], [True], told)
+
     def test_nothing_was_imported(self):
         self.assertIn(TEXTS["en"]["earlier.none"], self.open("earlier"))
         self.assertNotIn("Old findings", self.open(""))
@@ -261,6 +272,25 @@ class ImportPageTests(WholeWindowCase):
                 self.page.click(".foot button.primary", self.text("import.run", language))
                 self.page.click(".foot button", self.text("earlier.show", language))
                 self.page.wait(f"document.querySelectorAll('.earlier-number').length === {6 * (number + 1)}")
+
+    def test_documents_that_nobody_read_yet(self):
+        """Nobody can tell whether the audit fits, so the page does not lead on to the import."""
+        shutil.rmtree(self.base / ".kazproof")
+        self.cli("init", self.config)
+        for language in TEXTS:
+            with self.subTest(language):
+                self.open(language)
+                self.page.click("#page button", self.text("choose", language))
+                self.page.wait("!!document.querySelector('dialog.picker ul button, dialog.picker [role=status] *')")
+                self.page.fill("dialog.picker input", str(self.archive))
+                self.page.click("dialog.picker button", self.text("pick.go", language))
+                self.says(self.text("pick.fits", language), "dialog.picker")
+                self.page.click("dialog.picker button", self.text("pick.take", language))
+                self.page.click(".foot button", self.text("import.look", language))
+                self.says(self.text("fit.never.about", language))
+                self.assertIn(self.text("import.early", language), self.page.text("#page"))
+                self.assertNotIn(self.text("import.unwritten", language), self.page.text("#page"))
+                self.assertEqual(self.page.js("[...document.querySelectorAll('.foot button')].filter(x => x.offsetParent).map(x => x.innerText.trim())")[-1], self.text("import.anyway", language))
 
     def test_a_folder_above_the_audit(self):
         self.open("en")
