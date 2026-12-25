@@ -5,31 +5,37 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from functools import cached_property
 import re
 from typing import Any
 
+from ..compare.matching import concepts, unvalued
 from ..domain import records as r
 from ..domain.errors import IntegrityError, InvalidInput, NotFound
 from ..evidence.links import PAIRED
 from ..evidence.resolve import cut, quotes, wording
-from ..evidence.view import View
-from ..extract.languages import language, sought
+from ..evidence.view import Row, View
+from ..extract.languages import key, language, sought
 from ..extract.regions import PROSE
 from ..extract.statements import sentences
 from ..extract.text import find, squash
 from .capture import current_view, view_of
 
 STANDS, CHANGED, GONE, UNREAD = "stands", "changed", "gone", "unread"
+SETTLED = ("supported", "out_of_scope")  # verdicts of an earlier audit that ask for nothing
 BECAME = (STANDS, UNREAD, CHANGED, GONE)  # what needs somebody most comes first, and a finding with several places is told by the first that fits
 ALIKE = 0.6  # share of the words that a sentence has to have in common with the old one, so that it is shown as the most similar one
+ABOUT, NEXT = 0.5, 0.4  # shares of the words that name a subject: of the shorter sentence for the most similar one, and of both for what stands at the old line
+TITLES = ("heading", "title", "caption", "label", "alt", "description")  # They name what stands below them, and none of them takes the place of a sentence.
+WHOLE = 600  # characters of a paragraph that is shown as a whole
 LONGEST, SHOWN, AROUND = 2000, 300, 2  # characters that are compared, characters of a passage that is only shown, passages before and after it
 UNMAPPED = "the import did not say which source of the project holds this page"
 LONGER = "the page has these words only in a longer sentence"
 _MARKS = re.compile(r"[*_`\"'\u2018-\u201f\u00ab\u00bb]")
 _WORD = re.compile(r"\w+")
+_BAR = re.compile("[|\u00a6\t]")
 
 
 @dataclass(frozen=True)
@@ -39,11 +45,12 @@ class Now:
 
     became: str
     text: str = ""
-    near: bool = False  # it is the most similar sentence of the page. Otherwise it only stands at the same line
+    near: bool = False  # it is the most similar sentence of the page. Otherwise it only stands at the old line, and nothing of it is like the old one
     at: r.Locator | None = None
     path: str = ""
     why: str = ""  # nobody can tell
     unmapped: bool = False  # because the import did not name the source
+    corrected: bool = False  # `text` is what the earlier audit itself recorded there later
     before: tuple[str, ...] = ()
     after: tuple[str, ...] = ()
 
@@ -53,7 +60,7 @@ class Now:
 
     def wire(self, source: str) -> dict[str, Any]:
         place = f"{source}/{self.at.label()}" if self.at and self.at.path else f"{source}/{self.path}"
-        return {"became": self.became, "text": self.text, "near": self.near, "line": self.line, "place": place, "why": self.why, "unmapped": self.unmapped, "before": list(self.before), "after": list(self.after)}
+        return {"became": self.became, "text": self.text, "near": self.near, "line": self.line, "place": place, "why": self.why, "unmapped": self.unmapped, "corrected": self.corrected, "before": list(self.before), "after": list(self.after)}
 
 
 def told(now: Mapping[str, Any]) -> list[str]:
@@ -67,8 +74,9 @@ def told(now: Mapping[str, Any]) -> list[str]:
     if now["became"] == GONE:
         return ["Not in the source now: the page itself"]
     if not now["text"]:
-        return ["Not on the page now: this sentence"]
-    return [f"Not on the page now. {'The most similar sentence' if now['near'] else 'What stands at its line'}: “{' '.join(now['text'].split())[:SHOWN]}” ({now['place']})"]
+        return ["Not on the page now: this sentence. KazProof found none that is like it"]
+    found = "The correction of the earlier audit stands there" if now["corrected"] else "The most similar sentence" if now["near"] else "KazProof found no sentence that is like it. At the old place stands now"
+    return [f"Not on the page now. {found}: “{' '.join(now['text'].split())[:SHOWN]}” ({now['place']})"]
 
 
 @dataclass(frozen=True)
@@ -78,6 +86,8 @@ class _Passage:
     end: int
     block: int
     at: int = 0  # where it begins in the text of its block
+    form: str = ""
+    row: Row | None = None  # the cells of a table side by side. Each of them is a passage of its own as well
 
     @cached_property
     def bare(self) -> str:
@@ -105,7 +115,7 @@ class Today:
             unmapped = self.store.get(item.source).connector == "archive"
             return Now(UNREAD, path=path, why=UNMAPPED if unmapped else "the source has no snapshot", unmapped=unmapped)
         followed = item.status == "resolved" and said in ("", recorded)
-        carried = item.method == "import" and (said or recorded) == self.said(item.id)  # Nobody here has seen the page of that time, so its first capture does not tell whether the sentence was the same.
+        carried = item.method == "import" and (said or recorded) in (self.said(item.id), last := self.corrected(item.id))  # Nobody here has seen the page of that time, so its first capture does not tell whether the sentence was the same.
         if item.method in PAIRED or followed and not carried and item.snapshot == view.snapshot:
             return Now(STANDS, path=path, at=item.locator)
         if why := view.unread(path):
@@ -121,7 +131,10 @@ class Today:
                     return Now(STANDS, path=path, at=item.locator)
                 said = wording(then, item.locator, item.quote_digest)
                 known = {_bare(p.text) for p in self.longer(then, path, said, item.language) or ()} if old is not None else None
-            return self._look(view, path, said or recorded, item, known)
+            found = self._look(view, path, said or recorded, item, known)
+            if found.became == CHANGED and carried and last not in ("", said or recorded) and (at := self.holds(view, path, last, item.language, item.locator.start_line or 0)) is not None:
+                return Now(CHANGED, squash(last)[:LONGEST], True, at, path, corrected=True)
+            return found
         except (InvalidInput, NotFound, IntegrityError, KeyError) as error:
             return Now(UNREAD, path=path, why=str(error))
 
@@ -135,16 +148,52 @@ class Today:
                 return Now(STANDS, path=path, at=at)
             found = min(longer, key=lambda p: abs(text.line_of(p.start) - (line or 0)))
             return self._beside(view, path, passages, found, UNREAD, True)
-        found, near = _nearest(passages, said, lambda p: abs(text.line_of(p.start) - (line or 0))), True
+        found, near = _nearest(passages, said, item.language, lambda p: abs(text.line_of(p.start) - (line or 0))), True
         if found is None and line and view.transcript(path) is None:
-            found, near = next((p for p in passages if text.line_of(p.start) <= line <= text.line_of(max(p.start, p.end - 1))), None), False
+            found, near = self._at_line(view, path, passages, said, item), False
         if found is None:
             return Now(CHANGED, path=path)
         return self._beside(view, path, passages, found, CHANGED, near)
 
+    def _at_line(self, view: View, path: str, passages: Iterable[_Passage], said: str, item: r.Occurrence) -> _Passage | None:
+        """What stands at the old line, as long as it is still the same part of the page. Other old sentences of the page tell that by where they stand now, and without them the subject does."""
+        text, line = view.text(path), item.locator.start_line
+        here = [p for p in passages if p.form not in TITLES and text.line_of(p.start) <= line <= text.line_of(max(p.start, p.end - 1))]
+        if any(p.row for p in here):
+            here = [p for p in here if p.row or p.form != "cell"]
+        if not here:
+            return None
+        moved, found = self._moved(view, path, item), max(here, key=lambda p: _shared(said, p.text, item.language)[1])
+        if moved or moved is None and _shared(said, found.text, item.language)[1] < NEXT:
+            return None
+        return next((p for p in reversed(here) if p.block == found.block and len(p.text) <= WHOLE), found)  # Nobody can say which sentence of a line took the place of the old one, so all of them are shown.
+
+    def _moved(self, view: View, path: str, item: r.Occurrence) -> int | None:
+        """By how many lines the page has moved around an old sentence, as the nearest ones above and below it tell. Nothing if no other sentence of an earlier audit tells it."""
+        text, line, shifts = view.text(path), item.locator.start_line, {}
+        for old, said, tag in self._read_there.get((item.source, item.path), ()):
+            if old == line or (at := self.holds(view, path, said, tag, old)) is None or at.start_line is None:
+                continue
+            side = old > line
+            if side not in shifts or abs(old - line) < shifts[side][0]:
+                shifts[side] = abs(old - line), at.start_line - old
+        before, after = (shifts[x][1] if x in shifts else None for x in (False, True))
+        return before or after  # Only one below the line proves that nothing came in above it.
+
+    @cached_property
+    def _read_there(self) -> dict[tuple[str, str], list[tuple[int, str, str]]]:
+        """The lines at which earlier audits had read their sentences, by source and page."""
+        found = defaultdict(list)
+        for _, ref, method in self.store.values("decision", "occurrence", "method"):
+            if method == "import" and (then := self.store.get(ref)).locator.start_line:
+                found[then.source, then.path].append((then.locator.start_line, self.store.get(then.claim).text, then.language))
+        return found
+
     def _beside(self, view: View, path: str, passages: Iterable[_Passage], found: _Passage, became: str, near: bool) -> Now:
         """A passage of today with its neighbours."""
-        whole = {p.block: p for p in passages if p.block != found.block}  # The last passage of a block stands for it, which is all that its neighbours need.
+        if found.row:  # The neighbours of a row are rows and paragraphs, and none of its own cells.
+            passages = [p for p in passages if p.row or p.form != "cell"]
+        whole = {p.block: p for p in passages if p.block != found.block and (found.row or not p.row)}  # The last passage of a block stands for it, which is all that its neighbours need.
         beside = lambda blocks: tuple(squash(whole[b].text)[:SHOWN] for b in blocks)  # noqa: E731
         return Now(became, squash(found.text)[:LONGEST], near, view.locate(path, found.start, found.end), path, LONGER if became == UNREAD else "",
                    before=beside(sorted(b for b in whole if b < found.block)[-AROUND:]), after=beside(sorted(b for b in whole if b > found.block)[:AROUND]))
@@ -156,7 +205,7 @@ class Today:
             hit = min(hits, key=lambda h: abs(text.line_of(h.start) - line))
             return view.locate(path, hit.start, hit.end, heading=hit.chain)
         plain = _bare(said)
-        same = next((p for p in self.passages(view, path, tag) if p.bare == plain), None)
+        same = min((p for p in self.passages(view, path, tag) if p.bare == plain or p.row and p.row.is_said(_bare(said))), key=lambda p: abs(text.line_of(p.start) - line), default=None)
         return view.locate(path, same.start, same.end) if same else None
 
     def longer(self, view: View, path: str, said: str, tag: str) -> list[_Passage] | None:
@@ -166,9 +215,10 @@ class Today:
         found, plain, wanted = [], _bare(said), squash(said)
         blocks: dict[int, list[_Passage]] = defaultdict(list)
         for p in self.passages(view, path, tag):
-            if p.bare == plain:
+            if p.bare == plain or p.row and p.row.is_said(plain):
                 return None
-            blocks[p.block].append(p)
+            if not p.row:
+                blocks[p.block].append(p)
         for *parts, whole in blocks.values():
             for a, b in find(whole.text, said) if wanted in whole.squashed else ():
                 if cut(whole.text, a, b):
@@ -211,9 +261,22 @@ class Today:
         return next((d for d in self.store.referrers(occurrence, kind="decision", role="occurrence") if d.method == "import"), None)
 
     def said(self, occurrence: str) -> str:
-        """The sentence that the earlier audit had read there. The record itself follows its page after a correction."""
+        """The sentence that the earlier audit had read there. The record itself follows its page after a correction.
+        If a later pass of that audit found the sentence corrected, this is the one that an earlier pass had called wrong. One that a later pass called wrong again counts as that pass had read it."""
         found = self.audited(occurrence)
-        return self.store.get(self.store.get(found.occurrence).claim).text if found else ""
+        if found is None:
+            return ""
+        wrong = found if found.verdict not in SETTLED else next((d for d in reversed(self.store.history(found.id)) if d.verdict not in SETTLED), found)
+        return self._words(wrong)
+
+    def corrected(self, occurrence: str) -> str:
+        """What the earlier audit itself recorded there later in place of the wrong sentence, or nothing."""
+        found = self.audited(occurrence)
+        last = self._words(found) if found is not None else ""
+        return "" if last == self.said(occurrence) else last
+
+    def _words(self, decision: r.Decision) -> str:
+        return self.store.get(self.store.get(decision.occurrence).claim).text
 
     @cached_property
     def _equal(self) -> dict[str, list[str]]:
@@ -248,24 +311,43 @@ def _read(view: View, path: str, tag: str) -> Iterator[_Passage]:
                 yield _Passage(line, at, at + len(line.rstrip("\r\n")), number)
             at += len(line)
         return
+    rows = {x.blocks[-1]: x for x in view.rows(path)}
     for number, block in enumerate(view.document(path).blocks):
         if block.status != "parsed" or block.form not in PROSE or not block.text.strip():
             continue
         ranges = sentences(block.text, language(str(block.attrs.get("language") or "") or tag), block.codes)
-        yield from (_Passage(block.text[a:b], *block.source(a, b), number, a) for a, b in ranges if len(ranges) > 1)
-        yield _Passage(block.text, block.start, block.end, number)
+        yield from (_Passage(block.text[a:b], *block.source(a, b), number, a, block.form) for a, b in ranges if len(ranges) > 1)
+        yield _Passage(block.text, block.start, block.end, number, form=block.form)
+        if (row := rows.get(number)) is not None:
+            yield _Passage(row.text, row.start, row.end, number, form="row", row=replace(row, cells=tuple(map(_bare, row.cells))))
 
 
-def _nearest(passages: Iterable[_Passage], said: str, away: Callable[[_Passage], int]) -> _Passage | None:
-    """The passage that has most words in common with the old sentence, and of equal ones the closest."""
-    wanted = _WORD.findall(sought(said[:LONGEST]))
+def _subject(text: str, tag: str) -> frozenset[str]:
+    """The words that name what a sentence is about. A verb such as `stay` fits everything, so it only counts if nothing else is left."""
+    pack, text = language(tag), unvalued(text, tag)
+    named = _WORD.sub(lambda x: " " if pack.has(pack.verbs, key(x[0])) else x[0], text)
+    return concepts(named, tag)[0] or concepts(text, tag)[0]
+
+
+def _shared(one: str, other: str, tag: str) -> tuple[float, float]:
+    """How much two sentences have in common of the words that name a subject: the share of the shorter one, and that of both together. Numbers, units and small words name none."""
+    left, right = (_subject(x[:LONGEST], tag) for x in (one, other))
+    common = len(left & right)
+    return (common / min(len(left), len(right)) if left and right else float(left == right)), 2 * common / (len(left) + len(right) or 1)
+
+
+def _nearest(passages: Iterable[_Passage], said: str, tag: str, away: Callable[[_Passage], int]) -> _Passage | None:
+    """The passage about the same subject that has most words in common with the old sentence, and of equal ones the closest."""
+    wanted, cells = _WORD.findall(sought(said[:LONGEST])), [x for x in map(_bare, _BAR.split(said)) if x]
     counted, best, found = Counter(wanted), (ALIKE, -10 ** 9), None
     for item in passages:
         words = _WORD.findall(sought(item.text[:LONGEST]))
-        if not words or 2 * sum((counted & Counter(words)).values()) / (len(words) + len(wanted)) < best[0]:
+        same = item.row is not None and len(cells) == len(item.row.cells) and cells[0] == item.row.cells[0]  # The first cell names what a row is about, and the others are its values.
+        if not words or not same and 2 * sum((counted & Counter(words)).values()) / (len(words) + len(wanted)) < best[0]:
             continue  # Its ratio cannot be better, whatever the order of the words is.
-        rank = SequenceMatcher(None, wanted, words, autojunk=False).ratio(), -away(item)
-        if rank > best:
+        ratio = SequenceMatcher(None, wanted, words, autojunk=False).ratio()
+        rank = max(ratio, ALIKE) if same else ratio, -away(item)
+        if rank > best and (same or _shared(said, item.text, tag)[0] >= ABOUT):
             best, found = rank, item
     return found
 

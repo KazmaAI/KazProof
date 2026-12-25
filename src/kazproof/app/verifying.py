@@ -96,13 +96,14 @@ def _restated(store: Store, project: Project, found: Iterable[Spot], edits: Mapp
         for spot in found:
             before, now = store.get(spot.old.occurrence), store.get(spot.occurrence)
             claim, path = store.get(before.claim), before.locator.path or before.path
-            if before.method in (METHOD, *PAIRED) or before.snapshot is None or now.state == "removed" or store.get(now.claim).text != claim.text or claim.origin is not None and claim.origin.namespace.startswith("authored:"):
+            never = before.snapshot is None  # KazProof never saw these words, for example because the earlier audit named no line.
+            if before.method in (METHOD, *PAIRED) or never and claim.origin is None or now.state == "removed" or store.get(now.claim).text != claim.text or claim.origin is not None and claim.origin.namespace.startswith("authored:"):
                 continue
-            old, view = seen.then(before), seen.now(before.source)
-            if claim.origin is not None and view is not None and (there := today.of(now)).near and (there.became == present.CHANGED and before.status == "unresolved" or there.became == present.UNREAD):  # Corrected between that audit and the first look of KazProof, so no two captures differ.
+            old, view = None if never else seen.then(before), seen.now(before.source)
+            if claim.origin is not None and view is not None and (there := today.of(now)).near and (there.became == present.CHANGED and (never or before.status == "unresolved") or there.became == present.UNREAD):  # Corrected between that audit and the first look of KazProof, so no two captures differ.
                 restate(store, change, Place(replace(now, locator=there.at), spot.finding, r.Edit(occurrence=before.id, decision=spot.old.ref, way="text", before=claim.text, after=there.text)), view)
                 continue
-            if view is None or path not in view.entries or view.entries[path].blob == old.entries[path].blob:
+            if view is None or old is None or path not in view.entries or view.entries[path].blob == old.entries[path].blob:
                 continue
             known = edits.get(before.id)
             place = Place(replace(before, claim=now.claim), spot.finding, known if known and known.way == "text" else r.Edit(occurrence=before.id, decision=spot.old.ref, way="text", before=claim.text))

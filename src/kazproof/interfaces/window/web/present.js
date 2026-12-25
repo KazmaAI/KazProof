@@ -4,7 +4,7 @@ import { el, quote, spot, tag, text } from "./parts.js";
 const TONES = { stands: "medium", unread: "low", changed: "info", gone: "info" };
 export const became = (app, kind) => tag(app.t(`earlier.became.${kind}`), TONES[kind]);
 // `now` is the part `today` of an answer. A sentence that still stands there needs no words.
-export const about = (app, now) => app.t(`earlier.today.${now.became === "changed" ? (now.text ? (now.near ? "near" : "line") : "changed") : now.unmapped ? "unmapped" : now.became === "unread" && now.text ? "longer" : now.became}`, { line: now.line ? app.number(now.line) : "" });
+export const about = (app, now) => app.t(`earlier.today.${now.became === "changed" ? (now.text ? (now.corrected ? "corrected" : now.near ? "near" : "line") : "changed") : now.unmapped ? "unmapped" : now.became === "unread" && now.text ? "longer" : now.became}`, { line: now.line ? app.number(now.line) : "" });
 export function standing(app, now, given = {}) {
   if (!now || now.became === "stands") return null;
   return el("div", { class: "k-today" }, text(about(app, now)), now.text ? quote(now.text.replaceAll("\uFFFC", "[…]"), given) : null);
