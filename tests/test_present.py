@@ -626,6 +626,19 @@ class DecidingTests(OldCase):
         found = self.earlier("--audit", "equal")["findings"][0]["places"][0]
         self.assertEqual((found["became"], (found["decides"] or {}).get("says") == "against"), ("stands", False))
 
+    def test_the_opposite_with_the_same_number_and_the_same_time_in_another_unit(self):
+        """A denied duty contradicts its rule although the numbers are the same. One year and 12 months are no difference at all."""
+        self.write("policy/more.md", "# More\n\nGuests have to be at the desk 30 minutes before closing.\n\nA visit lasts at least 45 minutes.\n\nWe store your data for 12 months.\n")
+        said = {"Guests do not have to be at the desk 30 minutes before closing.": "against", "A visit lasts at most 45 minutes.": "against", "Your data is kept for one year.": "same"}
+        self.write("help/en/visit.md", "# Visit\n\n" + "\n\n".join(said) + "\n")
+        claims, _ = rows()
+        self.archive = write(self.base / "visit", [{**claims[0], "id": f"C-{n}", "doc": "en/visit.md", "line": n * 2 + 1, "claim": x} for n, x in enumerate(said, 1)], [dict(id=f"F-{n}", claim_id=f"C-{n}", severity="High", fix_in="docs", topic="T", actual="A") for n in range(1, 4)], name="visit")
+        self.cli("compare", self.config, code=None)
+        self.check()
+        self.bring()
+        found = [x["places"][0] for x in self.earlier("--audit", "visit")["findings"]]
+        self.assertEqual({x["said"]: (x["decides"] or {}).get("says") for x in found}, said)
+
     def test_the_old_mistake_in_other_words(self):
         """Two sentences of the page have the old value. The one that a document contradicts is named."""
         now = "You can return a chair for 30 days after you have it."

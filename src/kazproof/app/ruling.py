@@ -8,7 +8,7 @@ from typing import Any
 
 from ..domain import records as r
 from ..evidence.stated import METHOD, NEEDS_EVIDENCE
-from ..extract.quantities import facts
+from ..extract.quantities import convert, facts
 from . import comparing, present
 
 SAME, AGAINST, WORDS = "same", "against", "words"
@@ -51,7 +51,7 @@ class Ruling:
         if not there:
             return None
         here = {i for a, b, i in there if now.at.start_byte is not None and a < now.at.end_byte and now.at.start_byte < b} if now.at else set()
-        apart = [x for x in self._chosen(here, APART) if not self._equal(x)]
+        apart = [x for x in self._chosen(here, APART) if not self._equal(x) or _opposite(x)]
         if apart:
             return self._wire(AGAINST, now, apart)
         asked = [i for i in here if self.store.get(self.store.get(i).claim).disposition in NEEDS_EVIDENCE]
@@ -64,7 +64,7 @@ class Ruling:
     def _equal(self, pair: r.Comparison, bare: bool = False) -> bool:
         """Whether the document that decides has every value of the page. A pair of two such sentences can still differ in a word, and that is for the person who looks at the pair. `bare` is the answer for a sentence without a value."""
         page, governing = (_values(self._text(i), self.store.get(i).language) for i in (pair.other, pair.governing))
-        return page <= governing if page else bare
+        return all(any(kind == of and convert(value, unit, to) == amount for amount, to, of in governing) for value, unit, kind in page) if page else bare  # One year and 12 months are the same.
 
     def _text(self, ident: str) -> str:
         return self.store.get(self.store.get(ident).claim).text
@@ -85,6 +85,15 @@ class Ruling:
 def _values(text: str, tag: str) -> set[tuple[Any, Any]]:
     """Everything that a sentence states as a number, a date or a time."""
     return {(f.value, f.unit, f.kind) for f in facts(text, tag)}
+
+
+def _opposite(pair: r.Comparison) -> bool:
+    """Whether two sentences with the same values say the opposite, and nothing else keeps them apart: one denies what the other one says, or one has as the least what the other one has as the most."""
+    if len(pair.differences) != 1:
+        return False
+    (one,) = pair.differences
+    limits = [{f.operator[0] for f in facts(x, "en")} for x in (one.other, one.governing)] if one.aspect == "value" else []
+    return one.aspect == "polarity" or limits in ([{"l"}, {"g"}], [{"g"}, {"l"}])
 
 
 def told(found: dict[str, Any] | None) -> list[str]:
