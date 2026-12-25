@@ -1,17 +1,19 @@
 """The page of the AI judge: what it says in each state, in both languages."""
 from __future__ import annotations
 
+from functools import partial
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import judge_queue
+from kazproof.app import judge_queue, judge_run
 from kazproof.app.auditing import assessor, evaluated
 from kazproof.app.workspace import open_store
 from kazproof.interfaces import cli
@@ -20,7 +22,8 @@ from kazproof.interfaces.window.actions import PROJECT
 from kazproof.project import load_project
 from support import judged
 from support.browser import CHROME, Browser
-from support.desk import AR, EN, KEPT, DeskCase
+from support.desk import EN, KEPT, DeskCase
+from support.models import Fake
 from support.project import source_toml
 from support.window import WindowCase
 
@@ -33,6 +36,11 @@ def say(name: str, language: str = "en", **values: object) -> str:
     for key, value in values.items():
         text = text.replace(f"{{{key}}}", str(value))
     return text
+
+
+def rule(program: Path) -> str:
+    """A permission file for an invented model. `program` is never started."""
+    return f"schema = 1\nproject = \"sample-help\"\n\n[[assistance]]\nname = \"helper\"\nkind = \"command\"\nmodel = \"invented\"\nretention = \"Nothing is kept.\"\ncost = \"1.00\"\ncurrency = \"USD\"\nprice_input = \"2\"\nprice_output = \"10\"\ncommand = [{json.dumps(str(program))}]\nsources = [\"help\", \"policy\", \"product\"]\npurposes = [\"judge\"]\nuntil = \"2099-12-31\"\ncalls = 5\ninput_tokens = 1000000\noutput_tokens = 1000000\n"
 
 
 class JudgedCase(WindowCase, DeskCase):
@@ -62,6 +70,19 @@ class JudgedCase(WindowCase, DeskCase):
 
     def wrong(self, text: str = EN, **more) -> dict:
         return self.answer(text, "contradicted", **{"proof": [{"file": "policy/lending.md", "line": 3, "quote": "A book is returned within 21 days."}], "change": "page", "severity": "High", "cause": "former loan period", **more})
+
+    def permit(self) -> Path:
+        """Outside of the project, where no project can write it."""
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        self.window.home = type(self.home)(Path(other.name).resolve())
+        self.window.home.remember(self.config)
+        self.window.home.set(person="Rana")
+        self.window.execute = partial(cli.pressed, self.window.home)
+        place = self.window.home.permissions_place(self.config)
+        place.parent.mkdir(parents=True, exist_ok=True)
+        place.write_text(rule(place.parent / "helper"), encoding="utf-8")
+        return place
 
     def answers(self, which: str = "wrong") -> list[dict]:
         return [x for g in self.ask("judge.answers", project=self.project, which=which)["groups"] for x in g["shown"]]
@@ -129,6 +150,26 @@ class ActionTests(JudgedCase):
         self.assertEqual((after["person"]["by"], after["agree"]), ("Rana", ""))
         self.assertEqual(self.ask("review.show", project=self.project, id=one["piece"])["result"]["status"], "triaged")
 
+    def test_a_person_agrees_with_every_kind_of_answer(self):
+        """Also where nothing has to change, and nobody has to think of a verdict."""
+        for text, verdict, which, more in ((EN, "supported", "true", {"proof": [{"file": "policy/lending.md", "line": 3, "quote": "A book is returned within 21 days."}]}), ("Our shelves", "no_claim", "noclaim", {}), (KEPT, "insufficient", "nothing", {"looked": ["product/notes.md"]}),
+                                           ("The title of", "partial", "partial", {"proof": [{"file": "policy/lending.md", "line": 5, "quote": "at most 80 characters"}], "parts": [{"subject": "title", "verdict": "supported", "reason": "Both"}]})):
+            with self.subTest(verdict):
+                self.answer(text, verdict, **more)
+                one = next(x for x in self.answers(which) if text in x["text"])
+                self.assertEqual(one["agree"], verdict)
+                self.job("judge.agree", project=self.project, id=one["decision"], how=one["agree"], seen=one["seen"])
+                after = next(x for x in self.answers(which) if text in x["text"])
+                self.assertEqual((after["person"]["by"], after["person"]["verdict"]), ("Rana", verdict))
+
+    def test_what_changed_since_the_page_was_shown_is_not_decided(self):
+        self.wrong()
+        one, = self.answers()
+        self.answer(KEPT, "no_claim")
+        self.job("judge.overrule", project=self.project, id=one["decision"], how="supported", reason="First", seen=one["seen"])
+        self.job("judge.overrule", project=self.project, id=one["decision"], how="insufficient", reason="Second", seen=one["seen"], state="failed")
+        self.assertEqual(self.answers("overruled")[0]["person"]["reason"], "First")
+
     def test_a_person_overrules_and_wins(self):
         self.wrong()
         one, = self.answers()
@@ -175,24 +216,151 @@ class ActionTests(JudgedCase):
 
     def test_no_model_is_asked_before_a_person_agreed(self):
         self.assertEqual(self.ask("judge.models", project=self.project)["models"], [])
-        other = tempfile.TemporaryDirectory()  # No permission may lie beside the project.
-        self.addCleanup(other.cleanup)
-        self.window.home = type(self.home)(Path(other.name).resolve())
-        self.window.home.remember(self.config)
-        self.window.home.set(person="Rana")
-        place = self.window.home.permissions_place(self.config)
-        place.parent.mkdir(parents=True, exist_ok=True)
-        rule = f"schema = 1\nproject = \"sample-help\"\n\n[[assistance]]\nname = \"helper\"\nkind = \"command\"\nmodel = \"invented\"\nretention = \"Nothing is kept.\"\ncost = \"1.00\"\ncurrency = \"USD\"\nprice_input = \"2\"\nprice_output = \"10\"\ncommand = [{json.dumps(str(place.parent / 'helper'))}]\nsources = [\"help\", \"policy\", \"product\"]\npurposes = [\"judge\"]\nuntil = \"2099-12-31\"\ncalls = 5\ninput_tokens = 1000000\noutput_tokens = 1000000\n"
-        place.write_text(rule, encoding="utf-8")
+        place = self.permit()
         one, = self.ask("judge.models", project=self.project)["models"]
         self.assertEqual((one["name"], one["agreed"], one["calls"], one["cost"]), ("helper", "", 5, "1.00"))
         self.assertIn("nobody agreed", self.job("judge.run", project=self.project, model="helper", state="failed")["error"])
         self.assertFalse(self.ask("judge.agreed", ok=False, project=self.project, model="helper", terms="other")["ok"])
         self.ask("judge.agreed", project=self.project, model="helper", terms=one["terms"])
         self.assertTrue(self.ask("judge.models", project=self.project)["models"][0]["agreed"])
-        place.write_text(rule.replace('"1.00"', '"9.00"'), encoding="utf-8")  # It may cost more now, so the person is asked again.
+        place.write_text(rule(place.parent / "helper").replace('"1.00"', '"9.00"'), encoding="utf-8")  # It may cost more now, so the person is asked again.
         self.assertEqual(self.ask("judge.models", project=self.project)["models"][0]["agreed"], "")
         self.assertIn("nobody agreed", self.job("judge.run", project=self.project, model="helper", state="failed")["error"])
+
+
+@unittest.skipUnless(CHROME, "no Chromium browser")
+class PageTests(JudgedCase):
+    """The way of a person, with the real commands behind every button."""
+
+    def setUp(self):
+        super().setUp()
+        self.page = Browser(width=1280).__enter__()
+        self.addCleanup(self.page.__exit__)
+
+    def show(self, rest: str = "/judge", language: str = "en", name: str = "") -> str:
+        self.window.home.set(language=language)
+        self.page.open(self.address(f"/project/{self.project}{rest}"))
+        return self.settled(f"{name}.{language}" if name else "")
+
+    def settled(self, name: str = "") -> str:
+        self.page.wait("document.body.dataset.ready && !document.querySelector('#page[aria-busy=true], [aria-busy=true], .results-looking .muted')")
+        if PICTURES and name:
+            self.page.picture(Path(PICTURES, f"real-{name}.png"))
+        return self.page.text("#page")
+
+    def test_after_a_check_the_judge_is_next(self):
+        for language in TEXTS:
+            said = self.show("", language, "overview")
+            for part in ("next", "maybe.conflict"):
+                self.assertIn(say(part, language), said)
+            self.assertIn(say("found", language, count=self.status()["left"]), said)
+            self.assertNotIn("\nContradiction\n", said)
+            self.page.click("#page .foot button.primary", say("next.go", language))
+            self.page.wait("location.hash.endsWith('/judge')")
+            self.assertIn(say("now.ready", language), self.settled())
+        self.assertEqual(self.page.errors, [])
+
+    def test_the_page_counts_by_itself_while_an_agent_works(self):
+        left = self.status()["left"]
+        self.show()
+        self.wrong()
+        self.page.wait(f"document.querySelector('.judge-head').innerText.includes({json.dumps(say('progress', done=1, whole=left))})")
+        self.page.wait("document.querySelectorAll('.judge-cause').length === 1")
+        said = self.page.text("#page")
+        for part in (say("now.working"), "Claude 1", "former loan period", EN, "A book is returned within 21 days."):
+            self.assertIn(part, said)
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.judge-cause mark')].map(x => x.textContent)"), ["30", "21"])
+
+    def test_agree_with_one_click(self):
+        self.wrong()
+        self.show()
+        self.page.click(".judge-cause button", say("agree"))
+        self.page.wait(f"document.querySelector('.judge-cause .tag')?.textContent === {json.dumps(say('by.person'))}")
+        self.assertEqual(self.answers()[0]["person"]["by"], "Rana")
+
+    def test_overrule_with_a_reason(self):
+        for language in TEXTS:
+            with self.subTest(language=language):
+                self.wrong(EN if language == "en" else KEPT, **({} if language == "en" else {"proof": [{"file": "product/settings.toml", "line": 2, "quote": "days = 14"}]}))
+                self.show(language=language)
+                self.page.click(".judge-cause button", say("overrule", language))
+                self.page.click("dialog button.primary")
+                self.page.wait("!!document.querySelector('dialog [aria-invalid=true]')")  # Without a reason nothing happens.
+                self.page.fill("dialog textarea", "The rule is about new books")
+                self.page.click("dialog button.primary")
+                self.page.wait(f"!document.querySelector('.judge-cause') && document.querySelector('.judge-calm')?.innerText.includes({json.dumps(say('which.overruled', language))})")
+        self.assertEqual(self.status()["answers"]["overruled"], 2)
+        self.assertIn("The rule is about new books", self.show("/judge/answers/overruled", name="overruled"))
+
+    def test_the_answer_stands_in_the_other_pages(self):
+        self.wrong()
+        self.answer("Our shelves", "no_claim")
+        self.wrong(KEPT, proof=[{"file": "product/settings.toml", "line": 2, "quote": "days = 14"}], severity="Medium", cause="old period")
+        one = next(x for x in self.answers() if x["text"] == EN)
+        for language in TEXTS:
+            with self.subTest(language=language):
+                said = self.show("/review", language, "review")
+                for who in ("ai", "rules"):
+                    self.assertIn(say(f"by.{who}", language), said)
+                self.assertIn(say("maybe.all", language), said)
+                said = self.show(f"/review/list/judged=ai", language, "review-ai")
+                self.assertNotIn(say("by.rules", language), said)
+                said = self.show(f"/review/finding/{one['piece']}", language, "piece")
+                for part in ("Claude", "former loan period", say("by.ai", language), say("agree", language), say("overrule", language), say("change.page", language)):
+                    self.assertIn(part, said)
+                self.assertNotIn(say("maybe.why", language), said)
+                rules = next(x["id"] for x in self.ask("review.list", project=self.project, judged=["waiting"])["result"]["items"] if x["kind"] == "comparison")
+                self.assertIn(say("maybe.why", language), self.show(f"/review/comparison/{rules}", language, "unjudged"))
+                said = self.show("", language, "overview-judged")
+                self.assertIn(say("counts.ai", language, count=3), said)
+                self.assertIn(say("next.on", language), said)
+                self.assertIn(say("counts.ai", language, count=2), self.show("/reports", language, "reports"))
+                for rest, name in (("/documents/statements/", "statements"), ("/correct", "correct"), ("/settings", "settings")):
+                    said = self.show(rest, language, name)
+                    if name == "statements":
+                        self.assertIn(say("by.ai", language), said)
+                self.show("/judge", language, "judge")
+                self.page.size(400)
+                for rest in ("/judge", "/review", f"/review/finding/{one['piece']}", ""):
+                    self.show(rest, language)
+                    self.assertLessEqual(self.page.js("document.documentElement.scrollWidth"), 400, rest)
+                self.page.size(1280)
+        self.assertEqual(self.page.errors, [])
+
+    def test_the_switch_in_the_settings_and_the_way_back(self):
+        self.show("/settings")
+        self.page.click("#page .card input[type=checkbox]")
+        self.page.click("dialog button", say("off"))
+        self.page.wait(f"document.querySelector('#page').innerText.includes({json.dumps(say('set.off'))})")
+        self.assertFalse(self.status()["on"])
+        self.assertIn(say("now.off"), self.show(name="off"))
+        self.assertNotIn(say("by.rules"), self.show("/review"))  # Then everything is as it was without an AI.
+        self.show()
+        self.page.click("#page button", say("on"))
+        self.page.wait(f"document.querySelector('.judge-head').innerText.includes({json.dumps(say('now.ready'))})")
+        self.assertTrue(self.status()["on"])
+
+    def test_a_model_judges_after_a_clear_yes(self):
+        self.permit()
+        fake = Fake(lambda request: {"answers": [{"id": x["id"], "reason": "Nothing in it can be wrong.", "verdict": "no_claim", "proof": [], "change": "none", "severity": "none", "cause": "", "parts": []} for x in json.loads(request.material)["items"]]})
+        with patch.object(judge_run, "provider_for", lambda rule: fake):
+            self.show()
+            self.page.click(".judge-ways button", say("model.look"))
+            self.page.wait("location.hash.endsWith('/model')")
+            said = self.settled("model")
+            for part in ("helper", "invented", "Nothing is kept.", "1.00 USD", say("send.what.is")):
+                self.assertIn(part, said)
+            self.page.click("#page details.more summary")
+            self.page.wait("document.querySelector('.judge-text')?.value.includes('You are the judge')")
+            self.assertIn(EN, self.page.js("document.querySelector('.judge-text').value"))
+            self.page.click("#page .foot button.primary")
+            self.page.wait(f"document.querySelector('#page').innerText.includes({json.dumps(say('send.yes.needed'))})")
+            self.assertEqual(fake.requests, [])  # No box was ticked, so nothing left this computer.
+            self.page.click("#page .tick input")
+            self.page.click("#page .foot button.primary")
+            self.page.wait(f"document.querySelector('#said').innerText.includes({json.dumps(say('model.ended', count='')[:20])}) && location.hash.endsWith('/judge')")
+            self.assertGreater(len(fake.requests), 0)
+            self.assertGreater(self.status()["answers"]["noclaim"], 0)
 
 
 @unittest.skipUnless(CHROME, "no Chromium browser")

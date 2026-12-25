@@ -340,7 +340,7 @@ def register(commands) -> None:
                                           seen=a.seen, state_dir=a.state_dir, actor=a.actor))
     _seen(cmd)
     cmd.add_argument("id", help="claim, occurrence or decision")
-    cmd.add_argument("--verdict", required=True, choices=["supported", "contradicted", "insufficient", "conflict"], help="what the evidence says about the statement")
+    cmd.add_argument("--verdict", required=True, choices=["supported", "contradicted", "insufficient", "conflict", "partial", "no_claim"], help="what the evidence says about the statement. no_claim: nothing in it can be right or wrong")
     cmd.add_argument("--reason", required=True, metavar="TEXT", help="why, for the history")
     cmd.add_argument("--question", choices=["behavior", "obligation", "publication", "measurement", "translation"], help="which question is answered, needed if several are open")
     cmd.add_argument("--as-of", metavar="TIME", help="evaluation time in UTC, or now. Default is as_of from the configuration")

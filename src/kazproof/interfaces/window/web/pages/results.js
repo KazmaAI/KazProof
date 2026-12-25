@@ -322,7 +322,7 @@ async function documents(root, app, asked) {
 // One statement with its place, what was answered and what waits there.
 function statement(app, x, where) {
   return el("li", {}, row(where ? to(file(x), place.file(app, x)) : null, el("span", { class: "muted" }, x.line ? app.t("results.line", { line: app.number(x.line) }) : x.at ? stands(x.at) : null, x.context.at(-1)?.trim() ? [" · ", el("bdi", { dir: "auto" }, x.context.at(-1))] : null), el("span", { class: "gap" }), tag(app.t(`results.sort.${x.disposition}`))),
-    quote(x.text, { lang: x.language }), present(app, x.today, { lang: x.language }), x.answers.map((a) => el("p", { class: "muted" }, `${app.t(`results.question.${a.question}`)}: ${verdict(app, a.verdict)}`, a.basis === "imported" ? ` · ${app.t("review.earlieraudit")}` : null, judged.beside(app, a.who))),
+    quote(x.text, { lang: x.language }), present(app, x.today, { lang: x.language }), x.answers.map((a) => el("p", { class: "muted" }, `${app.t(`results.question.${a.question}`)}: ${verdict(app, a.verdict)}`, a.basis === "imported" ? ` · ${app.t("review.earlieraudit")}` : null, judged.beside(app, { judged: "ai", reviewed: "person" }[a.basis]))),
     x.open.slice(0, POINTS).map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p), { "aria-label": `${app.t("results.show")}: ${x.text}` }))), x.open.length > POINTS ? muted(counted(app, "results.more", x.open.length - POINTS)) : null);
 }
 

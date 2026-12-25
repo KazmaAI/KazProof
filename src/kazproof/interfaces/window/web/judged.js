@@ -25,7 +25,7 @@ export const waiting = (app, seen) => (seen ? [card(state("warn", app.t("judge.b
 export const first = (seen, next) => next === "judge" && Boolean(seen.judge?.waiting.total);
 // How many answers came from whom. Without the AI there is nothing to tell apart.
 export const counts = (app, seen) => (seen?.on && (seen.rules || seen.ai || seen.person) ? el("p", { class: "muted" }, ["rules", "ai", "person"].filter((x) => seen[x]).map((x, n) => [n ? " · " : "", app.t(`judge.counts.${x}`, { count: app.number(seen[x]) })])) : null);
-export const beside = (app, who) => (who === "ai" || who === "rules" ? ` · ${app.t(`judge.by.${who}`)}` : null);
+export const beside = (app, who) => (who ? ` · ${app.t(`judge.by.${who}`)}` : null);
 // The same for one place.
 export const guess = (app, one) => (one.who === "rules" ? el("p", { class: "judge-guess" }, app.t("judge.maybe.why"), " ", to(app.t("judge.maybe.go"), place(app))) : null);
 
@@ -67,7 +67,7 @@ export function deciding(app, one, done, more = null) {
   const t = app.t, told = el("div", { role: "alert" });
   const save = async (name, given) => {
     told.replaceChildren();
-    try { await app.start(name, { project: app.project, id: one.id, seen: one.seen, ...given }, { title: t("judge.saving"), quiet: true }); }
+    try { await app.start(name, { project: app.project, id: given.how === "confirm" ? one.piece : one.id, seen: one.seen, ...given }, { title: t("judge.saving"), quiet: true }); }
     catch (problem) { console.warn(problem); if (problem.kind) throw problem; told.replaceChildren(state("error", t("judge.unsaved")), app.parts.program(problem.message)); return; }
     app.say(t("judge.agreed"));
     await done?.();

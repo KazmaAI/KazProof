@@ -147,6 +147,7 @@
  "review.keys.answer": "Choose the first decision, and so on",
  "review.explain": "How this was found",
  "review.sure.rule": "A fixed rule compared both sides. It can only be as right as the documents that it read.",
+ "review.sure.ai": "An AI read both sides and judged. KazProof compared its quotations with the documents, letter by letter.",
  "review.sure.person": "A person read both sides and decided. No rule confirmed it.",
  "review.sure.earlier": "This comes from an earlier audit. KazProof did not compare it again by a rule.",
  "review.sure.open": "KazProof is not sure. That is why a person has to look at it.",

@@ -86,7 +86,8 @@ async function main(root, app) {
     try { prepared = await app.ask("judge.text", { ...given, language: app.language }); } catch (problem) { if (problem.kind) throw problem; prepared = { problem: problem.message }; }
     ways.replaceChildren(el("div", { class: "cards judge-ways" }, own(app, prepared), model(app, now, act)));
   }
-  const show = async () => below.replaceChildren(...(await found(app, now, show)).flat(Infinity).filter(Boolean), ...(now.on && now.checked ? [neither(app, act)] : []), el("p", { class: "judge-texts" }, to(t("judge.texts"), "/agents"), " ", el("span", { class: "muted" }, t("judge.texts.about"))));
+  const show = async () => below.replaceChildren(...(await found(app, now, anew)).flat(Infinity).filter(Boolean), ...(now.on && now.checked ? [neither(app, act)] : []), el("p", { class: "judge-texts" }, to(t("judge.texts"), "/agents"), " ", el("span", { class: "muted" }, t("judge.texts.about"))));
+  const anew = async () => { now = await app.ask("judge.status", given); draw(); await show(); }; // A person decided, so the numbers are others.
   await show();
   // Counts by itself. Answers that a person reads below stay where they are, and one line offers the new ones.
   async function count() {

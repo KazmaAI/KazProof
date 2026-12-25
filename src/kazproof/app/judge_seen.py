@@ -24,8 +24,10 @@ from .workspace import made, open_store
 
 WHICH = {"wrong": ("contradicted", "conflict", "different"), "true": ("supported", "same"), "unrelated": ("unrelated",), "noclaim": ("no_claim",), "nothing": ("insufficient",), "partial": ("partial",)}
 MORE = ("disagree", "overruled")
+SAYS = ("supported", "contradicted", "insufficient", "conflict", "partial", "no_claim")  # what `kazproof review decide` takes
 KINDS = (*WHICH, *MORE)
 WRONG = WHICH["wrong"]
+_NUMBER = re.compile(r"\d+(?:[.,:]\d+)*")
 PLACES, SHOWN, MOST = 25, 20, 100  # places of one cause that are listed, causes of one part
 _CITED = re.compile(r"(?s)(?P<file>.+?)(?::(?P<line>\d+)| (?P<at>[^“]+))?: “(?P<quote>.*)”")
 
@@ -39,14 +41,19 @@ def _proof(text: str) -> dict[str, Any]:
     return {"file": file, "line": int(line) if line else None, "place": f"{file}:{line}" if line else f"{file} {at}" if at else file, "text": found["quote"]}
 
 
+def _values(text: str, other: str) -> list[tuple[int, int]]:
+    """The numbers that only this one of two texts has. A reader looks for them first."""
+    known = set(_NUMBER.findall(other))
+    return [m.span() for m in _NUMBER.finditer(text) if m[0] not in known]
+
+
 def _marked(said: dict[str, Any], proofs: list[dict[str, Any]], wrong: bool) -> None:
-    """The words that decide it: those that only one of the two has, or the values in which they differ."""
+    """The words that decide it: the numbers in which both differ, or the words that only one of two similar sentences has."""
     marks: list[tuple[int, int]] = []
     for one in proofs if wrong else ():
-        mine, theirs = marking.apart(said["text"], one["text"])
-        if not mine and not theirs:
-            values = lambda text, other: [x for x in dict.fromkeys(re.findall(r"\d+(?:[.,:]\d+)*", text)) if x not in re.findall(r"\d+(?:[.,:]\d+)*", other)]  # noqa: E731
-            mine, theirs = ([m.span() for x in values(a, b) for m in re.finditer(rf"(?<![\d.,]){re.escape(x)}(?![\d])", a)] for a, b in ((said["text"], one["text"]), (one["text"], said["text"])))
+        mine, theirs = _values(said["text"], one["text"]), _values(one["text"], said["text"])
+        if not mine or not theirs:
+            mine, theirs = marking.apart(said["text"], one["text"])
         one["pieces"], marks = marking.pieces(one["text"], sorted(theirs)), marks + mine
     joined: list[tuple[int, int]] = []
     for start, end in sorted(marks):
@@ -58,13 +65,13 @@ class Reader:
     def __init__(self, store: Store):
         self.store = store
 
-    def _row(self, ident: str, piece: str, place: r.Occurrence, *, verdict: str, reason: str, agent: str, at: str | None, extra: Mapping[str, Any], proof: Iterable[str], rules: Mapping[str, Any], text: str = "", parts: Iterable[r.Part] = (), person: dict[str, Any] | None = None, ok: str = "") -> dict[str, Any]:
+    def _row(self, ident: str, piece: str, place: r.Occurrence, *, verdict: str, reason: str, agent: str, at: str | None, extra: Mapping[str, Any], proof: Iterable[str], rules: Mapping[str, Any], text: str = "", parts: Iterable[r.Part] = (), person: dict[str, Any] | None = None, ok: str = "", seen: Iterable[str] = ()) -> dict[str, Any]:
         where = title(self.store, place.id)
         said = {"text": text or self.store.get(place.claim).text, "place": where, "file": f"{place.source.partition(':')[2]}/{place.locator.path or place.path}", "line": place.locator.line, "language": place.language}
         proofs = [_proof(x) for x in proof]
         _marked(said, proofs, verdict in WRONG)
         return {"id": ident, "decision": ident, "piece": piece, "verdict": verdict, "severity": extra.get("severity") or "", "change": extra.get("change") or "none", "cause": extra.get("cause") or "", "reason": reason, "agent": agent, "at": at, **said, "proof": proofs, "looked": list(extra.get("looked") or ()), "notes": list(extra.get("notes") or ()),
-                "parts": [{"text": p.subject, "verdict": p.verdict, "reason": p.reason} for p in parts], "rules": dict(rules), "person": person, "agree": ok}
+                "parts": [{"text": p.subject, "verdict": p.verdict, "reason": p.reason} for p in parts], "rules": dict(rules), "person": person, "agree": ok, "seen": list(seen)}
 
     def said(self, head: r.Decision) -> r.Decision | None:
         """What the judge said about it, also if a person answered since."""
@@ -83,7 +90,7 @@ class Reader:
         found = self.store.find(r.make_id("finding", head.id))
         waits = found is not None and found.status == "open"
         person = {"by": head.actor, "verdict": head.verdict, "reason": head.reason, "at": head.decided_at} if head.basis == "reviewed" else self._confirmed(found)
-        return self._row(head.id, found.id if found is not None and found.status not in r.CLOSED else head.id, place, verdict=said.verdict, reason=said.reason, agent=said.actor, at=said.decided_at, extra=extra, proof=said.citations, parts=said.breakdown or (), rules=judged.before(self.store, said), person=person, ok="" if person else "confirm" if waits else said.verdict)
+        return self._row(head.id, found.id if found is not None and found.status not in r.CLOSED else head.id, place, verdict=said.verdict, reason=said.reason, agent=said.actor, at=said.decided_at, extra=extra, proof=said.citations, parts=said.breakdown or (), rules=judged.before(self.store, said), person=person, ok="" if person else "confirm" if waits else said.verdict if said.verdict in SAYS else "", seen=(head.ref, *([found.ref] if found is not None else [])))
 
     def _confirmed(self, found: r.Finding | None) -> dict[str, Any] | None:
         """Whoever confirmed the finding agreed with the judge."""
@@ -100,7 +107,7 @@ class Reader:
             return None
         place = self.store.get(r.split_ref(self.store.get(mark["decision"]).occurrence)[0])
         person = self._confirmed(item) if item.status not in ("withdrawn", "closed") else None
-        return self._row(item.id, item.id, place, verdict=mark["verdict"], reason=mark["reason"], agent=mark["by"], at=mark.get("at"), extra=mark, proof=mark["proof"], rules={"says": "different", "why": item.actual or ""}, text=item.title, person=person, ok="confirm" if item.status == "open" and not person else "")
+        return self._row(item.id, item.id, place, verdict=mark["verdict"], reason=mark["reason"], agent=mark["by"], at=mark.get("at"), extra=mark, proof=mark["proof"], rules={"says": "different", "why": item.actual or ""}, text=item.title, person=person, ok="confirm" if item.status == "open" and not person else "", seen=(item.ref,))
 
     def comparison(self, head: r.Comparison) -> dict[str, Any] | None:
         """The verdict about two statements of which none governs, or about something that is missing."""
@@ -113,7 +120,7 @@ class Reader:
         actor, at = self.store.written(said.ref)
         person = {"by": head.actor, "verdict": "different" if head.status == "accepted" else "same", "reason": head.reason, "at": self.store.written(head.ref)[1]} if head.role != judged.ROLE else None
         proof = [f"{title(self.store, other.id)}: “{squash(self.store.get(other.claim).text)}”"] if other is not None else []
-        return self._row(head.id, head.id, place, verdict={"supported": "same", "contradicted": "different"}.get(verdict, verdict), reason=reason, agent=said.actor or actor, at=at, extra={"change": "none"}, proof=proof, rules={"says": said.relation, "why": ""}, person=person, ok="" if person else "accept" if said.status in ("open", "accepted") and verdict in ("different", "contradicted", "conflict") else "dismiss")
+        return self._row(head.id, head.id, place, verdict={"supported": "same", "contradicted": "different"}.get(verdict, verdict), reason=reason, agent=said.actor or actor, at=at, extra={"change": "none"}, proof=proof, rules={"says": said.relation, "why": ""}, person=person, ok="" if person else "accept" if said.status in ("open", "accepted") and verdict in ("different", "contradicted", "conflict") else "dismiss", seen=(head.ref,))
 
     def about(self, item: r.Record, decision: r.Decision | None) -> dict[str, Any] | None:
         """What the judge said about one piece of review work, whatever it is."""

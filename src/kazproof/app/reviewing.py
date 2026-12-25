@@ -148,11 +148,14 @@ def answered(store: Store, item: Assessment, verdict: str, reason: str, actor: s
     found = [e for e in item.records if e.kind == "evidence" and e.status in ("resolved", "moved")]
     if verdict in ("supported", "contradicted") and not found:
         raise Conflict(f"{item.occurrence.id} has no evidence that can be read now, add some with kazproof claims or decide insufficient")
+    parts = prior.breakdown if verdict == "partial" and prior is not None else ()
+    if verdict == "partial" and not parts:
+        raise Conflict(f"{item.occurrence.id} has no answer with parts that somebody could confirm. Say supported, contradicted or insufficient")
     rule = item.ruling.verdict if item.ruling and item.claim.predicate else None
     superseded = item.decision.supersedes if item.decision else None
     extra = {**({"rule": rule} if rule and rule != verdict else {}), **({"suggested": proposal.ref, "model": proposal.served_as, "simulated": proposal.simulated} if proposal else {})}
     return r.Decision(id=ident, rev=prior.rev + 1 if prior else 1, project=store.project, occurrence=item.occurrence.ref, question=item.question,
-                      verdict=verdict, reason=reason, method="review", actor=actor, role="reviewer", decided_at=now, evidence=evidence, basis="reviewed",
+                      verdict=verdict, reason=reason, method="review", actor=actor, role="reviewer", decided_at=now, evidence=evidence, basis="reviewed", breakdown=parts,
                       supersedes=superseded, dependency_key=item.key, expires_at=item.ruling.expires_at if item.ruling else None,
                       decision_owner=item.ruling.owner if item.ruling else None, extra=extra or None)
 

@@ -8,7 +8,7 @@ from ....app import judge_seen, prompting
 from ....app.outcome import Outcome
 from ....domain.errors import InvalidInput, NotPermitted
 from ....domain.wire import digest, plain, utc_text
-from ....permissions import Assistance, load_permissions
+from ....permissions import Assistance, ending, load_permissions
 from ....project import load_project
 from ....storage.store import system_clock
 from . import IDENT, PROJECT, Action, Context, name, option, words
@@ -89,7 +89,7 @@ def _models(context: Context) -> list[dict[str, Any]]:
     rows = []
     for x in rules:
         spent, said, terms = used["totals"].get(x.name, {}), agreed.get(x.name, {}), _terms(x)
-        rows.append({"name": x.name, "model": x.model, "address": x.address, "sources": list(x.sources), "until": x.until.isoformat(), "ended": now >= x.until, "cost": str(x.cost), "spent": spent.get("cost", "0"), "currency": x.currency, "calls": max(0, x.calls - spent.get("calls", 0)), "retention": x.retention, "terms": terms,
+        rows.append({"name": x.name, "model": x.model, "address": x.address, "sources": list(x.sources), "until": ending(x.until), "ended": now >= x.until, "cost": str(x.cost), "spent": spent.get("cost", "0"), "currency": x.currency, "calls": max(0, x.calls - spent.get("calls", 0)), "retention": x.retention, "terms": terms,
                      "agreed": said.get("at", "") if said.get("terms") == terms else ""})
     return rows
 
