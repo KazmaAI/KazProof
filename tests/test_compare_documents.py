@@ -633,10 +633,9 @@ class FreshSentenceTests(unittest.TestCase):
 
     def test_free_in_two_languages(self):
         rule = one("Parking is free of charge for the first 20 minutes.")
-        for text, kind in (("الوقوف مجاني خلال أول 10 دقائق.", "conflict"), ("الوقوف مجاني خلال أول 20 دقيقة.", "agrees")):
+        for text, kind in (("الوقوف مجاني خلال أول 10 دقائق.", "conflict"), ("الوقوف مجاني خلال أول 20 دقيقة.", "unclear")):  # Nobody translated one word, so the same amount is no agreement yet.
             with self.subTest(text):
-                found = relate(rule, one(text, source="help", tag="ar"), 0.69).kind
-                self.assertIn(found, (kind, "similar") if kind == "agrees" else (kind,))
+                self.assertEqual(relate(rule, one(text, source="help", tag="ar"), 0.69).kind, kind)
 
     def test_not_free_is_no_price_of_nothing(self):
         for rule, text in (("The tour costs $20.", "The tour is not free of charge."), ("The tour costs $20.", "The tour isn't free."), ("تكلفة الجولة 20 دولارًا.", "الجولة ليست مجانية."), ("تكلفة الجولة 20 دولارًا.", "الجولة غير مجانية.")):
@@ -718,6 +717,19 @@ class ClashTests(unittest.TestCase):
                 found = self.found(rules, wrong)
                 self.assertEqual([(x.kind, x.also) for x in found.relations if x.other], [("conflict", None)])
             self.assertEqual([(x.governing.path, x.other.path) for x in peers(rules, NOW)], [("a.md", "b.md")])
+
+    def test_a_table_and_a_sentence(self):
+        """The price list says 3, and the terms say 4. A page with one of them is not simply right."""
+        rules = [*cells("Team", Branches="3"), one("The Team plan has up to 4 branches.", path="terms.md")]
+        for text in ("The Team plan has 4 branches.", "The Team plan has 3 branches."):
+            with self.subTest(text):
+                found = self.found(rules, text)
+                self.assertEqual([x.kind for x in found.relations if x.other], ["unclear"])
+                self.assertEqual(len(found.clashes), 1)
+        self.assertEqual(len(peers(rules, NOW)), 1)
+        for text in ("The Team plan has up to 3 branches.", "The Start plan has up to 4 branches.", "The Team plan has up to 4 branches in one country."):
+            with self.subTest(text):
+                self.assertEqual(peers([rules[0], one(text, path="terms.md")], NOW), [])
 
     def test_what_is_no_clash(self):
         text = "Customers can return a product within 14 days."

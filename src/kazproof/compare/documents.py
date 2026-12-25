@@ -436,6 +436,12 @@ def _offers(passage: Passage) -> dict[str, str]:
     return result
 
 
+def _kind_of_row(cell: Passage, other: Passage) -> set[str]:
+    """`The Team plan` is the row `Team`, so `plan` names nothing more."""
+    plans = _offers(other)
+    return _phrase(" ".join(plans.values()), other.tag) - plans.keys() if plans and plans.keys() <= cell.words.keys() | cell.around else set()
+
+
 def _held(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
     """A governing statement that holds only for some plans or a version, while the page does not say so. A page that speaks about less than the governing statement is right."""
     result = []
@@ -546,8 +552,8 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
         theirs -= other.home
     if governing.form != "cell" and _offers(other) and not _offers(governing):  # What holds for everybody holds for one plan.
         theirs -= {*_offers(other), *_phrase(" ".join(_offers(other).values()), other.tag)}
-    elif plans := _offers(other):  # `The Team plan` is the row `Team`.
-        theirs -= _phrase(" ".join(plans.values()), other.tag) - plans.keys() if plans.keys() <= governing.words.keys() | governing.around else set()
+    else:
+        theirs -= _kind_of_row(governing, other)
     if governing.gratis and other.gratis or _priced(governing, other):  # `Free of charge` and `for a fee of 15 dollars` speak of the price.
         mine, theirs = mine - PRICED if governing.tag == other.tag else mine, theirs - PRICED  # What is left over counts below against words that nobody translated.
     paced = [sorted(x & spans() - {y.unit for y in rhythms(far.text, far.tag)}) for x, far in ((mine, other), (theirs, governing))]  # `2 guests a month` and `2 guests a week`
@@ -995,7 +1001,7 @@ def _disagree(first: Passage, second: Passage, score: float, series: Series) -> 
     if relation.kind != "conflict":
         return None
     relation = replace(relation, score=score)
-    mine, theirs = (((_left(a, b) & a.named) | _conditioned(a, b)) - GENERAL for a, b in ((first, second), (second, first)))
+    mine, theirs = (((_left(a, b) & a.named) | _conditioned(a, b)) - GENERAL - (_kind_of_row(b, a) if b.form == "cell" else set()) for a, b in ((first, second), (second, first)))
     named = [a.named - b.words.keys() - GENERAL - a.light for a, b in ((first, second), (second, first))]  # Without the headings, which can name all the districts.
     mixed = (first.form == "cell") != (second.form == "cell")
     if sure and score >= 0.75 and not (first.alone(second) and second.alone(first) or all(named)) and not (mixed and (mine or theirs)):
