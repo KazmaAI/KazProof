@@ -295,7 +295,10 @@ class ReviewTests(RealCase):
         complete = self.every(self.config, self.base / "own")
         own = self.unexplained(complete, "customers", "Help of the record service", *pages)
         for name in ("report.en.html", "report.ar.html", "report.en.md", "report.ar.pdf", "report.sarif", "report.json", "report.jsonl", "report.en.xlsx"):
-            self.assertLessEqual({"settings", "toml", "plans"}, own[name], f"{name}: files of the product")
+            self.assertLessEqual({"toml", "plans"}, own[name], f"{name}: files of the product")
+        # "Settings" is also a page of the window, which every report can name, so the file is looked for by its whole name.
+        named = lambda files: {name for name, data in files.items() if "settings.toml" in re.sub(r"\s", "", self.shown(name, data)).casefold()}  # noqa: E731
+        self.assertEqual((named(public), {"report.en.html", "report.ar.html", "report.en.md", "report.ar.pdf", "report.sarif", "report.json", "report.jsonl", "report.en.xlsx"} - named(complete)), (set(), set()))
         self.assertIn("sam", own["report.en.html"], "who read the pages")
         # What the product does now is a value of a source that is not listed.
         now = lambda files: {name for name, data in files.items() if re.search(r"(?<![\w.:-])14 (?:days|jours|يوم)", self.shown(name, data))}  # noqa: E731
