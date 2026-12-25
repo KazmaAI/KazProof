@@ -60,6 +60,9 @@ def plain_file(path: Path, limit: int) -> bytes:
 
 
 def language_of(source: Source, path: str, default: str) -> str:
+    """A pattern that names exactly this file says more than one that fits many."""
+    if (exact := next((x for x, patterns in source.locales.items() if path in patterns), None)) is not None:
+        return exact
     for language, patterns in source.locales.items():
         if select.first(patterns, path):
             return language
