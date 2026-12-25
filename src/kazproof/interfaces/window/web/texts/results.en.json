@@ -99,7 +99,7 @@
  "results.waits": "What waits for a person",
  "results.waits.none": "No finding is open in what was checked.",
  "results.waits.scope": "This says nothing about documents that were not read, or about statements without evidence.",
- "results.begin.rule": "Begin with these, because a document that decides seems to say otherwise: {count}. One correction often settles several of them.",
+ "results.begin.rule": "Begin with these, because a document that decides or other evidence seems to say otherwise: {count}. One correction often settles several of them.",
  "results.begin.translation": "Begin with these, because it is known which of two languages is wrong: {count}.",
  "results.begin.sure": "Begin with these differences: {count}. No document decides about them, so a person says what is right.",
  "results.begin.question": "Only open questions are left: {count}. Begin with those that you can answer at once.",

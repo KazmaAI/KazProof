@@ -10,7 +10,7 @@
  "review.at": "{at} من {count}",
  "review.found": "في هذه القائمة: {count}",
  "review.waiting": "بانتظار قرار: {count}",
- "review.stage_.rule": "يخالف مستندًا مرجعيًا",
+ "review.stage_.rule": "يبدو أن مستندًا مرجعيًا أو دليلًا آخر يقول غير ذلك",
  "review.stage_.translation": "لغتان مختلفتان، والخاطئة منهما معروفة",
  "review.stage_.sure": "اختلافات لا يحسمها مستند مرجعي",
  "review.stage_.question": "أسئلة مفتوحة",

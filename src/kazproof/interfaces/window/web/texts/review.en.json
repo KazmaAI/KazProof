@@ -10,7 +10,7 @@
  "review.at": "{at} of {count}",
  "review.found": "In this list: {count}",
  "review.waiting": "Waiting for a decision: {count}",
- "review.stage_.rule": "Contradicts a document that decides",
+ "review.stage_.rule": "A document that decides or other evidence seems to say otherwise",
  "review.stage_.translation": "Two languages differ, and one is known to be wrong",
  "review.stage_.sure": "Differences that no document decides",
  "review.stage_.question": "Open questions",

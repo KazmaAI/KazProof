@@ -457,7 +457,7 @@ class BeginTests(ProjectCase):
         begin = self.result("status", self.config, code=None)["begin"]
         self.assertEqual({k: begin[k] for k in ("stage", "document")}, {"stage": "rule", "document": "policy/loans.md"})
         self.assertGreater(begin["count"], begin["places"])
-        self.assertIn(f"Begin with {begin['count']} places that contradict a document that decides. policy/loans.md decides about {begin['places']}", self.cli("status", self.config, code=None))
+        self.assertIn(f"Begin with {begin['count']} places where a document that decides or other evidence seems to say otherwise. policy/loans.md decides about {begin['places']}", self.cli("status", self.config, code=None))
         self.cli("review", "dismiss", self.config, "--relation", "conflict", "--reason", "x", "--actor", "kim")
         self.assertEqual(self.result("status", self.config, code=None)["begin"]["stage"], "translation")
         self.write("help/ar/return.md", self.PAGES["help/ar/return.md"].replace("21", "14").replace("15", "12"))

@@ -74,7 +74,7 @@ def _since(store: Store, before: r.Run, last: r.Run) -> dict[str, Any]:
 
 # The overview -----------------------------------------------------------------------------------------------------
 
-BEGINS = {"rule": ("place that contradicts a document that decides", "places that contradict a document that decides"), "translation": ("difference between two languages of which one is known to be wrong", "differences between two languages of which one is known to be wrong"),
+BEGINS = {"rule": ("place where a document that decides or other evidence seems to say otherwise", "places where a document that decides or other evidence seems to say otherwise"), "translation": ("difference between two languages of which one is known to be wrong", "differences between two languages of which one is known to be wrong"),
           "sure": ("difference about which no document decides", "differences about which no document decides"), "question": ("open question", "open questions"), "past": ("finding of an earlier audit whose sentence is gone", "findings of an earlier audit whose sentences are gone")}
 
 
