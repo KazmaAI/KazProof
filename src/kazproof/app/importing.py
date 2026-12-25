@@ -345,6 +345,11 @@ def _only_places(old: r.Record, new: r.Record) -> bool:
     return old.kind == "decision" and replace(old, extra=new.extra) == new and {**(old.extra or {}), "revisions": None} == {**(new.extra or {}), "revisions": None}
 
 
+def _differs(store: Store, now: r.Record, new: r.Record) -> bool:
+    """Whether this import has to change a link of an earlier one. A link that somebody took away here stays away."""
+    return now.role != new.role and now.method is None and store.event_of(now.ref)[2] == "import"
+
+
 def _elsewhere(store: Store, converter: Converter) -> int:
     """How many statements or their evidence would lie elsewhere, if that is all in which this import differs from what is recorded. Otherwise nothing, and the usual checks decide."""
     for record in converter.records():
@@ -359,7 +364,7 @@ def _elsewhere(store: Store, converter: Converter) -> int:
         now = store.find(new.id)
         if new.kind == "occurrence" and (now.source, now.path) != (new.source, new.path):
             moved.add(r.split_ref(new.claim)[0])
-        elif new.kind == "binding" and (now is None or now.role == "none" and new.role != "none" and now.method is None):
+        elif new.kind == "binding" and (now is None or new.role != "none" and _differs(store, now, new)):
             moved.add(new.claim)
     return len(moved)
 
@@ -374,7 +379,7 @@ def _move(store: Store, run: Any, report: dict[str, Any], converter: Converter, 
         for new in converter.heads.values():
             now = store.find(new.id)
             if new.kind in ("selector", "binding"):
-                if now is None or new.kind == "binding" and now.role != new.role and now.method is None:
+                if now is None or new.kind == "binding" and _differs(store, now, new):
                     written += change.save(new if now is None else replace(now, role=new.role)).rev > 0
             elif new.kind == "occurrence" and (now.source, now.path) != (new.source, new.path):
                 if r.split_ref(now.claim)[0] != r.split_ref(new.claim)[0]:

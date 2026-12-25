@@ -8,6 +8,7 @@ import re
 
 from .document import Inline, Name, Text, visible
 from .explained import EXPLAINED
+from .places import inside
 from .refused import FIELDS, PROBLEMS, REFUSED
 from .sentences import ALL, REFUSALS
 from .texts import ARABIC_UNITS, SENTENCES, VALUES, amount
@@ -292,6 +293,11 @@ def _wrong(text: str) -> str:
     return "؛ ".join(found)
 
 
+def _spot(text: str) -> str:
+    """A place in a file, as `kazproof read` names it."""
+    return inside(re.sub(r"\Aline (?=\d+\Z)", ":", text), "ar") or _same(text)
+
+
 BLANKS: dict[str, tuple[str, Callable[[str], str]]] = {
     "id": (_ID, _record), "state": ("|".join(map(re.escape, sorted(STATES, key=len, reverse=True))), STATES.__getitem__), "kind": (r"[a-z_]+", _kind), "n": (r"-?\d[\d.,]*", str), "s": (r"[A-Za-z ]*", str),
     "day": (r"\d{4}-\d\d-\d\d(?:[T ][\d:.]+Z?)?", _day), "when": (r"\d{4}-\d\d-\d\d \d\d:\d\d", _day), "told": (r"(?:: .+)?", lambda x: x and f"، والسبب المكتوب: {_same(x[2:])}"), "name": (r"[^\s]+(?:, [^\s]+)*", _quoted), "said": (r".+?", _quoted), "x": (r".*?", _quoted),
@@ -315,12 +321,12 @@ CHOICES = {
 }
 BLANKS.update({name: ("|".join(map(re.escape, sorted(words, key=len, reverse=True))), words.__getitem__) for name, words in CHOICES.items()})
 BLANKS.update({
-    "at": (r"[^\s“”]+", _apart), "both": (r".+?", lambda x: " و".join(map(_apart, x.split(" and ")))), "command": (r"[\w.-]+(?: [\w.<>*:-]+)*", _apart), "path": (r".+?", _same), "quoted": (r"“.*?”", _quotes), "value": (r".+?", _shown), "list": (r".+?", _listed), "changes": (r".+?", _same), "order": (r".+?", lambda x: " ثم ".join(map(_apart, x.split(" before ")))),
+    "at": (r"[^\s“”]+", _apart), "both": (r".+?", lambda x: " و".join(map(_apart, x.split(" and ")))), "command": (r"[\w.-]+(?: [\w.<>*:-]+)*", _apart), "path": (r".+?", _same), "spot": (r".+?", _spot), "quoted": (r"“.*?”", _quotes), "value": (r".+?", _shown), "list": (r".+?", _listed), "changes": (r".+?", _same), "order": (r".+?", lambda x: " ثم ".join(map(_apart, x.split(" before ")))),
     "language": (r"[^\s“”:,]+(?: [A-Z][^\s“”:,]*)*(?: \([^()]*\))?", _tongue), "word": ("|".join(map(re.escape, sorted({"{}", *_WORDY, *(k for x in MEANT for k in VALUES.get(x, {}))}, key=len, reverse=True))), _meant), "unit": (r"[A-Za-z ]+?", lambda x: ARABIC_UNITS[x][0] if x in ARABIC_UNITS else "النسبة المئوية" if x == "percent" else _apart(x)), "meta": (r"(?:the )?[\w:.-]+(?: for search engines)?", _titled),
     "thing": (rf"(?:The|the) (?:{'|'.join(THINGS)}|[\w:]+_\w+|\w+:\w+|linkTitle)|[^“”]{{1,80}}: the text", lambda x: THINGS.get(x[4:]) or (f"الحقل {_apart(x[4:])}" if ": the text" not in x else f"النص {_same(x.removesuffix(': the text'))}")),
     "screens": (r"in print|(?:on screens|when) .+?", _screens), "also": (r"(?:, .+?)?", lambda x: x and f"، {_quoted(x[2:])}"), "problems": (r".*", _wrong),
 })
-OPEN = {"x", "said", "name", "at", "command", "both", "path", "quoted", "value", "list", "changes", "order", "language", "word", "unit", "meta", "also", "problems"}  # What stands there can be anything, also the words of a person.
+OPEN = {"x", "said", "name", "at", "command", "both", "path", "spot", "quoted", "value", "list", "changes", "order", "language", "word", "unit", "meta", "also", "problems"}  # What stands there can be anything, also the words of a person.
 
 
 def loses(english: str, arabic: str) -> bool:

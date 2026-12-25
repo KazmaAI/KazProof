@@ -417,6 +417,18 @@ def _same_place(near: list[Hit], hits: list[Hit], prior: Prior, text: Text, quot
     return led if len(before) == 1 else []
 
 
+def _whole(hits: list[Hit], selector: Selector, view: View, path: str, prior: Prior | None) -> list[Hit]:
+    """Words that are followed never become a part of another word or number: “costs 4” does not stand in “costs 40”. Whoever named such a part keeps it."""
+    if selector.form != "quote" or prior is None:
+        return hits
+    alone = [h for h in hits if not cut(view.text(path).text, h.start, h.end)]
+    if len(alone) == len(hits) or prior.locator.path not in prior.view.entries:
+        return alone
+    before, line = prior.view.text(prior.locator.path), prior.locator.start_line
+    named = [h for h in quotes(prior.view, prior.locator.path, selector.quote or "") if line is None or before.line_of(h.start) == line]
+    return hits if named and all(cut(before.text, h.start, h.end) for h in named) else alone
+
+
 def _narrow(hits: list[Hit], selector: Selector, view: View, path: str, prior: Prior | None) -> list[Hit]:
     """Reduce several matches by the named place and the stated context, then by where the earlier one moved to."""
     if selector.at is not None and prior is None:  # Later it is followed. The same name can belong to another part by then.
@@ -450,7 +462,7 @@ def _elsewhere(selector: Selector, view: View, prior: Prior | None) -> list[tupl
         return []
     def same(where: View, path: str) -> list[Hit]:
         try:
-            return [h for h in FORMS[selector.form](selector, where, path, None) if h.content == prior.content]
+            return [h for h in _whole(list(FORMS[selector.form](selector, where, path, None)), selector, where, path, prior) if h.content == prior.content]
         except InvalidInput:
             return []  # A file this form cannot read is no candidate.
 
@@ -493,7 +505,7 @@ def _resolve(selector: Selector, view: View, prior: Prior | None, path: str | Re
         if entry.blob is None:
             return Resolution("inaccessible", f"{path} was not read ({entry.status})")
         try:
-            hits = _narrow(list(FORMS[selector.form](selector, view, path, prior)), selector, view, path, prior)
+            hits = _narrow(_whole(list(FORMS[selector.form](selector, view, path, prior)), selector, view, path, prior), selector, view, path, prior)
         except Unreadable as error:
             return Resolution("inaccessible", f"{path}: {error}")
     if len(hits) == 1:

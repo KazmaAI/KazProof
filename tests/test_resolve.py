@@ -57,6 +57,18 @@ class PlaceTests(unittest.TestCase):
             found = follow(selector("quote", quote=said, at=f"line {2 * named + 1}"), view({"a.md": text(before)}), view({"a.md": text(after)}))[1]
             self.assertEqual((found.status, found.locator and found.locator.start_line), ("missing", None) if now is None else ("resolved", 2 * now + 1), after)
 
+    def test_words_that_became_a_part_of_others(self):
+        """The same answer as for an old sentence: the 4 in 40 is another number, also where somebody named the place."""
+        for quote, before, after in (("A return costs 4", "A return costs 4 EUR.", "A return costs 40 EUR."), ("costs 4", "It costs 4.", "It costs 4.5 EUR."), ("تكلفة الإرجاع 4", "تكلفة الإرجاع 4 يورو.", "تكلفة الإرجاع 40 يورو.")):
+            for at in (None, "line 3"):
+                with self.subTest(after=after, at=at):
+                    first, found = follow(selector("quote", quote=quote, at=at), view({"a.md": f"# A\n\n{before}\n"}), view({"a.md": f"# A\n\n{after}\n"}))
+                    self.assertEqual((first.status, found.status), ("resolved", "missing"))
+                    self.assertEqual(follow(selector("quote", quote=quote, at=at), view({"a.md": f"# A\n\n{before}\n"}), view({"a.md": f"# A\n\n{before} More.\n"}))[1].locator.start_line, 3)
+        long = "The whole return costs 4"  # Long enough to be looked for in another file.
+        self.assertFalse(follow(selector("quote", quote=long), view({"a.md": f"{long} EUR.\n", "b.md": "B.\n"}), view({"a.md": "Gone.\n", "b.md": f"{long}0 EUR.\n"}))[1].found)
+        self.assertEqual(follow(selector("quote", quote="retent"), view({"a.md": "Set retention.\n"}), view({"a.md": "# A\n\nSet retention.\n"}))[1].status, "resolved")  # Somebody named a part of a word.
+
 
 class AnchorTests(unittest.TestCase):
     def test_each_form_finds_its_place(self):

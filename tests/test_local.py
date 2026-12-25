@@ -102,6 +102,11 @@ class AwayTests(WindowCase):
         found = {x["name"]: x for x in self.ask("folders.list", path=str(self.base), show="projects")["entries"]}
         self.assertEqual((found["sent"]["project"], found["elsewhere"]["link"]), (False, True))
         self.quiet("the picker")
+        for name in ("archive.json", "claims.jsonl", "export.json"):  # It also looks which of them holds an earlier audit.
+            self.link(f"audit/{name}")
+        self.assertFalse(next(x for x in self.ask("folders.list", path=str(self.base), show="archives")["entries"] if x["name"] == "audit")["audit"])
+        self.assertFalse(self.ask("folders.list", path=str(self.base / "audit"), show="archives")["audit"])
+        self.quiet("the picker of an earlier audit")
         for name in ("folders.list", "folders.look"):
             self.assertEqual(self.ask(name, path=str(self.base / "elsewhere"))["problem"], "network")
             self.quiet(name)

@@ -175,6 +175,15 @@ class AgainTests(FitCase):
             told = [d.reason for d in store.heads("decision", basis="reviewed")]
         self.assertEqual(told, ["The rules say 21 days"])
 
+    def test_evidence_that_somebody_took_away_stays_away(self):
+        self.bring("--map", "documents=policy", "--map", "evidence=policy")
+        claim = self.seen("F-2")["claim"]
+        named = lambda: [x["selector"] for x in self.result("review", "show", self.config, claim, code=None)["links"]]  # noqa: E731
+        self.cli("review", "unlink", self.config, claim, "--selector", *named(), "--reason", "It is about something else", "--actor", "Omar")
+        self.bring()
+        self.assertEqual(named(), [])
+        self.assertEqual([x["became"] for x in self.earlier()["findings"]], STATES)
+
     def test_another_audit_is_no_move(self):
         self.bring()
         self.check()

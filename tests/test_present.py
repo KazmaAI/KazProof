@@ -279,6 +279,33 @@ class OwnReadingTests(OldCase):
         self.cli("audit", self.config, code=None)
 
 
+class PartTests(OldCase):
+    """The old words were found once, and now they are only a part of another number. The list, the finding and the record of the place give one answer."""
+
+    def test_a_number_that_became_longer(self):
+        said, now, claims, findings = "A return costs 4", "A return costs 40 EUR.", *rows()
+        self.archive = write(self.base / "short", [{**claims[1], "claim": said}], findings[1:2])
+        self.bring()
+        self.check()
+        self.assertEqual((self.seen("F-2")["earlier"]["became"], self.seen("F-2")["sides"][0]["found"]), ("unread", "resolved"))  # “EUR” stands behind it now.
+        self.write("help/en/returns.md", PAGES["help/en/returns.md"].replace(NOW["F-2"], now))
+        self.check()
+        piece = self.seen("F-2")
+        self.assertEqual((piece["earlier"]["became"], piece["sides"][0]["today"]["text"], piece["sides"][0]["found"]), ("changed", now, "missing"))
+        self.assertIn("remove", piece["answers"])
+
+    def test_evidence_that_somebody_named(self):
+        self.bring()
+        claim = self.seen("F-2")["claim"]
+        self.cli("review", "link", self.config, claim, "--source", "policy", "--path", "rules.md", "--quote", "A return costs 4", "--at", "line 5", "--question", "obligation", "--reason", "It stands there", "--actor", "Rana")
+        self.check()
+        read = lambda: [x["side"]["read"] for x in self.result("review", "show", self.config, claim, code=None)["links"]]  # noqa: E731
+        self.assertEqual(read(), ["resolved"])
+        self.write("policy/rules.md", PAGES["policy/rules.md"].replace("costs 4 EUR", "costs 40 EUR"))
+        self.check()
+        self.assertEqual(read(), ["missing"])
+
+
 class LongerTests(OldCase):
     """The correction added a condition, so the page still has all the old words."""
 

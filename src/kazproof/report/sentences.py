@@ -111,6 +111,7 @@ REFUSALS = {
     "{id} has evidence and decisions, it cannot become {word}": "لهذه العبارة أدلة وقرارات، فلا يمكن تصنيفها هكذا: {1}.",
     "{id} compares two whole pages and has no other evidence. Describe a deliberate difference with [[sites.omissions]] or [[translations.exceptions]] in the project file":
         "تُقارن هنا صفحتان كاملتان، ولا يمكن ربط دليل آخر. إن كان الاختلاف مقصودًا، فاذكره في إعدادات المشروع.",
+    "{path}: {n} places match: {list}. Name one with --at, as kazproof read shows it, or longer words": "ترد هذه الكلمات في {0} أكثر من مرة. عدد المواضع {1}، وهي: {2}. اختر أحدها مما قُرئ، أو اكتب كلمات أطول.",
     "unknown source {x}, configured sources are {x}": "لا يوجد مصدر باسم «{0}». مصادر المشروع: {1}",
     "nothing was captured from {x}, run kazproof snapshot first": "لم يُقرأ شيء من المصدر «{0}». ابدأ الفحص أولًا.",
     "{id} is corrected and waits for its verification. Use kazproof fix verify, or kazproof review withdraw if it was never wrong": "صُحّحت {0} وتنتظر التحقق. تحقق من التصحيح، أو اسحب الملاحظة إن لم تكن خطأً أصلًا.",
