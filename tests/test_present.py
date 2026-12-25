@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -197,9 +198,7 @@ class WordingTests(OldCase):
         self.assertEqual(self.became("A desk is sent within 9 days.", page, name="en/desk.docx", line=2), ("changed", "A desk is sent within 8 days."))
 
 
-class ClosingTests(OldCase):
-    """A sentence that was corrected before anybody imported the audit. No capture shows the mistake, so only people can bring such a finding to its end, and one of them did not write the correction."""
-
+class SettlingCase(OldCase):
     def setUp(self):
         super().setUp()
         self.bring()
@@ -210,6 +209,10 @@ class ClosingTests(OldCase):
 
     def status(self, number: str) -> str:
         return next(x["status"] for x in self.earlier()["findings"] if x["number"] == number)
+
+
+class ClosingTests(SettlingCase):
+    """A sentence that was corrected before anybody imported the audit. No capture shows the mistake, so only people can bring such a finding to its end, and one of them did not write the correction."""
 
     def test_people_bring_it_to_its_end(self):
         cause = self.confirmed("F-2")
@@ -252,6 +255,114 @@ class ClosingTests(OldCase):
         self.cli("fix", "verify", self.config, cause, "--actor", "Rana", "--reason", "Read it", code=2)
         self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
         self.assertEqual(self.status("F-5"), "closed")
+
+
+class ReturningTests(SettlingCase):
+    """People settled that a sentence was gone, and later it stands on its page again. The finding goes back to a person with its history, wherever it is told."""
+
+    AGAIN = "The statement stands on its page again."
+
+    def back(self, number: str, beside: str = "") -> None:
+        """The old sentence takes the place of the new one, or stands beside it."""
+        name, now = f"help/{SAID[number][0]}", NOW.get(number, BESIDE)
+        self.write(name, PAGES[name].replace(now, f"{beside}{SAID[number][3]}"))
+
+    def open_again(self, number: str, *history: str) -> None:
+        found = next(x for x in self.earlier()["findings"] if x["number"] == number)
+        self.assertEqual((found["became"], found["status"], found["state"], found["reason"]), ("stands", "open", "waiting", self.AGAIN))
+        piece = self.seen(number)
+        self.assertEqual((piece["status"], piece["state"], piece["sides"][0]["text"], piece["sides"][0]["found"]), ("open", "waiting", SAID[number][3], "resolved"))
+        self.assertIn("confirm", piece["answers"])
+        told = [x["now"]["status"] for x in piece["history"] if x["about"] == "finding" and "status" in x["now"]]
+        self.assertEqual(tuple(told), ("open", *history))
+        self.assertIn(self.of(number), [x["id"] for x in self.result("review", "search", self.config, "--kind", "finding", "--state", "waiting", code=None)["items"]])
+        row = next(x for x in self.result("report", self.config, code=None)["report"]["findings"] if x["id"] == self.of(number))
+        self.assertEqual((row["status"], row["reason"]), ("open", self.AGAIN))
+        out = Path(tempfile.mkdtemp(dir=self.base))
+        self.cli("report", self.config, "--output", out, "--format", "html", "--format", "markdown", "--in", "en", "--in", "ar", code=None)
+        for language, words in (("en", self.AGAIN), ("ar", "عادت العبارة إلى صفحتها.")):
+            for form in ("html", "md"):
+                self.assertTrue(any(words in x.read_text(encoding="utf-8") for x in out.rglob(f"*{language}.{form}")), (language, form, sorted(x.name for x in out.iterdir())))
+        self.assertEqual(self.result("workspace", "check", self.config)["problems"], [])
+
+    def removed(self) -> None:
+        self.cli("review", "remove", self.config, self.seen("F-5")["place"], "--reason", "It is gone", "--actor", "Rana")
+
+    def closed(self, number: str) -> str:
+        cause = self.confirmed(number)
+        self.cli("fix", "applied", self.config, cause, "--actor", "Rana", code=None)
+        if number != "F-5":
+            self.cli("review", "decide", self.config, self.seen(number)["decision"], "--verdict", "supported", "--reason", "Both say the same", "--actor", "Kim", code=None)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertEqual(self.status(number), "closed")
+        return cause
+
+    def test_after_the_removal_was_confirmed(self):
+        for command in ("audit", "watch"):
+            with self.subTest(command):
+                self.anew()
+                self.removed()
+                self.cli(command, self.config, code=None)
+                self.assertEqual(self.status("F-5"), "awaiting_verification")  # Nothing came back, so nothing opens.
+                self.back("F-5")
+                self.cli(command, self.config, code=None)
+                self.open_again("F-5", "awaiting_verification", "open")
+                self.cli(command, self.config, code=None)
+                self.open_again("F-5", "awaiting_verification", "open")
+
+    def anew(self) -> None:
+        shutil.rmtree(self.base / ".kazproof")
+        for name, text in PAGES.items():
+            self.write(name, text)
+        self.cli("init", self.config)
+        self.check()
+        self.bring()
+        self.check()
+
+    def test_after_it_was_closed(self):
+        self.removed()
+        cause = self.closed("F-5")
+        self.back("F-5")
+        self.check()
+        self.open_again("F-5", "closed", "awaiting_verification", "open")
+        told = self.result("group", "list", self.config, code=None)["causes"]
+        self.assertEqual([(x["status"], x["fixes"][0].split()[-1]) for x in told if x["id"] == cause], [("confirmed", "reopened")])
+        # It can come to its end once more.
+        self.write("help/en/delivery.md", PAGES["help/en/delivery.md"])
+        self.check()
+        self.assertEqual(self.status("F-5"), "awaiting_verification")
+
+    def test_after_other_words_had_taken_its_place(self):
+        for beside in ("", f"{NOW['F-2']}\n\n"):
+            with self.subTest(beside=beside):
+                self.anew()
+                self.closed("F-2")
+                self.back("F-2", beside)
+                self.check()
+                self.assertEqual((self.status("F-2"), self.seen("F-2")["sides"][0]["text"]), ("open", SAID["F-2"][3]))
+                self.assertEqual([x["text"] for x in self.result("review", "list", self.config, code=None)["items"] if x["kind"] == "recheck"], [SAID["F-2"][3]])
+                self.assertIn("nobody has looked at the evidence", self.cli("review", "withdraw", self.config, self.of("F-2"), "--reason", "It was right", "--actor", "Rana", code=2) + self.stderr)  # Kim read other words.
+
+    def test_what_did_not_come_back_stays_settled(self):
+        self.removed()
+        self.closed("F-2")
+        for text in (f"# Delivery\n\nNobody says that {SAID['F-5'][3]}\n", f"# Delivery\n\n{SAID['F-5'][3].replace('hall', 'house')}\n"):
+            self.write("help/en/delivery.md", text)
+            self.check()
+            self.assertEqual((self.status("F-5"), self.status("F-2")), ("awaiting_verification", "closed"))
+
+    def test_what_a_person_confirmed_holds_while_the_page_says_the_same(self):
+        """Without its full stop the exact sentence is missing, although the page still says nearly the same. Somebody confirmed that, and only the exact words are news."""
+        said, page = SAID["F-1"][3], PAGES["help/en/returns.md"]
+        shorter = page.replace(said, said.rstrip("."))
+        self.write("help/en/returns.md", shorter)
+        self.check()
+        self.cli("review", "remove", self.config, self.seen("F-1")["place"], "--reason", "It is gone", "--actor", "Rana")
+        for text, status in ((shorter + "\nWe answer fast.\n", "awaiting_verification"), (page + "\nWe answer fast.\n", "open")):
+            with self.subTest(status):
+                self.write("help/en/returns.md", text)
+                self.check()
+                self.assertEqual(self.status("F-1"), status)
 
 
 class OwnReadingTests(OldCase):

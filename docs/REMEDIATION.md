@@ -81,7 +81,7 @@ Published pages and other languages that no longer agree with the new words beco
 
 `--inspected PLACE` names a place that you read yourself because no rule can judge it. It never overrules a rule or a failed control, and the receipt counts these places.
 
-A verified correction has two receipts, one for the new state and one for the former one, with the revisions, the number of places and the answer for each of them. If the mistake comes back later, the next audit opens the finding, the cause and the correction again. The former receipts stay.
+A verified correction has two receipts, one for the new state and one for the former one, with the revisions, the number of places and the answer for each of them. If the mistake comes back later, the next audit opens the finding, the cause and the correction again. The former receipts stay. The same happens if a sentence that was removed or corrected stands on its page again, also a sentence of an earlier audit. An answer about the words that had taken its place says nothing about it, so a person looks at it again.
 
 ## Approve the result
 

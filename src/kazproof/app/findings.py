@@ -160,7 +160,7 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
         keep = {k: getattr(found, k) for k in ("severity", "impact")} if not reopened or found.severity != "Medium" else {}
         return replace(found, status="open" if reopened else found.status, reason="The evidence contradicts the statement again." if reopened else "" if _noted(found) else found.reason,
                        **{**fields, **keep, **_said(found)})
-    if waits and decision.verdict in ("supported", "partial"):
+    if waits and item.state != "stale" and decision.verdict in ("supported", "partial"):
         return replace(found, status="awaiting_verification", reason="The newest evidence no longer contradicts the statement.",
                        extra={"key": decision.dependency_key, **_kept(found)})
     return None
@@ -187,7 +187,7 @@ def _settled(store: Store, ident: str, now: Mapping[str, Assessment]) -> bool:
     """Whether a decision no longer says that something is wrong."""
     decision = answer(store, ident)
     if (item := now.get(decision.id)) is not None:
-        return item.state == "gone" or item.decision.method == WITHDRAWN or item.decision.verdict in ("supported", "partial")
+        return item.state == "gone" or item.state != "stale" and (item.decision.method == WITHDRAWN or item.decision.verdict in ("supported", "partial"))  # A stale answer was about other words or other evidence.
     place = store.get(r.split_ref(decision.occurrence)[0])
     return place.state == "removed" or place.status == "missing" or decision.method == WITHDRAWN or decision.verdict in ("supported", "partial")
 

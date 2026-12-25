@@ -302,6 +302,7 @@ REASONS = {
     "Approved a baseline as clean": "اعتُمدت حالة ولا شيء مفتوح فيها", "Approved a baseline as exceptions": "اعتُمدت حالة مع استثناءات", "Approved a baseline as provisional": "اعتُمدت حالة مؤقتًا",
     "Recorded {name}": "سُجّلت محتويات «{0}»", "Imported {name}": "استُورد «{0}»", "Imported {name} again with other sources": "استُورد «{0}» من جديد بمصادر أخرى", "Executed {name}": "شُغّل المثال «{0}»", "Created by {x}": "أنشأه {0}", "The state of {name}": "حالة {0}",
     "Requests that were interrupted": "طلبات انقطعت", "Suggestions about a former state": "اقتراحات تخص نصًا سابقًا", "Asks {name}": "سُئل «{0}»", "Not shown to {name}": "لم يُعرض على «{0}»",
+    "The statement stands on its page again.": "عادت العبارة إلى صفحتها.", "Statements that stand on their page again": "عبارات عادت إلى صفحاتها",
     "The evidence contradicts the statement again.": "عادت الأدلة تخالف العبارة.", "The newest evidence no longer contradicts the statement.": "لم تعد أحدث الأدلة تخالف العبارة.",
     "It was {state} until {day}. {said}": "كانت حالتها حتى {1}: {0}. {2}", "All findings are settled: {counts}.": "حُسمت جميع الملاحظات.", "Split. {said}": "قُسّم السبب المشترك. {0}", "Merged into {id}. {said}": "دُمج في سبب مشترك آخر. {1}",
     "A person decided that the page is right.": "قرر شخص أن الصفحة صحيحة.", "The page no longer has this difference.": "لم يعد هذا الاختلاف موجودًا في الصفحة.",
