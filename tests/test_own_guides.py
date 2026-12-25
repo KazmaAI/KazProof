@@ -3,14 +3,17 @@ from __future__ import annotations
 
 import argparse
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 from datetime import timedelta
 import io
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests"), str(ROOT / "tools")]
@@ -90,7 +93,33 @@ class AuditTests(unittest.TestCase):
 
 class PageTests(unittest.TestCase):
     def test_the_list_of_commands_is_current(self):
-        self.assertEqual((ROOT / "docs/COMMANDS.md").read_text(encoding="utf-8"), reference.page(), "run python tools/commands.py")
+        for edition in (reference.ENGLISH, reference.ARABIC):
+            with self.subTest(edition.name):
+                self.assertEqual(edition.page.read_text(encoding="utf-8"), reference.page(edition), "run python tools/commands.py")
+
+    def test_every_sentence_of_the_list_has_an_arabic_one(self):
+        """The table holds what the program says now, each sentence once, with the same options and numbers."""
+        told, said = reference.sentences(), reference.ARABIC.sentences
+        self.assertGreater(len(told), 400)
+        self.assertEqual([x for x in told if x not in said], [], "write them in tools/commands.ar.json")
+        self.assertEqual([x for x in said if x not in told], [], "the program no longer says this")
+        for english, arabic in said.items():
+            with self.subTest(english):
+                self.assertRegex(arabic, "[\u0621-\u064a]")
+                for pattern in (r"--[a-z][\w-]*", r"\d+"):
+                    self.assertEqual(sorted(set(re.findall(pattern, english))), sorted(set(re.findall(pattern, arabic))))
+
+    def test_a_sentence_without_arabic_stops_the_tool(self):
+        first, *others = reference.ARABIC.sentences.items()
+        with mock.patch.object(reference, "ARABIC", replace(reference.ARABIC, sentences=dict(others))), mock.patch.object(sys, "argv", ["commands.py", "--check"]):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(reference.main(), 1)
+        self.assertEqual(out.getvalue(), f"no Arabic in commands.ar.json: {first[0]}\n")
+
+    def test_options_stand_in_code_once(self):
+        for text, shown in (("With --a", "With `--a`"), ("`x --a` and --b-c | d", "`x --a` and `--b-c` \\| d"), ("100%% of `--a`", "100% of `--a`")):
+            self.assertEqual(reference._cell(text), shown)
 
     def test_the_list_is_the_same_with_every_python(self):
         """Python 3.11 calls an argument required that may be missing."""

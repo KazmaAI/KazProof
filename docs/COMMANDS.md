@@ -1,5 +1,7 @@
 # Every command
 
+[هذا الدليل بالعربية](COMMANDS.ar.md)
+
 This page lists the commands of KazProof with all of their options. It is written from the program, so it belongs to exactly this version. `kazproof COMMAND --help` shows the same in the terminal. What the commands are for stands in the [guides](README.md).
 
 In the first line of each command, `[…]` is optional and `…` can be repeated. `CONFIG` is the project file, usually `project.toml`. If the last column of a table is empty, the meaning says what happens without the option. Three options mean the same everywhere and are not explained again:

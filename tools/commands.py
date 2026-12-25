@@ -1,12 +1,16 @@
-"""Write docs/COMMANDS.md, the list of every command and option, from the program itself.
+"""Write docs/COMMANDS.md and docs/COMMANDS.ar.md, the list of every command and option, from the program itself.
 
-    python tools/commands.py          write the page
-    python tools/commands.py --check  exit with 1 if the page is not current
+    python tools/commands.py          write both pages
+    python tools/commands.py --check  exit with 1 if a page is not current
+
+The program speaks English. `commands.ar.json` beside this file has the Arabic for each of its sentences.
 """
 from __future__ import annotations
 
 import argparse
 from collections.abc import Iterator
+from dataclasses import dataclass, field
+import json
 from pathlib import Path
 import re
 import sys
@@ -16,8 +20,33 @@ sys.path[:0] = [str(ROOT / "src")]
 
 from kazproof.interfaces.cli import parser  # noqa: E402
 
-PAGE = ROOT / "docs/COMMANDS.md"
-HEAD = """# Every command
+SENTENCES = ROOT / "tools/commands.ar.json"
+COMMON = ("--json", "--state-dir", "--help")
+
+
+@dataclass(frozen=True)
+class Edition:
+    """The page in one language: its own words, and those for the sentences of the program."""
+    name: str
+    head: str
+    contents: str
+    single: str
+    comma: str
+    columns: str
+    allowed: str
+    required: str
+    off: str
+    none: str
+    sentences: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def page(self) -> Path:
+        return ROOT / "docs" / self.name
+
+
+ENGLISH = Edition("COMMANDS.md", """# Every command
+
+[هذا الدليل بالعربية](COMMANDS.ar.md)
 
 This page lists the commands of KazProof with all of their options. It is written from the program, so it belongs to exactly this version. `kazproof COMMAND --help` shows the same in the terminal. What the commands are for stands in the [guides](README.md).
 
@@ -28,26 +57,53 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 | `--json` | Return the full result as JSON |
 | `--state-dir PATH` | Keep or look for the state in this folder instead of the one of the project. The path is absolute |
 | `--help` | Show the command with its options |
-"""
-COMMON = ("--json", "--state-dir", "--help")
+""", "Contents", "Single commands", ", ", "Argument or option | Meaning | Default", "Allowed", "required", "off", "none")
+ARABIC = Edition("COMMANDS.ar.md", """# كل الأوامر
+
+[This guide in English](COMMANDS.md)
+
+تذكر هذه الصفحة أوامر KazProof مع كل خياراتها. وهي مكتوبة من البرنامج نفسه، ولذلك تخص هذا الإصدار تمامًا. ويعرض `kazproof COMMAND --help` الشيء نفسه في الطرفية، بالإنجليزية. أما الغرض من الأوامر فتشرحه [الأدلة](README.ar.md).
+
+في السطر الأول من كل أمر يكون ما بين `[…]` اختياريًا، ويمكن تكرار ما بعده `…`. و`CONFIG` هو ملف المشروع، واسمه عادةً `project.toml`. وإذا كان آخر عمود في الجدول فارغًا، يقول المعنى ما الذي يحدث بدون الخيار. وهناك ثلاثة خيارات لها المعنى نفسه في كل مكان، ولا تُشرح مرة أخرى:
+
+| الخيار | معناه |
+| --- | --- |
+| `--json` | اعرض النتيجة الكاملة بصيغة JSON |
+| `--state-dir PATH` | احفظ البيانات في هذا المجلد أو ابحث عنها فيه، بدلًا من مجلد المشروع. ويُكتب المسار كاملًا |
+| `--help` | اعرض الأمر مع خياراته، بالإنجليزية |
+""", "المحتويات", "أوامر مفردة", "، ", "القيمة أو الخيار | المعنى | الافتراضي", "القيم المسموح بها", "لازم", "متوقف", "لا شيء",
+                 json.loads(SENTENCES.read_text(encoding="utf-8")))
 
 
 def main() -> int:
-    options = argparse.ArgumentParser(description="Write docs/COMMANDS.md from the program.")
-    options.add_argument("--check", action="store_true", help="only say whether the page is current")
-    wanted = page()
-    if options.parse_args().check:
-        current = PAGE.is_file() and PAGE.read_text(encoding="utf-8") == wanted
-        print(f"{PAGE.relative_to(ROOT).as_posix()} is {'current' if current else 'not current, run python tools/commands.py'}")
-        return int(not current)
-    PAGE.write_text(wanted, encoding="utf-8", newline="\n")
-    print(f"wrote {PAGE.relative_to(ROOT).as_posix()}")
-    return 0
+    options = argparse.ArgumentParser(description="Write docs/COMMANDS.md and docs/COMMANDS.ar.md from the program.")
+    options.add_argument("--check", action="store_true", help="only say whether the pages are current")
+    check, code = options.parse_args().check, 0
+    if lacking := [x for x in sentences() if x not in ARABIC.sentences]:
+        print(*(f"no Arabic in {SENTENCES.name}: {x}" for x in lacking), sep="\n")
+        return 1
+    for edition in (ENGLISH, ARABIC):
+        wanted, shown = page(edition), edition.page.relative_to(ROOT).as_posix()
+        if check:
+            current = edition.page.is_file() and edition.page.read_text(encoding="utf-8") == wanted
+            print(f"{shown} is {'current' if current else 'not current, run python tools/commands.py'}")
+            code |= not current
+        else:
+            edition.page.write_text(wanted, encoding="utf-8", newline="\n")
+            print(f"wrote {shown}")
+    return code
 
 
-def page() -> str:
+def page(edition: Edition = ENGLISH) -> str:
     found = list(commands(parser()))
-    return HEAD + "\n".join(["", "## Contents", "", *_contents([name for name, _, _ in found])]) + "\n" + "".join(_section(name, text, command) for name, text, command in found)
+    contents = _contents([name for name, _, _ in found], edition)
+    return edition.head + "\n".join(["", f"## {edition.contents}", "", *contents]) + "\n" + "".join(_section(name, text, command, edition) for name, text, command in found)
+
+
+def sentences() -> list[str]:
+    """Everything that the page takes from the program and that has to be said in Arabic too, in its order."""
+    told = ((text, *(a.help or "" for a in _rows(command))) for _, text, command in commands(parser()))
+    return list(dict.fromkeys(_sentence(text) for texts in told for text in texts))
 
 
 def commands(command: argparse.ArgumentParser, name: str = "kazproof", text: str = "") -> Iterator[tuple[str, str, argparse.ArgumentParser]]:
@@ -61,14 +117,14 @@ def commands(command: argparse.ArgumentParser, name: str = "kazproof", text: str
             yield from commands(inner, f"{name} {word}", told.get(word, ""))
 
 
-def _contents(names: list[str]) -> Iterator[str]:
+def _contents(names: list[str], edition: Edition) -> Iterator[str]:
     """One line for each group of commands, and one for those that stand alone."""
     groups: dict[str, list[str]] = {}
     for name in names:
         _, first, *rest = name.split()
         groups.setdefault(first if rest else "", []).append(f"[{' '.join(rest) or first}](#{name.replace(' ', '-')})")
     for group, links in groups.items():
-        yield f"- {f'`{group}`' if group else 'Single commands'}: {', '.join(links)}"
+        yield f"- {f'`{group}`' if group else edition.single}: {edition.comma.join(links)}"
 
 
 def takes(action: argparse.Action) -> str:
@@ -104,28 +160,35 @@ def _word(action: argparse.Action, required: bool) -> str:
     return word if required else f"[{word}]"
 
 
-def _section(name: str, text: str, command: argparse.ArgumentParser) -> str:
-    lines = ["", f"## {name}", "", _sentence(text), "", "```sh", _usage(name, command), "```"]
-    rows = [a for a in command._actions if not {*COMMON} & {*a.option_strings}]
-    if rows:
-        lines += ["", "| Argument or option | Meaning | Default |", "| --- | --- | --- |", *(_row(a) for a in rows)]
+def _rows(command: argparse.ArgumentParser) -> list[argparse.Action]:
+    return [a for a in command._actions if not {*COMMON} & {*a.option_strings}]
+
+
+def _section(name: str, text: str, command: argparse.ArgumentParser, edition: Edition) -> str:
+    lines = ["", f"## {name}", "", _said(text, edition), "", "```sh", _usage(name, command), "```"]
+    if rows := _rows(command):
+        lines += ["", f"| {edition.columns} |", "| --- | --- | --- |", *(_row(a, edition) for a in rows)]
     return "\n".join(lines) + "\n"
 
 
-def _row(action: argparse.Action) -> str:
-    names = ", ".join(f"`{n}`" for n in action.option_strings) or f"`{takes(action)}`"
-    allowed = f". Allowed: {', '.join(f'`{c}`' for c in action.choices)}" if action.choices else ""
-    return f"| {names} | {_cell(_sentence(action.help or '') + allowed)} | {_default(action)} |"
+def _row(action: argparse.Action, edition: Edition) -> str:
+    names = edition.comma.join(f"`{n}`" for n in action.option_strings) or f"`{takes(action)}`"
+    allowed = f". {edition.allowed}: {edition.comma.join(f'`{c}`' for c in action.choices)}" if action.choices else ""
+    return f"| {names} | {_cell(_said(action.help or '', edition) + allowed)} | {_default(action, edition)} |"
 
 
-def _default(action: argparse.Action) -> str:
+def _default(action: argparse.Action, edition: Edition = ENGLISH) -> str:
     if action.required and action.nargs not in ("*", "?"):  # Python 3.11 calls an argument required that can be left out
-        return "required"
+        return edition.required
     if action.nargs == 0:
-        return "off"
+        return edition.off
     if action.default in (None, "", [], (), argparse.SUPPRESS):
-        return "" if "efault" in (action.help or "") else "none"
+        return "" if "efault" in (action.help or "") else edition.none
     return f"`{action.default}`"
+
+
+def _said(text: str, edition: Edition) -> str:
+    return edition.sentences.get(_sentence(text), _sentence(text))
 
 
 def _sentence(text: str) -> str:
@@ -133,7 +196,8 @@ def _sentence(text: str) -> str:
 
 
 def _cell(text: str) -> str:
-    return re.sub(r"(?<![\w`-])--[a-z][\w-]*", r"`\g<0>`", text.replace("%%", "%").replace("|", "\\|"))
+    """Options in code, also where the program only writes them, and no sign that would end the cell."""
+    return re.sub(r"`[^`]*`|(?<![\w-])--[a-z][\w-]*", lambda m: m[0] if m[0][0] == "`" else f"`{m[0]}`", text.replace("%%", "%").replace("|", "\\|"))
 
 
 if __name__ == "__main__":
