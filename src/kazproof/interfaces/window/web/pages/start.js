@@ -318,7 +318,7 @@ async function earlier(root, app, id) {
       again();
       look.click();
     };
-    return [state(warning ? "warn" : "ok", t(warning ? "start.fit.few" : "start.fit.most")), el("dl", { class: "facts" }, [["found", statements], ...["changed", "absent", "unmapped", "unread"].filter((k) => found[k]).map((k) => [k, 0])].map(([k, whole]) => el("div", {}, el("dt", {}, t(`start.fit.${k}`)), el("dd", {}, whole ? share(found[k], whole) : app.number(found[k])))),
+    return [state(!warning ? "ok" : proposal || warning !== "changed" ? "warn" : "off", t(warning ? "start.fit.few" : "start.fit.most")), el("dl", { class: "facts" }, [["found", statements], ...["changed", "absent", "unmapped", "unread"].filter((k) => found[k]).map((k) => [k, 0])].map(([k, whole]) => el("div", {}, el("dt", {}, t(`start.fit.${k}`)), el("dd", {}, whole ? share(found[k], whole) : app.number(found[k])))),
       places ? el("div", {}, el("dt", {}, t("start.fit.evidence")), el("dd", {}, share(evidence.found, places))) : null),
     warning && !proposal ? text(t(`start.fit.why.${warning}`)) : null, first ? el("p", { class: "muted" }, t("start.fit.example"), " ", where(first.path)) : null,
     proposal ? el("div", { class: "card start-better" }, head(t("start.fit.better")), el("ul", {}, Object.entries(proposal.all).map(([name, source]) => el("li", {}, name === "documents" || name === "evidence" ? t(`start.import.${name}`) : el("bdi", { dir: "ltr" }, plain(name)), ": ", el("strong", {}, el("bdi", {}, source))))), text(t("start.fit.then", { share: share(proposal.found.found, statements) })), row(primary(t("start.fit.use"), use))) : null];
