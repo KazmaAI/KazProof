@@ -138,6 +138,11 @@ class AwayTests(WindowCase):
                 (place.rmdir if folder else place.unlink)()
                 if there:
                     aside.rename(place)
+        about = self.link(".kazproof/views/0123/shown-to.json")  # Deeper than what every command looks at.
+        for words in (("access", self.config), ("access", self.config, "--clear")):
+            self.cli(*words)
+            self.quiet("a copy for others")
+        self.assertFalse(os.path.lexists(about))
         data = blob.read_bytes()
         blob.unlink()
         self.link(blob.relative_to(self.base).as_posix())
