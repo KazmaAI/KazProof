@@ -17,7 +17,7 @@ from kazproof.interfaces.window import clouds
 from kazproof.interfaces.window.actions import PROJECT, start
 from support import prompts
 from support.browser import CHROME, Browser
-from support.window import WindowCase
+from support.window import WindowCase, judging
 
 WEB = ROOT / "src/kazproof/interfaces/window/web"
 TEXTS = {x: json.loads((WEB / f"texts/agents.{x}.json").read_text(encoding="utf-8")) for x in prompting.LANGUAGES}
@@ -29,6 +29,7 @@ class AgentsCase(WindowCase):
         super().setUp()
         shutil.copytree(ROOT / "examples/backlog", self.base / "old")
         self.config = self.base / "old/project.toml"
+        judging(self.config)
         for words in (["init"], ["audit"]):  # Only a project that was checked can be explained.
             self.home.set(person="Rana")
             cli.pressed(self.home, self.config, [*words, PROJECT])

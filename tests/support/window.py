@@ -23,6 +23,16 @@ def execute(project: Path | None, words: list[str]) -> Outcome:
     return commands.execute(cli.resolve([str(project) if w == PROJECT else w for w in words]))
 
 
+ALONE = "\n# Here the rules decide alone"  # begins the last part of the example projects, which switches the judge off
+
+
+def judging(config: Path) -> None:
+    """An example with the judge on, as every project has it that says nothing about it."""
+    text, found, _ = config.read_text(encoding="utf-8").partition(ALONE)
+    assert found, f"{config} says nothing about the judge"
+    config.write_text(text, encoding="utf-8")
+
+
 class WindowCase(ProjectCase):
     """`self.ask("projects.list")`, `self.job("audit.run", project=…)`, `self.address("/")` for a browser."""
 
