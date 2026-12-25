@@ -337,6 +337,32 @@ class RememberedTests(AgainCase):
                 self.assertNotIn(ident, [x["id"] for x in searching.search(self.config, kinds=["comparison"], limit=200).result["items"]])
         self.compared("after six decisions")
 
+    def test_a_decision_between_two_looks_of_one_page(self):
+        """Another window decides after a page began to ask and before it wrote down for which state its answer holds. The next page has to see that decision."""
+        self.write("docs/en/more.md", "# More\n\n" + "".join(f"Returns in hall {n} are possible within {n + 20} days.\n\n" for n in range(4)))
+        self.ready()
+        pick = lambda kinds: [x["comparison"] for x in self.result("compare", self.config, *(y for k in kinds for y in ("--relation", k)), code=None)["comparisons"]]  # noqa: E731
+        found, agreeing = pick(["conflict"]), pick(comparing.AGREES)
+        searching.search(self.config)
+
+        def meanwhile(real, ident, decided):
+            def asked(*args):
+                came = real(*args)
+                if not decided:
+                    decided.append(ident)
+                    comparing.answer(self.config, [ident], accept=False, reason="x", actor="omar")
+                return came
+            return asked
+        comparing.answer(self.config, [found[0]], accept=False, reason="x", actor="rana")
+        overview.status(self.config)  # It has read this state already.
+        with patch.object(searching, "quick", meanwhile(searching.quick, found[1], [])):
+            searching.search(self.config)
+        self.assertNotIn(found[1], [x["id"] for x in searching.search(self.config, limit=200).result["items"]])
+        self.assertIn(found[2], [x["id"] for x in searching.search(self.config, limit=200).result["items"]])
+        with patch.object(listing, "once", meanwhile(listing.once, agreeing[0], [])):
+            listing.statements(self.config, lacking="agrees")
+        self.compared("two decisions between two looks")
+
     def test_a_list_shows_nothing_that_somebody_altered(self):
         """Lists read only a few fields of each record, and each record is held against its digest as before."""
         self.write("docs/en/p1.md", EN.format(n=1).replace("14", "30"))

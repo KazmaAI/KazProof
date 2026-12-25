@@ -218,7 +218,8 @@ def _words(item: Mapping[str, Any]) -> str:
 
 def all_entries(store: Store, project: Project, moment: str) -> list[Entry]:
     """Kept as long as nothing was written and the rules are the same."""
-    reader, state = quick(store), digest([ENGINE, store.last_event(), inputs(store, project, moment)])
+    reader = quick(store)
+    state = digest([ENGINE, reader.now, inputs(store, project, moment)])  # Not the newest event, because somebody can decide between the two questions. The next page looks again then.
     if reader.kept.get("state") != state:
         found = entries(reader, assessor(store, project, moment) if store.count("proposal") else None)  # Only suggestions of a model have to be compared with the evidence of now.
         reader.keep(state=state, entries=found)

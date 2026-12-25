@@ -367,6 +367,9 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
     with open_store(project) as store:
         claims = {i: (kind, text) for i, kind, text in quick(store).values("claim", "disposition", "text")} if disposition or words else {}
         bare = once(f"lacking {lacking}", store, lambda known: lacks(known, lacking)) if lacking else None
+        beside = comparing.beside(store) if lacking == "agrees" else {}
+        if lacking == "agrees":
+            bare = bare & beside.keys()  # Somebody can answer between these two looks.
 
         def fits(claim: str) -> bool:
             return not claims or disposition in (None, claims[claim][0]) and words in sought(claims[claim][1])
@@ -378,7 +381,6 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
                 open_[place].append(item.wire)
         today = present.newest(store)
         rows = [_statement(store, today, names, store.get(ident), answers.get(ident, []), open_.get(ident, [])) for ident in shown]
-        beside = comparing.beside(store) if lacking == "agrees" else {}
         for row in rows if beside else ():
             pair = beside[row["occurrence"]]
             row["agrees_with"] = {"comparison": pair.id, "confirmed": pair.status == "accepted", **{k: v for k, v in comparing.place(store, pair.governing).items() if k in ("source", "path", "line", "at", "text", "language")}}
