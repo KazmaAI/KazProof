@@ -174,6 +174,7 @@
  "approve.question.undocumented": "Public names that no page explains",
  "approve.question.unread": "Parts that could not be examined",
  "approve.question.gap": "Sources and files that were not captured",
+ "approve.question.unseen": "Files that nobody looked into",
  "approve.question.duty": "Obligations nobody compared with the product",
  "approve.back": "Take back the approval",
  "approve.back.earlier": "Go back to an earlier state",

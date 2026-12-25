@@ -174,6 +174,7 @@
  "approve.question.undocumented": "أسماء عامة لا تشرحها أي صفحة",
  "approve.question.unread": "أجزاء تعذّر فحصها",
  "approve.question.gap": "مصادر وملفات لم تُقرأ",
+ "approve.question.unseen": "ملفات لم ينظر فيها أحد",
  "approve.question.duty": "التزامات لم يقارنها أحد بالمنتج",
  "approve.back": "سحب الاعتماد",
  "approve.back.earlier": "الرجوع إلى حالة سابقة",
