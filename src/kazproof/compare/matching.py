@@ -343,7 +343,8 @@ class Passage:
         for at, word in enumerate(words):
             before, behind = words[at - 1] if at else "", words[at + 1:at + 2]
             noun = pack is english and word not in pack.auxiliaries and (before in _BEFORE_NOUN or at > 0 and verbal[at - 1] and before not in pack.auxiliaries or before not in _BEFORE_VERB and before not in pack.auxiliaries and (verbal[at + 1:at + 2] == [True] or behind in (["that"], ["which"], ["of"])))
-            act = verbal[at] and not noun or word in _DEGREE or pack is english and word.endswith("ly")  # `The export` and `exports are kept`, but `we export`.
+            leads = at == 0 and pack.verb_first and self.form != "cell" and not word.startswith(pack.article) and bool(behind) and any(behind[0].startswith(p) for p in pack.prefixes if p.endswith(pack.article) or p == "لل")  # `أعد الكتاب`
+            act = verbal[at] and not noun or leads or word in _DEGREE or pack is english and word.endswith("ly")  # `The export` and `exports are kept`, but `we export`.
             (acts if act else names).update(concepts(word, self.tag)[0])
         for phrase in (*self.conditions, *self.exceptions):
             names |= concepts(unvalued(phrase, self.tag), self.tag)[0] if phrase not in self.main else set()

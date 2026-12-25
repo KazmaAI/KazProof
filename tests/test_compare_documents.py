@@ -489,6 +489,13 @@ class ChoiceTests(unittest.TestCase):
         cancel = [one("For children, the fee for a blood test in the laboratory is due 12 hours before the appointment.")]
         self.assertNotEqual(getattr(self.relation(cancel, "For children, 6 hours are enough."), "kind", "none"), "conflict", "nobody knows what the 6 hours are for")
 
+    def test_an_arabic_verb_at_the_start_names_nothing(self):
+        """No list has every form of a verb. A word without an article before one with it is one."""
+        rule = one("يُعاد الكتاب خلال 21 يومًا.", tag="ar")
+        for text, expected in (("أعد الكتاب خلال 30 يومًا.", "conflict"), ("أعد المفتاح خلال 30 يومًا.", "unclear")):
+            with self.subTest(text):
+                self.assertEqual(relate(rule, one(text, source="help", tag="ar"), 0.7).kind, expected)
+
     def test_what_a_pronoun_stands_for_is_unknown(self):
         booking = [one("Changing a booking costs $4.")]
         self.assertEqual(self.relation(booking, "Changing a booking costs $10.").kind, "conflict")
