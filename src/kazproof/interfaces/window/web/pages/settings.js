@@ -362,7 +362,7 @@ async function show(root, app, rest = "") {
   root.classList.add("reports");
   root.append(title(app.t("reports.set.title")), tabs(app, part), ...[told(app, part)].filter(Boolean));
   if (file.problem && part !== "text") {
-    root.append(el("section", { class: "card" }, el("p", {}, state("error", app.t("reports.set.damaged"))), program(app, file.problem), muted(app.t("reports.set.damaged.next")), el("div", { class: "row" }, app.parts.primary(app.t("reports.set.damaged.go"), () => app.go(place(app, "text"))))));
+    root.append(await app.damaged(file));
     return;
   }
   if (file.problem) root.append(el("section", { class: "card" }, el("p", {}, state("error", app.t("reports.set.damaged"))), program(app, file.problem)));

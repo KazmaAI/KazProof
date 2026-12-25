@@ -267,7 +267,7 @@ async function overview(root, app) {
   const above = left ? card(state(left.tone, app.t(left.key)), text(app.t(`${left.key}.about`)), left.detail ? told(left.detail) : null) : null;
   root.append(el("h1", {}, app.t("results.title")), above ?? "");
   try { await looking(app, root, async (now) => (await app.ask("results.status", { project, now })).result, draw, { above, same: (found, first) => !sum(found.now.files) && !found.now.not_asked.length && found.next === first.next }); }
-  catch (problem) { root.querySelector(".results-looking").remove(); root.append(broken(app, problem)); return; }
+  catch (problem) { root.querySelector(".results-looking").remove(); root.append(await app.damaged() ?? broken(app, problem)); return; }
   root.append(checks(app, seen));
   if (asked && running !== project && !seen.interrupted?.under_way) act.check(); // Somebody pressed “Check now” on another page.
 }
@@ -313,7 +313,7 @@ async function documents(root, app, asked) {
   if (asked.source) root.append(row(mix(app, "results.filter.source", { source: named(asked.source) }), link(app.t("results.filter.sources"), () => go({ source: "" }))));
   const bare = (x) => JSON.stringify([x.documents, x.total, x.counts]);
   try { await looking(app, root, async (now) => (await app.ask("results.documents", { ...given, now })).result, draw, { enough: (first) => first.workspace && !states.includes("changed"), same: (found, first) => bare(found) === bare(first) }); }
-  catch (problem) { root.querySelector(".results-looking").remove(); root.append(broken(app, problem)); }
+  catch (problem) { root.querySelector(".results-looking").remove(); root.append(await app.damaged() ?? broken(app, problem)); }
 }
 
 // One statement with its place, what was answered and what waits there.
@@ -331,7 +331,7 @@ async function statements(root, app, asked) {
   catch (problem) {
     // Without a check there is nothing to ask for. Everything else that goes wrong is told.
     const begun = await app.ask("results.documents", { project: app.project, limit: 1 }).then(({ result }) => result.workspace, () => true);
-    root.append(begun ? broken(app, problem) : nothing(app));
+    root.append(begun ? await app.damaged() ?? broken(app, problem) : nothing(app));
     return;
   }
   root.append(search(app, "results.search.statements", asked, null, go), el("p", { role: "status" }, counted(app, "results.statements.count", found.total)));
@@ -362,7 +362,7 @@ async function one(root, app, source, path, asked) {
   };
   root.append(back(app.t("results.documents.back"), place.list(app)), el("h1", { class: "results-file" }, named(path)));
   try { await looking(app, root, ask, draw, { enough: (first) => first.documents.length > 0, same: (found, first) => JSON.stringify(found.documents) === JSON.stringify(first.documents) }); }
-  catch (problem) { root.querySelector(".results-looking").remove(); root.append(broken(app, problem)); }
+  catch (problem) { root.querySelector(".results-looking").remove(); root.append(await app.damaged() ?? broken(app, problem)); }
 }
 
 // Everything that was read, loaded when somebody opens it.
