@@ -65,7 +65,7 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 | `revision` | Branch, tag or commit of a `git` source. Only committed content is read | `HEAD` |
 | `max_file_bytes` | Larger files become a gap | 20 MiB |
 | `address`, `start`, `max_pages`, `max_age_days` | Only for the kind `live`, see [below](#published-sites-and-permissions) | |
-| `language`, `locales` | Language of the source, and patterns per language, such as `{ ar = ["**/ar/**"] }`. If nothing names the language of a page and most of its letters belong to another script, the page has a gap `language`. A page without a single letter of its language or of the Latin script has it always, however short it is | first project language |
+| `language`, `locales` | Language of the source, and patterns per language, such as `{ ar = ["**/ar/**"] }`. If nothing names the language of a page and most of its letters belong to another script, the page has a gap `language`. For Arabic it needs at least 20 letters, because Latin names stand in Arabic texts too. A page without a single letter of its language or of the Latin script has it always, however short it is | first project language |
 | `scope`, `effective_from`, `effective_to` | Applicability inherited by everything in the source | unknown |
 | `approval`, `owner`, `readers` | Approval state, responsible person or team, and the people and groups who may read it, see [results for others](#results-for-others) | unstated, none, everybody |
 | `scopes`, `accept_hidden`, `relist_days`, `max_age_days` | Only for the kind `feed`, see [below](#connected-systems) | |
