@@ -459,6 +459,15 @@ class NamedTests(DeskCase):
                 self.assertEqual(self.named(), [(self.SAID, "p[3]")])
                 self.say("unlink", self.place)
 
+    def test_a_long_name_of_a_file_does_not_cut_the_place(self):
+        name = f"{'سياسة الإلغاء والاسترداد ' * 7}rules.docx"
+        self.read(name, self.word(*self.summer))
+        self.link(name, "--quote", self.SAID, "--at", "word/document.xml /body/p[2]")
+        self.read(name, self.word("Only this."))
+        shown = self.show(self.place)
+        self.assertEqual([x["place"] for x in shown["links"]], [f"product/{name} word/document.xml /body/p[2]"])
+        self.assertEqual([x["place"] for x in shown["history"] if x["about"] == "binding"], [f"product/{name} word/document.xml /body/p[2]"])
+
     def test_the_same_name_for_another_place(self):
         """The evidence that was named first went on with its words. Whoever names the place now means what stands there now."""
         self.read("rules.docx", self.word(*self.summer))
