@@ -9,6 +9,7 @@ const TROUBLE = ["refused", "partly", "unknown"];
 const TONES = { refused: "error", partly: "warn", unknown: "warn", waiting: "off", read: "ok", other: "off", "left-out": "off" };
 const GRADES = { Critical: "critical", High: "high", Medium: "medium" };
 const WHY = ["unreadable", "too_large", "link", "unavailable", "pointer", "submodule", "changed_while_reading", "malformed", "unsupported", "excluded", "not_permitted", "limit", "too_many_files", "unrecognized", "missing", "source_unavailable", "missing_revision", "left_out", "denied", "incomplete_sync", "too_old", "withheld", "unsafe_path", "unrendered", "negotiated", "query", "recognition", "connector", "language"];
+const ASIDE = ["archived", "draft", "ended"]; // why a document does not count
 const SHOWS = { finding: "finding", comparison: "difference" };
 const REASONS = ["agreeing", "unlinked", "undecided", "unfound", "undocumented"];
 const VERDICTS = ["supported", "contradicted", "partial", "conflict", "insufficient", "out_of_scope"];
@@ -218,12 +219,13 @@ function unread(app, seen) {
   return card(head(app.t("results.missed")), ...parts);
 }
 
-// Documents in a folder that decides which say themselves that they are replaced or a draft. The program names them if it knows any.
+// Documents that hold no more or not yet, by their own words, their date or a later edition. The program names them if it knows any, those first that would decide otherwise.
 function aside(app, seen) {
   const all = Array.isArray(seen.aside) ? seen.aside : [];
   if (!all.length) return null;
-  return card(head(app.t("results.aside")), text(app.t("results.aside.about")), list(all.slice(0, SHOWN).map((x) => to(file(x), place.file(app, x))), "lines"),
-    all.length > SHOWN ? details(counted(app, "results.more", all.length - SHOWN), list(all.slice(SHOWN).map((x) => to(file(x), place.file(app, x))), "lines")) : null, muted(app.t("results.aside.change")), row(to(app.t("results.aside.sources"), place.sources(app))));
+  const one = (x) => [x.governs ? [tag(app.t("results.decides.not"), "medium"), " "] : null, to(file(x), place.file(app, x)), ASIDE.includes(x.state) ? el("span", { class: "muted" }, " · ", app.t(`results.aside.${x.state}`)) : null, x.told ? quote(x.told) : null];
+  return card(head(app.t("results.aside")), text(app.t("results.aside.about")), list(all.slice(0, SHOWN).map(one), "lines"),
+    all.length > SHOWN ? details(counted(app, "results.more", all.length - SHOWN), list(all.slice(SHOWN).map(one), "lines")) : null, muted(app.t("results.aside.change")), row(to(app.t("results.aside.sources"), place.sources(app))));
 }
 
 function sources(app, seen) {

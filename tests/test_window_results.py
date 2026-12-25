@@ -22,6 +22,7 @@ from kazproof.domain import records as r
 from kazproof.domain.errors import InvalidInput
 from kazproof.interfaces.window.actions import results
 from kazproof.project import doctor
+from kazproof.report.places import split
 from kazproof.sources.feed import INCOMPLETE, WITHHELD
 from kazproof.sources.files import plain_file
 from kazproof.sources.transcripts import UNRECOGNIZED
@@ -893,12 +894,13 @@ class PageTests(ResultCase):
         """Documents that say themselves that they are replaced, and the closest sentence of a document that decides. Nothing stands there without them."""
         self.write("help/en/more.md", "# More\n\nThe reading room has 12 seats.\n\nOur cat sleeps on the counter.\n")
         self.check()
-        near = {"source": "policy", "path": "lending.md", "line": 5, "at": ":5", "language": "en", "text": "The hall offers room for 15 readers."}
+        near = {"source": "policy", "path": "lending.md", "line": 5, "at": "page 3 box 72 60 118 72", "language": "en", "text": "The hall offers room for 15 readers.", "score": "0.41"}
+        aside = [{"source": "policy", "path": "lending-2019.md", "state": "archived", "told": "Replaced by the edition of March 2026.", "governs": True}, {"source": "help", "path": "en/loans.md", "state": "draft", "told": "", "governs": False}]
         whole, listed = overview.status, listing.statements
 
         def status(*given, **more):
             told = whole(*given, **more)
-            return replace(told, result={**told.result, "aside": [{"source": "policy", "path": "lending-2019.md"}]})
+            return replace(told, result={**told.result, "aside": aside})
 
         def statements(*given, **more):
             told = listed(*given, **more)
@@ -919,8 +921,12 @@ class PageTests(ResultCase):
                 self.visit("", anew=True)
                 self.assertIn(texts["results.aside.about"], self.page.text("main"))
                 self.assertIn("policy/lending-2019.md", self.page.text("main"))
+                rows = self.page.js(f"[...document.querySelectorAll('.card')].find((x) => x.innerText.includes({json.dumps(texts['results.aside.about'])})).innerText")
+                for part in (texts["results.aside.archived"], "Replaced by the edition of March 2026.", texts["results.aside.draft"]):
+                    self.assertIn(part, rows)
+                self.assertEqual(rows.count(texts["results.decides.not"]), 1, "only one of them would decide")
                 self.visit("/review/evidence/evidence")
-                for part in (texts["review.lack.closest"], near["text"], texts["review.lack.closest.about"], "policy/lending.md"):
+                for part in (texts["review.lack.closest"], near["text"], texts["review.lack.closest.about"], "policy/lending.md", split(near["at"], language)[1]):
                     self.assertIn(part, self.page.text("main"))
                 self.assertEqual(self.page.js("document.querySelectorAll('.review-near').length"), 1)
 
@@ -933,7 +939,7 @@ class PageTests(ResultCase):
           return found; })()""")
         squash = lambda x: " ".join(re.sub(r"<[^>]*>|[#*`\[\]…]", " ", x).split())  # noqa: E731
         written = squash(" ".join(p.read_text(encoding="utf-8", errors="replace") for p in self.base.rglob("*") if p.suffix in (".md", ".toml", ".html") and ".kazproof" not in p.parts))
-        return [x for x in texts if re.search(r"[A-Za-z]{2,}(?:[ ,]+[A-Za-z]{2,}){2}|\\b(?:line|page|paragraph) \\d", bare := re.sub(r"[\u2066\u2068][^\u2069]*\u2069", " ", x)) and squash(bare) not in written]
+        return [x for x in texts if re.search(r"[A-Za-z]{2,}(?:[ ,]+[A-Za-z]{2,}){2}|\b(?:line|page|paragraph) \d", bare := re.sub(r"[\u2066\u2068][^\u2069]*\u2069", " ", x)) and squash(bare) not in written]
 
     def test_no_sentence_of_the_program_is_english_in_the_arabic_window(self):
         """On every page and piece. Only what is marked as the exact words of the program can be English."""
