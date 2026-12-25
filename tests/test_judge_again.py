@@ -1,17 +1,21 @@
 """Small slips of a judge cost no verdict that has a proof, and a permitted model is asked once more for what could not be stored."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 import re
 import sys
+import threading
+import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import judge_fields
+from kazproof.app import judge_fields, judge_run
+from kazproof.app.waiting import stoppable
 from kazproof.assist.contract import Reply
+from kazproof.interfaces import cli
 from support import models
 import test_judge_across
 from test_judge_across import AcrossCase, FREE, PAID
@@ -170,6 +174,19 @@ class AgainTests(JobCase):
     def test_a_limit_of_one_page_still_has_its_second_request(self):
         fake = models.Fake(lambda request: self.slips(request, self.BAD))
         self.assertEqual((self.go(fake, "--jobs", "1", "--limit", "1")["requests"], len(self.second(fake))), (2, 1))
+
+    def test_after_a_stop_nothing_is_asked_once_more(self):
+        permit, stop = self.permit(), threading.Event()
+
+        def answer(request):
+            stop.set()
+            time.sleep(0.5)  # The answer comes while the run ends.
+            return self.slips(request, self.BAD)
+        fake = models.Fake(answer)
+        with patch.object(judge_run, "provider_for", return_value=fake), stoppable(stop.is_set):
+            self.assertNotEqual(cli.main(["judge", "run", str(self.config), "--permissions", str(permit), "--jobs", "1"]), 0)
+        self.assertEqual((len(fake.requests), self.second(fake)), (1, []))
+        self.assertGreater(self.status()["judged"], 0)  # The rest of that answer is kept.
 
     def test_no_answer_brings_no_second_request(self):
         fake = models.Fake(lambda request: Reply("answered", text="no idea") if "30 days" in request.material else self.undecided(request))

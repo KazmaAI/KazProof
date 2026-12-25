@@ -20,7 +20,7 @@ from .starting import _stands, _straight, without
 from .workspace import made, open_store
 
 PURPOSE = "judge"
-REQUESTS, MOST = 200, 10_000  # one for each page, a second one for some pages with code, and one for all pages together
+REQUESTS, MOST = 200, 10_000  # one for each page, a second one for some pages with code, one more for a page with a refused answer, and one for all pages together
 DAYS = 90  # until a permission ends by itself, if nobody names a day
 SECONDS, ANSWER = 540, 32_000  # for one answer. What a model thinks counts as part of it
 INPUT, OUTPUT = 40_000, 32_000  # tokens for each request, on average
