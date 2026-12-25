@@ -8,8 +8,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.evidence.resolve import resolve
+from kazproof.evidence.resolve import resolve, wording
 from kazproof.extract.align import align, carry
+from kazproof.extract.text import text_digest
 from support.views import follow, selector, view
 
 GUIDE = "# Guide\n\n## Limits\n\nKeep **30** days.\n\n## Other\n\nKeep 30 days.\n"
@@ -91,6 +92,18 @@ class AnchorTests(unittest.TestCase):
                 if observed is not None:
                     self.assertEqual(found.observed, observed)
         self.assertEqual(resolve(selector("receipt", "r.xml", "t.keep"), files).observed["outcome"], "passed")
+
+    def test_a_whole_row_of_a_table(self):
+        """A reader copies a row as one line. Its words are found as such, and its place has all of its cells."""
+        page = "<table><tr><th>Plan</th><th>Price</th></tr><tr><td>Team</td><td><b>24</b> EUR</td></tr><tr><td>Office</td><td>59 EUR</td></tr></table>"
+        for quote, status in (("Team 24 EUR", "resolved"), ("Team | 24 EUR", "resolved"), ("Team: 24 EUR", "resolved"), ("Team 24", "missing"), ("24 EUR Team", "missing"), ("Team 59 EUR", "missing"), ("Team | 24 | EUR", "missing"), ("Team, EUR", "missing"), ("24 EUR", "resolved")):
+            with self.subTest(quote):
+                self.assertEqual(resolve(selector("quote", "a.html", quote=quote), view({"a.html": page})).status, status)
+        before, after = view({"a.html": page}), view({"a.html": f"<p>New.</p>\n{page}"})
+        self.assertEqual([(x.status, x.locator.start_line) for x in follow(selector("quote", "a.html", quote="Team 24 EUR"), before, after)], [("resolved", 1), ("resolved", 2)])
+        self.assertEqual(follow(selector("quote", "a.html", quote="Team 24 EUR"), before, view({"a.html": page.replace("24", "26")}))[1].status, "missing")
+        found = resolve(selector("quote", "a.html", quote="Team | 24 EUR"), before)
+        self.assertEqual([wording(before, found.locator, x) for x in (found.content, text_digest("Team 24 EUR"))], ["Team | 24 EUR", "Team 24 EUR"])
 
     def test_absent_and_repeated_targets(self):
         files = view({"a.md": GUIDE, "a.py": CODE, "a.json": "{", "b.bin": b"\0\1"}, gaps=(("private/", "denied"),))

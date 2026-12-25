@@ -1,8 +1,10 @@
 """One captured snapshot with parsed content, read from the content store only."""
 from __future__ import annotations
 
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 from collections.abc import Callable
+from dataclasses import dataclass
+import re
 from typing import Any
 
 from ..domain.errors import InvalidInput
@@ -11,7 +13,7 @@ from ..extract.catalogs import Messages, read_messages
 from ..extract.documents import DOCUMENTS, FOREIGN, PAGES, read
 from ..extract.html import Page
 from ..extract.python import Module
-from ..extract.regions import Document
+from ..extract.regions import Block, Document
 from ..extract.structured import Malformed, Node, parse
 from ..extract.text import Text, squash
 from ..extract.transcript import Transcript
@@ -19,10 +21,31 @@ from ..sources.manifest import Entry, Manifest
 from .interface import Interface
 
 KEPT = 256
+_BETWEEN = r"(?:\s*[|\u00a6\u00b7\u2022\u203a\u2192]\s*|[:;,\u060c\u061b]\s+|\s+[-\u2013\u2014/]\s+|\s+)+"  # What people and programs write between two cells. A comma or a dash without a space belongs to a number.
 
 
 class Unreadable(InvalidInput):
     """The content is known but this reader cannot interpret it."""
+
+
+@dataclass(frozen=True)
+class Row:
+    """The cells of one row of a table, as somebody reads or copies them together. `blocks` are the numbers of their blocks."""
+
+    start: int
+    end: int
+    cells: tuple[str, ...]
+    blocks: tuple[int, ...]
+    heading: tuple[str, ...] = ()
+
+    @property
+    def text(self) -> str:
+        return " | ".join(self.cells)
+
+    def is_said(self, words: str) -> bool:
+        """Whether these words are this row, whatever stands between its cells. Each cell has to be there as a whole, and in this order. Bars say where a cell ends."""
+        parts = [x for x in re.split("[|\u00a6]", words) if x.strip()]
+        return len(parts) in (1, len(self.cells)) and all(x in words for x in self.cells) and re.fullmatch(rf"[\s|\u00a6]*{_BETWEEN.join(map(re.escape, self.cells))}[\s|\u00a6]*", words) is not None
 
 
 class View:
@@ -143,6 +166,16 @@ class View:
         """Squashed text of each block, or of the whole file, to rule out most places before an exact search."""
         return self._parsed("search", path, lambda: [squash(b.text) for b in self.document(path).blocks] if self.is_document(path)
                             else [squash(self.text(path).text)])
+
+    def rows(self, path: str) -> list[Row]:
+        """The rows of every table of a document, in the order in which they begin."""
+        def build() -> list[Row]:
+            found: dict[tuple[Any, Any], list[tuple[int, Block]]] = defaultdict(list)
+            for number, block in enumerate(self.document(path).blocks):
+                if block.form == "cell" and block.status == "parsed" and "row" in block.attrs and squash(block.text):
+                    found[block.attrs.get("table"), block.attrs["row"]].append((number, block))
+            return [Row(x[0][1].start, max(b.end for _, b in x), tuple(squash(b.text) for _, b in x), tuple(n for n, _ in x), x[0][1].heading) for x in found.values() if len(x) > 1]
+        return self._parsed("rows", path, build) if self.is_document(path) else []
 
     def node(self, path: str) -> Node:
         def build() -> Node:
