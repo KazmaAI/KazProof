@@ -1,6 +1,7 @@
 """Actions of the area `start`: projects and this person, a new check, the folders of this computer, an earlier audit."""
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
 import os
 from pathlib import Path
@@ -86,8 +87,28 @@ def _state(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
         allowed = _allowed(context, project)
     except KazProofError as error:
         allowed, told = None, {**told, "problem": "permissions", "detail": str(error)}
-    told["folders"] = rows = [_row(project, s, allowed) for s in project.sources if s.elsewhere or s.kind in ("files", "html")]
+    names = _called(project, allowed)
+    told["folders"] = rows = [{**_row(project, s, allowed), "name": names[s.id]} for s in project.sources if s.elsewhere or s.kind in ("files", "html")]
     return {**told, "problem": told["problem"] or ("folders" if any(x["problem"] for x in rows) else "")}
+
+
+def _called(project: Project, allowed: Permissions | None) -> dict[str, str]:
+    """What a person calls each source: its folder, which they know, and not the ID, which the program made. Two folders with one name have the ID beside it. This is only for the window, because a report must not hold names of folders of this computer."""
+    found = {s.id: Path(row["path"]).name if (row := _row(project, s, allowed, look=False))["path"] else "" for s in project.sources}
+    alike = Counter(x.casefold() for x in found.values())
+    return {k: k if not x else f"{x} ({k})" if alike[x.casefold()] > 1 and x != k else x for k, x in found.items()}
+
+
+def _names(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Nothing for a project that cannot be read. The page itself tells what is wrong with it."""
+    try:
+        project = load_project(context.config)
+    except KazProofError:
+        return {"names": {}}
+    try:
+        return {"names": _called(project, _allowed(context, project))}
+    except KazProofError:
+        return {"names": _called(project, None)}
 
 
 def _allowed(context: Context, project: Project) -> Permissions | None:
@@ -95,10 +116,10 @@ def _allowed(context: Context, project: Project) -> Permissions | None:
     return load_permissions(place, project.project, context.config.parent) if place else None
 
 
-def _row(project: Project, source: Any, allowed: Permissions | None) -> dict[str, Any]:
+def _row(project: Project, source: Any, allowed: Permissions | None, look: bool = True) -> dict[str, Any]:
     named = {x.source: x.path for x in allowed.folders} if allowed else {}
     path = named.get(source.id) if source.elsewhere else source.root
-    problem = "unnamed" if path is None else found.kind if isinstance(found := starting.reached(path), starting.Obstacle) else ""
+    problem = "" if not look else "unnamed" if path is None else found.kind if isinstance(found := starting.reached(path), starting.Obstacle) else ""
     return {"source": source.id, "decides": source.role not in ("publication", "translation"), "elsewhere": source.elsewhere, "path": str(path or ""), "problem": problem}
 
 
@@ -285,11 +306,13 @@ def _first(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     waits = context.run("status", PROJECT).result["waiting"]  # The numbers of the overview and of the list in Review.
     differences = waits["kinds"].get("comparison", 0)
     found = context.run("documents", PROJECT, *(option("--state", x) for x in TROUBLE), option("--limit", listing.MOST)).result
-    files = [{"source": x["source"], "path": x["path"], "state": x["state"], "why": [y for n, y in enumerate(x["why"]) if y not in x["why"][:n]][:REASONS]} for x in found["documents"]]
+    deciding = {s.id for s in load_project(context.config).sources if s.role == "obligation"}
+    files = [{"decides": x["source"] in deciding, "source": x["source"], "path": x["path"], "state": x["state"], "why": [y for n, y in enumerate(x["why"]) if y not in x["why"][:n]][:REASONS]} for x in found["documents"]]
+    files.sort(key=lambda x: not x["decides"])  # A document that decides and that nobody could read is always named.
     own = lambda x: any(x["source"] == f["source"] and (x["subject"] == f["path"] or x["subject"].startswith(f"{f['path']} ")) for f in files)  # noqa: E731
     gaps = [x for x in ({k: str(x.get(k, "")) for k in ("source", "subject", "reason", "detail")} for x in compared.diagnostics if x.get("reason")) if not own(x)]
     return {"points": waits["relations"], "repeated": len(compared.result["duplicates"]), "statements": sum(state["occurrences"].values()), "findings": waits["findings"], "differences": differences,
-            "decide": waits["decide"], "questions": waits["decide"] - (waits["findings"] - waits["correct"] - waits["corrected"]) - differences, "files": files[:GAPS], "unread": found["total"], "gaps": [] if found["left"] else gaps[:GAPS]}
+            "decide": waits["decide"], "questions": waits["decide"] - (waits["findings"] - waits["correct"] - waits["corrected"]) - differences, "files": [x for n, x in enumerate(files) if n < GAPS or x["decides"]], "unread": found["total"], "gaps": [] if found["left"] else gaps[:GAPS]}
 
 
 def _permit(context: Context, given: Mapping[str, Any]) -> Outcome:
@@ -322,6 +345,7 @@ ACTIONS = (
     Action("projects.open", "Remember a project file and return its ID", {"path": words("whole path of the project file")}, _open, ("path",)),
     Action("projects.forget", "Leave a project out of the list. Nothing of it is deleted", {"project": words("ID of the project")}, _forget, ("project",)),
     Action("projects.state", "Whether a project can be worked with, and where its folders lie", IDENT, _state, ("project",)),
+    Action("projects.names", "What a person calls each source of a project: the name of its folder", IDENT, _names, ("project",)),
     Action("projects.plan", "What speaks against a new check. Nothing is written", NEW, _planned),
     Action("projects.new", "Make the folder of a new check and remember it", NEW, _new, ("place", "name"), long=True),
     Action("projects.first", "Compare and evaluate the documents for the first time", IDENT, _first, ("project",), long=True),

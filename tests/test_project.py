@@ -8,6 +8,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from kazproof.domain.errors import InvalidInput
 from kazproof.project import load_project
 
 SAMPLE = (ROOT / "examples/project.toml").read_text("utf8")
@@ -53,6 +54,15 @@ class ProjectTests(unittest.TestCase):
                 with self.assertRaises(ValueError) as error:
                     self.load(SAMPLE.replace(old, new))
                 self.assertIn(field, str(error.exception))
+
+    def test_people_have_names_in_every_script(self):
+        """An ID stays in Latin letters. The name of a person or team is no ID, and nobody can hide a sign in it."""
+        project = self.load(SAMPLE.replace('role = "obligation"', 'role = "obligation"\nowner = "فريق الدعم"\nreaders = ["Müller GmbH 2", "الشؤون القانونية"]', 1))
+        found = next(x for x in project.sources if x.owner)
+        self.assertEqual((found.owner, found.readers), ("فريق الدعم", ("Müller GmbH 2", "الشؤون القانونية")))
+        for wrong in ('owner = ""', 'owner = " a"', 'owner = "a\\nb"', 'owner = "a\u202eb"', 'owner = "a  b"', "owner = 7", "readers = []", 'readers = ["Team", "team"]', 'readers = ["a\u200bb"]'):
+            with self.subTest(wrong), self.assertRaises(InvalidInput):
+                self.load(SAMPLE.replace('role = "obligation"', f'role = "obligation"\n{wrong}', 1))
 
     def test_root_boundaries(self):
         for root in ("../x", "a/../b", "/tmp", "C:/x", "C:x", r"a\..\b", "//host/share",

@@ -1,5 +1,5 @@
 // The evidence of a statement, for the area `review`: the list of statements that lack it, and naming it or taking it away. The commands `review link` and `review unlink` decide what is allowed.
-import { area, button, choose, details, el, empty, field, head, icon, input, link, muted, paged, primary, prompt, quote, row, select, state, tabs, tag, text, title, to } from "../parts.js";
+import { area, button, choose, details, el, empty, field, head, icon, input, link, muted, paged, primary, prompt, quote, row, select, source as called, state, tabs, tag, text, title, to } from "../parts.js";
 
 export const LACKS = ["evidence", "agrees", "proof"];
 const SIZE = 25, FIRST = ["behavior", "measurement", "obligation"]; // sources that usually hold the evidence come first
@@ -10,7 +10,8 @@ const NEEDS = ["checkable", "procedure"];
 export async function lacking(root, app, chosen, kit) {
   const t = app.t, what = LACKS.includes(chosen.lack) ? chosen.lack : "evidence", notes = el("div");
   let counts, answer, left = 0, same = 0; // agreements that nobody confirmed, and those of them with the same words. What somebody confirmed stays in the list until the next check.
-  const count = async (x) => { const { total, confirmed = 0, same: equal = 0 } = (await app.ask("review.lacking", { project: app.project, what: x, limit: 1 })).result; if (x === "agrees") { left = total - confirmed; same = equal; } return total; };
+  let stated = 0; // statements without evidence that hold something that can be wrong. They stand first.
+  const count = async (x) => { const { total, confirmed = 0, same: equal = 0, stated: heavy = 0 } = (await app.ask("review.lacking", { project: app.project, what: x, limit: 1 })).result; if (x === "agrees") { left = total - confirmed; same = equal; } if (x === "evidence") stated = heavy; return total; };
   try { [counts, answer] = await Promise.all([Promise.all(LACKS.map(count)), app.ask("review.list", { project: app.project, limit: 0 })]); }
   catch (problem) {
     if (!problem.message.includes("kazproof init")) throw problem;
@@ -20,9 +21,11 @@ export async function lacking(root, app, chosen, kit) {
   let pause;
   let from = 0, shown = [], turn = 0;
   const load = async (skip, limit) => { const mine = ++turn, { statements, total } = (await app.ask("review.lacking", { project: app.project, what, find: words.value.trim(), skip, limit })).result; if (mine === turn) { from = skip; shown = statements.filter((x) => x.agrees_with && !x.agrees_with.confirmed); drawn(); } return { rows: statements, total }; };
+  // The sentence of a document that decides that comes closest. It is no evidence, and nobody has to search for it.
+  const near = (x) => (x.closest?.text ? el("div", { class: "review-near" }, muted(t("review.lack.closest")), quote(x.closest.pieces ? kit.marked(x.closest.pieces) : x.closest.text, x.closest.language ? { lang: x.closest.language } : {}), el("p", { class: "muted" }, kit.path(`${x.closest.source}/${x.closest.path}${x.closest.line ? `:${x.closest.line}` : x.closest.at ? ` ${x.closest.at}` : ""}`), " · ", t("review.lack.closest.about"))) : null);
   const one = (x, at) => x.agrees_with ? pair(x, at) : el("div", { class: "review-line" }, el("div", { class: "row" }, tag(t(`review.sort.${x.disposition}`), "low"), what === "evidence" && x.evidence ? tag(t("review.lack.named"), "good") : x.agrees_with?.confirmed ? tag(t("review.lack.agrees.confirmed"), "good") : null),
-    el("a", { class: "review-open", href: `#${kit.pieceAt(app, x.agrees_with?.comparison ?? x.occurrence, { lack: what, at: String(at), find: words.value.trim() })}` }, kit.words(kit.clip(x.text))),
-    el("p", { class: "muted" }, kit.path(`${x.source}/${x.path}${x.line ? `:${x.line}` : x.at ? ` ${x.at}` : ""}`)));
+    el("a", { class: "review-open", href: `#${kit.pieceAt(app, x.agrees_with?.comparison ?? x.occurrence, { lack: what, at: String(at), find: words.value.trim() })}` }, kit.words(x.closest?.text ? x.text : kit.clip(x.text))),
+    el("p", { class: "muted" }, kit.path(`${x.source}/${x.path}${x.line ? `:${x.line}` : x.at ? ` ${x.at}` : ""}`)), near(x));
   // Two sentences that seem to say the same. Both stand there to their end, because somebody has to compare them.
   const half = (label, x, role) => el("figure", { class: "review-side", data: { role } }, el("figcaption", {}, el("strong", {}, label), " ", kit.path(`${x.source}/${x.path}${x.line ? `:${x.line}` : x.at ? ` ${x.at}` : ""}`)), el("blockquote", { lang: x.language }, el("p", { class: "review-said", dir: "auto" }, kit.marked(x.pieces))));
   const pair = (x, at) => { const other = x.agrees_with; return el("div", { class: "review-line" }, other.confirmed || other.relation === "same" ? el("div", { class: "row" }, other.confirmed ? tag(t("review.lack.agrees.confirmed"), "good") : null, other.relation === "same" ? tag(t("review.lack.agrees.same"), "low") : null) : null,
@@ -59,7 +62,7 @@ export async function lacking(root, app, chosen, kit) {
   const list = paged({ load, draw: one, size: SIZE, label: t("review.lack"), none: () => (words.value.trim() ? empty(t("review.nofit"), t("review.lack.nofit")) : empty(t(`review.lack.${what}.none`), t("review.lack.none.about"), to(t("review.overview"), `/project/${app.project}`))) });
   notes.replaceChildren(...kit.stale(app, answer, () => app.go(kit.lackAt(app, { lack: what }))));
   root.append(el("nav", { class: "review-way" }, to([icon("back", { turns: true }), t("review.list")], `/project/${app.project}/review`)), title(t(what === "evidence" ? "review.lack" : `review.lack.${what}`)), notes,
-    tabs(t("review.lack"), LACKS.map((x, n) => [`${t(`review.lack.${x}`)} (${app.number(counts[n])})`, kit.lackAt(app, { lack: x }), x === what])), text(t(`review.lack.${what}.about`)),
+    tabs(t("review.lack"), LACKS.map((x, n) => [`${t(`review.lack.${x}`)} (${app.number(counts[n])})`, kit.lackAt(app, { lack: x }), x === what])), text(t(`review.lack.${what}.about`)), what === "evidence" && stated ? text(t("review.lack.stated", { count: app.number(stated) })) : "",
     el("div", { role: "search", class: "filters" }, el("label", {}, el("span", {}, t("review.filter.text")), words)), list, ends);
   await list.ready;
   drawn();
@@ -135,7 +138,7 @@ async function naming(app, now, kit, close) {
   const role = (name) => sources.find((x) => x.source === name)?.role;
   let file = null, part = null, saving = false, pause;
 
-  const source = select(usable.map((x) => [x.source, `${x.source} – ${t(`review.role.${x.role}`)}`]), usable[0].source, { on: { change: () => { ask.value = suits(); look.value = ""; pick(null); return files.again(0); } } });
+  const source = select(usable.map((x) => [x.source, `${called(x.source)} – ${t(`review.role.${x.role}`)}`]), usable[0].source, { on: { change: () => { ask.value = suits(); look.value = ""; pick(null); return files.again(0); } } });
   const suits = () => (ASKS.includes(role(source.value)) ? role(source.value) : "behavior"); // A source answers the question that its role names.
   const look = input("", { type: "search", dir: "auto", maxlength: 200, on: { input: () => { clearTimeout(pause); pause = setTimeout(() => files.again(0), 250); } } });
   const ask = select(ASKS.map((x) => [x, t(`review.question.${x}`)]), suits());

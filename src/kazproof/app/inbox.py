@@ -55,7 +55,7 @@ def _causes(store: Store, config: str) -> Iterator[Task]:
         said = next((o for o in places if today.of(o).became == present.STANDS), None)  # An old sentence is not told as the words of a page of today.
         yield Task(row["id"], kind, row["owner"], _owners(store, _acts_on(store, row["owner"], decisions, places), row["owner"]), row["severity"], store.get(said.claim).text if said else row["title"], said.language if said else "",
                    upcoming.title(store, first.id) if first else "", len(places), decisions[0].question if decisions else None, fix.editor if fix and kind == "apply" else None, fix.editor if fix and kind in ("approve", "verify") else None,
-                   since, tuple(upcoming.cause_commands(row, kind, fix, config)))
+                   since, tuple(upcoming.cause_commands(row, kind, fix, config)), row["stage"])
 
 
 def _step(store: Store, kind: str, fix: r.Remediation | None, found: list[r.Finding]) -> str:
@@ -78,12 +78,12 @@ def _began(store: Store, ident: str, row: dict[str, Any]) -> str:
 def _questions(store: Store, worker: Assessor, config: str) -> Iterator[Task]:
     for ident, row in upcoming.queue_rows(store, worker):
         occurrence = store.get(row["occurrence"])
-        yield Task(ident, row["kind"], REVIEW, _owners(store, (occurrence.source,), REVIEW), None, row["text"], occurrence.language, row["place"], 1, row["question"], None, None, _began(store, ident, row), tuple(upcoming.row_commands(row, ident, config)))
+        yield Task(ident, row["kind"], REVIEW, _owners(store, (occurrence.source,), REVIEW), None, row["text"], occurrence.language, row["place"], 1, row["question"], None, None, _began(store, ident, row), tuple(upcoming.row_commands(row, ident, config)), upcoming.row_stage(row))
 
 
 def tasks(store: Store, worker: Assessor, config: str) -> list[Task]:
     """In the order in which `next` hands them out."""
-    return [*_causes(store, config), *_questions(store, worker, config)]
+    return sorted([*_causes(store, config), *_questions(store, worker, config)], key=lambda x: upcoming.STAGES.index(x.stage))
 
 
 def _summary(name: str, items: list[Task], now: datetime) -> dict[str, Any]:

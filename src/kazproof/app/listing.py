@@ -18,10 +18,11 @@ from ..evidence.stated import NEEDS_EVIDENCE
 from ..evidence.view import View
 from ..extract.languages import sought
 from ..project import Project, load_project
+from ..report.places import split
 from ..sources import files, git
 from ..sources.manifest import READ, UNKNOWN, Entry, Manifest, diff
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, extracting, present, upcoming
+from . import comparing, extracting, present, settling, upcoming
 from .auditing import assessor, lacks
 from .capture import current_view, latest_snapshot, pick, read_at, unread
 from .outcome import Outcome, count
@@ -110,6 +111,8 @@ class Point:
     status: str
     occurrences: tuple[str, ...]
     places: tuple[tuple[str, str], ...]  # source and path
+    stage: str = "question"  # one of `upcoming.STAGES`
+    decides: str = ""  # the document that decides, as SOURCE/PATH, if one contradicts it
 
     @property
     def wire(self) -> dict[str, str | None]:
@@ -150,6 +153,17 @@ class Open:
     points: list[Point] = field(default_factory=list)
     kinds: dict[str, int] = field(default_factory=dict)
 
+    def begin(self) -> dict[str, Any] | None:
+        """With what to begin, as `next` and the list of the window do: the first kind of work of which something waits, and the document that settles most of it."""
+        waiting = [p for p in self.points if p.status == "open"]
+        if not waiting:
+            return None
+        stage = min((p.stage for p in waiting), key=upcoming.STAGES.index)
+        mine = [p for p in waiting if p.stage == stage]
+        many = Counter(p.decides for p in mine if p.decides)
+        first = min(many, key=lambda x: (-many[x], x), default="")
+        return {"stage": stage, "count": len(mine), "document": first, "places": many[first] if first else 0}
+
     @property
     def decide(self) -> int:
         """What nobody has decided yet, as `kazproof review search` counts it. The rest are findings in the corrections: confirmed ones, and corrected ones that nobody has verified."""
@@ -160,16 +174,31 @@ class Open:
         return {k: found[k] for k in order if found[k]}
 
 
+def _document(store: Store, ident: str | None) -> str:
+    return "/".join((o.source.partition(":")[2], o.locator.path or o.path)) if ident and (o := store.get(ident)) else ""
+
+
+def _decides(store: Store, item: r.Finding) -> str:
+    """The document behind a finding: the one that tells which of two languages is right, or the first evidence that is a statement."""
+    if governing := ((item.extra or {}).get(settling.MARK) or {}).get("governing"):
+        return (split(governing[0], "en") or (governing[0], ""))[0]
+    for ref in (e for d in item.decisions for e in store.get(d).evidence):
+        if statement := store.get(store.get(ref).selector).statement:
+            return _document(store, statement)
+    return ""
+
+
 def waiting(store: Store, project: Project) -> Open:
     return once("waiting", store, lambda known: _waiting(known, project))
 
 
 def _waiting(store: Store, project: Project) -> Open:
     kinds = Counter(kind for _, kind, _ in upcoming.cause_rows(store))
-    points = [point(store, f) for status in r.STATUSES if status not in (*r.CLOSED, "deferred") for f in map(store.get, store.lookup("status", status, kind="finding"))]
+    today = present.newest(store)
+    points = [replace(point(store, f), stage=upcoming.finding_stage(store, today, f), decides=_decides(store, f)) for status in r.STATUSES if status not in (*r.CLOSED, "deferred") for f in map(store.get, store.lookup("status", status, kind="finding"))]
     for ident, row in upcoming.queue_rows(store, assessor(store, project, moment_of(store) or utc_text(project.as_of))):
         kinds[row["kind"]] += 1
-        points.append(point(store, store.get(ident)) if row["kind"] == "comparison" else Point(ident, row["kind"], "", "open", (row["occurrence"],), _placed(store, (row["occurrence"],))))
+        points.append(replace(point(store, found := store.get(ident)), stage=upcoming.row_stage(row), decides=_document(store, found.governing) if row["comparison"]["relation"] in ("conflict", "outdated") else "") if row["kind"] == "comparison" else Point(ident, row["kind"], "", "open", (row["occurrence"],), _placed(store, (row["occurrence"],))))
     return Open(points, {k: kinds[k] for k in upcoming.KINDS if kinds[k]})
 
 
@@ -301,6 +330,11 @@ def _page(limit: int, skip: int) -> None:
         raise InvalidInput(f"--limit expects a number from 1 to {MOST}, and --skip one from 0")
 
 
+def _within(path: str, asked: str | None) -> bool:
+    """A document by its path, or every document below a folder."""
+    return asked is None or path == asked or path.startswith(f"{asked.rstrip('/')}/")
+
+
 def documents(config: Path, *, source: str | None = None, path: str | None = None, states: Iterable[str] = (), find: str = "", limit: int = PAGE, skip: int = 0, compare: bool = False, state_dir: Path | None = None,
               permissions: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """One page of the files. Without `states` everything but what is no document or was left out. `compare` also holds them against the disk, and for one `path` everything that waits there is named."""
@@ -315,7 +349,7 @@ def documents(config: Path, *, source: str | None = None, path: str | None = Non
     def answer(store: Store | None) -> dict[str, Any]:
         views = views_of(store, project)
         now, points = look(project, {k: v.manifest for k, v in views.items()}, clock()) if compare else None, waiting(store, project).points if store else []
-        known = [x for x in every(store, project, views, now, points) if x.source in names and path in (None, x.path)]
+        known = [x for x in every(store, project, views, now, points) if x.source in names and _within(x.path, path)]
         found = [x for x in known if words in sought(x.path)]
         rows = [x for x in found if (fits(x, chosen) if chosen else path is not None or x.state not in ("other", "left-out"))]
         page = rows[skip:skip + limit]
@@ -340,6 +374,20 @@ def documents(config: Path, *, source: str | None = None, path: str | None = Non
 
 # Statements -------------------------------------------------------------------------------------------------------
 
+def stated(store: Store) -> int:
+    """How many statements without evidence stand first in their list."""
+    return once("stated", store, lambda known: len(_weighty(known) & lacks(known, "evidence")))
+
+
+def _weighty(store: Store) -> frozenset[str]:
+    """Places of statements in which a mistake costs somebody something: they hold a number, deny something or say what has to be done. KazProof compares exactly these, so where it found no document that decides, a person looks at them first."""
+    found = set()
+    for ident, text, modality, polarity, said in store.values("claim", "text", "modality", "polarity", "predicate"):
+        if modality in ("must", "must_not", "should") or polarity not in (None, "", "positive") or said not in (None, "", "null") or any(c.isdigit() for c in text):
+            found.add(ident)
+    return frozenset(ident for ident, claim in store.values("occurrence", "claim") if r.split_ref(claim)[0] in found)
+
+
 def _answers(store: Store, places: Collection[str]) -> dict[str, list[dict[str, str]]]:
     """What was decided about these statements."""
     found: dict[str, list[dict[str, str]]] = defaultdict(list)
@@ -363,7 +411,9 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
             return not claims or disposition in (None, claims[claim][0]) and words in sought(claims[claim][1])
         keys = sorted((names[at], place or page, -1 if byte is None else byte, ident)
                       for ident, claim, at, page, place, byte, state, method in store.values("occurrence", "claim", "source", "path", "locator.path", "locator.start_byte", "state", "method")
-                      if at in names and state != "removed" and method not in PAIRED and path in (None, place or page) and (bare is None or ident in bare) and fits(r.split_ref(claim)[0]))
+                      if at in names and state != "removed" and method not in PAIRED and _within(place or page, path) and (bare is None or ident in bare) and fits(r.split_ref(claim)[0]))
+        weighty = _weighty(store) if lacking == "evidence" else frozenset()
+        keys.sort(key=lambda x: bool(weighty) and x[-1] not in weighty)  # Those with something that can be wrong first, and the order of reading in both parts.
         shown = [x[-1] for x in (keys[skip:] if limit is None else keys[skip:skip + limit])]
         answers, open_ = _answers(store, frozenset(shown)), defaultdict(list)
         for item in waiting(store, project).points:
@@ -371,6 +421,9 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
                 open_[place].append(item.wire)
         today = present.newest(store)
         rows = [_statement(store, today, names, store.get(ident), answers.get(ident, []), open_.get(ident, [])) for ident in shown]
+        stated = sum(x[-1] in weighty for x in keys)
+        for row in rows if lacking == "evidence" else ():
+            row["stated"] = row["occurrence"] in weighty
         beside = comparing.beside(store) if lacking == "agrees" else {}
         for row in rows if beside else ():
             pair = beside[row["occurrence"]]
@@ -393,7 +446,9 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
     if left:
         lines += ["", f"{left} more, go on with --skip {skip + len(rows)}"]
     pairs = [beside[x[-1]] for x in keys] if lacking == "agrees" else []
-    confirmed = {"confirmed": sum(x.status == "accepted" for x in pairs), "same": sum(x.status != "accepted" and x.relation == "same" for x in pairs)} if lacking == "agrees" else {}
+    confirmed = {"confirmed": sum(x.status == "accepted" for x in pairs), "same": sum(x.status != "accepted" and x.relation == "same" for x in pairs)} if lacking == "agrees" else {"stated": stated} if lacking == "evidence" else {}
+    if lacking == "evidence" and stated:
+        lines[0] += f". {stated} of them hold a number, a denial or a duty and stand first. KazProof compares these and does not understand every wording, so look whether a document that decides says otherwise"
     return Outcome("statements", {"statements": rows, "total": len(keys), "left": left, **confirmed}, lines, suppressed=left)
 
 

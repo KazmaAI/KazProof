@@ -16,7 +16,7 @@ from ..evidence.links import PAIRED
 from ..project import load_project
 from ..review import causes
 from ..storage.store import Change, Clock, Store, system_clock
-from . import present
+from . import present, settling
 from .findings import decided
 from .outcome import Outcome, count
 from .tracing import title
@@ -190,7 +190,7 @@ def listing(config: Path, *, old: bool = False, state_dir: Path | None = None) -
 def _member(store: Store, today: present.Today, found: r.Finding) -> dict[str, Any]:
     """A finding with what is said at each of its places."""
     placed = [store.get(r.split_ref(store.get(d).occurrence)[0]) for d in found.decisions]
-    return {"id": found.id, "title": found.title, "type": found.type, "severity": found.severity, "status": found.status, "owner": found.owner, "actual": found.actual, "impact": found.impact, "reason": found.reason, "until": str((found.extra or {}).get("until", "")),
+    return {"id": found.id, "title": found.title, "type": found.type, "severity": found.severity, "status": found.status, "owner": found.owner, "actual": found.actual, "impact": found.impact, "reason": found.reason, "until": str((found.extra or {}).get("until", "")), "rules": settling.rules(store, found),
             "places": [{"occurrence": o.id, "place": title(store, o.id), "language": o.language, "text": "" if o.method in PAIRED else store.get(o.claim).text, **today.beside(o)} for o in placed]}
 
 

@@ -1,5 +1,5 @@
 // The first pages: projects, a new check in steps, a project that exists, an earlier audit, the example.
-import { button, card, confirm, el, field, head, input, link, muted, primary, program, row, select, sentence, state, tag, text, title } from "../parts.js";
+import { button, card, confirm, el, field, head, input, link, muted, primary, program, row, select, sentence, source as called_, state, tag, text, title } from "../parts.js";
 import { layouts, told as told_ } from "../pairs.js";
 import { clouded, plain, tidy, where, why } from "../picker.js";
 import { cause } from "./results.js";
@@ -223,6 +223,7 @@ const pages_ = {
 async function first(app) {
   Object.assign(done, { found: null, failed: "" });
   try { done.found = (await app.start("projects.first", { project: done.id }, { title: app.t("start.running") })).result; } catch (problem) { done.failed = problem.code === 130 ? "stopped" : "failed"; done.why = problem.message; }
+  await app.names(done.id);
   app.go("/new/done");
 }
 
@@ -238,7 +239,7 @@ function finished(root, app) {
   const said = [...found.files.flatMap((x) => (x.why.length ? x.why : [{ reason: "" }])), ...found.gaps], misfit = said.some((x) => x.reason === "language"), others = said.some((x) => x.reason !== "language") || found.unread > found.files.length;
   const told = (x) => cause(app, { ...x, detail: plain(x.detail) });
   if (misfit) put(root, card(state("warn", app.t("start.done.language")), text(app.t("start.done.language.fix"))));
-  if (found.unread || found.gaps.length) put(root, card(head(app.t("start.done.gaps")), el("ul", {}, found.files.map((x) => el("li", {}, where(`${x.source}/${x.path}`), " ", x.why.length ? x.why.map((y) => el("div", {}, told(y))) : app.t(`results.state.${x.state}`))), found.gaps.map((x) => el("li", {}, where([x.source, x.subject].filter((y) => y && y !== "*").join(" ")), " ", told(x)))), found.unread > found.files.length ? muted(app.t("start.done.more", { count: app.number(found.unread - found.files.length) })) : null, others ? muted(app.t("start.done.fix")) : null));
+  if (found.unread || found.gaps.length) put(root, card(head(app.t("start.done.gaps")), el("ul", {}, found.files.map((x) => el("li", {}, x.decides ? [tag(app.t("start.decides.yes"), "decide"), " "] : null, where(`${called_(x.source)}/${x.path}`), " ", x.why.length ? x.why.map((y) => el("div", {}, told(y))) : app.t(`results.state.${x.state}`))), found.gaps.map((x) => el("li", {}, where([called_(x.source), x.subject].filter((y, n) => y && y !== "*" && !(n && y === x.source)).join(" ")), " ", told(x)))), found.unread > found.files.length ? muted(app.t("start.done.more", { count: app.number(found.unread - found.files.length) })) : null, others ? muted(app.t("start.done.fix")) : null));
   const languages = () => app.go(`/project/${id}/settings/languages`), look = misfit ? button : primary;
   put(root, foot(again, button(app.t("start.done.overview"), () => app.go(`/project/${id}`)), misfit ? primary(app.t("start.done.languages"), languages) : null, points ? look(app.t(found.differences ? "start.done.review" : "results.review"), () => app.go(`/project/${id}/review`)) : null));
   if (!points && !misfit) { const last = root.lastElementChild.lastElementChild; last.classList.add("primary"); }
@@ -281,7 +282,7 @@ async function folders(root, app, id) {
   if (outside.length) put(root, text(app.t("start.folders.text")), muted(app.t("start.documents.safe")));
   else if (!here.length) put(root, text(app.t("start.folders.none")));
   if (found.problem === "permissions") put(root, state("warn", app.t("start.state.permissions")), reason(found.detail));
-  const rows = outside.map((x) => { const label = `${app.t(x.decides ? "start.decides.yes" : "start.decides.no")} (${x.source})`; const path = chooser(app, label, x.path, { show: "folders", changed: () => alert.replaceChildren() }); return { x, path, node: card(path.node, x.problem ? state("warn", app.t(`start.why.${x.problem}`)) : state("ok", app.t("start.folders.there"))) }; });
+  const rows = outside.map((x) => { const label = `${app.t(x.decides ? "start.decides.yes" : "start.decides.no")} (${x.name})`; const path = chooser(app, label, x.path, { show: "folders", changed: () => alert.replaceChildren() }); return { x, path, node: card(path.node, x.problem ? state("warn", app.t(`start.why.${x.problem}`)) : state("ok", app.t("start.folders.there"))) }; });
   put(root, ...rows.map((x) => x.node), ...here.map((x) => card(state("error", app.t("start.folders.lost")), el("p", {}, where(x.path)))), alert);
   const act = async () => {
     const given = rows.filter((x) => x.path.value());
@@ -309,7 +310,7 @@ async function earlier(root, app, id) {
   const archive = chooser(app, app.t("start.import.where"), "", { show: "archives", titled: app.t("start.pick.archives"), hint: app.t("start.import.hint"), changed: () => again() });
   const draw = async () => {
     const { folders: rows, made } = await app.ask("projects.state", { project: into.value });
-    sources = rows.map((x) => [x.source, `${x.source} (${app.t(x.decides ? "start.decides.yes" : "start.decides.no")})`]);
+    sources = rows.map((x) => [x.source, `${x.name} (${app.t(x.decides ? "start.decides.yes" : "start.decides.no")})`]);
     divided.clear();
     parts.replaceChildren();
     maps = Object.fromEntries(["documents", "evidence"].map((space) => [space, select([["", app.t("start.import.nowhere")], ...sources], "", { on: { change: again } })]));
@@ -349,7 +350,7 @@ async function earlier(root, app, id) {
     return [state(warning ? "warn" : "ok", t(warning ? "start.fit.few" : "start.fit.most")), el("dl", { class: "facts" }, [["found", statements], ...["changed", "absent", "unmapped", "unread"].filter((k) => found[k]).map((k) => [k, 0])].map(([k, whole]) => el("div", {}, el("dt", {}, t(`start.fit.${k}`)), el("dd", {}, whole ? share(found[k], whole) : app.number(found[k])))),
       places ? el("div", {}, el("dt", {}, t("start.fit.evidence")), el("dd", {}, share(evidence.found, places))) : null),
     warning && !proposal ? text(t(`start.fit.why.${warning}`)) : null, first ? el("p", { class: "muted" }, t("start.fit.example"), " ", where(first.path)) : null,
-    proposal ? el("div", { class: "card start-better" }, head(t("start.fit.better")), el("ul", {}, Object.entries(proposal.all).map(([name, source]) => el("li", {}, name === "documents" || name === "evidence" ? t(`start.import.${name}`) : el("bdi", { dir: "ltr" }, plain(name)), ": ", el("strong", {}, el("bdi", {}, source))))), text(t("start.fit.then", { share: share(proposal.found.found, statements) })), row(primary(t("start.fit.use"), use))) : null];
+    proposal ? el("div", { class: "card start-better" }, head(t("start.fit.better")), el("ul", {}, Object.entries(proposal.all).map(([name, source]) => el("li", {}, name === "documents" || name === "evidence" ? t(`start.import.${name}`) : el("bdi", { dir: "ltr" }, plain(name)), ": ", el("strong", {}, el("bdi", {}, sources.find(([id]) => id === source)?.[1] ?? source))))), text(t("start.fit.then", { share: share(proposal.found.found, statements) })), row(primary(t("start.fit.use"), use))) : null];
   };
   const attempt = (action, act) => app.attempt(async () => {
     if (!archive.value()) { alert.replaceChildren(state("error", app.t("start.import.missing"))); return; }

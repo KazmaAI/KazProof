@@ -1,5 +1,5 @@
 // Which documents belong together in two languages: the numbers, a few examples and what is left over. A new check and the settings show the same.
-import { details, el, facts, head, muted, state } from "./parts.js";
+import { details, el, facts, head, muted, source, state } from "./parts.js";
 import { plain } from "./picker.js";
 
 const tongue = (app, tag) => { try { return new Intl.DisplayNames([app.language], { type: "language" }).of(tag); } catch { return tag; } };
@@ -7,7 +7,7 @@ const path = (name, source, more) => el("bdi", { dir: "ltr" }, plain(`${name(sou
 const listed = (rows, name) => el("ul", { class: "k-paths" }, rows.map((x) => el("li", {}, path(name, x.source, x.path))));
 
 // `found` is what the program tells: `languages` with one line for each language, `rows` with one for each pair of folders. `name` says how a source is called here.
-export function told(app, found, name = (x) => x) {
+export function told(app, found, name = source) {
   const said = (key, values) => app.t(`pairs.${key}`, values), n = (x) => app.number(x);
   return [...found.languages.map((x) => {
     const main = tongue(app, x.original), other = tongue(app, x.language), rows = found.rows.filter((r) => r.language === x.language).flatMap((r) => r.examples.map((e) => [r, e])).slice(0, 4);

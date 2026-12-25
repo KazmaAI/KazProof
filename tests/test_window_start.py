@@ -322,6 +322,22 @@ class ActionTests(PageCase):
         self.assertEqual(text(self.mine / "My check/project.toml"), text(same / "project.toml"))
         self.assertEqual(Path(plan["permissions"]).read_text(encoding="utf-8"), (self.base / "allowed.toml").read_text(encoding="utf-8"))
 
+    def test_a_person_knows_a_source_by_its_folder(self):
+        """The ID stays in the project and in every report, because the names of folders of this computer are private."""
+        first, second = self.base / "Kim/Handbook 7", self.base / "Lee/handbook 7"
+        for place in (first, second):
+            self.write(f"{place.relative_to(self.base).as_posix()}/a.md", PAGE)
+        there = self.made(documents=[{"path": str(first)}, {"path": str(second)}])["id"]
+        self.assertEqual(self.ask("projects.names", project=there)["names"], {"documents": "Handbook 7 (documents)", "documents-2": "handbook 7 (documents-2)", "governing": "Policy"})
+        self.job("projects.first", project=there)
+        made = self.job("reports.make", project=there, kind="html", languages=["en"], keep=True)["result"]
+        for path in Path(made["folder"]).rglob("*"):
+            if path.is_file():
+                self.assertNotIn("handbook 7", path.read_text(encoding="utf-8", errors="replace").casefold(), path.name)
+        config = Path(self.ask("projects.list")["projects"][0]["path"])
+        config.write_text("schema = 1", encoding="utf-8")
+        self.assertEqual(self.ask("projects.names", project=there)["names"], {})
+
     def test_folders_that_are_left_out_are_those_of_the_console(self):
         """What a person leaves out stands in the project, and what nobody said is told and read."""
         for path in ("Help/archive/a.md", "Help/drafts/b.md", "Policy/Old rules/c.md"):
@@ -1056,6 +1072,21 @@ class BrowserTests(PageCase):
             self.press("back")
             self.at("/new/languages")
             self.assertEqual(self.page.js(main), "en")
+            self.fine()
+
+    def test_every_page_calls_a_source_by_its_folder(self):
+        there = self.made()["id"]
+        for language in ("en", "ar"):
+            self.open(f"/project/{there}", language=language)
+            self.job("projects.first", project=there) if language == "en" else None
+            for rest in ("", "/documents", "/documents/statements", "/review", "/review/evidence/evidence", "/settings/sources", "/settings/rules", "/settings/permissions", "/reports"):
+                turn = self.page.js("document.body.dataset.ready")
+                self.page.js(f"location.hash = '#/project/{there}{rest}/'") if rest else None
+                self.page.wait(f"document.body.dataset.ready !== {json.dumps(turn)} || {json.dumps(not rest)}")
+                text = self.page.text("#page")
+                self.assertNotRegex(text, r"\b(documents|governing)\b(?=[/ (:]|$)" if language == "ar" else r"\b(documents|governing)/|\bgoverning\b", rest)
+                if rest in ("/documents", "/documents/statements"):
+                    self.assertIn("Policy/terms.md" if rest == "/documents" else "Help/returns.md", text)
             self.fine()
 
     def test_folders_with_old_documents_need_an_answer(self):

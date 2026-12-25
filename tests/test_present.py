@@ -40,6 +40,15 @@ class BecameTests(OldCase):
                 self.assertEqual({x["number"]: x["found"] for x in told["findings"]}, FOUND)
         self.assertEqual(present.BECAME, view.BECAME)
 
+    def test_old_findings_whose_sentence_is_gone_come_last(self):
+        """They need no correction, only somebody who looks whether they were corrected. One that still stands does not wait behind the questions."""
+        self.check()
+        rows = json.loads(self.cli("review", "search", self.config, "--limit", "200", "--json", code=None))["result"]["items"]
+        self.assertEqual({x["number"]: x["stage"] for x in rows if x["number"]}, {k: "sure" if x[5] == "stands" else "past" for k, x in SAID.items()})
+        self.assertEqual({x["number"] is not None for x in rows[-4:]}, {True})
+        told = json.loads(self.cli("next", self.config, "--limit", "10", "--json", code=None))["result"]["items"]
+        self.assertNotEqual(told[0]["severity"] if "severity" in told[0] else "", "Critical")
+
     def test_the_list_is_narrowed(self):
         self.assertEqual([x["number"] for x in self.earlier("--text", "f-10")["findings"]], ["F-10"])
         self.assertEqual([x["number"] for x in self.earlier("--became", "changed", "--became", "gone")["findings"]], ["F-2", "F-3", "F-4", "F-5"])

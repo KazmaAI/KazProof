@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -11,6 +12,7 @@ import threading
 import time
 from typing import get_args, get_type_hints
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
@@ -134,6 +136,40 @@ class OverviewTests(ResultCase):
         told = self.status(now=True)
         self.assertEqual(told["next"], "check")
         self.assertEqual([g["reason"] for x in told["sources"] for g in x["gaps"]], ["source_unavailable"])
+
+    def test_a_document_that_decides_and_cannot_be_read_is_always_named(self):
+        """Nobody sees in the results that a rule is missing, so it does not hide behind the first ten of the others."""
+        for n in range(12):
+            self.write(f"help/en/{n:02}.pdf", b"%PDF-1.4\n%broken\n")
+        self.write("policy/zz.pdf", b"%PDF-1.4\n%broken\n")
+        first = self.job("projects.first", project=self.id)["result"]
+        self.assertEqual([(x["path"], x["decides"]) for x in first["files"]][:2], [("zz.pdf", True), ("en/00.pdf", False)])
+        listed = self.status()["listed"]
+        self.assertEqual((listed[0]["path"], [x["decides"] for x in listed].count(True), len(listed)), ("zz.pdf", True, 10))
+
+    def test_statements_that_can_be_wrong_stand_first(self):
+        self.write("help/en/more.md", "# More\n\nOur cat sleeps on the counter.\n\nThe reading room has 12 seats.\n\nDogs are not welcome in the garden.\n\nThe roof is green.\n")
+        self.write("help/ar/more.md", "# المزيد\n\nالسقف أخضر.\n\nيجب إغلاق النوافذ مساءً.\n")
+        self.check()
+        found = self.console("statements", "--lacking", "evidence")["result"]
+        marks = [x["stated"] for x in found["statements"]]
+        self.assertEqual((marks, marks.count(True)), (sorted(marks, reverse=True), found["stated"]))
+        said = {x["text"]: x["stated"] for x in found["statements"]}
+        for text, first in (("The reading room has 12 seats.", True), ("Dogs are not welcome in the garden.", True), ("يجب إغلاق النوافذ مساءً.", True), ("Our cat sleeps on the counter.", False), ("السقف أخضر.", False)):
+            if text in said:
+                self.assertEqual(said[text], first, text)
+        self.assertGreaterEqual(len(said), 3)
+        told = self.status()
+        self.assertEqual((told["standing"]["stated"], told["standing"]["unlinked"]), (found["stated"], found["total"]))
+        self.assertNotIn("stated", self.console("statements")["result"])
+
+    def test_a_folder_stands_for_every_document_in_it(self):
+        self.check()
+        listed = lambda *words: [x["path"] for x in self.console("documents", *words)["result"]["documents"]]  # noqa: E731
+        self.assertEqual(listed("--source", "help", "--path", "en"), ["en/account.md", "en/loans.md"])
+        self.assertEqual(listed("--source", "help", "--path", "ar/"), ["ar/account.md", "ar/loans.md"])
+        self.assertEqual((listed("--path", "en/loans.md"), listed("--path", "e")), (["en/loans.md"], []))
+        self.assertEqual({x["path"] for x in self.console("statements", "--path", "ar")["result"]["statements"]}, {"ar/account.md", "ar/loans.md"})
 
     def test_the_first_check_and_what_it_found(self):
         self.assertEqual(self.check()["outcome"]["command"], "audit")
@@ -852,6 +888,41 @@ class PageTests(ResultCase):
                         self.assertTrue(self.page.js(f"(() => {{ const x = document.querySelector('{PAGE} .results-looking'); return x.innerText !== '' || x.offsetHeight === 0 || x.classList.contains('results-kept'); }})()"))
                     if rest == "/documents":  # Side by side if there is room, and one below the other if not.
                         self.assertEqual(self.page.js(f"getComputedStyle(document.querySelector('{PAGE} .results-files > li')).gridTemplateColumns.split(' ').length"), 1 if width == 400 else 3)
+
+    def test_what_other_parts_of_the_program_tell_is_shown_if_it_is_there(self):
+        """Documents that say themselves that they are replaced, and the closest sentence of a document that decides. Nothing stands there without them."""
+        self.write("help/en/more.md", "# More\n\nThe reading room has 12 seats.\n\nOur cat sleeps on the counter.\n")
+        self.check()
+        near = {"source": "policy", "path": "lending.md", "line": 5, "at": ":5", "language": "en", "text": "The hall offers room for 15 readers."}
+        whole, listed = overview.status, listing.statements
+
+        def status(*given, **more):
+            told = whole(*given, **more)
+            return replace(told, result={**told.result, "aside": [{"source": "policy", "path": "lending-2019.md"}]})
+
+        def statements(*given, **more):
+            told = listed(*given, **more)
+            return replace(told, result={**told.result, "statements": [{**x, "closest": near} if "12 seats" in x["text"] else x for x in told.result["statements"]]})
+        for language in ("en", "ar"):
+            texts = {k: v for area in ("results", "review") for k, v in json.loads((WEB / f"texts/{area}.{language}.json").read_text(encoding="utf-8")).items()}
+            self.ask("person.set", language=language)
+            self.visit("", anew=True)
+            self.assertNotIn(texts["results.aside.about"], self.page.text("main"))
+            stated = self.status()["standing"]["stated"]
+            self.assertGreaterEqual(stated, 1)
+            self.assertIn(texts["results.incomplete.stated"].replace("{count}", str(stated)), self.page.text("main").replace("\u2068", "").replace("\u2069", ""))
+            self.visit("/review/evidence/evidence")
+            self.assertNotIn(texts["review.lack.closest"], self.page.text("main"))
+            rows = self.page.js("[...document.querySelectorAll('.review-open')].map(x => x.innerText)")
+            self.assertLess(next(n for n, x in enumerate(rows) if "12 seats" in x), next(n for n, x in enumerate(rows) if "cat sleeps" in x), "what can be wrong stands first")
+            with patch.object(overview, "status", status), patch.object(listing, "statements", statements):
+                self.visit("", anew=True)
+                self.assertIn(texts["results.aside.about"], self.page.text("main"))
+                self.assertIn("policy/lending-2019.md", self.page.text("main"))
+                self.visit("/review/evidence/evidence")
+                for part in (texts["review.lack.closest"], near["text"], texts["review.lack.closest.about"], "policy/lending.md"):
+                    self.assertIn(part, self.page.text("main"))
+                self.assertEqual(self.page.js("document.querySelectorAll('.review-near').length"), 1)
 
     def program_words(self) -> list[str]:
         """Latin sentences of the page that no document of the project holds and that nobody marked as English. A name in a sentence stands between signs of its own."""

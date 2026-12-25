@@ -196,7 +196,7 @@ class Desk:
                        "earlier": self._earlier(item, place, first)}
         self._judged(piece)
         if piece.place.method == TRANSLATED:  # Neither language is wrong by itself. Only a document that decides can tell.
-            piece.more["deciding"] = {**(plain((item.extra or {}).get(settling.MARK)) or {"original": "", "version": "", "right": "", "governing": []}), "asked": (item.extra or {}).get("difference") in settling.KINDS}
+            piece.more["deciding"] = {**(plain((item.extra or {}).get(settling.MARK)) or {"original": "", "version": "", "right": "", "governing": []}), "asked": (item.extra or {}).get("difference") in settling.KINDS, "rules": settling.rules(self.store, item)}
         return piece
 
     def _earlier(self, item: r.Finding, place: r.Occurrence, now: r.Decision) -> dict[str, Any] | None:

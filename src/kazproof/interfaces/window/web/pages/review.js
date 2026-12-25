@@ -1,5 +1,5 @@
 // The area `review`: what waits for a person, one piece of it with both sides, and the decisions that are possible. The program says what is allowed, and this page only shows it.
-import { area, button, copy, details, el, empty, facts, field, foot, head, icon, input, known, link, muted, primary, program, prompt, quote, row, select, sentence, spot, state, tag, text, title, to, sense } from "../parts.js";
+import { area, button, copy, details, el, empty, facts, field, foot, head, icon, input, known, link, muted, placed, primary, program, prompt, quote, row, select, sentence, source, spot, state, tag, text, title, to, sense } from "../parts.js";
 import { about, also, became } from "../present.js";
 import { LACKS, evidence, lacking, onward as further } from "./evidence.js";
 
@@ -67,7 +67,7 @@ async function list(root, app, query) {
 
   function choices(name, counts) {
     const known = { kind: [...KINDS, ...RELATIONS], state: STAGES, severity: SEVERITIES, owner: OWNERS }[name] ?? Object.keys(counts).sort();
-    const label = { kind: (x) => (KINDS.includes(x) ? t(`review.kind.${x}`) : `– ${t(`review.relation.${x}`)}`), state: (x) => t(`review.stage.${x}`), severity: (x) => t(`review.severity.${x}`), owner: (x) => t(`review.owner.${x}`), language: (x) => tongue(app, x) }[name] ?? ((x) => x);
+    const label = { kind: (x) => (KINDS.includes(x) ? t(`review.kind.${x}`) : `– ${t(`review.relation.${x}`)}`), state: (x) => t(`review.stage.${x}`), severity: (x) => t(`review.severity.${x}`), owner: (x) => t(`review.owner.${x}`), language: (x) => tongue(app, x), source, document: placed }[name] ?? ((x) => x);
     const here = known.filter((x) => counts[x] || x === chosen[name]);
     if (chosen[name] && chosen[name] !== "all" && !here.includes(chosen[name])) here.push(chosen[name]);
     const all = Object.values(counts).reduce((x, y) => x + y, 0), number = (x) => ` (${app.number(counts[x] ?? 0)})`;
@@ -101,7 +101,7 @@ async function list(root, app, query) {
     oldest.hidden = !earlier;
     end.hidden = !items.length;
     told.replaceChildren(evaluated ? el("span", {}, [t("review.found", { count: app.number(found) }), t("review.waiting", { count: app.number(waiting) }), t("review.checked", { date: evaluated.slice(0, 10) })].join(" · ")) : "");
-    lines.replaceChildren(items.length ? el("ul", { class: "rows", "aria-label": t("review.title") }, items.map((x) => el("li", {}, line(app, x, chosen)))) : none(evaluated, waiting, counts, standing, over));
+    lines.replaceChildren(items.length ? el("ul", { class: "rows", "aria-label": t("review.title") }, items.map((x, n) => el("li", {}, x.state === "waiting" && x.stage !== items[n - 1]?.stage ? el("h3", { class: "review-stage" }, t(`review.stage_.${x.stage}`)) : null, line(app, x, chosen)))) : none(evaluated, waiting, counts, standing, over));
     const step = (label, name, number, off) => (off ? el("span", { class: "muted" }, label) : to(name === "back" ? [icon(name, { turns: true }), label] : [label, icon(name, { turns: true })], listAt(app, { ...chosen, page: number > 1 ? String(number) : "" })));
     pages.hidden = last < 2;
     pages.replaceChildren(step(t("review.before"), "back", page - 1, page < 2), el("p", { class: "muted" }, t("review.page", { page: app.number(page), pages: app.number(last) })), step(t("review.after"), "next", page + 1, page >= last));
@@ -214,7 +214,7 @@ function before(app, now) {
   const t = app.t, { number, audit, at, pieces, found, fix, places: seen, became: state_, also: others, judged } = now.earlier;
   return el("figure", { class: "review-side", data: { role: "earlier" } }, el("figcaption", {}, el("strong", {}, t("review.side.earlier"))), state_ === "stands" && !judged ? null : [muted(t("review.earlier.read")), quote(marked(pieces), { class: "review-said", lang: now.sides[0].language })],
     found ? [muted(t("review.earlier.found")), quote(gaps(found), { class: "review-said" })] : muted(t("review.earlier.nothing")), fix ? [muted(t("review.earlier.fix")), quote(gaps(fix))] : null, also(app, others),
-    facts([[t("review.oldnumber"), el("bdi", {}, number)], [t("review.earlier.audit"), words(audit)], at ? [t("review.earlier.at"), at.slice(0, 10)] : null, seen.length ? [t("review.earlier.places"), seen.slice(0, 8).map((x, n) => [n ? " · " : "", path(x)])] : null]), judged ? null : muted(t("review.earlier.unverified")));
+    facts([[t("review.oldnumber"), el("bdi", {}, number)], [t("review.earlier.audit"), words(audit)], at ? [t("review.earlier.at"), at.slice(0, 10)] : null, seen.length ? [t("review.earlier.places"), seen.slice(0, 8).map((x, n) => [n ? " · " : "", spot(x, { class: "review-place" }, null, false)])] : null]), judged ? null : muted(t("review.earlier.unverified")));
 }
 const bare = (point) => point.kind === "unread"; // It tells what was not compared, and neither page says it.
 // Both sides, each with what gives it weight. They stand side by side as long as there is room.
@@ -228,7 +228,7 @@ function deciding(app, now) {
   if (!found || now.state === "closed") return null;
   if (!found.governing.length) return found.asked ? muted(t("review.right.unknown")) : null; // Nobody asks which page is right if one of them is missing.
   const right = { original: 1, version: 0 }[found.right], wrong = now.sides[right === undefined ? -1 : 1 - right];
-  return el("div", { class: "review-right" }, text([state(right === undefined ? "warn" : "ok", t(`review.right.${right === undefined ? found.right || "look" : "one"}`)), " ", path(found.governing[0])]), wrong ? text([t("review.right.correct"), " ", path(wrong.place)]) : null);
+  return el("div", { class: "review-right" }, text([state(right === undefined ? "warn" : "ok", t(`review.right.${right === undefined ? found.right || "look" : "one"}`)), " ", path(found.governing[0])]), (found.rules ?? []).slice(0, 2).map((x) => quote(gaps(x.text), { lang: x.language })), wrong ? text([t("review.right.correct"), " ", path(wrong.place)]) : null);
 }
 const exact = (place) => known(place) && / (?:page|slide) \d+ \S|\.xml|; /.test(place); // The words leave a part of it out.
 const fits = (now, one) => (now.deciding ? now.deciding[one.role === "statement" ? "version" : "original"] : "");
@@ -398,7 +398,9 @@ function decision(root, app, now, { chosen, at, before, after, again, outdated }
       const fresh = await app.ask("review.show", { project: app.project, id: now.id }).catch(() => null);
       if (!root.isConnected) return app.say(t("review.notsaved"), "error");
       if (fresh && String(fresh.result.seen) !== String(now.seen)) return again({ changed: true, name, values });
-      return void missing.replaceChildren(state("error", t("review.notsaved")), own(problem.message));
+      // Another answer came before this one, and the program first has to look what follows from it. The way there stands here, and what was written stays.
+      const early = /kazproof watch/.test(problem.message) ? button(t("review.again"), app.attempt(async () => { await app.start("review.check", { project: app.project }, { title: t("review.checking") }); await again({ name, values }); })) : null;
+      return void missing.replaceChildren(state("error", t(early ? "review.notsaved.first" : "review.notsaved")), early ? row(early) : own(problem.message));
     } finally { clearTimeout(late); busy.textContent = ""; lock(false); }
     recent(app, name, values.reason);
     app.say(t("review.saved", { decision: t(`review.say.${name}`) }));

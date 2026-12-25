@@ -60,7 +60,7 @@ function ticks(app, label, hint, choices, chosen, touched) {
   return el("fieldset", { class: "checks" }, el("legend", {}, label), el("p", { class: "muted" }, hint), choices.map((x) => el("label", {}, el("input", { type: "checkbox", value: x, checked: chosen.includes(x), on: { change: (e) => {
     if (e.target.checked) chosen.push(x); else chosen.splice(chosen.indexOf(x), 1);
     touched();
-  } } }), " ", el("span", { dir: "auto" }, x))));
+  } } }), " ", el("span", { dir: "auto" }, app.parts.source(x)))));
 }
 
 function rowBox(app, rows, row, name, draw, ...inside) {
@@ -109,7 +109,7 @@ const pairs = {
   draw(app, data, rows, touched, draw, file, act) {
     const { el, button, card, link, muted, primary, state } = app.parts, says = (name, values) => app.t(`reports.set.pairs.${name}`, values);
     if (data.languages.length < 2) return [el("p", {}, says("why")), el("p", {}, state("warn", says("alone"))), el("div", { class: "row" }, button(app.t("reports.set.tab.limits"), () => app.go(place(app, "limits"))))];
-    const choices = data.sources.filter((x) => SEVERAL.includes(x.role)).map((x) => [x.id, x.id]), seen = el("div", { "aria-live": "polite" }, app.parts.busy(says("looking")));
+    const choices = data.sources.filter((x) => SEVERAL.includes(x.role)).map((x) => [x.id, app.parts.source(x.id)]), seen = el("div", { "aria-live": "polite" }, app.parts.busy(says("looking")));
     app.ask("settings.pairs", { project: app.project }).then((found) => {
       const { now, found: more } = found, open = rows.some((x) => !x.old);
       seen.replaceChildren(...[
@@ -163,7 +163,7 @@ const sources = {
       others(x).map((l) => app.parts.field(app.t("reports.set.locales", { name: tongue(app, l) }), several(app, x.locales, l, touched), its("locales.hint"))),
       field(app, "owner", line(app, x, "owner", touched)), field(app, "readers", several(app, x, "readers", touched, { dir: "auto" })), field(app, "size", number(app, x, "size", touched, { step: "any", placeholder: "20" })),
       x.kind === "live" ? field(app, "max_pages", number(app, x, "max_pages", touched, { min: "1", placeholder: "1000" })) : null, x.kind === "live" || x.kind === "feed" || x.elsewhere ? field(app, "max_age_days", number(app, x, "max_age_days", touched, { min: "1", placeholder: "7" })) : null));
-    return [el("p", {}, its("sources.why")), rows.map((x) => rowBox(app, rows, x, x.id || its("sources.new"), draw, fresh(x), where(x),
+    return [el("p", {}, its("sources.why")), rows.map((x) => rowBox(app, rows, x, x.id ? app.parts.source(x.id) : its("sources.new"), draw, fresh(x), where(x),
       el("div", { class: "columns" }, field(app, "role", choice(app, x, "role", touched, ROLES.map((r) => [r, app.t(`reports.role.${r}`)])), first(x)), field(app, "approval", choice(app, x, "approval", touched, ["unstated", "approved", "draft"].map((a) => [a, app.t(`reports.approval.${a}`)])), first(x))), more(x))),
       button(its("sources.add"), () => { rows.push({ old: "", id: "", kind: "files", elsewhere: false, root: "", role: "publication", approval: "unstated", locales: {} }); draw(true, "fieldset.entry:last-of-type input"); })];
   },
@@ -332,20 +332,20 @@ function permissions(root, app, file) {
   const covers = (kind, rule, asked) => !rule.ended && (kind === "examples" ? rule.examples.includes(asked) : rule.sources.includes(asked));
   const one = (kind) => {
     const asked = (file.asks?.[kind] ?? []).map((x) => x.source ?? x), rules = allowed[kind] ?? [], lacking = asked.filter((x) => !rules.some((r) => covers(kind, r, x)));
-    const tone = lacking.length ? ["warn", may("lacking", { names: listed(app, lacking) })] : rules.some((r) => !r.ended) ? ["ok", may(asked.length || ["models", "sharing"].includes(kind) ? "allowed" : "unused")] : ["off", may(["models", "sharing"].includes(kind) ? "off" : "not")];
+    const tone = lacking.length ? ["warn", may("lacking", { names: listed(app, lacking.map(app.parts.source)) })] : rules.some((r) => !r.ended) ? ["ok", may(asked.length || ["models", "sharing"].includes(kind) ? "allowed" : "unused")] : ["off", may(["models", "sharing"].includes(kind) ? "off" : "not")];
     const about = (r) => el("li", {}, el("bdi", {}, r.name), r.places.filter(Boolean).map((x) => [" ", code(x)]), " ", r.ended ? state("warn", may("ended", { date: day(r.until) })) : el("span", { class: "muted" }, r.until ? may("until", { date: day(r.until) }) : may("always")), r.private ? el("div", {}, state("warn", may("private"))) : null, r.ignore_robots ? el("div", {}, state("warn", may("robots"))) : null);
     const name = (x) => {
       const box = input("", { dir: "ltr" }), why = el("div", { role: "alert", tabindex: "-1" });
       const go = button(may("folder.allow"), app.attempt(async () => {
         why.replaceChildren();
-        if (!box.value.trim()) { why.replaceChildren(el("p", {}, state("error", app.t("app.needed", { name: may("folder", { name: x }) })))); box.focus(); return; }
+        if (!box.value.trim()) { why.replaceChildren(el("p", {}, state("error", app.t("app.needed", { name: may("folder", { name: app.parts.source(x) }) })))); box.focus(); return; }
         try { await app.start("folders.permit", { project: app.project, folders: [{ source: x, path: box.value.trim() }] }, { title: may("folder.saving") }); }
         catch (problem) { if (elsewhere(problem)) throw problem; why.replaceChildren(el("p", {}, state("error", may("folder.failed"))), program(app, problem.message)); why.focus(); return; }
         app.say(may("folder.done"));
         app.go(place(app, "permissions"));
       }));
-      const choose = app.pick ? button(may("folder.pick"), app.attempt(async () => { const found = await app.pick({ show: "folders", title: may("folder", { name: x }), path: box.value.trim() }); if (found) box.value = found; box.focus(); })) : null;
-      return [el("div", { class: "row name-folder" }, app.parts.field(may("folder", { name: x }), box, may("folder.hint")), choose, go), why];
+      const choose = app.pick ? button(may("folder.pick"), app.attempt(async () => { const found = await app.pick({ show: "folders", title: may("folder", { name: app.parts.source(x) }), path: box.value.trim() }); if (found) box.value = found; box.focus(); })) : null;
+      return [el("div", { class: "row name-folder" }, app.parts.field(may("folder", { name: app.parts.source(x) }), box, may("folder.hint")), choose, go), why];
     };
     return el("section", { class: "card" }, head(may(kind)), el("p", {}, state(...tone)), muted(may(`${kind}.about`)), rules.length ? el("ul", {}, rules.map(about)) : null, kind === "folders" ? lacking.map(name).flat() : null);
   };
@@ -359,13 +359,13 @@ async function reading(root, app, file) {
   const box = el("div", { class: "refused", tabindex: "-1", role: "alert" }), refused = (message) => { box.replaceChildren(el("p", {}, state("error", app.t("reports.set.refused"))), program(app, message)); box.focus(); };
   const act = (given) => app.attempt(() => save(app, "languages", file, given, refused, "settings.read"));
   const others = (read) => [...new Set([...found.languages, "en", "ar"])].filter((x) => x !== read), said = (all, language) => all.map(({ source, path }) => ({ source, path, language }));
-  const one = (x) => el("div", {}, el("bdi", { dir: "ltr" }, `${x.source}/${x.path}`), el("div", { class: "row" }, el("span", { class: "muted" }, says("in", { language: named(x.read) })),
+  const one = (x) => el("div", {}, el("bdi", { dir: "ltr" }, app.parts.placed(`${x.source}/${x.path}`)), el("div", { class: "row" }, el("span", { class: "muted" }, says("in", { language: named(x.read) })),
     x.next !== x.read ? tag(says("next", { language: named(x.next) }), "good") : others(x.read).map((y) => button(says("as", { language: named(y) }), act({ read: said([x], y) }), { class: "small", "aria-label": `${says("as", { language: named(y) })}: ${x.path}` }))));
   const left = rows.filter((x) => x.next === x.read), groups = [...new Set(left.map((x) => `${x.source} ${x.read}`))].map((key) => left.filter((x) => `${x.source} ${x.read}` === key)).filter((all) => all.length > 1);
   root.append(el("p", {}, says("why")), box, ...[
     found.first ? card(el("p", {}, state("warn", says("better", { first: named(found.first), more: app.number(found.orders[found.first]), main: named(main), count: app.number(found.orders[main]) }))), el("div", { class: "row" }, primary(says("take", { language: named(found.first) }), act({ main: found.first })))) : null,
     rows.length ? el("h2", {}, says("found", { count: app.number(found.total) })) : empty(says("none"), says("none.about"), button(app.t("reports.set.tab.sources"), () => app.go(place(app, "sources")))),
-    ...groups.map((all) => el("div", { class: "row" }, muted(says("all.about", { source: all[0].source, count: app.number(all.length) })), others(all[0].read).map((y) => button(says("all", { language: named(y) }), act({ read: said(all, y) }))))),
+    ...groups.map((all) => el("div", { class: "row" }, muted(says("all.about", { source: app.parts.source(all[0].source), count: app.number(all.length) })), others(all[0].read).map((y) => button(says("all", { language: named(y) }), act({ read: said(all, y) }))))),
     rows.length ? paged({ rows, draw: one, size: 25, label: app.t("reports.set.tab.languages") }) : null].filter(Boolean));
 }
 
