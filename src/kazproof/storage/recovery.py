@@ -14,6 +14,7 @@ from typing import Any
 from .. import __version__
 from ..domain.errors import Cancelled, Conflict, IntegrityError, InvalidInput, KazProofError, NotFound
 from ..domain.wire import canonical, digest_bytes, loads, utc_text
+from ..sources.local import settled, straight
 from . import database
 from .blobs import BlobStore, write_atomic
 from .leftover import folder_beside
@@ -91,6 +92,8 @@ def database_view(root: Path, clock: Clock = system_clock) -> Store:
 
 def _described(source: Path) -> dict[str, Any]:
     """What a saved copy says about itself."""
+    for folder in ("", "blobs"):
+        straight(settled(source / folder))
     try:
         meta = loads((source / MANIFEST).read_text(encoding="utf-8"), MANIFEST)
     except FileNotFoundError as error:

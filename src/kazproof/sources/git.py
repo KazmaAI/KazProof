@@ -12,7 +12,7 @@ import unicodedata
 from ..domain.errors import Incomplete, InvalidInput
 from ..domain.records import Gap
 from ..project import Source
-from . import programs, select
+from . import local, programs, select
 from .files import language_of, policy_of
 from .manifest import Entry, Ignored, Manifest, Sink, content_entry, entry_gaps
 
@@ -34,10 +34,88 @@ def _environment(**more: str) -> dict[str, str]:
     return env
 
 
+_QUIET = {"url", "pushurl"}  # Only a fetch would ask these, and there is none here.
+_SEEN: set[str] = set()  # repositories in which every place was looked at
+
+
+def _here(name: str, base: Path) -> Path:
+    """The place that a repository names, if it lies on this computer."""
+    if name.replace("/", "\\").startswith("\\\\"):
+        raise local.Elsewhere("another computer")
+    return local.settled(base / name)
+
+
+def _settings(path: Path, depth: int = 0) -> None:
+    """Every value in these settings that names a place, also in further files that they include."""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return
+    for row in lines:
+        name, _, value = (x.strip().strip('"') for x in row.partition("="))
+        if name.rpartition("]")[2].strip().lower() in _QUIET:
+            continue
+        value = value.replace("\\\\", "\\")
+        place = _here(value, path.parent) if value.startswith(("/", "\\")) else None
+        if name.rpartition("]")[2].strip().lower() == "path" and value and depth < 10:
+            _settings(place or _here(value, path.parent), depth + 1)
+
+
+def _within(folder: Path, depth: int = 0) -> None:
+    """A repository can use another one, and any file of it can be a link."""
+    pending, seen = [folder], {folder}
+    while pending:
+        with os.scandir(pending.pop()) as found:
+            for item in found:
+                place = Path(item.path)
+                if local.linked(place):
+                    place = local.settled(place)
+                    if place in seen or not place.is_dir():
+                        continue
+                elif not item.is_dir(follow_symlinks=False):
+                    continue
+                seen.add(place)
+                pending.append(place)
+    for name in ("config", "config.worktree"):
+        _settings(folder / name)
+    for name, base in (("commondir", folder), ("objects/info/alternates", folder / "objects")):
+        try:
+            lines = (folder / name).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for row in lines:
+            other = _here(row.strip().strip('"'), base) if row.strip() and not row.startswith("#") else None
+            if other is not None and other.is_dir() and depth < 5:
+                _within(other.parent if name != "commondir" else other, depth + 1)
+
+
+def stays_here(root: Path) -> None:
+    """On Windows, a repository can name an address of the network in many places, and Git would contact that computer. This is looked at once, because a repository that somebody sent does not change by itself."""
+    if os.name != "nt" or str(root) in _SEEN:
+        return
+    try:
+        for folder in (settled := local.settled(root), *settled.parents):
+            place = folder / OWN
+            if not os.path.lexists(place):
+                continue
+            place = local.settled(place)
+            if place.is_file():
+                place = _here(place.read_text(encoding="utf-8", errors="replace").partition("gitdir:")[2].strip(), folder)
+            if place.is_dir():
+                _within(place)
+            break
+    except local.Elsewhere:
+        raise Incomplete("this repository names a place on another computer, so Git was not started") from None
+    except OSError:
+        return  # Git tells what is wrong.
+    _SEEN.add(str(root))
+
+
 def _command(root: Path, *args: str) -> list[str]:
     program = programs.find("git")
     if program is None:
         raise Incomplete("the git program is not installed, use a files source instead")
+    stays_here(root)
     return [program, *_SAFE, "-C", str(root), *args]
 
 

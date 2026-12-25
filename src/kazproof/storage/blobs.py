@@ -10,6 +10,7 @@ from typing import TypeVar
 
 from ..domain.errors import IntegrityError, InvalidInput, NotFound
 from ..domain.wire import digest_bytes
+from ..sources.local import linked
 from .leftover import file_beside
 
 T = TypeVar("T")
@@ -56,6 +57,17 @@ def write_atomic(path: Path, data: bytes) -> None:
     sync_directory(path.parent)
 
 
+def _own(path: Path) -> Path:
+    """This path if neither the file nor its folder is a link. KazProof makes none here, so one can only have come with a project from somewhere else, and it could lead to another computer."""
+    for place in (path.parent, path):
+        try:
+            if linked(place):
+                raise IntegrityError(f"content {path.parent.name}{path.name} was altered on disk")
+        except FileNotFoundError:
+            break
+    return path
+
+
 class BlobStore:
     """Content that stays."""
 
@@ -68,24 +80,30 @@ class BlobStore:
         return self.root / digest[:2] / digest[2:]
 
     def has(self, digest: str) -> bool:
-        return self.path(digest).is_file()
+        try:
+            return _own(self.path(digest)).is_file()
+        except IntegrityError:
+            return False
 
     def put(self, data: bytes) -> str:
         digest = digest_bytes(data)
         path = self.path(digest)
         try:
             # Damaged bytes are replaced by the correct ones, even if the size still fits.
-            if path.stat().st_size == len(data) and digest_bytes(_patiently(path.read_bytes, path)) == digest:
+            if _own(path).stat().st_size == len(data) and digest_bytes(_patiently(path.read_bytes, path)) == digest:
                 return digest
         except FileNotFoundError:
             pass
+        except IntegrityError:
+            if linked(path.parent):
+                raise  # The new file takes the place of a link, but nothing is written behind one.
         write_atomic(path, data)
         return digest
 
     def get(self, digest: str) -> bytes:
         path = self.path(digest)
         try:
-            data = _patiently(path.read_bytes, path)
+            data = _patiently(_own(path).read_bytes, path)
         except FileNotFoundError:
             raise NotFound(f"missing content {digest}") from None
         if digest_bytes(data) != digest:

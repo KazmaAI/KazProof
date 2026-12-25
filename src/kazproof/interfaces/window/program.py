@@ -7,7 +7,7 @@ What others on this computer can see: the address of the page stands on the comm
 line of a program only to the same account and to administrators, Linux shows it to everybody. For this reason no address
 holds the key. It holds a word that works once, on a command line only for two minutes, and the page exchanges it for the key at
 once (`Window.address` in `server.py`). Who reads it later has nothing, and who is faster than the page is noticed, because
-the page then says that its address was used already.
+the page then says that its address was used already. On Linux the server also sees which account asks, and refuses any other one.
 
 The key itself is in the memory of the server, in the page, and in the folder `browser` of the settings, where the browser keeps
 what a page stores. That folder belongs to this account. The key ends with the server.

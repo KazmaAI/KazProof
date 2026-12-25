@@ -14,6 +14,7 @@ from ...domain.errors import Conflict, InvalidInput, NotFound
 from ...domain.people import person as is_person
 from ...domain.wire import digest_bytes
 from ...project import load_project
+from ...sources import local
 from ...storage import leftover
 from ...storage.blobs import write_atomic
 from . import computer, program
@@ -139,11 +140,12 @@ class Home:
         try:
             told["name"] = name_of(load_project(place).project, told["folder"])
         except (OSError, ValueError) as error:
-            told["problem"] = str(error) if place.is_file() else "the project file is not there any more"
+            told["problem"] = str(error) if local.there(place) else "the project file is not there any more"
         return told
 
     def remember(self, path: Path) -> dict[str, Any]:
         """The newest stands first. Only a file that reads as a project gets into the list."""
+        local.settled(path)
         text = str(self.settled(path) if path.exists() else path)
         load_project(Path(text))
         with self._change() as data:
@@ -154,7 +156,10 @@ class Home:
     @staticmethod
     def settled(path: Path) -> Path:
         """One spelling for one place, whichever way leads to it. The letter of a network drive stays, because no project is opened under the address behind it."""
-        real = path.resolve()
+        try:
+            real = local.settled(path).resolve()
+        except InvalidInput:
+            return path.absolute()
         return path.absolute() if real.drive.startswith("\\") else real
 
     def permissions_place(self, project: Path) -> Path:

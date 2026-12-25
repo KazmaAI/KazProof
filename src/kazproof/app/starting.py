@@ -17,7 +17,7 @@ from ..domain.wire import canonical, utc_text
 from ..extract.documents import FOREIGN, PAGES, TRANSCRIBERS
 from ..permissions import apart, ending, parse_permissions
 from ..project import Project, load_project, parse_project
-from ..sources import select
+from ..sources import local, select
 from ..sources.files import is_link
 from ..sources.manifest import media_type
 from ..storage.blobs import write_atomic
@@ -129,6 +129,7 @@ def reached(given: Path) -> Path | Obstacle:
     if path.drive.startswith("\\"):
         return Obstacle("network", given)
     try:
+        local.settled(path)  # Every link on the way, before one of them is followed.
         if ".." in path.parts or is_link(path.lstat()):  # A source is never a link itself, so the folder behind it is named.
             path = path.resolve(strict=True)
             if path.drive.startswith("\\"):
@@ -138,6 +139,8 @@ def reached(given: Path) -> Path | Obstacle:
             return Obstacle("file", given)
         with os.scandir(path) as listing:
             next(listing, None)
+    except local.Elsewhere:
+        return Obstacle("network", given)
     except (FileNotFoundError, NotADirectoryError):
         return Obstacle("missing", given)
     except (OSError, RuntimeError, ValueError):
@@ -148,7 +151,7 @@ def reached(given: Path) -> Path | Obstacle:
 def _straight(path: Path) -> Path:
     """The whole path, without a step back in it."""
     path = path.absolute()
-    return path.resolve() if ".." in path.parts and not path.drive.startswith("\\") else path
+    return local.settled(path) if ".." in path.parts and not path.drive.startswith("\\") else path
 
 
 def _writable(path: Path) -> bool:
@@ -215,6 +218,10 @@ def _new(place: Path) -> Obstacle | None:
         return Obstacle("network", place)
     if place.name != place.name.rstrip(" .") or re.search(r'[\\/:*?"<>|]', place.name) or _DEVICE.fullmatch(place.name.partition(".")[0].rstrip()):
         return Obstacle("name", Path(place.name))
+    try:
+        local.settled(place)
+    except local.Elsewhere:
+        return Obstacle("network", place)
     try:
         if place.is_dir():
             return Obstacle("full", place) if any(place.iterdir()) else None

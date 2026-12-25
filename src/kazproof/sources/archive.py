@@ -11,6 +11,7 @@ import zlib
 from ..domain.errors import InvalidInput
 from ..domain.records import _relative as is_relative
 from ..domain.wire import digest_bytes
+from .local import settled, there
 
 MEMBER_LIMIT = 512 * 1024 * 1024
 TOTAL_LIMIT = 4 * 1024 * 1024 * 1024
@@ -26,6 +27,7 @@ class Archive:
         self.read_digests: dict[str, str] = {}
         self._total = 0
         self._zip: zipfile.ZipFile | None = None
+        settled(path)
         if path.is_dir():
             self.root = path.resolve(strict=True)
         elif path.is_file():
@@ -65,7 +67,7 @@ class Archive:
     def has(self, name: str) -> bool:
         if self._zip:
             return name in self._zip.NameToInfo
-        return is_relative(name) and (self.root / name).is_file()
+        return is_relative(name) and there(self.root / name)
 
     def read(self, name: str) -> bytes:
         """Return the whole member after size and location checks."""

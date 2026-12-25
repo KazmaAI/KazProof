@@ -44,6 +44,8 @@ SLEEPY = 150.0  # A browser lets a hidden page speak only about once a minute.
 LEFT = 90.0  # after a page said that it closes. Another one that is still open speaks within this time
 FRESH = 120.0  # seconds in which an address that works once has to be opened
 DOOR, NOTE = ("enter", "knock"), 100_000  # what somebody may ask who does not have the key yet, and the bytes for it
+TABLE = Path("/proc/net/tcp")  # every connection with its account. Only Linux has it
+ACCOUNT = getattr(os, "getuid", lambda: None)()
 ONCE = ("Host", "Origin", "Content-Length", "Content-Type", "Expect", "X-KazProof-Key", "X-KazProof-Title", "X-KazProof-Place", "Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest")
 POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 REPORT = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"  # A report runs no script and reaches nobody.
@@ -164,7 +166,7 @@ class Window:
         return self.fragment(f"once={word}", page)
 
     def enter(self, given: Any) -> dict[str, Any]:
-        """The key of this start for a word that works once."""
+        """The key of this start for a word that works once. Who may ask is decided before, see `Handler._stranger`."""
         made = self.words.pop(given["once"], None) if isinstance(given, dict) and isinstance(given.get("once"), str) else None
         if made is None or time.monotonic() > made:
             raise NotPermitted("this address was used already or is too old, open KazProof again")
@@ -181,6 +183,15 @@ class Window:
 
     def close(self, wait: float = 5.0) -> bool:
         return self.jobs.close(wait)
+
+
+def owner(caller: int, port: int, table: Path = TABLE) -> int | None:
+    """The account on Linux that holds the end `caller` of a connection to `port` of this computer. None if nobody can say it."""
+    try:
+        rows = [x.split() for x in table.read_text(encoding="ascii").splitlines()[1:]]
+        return next((int(x[7]) for x in rows if int(x[1].partition(":")[2], 16) == caller and int(x[2].partition(":")[2], 16) == port), None)
+    except (OSError, ValueError, IndexError):
+        return None
 
 
 def proven(secret: str, *words: str) -> str:
@@ -318,6 +329,10 @@ class Handler(BaseHTTPRequestHandler):
             self.server.mark(self.connection, busy=True, known=True)
         return known
 
+    def _stranger(self) -> bool:
+        """Whether another account of this computer asks. Linux shows the command line of the browser, with the word in it, to everybody."""
+        return owner(self.client_address[1], self.server.server_port) not in (None, ACCOUNT)
+
     # Answers ----------------------------------------------------------------------------------
 
     def _head(self, status: int, kind: str, size: int, more: Mapping[str, str] = {}) -> None:
@@ -431,6 +446,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._refuse(408, "this request came too slowly")
         if len(data) != int(length):
             return self._refuse(400, "this request was cut off")  # What came could mean something else than the whole.
+        if door and self._stranger():
+            return self._refuse(403, "this address belongs to another account")  # The word stays good for whom it was made.
         given = _read(data)
         if door:
             try:

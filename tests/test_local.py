@@ -1,0 +1,255 @@
+"""A link in a project that leads to another computer is refused, and that computer is never asked."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+
+from kazproof.app import starting
+from kazproof.domain.errors import Incomplete, InvalidInput
+from kazproof.interfaces.window import server
+from kazproof.sources import git, local
+from support.away import Away, links
+from support.project import GIT, ProjectCase, source_toml
+from support.window import WindowCase
+
+WINDOWS = os.name == "nt"
+
+
+class WayTests(ProjectCase):
+    def test_a_way_without_links_and_one_that_does_not_exist(self):
+        self.write("a/b.txt", "x")
+        for given, found in (("a/b.txt", "a/b.txt"), ("a/../a/b.txt", "a/b.txt"), ("a/none/c.txt", "a/none/c.txt"), ("", "")):
+            self.assertEqual(local.settled(self.base / given), self.base / found)
+        self.assertEqual((local.there(self.base / "a/b.txt"), local.there(self.base / "a"), local.there(self.base / "none")), (True, False, False))
+
+    @unittest.skipUnless(links(), "needs the right to make links")
+    def test_links_on_this_computer_are_followed(self):
+        self.write("real/deep/b.txt", "x")
+        os.symlink(self.base / "real", self.base / "whole", target_is_directory=True)
+        os.symlink(Path("..", "real", "deep"), self.base / "real/near", target_is_directory=True)
+        os.symlink("b.txt", self.base / "real/deep/c.txt")
+        os.symlink("round", self.base / "round")
+        for given in ("whole/deep/b.txt", "real/near/b.txt", "whole/near/c.txt", "whole/../real/deep/b.txt"):
+            self.assertEqual(local.settled(self.base / given), (self.base / given).resolve(), given)
+        self.assertRaises(InvalidInput, local.settled, self.base / "round/x")
+
+    @unittest.skipUnless(WINDOWS, "only Windows has such addresses")
+    def test_addresses_of_the_network(self):
+        for given in ("//server/share/x", r"\\server\share\x", r"\\?\UNC\server\share\x", r"\\.\pipe\x"):
+            self.assertRaises(local.Elsewhere, local.settled, Path(given))
+            self.assertFalse(local.there(Path(given)))
+
+
+@unittest.skipUnless(WINDOWS and links(), "needs Windows and the right to make links")
+class AwayTests(WindowCase):
+    """Every way in which a folder that somebody sent is opened, with a link in it."""
+
+    def setUp(self):
+        super().setUp()
+        self.away = Away(self)
+        with self.subTest("a control: it notices who comes"):
+            open(self.away.path, "rb").close()
+            self.assertEqual(self.away.asked(), 1)
+        self.write("help/a.md", "# A\n\nRecords are kept for 30 days.\n")
+        self.configure(source_toml("help"))
+
+    def link(self, name: str, *, folder: bool = False) -> Path:
+        place = self.base / name
+        place.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(self.away.path, place, target_is_directory=folder)
+        self.away.asked()  # Python itself looks whether the target is a folder.
+        return place
+
+    def quiet(self, about: str) -> None:
+        self.assertEqual(self.away.asked(), 0, f"{about} asked the other computer")
+
+    def test_a_project_file_that_is_a_link(self):
+        self.link("sent/project.toml")
+        self.link("other", folder=True)
+        self.cli("status", self.base / "sent/project.toml", code=2)
+        self.assertIn("is a link to another computer, so it was not opened", self.stderr)
+        self.quiet("the console")
+        self.cli("status", self.base / "other/project.toml", code=2)
+        self.quiet("the console, on the way")
+        for name, given in (("projects.open", {"path": str(self.base / "sent/project.toml")}), ("projects.open", {"path": str(self.base / "other/project.toml")})):
+            self.assertIn("link to another computer", self.ask(name, ok=False, **given)["error"])
+            self.quiet(name)
+        self.assertEqual(self.ask("projects.find", path=str(self.base / "sent"))["problem"], "none")
+        self.quiet("the search for a project")
+        self.assertEqual(self.ask("projects.find", path=str(self.base / "other"))["problem"], "network")
+        self.quiet("the search for a project behind a link")
+
+    def test_looking_into_a_folder(self):
+        """Somebody only chooses a folder, and the picker looks which of the folders in it hold a project."""
+        self.link("sent/project.toml")
+        self.link("elsewhere", folder=True)
+        found = {x["name"]: x for x in self.ask("folders.list", path=str(self.base), show="projects")["entries"]}
+        self.assertEqual((found["sent"]["project"], found["elsewhere"]["link"]), (False, True))
+        self.quiet("the picker")
+        for name in ("folders.list", "folders.look"):
+            self.assertEqual(self.ask(name, path=str(self.base / "elsewhere"))["problem"], "network")
+            self.quiet(name)
+        self.assertEqual([x["kind"] for x in self.ask("projects.plan", place=str(self.base), name="new", documents=[{"path": str(self.base / "elsewhere/docs")}])["obstacles"]], ["network"])
+        self.assertEqual([x["kind"] for x in self.ask("projects.plan", place=str(self.base / "elsewhere"), name="new", documents=[{"path": str(self.base / "help")}])["obstacles"]], ["network"])
+        self.assertIsInstance(starting.reached(self.base / "help"), Path)
+        self.quiet("the plan of a new check")
+
+    def test_a_known_project_that_became_a_link(self):
+        ident = self.known()
+        self.config.unlink()
+        self.link("project.toml")
+        self.assertTrue(self.ask("projects.list")["projects"][0]["problem"])
+        self.assertEqual(self.ask("projects.state", project=ident)["problem"], "gone")
+        self.home.clear_up()
+        self.quiet("the list of projects")
+
+    def test_links_among_the_documents(self):
+        self.link("help/b.md")
+        self.link("help/more", folder=True)
+        self.cli("init", self.config)
+        self.cli("audit", self.config, code=None)
+        self.quiet("the check")
+
+    def test_links_in_the_state(self):
+        self.cli("init", self.config)
+        self.cli("audit", self.config, code=None)
+        state = self.base / ".kazproof"
+        blob = next(p for p in (state / "blobs").rglob("*") if p.is_file())
+        for name, folder in (("kazproof.sqlite3", False), ("shown-to.json", False), ("running/audit.lock", False), ("blobs", True), (f"blobs/{blob.parent.name}", True), ("views", True), ("views/0123", True)):
+            with self.subTest(name):
+                place, aside = state / name, self.base / name.replace("/", "-")
+                there = place.exists()
+                if there:
+                    place.rename(aside)
+                self.link(f".kazproof/{name}", folder=folder)
+                for words in (("status",), ("audit",), ("workspace", "status")):
+                    self.cli(*words, self.config, code=2)
+                    self.assertIn("is a link", self.stderr)
+                self.quiet(name)
+                (place.rmdir if folder else place.unlink)()
+                if there:
+                    aside.rename(place)
+        data = blob.read_bytes()
+        blob.unlink()
+        self.link(blob.relative_to(self.base).as_posix())
+        self.assertIn("was altered on disk", self.cli("workspace", "check", self.config, code=1))
+        self.assertIn("workspace repair", self.cli("workspace", "check", self.config, code=1))
+        self.quiet("one piece of content")
+        blob.unlink()
+        blob.write_bytes(data)
+        self.cli("workspace", "check", self.config)
+
+    def test_a_backup_and_an_earlier_audit(self):
+        self.cli("init", self.config)
+        self.cli("audit", self.config, code=None)
+        self.cli("workspace", "backup", self.config, self.base.parent / f"{self.base.name}-saved")
+        saved = (self.base.parent / f"{self.base.name}-saved").resolve()
+        self.addCleanup(shutil.rmtree, saved, True)
+        (saved / "backup.json").rename(saved / "kept")
+        self.link(f"../{saved.name}/backup.json")
+        self.cli("workspace", "saved", self.config, saved, code=2)
+        self.quiet("a backup")
+        for name in ("manifest.json", "claims.jsonl", "findings.jsonl", "coverage.csv", "ledger.json", "audit.json", "bundle.json"):
+            self.link(f"old/{name}")
+        self.cli("import", self.config, self.base / "old", "--dry-run", code=(2, 3))
+        self.quiet("an earlier audit")
+        self.cli("verify", self.base / "old", code=2)
+        self.quiet("a ledger")
+        self.link("moved", folder=True)
+        self.cli("import", self.config, self.base / "moved", "--dry-run", code=2)
+        self.quiet("an earlier audit that is a link")
+
+    def test_the_list_of_generated_files(self):
+        self.cli("init", self.config)
+        self.cli("audit", self.config, code=None)
+        self.link(f"../{self.base.name}-out/manifest.json")
+        self.addCleanup(shutil.rmtree, self.base.parent / f"{self.base.name}-out", True)
+        self.cli("report", self.config, "--output", self.base.parent / f"{self.base.name}-out", "--format", "json", code=2)
+        self.quiet("a report")
+
+    @unittest.skipUnless(GIT, "needs Git")
+    def test_a_repository_that_names_another_computer(self):
+        """Git follows such names by itself, in its settings, in its list of further places, and in its links."""
+        self.write("repo/docs/a.md", "# A\n")
+        root = self.base / "repo"
+        for words in (("init", "-q"), ("add", "."), ("commit", "-qm", "x")):
+            self.git("repo", *words)
+        own, config = root / ".git", (root / ".git/config").read_text(encoding="utf-8")
+        other = self.away.path.replace("\\", "\\\\")
+
+        def refused(about: str) -> None:
+            git._SEEN.clear()
+            with self.subTest(about):
+                self.assertRaisesRegex(Incomplete, "names a place on another computer", git.resolve, root / "docs", "HEAD")
+                self.quiet(about)
+        good = git.resolve(root / "docs", "HEAD")
+        with self.subTest("a control: Git itself follows it"):
+            (own / "config").write_text(f"{config}[include]\n\tpath = {self.away.address}\n", encoding="utf-8")
+            subprocess.run([GIT, "-C", str(root), "rev-parse", "HEAD"], capture_output=True)
+            self.assertGreater(self.away.asked(), 0)
+        for text in (f"[include]\n\tpath = {self.away.address}\n", f'[include] path = "{other}"\n', f"[core]\n\tattributesFile = {self.away.address}\n", "[include]\n\tpath = more\n"):
+            (own / "config").write_text(config + text, encoding="utf-8")
+            (own / "more").write_text(f"[include]\n\tpath = {self.away.address}\n", encoding="utf-8")
+            refused(text)
+        (own / "config").write_text(f'{config}[remote "origin"]\n\turl = //server/share/docs.git\n', encoding="utf-8")
+        git._SEEN.clear()
+        self.assertEqual(git.resolve(root / "docs", "HEAD"), good)  # Nothing is fetched, so this name is never asked.
+        (own / "config").write_text(config, encoding="utf-8")
+        for name in ("commondir", "objects/info/alternates"):
+            self.write(f"repo/.git/{name}", f"{self.away.address}\n")
+            refused(name)
+            (own / name).unlink()
+        for name in ("objects/pack/pack-1.idx", "refs/heads/other", "packed-refs"):
+            self.link(f"repo/.git/{name}")
+            refused(name)
+            (own / name).unlink()
+        own.rename(self.base / "kept")
+        self.write("repo/.git", f"gitdir: {self.away.address}\n")
+        refused("the file .git")
+        self.write("repo/.git", f"gitdir: {self.base / 'kept'}\n")
+        git._SEEN.clear()
+        self.assertEqual(git.resolve(root / "docs", "HEAD"), good)
+
+
+class AccountTests(WindowCase):
+    """On Linux everybody can read the command line of a browser, with the address that opens the window."""
+    ROWS = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+
+    def table(self, account: int, *ports: tuple[int, int]) -> Path:
+        return self.write("tcp", self.ROWS + "".join(f"   {n}: 0100007F:{a:04X} 0100007F:{b:04X} 01 00000000:00000000 00:00000000 00000000  {account}        0 26761 1 0000000000000000 20 4 30 10 -1\n" for n, (a, b) in enumerate(ports)))
+
+    def test_whose_connection_it_is(self):
+        table = self.table(1001, (self.port, 50123), (50123, self.port), (50124, 80))
+        self.assertEqual([server.owner(x, self.port, table) for x in (50123, 50124, 50125)], [1001, None, None])
+        self.assertIsNone(server.owner(50123, self.port, self.base / "none"))
+        self.assertIsNone(server.owner(50123, self.port, self.write("tcp", self.ROWS + "  0: nonsense\n")))
+
+    def test_another_account_does_not_get_the_key(self):
+        from unittest.mock import patch
+        import json
+        word = self.window.address().partition("once=")[2].partition("&")[0]
+        ask = lambda: self.send("POST", "/api/enter", json.dumps({"once": word}).encode(), X_KazProof_Key=None)  # noqa: E731
+        with patch.object(server, "ACCOUNT", 1000), patch.object(server, "owner", lambda caller, port: 1001):
+            status, _, data = ask()
+            self.assertEqual(status, 403)
+            self.assertNotIn(self.window.key.encode(), data)
+            self.assertIn(b"another account", data)
+        with patch.object(server, "ACCOUNT", 1000), patch.object(server, "owner", lambda caller, port: 1000):
+            self.assertEqual(json.loads(ask()[2])["key"], self.window.key)  # The word was not used up by the stranger.
+
+    @unittest.skipUnless(server.TABLE.exists(), "only Linux tells it")
+    def test_the_system_knows_whose_connection_it_is(self):
+        import socket
+        with socket.create_connection(("127.0.0.1", self.port)) as line:
+            self.assertEqual(server.owner(line.getsockname()[1], self.port), os.getuid())
+
+
+if __name__ == "__main__":
+    unittest.main()

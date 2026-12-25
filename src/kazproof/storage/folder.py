@@ -17,6 +17,8 @@ _NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,100}")
 
 def _listed(path: Path, form: str) -> dict[str, dict[str, Any]]:
     """Files of an earlier manifest with their digests. A file with this name that is no such manifest belongs to somebody else."""
+    if path.is_symlink():
+        raise Conflict(f"{path.name} in the output folder was not written by this command, choose another folder")
     try:
         data = loads(path.read_bytes().decode("utf-8"), path.name)
         if data.get("format") != form or not all(_NAME.fullmatch(n) and isinstance(x["sha256"], str) for n, x in data["files"].items()):

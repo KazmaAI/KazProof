@@ -9,6 +9,7 @@ from typing import Any
 from ....app.approving import LABELS
 from ....app.outcome import Outcome, printable
 from ....domain.errors import Conflict, InvalidInput
+from ....sources import local
 from . import IDENT, PROJECT, Action, Context, name, option, words
 
 Given = Mapping[str, Any]
@@ -22,7 +23,7 @@ def place(text: str) -> Path:
     path = Path(text.strip())
     if "\0" in text or printable(text) != text or not path.is_absolute() or path.drive.startswith("\\") or ".." in path.parts:
         raise InvalidInput("choose the folder with its whole path on this computer")
-    if not path.is_dir():
+    if not local.settled(path).is_dir():
         raise InvalidInput("there is no such folder")
     return path
 
@@ -65,7 +66,7 @@ def _rollback(context: Context, given: Given) -> Outcome:
 
 def _about(context: Context, given: Given) -> Mapping[str, Any]:
     note = context.home.saved().get(given["project"])
-    return {**_status(context), "backup": {**note, "there": (Path(note["folder"]) / "backup.json").is_file()} if note else None, "project_folder": str(context.config.parent)}
+    return {**_status(context), "backup": {**note, "there": local.there(Path(note["folder"]) / "backup.json")} if note else None, "project_folder": str(context.config.parent)}
 
 
 def _backup(context: Context, given: Given) -> Mapping[str, Any]:
