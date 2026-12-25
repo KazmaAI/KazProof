@@ -16,7 +16,7 @@ from ..project import Project, Source
 from ..sources import files, naming, select
 from ..sources.manifest import media_type
 from ..sources.routes import LANG, PAGE, fields, fill
-from ..sources.translations import origin, places
+from ..sources.translations import origins, places
 from ..storage.store import Store
 from . import workspace
 from .capture import current_view
@@ -89,12 +89,13 @@ def covered(project: Project, names: Names) -> list[dict[str, Any]]:
             continue
         here, there = names.pages[spec.source], frozenset(names.pages[spec.versions])
         originals, wanted = frozenset(here), {}
-        for place in places(spec, spec.pages, here):
+        source = next(s for s in project.sources if s.id == spec.source)
+        for place in places(spec, spec.pages, here, there, lambda p, source=source: files.language_of(source, p, project.languages[0])):
             wanted.setdefault(place.path, place)
         for tag in spec.languages:
             mine = [x for x in wanted.values() if x.language == tag]
             paired, lacking = [x for x in mine if x.path in there], [x for x in mine if x.path not in there]
-            strays = [p for p in sorted(there) if p not in wanted and (x := origin(spec, spec.pages, p)) is not None and x.language == tag and x.original not in originals]
+            strays = [p for p in sorted(there) if p not in wanted and (found := [x for x in origins(spec, spec.pages, p) if x.language == tag]) and not any(x.original in originals for x in found)]
             rows.append({"id": spec.id, "source": spec.source, "versions": spec.versions, "original": spec.original, "language": tag, "originals": len(mine), "paired": len(paired), "without": len(lacking), "strays": len(strays),
                          "examples": [{"original": x.original, "version": x.path} for x in paired[:3]], "lacking": [x.original for x in lacking[:SHOWN]], "extra": strays[:SHOWN],
                          "_paired": [(spec.source, x.original) for x in paired], "_versions": [(spec.versions, x.path) for x in paired]})
@@ -210,7 +211,7 @@ def missing_locales(project: Project, names: Names) -> list[dict[str, Any]]:
         if not names.pages.get(spec.versions) or not (source := next((s for s in project.sources if s.id == spec.versions), None)):
             continue
         there = set(names.pages[spec.versions])
-        for place in places(spec, spec.pages, names.pages.get(spec.source, ())):
+        for place in places(spec, spec.pages, names.pages.get(spec.source, ()), there):
             if place.path not in there or files.language_of(source, place.path, project.languages[0]) == place.language:
                 continue
             known = wanted.setdefault((spec.versions, place.language), [])

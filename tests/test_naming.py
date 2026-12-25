@@ -112,6 +112,19 @@ class NewTests(PairCase):
         self.assertEqual(found["versions"], {"contradicted": 1})
         self.assertEqual(self.run_json("compare", self.config, "--permissions", self.allowed, code=None)["diagnostics"], [], "the Arabic page is read as Arabic")
 
+    def test_names_of_several_kinds_in_one_folder(self):
+        """A document counts as missing only if it is nowhere, and one in another language is no original."""
+        for path in ("tea.md", "cake.md", "deep/sugar.md", "only.md", "fr/tea.md", "fr/milk.md"):
+            self.write(f"help/{path}", EN)
+        for path in ("ar/tea.md", "cake_ar.md", "deep/sugar (Arabic).md"):
+            self.write(f"help/{path}", AR.format(30))
+        said = {x["language"]: (x["originals"], x["paired"], x["without"], x["alone"], [y["path"] for y in x["lacking"]]) for x in self.new("--language", "fr", "--pairs", "yes")["result"]["pairs"]["languages"]}
+        self.assertEqual(said, {"ar": (4, 3, 1, 0, ["only.md"]), "fr": (4, 1, 3, 1, ["cake.md", "deep/sugar.md", "only.md"])})
+        self.cli("snapshot", self.config, "--permissions", self.allowed)
+        found = {x["page"]: [y["kind"] for y in x["points"] if y["kind"] in ("page", "origin")] for x in self.run_json("translations", self.config, "--permissions", self.allowed, code=None)["result"]["versions"]}
+        self.assertEqual({k for k, v in found.items() if v}, {f"documents/{x}" for x in ("ar/only.md", "fr/cake.md", "fr/deep/sugar.md", "fr/only.md", "fr/milk.md")})
+        self.assertLessEqual({f"documents/{x}" for x in ("ar/tea.md", "cake_ar.md", "deep/sugar (Arabic).md", "fr/tea.md")}, found.keys())
+
     def test_no_is_kept(self):
         self.pages("en/a.md", "ar/a.md")
         self.new("--pairs", "no")

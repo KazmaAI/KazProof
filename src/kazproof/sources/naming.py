@@ -236,13 +236,24 @@ def _rows(made: Mapping[tuple[str, str, str, str, str], Counter[tuple[str, str]]
         same = next((k for k in joined if (k[:3], k[4]) == (key[:3], key[4])), None) if not key[3] else None
         joined[same or key] = joined.get(same or key, Counter()) + made[key]
     rows: list[dict[str, Any]] = []
-    for (source, versions, tag, spelled, written), ways in joined.items():
-        pages = [{"from": a, "to": b} for a, b in sorted((w for w in ways if "{" not in re.sub(r"\{[a-z]+\}", "", w[0] + w[1])), key=_depth)][:MOST]
-        names = {**({main: spelled} if spelled not in ("", main) else {}), **({tag: written} if written not in ("", tag) else {})}
-        if not pages:
+    usual: dict[tuple[str, str, str], list[tuple[str, str, Counter[tuple[str, str]]]]] = {}
+    for (*about, spelled, written), ways in joined.items():
+        usual.setdefault(tuple(about), []).append((spelled, written, Counter({w: n for w, n in ways.items() if "{" not in re.sub(r"\{[a-z]+\}", "", w[0] + w[1])})))
+    lang = f"{{{LANG}}}"
+    for (source, versions, tag), kinds in usual.items():
+        kinds = [x for x in kinds if x[2]]
+        if not kinds:
             continue
+        if len(kinds) > 1:  # One entry can write a language in one way only. So the patterns hold the names themselves, and one document never counts as missing because another entry looks for it elsewhere.
+            ways = sorted(((*_depth(w), w[0].replace(lang, spelled or main), w[1].replace(lang, written or tag)) for spelled, written, all_ in kinds for w in all_), key=lambda x: x[:-2])
+            pages = [{"from": a, "to": b} for a, b in dict.fromkeys((x[-2], x[-1]) for x in ways)][:MOST]
+            rows.append({"source": source, "versions": versions, "languages": [tag], "names": {}, "pages": pages})
+            continue
+        (spelled, written, ways), = kinds
+        pages = [{"from": a, "to": b} for a, b in sorted(ways, key=_depth)][:MOST]
+        names = {**({main: spelled} if spelled not in ("", main) else {}), **({tag: written} if written not in ("", tag) else {})}
         twin = next((x for x in rows if (x["source"], x["versions"], x["pages"]) == (source, versions, pages) and {k: v for k, v in x["names"].items() if k == main} == {k: v for k, v in names.items() if k == main}), None)
-        if twin and all(f"{{{LANG}}}" in x["to"] for x in pages):
+        if twin and all(lang in x["to"] for x in pages):
             twin["languages"].append(tag)
             twin["names"] |= names
         else:

@@ -21,7 +21,7 @@ from ..domain.wire import build, digest
 from ..extract import css
 from ..extract.catalogs import Message, Messages, bare
 from ..sources.address import split
-from ..sources.translations import Place, Translation, alone, exempts, origin, places
+from ..sources.translations import Place, Translation, alone, exempts, origin, origins, places
 from .links import TRANSLATED
 from .past import Earlier, Past
 from .points import Examined, Pair, file_at
@@ -84,7 +84,7 @@ class Translated:
     def pages(self) -> dict[str, Place]:
         """Every version that should exist, by its path."""
         found: dict[str, Place] = {}
-        for place in places(self.spec, self.spec.pages, (p for p in self.source.entries if self.source.is_document(p))):
+        for place in places(self.spec, self.spec.pages, (p for p in self.source.entries if self.source.is_document(p)), self.versions.entries, lambda p: self.source.entries[p].language):
             found.setdefault(place.path, place)
         return found
 
@@ -101,7 +101,7 @@ class Translated:
         found = {}
         for path in self.versions.entries:
             for ways, known in ((self.spec.pages, self.pages), (self.spec.catalogs, self.catalogs)):
-                if path not in known and (ways is self.spec.catalogs or self.versions.is_document(path)) and (place := origin(self.spec, ways, path)) is not None and place.original not in self.source.entries:
+                if path not in known and (ways is self.spec.catalogs or self.versions.is_document(path)) and (place := origin(self.spec, ways, path)) is not None and not any(x.original in self.source.entries for x in origins(self.spec, ways, path)):
                     found.setdefault(path, place)
         return found
 
