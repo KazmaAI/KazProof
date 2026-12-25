@@ -87,6 +87,6 @@ def here(bindings: Iterable[r.Binding], occurrence: str) -> list[r.Binding]:
     return [b for b in bindings if b.place in (None, occurrence)]
 
 
-def restored(said: r.Decision, head: r.Decision, occurrence: str) -> r.Decision:
-    """The same verdict again, after the judge was off or the documents are as they were."""
-    return replace(said, rev=head.rev + 1, occurrence=occurrence)
+def restored(said: r.Decision, head: r.Decision, occurrence: str, key: str) -> r.Decision:
+    """The same verdict again, after the judge was off or the documents are as they were. `key` stands for what is there now."""
+    return replace(said, rev=head.rev + 1, occurrence=occurrence, dependency_key=key)

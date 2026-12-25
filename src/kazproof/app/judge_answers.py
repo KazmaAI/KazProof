@@ -743,7 +743,7 @@ class Writer:
         owner = OWNERS[a.change] if a.change != "page" or store.get(page).role != "translation" else "translation"
         extra = {"rules": before, "change": a.change, "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, "comparisons": [c.id for c in a.wait.comparisons], **({"versions": True} if a.versions else {}), **({ACROSS: a.across} if a.across else {}), **({"lacks": list(a.lacks)} if a.lacks else {}), **({"severity": a.severity} if a.severity else {}), **({"cause": a.cause} if a.cause else {}), **({"alarm": True} if alarm and verdict not in WRONG else {})}
         decision = r.Decision(id=decision_id(place, question), rev=prior.rev + 1 if prior else 1, project=store.project, occurrence=item.occurrence.ref, question=question, verdict=verdict, reason=a.reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE,
-                              actor=self.agent, decided_at=self.now, evidence=tuple(dict.fromkeys(own)), citations=tuple(p.cited for p in a.proofs), breakdown=a.parts, supersedes=item.decision.supersedes if item.decision else None, dependency_key=item.key,
+                              actor=self.agent, decided_at=self.now, evidence=tuple(dict.fromkeys(own)), citations=tuple(p.cited for p in a.proofs), breakdown=a.parts, supersedes=item.decision.supersedes if item.decision else None, dependency_key=item.read,
                               expires_at=item.ruling.expires_at if item.ruling else None, decision_owner=owner if verdict in WRONG else None, extra=extra)
         self._store(change, item, decision)
 
@@ -826,7 +826,7 @@ class Writer:
             for one in item.records:
                 if one.kind != "decision":
                     change.save(one)
-            change.put(replace(old, rev=old.rev + 1, occurrence=item.occurrence.ref, verdict=verdict, reason=reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE, actor=self.agent, decided_at=self.now, dependency_key=item.key, breakdown=(),
+            change.put(replace(old, rev=old.rev + 1, occurrence=item.occurrence.ref, verdict=verdict, reason=reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE, actor=self.agent, decided_at=self.now, dependency_key=item.read, breakdown=(),
                                evidence=tuple(e.ref for e in item.records if e.kind == "evidence"), citations=(), extra={"rules": before, "change": "none", "differences": []}, decision_owner=None))
             for packet in self.packets.get(wait.occurrence, ()):
                 change.save(replace(packet, status="answered", assignee=self.agent))
@@ -847,7 +847,7 @@ class Writer:
         verdict = "contradicted" if wrong else "supported"
         reason = ". ".join(dict.fromkeys(m["reason"].rstrip(".") for m in (wrong or [m for m in marks if m])))[:2000] + "."
         before = {"says": old.verdict, "by": judged.who(old)} if old.basis != judged.BASIS else plain((old.extra or {}).get("rules"))
-        decision = replace(old, rev=old.rev + 1, occurrence=item.occurrence.ref, verdict=verdict, reason=reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE, actor=self.agent, decided_at=self.now, dependency_key=item.key, breakdown=(),
+        decision = replace(old, rev=old.rev + 1, occurrence=item.occurrence.ref, verdict=verdict, reason=reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE, actor=self.agent, decided_at=self.now, dependency_key=item.read, breakdown=(),
                            evidence=tuple(e.ref for e in item.records if e.kind == "evidence"), citations=tuple(dict.fromkeys(x for m in marks if m for x in m["proof"])), extra={"rules": before, "change": "none", "differences": [f.id for f in found]}, decision_owner=None)
         for one in item.records:
             if one.kind == "evidence":

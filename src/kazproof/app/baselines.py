@@ -11,6 +11,7 @@ from ..domain.errors import InvalidInput, NotFound
 from ..domain.wire import plain, utc_text
 from ..evidence import judged
 from ..evidence.assess import ENGINE, Assessor
+from ..evidence.held import evaluations
 from ..evidence.links import decisions as current_decisions
 from ..evidence.links import proofs
 from ..evidence.comparisons import spec_from
@@ -201,7 +202,7 @@ def replay(store: Store, frozen: baseline.Frozen) -> list[str]:
         worker = Assessor(past, (), rules, frozen.basis["moment"], older=lambda ident: view_of(past, past.get(ident)),
                           current=lambda source: view_of(past, past.get(names[source])) if names.get(source) else None,
                           looked={k: v for k, v in names.items() if v}, max_age=frozen.basis.get("max_age_days"),
-                          pairs=[spec_from(x) for x in frozen.basis.get("pairs", ())], judge=frozen.basis.get("judge", True))
+                          pairs=[spec_from(x) for x in frozen.basis.get("pairs", ())], judge=frozen.basis.get("judge", True), runs=evaluations(store))
         for occurrence in past.heads("occurrence"):
             for item in worker.assess(occurrence.id):
                 if item.decision is None or past.withheld and past.find(item.decision.id) is None:

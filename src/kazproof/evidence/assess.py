@@ -22,17 +22,18 @@ from ..storage.store import Store
 from . import comparisons, interface, judged
 from .authority import VERSION as AUTHORITY
 from .authority import Authority, Candidate, Ruling, scope_key, statement_time, weigh
+from .held import OTHER, PROGRAM, UPDATED, Held, Row, Seen, surroundings, words
 from .links import PAIRED, WITHDRAWN
 from .past import Past, past_of
 from .points import Comparison, judge, news, points_of
 from .resolve import Prior, Resolution, cut, quotes, resolve, wording
+from .stated import VERSION as STATED
 from .stated import Glossary, passage_of
 from .view import Unreadable, View
 
-ENGINE = f"assess-3.{AUTHORITY}.{values.VERSION}.{COMPARISON}.{documents.VERSION}.{figures.VERSION}.{usage.VERSION}.{interface.VERSION}.{comparisons.VERSION}"
+ENGINE = f"assess-4.{AUTHORITY}.{STATED}.{values.VERSION}.{COMPARISON}.{documents.VERSION}.{figures.VERSION}.{usage.VERSION}.{interface.VERSION}.{comparisons.VERSION}"
 OBSERVED_LIMIT = 20_000
 PLACE = ("source", "form", "path", "key", "lines", "quote", "at", "context", "statement")  # what a selector says about where its evidence is
-PROGRAM = ("interface", "invocation")  # evidence that several files of a source define together
 SEVERITIES = r.SEVERITIES
 
 
@@ -48,12 +49,10 @@ class Assessment:
     reasons: tuple[str, ...] = ()
     records: list[r.Record] = field(default_factory=list)
     ruling: Ruling | None = None
-    key: str = ""
-
-
-def surroundings(evidence: r.Evidence) -> dict[str, str]:
-    """What the meaning of a passage depends on. The files behind a program only tell when to look again."""
-    return {k: v for k, v in evidence.dependencies.items() if not k.startswith("file:")}
+    key: str = ""  # for a decision by rules
+    read: str = ""  # for an answer by somebody who read the statement and its evidence. The version of kazproof is no part of it
+    unchanged: Callable[[str | None], bool] = lambda key: False  # whether the decision with this key rested on the same words, rules and dates
+    says: Callable[[str, str], bool] = lambda ident, content: False  # whether a piece of evidence that had this content still says the same
 
 
 def doubtful(occurrence: r.Occurrence, records: Iterable[r.Evidence], decisive: Collection[str]) -> list[str]:
@@ -76,9 +75,10 @@ def answer(store: Store, ident: str) -> r.Decision:
 class Assessor:
     def __init__(self, store: Store, sources: Iterable[r.SourceRecord], rules: Iterable[Any], moment: str, *,
                  current: Callable[[str], View | None], older: Callable[[str], View], reuse: bool = False, looked: Mapping[str, str] | None = None, since: int = 0, max_age: int | None = None,
-                 pairs: Iterable[comparisons.Spec] = (), past: Callable[[str], Past] | None = None, judge: bool = True):
+                 pairs: Iterable[comparisons.Spec] = (), past: Callable[[str], Past] | None = None, judge: bool = True, runs: Iterable[Mapping[str, Any]] | None = None):
         """`max_age` ends recorded runs after that many days. `looked` names the snapshot of each source that the last evaluation of the whole workspace used,
-        and `since` the event with the newest statement that it knew. Without `judge`, what an AI decided stays in the history and does not count."""
+        and `since` the event with the newest statement that it knew. Without `judge`, what an AI decided stays in the history and does not count.
+        `runs` are the evaluations that earlier answers rest on, if the store does not know them."""
         self.judge = judge
         self.store, self.moment, self.reuse, self.max_age = store, moment, reuse, max_age
         self.authority = Authority(tuple(rules))
@@ -94,6 +94,8 @@ class Assessor:
         self._looked, self._order, self._since = dict(looked or {}), {}, since
         self.lost: set[str] = set()  # earlier snapshots that cannot be read any more
         self.now = utc_text(store.clock())
+        self.held = Held(store, ENGINE, moment, self.view, self.old_view, self._then, self._differences, runs)
+        self._sources: OrderedDict[int, dict[str, r.SourceRecord]] = OrderedDict()
         self.confirmed: frozenset[tuple[str, str]] = frozenset()  # source and revision name that the current view was taken at
 
     # Inputs ---------------------------------------------------------------------------------
@@ -301,9 +303,23 @@ class Assessor:
         told = "; ".join(f"{d.aspect}: {d.other or 'not stated'} instead of {d.governing or 'nothing'}" for d in relation.differences)
         if relation.kind in ("same", "agrees"):
             return values.Judgment("agrees", f"the governing statement says the same: “{shown}”", complete=True)
-        if relation.kind != "conflict" and binding.agreed == r.pair_digest(governing, claim):
+        if relation.kind != "conflict" and binding.agreed and self._agreed(binding, selector, governing, claim):
             return values.Judgment("agrees", f"a person confirmed that “{shown}” says the same", complete=True)
         return values.Judgment("disagrees" if relation.kind == "conflict" else "unknown", f"“{shown}” differs in {told}")
+
+    def _agreed(self, binding: r.Binding, selector: r.Selector, governing: r.Claim, claim: r.Claim) -> bool:
+        """Whether a person confirmed these two sentences, also if another version of kazproof reads more or less in them."""
+        if binding.agreed == r.pair_digest(governing, claim):
+            return True
+        for past in (b for b in self.store.history(binding.id) if b.agreed == binding.agreed):
+            event = self.store.order(past.ref)
+            place, own = self.store.until(r.split_ref(selector.statement)[0], event), self.store.until(claim.id, event)
+            if place is None or own is None:
+                continue
+            before = self.store.get(place.claim)
+            if r.pair_digest(before, own) == binding.agreed:
+                return all(a.text == b.text and plain(a.scope) == plain(b.scope) for a, b in ((before, governing), (own, claim)))
+        return False
 
     def _record(self, name: str, selector: r.Selector, view: View, found: Resolution) -> r.Evidence:
         observed, limits = found.observed, [found.detail] if found.detail else []
@@ -405,23 +421,62 @@ class Assessor:
             return values.Judgment("unknown", f"the recorded run {run['name']} tested another revision than the captured product")
         return judgment
 
-    def candidates(self, claim: r.Claim, bindings: list[r.Binding], target: r.SourceRecord) -> tuple[list[Candidate], list[Any], list[r.Evidence]]:
-        found, key, records = [], [], []
+    def _row(self, claim: r.Claim, target: r.SourceRecord, selector: r.Selector, binding: r.Binding, evidence: r.Evidence | None, source: r.SourceRecord,
+             governing: tuple[r.Occurrence, r.Claim] | None, moment: str, view: Callable[[], View | None]) -> Row:
+        scope = selector.scope.inherit(source.scope)
+        if governing is not None:
+            scope = selector.scope.inherit(self._reach(*governing)).inherit(source.scope)
+        elif selector.form == "receipt" and evidence is not None and evidence.observed:
+            scope = selector.scope.inherit(self._measured(evidence.observed)).inherit(source.scope)
+        # What a policy demands holds for the product as it is now. An old success does not show that.
+        old = target.role == "obligation" and selector.form == "receipt" and evidence is not None and bool(evidence.observed) and not self._tested(evidence.observed)
+        text = words(view(), evidence.locator.path) if selector.form == "file" and evidence is not None and evidence.content_digest and evidence.locator else None
+        return Row(selector, binding, evidence, source, scope, statement_time(claim.scope, moment), old, governing, text)
+
+    def _then(self, decision: r.Decision, event: int, moment: str, authority: Authority | None) -> Seen:
+        """What a question rested on when it was decided. `authority` has the rules of that time, if they are known."""
+        store, question = self.store, decision.question
+        occurrence = store.get(decision.occurrence)
+        claim = store.get(occurrence.claim)
+        if event not in self._sources:
+            self._sources[event] = {i: found for i in self.sources if (found := store.until(i, event)) is not None}
+            if len(self._sources) > 16:
+                self._sources.popitem(last=False)
+        sources = self._sources[event]
+        target = sources[occurrence.source]
+        known = [b for x in store.referrers(claim.id, kind="binding") if x.question == question and (b := store.until(x.id, event)) is not None and b.role != "none"]
+        rows = [self._row_then(claim, target, binding, store.until(r.make_id("evidence", r.split_ref(binding.selector)[0]), event), event, moment)
+                for binding in sorted(judged.here(known, occurrence.id), key=lambda b: b.selector)]
+        earlier = [d for x in store.referrers(occurrence.id, kind="decision", role="occurrence") if x.basis == "imported" and x.question == question and x.id != decision_id(occurrence.id, question) and (d := store.until(x.id, event)) is not None]
+        unsure = doubtful(occurrence, [x.evidence for x in rows if x.evidence], {x.evidence.ref for x in rows if x.evidence and x.binding.role == "decisive"})
+        return Seen(occurrence, claim, question, (authority or self.authority).key(claim, question), target, _products(target, sources), earlier[-1].ref if earlier else None, unsure, rows)
+
+    def _row_then(self, claim: r.Claim, target: r.SourceRecord, binding: r.Binding, evidence: r.Evidence | None, event: int, moment: str) -> Row:
+        store = self.store
+        selector = store.until(r.split_ref(binding.selector)[0], event)
+        governing = None
+        if selector.form == "statement":
+            place = store.until(r.split_ref(selector.statement)[0], event)
+            governing = place, store.get(place.claim)
+        source = self._sources.get(event, {}).get(selector.source) or store.until(selector.source, event)
+        return self._row(claim, target, selector, binding, evidence, source, governing, moment, lambda: self.old_view(evidence.snapshot))
+
+    def _says(self, claim: r.Claim, target: r.SourceRecord, rows: list[Row], ident: str, content: str) -> bool:
+        """Whether evidence that somebody named still says what it said then."""
+        now = next((x for x in rows if x.evidence is not None and x.evidence.id == ident), None)
+        try:
+            return now is not None and self.held.same_words(now, content, lambda evidence, event: self._row_then(claim, target, now.binding, evidence, event, self.moment))
+        except (NotFound, IntegrityError, AttributeError):
+            return False
+
+    def candidates(self, claim: r.Claim, bindings: list[r.Binding], target: r.SourceRecord) -> tuple[list[Candidate], list[Row], list[r.Evidence]]:
+        found, rows, records = [], [], []
         for binding in sorted(bindings, key=lambda b: b.selector):
             selector, evidence, why = self.evidence(binding.selector)
             source = self.sources[selector.source]
-            scope = selector.scope.inherit(source.scope)
-            if selector.form == "statement":
-                scope = selector.scope.inherit(self._reach(*self._governing(selector))).inherit(source.scope)
-            elif selector.form == "receipt" and evidence is not None and evidence.observed:
-                scope = selector.scope.inherit(self._measured(evidence.observed)).inherit(source.scope)
-            # What a policy demands holds for the product as it is now. An old success does not show that.
-            old = target.role == "obligation" and selector.form == "receipt" and evidence is not None and bool(evidence.observed) and not self._tested(evidence.observed)
-            status = evidence.status if evidence else "unavailable"
-            at = statement_time(claim.scope, self.moment)
-            # A place that moved with unchanged content proves the same as before.
-            key.append([selector.id, binding.role, "resolved" if status == "moved" else status, evidence.content_digest if evidence else None,
-                        plain(surroundings(evidence)) if evidence else None, source.name, source.role, source.approval, scope_key(scope, at), *([binding.agreed] if binding.agreed else []), *(["old"] if old else []), *([selector.limit] if selector.limit else [])])
+            row = self._row(claim, target, selector, binding, evidence, source, self._governing(selector) if selector.form == "statement" else None, self.moment, lambda: self.view(selector.source))
+            scope, old, status = row.scope, row.old, evidence.status if evidence else "unavailable"
+            rows.append(row)
             if evidence is not None:
                 records.append(evidence)
             if binding.role != "decisive":
@@ -451,7 +506,7 @@ class Assessor:
             if evidence is not None and (selector.form == "statement" or status not in ("resolved", "moved")):
                 status = ", ".join([status, *evidence.limitations])
             found.append(Candidate(evidence.ref if evidence else "", name, source, scope, judgment, status if evidence else why, selector.form))
-        return found, key, records
+        return found, rows, records
 
     def assess(self, ident: str) -> list[Assessment]:
         stored = self.store.get(ident)
@@ -497,32 +552,42 @@ class Assessor:
     def _question(self, occurrence: r.Occurrence, claim: r.Claim, question: str, bindings: list[r.Binding],
                   imported: r.Decision | None, *, asked: bool = False) -> Assessment:
         target = self.sources[occurrence.source]
-        products = [s.scope for _, s in sorted(self.sources.items()) if s.role == "behavior" and "version" in s.scope.dims] if target.role == "obligation" else []
+        products = _products(target, self.sources)
         name = decision_id(occurrence.id, question)
         prior = self.store.find(name)
         said = judged.last(self.store, prior)
         bare = imported is None and all(b.role == "none" for b in bindings)
         if bare and (said is None or not self.judge) and not asked:
             return self._withdrawn(occurrence, claim, question)
-        candidates, parts, records = self.candidates(claim, [b for b in bindings if b.role != "none"], target)
+        candidates, rows, records = self.candidates(claim, [b for b in bindings if b.role != "none"], target)
         unsure = doubtful(occurrence, records, {c.ref for c in candidates})
-        statement = [claim.text, *(plain(getattr(claim, n)) for n in r.MATERIAL), list(claim.context), occurrence.source, occurrence.edition,
-                     occurrence.state]
-        key = digest([ENGINE, statement, question, self.authority.key(claim, question), [target.name, target.role, plain(target.scope)],
-                      parts, imported.ref if imported else None, *([[plain(s) for s in products]] if products else []), *([["unsure", *unsure]] if unsure else [])])
+        seen = Seen(occurrence, claim, question, self.authority.key(claim, question), target, products, imported.ref if imported else None, unsure, rows)
+        key, read = seen.ruled(ENGINE), seen.read()
         ruling = weigh(claim, occurrence, target, question, candidates, self.authority, self.moment, products)
-        result = Assessment(occurrence, claim, question, prior, "fresh", records=list(records), ruling=ruling, key=key)
+        result = Assessment(occurrence, claim, question, prior, "fresh", records=list(records), ruling=ruling, key=key, read=read,
+                            unchanged=lambda known: self._unchanged_since(name, known, seen), says=lambda ident, content: self._says(claim, target, rows, ident, content))
         if asked:
             return result
         off = prior is not None and prior.basis == judged.BASIS and not self.judge
-        if prior is not None and prior.dependency_key == key and not off and (said is None or said is prior or prior.basis == judged.BASIS or said.dependency_key != key or not self.judge):
-            return result
-        if said is not None and self.judge and said.dependency_key == key and prior.basis != judged.BASIS:
-            result.decision, result.state = judged.restored(said, prior, occurrence.ref), "revised"
+        told = {}
+
+        def holds(decision: r.Decision) -> bool:
+            if decision.dependency_key == (read if decision.method in judged.SPOKEN else key):
+                return True
+            if decision.basis not in ("reviewed", "imported", judged.BASIS):
+                return False
+            told[decision.id] = verdict = self.held.judge(decision, seen)
+            return verdict.holds
+
+        if said is not None and self.judge and prior.basis != judged.BASIS and holds(said):
+            result.decision, result.state = judged.restored(said, prior, occurrence.ref, read), "revised"
             result.records.append(result.decision)
             return result
+        told.clear()
+        if prior is not None and not off and (prior.dependency_key == key and prior.method not in judged.SPOKEN or prior.method in judged.SPOKEN and holds(prior)):
+            return result
         if bare:
-            return self._withdrawn(occurrence, claim, question, "The sentence changed after the judge had looked at it.") if prior.basis == judged.BASIS else self._withdrawn(occurrence, claim, question)
+            return self._withdrawn(occurrence, claim, question, told[prior.id].reasons[0] + "." if told.get(prior.id) and told[prior.id].reasons == (UPDATED,) else "The sentence changed after the judge had looked at it.") if prior.basis == judged.BASIS else self._withdrawn(occurrence, claim, question)
         common = dict(id=name, rev=1, project=self.store.project, occurrence=occurrence.ref, question=question, dependency_key=key,
                       expires_at=ruling.expires_at)
         silent = {judged.SILENT: prior.ref} if off else {}
@@ -537,7 +602,10 @@ class Assessor:
                                   supersedes=imported.ref if imported else None,
                                   extra={"replaces_review": prior.ref} if prior and prior.basis == "reviewed" else silent or None, **common)
         elif prior is not None and not off and prior.basis in ("reviewed", "imported", judged.BASIS) and (imported is None or prior.supersedes == imported.ref):
-            result.state, result.reasons = "stale", self._differences(prior, claim, records)
+            if prior.basis == "imported" and holds(prior):
+                return result
+            found = told.get(prior.id)
+            result.state, result.reasons = "stale", found.reasons if found and found.reasons else self._differences(prior, claim, records)
             return result
         elif imported is not None and r.split_ref(self.store.get(imported.occurrence).claim)[0] == claim.id:
             doubt, unread = self._confirm(imported, candidates)
@@ -588,17 +656,30 @@ class Assessor:
     def _policy(self, claim: r.Claim, question: str, target: r.SourceRecord) -> str | None:
         return ", ".join(x.id for x in self.authority.applicable(claim, question, target.name)) or None
 
-    def _differences(self, prior: r.Decision, claim: r.Claim, records: list[r.Evidence]) -> tuple[str, ...]:
-        """What changed since the decision, in terms a reviewer can inspect."""
+    def _unchanged_since(self, name: str, key: str | None, seen: Seen) -> bool:
+        """Whether an earlier revision of a decision, known by its key, rested on what is there now."""
+        if key in (seen.ruled(ENGINE), seen.read()):  # A rule and a person write different keys about the same thing.
+            return True
+        decision = next((d for d in reversed(self.store.history(name)) if d.dependency_key == key), None) if key else None
+        return decision is not None and self.held.judge(decision, seen).holds
+
+    def _differences(self, prior: r.Decision, claim: r.Claim, records: list[r.Evidence], same: Collection[str] | None = None) -> tuple[str, ...]:
+        """What changed since the decision, in terms a reviewer can inspect. `same` names evidence of which it is known that nothing changed, and then nothing is said if everything else is the same as well."""
         before = {}
         for ref in prior.evidence:
             old = self.store.get(ref)
             before[old.id] = old
         reasons = ["the statement changed"] if self.store.get(self.store.get(prior.occurrence).claim).text != claim.text else []
+        for ident in same or ():
+            before.pop(ident, None)
         for new in records:
+            if new.id in (same or ()):
+                continue
             old = before.pop(new.id, None)
             label = new.locator.label() if new.locator else (old.locator.label() if old and old.locator else new.selector)
-            if old is None:
+            if old is None and same is not None:
+                reasons.append(f"{label}: the content changed")  # What was there then is known, although the answer does not name it.
+            elif old is None:
                 reasons += [] if prior.basis == judged.BASIS else [f"{label}: evidence was added"]  # A judge names what shows its verdict, and not everything that was there.
             elif new.status not in ("resolved", "moved") and old.status in ("resolved", "moved"):
                 reasons.append(f"{label}: its place is {new.status} now")
@@ -610,7 +691,12 @@ class Assessor:
             elif surroundings(old) != surroundings(new):
                 reasons.append(f"{label}: the surrounding text changed")
         reasons += [f"{old.selector}: evidence was removed" for old in before.values()]
-        return tuple(reasons) or ("the scope, rules or effective dates changed",)
+        return tuple(reasons) or (() if same is not None else (OTHER,))
+
+
+def _products(target: r.SourceRecord, sources: Mapping[str, r.SourceRecord]) -> list[Scope]:
+    """The captured versions of the product, which a duty has to be met by."""
+    return [s.scope for _, s in sorted(sources.items()) if s.role == "behavior" and "version" in s.scope.dims] if target.role == "obligation" else []
 
 
 def _place(occurrence: r.Occurrence) -> tuple[Any, ...]:
