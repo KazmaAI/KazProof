@@ -108,7 +108,9 @@ async function make(root, app, about, wish) {
   try { done = await app.start("reports.make", given, { title: app.t("reports.making") }); }
   catch (problem) {
     if (elsewhere(problem)) throw problem;
-    const why = app.parts.el("div", { class: "refused", tabindex: "-1", role: "alert" }, app.parts.el("p", {}, app.parts.state("error", app.t(wish.keep ? "reports.failed.keep" : "reports.failed"))), program(app, problem.message));
+    const nofont = problem.message.startsWith("no font was found"); // Then no other choice helps, and the page with the needed parts says how to get one.
+    const why = app.parts.el("div", { class: "refused", tabindex: "-1", role: "alert" }, app.parts.el("p", {}, app.parts.state("error", app.t(nofont ? "reports.nofont" : wish.keep ? "reports.failed.keep" : "reports.failed"))),
+      nofont ? app.parts.row(app.parts.button(app.t("reports.nofont.go"), () => app.go("/needs/font"))) : null, program(app, problem.message));
     if (wish.keep) root.prepend(why); else root.replaceChildren(why); // A former result would look like the answer.
     why.focus();
     return;

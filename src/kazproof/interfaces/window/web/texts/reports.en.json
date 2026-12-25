@@ -66,6 +66,8 @@
  "reports.making": "The report is being made",
  "reports.ready": "Ready: {name}",
  "reports.failed": "The report could not be made. Nothing was changed. Change your choice, or check the documents again.",
+ "reports.nofont": "The PDF file was not written, because this computer has no font with all letters of this report. Install one, or choose another kind of file.",
+ "reports.nofont.go": "Show the needed parts",
  "reports.failed.keep": "The files could not be saved in the project. You can still download them here.",
  "reports.kept": "The files are in this folder:",
  "reports.file": "Content",

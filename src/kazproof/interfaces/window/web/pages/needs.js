@@ -38,7 +38,7 @@ function agreed(app, part, name) {
   return asked;
 }
 
-async function show(root, app) {
+async function show(root, app, rest) {
   const { t } = app;
   const sum = el("div", { role: "status", class: "needs-sum" }), list = el("div");
   const running = el("p"), said = quote("", { dir: "ltr" });
@@ -140,6 +140,7 @@ async function show(root, app) {
     el("li", {}, t("needs.data.again"))));
 
   await look();
+  if (rest && told.parts.some((x) => x.id === rest)) setTimeout(() => document.getElementById(`needs-${rest}`)?.focus()); // Another page sent the person to this part. The frame first puts the page in its place.
 }
 
 export const pages = [{ path: "/needs", title: "needs.title", icon: "needs", show }];

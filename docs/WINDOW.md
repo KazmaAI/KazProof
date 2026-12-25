@@ -207,6 +207,7 @@ Some steps need a second person. Whoever wrote a correction can neither approve 
 | The page says that it belongs to an earlier start | Close it, and use the window that opened last |
 | No statement was found | Look whether the folders and the languages fit. A document in Arabic that is read as English gives no statements |
 | Documents were not read | Look at **What was not read** on the page **Overview**. The reason stands beside each file |
+| A PDF file was not written | A font with the letters of the report is missing. Choose **Show the needed parts** and follow what stands there |
 | A folder was moved | Choose **Choose the folders** on the page **Projects** and show where it is now |
 | A step is closed to you | You wrote a part of the correction or froze the state. [Another person](#6-two-people-and-one-project) does this step |
 | **Read the documents again** says **The old words are still in the documents** | Look whether you saved the document, and whether it is the one in the folder that you chose |

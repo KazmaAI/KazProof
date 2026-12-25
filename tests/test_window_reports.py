@@ -449,6 +449,28 @@ class ReportCase(ReleaseCase, WindowCase):
         return found
 
 
+class FontTests(ReportCase):
+    """A computer without a font for the letters of a report. The program asks for an option of the terminal, which nobody has in the window."""
+
+    def test_the_page_leads_to_the_part_that_is_missing(self):
+        with patch.object(fonts, "folders", lambda: []), Browser(width=1000) as page:
+            self.assertIn("--font", self.job("reports.make", state="failed", project=self.ident, kind="pdf", languages=["ar"])["error"])
+            for language in ("en", "ar"):
+                own = json.loads((WEB / f"texts/reports.{language}.json").read_text(encoding="utf-8"))
+                self.ask("person.set", person="Rana", language=language)
+                page.open(self.address(f"/project/{self.ident}/reports"))
+                page.click("input[value=pdf]")
+                page.click(".foot .primary")
+                page.wait("!!document.querySelector('.refused')")
+                said = page.text(".refused")
+                self.assertIn(own["reports.nofont"], said)
+                self.assertNotIn("--font", said)
+                self.assertNotIn(own["reports.failed"], said)
+                page.click(".refused button", own["reports.nofont.go"])
+                page.wait("location.hash === '#/needs/font'")
+            self.assertEqual(page.errors, [])
+
+
 class ReportActionTests(ReportCase):
     def test_every_kind_is_the_report_of_the_console(self):
         project = {x: x.read_bytes() for x in self.root.rglob("*") if x.is_file() and ".kazproof" not in x.parts}

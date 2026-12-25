@@ -609,6 +609,17 @@ class PageTests(NeedsCase):
                     self.assertIn("0x00000001", page.js("document.querySelector('.ended details').textContent"))
             self.assertEqual((page.js("document.querySelectorAll('.need img').length"), page.errors), (0, []))
 
+    def test_another_page_sends_somebody_to_one_part(self):
+        with Browser() as page:
+            page.size(1000, 420)
+            for part, there in (("docker", "needs-docker"), ("nothing", "")):
+                page.open(self.address(f"/needs/{part}"))
+                page.wait("document.body.dataset.ready && !!document.getElementById('needs-git')")
+                if there:
+                    page.wait(f"document.activeElement.id === '{there}'")
+                    self.assertTrue(page.js(f"(() => {{ const r = document.getElementById('{there}').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }})()"))
+            self.assertEqual(page.errors, [])
+
     def test_a_page_that_comes_later(self):
         self.winget(makes=["git"], seconds=4)
         self.here.put("git", GIT, later=True)
