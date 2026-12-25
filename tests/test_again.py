@@ -16,6 +16,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app import auditing, comparing, extracting, grouping, listing, observing, overview, reader, reporting, reviewing, searching, upcoming
 from kazproof.app.waiting import stoppable, telling
+from kazproof.domain import records as r
 from kazproof.domain.errors import Cancelled, IntegrityError
 from kazproof.evidence import unchanged
 from kazproof.evidence.translation import Translated
@@ -239,6 +240,26 @@ class ChangedTests(AgainCase):
         self.assertEqual(len(found["pairs"]), PAGES)
         self.assertEqual(self.audit(), NOTHING)
 
+    def test_a_check_of_a_few_statements_forgets_no_pair(self):
+        """`watch` looks only at what changed. What it did not look at is still known afterwards."""
+        self.write("docs/en/p1.md", EN.format(n=1) + "\nParking is free.\n")
+        with self.counted() as found:
+            self.cli("watch", self.config, code=None)
+        self.assertEqual(found["pairs"], ["ar/p1.md"])
+        self.assertEqual(self.audit(), NOTHING)
+
+    def test_an_answer_of_an_earlier_audit_is_left_out_nowhere(self):
+        """No evidence is named for the statement, but a decision speaks of it. It is one of the few that every check looks at."""
+        with Store.open(load_project(self.config).state) as store:
+            place = next(o for o in store.heads("occurrence") if o.path == "en/p0.md")
+            project = load_project(self.config)
+            left = lambda: auditing.unasked(store, auditing.assessor(store, project, "2027-07-02T00:00:00Z"))  # noqa: E731
+            self.assertIn(place.id, left())
+            with store.change("import", actor="test") as change:
+                change.save(r.Decision(id="decision:before", rev=1, project=store.project, occurrence=place.ref, question="obligation", verdict="supported", reason="x", method="import", actor="omar", decided_at="2027-01-01T00:00:00Z", dependency_key="0" * 64, basis="imported"))
+            self.assertNotIn(place.id, left())
+            self.assertEqual([x.question for x in auditing.assessor(store, project, "2027-07-02T00:00:00Z").assess(place.id)], ["obligation"])
+
     def test_content_that_was_lost_is_no_loss(self):
         """What a check kept about its pairs is no part of the history."""
         with Store.open(load_project(self.config).state) as store:
@@ -331,6 +352,16 @@ class RememberedTests(AgainCase):
         self.audit()
         self.compared("a page is gone")
 
+    def test_a_check_that_stopped_before_the_last_one(self):
+        """Only one that began later still waits for somebody who goes on with it."""
+        self.ready()
+        with Store.open(load_project(self.config).state) as store:
+            store.start_run("link", "f" * 64, owner="kim")
+        self.assertEqual(overview.status(self.config).result["interrupted"]["operation"], "link")
+        self.write("docs/en/p1.md", EN.format(n=1).replace("14", "30"))
+        self.audit()
+        self.assertIsNone(overview.status(self.config).result["interrupted"])
+
     def test_what_was_taken_back_is_not_remembered(self):
         """A trial writes and takes everything back. The next real change has the same number."""
         self.ready()
@@ -408,13 +439,17 @@ class RememberedTests(AgainCase):
         self.assertGreater(len(first), 30)
         self.cli("review", "dismiss", self.config, first[0]["id"], "--reason", "x", "--actor", "rana")
         read, made, checked, apart = [], [], Store._checked, searching._apart
-        values = Store.values
+        values, proven = Store.values, Store.proven
 
         def scanned(this, kind, *names, **fields):
             if kind in reader.BIG:
                 made.append(kind)
             return values(this, kind, *names, **fields)
-        with patch.object(Store, "_checked", staticmethod(lambda body, checksum, ref: read.append(ref) or checked(body, checksum, ref))), patch.object(Store, "values", scanned), \
+
+        def loaded(this, kind, *names):
+            made.append(kind)
+            return proven(this, kind, *names)
+        with patch.object(Store, "_checked", staticmethod(lambda body, checksum, ref: read.append(ref) or checked(body, checksum, ref))), patch.object(Store, "values", scanned), patch.object(Store, "proven", loaded), \
                 patch.object(searching, "_apart", lambda *args: made.append(args[1]) or apart(*args)):
             after = searching.search(self.config, kinds=["comparison"], limit=1, around=first[1]["id"]).result
             overview.status(self.config)

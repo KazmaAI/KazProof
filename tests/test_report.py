@@ -146,7 +146,7 @@ class ViewTests(Cases):
     def test_a_large_report_is_written_row_by_row(self):
         """The rows of a hundred thousand questions were in memory as records, as plain values, as text and as bytes at once."""
         self.changed()
-        found = self.view()
+        found, html = self.view(), pages.html
         self.assertEqual(view.encoded(found), view.dumps(found).encode("utf-8"))
         self.assertEqual(view.checksum(found), hashlib.sha256(canonical(view.to_wire(found)).encode("utf-8")).hexdigest())
         bare = replace(found, name="Another name", shown_to=("team",), causes=(), open=(), shared=None)
@@ -158,6 +158,8 @@ class ViewTests(Cases):
             for rows in large:
                 self.assertEqual([dict(x) for x in document.marked(rows)], [dict(x.tags) for x in rows])
                 self.assertEqual((len(rows), rows[0], [*rows[1:3]]), (len([*rows]), next(iter(rows)), [*rows][1:3]))
+        with patch.object(view, "dumps", side_effect=AssertionError), patch.object(pages, "html", lambda *args: html(*args) if len(args) == 3 else self.fail("as one text")):
+            self.cli("report", self.config, "--format", "json", "--format", "html", code=None)
         real, seen = view.to_wire, []
         with patch.object(view, "to_wire", lambda report: seen.append(len(report.places)) or real(report)):
             view.encoded(found)
