@@ -47,6 +47,7 @@ const place = {
   lacking: (app, what) => `/project/${app.project}/review/evidence/${what}`,
   correct: (app) => `/project/${app.project}/correct`,
   languages: (app) => `/project/${app.project}/settings/limits`,
+  pairs: (app) => `/project/${app.project}/settings/pairs`,
   runs: (app) => `/project/${app.project}/care`,
   report: (app) => `/project/${app.project}/reports`,
 };
@@ -117,6 +118,7 @@ function answer(app, seen, act) {
     last ? mix(app, "results.last", { time: app.time(last.finished), day: day(last.moment) }) : null,
     text(app.t(`results.now.${about}`)),
     last && !busy && !halted && !whole(seen) ? open(app, seen) : null,
+    busy ? null : pairs(app, seen.languages),
     seen.outdated.includes("statements") && !changed ? muted(app.t("results.outdated.statements")) : null,
     muted(app.t(`results.step.${step}`)),
     ends(go[step](), ["check", "wait", "add"].includes(step) ? null : button(app.t("results.check"), act.check)),
@@ -139,6 +141,15 @@ function open(app, seen) {
   kinds.questions = waits.decide - kinds.findings - kinds.differences;
   const of = Object.values(kinds).filter((n) => n > 0).length > 1 ? muted(app.t("results.incomplete.open.of", Object.fromEntries(Object.entries(kinds).map(([k, n]) => [k, app.number(Math.max(0, n))])))) : null;
   return lines.length ? el("div", {}, text(app.t("results.incomplete")), list(lines.map(([n, key]) => { const said = counted(app, `results.incomplete.${key}`, n); return lead[key] ? to(said, place.lacking(app, lead[key])) : [said, key === "open" ? of : null]; }))) : null;
+}
+
+// Whether the documents in two languages are compared with each other. Without this line, nobody learns that a difference between them stays unseen.
+function pairs(app, found) {
+  if (!found) return null;
+  const many = (rows) => new Intl.ListFormat(app.language).format(rows.map((x) => language(app, x.language))), none = found.apart ? [] : found.pairs.filter((x) => !x.paired), some = found.apart ? [] : found.pairs.filter((x) => x.paired && x.alone);
+  return [none.length ? el("div", { class: "results-pairs" }, state("warn", app.t("results.pairs.none", { first: language(app, found.pairs[0].original), second: many(none) })), text(app.t("results.pairs.none.about")), row(button(app.t("results.pairs.set"), () => app.go(place.pairs(app))))) : null,
+    some.map((x) => el("p", { class: "muted" }, app.t("results.pairs.some", { language: language(app, x.language), count: app.number(x.alone) }), " ", to(app.t("results.pairs.look"), place.pairs(app)))),
+    found.apart ? el("p", { class: "muted" }, app.t("results.pairs.apart"), " ", to(app.t("results.pairs.look"), place.pairs(app))) : null];
 }
 
 function waiting(app, seen) {

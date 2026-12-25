@@ -10,6 +10,7 @@ from typing import Any
 
 from ..domain.errors import KazProofError
 from ..domain.records import named_id
+from ..evidence.view import View
 from ..extract.documents import DOCUMENTS, TRANSCRIBERS
 from ..project import Project, Source
 from ..sources import files, naming, select
@@ -103,8 +104,9 @@ def covered(project: Project, names: Names) -> list[dict[str, Any]]:
 def spoken(project: Project, names: Names) -> dict[str, list[tuple[str, str]]]:
     """The pages by the language in which they are read."""
     found: dict[str, list[tuple[str, str]]] = {x: [] for x in project.languages}
+    shown = {x.rendered for x in project.sites}  # What a site shows is compared with the pages that are written.
     for source in project.sources:
-        for path in names.pages.get(source.id, ()) if source.role in ROLES else ():
+        for path in names.pages.get(source.id, ()) if source.role in ROLES and source.id not in shown else ():
             found.setdefault(files.language_of(source, path, project.languages[0]), []).append((source.id, path))
     return found
 
@@ -133,6 +135,20 @@ def told(project: Project, names: Names) -> dict[str, Any]:
     """What is compared with each other now, by the project file. `declared` is true if somebody decided about it, also with the answer that nothing belongs together."""
     rows = covered(project, names)
     return {"declared": project.apart or bool(project.translations), "languages": summed(project, names, rows), "rows": bare(rows), "more": names.more, "unknown": names.unknown}
+
+
+def captured(project: Project, views: Mapping[str, View]) -> dict[str, Any] | None:
+    """The same for the pages as they were captured last, as far as somebody has to know it: a project in several languages of which not every page is compared. Nothing if the pages are in one language."""
+    if len(project.languages) < 2:
+        return None
+    names = Names({s.id: tuple(p for p in sorted(views[s.id].entries) if views[s.id].is_document(p)) for s in project.sources if s.role in ROLES and s.id in views})
+    found = told(project, names)
+    return {"declared": found["declared"], "apart": project.apart, "pairs": [{k: v for k, v in x.items() if k not in ("lacking", "extra")} for x in found["languages"] if x["originals"]]} if any(x["originals"] for x in found["languages"]) else None
+
+
+def not_compared(found: Mapping[str, Any] | None) -> list[str]:
+    """Languages whose pages are compared with no page of the main one, although nobody said that they do not belong together."""
+    return [x["language"] for x in found["pairs"] if not x["paired"]] if found and not found["apart"] else []
 
 
 # What the names tell ---------------------------------------------------------------------------------------

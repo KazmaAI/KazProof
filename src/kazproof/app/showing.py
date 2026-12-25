@@ -15,12 +15,12 @@ from ..domain import records as r
 from ..domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
 from ..domain.wire import plain, utc_text
 from ..evidence.assess import Assessment, Assessor
-from ..evidence.links import DERIVED, PAIRED, linked
+from ..evidence.links import DERIVED, PAIRED, TRANSLATED, linked
 from ..extract.regions import PROSE
 from ..extract.text import squash
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, reviewing, searching, suggesting, upcoming
+from . import comparing, reviewing, searching, settling, suggesting, upcoming
 from .auditing import assessor, evaluated
 from .capture import current_view, latest_snapshot, read_at
 from .findings import SILENT, WRONG
@@ -105,8 +105,14 @@ class Desk:
         path = (at.path if at else None) or selector.path
         whole = selector.form == "counterpart"  # Two whole pages are too much to read. What differs is listed.
         return {"role": role, "form": "page" if whole else "value" if selector.form in r.VALUES else "passage", "source": source, "path": path, "document": f"{source}/{path}", "at": at.inside if at else "", "place": f"{source}/{at.label()}" if at and at.path else title(self.store, selector.id), "heading": list(at.heading) if at else [],
-                "language": "", "key": selector.key if not whole else None, "value": told_value(one.observed).strip("“”") if selector.form in r.VALUES and not isinstance(one.observed, Mapping) else None,
+                "language": self._spoken(selector) if whole else "", "key": selector.key if not whole else None, "value": told_value(one.observed).strip("“”") if selector.form in r.VALUES and not isinstance(one.observed, Mapping) else None,
                 **({"text": "", "complete": True} if whole else upcoming.quoted(words.text, words.complete)), "strength": self._strength(selector.source, selector.scope, one.snapshot), **common}
+
+    def _spoken(self, selector: r.Selector) -> str:
+        """The language of the page that another one is compared with."""
+        view = current_view(self.store, selector.source)
+        entry = view.entry(selector.path) if view else None
+        return entry.language or "" if entry else ""
 
     # Pieces --------------------------------------------------------------------------------------------------------
 
@@ -168,6 +174,8 @@ class Desk:
                        "note": item.reason, "places": [{"decision": a.id, "occurrence": o.id, "place": title(self.store, o.id), "verdict": a.verdict} for a, o in spots[:PLACES]], "in_places": len(spots),
                        "earlier": {"audit": first.actor.partition(":")[2], "found": item.actual, "places": list(first.citations)} if first.basis == "imported" else None}
         self._judged(piece)
+        if piece.place.method == TRANSLATED:  # Neither language is wrong by itself. Only a document that decides can tell.
+            piece.more["deciding"] = plain((item.extra or {}).get(settling.MARK)) or {"original": "", "version": "", "right": "", "governing": []}
         return piece
 
     def comparison(self, item: r.Comparison) -> Piece:

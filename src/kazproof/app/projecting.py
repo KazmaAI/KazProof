@@ -193,6 +193,7 @@ class Projection:
         for old in self.store.history(item.id):  # Its words can stem from a page that it no longer concerns.
             rests |= {s for i in old.decisions for s in self.answer_rests(self.decisions[i])}
             rests |= {self.proof_source(self.store.get(x)) for x in (old.extra or {}).get("product", ())}  # what the product did when the finding was opened
+            rests |= set(((old.extra or {}).get("deciding") or {}).get("sources", ()))  # what its suggestion names
         written = {old.reason for a in item.decisions for old in self.store.history(a) if old.basis != "verified"}  # A correction takes over the reason of the answer.
         return v.Finding(id=item.id, revision=item.rev, status=item.status, severity=item.severity, type=item.type, title=item.title, detail=item.actual, impact=item.impact if item.impact not in findings.SILENT else "", fix=item.suggested_fix,
                          reason=item.reason, owner=item.owner, cause=item.cause, answers=item.decisions, places=places, questions=tuple(sorted({a.question for a in answers})), rests_on=tuple(sorted(rests)),

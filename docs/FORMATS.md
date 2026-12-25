@@ -444,6 +444,7 @@ Results that rest on an earlier capture of a site have `not_read` with its sourc
 | `since` | Files and points that came, changed or went between the two checks |
 | `files`, `unread`, `listed` | Files by state, how many were not read or only in part, and the first of them with the reason |
 | `never_read` | Sources from which no statement was taken |
+| `languages` | Whether pages in several languages are compared with each other: `declared`, `apart` for `translations = []`, and in `pairs` one row for each further language with `originals`, `pages`, `paired`, `without` and `alone`. `null` if the pages are in one language |
 | `outdated` | What was decided or changed since the last check |
 | `now` | With `--now`: files that differ from the last capture, and sources that were not asked |
 | `next` | The next step: `add`, `check`, `continue`, `wait`, `review`, `correct`, `documents` or `report` |

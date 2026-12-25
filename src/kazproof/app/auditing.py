@@ -17,11 +17,12 @@ from ..evidence.view import View
 from ..observe import affected
 from ..project import Project, load_project
 from ..storage.store import Change, Clock, Store, system_clock
-from . import comparing, extracting, linking, pairing, surface
+from . import comparing, extracting, linking, pairing, settling, surface
 from .capture import completeness, current_view, dated, latest_snapshot, source_record, take, view_of
 from .findings import WAITS, findings_for, lapse, regressed
 from .following import Captures, evaluated, looked, silent
 from .outcome import GAPS, Outcome, count, table, unread_line
+from .pairs import captured, not_compared
 from .policy import moment_of, policy_digest, rule_wire
 from .tracing import title
 from .waiting import stopped
@@ -160,6 +161,10 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
             write(store, change, items, run.id, start + 1, pending)
             rows += [reporter.settle(row) for row in changed] if reporter else []
             run.advance(start + len(batch), {**basis, "assessed": total, "rows": rows})
+    if weighed := settling.changes(store):  # A document that decides can settle which of two languages is right, also if neither page changed.
+        with store.change(operation, actor=actor, reason="What decides between two languages") as change:
+            for finding in weighed:
+                keep(store, change, finding)
     # The inputs are kept with the result, so a later run can tell which of them changed. So is the place in the history, to tell what is new since.
     run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents), "event": store.last_event()[0], **(noted or {})})
     return store.run(run.id)
@@ -349,6 +354,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         read, links, public, shown, pairs, run = reevaluate(store, project, moment, actor=actor)
         state, never = standing(store), never_read(store, [s.id for s in project.sources])
         silent = extracting.unread(store, read, extracting.extracted(store))
+        views = {s.id: view for s in project.sources if (view := current_view(store, r.named_id("source", s.id))) is not None}
     gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + silent + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
     partial = incomplete(state) or completeness(reports) != "complete"
     opened = open_findings(state)
@@ -367,6 +373,8 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         lines.append("Use kazproof inventory to see the public names that no document describes")
     told = list(dict.fromkeys(unread_line(g, "Incomplete" if partial else "Note") for g in gaps))
     lines += told[:GAPS] + ([f"{len(told) - GAPS} more gaps in --json"] if len(told) > GAPS else [])
+    if apart := not_compared(captured(project, views)):
+        lines.append(f"The pages in {' and '.join(apart)} are not compared with the same pages in {project.languages[0]}. kazproof settings pairs shows which ones belong together")
     if partial:
         lines.append("Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim." if examined(state) else "Incomplete.")
     return dated(Outcome("audit", {"moment": moment, "state": state, "never_read": never, "gaps": gaps}, lines, "findings" if opened else "ok",

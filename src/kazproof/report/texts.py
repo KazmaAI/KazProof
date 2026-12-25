@@ -278,7 +278,7 @@ VALUES = {
                 "gap": ("Capture it, or take it out of the project.", "التقطها، أو أخرجها من المشروع."), "duty": ("Link evidence from the product. An audit is complete without it.", "اربط دليلًا من المنتج. يكتمل التدقيق بدونه.")},
     "action": {"docs": ("Correct the statement, or show why it is right.", "تصحيح العبارة، أو بيان سبب صحتها."),
                "product": ("Keep the promise, or withdraw it where it was made. Editing the page does not settle it.", "الوفاء بالتعهد، أو سحبه حيث ورد. تعديل الصفحة وحده لا يحسم الأمر."),
-               "publication": ("Publish the page as it was written.", "نشر الصفحة كما كُتبت."), "translation": ("Correct the version in the other language.", "تصحيح النسخة باللغة الأخرى."),
+               "publication": ("Publish the page as it was written.", "نشر الصفحة كما كُتبت."), "translation": ("Correct the page that is wrong, in one language or the other.", "تصحيح الصفحة الخاطئة في إحدى اللغتين."),
                "policy": ("Say which policy applies.", "تحديد السياسة السارية."), "unassigned": ("Decide who looks into it.", "تحديد من يتابع الأمر.")},
     "type": {"contradiction": ("The evidence contradicts it", "تخالفها الأدلة"), "conflict": ("The evidence disagrees", "الأدلة متعارضة"), "imported": ("From an earlier audit", "من تدقيق سابق")},
     "difference": {
@@ -331,6 +331,9 @@ SENTENCES = {
     "Readers get text in a language that they did not choose.": "يحصل القرّاء على نص بلغة لم يختاروها.",
     "Readers of this language are told something that the original does not say.": "يُقال لقرّاء هذه اللغة ما لا يقوله الأصل.",
     "Readers of this language act on another value.": "يعتمد قرّاء هذه اللغة على قيمة مختلفة.",
+    "Readers of the two languages act on different values.": "يعتمد قرّاء اللغتين على قيمتين مختلفتين.",
+    "Readers of the two languages understand different duties or conditions, or the opposite.": "يفهم قرّاء اللغتين واجبات أو شروطًا مختلفة، أو عكس المقصود.",
+    "Readers of the two languages take the statement for valid for different people or cases.": "يظن قرّاء اللغتين أن العبارة تنطبق على أشخاص مختلفين أو حالات مختلفة.",
     "Readers of this language understand another duty, condition or the opposite.": "يفهم قرّاء هذه اللغة واجبًا أو شرطًا مختلفًا، أو عكس المقصود.",
     "Readers of this language take the statement for valid for other people or cases.": "يظن قرّاء هذه اللغة أن العبارة تنطبق على أشخاص آخرين أو حالات أخرى.",
     "Readers meet two names for one thing.": "يجد القرّاء اسمين لشيء واحد.",

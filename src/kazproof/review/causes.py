@@ -156,7 +156,7 @@ def _pages(store: Store, found: r.Finding, decisions: list[r.Decision], occurren
             if isinstance(evidence.observed, Mapping) and "points" in evidence.observed:
                 points += [p for p in points_of(evidence.observed) if key(p)[:16] in members.get(decision.id, ())]
     if not points or not all(p.note for p in points):
-        remedy = "Correct the site so that readers get what was written, publish it and capture it." if occurrence.method == SITE_PAGE else "Correct the version, or confirm that both say the same."
+        remedy = "Correct the site so that readers get what was written, publish it and capture it." if occurrence.method == SITE_PAGE else "Correct the page that is wrong, or confirm that both say the same."
         return replace(_alone(found), remedy=found.suggested_fix or remedy)
     if occurrence.method == SITE_PAGE:
         return Mechanism(_late(name), f"The site {name} shows earlier texts", "The written pages changed and the site was not published again.", "Publish the site again and capture it.")

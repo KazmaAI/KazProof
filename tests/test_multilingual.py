@@ -248,6 +248,63 @@ class FolderTests(ProjectCase):
             self.assertEqual((page.state, store.find(next(d for d in store.heads("decision") if d.occurrence.startswith(page.id)).id).verdict), ("current", "insufficient"))
 
 
+class SettledTests(ProjectCase):
+    """A difference between two languages blames neither page. A document that decides can tell which one is right."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure(source_toml("rules", role="obligation", extra='approval = "approved"\nreaders = ["board"]'), source_toml("docs", extra='[sources.locales]\nar = ["ar/**"]'),
+                       rules='\n[[rules]]\nid = "r"\nquestion = "obligation"\nwithin = "all"\nauthority = ["rules"]\ntargets = ["docs"]\nrequire_approval = true\n\n[[translations]]\nid = "help"\nsource = "docs"\npages = [{from = "en/{page}.md", to = "ar/{page}.md"}]\n')
+        self.cli("init", self.config)
+
+    def say(self, english: int, arabic: int, rule: int | None) -> None:
+        self.write("docs/en/a.md", f"# Loans\n\nRecords are kept for {english} days.\n")
+        self.write("docs/ar/a.md", f"# السجلات\n\nتُحفظ السجلات لمدة {arabic} يومًا.\n")
+        self.write("rules/r.md", "# Rules\n\n" + ("The doors are blue.\n" if rule is None else f"Records are kept for {rule} days.\n"))
+
+    def found(self):
+        self.cli("compare", self.config, code=None)
+        self.cli("audit", self.config, "--no-snapshot", code=None)
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            return next(f for f in store.heads("finding") if f.type == "translation/value")
+
+    def test_which_page_is_right(self):
+        for (english, arabic, rule), (right, told, owner) in (((30, 14, 30), ("original", "Correct docs/ar/a.md. docs/en/a.md says the same as rules/r.md:3, which decides.", "translation")), ((30, 14, 14), ("version", "Correct docs/en/a.md. docs/ar/a.md says the same as rules/r.md:3, which decides.", "docs")),
+                                                              ((30, 14, 60), ("neither", "Correct both pages. Neither says the same as rules/r.md:3, which decides.", "translation")), ((30, 14, None), (None, "", "translation"))):
+            with self.subTest(english=english, arabic=arabic, rule=rule):
+                self.say(english, arabic, rule)
+                found = self.found()
+                self.assertEqual(((found.extra.get("deciding") or {}).get("right"), found.suggested_fix, found.owner), (right, told, owner))
+                self.assertNotIn("Correct the version", self.cli("inbox", self.config, code=None) + self.cli("group", "list", self.config, code=None))
+                shown = self.run_json("review", "show", self.config, found.id, code=None)["result"]
+                self.assertEqual((shown["deciding"]["right"] or None, [s["language"] for s in shown["sides"]]), (right, ["ar", "en"]))
+                self.assertEqual(told in self.cli("translations", self.config, "--no-snapshot", code=1), True)
+                self.assertEqual(self.found().rev, found.rev, "nothing new, nothing written")
+
+    def test_what_a_person_said_stays(self):
+        self.say(30, 14, 30)
+        found = self.found()
+        self.cli("review", "triage", self.config, found.id, "--owner", "product", "--reason", "x", "--actor", "rana")
+        self.say(30, 14, 14)
+        self.assertEqual((self.found().owner, self.found().extra["deciding"]["right"]), ("product", "version"))
+
+    def test_nobody_else_hears_of_the_document_that_decides(self):
+        self.say(30, 14, 30)
+        self.found()
+        told = self.cli("report", self.config, "--as", "guest", "--format", "json", "--output", self.base / "out", code=None)
+        self.assertNotIn("rules/", told + "".join(p.read_text(encoding="utf-8") for p in (self.base / "out").iterdir()))
+
+    def test_a_button_is_no_question_for_a_rule(self):
+        from kazproof.app import settling
+        from kazproof.compare.published import Point
+        self.say(30, 14, 30)
+        self.found()
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            pages = (("source:docs", "en/a.md"), ("source:docs", "ar/a.md"))
+            point = dict(severity="High", text="Records are kept for 30 days.", told="x", shown="تُحفظ السجلات لمدة 14 يومًا.")
+            self.assertEqual([getattr(settling.weigh(store, *pages, [Point(k, **point)]), "right", None) for k in ("value", "label")], ["original", None])
+
+
 class CommandTests(TranslationCase):
     def test_versions_now(self):
         self.swap("docs/ar/delete.md", "30", "14")
