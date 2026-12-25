@@ -23,6 +23,7 @@ from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, present, upcoming
 from .auditing import assessor, lacks
 from .capture import current_view, latest_snapshot, pick, read_at, unread
+from .following import CHECKS
 from .outcome import Outcome, count
 from .searching import Reader
 from .workspace import located, made, open_store
@@ -34,7 +35,6 @@ CHANGED, OPEN = "changed", "open"  # further reasons to list a file, whatever be
 TOLD = {"refused": "could not be read", "partly": "read in part", "unknown": "of an unknown kind, so nobody looked at it", "waiting": "not read yet", "read": "read",
         "other": "no document, only looked at if a statement names it", "left-out": "left out by a rule of the project"}
 CHANGES = ("new", "changed", "moved", "gone", "unsure")
-CHECKS = ("audit", "watch")
 NOT_ASKED = "not asked"
 _SEEN: dict[tuple[str, int, int], Entry] = {}  # Files that this process already looked at, by place, size and time.
 _KEPT = 200_000
@@ -173,13 +173,8 @@ def _waiting(store: Store, project: Project) -> Open:
 
 
 def moment_of(store: Store) -> str | None:
-    """The time that the last whole check judged for. Runs are read one by one, because their results can be large."""
-    before = None
-    while found := store.runs(before=before, limit=1):
-        if found[0].status == "completed" and found[0].operation in CHECKS:
-            return found[0].stats["moment"]
-        before = found[0].id
-    return None
+    """The time that the last whole check judged for."""
+    return found.stats["moment"] if (found := store.latest(*CHECKS)) else None
 
 
 def once(name: str, store: Store, count_: Callable[[Any], T]) -> T:

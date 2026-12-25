@@ -9,7 +9,7 @@ from typing import Any, Literal, Protocol
 
 from ..domain import records as r
 from ..domain.errors import Cancelled, InvalidInput
-from ..domain.wire import digest, plain, utc_text
+from ..domain.wire import canonical, digest, loads, plain, utc_text
 from ..evidence.assess import ENGINE, Assessment, Assessor, decision_id
 from ..evidence.comparisons import method
 from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs, unclassified
@@ -22,7 +22,7 @@ from ..storage.store import Change, Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, present, settling, surface
 from .capture import completeness, current_view, dated, latest_snapshot, source_record, take, view_of
 from .findings import WAITS, findings_for, lapse, regressed
-from .following import Captures, evaluated, looked, silent
+from .following import CHECKS, Captures, evaluated, looked, silent
 from .outcome import GAPS, Outcome, count, table, unread_line
 from .pairs import captured, not_compared
 from .policy import moment_of, policy_digest, rule_wire
@@ -31,6 +31,7 @@ from .waiting import stopped
 from .workspace import open_store
 
 BATCH = 1000
+COMPARED = "compared"  # where a run names what it kept about the comparisons of whole pages
 WHOLE = {"pages": ("page", {"supported": "shown as written", "contradicted": "shown differently", "conflict": "in conflict", "insufficient": "not compared completely", "partial": "compared partly"}),
          "versions": ("translation", {"supported": "as the original", "contradicted": "different", "conflict": "in conflict", "insufficient": "not compared completely", "partial": "compared partly"})}
 
@@ -50,13 +51,20 @@ def cancelled() -> bool:
     return stopped()
 
 
-def assessor(store: Store, project: Project, moment: str, *, reuse: bool = False, current: Callable[[str], View | None] | None = None) -> Assessor:
-    """`current` gives other captures than the newest ones."""
+def assessor(store: Store, project: Project, moment: str, *, reuse: bool = False, current: Callable[[str], View | None] | None = None, anew: bool = False) -> Assessor:
+    """`current` gives other captures than the newest ones. `anew` compares whole pages also if nothing changed that their answers rest on."""
     base = evaluated(store) or {}
     return Assessor(store, [source_record(project, s) for s in project.sources], project.rules, moment,
                     current=current or (lambda source: current_view(store, source)), older=lambda ident: view_of(store, store.get(ident)), reuse=reuse,
                     looked=looked(store), since=base.get("statements", 0), max_age=project.max_age_days,
-                    pairs=pairing.specs(project), past=lambda source: pairing.past(store, source))
+                    pairs=pairing.specs(project), past=lambda source: pairing.past(store, source), compared=None if anew else lambda: _compared(store))
+
+
+def _compared(store: Store) -> Mapping[str, Any]:
+    """What the last evaluation kept about each comparison of whole pages. Without it they are only compared once more."""
+    last = store.latest(*CHECKS)
+    kept = last.stats.get(COMPARED) if last else None
+    return loads(store.blobs.get(kept).decode("utf-8"), "comparisons of pages") if kept and store.blobs.has(kept) else {}
 
 
 def packet_id(item: Assessment) -> str | None:
@@ -124,7 +132,7 @@ def inputs(store: Store, project: Project, moment: str) -> dict[str, Any]:
 
 def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: bool = False, only: Mapping[str, Any] | None = None,
              operation: str = "audit", reporter: Reports | None = None,
-             confirmed: Iterable[tuple[str, str]] = (), noted: Mapping[str, Any] | None = None) -> r.Run:
+             confirmed: Iterable[tuple[str, str]] = (), noted: Mapping[str, Any] | None = None, anew: bool = False) -> r.Run:
     """Assess occurrences in durable batches. Repeating an interrupted run continues behind the last batch.
 
     `reporter` turns assessments into rows, which are saved with their batch.
@@ -136,7 +144,7 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
             change.save(source_record(project, source))
     basis = inputs(store, project, moment)
     run = store.start_run(operation, digest([basis, operation, reuse, idents if only is not None else "by place"]), owner=actor)
-    saved = store.run(run.id).stats or {}
+    saved, resumed = store.run(run.id).stats or {}, run.cursor > 0
     rows, total, ended = list(plain(saved.get("rows", ()))), saved.get("assessed", 0), list(saved.get("ended", ()))
     if over := lapse(store, moment):
         with store.change("lapse", actor=actor, reason=f"Exceptions that ended before {moment}") as change:
@@ -150,7 +158,7 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
             for finding in gone:
                 keep(store, change, finding)
     run.advance(run.cursor, {**basis, "assessed": total, "rows": rows})
-    worker, pending = assessor(store, project, moment, reuse=reuse), waiting(store)
+    worker, pending = assessor(store, project, moment, reuse=reuse, anew=anew), waiting(store)
     worker.confirmed = frozenset(confirmed)
     for start in range(run.cursor, len(idents), BATCH):
         if cancelled():
@@ -167,8 +175,10 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
         with store.change(operation, actor=actor, reason="What decides between two languages") as change:
             for finding in weighed:
                 keep(store, change, finding)
+    earlier = {} if operation not in CHECKS or only is None and not resumed else _compared(store)  # What this run did not look at stays known. Each answer is only used again if everything that it rests on is the same.
+    kept = {COMPARED: store.blobs.put(canonical({**earlier, **worker.compared}).encode("utf-8"))} if earlier or worker.compared else {}
     # The inputs are kept with the result, so a later run can tell which of them changed. So is the place in the history, to tell what is new since.
-    run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents), "event": store.last_event()[0], **(noted or {})})
+    run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents), "event": store.last_event()[0], **kept, **(noted or {})})
     return store.run(run.id)
 
 

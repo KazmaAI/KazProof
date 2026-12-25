@@ -303,7 +303,7 @@ def follow(store: Store, project: Project, moment: str, *, actor: str, full: boo
     result = Followed(base, affected, [], 0, None, opened, unnamed, [], [*read.gaps, *links.notes, *shown.notes, *pairs.notes, *(public.notes if public else [])])
     if not affected.quiet or base != now or full or noted != told:
         reporter = Reporter(store, affected, first=base is None, check=full and not affected.full)
-        done = evaluate(store, project, moment, actor=actor, reuse=only is not None, only=only, operation="watch", reporter=reporter, noted={surface.GAP: noted})
+        done = evaluate(store, project, moment, actor=actor, reuse=only is not None, only=only, operation="watch", reporter=reporter, anew=full, noted={surface.GAP: noted})
         result.rows, result.assessed, result.run, result.ended = order(plain(done.stats["rows"])), done.stats["assessed"], done.id, list(done.stats["ended"])
     return result
 

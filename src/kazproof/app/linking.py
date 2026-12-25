@@ -32,7 +32,7 @@ class Linked:
 
 
 def newest(store: Store) -> r.Run | None:
-    return next((x for x in reversed(store.runs()) if x.operation == "link" and x.status == "completed"), None)
+    return store.latest("link")
 
 
 def _pages(store: Store, names: Iterable[str]) -> dict[tuple[str, str], list[r.Occurrence]]:

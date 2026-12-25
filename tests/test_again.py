@@ -1,0 +1,251 @@
+"""A check that is repeated only does what something changed since. What it leaves out is counted here, and that it leaves out nothing that could have another answer."""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+
+from kazproof.app import comparing, extracting
+from kazproof.evidence import unchanged
+from kazproof.evidence.translation import Translated
+from kazproof.project import load_project
+from kazproof.storage.store import Store
+from support.project import ProjectCase, rule_toml, source_toml
+from support.site import page
+
+RULE = "# Rules\n\nReturns are possible within 14 days.\n\nInvoices are kept for 7 years.\n"
+REGEL = "# القواعد\n\nيمكن الإرجاع خلال 14 يومًا.\n\nتُحفظ الفواتير لمدة 7 سنوات.\n"
+EN = "# Returns {n}\n\nReturns are possible within 14 days.\n\nThe shop in hall {n} opens at 09:30.\n"
+AR = "# الإرجاع {n}\n\nيمكن الإرجاع خلال 14 يومًا.\n\nيفتح المتجر في القاعة {n} الساعة 09:30.\n"
+PAIRS = '\n[[translations]]\nid = "help"\nsource = "docs"\npages = [{ from = "en/{page}.md", to = "ar/{page}.md" }]\n'
+PAGES = 3
+
+
+class AgainCase(ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.write("rules/rules.md", RULE)
+        for n in range(PAGES):
+            self.write(f"docs/en/p{n}.md", EN.format(n=n))
+            self.write(f"docs/ar/p{n}.md", AR.format(n=n))
+        self.describe()
+        self.cli("init", self.config)
+
+    def describe(self, more: str = "", pairs: str = PAIRS) -> None:
+        self.configure(source_toml("rules", role="obligation", extra='approval = "approved"'), source_toml("docs", extra='locales = { ar = ["ar/**"] }'),
+                       rules=rule_toml("rules", "obligation", "all", ["rules"], ["docs"], True) + pairs + more)
+
+    @contextmanager
+    def counted(self):
+        """How often a pair of pages was compared, statements were compared with each other, and a page was read."""
+        found = {"pairs": [], "statements": 0, "pages": []}
+        check, match, write = Translated.check, comparing.match, extracting.PageWriter.write
+
+        def checked(this, kind, path):
+            found["pairs"].append(path)
+            return check(this, kind, path)
+
+        def matched(*args):
+            found["statements"] += 1
+            return match(*args)
+
+        def written(this, *args, **more):
+            found["pages"].append(this.path)
+            return write(this, *args, **more)
+        with patch.object(Translated, "check", checked), patch.object(comparing, "match", matched), patch.object(extracting.PageWriter, "write", written):
+            yield found
+
+    def audit(self, *args) -> dict:
+        with self.counted() as found:
+            self.told = self.result("audit", self.config, *args, code=None)
+        return found
+
+    def ready(self) -> None:
+        self.cli("compare", self.config, code=None)
+        self.audit()
+
+    def stored(self) -> list[tuple]:
+        """Every record of the workspace, without its time."""
+        with Store.open(load_project(self.config).state) as store:
+            return [(k, i, v, d) for k in ("claim", "occurrence", "comparison", "evidence", "binding", "selector") for i, v, d in store.digests(k)]
+
+
+NOTHING = {"pairs": [], "statements": 0, "pages": []}
+
+
+class NothingChangedTests(AgainCase):
+    def test_a_second_check_compares_nothing_and_reads_nothing(self):
+        self.ready()
+        before, told = self.stored(), self.told
+        for _ in range(2):
+            self.assertEqual(self.audit(), NOTHING)
+            self.assertEqual((self.stored(), self.told), (before, told))
+        self.assertTrue(all(any(x[0] == kind for x in before) for kind in ("evidence", "comparison")))
+
+    def test_the_first_check_after_a_comparison_only_compares_the_pairs(self):
+        """What the program writes down about pairs of pages is no statement of a document."""
+        self.cli("compare", self.config, code=None)
+        self.assertEqual(self.audit(), {**NOTHING, "pairs": [f"ar/p{n}.md" for n in range(PAGES)]})
+
+    def test_sentences_of_the_program_are_compared_with_nothing(self):
+        """Its sentence about a pair of pages names both files, and numbers in their names are no values."""
+        self.cli("compare", self.config, code=None)
+        relations = [x for kind in comparing.WORK for x in ("--relation", kind)]
+        first = self.result("compare", self.config, *relations, code=None)
+        self.audit()
+        self.write("docs/en/p0.md", EN.format(n=0) + "\nParking is free.\n")  # So that it has to compare again.
+        self.audit()
+        self.write("docs/en/p0.md", EN.format(n=0))
+        self.audit()
+        found = self.result("compare", self.config, *relations, code=None)
+        self.assertEqual({x["comparison"] for x in found["comparisons"]}, {x["comparison"] for x in first["comparisons"]})
+        self.assertNotIn("says the same in", self.cli("compare", self.config, *relations, "--json", code=None))
+
+    def test_an_answer_that_changes_no_statement(self):
+        """Somebody confirms an agreement and sets a difference aside. Nothing is compared again, and a whole comparison would find the same."""
+        self.write("docs/en/p2.md", EN.format(n=2).replace("14", "21"))
+        self.ready()
+        every = self.result("compare", self.config, *(x for k in ("same", "agrees", "conflict") for x in ("--relation", k)), code=None)["comparisons"]
+        yes, no = (next(x["comparison"] for x in every if (x["relation"] == "conflict") is wrong) for wrong in (False, True))
+        for name, ident in (("accept", yes), ("dismiss", no)):
+            self.cli("review", name, self.config, ident, "--reason", name, "--actor", "rana")
+        self.assertEqual(self.audit(), NOTHING)
+        before = self.stored()
+        self.assertEqual([self.answers()[i] for i in (yes, no)], [("accepted", "rana", "accept"), ("dismissed", "rana", "dismiss")])
+        with patch.object(comparing, "VERSION", "other"):
+            self.assertGreater(self.audit()["statements"], 0)
+        self.assertEqual(self.stored(), before)
+
+    def answers(self) -> dict[str, tuple]:
+        with Store.open(load_project(self.config).state) as store:
+            return {c.id: (c.status, c.actor, c.reason) for c in store.heads("comparison")}
+
+    def test_an_answer_counts_for_an_equal_pair(self):
+        """The same words of two documents that decide, with one of them answered. The other one gets that answer also if nothing is compared again."""
+        self.ready()
+        with Store.open(load_project(self.config).state) as store:
+            one = next(c for c in store.heads("comparison") if c.relation in comparing.AGREES)
+            with store.change("compare", actor="test") as change:
+                change.save(replace(one, id="comparison:twin"))
+                change.save(replace(one, id="comparison:stranger", rule="another"))
+        self.cli("review", "accept", self.config, "comparison:twin", "--reason", "the same", "--actor", "rana")
+        with Store.open(load_project(self.config).state) as store, store.change("compare", actor="test") as change:
+            change.save(replace(store.get(one.id), status="open", actor=None, reason=""))
+        self.assertEqual(self.audit(), NOTHING)
+        self.assertEqual([self.answers()[i] for i in ("comparison:twin", one.id, "comparison:stranger")], [("accepted", "rana", "the same")] * 2 + [("open", None, "")])
+
+
+class ChangedTests(AgainCase):
+    """Near cases in which the answer can be another one."""
+
+    def setUp(self):
+        super().setUp()
+        self.ready()
+
+    def test_a_changed_page(self):
+        self.write("docs/ar/p1.md", AR.format(n=1).replace("14", "30"))
+        found = self.audit()
+        self.assertEqual((found["pairs"], found["pages"]), (["ar/p1.md"], ["ar/p1.md"]))
+        self.assertGreater(found["statements"], 0)
+        self.assertEqual(self.told["state"]["versions"], {"contradicted": 1, "supported": PAGES - 1})
+        self.assertEqual(self.audit(), NOTHING)
+
+    def test_a_page_that_changed_and_came_back_has_another_history(self):
+        """Its text is the one of the last check, but it was changed later than its original now."""
+        self.write("docs/en/p1.md", EN.format(n=1).replace("14", "30"))
+        self.cli("snapshot", self.config)
+        self.write("docs/en/p1.md", EN.format(n=1))
+        self.assertEqual(self.audit()["pairs"], ["ar/p1.md"])
+
+    def test_a_new_and_a_missing_page(self):
+        self.write("docs/en/p9.md", EN.format(n=1))
+        self.assertEqual(len(self.audit()["pairs"]), PAGES + 1)
+        (self.base / "docs/ar/p0.md").unlink()
+        self.assertIn("ar/p0.md", self.audit()["pairs"])
+        self.assertEqual(self.told["state"]["versions"], {"contradicted": 2, "supported": PAGES - 1})
+
+    def test_a_file_that_a_link_leads_to(self):
+        self.write("docs/en/p0.md", EN.format(n=0) + "\nRead [the plan](../plan.txt).\n")
+        self.write("docs/ar/p0.md", AR.format(n=0) + "\nاقرأ [الخطة](../plan.txt).\n")
+        self.write("docs/plan.txt", "One.\n")
+        self.audit()
+        self.assertEqual(self.audit(), NOTHING)
+        self.write("docs/plan.txt", "Two.\n")
+        self.assertIn("ar/p0.md", self.audit()["pairs"])
+
+    def test_a_changed_term_and_a_changed_rule(self):
+        self.describe(more='\n[[terms]]\nid = "hall"\nnames = { en = ["hall"], ar = ["قاعة", "القاعة"] }\n')
+        found = self.audit()
+        self.assertEqual((len(found["pairs"]), len(found["pages"]) > 0, found["statements"] > 0), (PAGES, True, True))
+        self.describe(more='\n[[terms]]\nid = "hall"\nnames = { en = ["hall"], ar = ["قاعة", "القاعة"] }\n', pairs=PAIRS + 'review = true\n')
+        self.assertEqual(len(self.audit()["pairs"]), PAGES)
+        self.assertEqual(self.told["state"]["versions"], {"insufficient": PAGES})
+
+    def test_another_moment(self):
+        """Nothing is compared for another day, unless a statement begins or ends between them."""
+        self.assertEqual(self.audit("--as-of", "2027-07-03T00:00:00Z"), NOTHING)
+        self.write("docs/en/p2.md", EN.format(n=2) + "\nUntil 31 December 2027, parcels are free.\n")
+        self.audit()
+        self.assertEqual(self.audit("--as-of", "2027-08-01T00:00:00Z"), NOTHING)
+        self.assertGreater(self.audit("--as-of", "2028-02-01T00:00:00Z")["statements"], 0)
+
+    def test_another_release_and_other_rules(self):
+        for target in (patch.object(unchanged, "__version__", "9.9.9"), patch("kazproof.evidence.assess.ENGINE", "other")):
+            with target:
+                self.assertEqual(len(self.audit()["pairs"]), PAGES)
+        with patch.object(comparing, "VERSION", "other"):
+            self.assertGreater(self.audit()["statements"], 0)
+
+    def test_a_person_changes_a_statement(self):
+        listed = self.result("statements", self.config, "--path", "en/p0.md")["statements"]
+        claim = next(x["claim"] for x in listed if "hall" in x["text"])
+        self.cli("review", "classify", self.config, claim, "--as", "narrative", "--reason", "x", "--actor", "rana")
+        self.assertGreater(self.audit()["statements"], 0)
+
+    def test_everything_can_be_compared_anew(self):
+        with self.counted() as found:
+            self.cli("watch", self.config, "--full", code=None)
+        self.assertEqual(len(found["pairs"]), PAGES)
+        self.assertEqual(self.audit(), NOTHING)
+
+    def test_content_that_was_lost_is_no_loss(self):
+        """What a check kept about its pairs is no part of the history."""
+        with Store.open(load_project(self.config).state) as store:
+            kept = store.latest("audit").stats["compared"]
+            store.blobs.path(kept).unlink()
+        self.assertEqual(len(self.audit()["pairs"]), PAGES)
+        self.assertEqual(self.audit(), NOTHING)
+
+
+class ShownTests(AgainCase):
+    def test_a_site_is_compared_again_as_a_whole(self):
+        """Its pages explain each other: one can tell where the text of another one comes from."""
+        site = '\n[[sites]]\nid = "site"\nsource = "docs"\nrendered = "web"\npages = [{ from = "en/{page}.md", to = "{page}/index.html" }]\n'
+        self.configure(source_toml("docs", extra='locales = { ar = ["ar/**"] }'), source_toml("web"), rules=site)
+        from kazproof.evidence.site import Publication
+        for n in range(2):
+            self.write(f"web/p{n}/index.html", page(f"<h1>Returns {n}</h1><p>Returns are possible within 14 days.</p><p>The shop in hall {n} opens at 09:30.</p>"))
+        calls, check = [], Publication.check
+
+        def checked(this, kind, path):
+            calls.append(path)
+            return check(this, kind, path)
+        with patch.object(Publication, "check", checked):
+            self.cli("audit", self.config, code=None)
+            every = len(calls)
+            calls.clear()
+            self.cli("audit", self.config, code=None)
+            self.assertEqual((every > 2, calls), (True, []))
+            self.write("web/p1/index.html", page("<h1>Returns 1</h1><p>Returns are possible within 30 days.</p>"))
+            self.cli("audit", self.config, code=None)
+            self.assertEqual(len(calls), every)
+
+
+if __name__ == "__main__":
+    unittest.main()

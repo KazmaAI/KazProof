@@ -881,6 +881,12 @@ class Store:
                                (operation, self.withheld.run if self.withheld else -1, before, limit)).fetchall()
         return [self.run(row[0]) for row in reversed(rows)]
 
+    def latest(self, *operations: str) -> r.Run | None:
+        """The newest one of these runs that came to its end. The others are not read, because the results of each can be large."""
+        row = self.db.execute("SELECT id FROM run WHERE operation IN (SELECT value FROM json_each(?)) AND status='completed' AND number>? ORDER BY number DESC, id DESC LIMIT 1",
+                              (json.dumps(operations), self.withheld.run if self.withheld else -1)).fetchone()
+        return self.run(row[0]) if row else None
+
     def ran(self, operation: str) -> bool:
         """Whether such a run was ever completed, also before documents were withdrawn. What it found is not told."""
         return self.db.execute("SELECT 1 FROM main.run WHERE operation=? AND status='completed' LIMIT 1", (operation,)).fetchone() is not None

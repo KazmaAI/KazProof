@@ -15,8 +15,8 @@ from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, linking, listing, observing, pairs, present, upcoming
 from .auditing import never_read, reach, standing
 from .capture import completeness, manifest_of, take
-from .following import last_evaluation
-from .listing import CHANGES, CHECKS, NOT_ASKED, SHOWN, STATES, TOLD, File, Open, counts_line
+from .following import CHECKS, last_evaluation
+from .listing import CHANGES, NOT_ASKED, SHOWN, STATES, TOLD, File, Open, counts_line
 from .outcome import Outcome, table
 from .workspace import made, open_store
 

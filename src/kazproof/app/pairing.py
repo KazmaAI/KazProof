@@ -29,7 +29,7 @@ class Paired:
 
 
 def _last(store: Store) -> r.Run | None:
-    return next((x for x in reversed(store.runs()) if x.operation == OPERATION and x.status == "completed"), None)
+    return store.latest(OPERATION)
 
 
 def past(store: Store, source: str) -> Past:
