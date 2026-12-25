@@ -14,7 +14,7 @@ from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import digest, plain
 from ..evidence.authority import Authority, next_boundary
-from ..evidence.links import PAIRED
+from ..evidence.links import PAIRED as WHOLE
 from ..evidence.stated import Glossary, passage_of
 from ..extract.statements import LONGEST
 from ..observe import affected
@@ -76,7 +76,7 @@ def _lost(store: Store, items: Iterable[r.Occurrence]) -> set[str]:
 def _passages(store: Store, project: Project, name: str, glossary: Glossary, followed_: set[str]) -> Iterator[tuple[Passage, r.Claim, bool]]:
     """`True` marks a statement of a page that has a later edition."""
     source = source_record(project, next(s for s in project.sources if s.id == name))
-    items = [x for x in store.referrers(source.id, kind="occurrence", role="source") if x.state != "removed" and x.method not in PAIRED and (x.status == "resolved" or x.status == "missing" and x.method != extracting.METHOD)]
+    items = [x for x in store.referrers(source.id, kind="occurrence", role="source") if x.state != "removed" and x.method not in WHOLE and (x.status == "resolved" or x.status == "missing" and x.method != extracting.METHOD)]
     recorded = [x for x in items if x.method != extracting.METHOD]  # One that was lost can be back. The evaluation notices that later than this comparison.
     if recorded:
         followed_.add(name)

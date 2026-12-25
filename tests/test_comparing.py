@@ -75,6 +75,20 @@ class ProposalTests(ComparingCase):
         state = self.result("audit", self.config, code=3)["state"]
         self.assertEqual((state["comparisons"], state["findings"], state["unlinked"], state["agreeing"], state["differing"]), ({"conflict": 1}, {}, 0, 3, 1))
 
+    def test_what_the_program_says_about_pairs_of_pages_is_no_statement(self):
+        """KazProof writes down that a page says the same in Arabic. Two such sentences name files with other numbers, and nobody wrote either of them."""
+        for n in (12, 13):
+            self.write(f"help/hall-{n}.md", f"# Hall {n}\n\nThe lift is on the left.\n")
+            self.write(f"help/hall-{n}.ar.md", f"# القاعة {n}\n\nالمصعد على اليسار.\n")
+        with self.config.open("a", encoding="utf-8") as stream:
+            stream.write('\n[[translations]]\nid = "halls"\nsource = "help"\nlanguages = ["ar"]\npages = [{ from = "{page}.md", to = "{page}.ar.md" }]\n')
+        before = self.every()
+        self.cli("audit", self.config, code=None)
+        self.write("help/more.md", "# More\n\nThe lift is slow.\n")  # So that everything is compared again.
+        found = self.every()
+        self.assertEqual({k for k in found if "says the same in" in k}, set())
+        self.assertEqual({k: v["relation"] for k, v in found.items()}, {k: v["relation"] for k, v in before.items()})
+
     def test_what_counts_as_without_evidence(self):
         """Only what no document that decides speaks of. What agrees waits for a person and keeps the check incomplete."""
         self.page("data", [*HELP, "The office has 12 rooms."])
