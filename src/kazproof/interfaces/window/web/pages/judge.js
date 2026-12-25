@@ -146,7 +146,7 @@ async function terms(root, app) {
       [t("judge.send.cost"), [one.currency ? t("judge.send.cost.most", { most: one.cost, spent: one.spent, currency: one.currency }) : t("judge.send.cost.none"), " ", t("judge.send.calls", { count: app.number(one.calls) })]], [t("judge.send.until"), one.until.slice(0, 10)]]),
     seen, box_, missing, el("div", { class: "foot" }, button(t("judge.cancel"), () => app.go(place(app))), primary(t("judge.model.go"), app.attempt(async () => {
       if (!tick.checked) { missing.replaceChildren(state("warn", t("judge.send.yes.needed"))); tick.focus(); return; }
-      await app.ask("judge.agreed", { project: app.project, model: one.name, terms: one.terms });
+      await app.start("judge.agreed", { project: app.project, model: one.name, terms: one.terms }, { title: t("judge.saving"), quiet: true });
       await run(app, one);
     }))));
   };

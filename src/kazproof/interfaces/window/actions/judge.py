@@ -158,7 +158,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("judge.answers", "The answers of one kind by their cause, the gravest first", {**IDENT, "which": {"type": "string", "enum": list(judge_seen.KINDS)}, "skip": {"type": "integer"}, "limit": {"type": "integer"}}, _answers, ("project", "which")),
     Action("judge.switch", "Switch the AI judge of this project on or off", {**IDENT, "on": {"type": "boolean"}}, lambda c, g: c.run("judge", "on" if g["on"] else "off", PROJECT, option("--actor", c.actor)), ("project", "on"), long=True),
     Action("judge.models", "The models that this person permitted, what they may see and what they may cost", IDENT, _offers, ("project",)),
-    Action("judge.agreed", "Remember that this person agreed to ask a model on these terms", {**IDENT, **MODEL, "terms": words("digest of the terms that the page showed")}, _agreed, ("project", "model", "terms")),
+    Action("judge.agreed", "Remember that this person agreed to ask a model on these terms", {**IDENT, **MODEL, "terms": words("digest of the terms that the page showed")}, _agreed, ("project", "model", "terms"), long=True),
     Action("judge.preview", "What would be sent first, word for word. Nothing is sent", {**IDENT, **MODEL}, _preview, ("project", "model")),
     Action("judge.run", "Ask a permitted model. This person has to have agreed before", {**IDENT, **MODEL}, _run, ("project", "model"), long=True),
     Action("judge.agree", "Confirm an answer of the AI in the name of this person", ID, _agree, ("project", "id", "how"), long=True),

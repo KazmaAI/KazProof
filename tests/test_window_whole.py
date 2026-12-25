@@ -53,13 +53,13 @@ CONSOLE = {
     "connector status": "It is for whoever writes a connector to another system.",
     "connector check": "It is for whoever writes a connector to another system.",
     "change check": BUILD, "change comment": BUILD,
-    "agent serve": AGENT, "agent skill": AGENT, "judge next": AGENT, "judge record": AGENT, "judge run": "Its button first wants the yes of a person to the very model, which nothing here gives. `test_window_judge` presses it.",
-    **dict.fromkeys(("assist check", "assist show", "assist run", "assist list", "assist accept", "assist dismiss", "assist usage"), SENDS),
+    "agent serve": AGENT, "agent skill": AGENT, "judge next": AGENT, "judge record": AGENT,
+    **dict.fromkeys(("assist check", "assist show", "assist run", "assist list", "assist accept", "assist dismiss"), SENDS),
     **dict.fromkeys(("example list", "example show", "example run"), RUNS),
     **dict.fromkeys(("trial lock", "trial run", "trial score"), TRIAL),
 }
 # Actions that are asked and keep something: the name of the person and the list of projects, never anything of a project.
-OWN = {**dict.fromkeys(("person.set", "projects.open", "projects.forget"), "home/window.json"), "judge.agreed": "home/agreed.json"}
+OWN = dict.fromkeys(("person.set", "projects.open", "projects.forget"), "home/window.json")
 # Work that the check cannot tell from reading, because it only reads. It is work because it takes long.
 SLOW = {
     "approve.compare": "It compares two whole states of the project.",
@@ -82,7 +82,7 @@ output_tokens = 100000000
 """
 # Buttons that change this computer and not the project, so no test presses them.
 COMPUTER = ("needs.install", "windows.add", "windows.remove")
-UNTRIED = {**dict.fromkeys(("setup add", "setup remove"), "It changes what starts KazProof on this computer."), "judge off": "The same button runs `judge on`, which was tried. `test_window_judge` switches both ways."}
+UNTRIED = {**dict.fromkeys(("setup add", "setup remove"), "It changes what starts KazProof on this computer."), "judge run": "Its button first wants the yes of a person to the very model, which this check does not give. `test_window_judge` presses it.", "judge off": "The same button runs `judge on`, which was tried. `test_window_judge` switches both ways."}
 
 
 def told(problems: list[str]) -> str:

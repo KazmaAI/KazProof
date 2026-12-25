@@ -71,7 +71,7 @@ If you want to write nothing, choose **Try an example** on the page **Projects**
 
 Your two documents stay where they are. The new folder holds the results, your decisions and the text that was read. Protect it as you protect your documents. KazProof proposes a folder `KazProof` on the drive of your documents, and the next time the place that you chose last. It never proposes a folder that OneDrive, Dropbox, Google Drive or iCloud copies to the internet. If you choose such a folder, the page tells you. It does not know every service, so look yourself if nothing may leave your computer.
 
-After a few seconds the page **First check finished** appears. KazProof read two statements and found one difference.
+After a few seconds the page **First check finished** appears. KazProof read two statements and found one difference. The page proposes **Let the AI judge**. This small example goes without an AI, so you see each step yourself. [AI judge](#ai-judge) shows how an agent takes this work over.
 
 ### Decide
 

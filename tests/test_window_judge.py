@@ -222,8 +222,8 @@ class ActionTests(JudgedCase):
         one, = self.ask("judge.models", project=self.project)["models"]
         self.assertEqual((one["name"], one["agreed"], one["calls"], one["cost"]), ("helper", "", 5, "1.00"))
         self.assertIn("nobody agreed", self.job("judge.run", project=self.project, model="helper", state="failed")["error"])
-        self.assertFalse(self.ask("judge.agreed", ok=False, project=self.project, model="helper", terms="other")["ok"])
-        self.ask("judge.agreed", project=self.project, model="helper", terms=one["terms"])
+        self.assertIn("changed since", self.job("judge.agreed", project=self.project, model="helper", terms="other", state="failed")["error"])
+        self.job("judge.agreed", project=self.project, model="helper", terms=one["terms"])
         self.assertTrue(self.ask("judge.models", project=self.project)["models"][0]["agreed"])
         place.write_text(rule(place.parent / "helper").replace('"1.00"', '"9.00"'), encoding="utf-8")  # It may cost more now, so the person is asked again.
         self.assertEqual(self.ask("judge.models", project=self.project)["models"][0]["agreed"], "")
