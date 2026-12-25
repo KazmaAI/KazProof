@@ -574,6 +574,11 @@ class FrameTests(unittest.TestCase):
         found = peers([*self.pages("The ticket office opens at {}:15."), *more], NOW)
         self.assertEqual([{x.governing.path, x.other.path} for x in found], [{"stations/s1/index.md", "stations/s1/access.md"}])
 
+    def test_history_disagrees_with_nothing(self):
+        for first, second, count in (("Exports are kept for 30 days.", "Exports were kept for 14 days.", 0), ("A booking that was not paid is kept for 15 minutes.", "A booking that was not paid is kept for 30 minutes.", 1), ("A parcel that was left behind is kept for 5 days.", "A parcel left behind is kept for 9 days.", 1), ("The square is closed until 14:00.", "The square is closed until 18:00.", 1)):
+            with self.subTest(second, first=first):
+                self.assertEqual(len(peers([one(first, path="a.md"), one(second, path="b.md")], NOW)), count)
+
     def test_the_hours_of_two_days(self):
         pair = [one("The shop is open from Sunday to Thursday from 8:00 to 20:00.", path="a.md"), one("On Saturday the shop is open from 9:00 to 14:00.", path="b.md")]
         self.assertEqual(peers(pair, NOW), [])

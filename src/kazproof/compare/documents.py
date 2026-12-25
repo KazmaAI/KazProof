@@ -549,7 +549,9 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
         found.append((kind, Difference("wording", ", ".join(sorted(mine)), ", ".join(sorted(theirs)))))
     else:  # An agreement has an answer for everything that the page says.
         theirs |= _conditioned(other, governing) if other.tag != governing.tag else set()
-        found = [("unclear", Difference(aspect, "", x)) for aspect, x in _more(other, governing) if not complement or aspect != "value"] or [("unclear", Difference("wording", ", ".join(sorted(mine)), ", ".join(sorted(theirs)))) for _ in "x" if theirs]
+        found = [("unclear", Difference(aspect, "", x)) for aspect, x in _more(other, governing) if not complement or aspect != "value"]
+        if theirs and not found:
+            found = [("unclear", Difference("wording", ", ".join(sorted(mine)), ", ".join(sorted(theirs))))]
         kind = "unclear" if found else "agrees"
         if not found and not complement and (left_out := _omitted(governing, other)):
             kind, found = "qualifier", [("qualifier", Difference(aspect, x, "")) for aspect, x in left_out]
@@ -734,7 +736,7 @@ def match(governing: Iterable[Passage], others: Iterable[Passage], moment: str, 
             rival, clash = rival
             if not any((x.governing.id, x.other.id) == (clash.governing.id, clash.other.id) for x in result.clashes):
                 result.clashes.append(clash)
-            best = replace(best, kind="unclear", also=rival.governing, differences=(*best.differences, *rival.differences, Difference("scope", "two statements that decide disagree", ""))[:6])
+            best = replace(best, kind="unclear", also=rival.governing, differences=(Difference("scope", "two statements that decide disagree", ""), *best.differences, *rival.differences)[:6])
             if used[best.governing.id]:
                 used[best.governing.id][-1] = best
             used[rival.governing.id].append(best)
@@ -904,8 +906,13 @@ def _excepted(general: Passage, other: Passage, index: Index, around: Mapping[tu
     return any(relate(p, other, index.score(p, other)).kind in ("same", "agrees") and _narrower(general, p, around) for p in beside)
 
 
+_ONCE = {"en": re.compile(r"\b(?:was|were|had|used to)\b"), "ar": re.compile(r"(?<!\w)[وف]?كانت?(?!\w)")}
+_WHICH = {"en": re.compile(r"\b(?:that|which|who|whoever|whatever)(?: [\w'-]+){0,2}? (?:was|were|had)\b"), "ar": re.compile(r"(?<!\w)(?:الذي|التي|الذين)(?: \w+)? كانت?(?!\w)")}  # `A booking that was not paid is kept` tells no history.
+
+
 def _past(passage: Passage) -> bool:
-    return re.search(language(passage.tag).measures.past, folded(passage.main)[0]) is not None
+    short = passage.tag.casefold().partition("-")[0]
+    return short in _ONCE and _ONCE[short].search(_WHICH[short].sub(" ", folded(passage.main)[0])) is not None
 
 
 def _around(passage: Passage, names: Iterable[str]) -> list[str]:
