@@ -181,6 +181,21 @@ def work(project: Path | None = None, *, task: str = "first", documents: Sequenc
     return _told("work", language, lines, {"task": task, "permissions": permissions is not None, "more": list(more)})
 
 
+def judge(project: Path, *, permissions: Path | None = None, program: Path | None = None, language: str = "en", windows: bool = os.name == "nt") -> Outcome:
+    """For a project that was checked. The agent takes one package after the other, and what it has to know about judging stands in the package itself."""
+    say, known = _sayer(language), load_project(project, permissions=permissions)
+    if not known.judge:
+        raise Conflict("the judge is off in this project, so no agent has anything to judge. kazproof judge on switches it on")
+    _checked(known)
+    run, config = f"{'& ' if windows else ''}{named(program) if program else _python(windows)} -P -m kazproof", named(project.absolute())
+    reads = ("، " if language == "ar" else ", ").join(f"`{x}`" for x in ("judge status", "read", *READS))
+    steps = [("judge.next", [f"{run} judge next {config}"], ""), ("judge.write", [], ""), ("judge.record", [f'{run} judge record {config} "ANSWERS" --agent "NAME"'], ""), ("judge.refused", [], ""), ("judge.again", [], "")]
+    lines = [say("judge"), "", say("judge.about"), say("language"), say("english"), "", say("names"), "", say("names.about"), "", say("work.project"), *_fenced([config], 2), "",
+             say("borders"), "", say("judge.may"), say("judge.commands", reads=reads), *map(say, ("home", "work.untouched", "work.data", "work.nothing", "judge.codes", "work.other")), "",
+             say("steps"), "", *([say("work.shell")] if windows else []), say("work.program"), "", *_numbered(say, steps), "", say("hand"), "", say("judge.hand"), say("judge.hand.open"), "", say("judge.window")]
+    return _told("judge", language, lines, {"project": True})
+
+
 def _checked(project: Project) -> None:
     """There is something to explain. Looking changes nothing."""
     if made(project):

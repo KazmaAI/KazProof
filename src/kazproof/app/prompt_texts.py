@@ -280,4 +280,41 @@ SENTENCES: dict[str, tuple[str, str]] = {
     "hand.address": (
         "If KazProof ever shows an address of its window, it works like a key. Do not open, repeat or store it. Then stop and wait for me.",
         "إذا عرض KazProof عنوانًا لنافذته، فهو يعمل مثل المفتاح. لا تفتحه ولا تكرره ولا تحفظه. ثم توقف وانتظرني."),
+    "judge": ("# Judge what KazProof found", "# تقييم ما وجده KazProof"),
+    "judge.about": (
+        "KazProof is a program on this computer. Its rules compare what documents say, and they do not understand a text. You are the judge: read each place with its evidence and say what is true there, with proof. Your answers count until I decide something else.",
+        "يعمل برنامج KazProof على هذا الجهاز. تقارن قواعده ما تقوله المستندات، لكنها لا تفهم النص. أنت المقيّم: اقرأ كل موضع مع أدلته وبيّن الصحيح فيه مع الدليل. تُحتسب إجاباتك ما لم أقرر غير ذلك."),
+    "judge.may": (
+        "- You may read the files of this project to find better evidence, and you record answers with the commands below. You never approve, verify, close or publish anything, and you never correct a document or change a setting. Only I do that.",
+        "- يجوز لك أن تقرأ ملفات هذا المشروع لتجد أدلة أفضل، وتسجّل الإجابات بالأوامر أدناه. لا توافق على شيء أبدًا، ولا تتحقق من تصحيح، ولا تغلق ملاحظة، ولا تنشر شيئًا، ولا تصحح مستندًا، ولا تغيّر إعدادًا. أنا وحدي أفعل ذلك."),
+    "judge.commands": (
+        "- Of KazProof, run only the commands that stand here, and these, which only read: {reads}. Never decide under my name or under the name of another person.",
+        "- لا تشغّل من أوامر KazProof إلا المذكورة هنا، والأوامر التالية التي تقرأ فقط: {reads}. لا تقرر أبدًا باسمي ولا باسم شخص آخر."),
+    "judge.next": (
+        "Take the next package. It begins with the instructions for the judge. Read them once and follow them, then judge every item of the package yourself.",
+        "خذ الحزمة التالية. تبدأ بتعليمات المقيّم. اقرأها مرة واحدة واتبعها، ثم قيّم كل عنصر في الحزمة بنفسك."),
+    "judge.write": (
+        "Write your answers into a file, one JSON object in each line, in UTF-8. Put the file into a temporary folder, never beside the documents.",
+        "اكتب إجاباتك في ملف بترميز UTF-8، بحيث يكون في كل سطر كائن JSON واحد. ضع الملف في مجلد مؤقت، ولا تضعه أبدًا بجانب المستندات."),
+    "judge.record": (
+        "Record the file. Put its whole path in place of ANSWERS, and your own name and model in place of NAME, always the same.",
+        "سجّل الملف. ضع مساره الكامل مكان ANSWERS، واسمك مع اسم نموذجك مكان NAME، وليكن هو نفسه دائمًا."),
+    "judge.refused": (
+        "If an answer was refused, KazProof says why. Look again, correct only this answer and record it once more. Never change a quotation so that it fits.",
+        "إذا رُفضت إجابة، يذكر KazProof السبب. انظر من جديد، وصحّح هذه الإجابة وحدها، ثم سجّلها مرة أخرى. لا تغيّر اقتباسًا أبدًا كي يُقبل."),
+    "judge.again": (
+        "Go back to the first step until nothing waits for the judge. Everything that was recorded is kept, so you can stop at any time and go on later.",
+        "عد إلى الخطوة الأولى حتى لا يبقى شيء ينتظر المقيّم. كل ما سُجّل محفوظ، فيمكنك التوقف في أي وقت والمتابعة لاحقًا."),
+    "judge.codes": (
+        "- Exit code 0 means that the command worked, 3 that it worked and something is missing or was refused. Read what it says and go on. 2 means that the command was refused, 4 that KazProof stopped with a fault. After 2 or 4, stop and tell me.",
+        "- رمز الخروج 0 يعني أن الأمر نُفّذ، و3 أنه نُفّذ لكن شيئًا ينقص أو رُفض. اقرأ ما يقوله ثم تابع. أما 2 فيعني أن الأمر رُفض، و4 أن KazProof توقف بسبب خلل. بعد 2 أو 4 توقف وأخبرني."),
+    "judge.hand": (
+        "- What is wrong, the gravest first and by cause: the document and the sentence, the evidence, and what has to change.",
+        "- ما هو خطأ، الأشد خطورة أولًا وبحسب السبب: المستند والعبارة، والدليل، وما يجب تغييره."),
+    "judge.hand.open": (
+        "- What you could not decide, and where you looked. How many places you judged, and how many still wait. Never call a document correct or free of errors.",
+        "- ما لم تستطع حسمه وأين بحثت. وعدد المواضع التي قيّمتها وعدد ما بقي منتظرًا. لا تصف مستندًا أبدًا بأنه صحيح أو خالٍ من الأخطاء."),
+    "judge.window": (
+        "I look at your answers in the window of KazProof, on the page “AI judge”. Then stop and wait for me.",
+        "أطّلع على إجاباتك في نافذة KazProof، في صفحة «تقييم الذكاء الاصطناعي». ثم توقف وانتظرني."),
 }

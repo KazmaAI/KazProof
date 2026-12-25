@@ -14,7 +14,8 @@ export const grave = (app, severity) => (severity ? tag(app.t(`judge.severity.${
 export const answer = (app, verdict) => state(WRONG.includes(verdict) ? "warn" : verdict === "insufficient" ? "off" : "ok", app.t(`judge.verdict.${verdict}`));
 // What a rule found is a possibility as long as nobody judged it. `usual` are the words for something that was judged.
 export const maybe = (app, one, name, usual) => (one.who === "rules" && name in MAYBE ? app.t(`judge.maybe.${MAYBE[name]}`) : usual);
-const said = (app, rules) => app.t("judge.rules", { said: rules?.verdict ? app.t(`judge.verdict.${rules.verdict}`) : rules?.relation ? app.t(`review.relation.${rules.relation}`) : app.t("judge.rules.open") });
+const RELATED = ["outdated", "disagreement", "stale", "upcoming", "unclear", "qualifier", "basis", "missing", "extra", "order"], SAID = ["supported", "contradicted", "partial", "conflict", "insufficient", "same", "different"];
+const said = (app, rules) => app.t("judge.rules", { said: rules?.says === "conflict" && !rules.why?.startsWith("Several") ? app.t("review.relation.conflict") : SAID.includes(rules?.says) ? app.t(`judge.verdict.${rules.says}`) : RELATED.includes(rules?.says) ? app.t(`review.relation.${rules.says}`) : app.t("judge.rules.open") });
 
 // The filter of a list, in the order of the choices.
 export const CHOICES = ["waiting", "ai", "disagree", "nothing", "person"];
@@ -55,6 +56,11 @@ async function named(app) {
   if (told) Object.assign(app, await app.ask("person.set", told));
   return Boolean(told);
 }
+// What a person can say against the AI, by what the answer is about.
+function others(one) {
+  if (one.id.startsWith("comparison:")) return [WRONG.includes(one.verdict) ? "dismiss" : "accept"];
+  return VERDICTS.filter((x) => x !== one.verdict && !(x === "conflict" && one.id.startsWith("finding:")));
+}
 // One click to agree, and one to overrule. Whoever overrules says what is right and why.
 export function deciding(app, one, done, more = null) {
   const t = app.t, told = el("div", { role: "alert" });
@@ -65,14 +71,13 @@ export function deciding(app, one, done, more = null) {
     app.say(t("judge.agreed"));
     await done?.();
   };
-  const agree = button(t("judge.agree"), app.attempt(async () => { if (await named(app)) await save("judge.agree", {}); }), { title: t("judge.agree.about") });
+  const agree = one.agree ? button(t("judge.agree"), app.attempt(async () => { if (await named(app)) await save("judge.agree", { how: one.agree }); }), { title: t("judge.agree.about") }) : null, ways = others(one);
   const other = button(t("judge.overrule"), app.attempt(async () => {
     if (!await named(app)) return;
-    const wanted = one.answers.filter((x) => x !== one.verdict);
-    const given = await prompt(t("judge.overrule.ask"), [t("judge.overrule.about")], [{ name: "verdict", label: t("judge.overrule.answer"), needed: true, choices: wanted.map((x) => [x, t(`judge.verdict.${x}`)]) }, { name: "reason", label: t("judge.overrule.reason"), hint: t("judge.overrule.reason.about"), needed: true, area: true }], t("judge.overrule.do"), t("judge.cancel"));
+    const given = await prompt(t("judge.overrule.ask"), [t("judge.overrule.about")], [{ name: "how", label: t("judge.overrule.answer"), needed: true, choices: ways.map((x) => [x, t(`judge.how.${x}`)]) }, { name: "reason", label: t("judge.overrule.reason"), hint: t("judge.overrule.reason.about"), needed: true, area: true }], t("judge.overrule.do"), t("judge.cancel"));
     if (given) await save("judge.overrule", given);
   }));
-  return el("div", { class: "judge-decide" }, row(agree, one.answers.length ? other : null, more), told);
+  return el("div", { class: "judge-decide" }, row(agree, ways.length ? other : null, more), told);
 }
 
 // The switch of a project. The program starts nobody and sends nothing when it is on. `after` is called when it was changed.
