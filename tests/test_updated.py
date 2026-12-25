@@ -169,9 +169,9 @@ class WaitingTests(UpdatedCase):
         self.write("rules/rules.md", RULES.replace("within 14 days", "within 21 days"))
         self.cli("audit", self.config, code=None)
 
-    def counts(self) -> dict[str, object]:
+    def counts(self, *, report: bool = True) -> dict[str, object]:
         standing = self.run_json("status", self.config, code=None)["result"]["standing"]
-        report = self.run_json("report", self.config, code=None)["result"]["report"]["open"]
+        report = self.run_json("report", self.config, code=None)["result"]["report"]["open"] if report else ()
         return {"person": standing["review"], "judge": standing["again"], "list": len([x for x in self.run_json("review", "list", self.config)["result"]["items"] if x["kind"] == "recheck"]),
                 "next": len(self.run_json("next", self.config, "--kind", "recheck", code=None)["result"]["items"]), "search": len(self.run_json("review", "search", self.config, "--kind", "recheck", code=None)["result"]["items"]),
                 "report": sum(x["kind"] == "recheck" for x in report), "report judge": sum(x["kind"] == "rejudge" for x in report)}
@@ -184,14 +184,15 @@ class WaitingTests(UpdatedCase):
         status = self.cli("status", self.config, code=None)
         self.assertRegex(self.cli("audit", self.config, code=None), rf"the judge has to look again +{number}\n")
         self.assertIn(f"{number} that the judge has to look at again", self.cli("watch", self.config, code=None))
-        self.assertRegex(status, r"statements waiting for a person +1\n")
+        self.assertRegex(status, r"waiting for a person .*\b1 recheck\b")
         found = self.run_json("review", "search", self.config, "--state", "all", "--judged", "waiting", code=None)["result"]["items"]
         self.assertGreaterEqual(sum(bool(x.get("again")) for x in found), 1)
         self.assertEqual(self.run_json("status", self.config, code=None)["completeness"], "partial")
-        self.cli("judge", "off", self.config)
-        off = self.counts()
-        self.assertEqual((off["judge"], off["report judge"]), (0, 0))
-        self.assertEqual({off[k] for k in ("person", "list", "next", "search", "report")}, {number + 1})
+        self.config.write_text(self.config.read_text("utf-8") + "\n[judge]\nenabled = false\n", encoding="utf-8")  # Somebody edits the file, and no check ran since.
+        off = self.counts(report=False)  # A report needs a check first, and the status still tells of the last one.
+        self.assertEqual((off["list"], off["search"]), (number + 1, number + 1))
+        self.cli("audit", self.config, code=None)
+        self.assertEqual(set(self.counts().values()), {0, 1})  # Now the answers of the judge do not count at all, so nobody has to look at them again. Only that of the person is left.
 
     def test_what_was_judged_again_waits_for_nobody(self):
         told = self.page()

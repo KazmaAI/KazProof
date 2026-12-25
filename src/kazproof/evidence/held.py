@@ -259,7 +259,7 @@ class Held:
                 same.add(r.make_id("evidence", ident))
                 if row.binding.method in (DERIVED, *PAIRED) and self._unchanged_files(row, None, event):
                     continue  # Another version finds more or less in the same files.
-                reasons.append(f"{_label(row)}: evidence was {'added' if old is None else 'removed'}")
+                reasons.append(f"{_label(row)}: {'evidence was added' if old is None else 'evidence was removed'}")
                 continue
             told = []
             if old.settings != new.settings or old.binding.role != new.binding.role or old.said != new.said:
