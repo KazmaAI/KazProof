@@ -13,6 +13,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.compare.values import _SIGN, show
 from kazproof.interfaces.window.plain import words
+from kazproof.report.advice import COMMANDS, windowed
 from kazproof.report.arabic import BLANKS, KINDS, RECORDS, loses, pieces, sentence, value
 from kazproof.report.sentences import ALL, NOTES, REASONS
 from kazproof.report.texts import ARABIC_TWO, ARABIC_UNITS, Words
@@ -194,10 +195,26 @@ class FixedTests(unittest.TestCase):
         """The window names the decision, and the program says why not, by the name of the decision."""
         text = "nobody has looked at the evidence and found that occ:kept-en-records@2 is right. Use kazproof review decide first"
         bare_, arabic = words({"result": {"refused": {"withdraw": text}}})["said"][text]
-        self.assertEqual((bare_, bare(arabic)), ("nobody has looked at the evidence and found that this statement is right. Use kazproof review decide first", "لم يقارن أحد هذه العبارة بالأدلة ويجدها صحيحة. قرر ذلك أولًا."))
+        self.assertEqual((bare_, bare(arabic)), ("nobody has looked at the evidence and found that this statement is right. Decide on the page “Review” first", "لم يقارن أحد هذه العبارة بالأدلة ويجدها صحيحة. قرر ذلك أولًا."))
         self.assertEqual(words({"withdraw": text}), {})
         by = "comparison:0a1b2c3d4e5f60718293a4b5 changed since you looked at it, by kim on 2026-12-24 18:41 UTC: Same thing. Nothing was recorded, look at it again"
         self.assertEqual(bare(sentence(by)), "غيّر «kim» هذا الاختلاف بعد أن فتحتَ هذه الصفحة، بتاريخ 2026-12-24 18:41 UTC، والسبب المكتوب: Same thing. لم يُسجَّل شيء. افتح الصفحة من جديد.")
+
+    def test_no_sentence_sends_somebody_from_the_window_to_a_command(self):
+        """`kazproof` stays only where the window has nothing that does the same."""
+        only = {"reference", "assist run"}  # tables of a manual out of the code of a program, and a model
+        said = {x for x in (*ALL, *(y for path in dict.fromkeys((*REFUSING, *STORING, *READING)) for y in written(path))) if "kazproof " in x}
+        self.assertGreater(len(said), 40)
+        self.assertEqual({x for x in said if "kazproof " in windowed(x) and not any(f"kazproof {y}" in windowed(x) for y in only)} - {"{id} is disputed. {x} Look at the evidence and use kazproof review {x}", "{} is disputed. {} Look at the evidence and use kazproof review {}"}, set())
+        for before, after in (("nothing was evaluated yet, run kazproof audit", "nothing was evaluated yet, choose “Check now” on the page “Overview”"), ("sources changed, run kazproof watch or kazproof audit first", "sources changed, choose “Check now” on the page “Overview” first"),
+                              ("Use kazproof group list", "Open the page “Corrections”"), ("Decide with kazproof review decide what that means", "Decide on the page “Review” what that means"), ("kazproof workspace status names them", "the page “Care of the project” names them"),
+                              ("that is new. kazproof baseline list shows it", "that is new. The page “Approved states” shows it"), ("Look at the evidence and use kazproof review decide or kazproof review withdraw", "Look at the evidence and decide on the page “Review” or “Withdraw the finding” on the page “Review”"),
+                              ("so kazproof reference writes it", "so kazproof reference writes it"), ("use kazproof watching", "use kazproof watching"), ("a permission file, name it with --permissions", "a permission file, give it on the page “Settings”")):
+            self.assertEqual(windowed(before), after)
+        for name in COMMANDS:
+            self.assertNotIn("kazproof", windowed(f"Use kazproof {name} now"))
+        text = "I ran kazproof watch and it was right"  # a person, who may have meant the terminal
+        self.assertEqual((words({"reason": text}), words({"error": text})["said"][text][0]), ({}, "I ran “Check now” on the page “Overview” and it was right"))
 
     def test_the_kinds_of_records_are_those_of_the_program(self):
         from kazproof.domain import records

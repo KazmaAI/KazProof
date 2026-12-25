@@ -91,6 +91,8 @@ REFUSALS = {
     "the number stands {n} times in the source of the sentence": "يرد الرقم في نص الجملة أكثر من مرة، وعدد مراته: {0}",
     "the file has no claim {x}": "لا توجد العبارة «{0}» في الملف",
     "the file writes this claim in a way that has to be changed by hand": "كُتبت هذه العبارة في الملف بطريقة يجب تغييرها يدويًا",
+    # Reports
+    "no font was found that can write this report in {x}, it lacks {n} signs such as {x}. Name a TrueType font with --font": "لا يوجد على هذا الجهاز خط فيه كل حروف هذا التقرير. ثبّت خطًا كهذا. تجد الطريقة في صفحة «متطلبات KazProof».",
     # Review
     "sources, statements or rules changed since the last evaluation, run kazproof watch first": "تغيّرت المستندات أو القواعد منذ آخر فحص. أعد الفحص في النظرة العامة أولًا.",
     "sources, statements or rules changed since the last evaluation, run kazproof watch or kazproof audit first": "تغيّرت المستندات أو القواعد منذ آخر فحص. أعد الفحص في النظرة العامة أولًا.",
