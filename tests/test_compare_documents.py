@@ -627,9 +627,16 @@ class FreshSentenceTests(unittest.TestCase):
         rules = [one("A locker costs $2 a day.", path="a.md"), one("A course can be cancelled free of charge up to 7 days before it begins.", path="b.md")]
         found = self.found(rules, "Lockers are free of charge.")
         self.assertEqual((found.governing.path, found.kind), ("a.md", "conflict"))
-        for text in ("The first locker is free of charge.", "Lockers are free of charge for children."):
+        for text in ("The first locker is free of charge.", "Lockers are free of charge for children.", "Lockers are free of charge if you book online."):
             with self.subTest(text):
                 self.assertNotIn(getattr(self.found(rules, text), "kind", "none"), ("conflict", "agrees"))
+
+    def test_free_in_two_languages(self):
+        rule = one("Parking is free of charge for the first 20 minutes.")
+        for text, kind in (("الوقوف مجاني خلال أول 10 دقائق.", "conflict"), ("الوقوف مجاني خلال أول 20 دقيقة.", "agrees")):
+            with self.subTest(text):
+                found = relate(rule, one(text, source="help", tag="ar"), 0.69).kind
+                self.assertIn(found, (kind, "similar") if kind == "agrees" else (kind,))
 
     def test_not_free_is_no_price_of_nothing(self):
         for rule, text in (("The tour costs $20.", "The tour is not free of charge."), ("The tour costs $20.", "The tour isn't free."), ("تكلفة الجولة 20 دولارًا.", "الجولة ليست مجانية."), ("تكلفة الجولة 20 دولارًا.", "الجولة غير مجانية.")):
@@ -662,6 +669,12 @@ class FreshSentenceTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(self.found(rules, text).governing.context[-1], column)
 
+    def test_the_value_of_something_else_in_a_condition(self):
+        rule = one("A deposit of $100 is due before the trip.")
+        for text, kind in (("A deposit is due before the trip and insurance costs $8.", "unclear"), ("A deposit of $80 is due before the trip.", "conflict")):
+            with self.subTest(text):
+                self.assertEqual(relate(rule, one(text, source="help"), 0.8).kind, kind)
+
     def test_a_bound_beside_an_act_that_nobody_knows(self):
         """`Given away after more than 28 days` may well be what comes after `kept for at most 28 days`."""
         for rule, text, kind in (("Things that were left behind are kept for at most 28 days.", "Things that were left behind are given away after more than 28 days.", "unclear"), ("Things that were left behind are kept for at most 28 days.", "Things that were left behind are given away after more than 14 days.", "conflict"),
@@ -680,7 +693,9 @@ class FreshSentenceTests(unittest.TestCase):
                 self.assertIn(found, (kind, "similar") if kind == "agrees" and "come" in text else (kind,))
 
     def test_the_stem_of_a_past_form(self):
-        self.assertEqual(relate(one("Lockers are emptied every evening."), one("We empty the lockers every evening.", source="help"), 0.8).kind, "agrees")
+        for rule, text in (("Lockers are emptied every evening.", "We empty the lockers every evening."), ("Bookings are possible up to 60 days before the trip.", "A booking is possible up to 60 days before the trip.")):
+            with self.subTest(text):
+                self.assertEqual(relate(one(rule), one(text, source="help"), 0.8).kind, "agrees")
 
 
 class ClashTests(unittest.TestCase):

@@ -255,7 +255,9 @@ def _priced(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
         return []
     amounts = [f for f in (other if governing.gratis else governing).values if f.family == "money" or f.unit is None and {"fee", "price", "pay"} & (other if governing.gratis else governing).words.keys()]
     told = "free of charge", ", ".join(map(_tell, amounts))
-    return [("conflict", Difference("value", *(told if governing.gratis else reversed(told))))] if amounts and all(f.value for f in amounts) else []
+    special = [{*ordinals(p.text, p.tag)} | ({"if"} if p.conditions or p.exceptions else set()) for p in (governing, other)]  # `The first hour is free` and `free if you book online` are exceptions to a price.
+    state = "conflict" if special[0] == special[1] else "unclear"
+    return [(state, Difference("value", *(told if governing.gratis else reversed(told))))] if amounts and all(f.value for f in amounts) else []
 
 
 def _complement(governing: Passage, other: Passage, *, equal: bool = False) -> bool:
@@ -547,7 +549,7 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
     elif plans := _offers(other):  # `The Team plan` is the row `Team`.
         theirs -= _phrase(" ".join(plans.values()), other.tag) - plans.keys() if plans.keys() <= governing.words.keys() | governing.around else set()
     if governing.gratis and other.gratis or _priced(governing, other):  # `Free of charge` and `for a fee of 15 dollars` speak of the price.
-        mine, theirs = mine - PRICED, theirs - PRICED
+        mine, theirs = mine - PRICED if governing.tag == other.tag else mine, theirs - PRICED  # What is left over counts below against words that nobody translated.
     paced = [sorted(x & spans() - {y.unit for y in rhythms(far.text, far.tag)}) for x, far in ((mine, other), (theirs, governing))]  # `2 guests a month` and `2 guests a week`
     if all(paced) and not any(d.aspect == "rate" for _, d in found):
         found.append(("unclear", Difference("rate", *(" and ".join(f"every {x}" for x in names) for names in paced))))
@@ -598,8 +600,9 @@ def _left(one: Passage, other: Passage) -> set[str]:
 
 
 def _conditioned(one: Passage, other: Passage, *, inherited: bool = False) -> set[str]:
-    """What the conditions of a statement name and the other one does not. `inherited` counts only those of the sentence before it, as in `For a fasting test, adults eat nothing for 10 hours. For children, 6 hours are enough.`"""
-    words = {w for phrase in (*one.conditions, *one.exceptions) if not inherited or squash(phrase) not in squash(one.text) for w in concepts(unvalued(phrase, one.tag), one.tag)[0]}
+    """What the conditions of a statement name and the other one does not. `inherited` counts only those that hold a value, as in `before the trip and insurance costs 8 dollars`, and those of the sentence before it, as in `For a fasting test, adults eat nothing for 10 hours. For children, 6 hours are enough.`"""
+    valued = [one.text[f.start:f.end] for f in one.values]
+    words = {w for phrase in (*one.conditions, *one.exceptions) if not inherited or squash(phrase) not in squash(one.text) or one.tag == other.tag and any(v in phrase for v in valued) for w in concepts(unvalued(phrase, one.tag), one.tag)[0]}
     return {w for w in words - other.words.keys() - other.around - one.light if not any(w in concepts(x, other.tag)[0] for x in (*other.conditions, *other.exceptions))}
 
 
