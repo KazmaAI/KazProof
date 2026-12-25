@@ -1,6 +1,6 @@
 // A dialog to choose a folder or a file of this computer. Any area can open it: `await app.pick({ show: "folders", title, path })` is a path, or null if the person changed their mind.
 // `near` begins in the nearest folder that is there, for a path that will only be made. `show` is folders, projects (also project files) or archives (also ZIP files). The server names folders and such files and reads nothing in them.
-import { button, code, el, field, input, primary, row, state, tag } from "./parts.js";
+import { button, code, el, field, input, primary, row, sentence, state, tag } from "./parts.js";
 
 // What Windows copies as a path stands in quotation marks.
 export const tidy = (text) => { const found = text.trim(); return found.length > 1 && found.startsWith('"') && found.endsWith('"') ? found.slice(1, -1) : found; };
@@ -35,7 +35,7 @@ export function pick(app, { title = "", show = "folders", path = "", near = fals
     async function go(to, close = false) {
       const mine = ++turn, before = typed.value;
       let found;
-      try { found = await app.ask("folders.list", { show, ...(to ? { path: to } : {}), ...(close ? { near: true } : {}) }); } catch (problem) { said.replaceChildren(state("error", problem.message)); return false; }
+      try { found = await app.ask("folders.list", { show, ...(to ? { path: to } : {}), ...(close ? { near: true } : {}) }); } catch (problem) { said.replaceChildren(state("error", sentence(problem.message))); return false; }
       if (mine !== turn) return false;
       if (found.chosen) { end(found.chosen); return false; }
       if (!places.childElementCount) places.append(...found.places.map((x) => button(x.kind === "drive" ? el("bdi", { dir: "ltr" }, plain(x.name)) : app.t(`start.pick.${x.kind}`), () => go(x.path))));

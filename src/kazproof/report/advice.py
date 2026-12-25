@@ -18,7 +18,7 @@ COMMANDS: dict[str, tuple[str, str]] = {
     "fix applied": (CORRECT, "Read the documents again"), "fix verify": (CORRECT, "Verify the correction"), "fix show": (CORRECT, ""), "fix propose": (CORRECT, ""),
     "baseline freeze": (APPROVE, "Freeze this state"), "baseline promote": (APPROVE, "Approve this state"), "baseline rollback": (APPROVE, "Take back the approval"), "baseline verify": (APPROVE, "Show what is open"), "baseline list": (APPROVE, ""),
     "workspace status": (CARE, ""), "workspace swap": (CARE, "Use it again"), "workspace restore --aside": (CARE, "Restore a backup"), "workspace restore": (CARE, "Restore a backup"), "workspace upgrade": (CARE, "Convert the data"), "workspace check": (CARE, "Check the stored data"),
-    "workspace rebuild": (CARE, "Write the lists again"), "workspace repair": (CARE, "Take the files"), "workspace backup": (CARE, "Make a backup"), "init --aside": (CARE, "Start again"), "init": (CARE, "Start the project"),
+    "workspace rebuild": (CARE, "Write the lists again"), "workspace repair": (CARE, "Take the files"), "workspace backup": (CARE, "Make a backup"), "init --aside": (CARE, "Start again"), "init": CHECK,
     "report": (REPORTS, ""), "dashboard": (REPORTS, ""), "new folder": ("new", ""),
 }
 # What to do on a page without a button of its own that could be named.

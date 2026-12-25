@@ -20,7 +20,9 @@ from kazproof.app import comparing, searching, showing
 from kazproof.domain import records as r
 from kazproof.interfaces.window import server
 from kazproof.project import load_project
+from kazproof.report.sentences import REFUSALS
 from kazproof.report.texts import VALUES
+from kazproof.storage import database
 from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
 from support.desk import AR, EN, KEPT, MARKED, SCRIPT, DeskCase
@@ -777,6 +779,21 @@ class WholeWayTests(WindowCase, ProjectCase):
                 page.wait(f"location.hash === '#/project/{project}/correct' && document.querySelector('#page').innerText.includes('Return a book within 30 days.')", 60)
                 self.assertEqual(len(self.ask("correct.list", project=project)["proposals"]), 1)
                 self.assertEqual(page.errors, [])
+
+    def test_a_page_that_cannot_open_names_no_command(self):
+        """The frame shows the sentence of the program itself then, and it told people to type something."""
+        self.configure(source_toml("help"))
+        self.write("help/guide.md", "# Records\n\nRecords are kept for at most 14 days.\n")
+        project = self.known()
+        self.job("results.check", project=project)
+        with patch.object(database, "VERSION", database.VERSION + 1), Browser() as page:  # The data of an older version.
+            self.assertIn("needs kazproof workspace upgrade", self.ask("review.list", ok=False, project=project)["error"])
+            for language, said in (("en", "needs “Convert the data” on the page “Care of the project”"), ("ar", next(v for k, v in REFUSALS.items() if "needs kazproof workspace upgrade" in k).partition("{")[0])):
+                self.home.set(person="Rana", language=language)
+                page.open(self.address(f"/project/{project}/review"))
+                page.wait("document.body.dataset.ready && !!document.querySelector('#page .state[data-tone=error]')")
+                self.assertIn(said, page.text("#page"))
+                self.assertNotIn("kazproof workspace", page.text("#page"))
 
     def test_a_check_becomes_complete_in_the_window(self):
         text = {x: {y: json.loads((server.WEB / "texts" / f"{y}.{x}.json").read_text(encoding="utf-8")) for y in ("results", "approve", "review")} for x in ("en", "ar")}

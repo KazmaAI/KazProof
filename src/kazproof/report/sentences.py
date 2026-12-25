@@ -218,7 +218,7 @@ REFUSALS = {
     "{x} is no name": "لا يمكن أن يكون «{0}» اسمًا.",
     "choose the folder with its whole path on this computer": "اختر المجلد بمساره الكامل على هذا الجهاز.",
     "there is no such folder": "هذا المجلد غير موجود.",
-    "this cannot be the name of a folder": "لا يمكن أن يكون هذا اسم مجلد.",
+    "this cannot be the name of a file": "لا يمكن استخدام هذا الاسم لملف.", "this cannot be the name of a folder": "لا يمكن أن يكون هذا اسم مجلد.",
     "nothing was checked yet, so there is nothing to freeze": "لم يُفحص شيء بعد، فلا شيء يمكن تجميده.",
     "say who you are first. The history keeps the name, and nobody approves or verifies the own work": "اكتب اسمك أولًا. يحفظ السجل الاسم، ولا يوافق أحد على عمله أو يتحقق منه.",
     "say who you are first, the history keeps the name with every answer": "اكتب اسمك أولًا. يحفظ السجل الاسم مع كل إجابة.",

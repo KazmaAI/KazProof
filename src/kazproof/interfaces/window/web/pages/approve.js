@@ -3,7 +3,7 @@ import { button, card, code, confirm, el, facts as pairs, field, head, input, li
 
 // What the program says in a refusal, and the name of the text that explains it. The first one that fits counts.
 const SAID = [
-  ["already exists, choose a new", "exists"], ["is a file, name a folder", "exists"], ["choose the folder with its whole path", "path"], ["there is no such folder", "nofolder"], ["cannot be the name of a folder", "name"], ["nothing can be written there, the folder overlaps", "inside"],
+  ["already exists, choose a new", "exists"], ["is a file, name a folder", "exists"], ["choose the folder with its whole path", "path"], ["there is no such folder", "nofolder"], ["cannot be the name of a", "name"], ["nothing can be written there, the folder overlaps", "inside"],
   ["state override requires", "path"], ["overlaps", "inside"], ["backup.json is missing", "nobackup"], ["belongs to project", "foreign"], ["another person has to approve", "self"], ["needs --until", "until"], ["expects a UTC time in the future", "future"],
   ["the label cannot last longer", "longer"], ["needs --reason", "reason"], ["needs a reason", "reason"], ["no accepted finding that still counts", "noexception"], ["the baseline cannot be verified", "altered"], ["nothing was checked yet", "nothing"],
   ["nothing was evaluated", "nothing"], ["stopped", "stopped"], ["another program is using", "busy"], ["another process is", "busy"], ["is already running", "busy"], ["needs kazproof workspace upgrade", "older"], ["is newer than this release", "newer"],
@@ -291,7 +291,7 @@ function hurt(root, app, about, box) {
     }));
     return put(root, card(head(app.t("approve.upgrade")), text(app.t("approve.upgrade.about")), el("div", { class: "care-two" }, list("ok", app.t("approve.happens"), [app.t("approve.upgrade.yes.1"), app.t("approve.upgrade.yes.2")]), list("off", app.t("approve.happensnot"), [app.t("approve.upgrade.no.1"), app.t("approve.upgrade.no.2")])), box), foot(upgrade));
   }
-  put(root, card(text(app.t(`approve.form.${about.condition}.about`)), about.detail ? el("details", { class: "care-more" }, el("summary", {}, app.t("approve.words")), el("p", { class: "muted", dir: "ltr", lang: "en" }, about.detail)) : null));
+  put(root, card(text(app.t(`approve.form.${about.condition}.about`)), about.detail ? el("details", { class: "care-more" }, el("summary", {}, app.t("approve.words")), program(about.detail)) : null));
   if (about.condition === "newer") return;
   const former = about.needless.filter((x) => x.kind === "former");
   put(root, head(app.t("approve.safe")), el("ol", { class: "care-steps" },
