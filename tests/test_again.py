@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+import shutil
 import sys
 import unittest
 from unittest.mock import patch
@@ -11,10 +12,13 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import auditing, comparing, extracting, grouping, listing, overview, reader, reviewing, searching, upcoming
+from kazproof.app import auditing, comparing, extracting, grouping, listing, observing, overview, reader, reporting, reviewing, searching, upcoming
+from kazproof.app.waiting import stoppable, telling
+from kazproof.domain.errors import Cancelled
 from kazproof.evidence import unchanged
 from kazproof.evidence.translation import Translated
 from kazproof.project import load_project
+from kazproof.report.arabic import sentence
 from kazproof.storage.store import Store
 from support.project import ProjectCase, rule_toml, source_toml
 from support.site import page
@@ -330,6 +334,93 @@ class RememberedTests(AgainCase):
         self.assertEqual((after["found"], after["around"]["at"]), (len(first) - 1, 0))
         self.assertEqual(made, [], "nothing is put together again, and no kind of record is read as a whole")
         self.assertLess(len(read), 25)
+
+
+class StoppedTests(AgainCase):
+    """Long work says what it does and how much of it is done. It ends soon wherever it is, and goes on there."""
+
+    CHECK = {"Reading the pages of docs": 2 * PAGES, "Reading the pages of rules": 1, "Collecting the statements of docs": 0, "Collecting the statements of rules": 0, "Comparing the documents with those that decide": 0, "Comparing the documents with each other": 0,
+             "Looking for the pages that belong together": PAGES, "Checking every statement and every pair of pages": 0}
+
+    def setUp(self):
+        super().setUp()
+        for target in (patch.object(extracting, "PAGES", 2), patch.object(auditing, "BATCH", 4), patch.object(comparing, "BATCH", 4)):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def check(self) -> None:
+        comparing.compare(self.config, actor="rana")
+        auditing.audit(self.config, actor="rana", capture=False)
+
+    @contextmanager
+    def heard(self, stop: tuple[str, int] | None = None):
+        """What the work says. It is told to end at this piece of this part."""
+        found: list[tuple[str, int, int]] = []
+        with telling(lambda *said: found.append(said)), stoppable(lambda: stop is not None and bool(found) and found[-1][:2] == stop):
+            yield found
+
+    def found(self) -> list[tuple]:
+        """What the check knows at its end, whatever way led there. A date of today is no part of it."""
+        with Store.open(load_project(self.config).state) as store:
+            return [*sorted((c.id, c.status, c.relation) for c in store.heads("comparison")), *sorted((d.id, d.verdict, d.reason) for d in store.heads("decision")), *sorted((o.id, o.status) for o in store.heads("occurrence"))]
+
+    def test_every_long_part_says_how_far_it_is(self):
+        with self.heard() as found:
+            self.check()
+            reporting.report(self.config, formats=["html", "json"])
+        self.assertEqual({x[0] for x in found}, {*self.CHECK, "Putting the report together", "Writing the report"})
+        for text, whole in self.CHECK.items():
+            parts = [(done, of) for said, done, of in found if said == text]
+            self.assertTrue(all(done < of for done, of in parts), text)
+            if whole:
+                self.assertEqual(parts, [(n, whole) for n in range(whole)], text)
+        for text in {x[0] for x in found}:
+            self.assertRegex(sentence(text) or "", "[\u0600-\u06ff]", text)
+
+    def test_a_check_ends_in_every_part_and_goes_on_there(self):
+        with self.heard() as found:
+            self.check()
+        whole, places = self.found(), {text: [x[1] for x in found if x[0] == text] for text in self.CHECK}
+        state = load_project(self.config).state
+        for text, numbers in places.items():
+            with self.subTest(text):
+                shutil.rmtree(state)
+                self.cli("init", self.config)
+                stop = text, numbers[len(numbers) // 2]
+                with self.assertRaisesRegex(Cancelled, "everything that was stored until now is kept|repeat the command to continue"), self.heard(stop) as before:
+                    self.check()
+                self.assertEqual(before[-1][:2], stop, "nothing more was done")
+                with self.heard() as after:
+                    observing.resume(self.config, actor="rana")
+                    self.check()
+                self.assertEqual(self.found(), whole)
+                read = [sum(x[0] == "Reading the pages of docs" for x in said) for said in (before, after)]
+                stored = (read[0] - 1) // 2 * 2 if text == "Reading the pages of docs" else read[0]
+                self.assertEqual((read[1], stored <= 2 * PAGES), (2 * PAGES - stored, True), "what was stored is not read again")
+
+    def test_a_stopped_evaluation_goes_on_behind_its_last_batch(self):
+        text = "Checking every statement and every pair of pages"
+        with self.heard((text, 9)) as before, self.assertRaises(Cancelled):
+            self.check()
+        with self.heard() as after:
+            observing.resume(self.config, actor="rana")
+        first = next(x for x in after if x[0] == text)
+        self.assertEqual((first[1], first[2]), (8, before[-1][2]))
+
+    def test_a_report_ends_too(self):
+        self.check()
+        for stop in (("Putting the report together", 1), ("Writing the report", 1)):
+            with self.subTest(stop), self.assertRaises(Cancelled), self.heard(stop):
+                reporting.report(self.config, formats=["html", "json"])
+            self.assertFalse((self.base / "reports").exists())
+        said, asked = [], []
+
+        def stop() -> bool:
+            asked.extend(said[-1:])
+            return asked.count("Writing the report") > 3  # in the middle of a table
+        with self.assertRaises(Cancelled), telling(lambda text, done, whole: said.append(text)), stoppable(stop):
+            reporting.report(self.config, formats=["html"])
+        self.assertEqual(asked.count("Writing the report"), 4)
 
 
 if __name__ == "__main__":

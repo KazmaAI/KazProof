@@ -27,8 +27,10 @@ from kazproof.app import projecting
 from kazproof.app.auditing import evaluated
 from kazproof.domain import records as r
 from kazproof.domain.errors import InvalidInput, KazProofError, UnsupportedSchema
+from kazproof.domain.wire import canonical
 from kazproof.project import load_project
-from kazproof.report import compose, machine, view
+from kazproof.report import compose, document, machine, pages, view
+from kazproof.report.compose import Composer
 from kazproof.report.document import Code
 from kazproof.report.select import select
 from kazproof.storage import folder
@@ -140,6 +142,26 @@ class ViewTests(Cases):
         blob.write_bytes(b"other")
         self.cli("report", self.config, "--baseline", self.frozen, code=2)
         self.assertIn("the baseline cannot be shown", self.stderr)
+
+    def test_a_large_report_is_written_row_by_row(self):
+        """The rows of a hundred thousand questions were in memory as records, as plain values, as text and as bytes at once."""
+        self.changed()
+        found = self.view()
+        self.assertEqual(view.encoded(found), view.dumps(found).encode("utf-8"))
+        self.assertEqual(view.checksum(found), hashlib.sha256(canonical(view.to_wire(found)).encode("utf-8")).hexdigest())
+        bare = replace(found, name="Another name", shown_to=("team",), causes=(), open=(), shared=None)
+        self.assertEqual((view.encoded(bare), view.checksum(bare)), (view.dumps(bare).encode("utf-8"), hashlib.sha256(canonical(view.to_wire(bare)).encode("utf-8")).hexdigest()))
+        for language in ("en", "ar"):
+            self.assertEqual(pages.stored(found, [language]), {k: v.encode("utf-8") for k, v in pages.html(found, [language]).items()})
+            large = [b.rows for b in Composer(found, language).detailed().blocks if isinstance(b, document.Table) and isinstance(b.rows, document.Later)]
+            self.assertGreater(len(large), 1)
+            for rows in large:
+                self.assertEqual([dict(x) for x in document.marked(rows)], [dict(x.tags) for x in rows])
+                self.assertEqual((len(rows), rows[0], [*rows[1:3]]), (len([*rows]), next(iter(rows)), [*rows][1:3]))
+        real, seen = view.to_wire, []
+        with patch.object(view, "to_wire", lambda report: seen.append(len(report.places)) or real(report)):
+            view.encoded(found)
+        self.assertEqual(seen, [0], "never all rows at once")
 
     def test_a_restored_copy_gives_the_same_bytes(self):
         self.changed()

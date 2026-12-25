@@ -20,10 +20,11 @@ BIG = {  # Kinds of which a large project has many thousands, with the fields th
     "occurrence": ("rev", "claim", "source", "path", "language", "state", "status", "method", "snapshot", "page", "ended", "locator.path", "locator.start_line", "locator.end_line", "locator.reader", "locator.page", "locator.pointer", "locator.heading", "locator.start_byte"),
     "claim": ("rev", "text", "language", "disposition", "modality"),
     "comparison": ("rev", "rule", "question", "relation", "governing", "other", "also", "page", "since", "status", "actor", "reason", "differences"),
-    "decision": ("rev", "occurrence", "question", "verdict", "reason", "method", "actor", "basis", "supersedes", "decided_at", "expires_at", "evidence"),
+    "decision": ("rev", "occurrence", "question", "verdict", "reason", "method", "actor", "basis", "supersedes", "decided_at", "expires_at", "evidence", "policy"),
     "evidence": ("rev", "selector", "snapshot", "status"),
     "binding": ("rev", "claim", "selector", "question", "role", "method"),
 }
+MANY = ("occurrence", "claim", "comparison")
 _LOADING = threading.Lock()
 T = TypeVar("T")
 
@@ -109,7 +110,8 @@ class Light:
         return f"{self.id}@{self._row[0]}"
 
     def whole(self) -> Any:
-        return Reader.get(self._reader, self.ref)
+        """The record itself. Kinds of which there are tens of thousands are not kept, or all of them would be in memory soon."""
+        return self._reader._store.get(self.ref) if self.kind in MANY else Reader.get(self._reader, self.ref)
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("__"):

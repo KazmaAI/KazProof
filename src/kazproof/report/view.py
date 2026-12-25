@@ -6,7 +6,9 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
+from hashlib import sha256
+from io import BytesIO
 import json
 import re
 from typing import Any, Literal
@@ -14,7 +16,7 @@ from typing import Any, Literal
 from ..domain.errors import IntegrityError, UnsupportedSchema
 from ..domain.records import CLOSED, FindingStatus, Operator, Owner, Question, Severity, Verdict
 from ..domain.scope import Scope
-from ..domain.wire import Count, Positive, Structure, Text, Time, build, loads, plain
+from ..domain.wire import Count, Positive, Structure, Text, Time, build, canonical, loads, plain
 
 FORMAT, SCHEMA = "kazproof.report", 1
 NONE = "none"  # stands in totals for a value that is absent
@@ -525,6 +527,22 @@ def to_wire(report: Report) -> dict[str, Any]:
     return {"format": FORMAT, "schema": SCHEMA, **{k: v for k, v in plain(report).items() if v or k not in ("shown_to", "name")}}
 
 
+def checksum(report: Report) -> str:
+    """The digest of `to_wire` in its canonical form, one row after the other. The whole text of a large report takes more memory than the report."""
+    found, rest = sha256(), {**{f.name: getattr(report, f.name) for f in fields(report)}, "format": FORMAT, "schema": SCHEMA}
+    for number, name in enumerate(sorted(k for k, v in rest.items() if v or k not in ("shown_to", "name"))):
+        found.update(f"{',' if number else '{'}{canonical(name)}:".encode())
+        if name not in TABLES:
+            found.update(canonical(rest[name]).encode("utf-8"))
+            continue
+        found.update(b"[")
+        for place, row in enumerate(rest[name]):
+            found.update((("," if place else "") + canonical(row)).encode("utf-8"))
+        found.update(b"]")
+    found.update(b"}")
+    return found.hexdigest()
+
+
 def from_wire(data: Any) -> Report:
     if not isinstance(data, Mapping) or data.get("format") != FORMAT:
         raise UnsupportedSchema("this is no report of KazProof")
@@ -536,6 +554,24 @@ def from_wire(data: Any) -> Report:
 def dumps(report: Report) -> str:
     """The complete view as text. `read` accepts exactly this."""
     return json.dumps(to_wire(report), ensure_ascii=False, indent=1) + "\n"
+
+
+def encoded(report: Report) -> bytes:
+    """The bytes of `dumps`, put together row by row. All rows at once as plain values take more memory than the report."""
+    out, rows = BytesIO(), {k: getattr(report, k) for k in TABLES}
+    written = lambda value, inside: json.dumps(plain(value), ensure_ascii=False, indent=1).replace("\n", "\n" + " " * inside).encode("utf-8")  # noqa: E731 - a text holds no line end of its own there
+    for number, (name, value) in enumerate(to_wire(replace(report, **{k: () for k in TABLES})).items()):
+        out.write(b",\n " if number else b"{\n ")
+        out.write(json.dumps(name).encode("ascii") + b": ")
+        if not rows.get(name):
+            out.write(written(value, 1))
+            continue
+        for place, row in enumerate(rows[name]):
+            out.write(b",\n  " if place else b"[\n  ")
+            out.write(written(row, 2))
+        out.write(b"\n ]")
+    out.write(b"\n}\n")
+    return out.getvalue()
 
 
 def read(text: str) -> Report:

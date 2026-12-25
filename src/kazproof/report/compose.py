@@ -11,10 +11,10 @@ from ..domain.records import OWNERS, SEVERITIES
 from ..domain.scope import Scope
 from .advice import pages
 from .arabic import pieces
-from .document import Block, Card, Choice, Code, Document, Excerpt, Facts, Heading, Inline, Items, Link, Mark, Name, Paragraph, Quote, Row, Strong, Table, Text, drop
+from .document import Block, Card, Choice, Code, Document, Excerpt, Facts, Heading, Inline, Items, Later, Link, Mark, Name, Paragraph, Quote, Row, Strong, Table, Text, drop, marked
 from .places import inside
 from .texts import VALUES, Words, shorten
-from .view import BECAME, DECISIONS, HARMLESS, LIVE, NONE, OPEN_KINDS, PARTS, SINCE, Answer, Difference, Finding, Place, Proof, Report, Spot, State, Today, decisions, explained, numbered
+from .view import BECAME, DECISIONS, HARMLESS, LIVE, NONE, OPEN_KINDS, PARTS, SINCE, Answer, Difference, Finding, Open, Place, Proof, Report, Spot, State, Today, decisions, explained, numbered
 
 URGENT, FEW_SOURCES, FEW = 5, 6, 12  # problems and sources that a page of paper has room for, and lines that a card repeats from its evidence
 VERDICTS = ("contradicted", "conflict", "partial", "insufficient", "out_of_scope", "supported")
@@ -527,14 +527,17 @@ class Composer:
             if not chosen:
                 continue
             blocks += [Heading(3, (self.named("open", kind), f" ({len(chosen)})"), f"o-{kind}"), Paragraph((self.named("settles", kind),), "plain" if kind in HARMLESS else "note")]
-            rows = []
-            for item in chosen:
-                place = self.places.get(item.place or "")
-                what: Text = self.about(place, 160) if place else (Quote(shorten(item.text, 160)),) if item.text else ("–",)
-                rows.append(Row((what, self.spot(item.spot, exact=True), (self.named("question", item.question),) if item.question else ("–",), self.told(item.reason) if item.reason else ("–",)),
-                                tags={**(self.tags(places=[place.id]) if place else {"source": (item.spot.source,)}), **({"question": (item.question,)} if item.question else {})}, ident=item.id))
-            blocks.append(Table((w("statement"), w("place"), w("question"), w("why open")), tuple(rows), widths=(32, 22, 14, 32)))
+            blocks.append(Table((w("statement"), w("place"), w("question"), w("why open")), Later(chosen, self._open_row, self._open_tags), widths=(32, 22, 14, 32)))
         return blocks
+
+    def _open_tags(self, item: Open) -> Mapping[str, tuple[str, ...]]:
+        place = self.places.get(item.place or "")
+        return {**(self.tags(places=[place.id]) if place else {"source": (item.spot.source,)}), **({"question": (item.question,)} if item.question else {})}
+
+    def _open_row(self, item: Open) -> Row:
+        place = self.places.get(item.place or "")
+        what: Text = self.about(place, 160) if place else (Quote(shorten(item.text, 160)),) if item.text else ("–",)
+        return Row((what, self.spot(item.spot, exact=True), (self.named("question", item.question),) if item.question else ("–",), self.told(item.reason) if item.reason else ("–",)), tags=self._open_tags(item), ident=item.id)
 
     def statements(self) -> list[Block]:
         w, report = self.words, self.report
@@ -546,22 +549,23 @@ class Composer:
             if not chosen:
                 continue
             blocks.append(Heading(3, (self.named("verdict", verdict), f" ({len(chosen)})"), f"v-{verdict}"))
-            rows = []
-            for item in chosen:
-                place = self.places[item.place]
-                what = self.about(place)
-                if wrong := self.wrong.get(item.id):
-                    what = self.link(what, anchor("f", wrong[0].id), False)
-                basis = w("by", basis=(self.named("basis", item.basis),), person=Name(item.actor)) if item.basis != "verified" and item.actor else (self.named("basis", item.basis),)
-                before = (" (", *w("before", verdict=(self.named("verdict", item.before),)), ")") if item.before and item.before != item.verdict else ()
-                rows.append(Row((what, self.spot(place.spot, exact=True), (self.named("question", item.question),), self._why(item), (*basis, *before)), tags=self.tags(answer=item, places=[place.id]), ident=item.id))
-            blocks.append(Table((w("statement"), w("place"), w("question"), w("evidence"), w("basis")), tuple(rows), widths=(32, 20, 14, 22, 12)))
+            blocks.append(Table((w("statement"), w("place"), w("question"), w("evidence"), w("basis")), Later(chosen, self._answer_row, lambda x: self.tags(answer=x, places=[x.place])), widths=(32, 20, 14, 22, 12)))
         silent = [p for p in report.places if p.standing in STANDINGS]
         if silent:
             blocks.append(Heading(3, (*w("without answer"), f" ({len(silent)})"), "without"))
-            rows = [Row(((self.named("standing", p.standing),), self.about(p), self.spot(p.spot, exact=True)), tags=self.tags(places=[p.id]), ident=p.id) for p in sorted(silent, key=lambda p: (STANDINGS.index(p.standing), order[p.id]))]
-            blocks.append(Table((w("reason"), w("statement"), w("place")), tuple(rows), widths=(26, 46, 28)))
+            rows = Later(sorted(silent, key=lambda p: (STANDINGS.index(p.standing), order[p.id])), lambda p: Row(((self.named("standing", p.standing),), self.about(p), self.spot(p.spot, exact=True)), tags=self.tags(places=[p.id]), ident=p.id),
+                         lambda p: self.tags(places=[p.id]))
+            blocks.append(Table((w("reason"), w("statement"), w("place")), rows, widths=(26, 46, 28)))
         return blocks
+
+    def _answer_row(self, item: Answer) -> Row:
+        w, place = self.words, self.places[item.place]
+        what = self.about(place)
+        if wrong := self.wrong.get(item.id):
+            what = self.link(what, anchor("f", wrong[0].id), False)
+        basis = w("by", basis=(self.named("basis", item.basis),), person=Name(item.actor)) if item.basis != "verified" and item.actor else (self.named("basis", item.basis),)
+        before = (" (", *w("before", verdict=(self.named("verdict", item.before),)), ")") if item.before and item.before != item.verdict else ()
+        return Row((what, self.spot(place.spot, exact=True), (self.named("question", item.question),), self._why(item), (*basis, *before)), tags=self.tags(answer=item, places=[place.id]), ident=item.id)
 
     def _why(self, item: Answer) -> Text:
         """The evidence, and what a person wrote about it."""
@@ -587,8 +591,8 @@ class Composer:
     def choices(self, blocks: Iterable[Block]) -> tuple[Choice, ...]:
         used: dict[str, set[str]] = defaultdict(set)
         for block in blocks:
-            for row in block.rows if isinstance(block, Table) else ():
-                for name, values in row.tags.items():
+            for tags in marked(block.rows) if isinstance(block, Table) else ():
+                for name, values in tags.items():
                     used[name].update(values)
         order = {"severity": SEVERITIES, "owner": OWNERS, "since": SINCE, "verdict": VERDICTS}
         found = []
