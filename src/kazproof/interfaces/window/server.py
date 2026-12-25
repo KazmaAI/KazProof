@@ -48,6 +48,7 @@ FRESH = 120.0  # seconds in which an address that works once has to be opened
 DOOR, NOTE = ("enter", "knock"), 100_000  # what somebody may ask who does not have the key yet, and the bytes for it
 TABLE = Path("/proc/net/tcp")  # every connection with its account. Only Linux has it
 ACCOUNT = getattr(os, "getuid", lambda: None)()
+ROOT = 0
 ONCE = ("Host", "Origin", "Content-Length", "Content-Type", "Expect", "X-KazProof-Key", "X-KazProof-Title", "X-KazProof-Place", "Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest")
 POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 REPORT = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"  # A report runs no script and reaches nobody.
@@ -193,11 +194,11 @@ class Window:
         return self.jobs.close(wait)
 
 
-def owner(caller: int, port: int, table: Path = TABLE) -> int | None:
-    """The account on Linux that holds the end `caller` of a connection to `port` of this computer. None if nobody can say it."""
+def owner(caller: tuple[str, int], here: tuple[str, int], table: Path = TABLE) -> int | None:
+    """The account on Linux that holds the end `caller` of a connection to `here`. None if nobody can say it. The number of the port alone does not name a connection, because this computer has more than one address of its own."""
     try:
-        rows = [x.split() for x in table.read_text(encoding="ascii").splitlines()[1:]]
-        return next((int(x[7]) for x in rows if int(x[1].partition(":")[2], 16) == caller and int(x[2].partition(":")[2], 16) == port), None)
+        ends = [f"{int.from_bytes(socket.inet_aton(at), sys.byteorder):08X}:{port:04X}" for at, port in (caller, here)]
+        return next((int(x[7]) for x in map(str.split, table.read_text(encoding="ascii").splitlines()[1:]) if x[1:3] == ends), None)
     except (OSError, ValueError, IndexError):
         return None
 
@@ -342,8 +343,8 @@ class Handler(BaseHTTPRequestHandler):
         return known
 
     def _stranger(self) -> bool:
-        """Whether another account of this computer asks. Linux shows the command line of the browser, with the word in it, to everybody."""
-        return owner(self.client_address[1], self.server.server_port) not in (None, ACCOUNT)
+        """Whether another account of this computer asks. Linux shows the command line of the browser, with the word in it, to everybody. Root can read the key itself, and it also hands on what comes from outside, for example from a browser of Windows to a Linux below it."""
+        return owner(self.client_address[:2], self.server.server_address[:2]) not in (None, ROOT, ACCOUNT)
 
     # Answers ----------------------------------------------------------------------------------
 

@@ -1,9 +1,11 @@
 """A link in a project that leads to another computer is refused, and that computer is never asked."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import unittest
@@ -222,33 +224,49 @@ class AccountTests(WindowCase):
     """On Linux everybody can read the command line of a browser, with the address that opens the window."""
     ROWS = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
 
-    def table(self, account: int, *ports: tuple[int, int]) -> Path:
-        return self.write("tcp", self.ROWS + "".join(f"   {n}: 0100007F:{a:04X} 0100007F:{b:04X} 01 00000000:00000000 00:00000000 00000000  {account}        0 26761 1 0000000000000000 20 4 30 10 -1\n" for n, (a, b) in enumerate(ports)))
+    def table(self, *rows: tuple[int, str, int, str, int]) -> Path:
+        """Each with its account, its own end and the other end. The system writes an address as a number of this processor."""
+        ends = lambda at, port: f"{int.from_bytes(socket.inet_aton(at), sys.byteorder):08X}:{port:04X}"  # noqa: E731
+        return self.write("tcp", self.ROWS + "".join(f"   {n}: {ends(a, b)} {ends(c, d)} 01 00000000:00000000 00:00000000 00000000  {account}        0 26761 1 0000000000000000 20 4 30 10 -1\n" for n, (account, a, b, c, d) in enumerate(rows)))
 
     def test_whose_connection_it_is(self):
-        table = self.table(1001, (self.port, 50123), (50123, self.port), (50124, 80))
-        self.assertEqual([server.owner(x, self.port, table) for x in (50123, 50124, 50125)], [1001, None, None])
-        self.assertIsNone(server.owner(50123, self.port, self.base / "none"))
-        self.assertIsNone(server.owner(50123, self.port, self.write("tcp", self.ROWS + "  0: nonsense\n")))
+        here = "127.0.0.1"
+        table = self.table((1000, here, self.port, here, 50123), (1001, here, 50123, here, self.port), (1001, here, 50124, here, 80))
+        if sys.byteorder == "little":
+            self.assertIn(f"0100007F:{50123:04X} 0100007F:", table.read_text())
+        self.assertEqual([server.owner((here, x), (here, self.port), table) for x in (50123, 50124, 50125)], [1001, None, None])
+        self.assertIsNone(server.owner((here, 50123), (here, self.port), self.base / "none"))
+        self.assertIsNone(server.owner((here, 50123), (here, self.port), self.write("tcp", self.ROWS + "  0: nonsense\n")))
+
+    def test_the_same_number_at_another_address_of_this_computer(self):
+        """Somebody else can take the port of the browser at 127.0.0.2, and would pass for its owner."""
+        here = "127.0.0.1"
+        table = self.table((1000, here, 50123, here, self.port), (1001, "127.0.0.2", 50123, here, self.port))
+        self.assertEqual([server.owner((x, 50123), (here, self.port), table) for x in (here, "127.0.0.2")], [1000, 1001])
+
+    def test_what_comes_from_outside_is_handed_on_by_root(self):
+        """A browser of Windows reaches a KazProof in the Linux below it through a program of root, and root can read everything anyway."""
+        from unittest.mock import patch
+        word = self.window.address().partition("once=")[2].partition("&")[0]
+        with patch.object(server, "ACCOUNT", 1000), patch.object(server, "owner", lambda caller, here: 0):
+            self.assertEqual(self.send("POST", "/api/enter", json.dumps({"once": word}).encode(), X_KazProof_Key=None)[0], 200)
 
     def test_another_account_does_not_get_the_key(self):
         from unittest.mock import patch
-        import json
         word = self.window.address().partition("once=")[2].partition("&")[0]
         ask = lambda: self.send("POST", "/api/enter", json.dumps({"once": word}).encode(), X_KazProof_Key=None)  # noqa: E731
-        with patch.object(server, "ACCOUNT", 1000), patch.object(server, "owner", lambda caller, port: 1001):
+        with patch.object(server, "ACCOUNT", 1000), patch.object(server, "owner", lambda caller, here: 1001):
             status, _, data = ask()
             self.assertEqual(status, 403)
             self.assertNotIn(self.window.key.encode(), data)
             self.assertIn(b"another account", data)
-        with patch.object(server, "ACCOUNT", 1000), patch.object(server, "owner", lambda caller, port: 1000):
+        with patch.object(server, "ACCOUNT", 1000), patch.object(server, "owner", lambda caller, here: 1000):
             self.assertEqual(json.loads(ask()[2])["key"], self.window.key)  # The word was not used up by the stranger.
 
     @unittest.skipUnless(server.TABLE.exists(), "only Linux tells it")
     def test_the_system_knows_whose_connection_it_is(self):
-        import socket
         with socket.create_connection(("127.0.0.1", self.port)) as line:
-            self.assertEqual(server.owner(line.getsockname()[1], self.port), os.getuid())
+            self.assertEqual(server.owner(line.getsockname(), ("127.0.0.1", self.port)), os.getuid())
 
 
 if __name__ == "__main__":
