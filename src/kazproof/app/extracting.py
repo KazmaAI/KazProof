@@ -22,7 +22,7 @@ from ..storage.store import Change, Clock, Store, system_clock
 from .capture import current_view, pick, source_record
 from .following import by_page, followed
 from .outcome import Outcome, count
-from .waiting import each
+from .waiting import each, go_on
 from .workspace import open_store
 
 PAGES = 100  # pages in one event, so an interrupted run repeats little
@@ -260,6 +260,7 @@ def refresh(store: Store, project: Project, sources: Iterable[str], *, actor: st
     glossary, report = Glossary(project.terms), Refresh()
     version = [VERSION, glossary.wire]
     for source in sources:
+        go_on()
         view = current_view(store, source)
         if view is None:
             report.gaps.append({"source": source.partition(":")[2], "subject": "*", "reason": "no_snapshot", "detail": "run kazproof snapshot first"})

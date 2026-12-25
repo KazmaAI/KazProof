@@ -16,7 +16,7 @@ from ..project import Project
 from ..storage.store import Store
 from .capture import current_view, latest_snapshot, source_record
 from .outcome import count
-from .waiting import each
+from .waiting import each, go_on
 
 OPERATION = "pair"
 BATCH = 1000
@@ -110,6 +110,7 @@ def refresh(store: Store, project: Project, *, actor: str) -> Paired:
     wanted: list[Pair] = []
     kept: set[tuple[str, str]] = set()  # what was not captured completely keeps what is known
     for spec in wanted_specs:
+        go_on()
         found = open_comparison(store, project, spec)
         if found is None:
             kept.add((comparisons.method(spec), spec.id))

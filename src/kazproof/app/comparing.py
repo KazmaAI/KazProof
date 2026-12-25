@@ -276,7 +276,7 @@ def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compa
     records = [pending[i] for i in sorted(pending)]
     for start in range(0, len(records), BATCH):
         with store.change("compare", actor=actor, reason=f"Compared at {moment}") as change:
-            for record in records[start:start + BATCH]:
+            for record in each(records[start:start + BATCH], "Noting the differences", start, len(records)):
                 saved = change.save(record)
                 if record.id not in known or saved.rev != known[record.id].rev:
                     result.changed.append(saved)

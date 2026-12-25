@@ -15,6 +15,7 @@ from ..extract.quantities import facts, named, rhythms
 from ..storage.store import Store
 from .findings import WAITS
 from .reader import quick
+from .waiting import go_on
 
 FITS, DIFFERS = ("same", "agrees"), ("conflict", "outdated")
 KINDS = ("value", "meaning", "scope")  # differences that a statement of another document can settle. It says nothing about the name of a button or a link
@@ -157,6 +158,7 @@ def changes(store: Store) -> list[r.Finding]:
     """Findings between two languages whose words about the right page are not those of now."""
     store, result = quick(store), []
     for found in [store.get(i) for status in (*WAITS, "accepted") for i in store.lookup("status", status, kind="finding")]:
+        go_on()
         extra = plain(found.extra) or {}
         if not found.type.startswith(f"{TRANSLATED}/") or found.origin is not None or found.suggested_fix and MARK not in extra:
             continue
