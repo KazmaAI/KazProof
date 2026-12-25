@@ -603,6 +603,22 @@ class GroupTests(unittest.TestCase):
                 with self.subTest(line):
                     self.assertEqual(self.found(line, *rules), 0)
 
+    def test_whoever_is_left_out_of_a_part_is_still_a_customer(self):
+        """`We do not sell gift cards to private customers` says nothing about whom the page means. As soon as the sentence can say more, the pair stays in the list."""
+        business = {"en": ("Customers can return a product within 30 days.", "Business customers can return a product within 14 days."), "ar": ("يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا.")}
+        for count, tag, lines in (
+                (0, "en", ("We do not sell gift cards to private customers.", "We do not serve private customers in the evening.", "On Sundays we do not serve private customers.", "We do not deliver to private customers on Saturdays.", "Vouchers are not sold to consumers.", "We don't sell gift vouchers to private individuals.")),
+                (0, "ar", ("لا نبيع بطاقات الهدايا للعملاء الأفراد.", "لا نخدم العملاء الأفراد في المساء.", "لا نوصل للعملاء الأفراد يوم الجمعة.", "لا نبيع القسائم للأفراد.")),
+                (1, "en", ("We do not sell chairs to private customers.", "We do not sell gift cards or anything else to private customers.", "We do not sell gift cards and we do not serve private customers.", "We do not serve private customers and do not sell gift cards to them.", "We do not serve private customers and do not deliver on Sunday.",
+                           "We do not serve private customers at all, not even at the weekend.", "We never serve private customers in the evening.", "On Sundays we do not deliver and private customers are not served.", "We do not serve private customers in this shop.", "We do not serve private customers on site at the weekend.", "We do not sell to private customers with gift cards.")),
+                (1, "ar", ("لا نبيع الكراسي للعملاء الأفراد.", "لا نخدم العملاء الأفراد ولا نوصل يوم الجمعة.", "لا نبيع بطاقات الهدايا أو غيرها للأفراد.", "لا نخدم العملاء الأفراد أبدًا في المساء.", "لا نخدم العملاء الأفراد هنا."))):
+            for line in lines:
+                with self.subTest(line):
+                    self.assertEqual((self.found(line, *business[tag]), self.found(*business[tag], line)), (count, count))
+        cards = "Customers can return a gift card within 30 days.", "Business customers can return a gift card within 14 days."
+        self.assertEqual((self.found(*cards), self.found("We do not sell gift cards to private customers.", *cards)), (0, 1))  # Here the gift cards are the goods.
+        self.assertEqual(self.found("We do not serve private customers in the evening.", business["en"][0], "Private customers can return a product within 14 days."), 0)
+
     def test_only_can_belong_to_the_time_or_to_the_group(self):
         """`Business customers can only return within 14 days` limits what they can do. `Only business customers` says that nobody else can."""
         general, arabic = "Customers can return a product within 30 days.", "يمكن للعملاء إرجاع المنتج خلال 30 يومًا."
@@ -640,7 +656,7 @@ class GroupTests(unittest.TestCase):
             for line in lines:
                 with self.subTest(line):
                     self.assertEqual(self.found(line, general, special), 0)
-        for special, lines in (("يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا.", ("لا نبيع بيانات الأفراد.", "يحصل الأفراد على فاتورة ولا نوصل يوم الجمعة.")), ("يمكن للعملاء الأفراد إرجاع المنتج خلال 14 يومًا.", ("لا نقبل بطاقات الشركة.",)), ("يمكن للعملاء الجدد إرجاع المنتج خلال 14 يومًا.", ("لا نقبل الطلب في الوقت الحالي.",))):
+        for special, lines in (("يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا.", ("لا نبيع بيانات الأفراد.", "لا نتعامل مع خصوصية الأفراد باستخفاف.", "يحصل الأفراد على فاتورة ولا نوصل يوم الجمعة.")), ("يمكن للعملاء الأفراد إرجاع المنتج خلال 14 يومًا.", ("لا نقبل بطاقات الشركة.",)), ("يمكن للعملاء الجدد إرجاع المنتج خلال 14 يومًا.", ("لا نقبل الطلب في الوقت الحالي.",))):
             for line in lines:
                 with self.subTest(line):
                     self.assertEqual(self.found(line, arabic, special), 0)

@@ -45,16 +45,22 @@ _LIMITS = {"en": re.compile(r"\b(?:appl(?:y|ies)|valid|only|solely|exclusively|m
            "ar": re.compile(r"(?<!\w)(?:و?[تي]سري|و?[تي]نطبق|و?[تي]طبق|فقط|حصرا|[تي]قصد|نقصد|المقصود|[تين]عني|[تي]خص|موجهة?|مخصصة?|خاصة?|[تي]قتصر|هم|الجمهور|الفية|نخدم|نبيع)(?!\w)|^(?:(?:جميع|كل) )?\w+نا \w+\W*\Z")}
 # What is said about whom a page does not serve. `Private customers cannot return sale items` is only a rule for them.
 _LEFT_OUT = {"en": (re.compile(r"\b(?:served?|serving|sell|sold|sales? (?:to|for)|no sales?|accept(?:s|ed)?|suppl(?:y|ies|ied)|deliver(?:s|ed|y|ies)?|orders?|buy|use|open to|closed to|(?:un)?available|eligible|welcome|with|here|except\w*|exclud\w*|without|not for|for you|no (?:private|individual|person|consumer|business|corporate|commercial|enterprise|compan|firm|trader|b2)\w*)\b"), re.compile(r"\b(?:except|exclud\w*|without|nothing|closed to)\b")),
-             "ar": (re.compile(r"(?<!\w)(?:نقبل|[تي]قبل|نتعامل|نورد|نوصل|الطلب|الشراء|التسوق|البيع|المبيعات|هنا|لسنا|مشمول\w*|[تي]شمل|[نتي]قدم|متاح\w*|مغلق\w*|باستثناء|عدا|ماعدا|(?:ال)?مستثن\w*|ليست? (?:موجهه? |مخصصه? )?ل\w+)(?!\w)"), re.compile(r"(?<!\w)(?:باستثناء|عدا|ماعدا|مغلق\w*|(?:ال)?مستثن\w*)(?!\w)"))}
+             "ar": (re.compile(r"(?<!\w)(?:نقبل|[تي]قبل|نتعامل|نورد|نوصل|الطلب|الشراء|التسوق|البيع|المبيعات|هنا|لسنا|مشمول\w*|[تي]شمل|[نتي]قدم|متاح\w*|مغلق\w*|باستثناء|عدا|ماعدا|(?:ال)?مستثن\w*|ليست? (?:موجهة? |مخصصة? )?ل\w+)(?!\w)"), re.compile(r"(?<!\w)(?:باستثناء|عدا|ماعدا|مغلق\w*|(?:ال)?مستثن\w*)(?!\w)"))}
 # Whoever is left out has to be people: `private customers`, `companies` or `any company`. `The delivery company` and `the current price` are none, and `we never share data with other companies` is about data.
 _CROWD = {"en": re.compile(r"(?!business\Z|persons\Z)(?:\w+s|b2[bc])"), "ar": re.compile(r"\w*(?:ات|ين|ون|افراد|تجار)|(?:ال|لل)(?:فرد|مستهلك)")}
 _ANY = {"en": frozenset(("a", "an", "any", "no")), "ar": frozenset(("اي", "لاي", "باي"))}
 _FOLK = _PEOPLE | {"person", "individual", "household", "shopper", "party"}
-_DATA = {"en": re.compile(r"\b(?:data(?! sheets?)|privacy|shar(?:e[ds]?|ing)|disclos\w+)\b"), "ar": re.compile(r"(?<!\w)\w{0,3}(?:بيانات|خصوصيه)|(?<!\w)[نتي]شارك")}
+_DATA = {"en": re.compile(r"\b(?:data(?! sheets?)|privacy|shar(?:e[ds]?|ing)|disclos\w+)\b"), "ar": re.compile(r"(?<!\w)\w{0,3}(?:بيانات|خصوصية)|(?<!\w)[نتي]شارك")}
 # What one sentence says about two things, as `private customers get an invoice, and we do not deliver on Sunday`.
 _APART = {"en": re.compile(r"\s*;\s*|,?\s+(?:and|but|while|whereas)\s+(?=(?:we|you|they|it|the|this|our|your|there)\b)"), "ar": re.compile(r"\s*؛\s*|[،,]?\s+(?=و(?:لا|لم|لن|ليس\w*)(?!\w))")}
 # What stands between the group and `only` if both belong together, as in `business customers are the only ones who can` and `عملاء الشركات هم فقط من يمكنهم`.
 _BOUND = {"en": re.compile(r"\W*(?:(?:and|the|are|is|were|being|as)\W+)*(?:the|and)\W+|\W*"), "ar": re.compile(r"\W*(?:و?(?:هم|هي|هو)\W+)?")}
+# A part of the time and what a shop sells beside its goods. Whoever gets no gift card or is not served in the evening is a customer all the same. These lists are short on purpose: `we do not sell chairs to private customers` can be a shop for companies.
+_WHEN = {"en": r"(?:in the (?:morning|afternoon|evening)s?|at night|(?:at|on) (?:the )?weekends?|on (?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|(?:public |bank )?holidays))",
+         "ar": r"(?:في (?:المساء|الصباح|الليل|العطلات|(?:عطلة )?نهاية الاسبوع)|مساءا?|صباحا|ليلا|(?:في )?(?:يوم |ايام )(?:الاحد|الاثنين|الثلاثاء|الاربعاء|الخميس|الجمعة|السبت))"}
+_EXTRA = {"en": re.compile(r"\b(?:gift (?:cards?|certificates?|vouchers?)|vouchers?|coupons?|samples?)\b"), "ar": re.compile(r"(?<!\w)(?:بطاقات (?:ال)?هدايا|(?:ال)?قسايم|(?:ال)?كوبونات|(?:ال)?عينات)(?!\w)")}
+_PARTLY = {tag: (re.compile(rf"\A\W*{when}\W+(?P<rest>.+?)\W*\Z|\A\W*(?P<said>.+?)\W+{when}\W*\Z"), extra) for (tag, when), extra in zip(_WHEN.items(), _EXTRA.values())}
+_MORE = {"en": re.compile(r"[,;/]|\b(?:and|or|nor|but|also|either|even|ever|never|at all|any\w*|else)\b"), "ar": re.compile(r"[،؛,;/]|(?<!\w)(?:و\w+|او|ايضا|حتي|ابدا|اطلاقا|مطلقا|اي|غيرها)(?!\w)")}
 # `Company-wide` means everybody in the company and no company among the customers.
 _WIDE = re.compile(r"\b(?:company|enterprise|business|firm|corporate)[- ]?wide\b|(?<!\w)عل[يى] مستو[يى] (?:الشرك[هة]|الموسس[هة])(?!\w)")
 _SECTOR = "قطاع"  # `عملاء قطاع الأعمال` are business customers.
@@ -108,10 +114,10 @@ def _names(kind: Kind, tag: str) -> frozenset[str]:
     return kind.hints | {kind.name} | {language(tag).concept(key(w)) for w in kind.words.get(tag, "").split()}
 
 
-def limits(text: str, tag: str, kind: Kind) -> bool:
-    """Whether a sentence may say that everything around it is about this group."""
+def limits(text: str, tag: str, kind: Kind, about: str = "") -> bool:
+    """Whether a sentence may say that everything around it is about this group. `about` are the rules in question."""
     short = tag.casefold().partition("-")[0]
-    if short not in _LIMITS:
+    if short not in _LIMITS or _partly(text, tag, kind, short, about):
         return False
     if _leaves_out(text, tag, kind, short):
         return True
@@ -132,6 +138,19 @@ def _leaves_out(text: str, tag: str, kind: Kind, short: str) -> bool:
         return False
     names = frozenset(pack.concept(key(w)) for w in kind.against)
     return any((re.search(pack.negation, part) or without.search(part)) and (about.search(part) or _LIMITS[short].search(part)) and _people(part, short, names) for part in _APART[short].split(plain))
+
+
+def _partly(text: str, tag: str, kind: Kind, short: str, about: str) -> bool:
+    """`We do not serve private customers in the evening` and `we do not sell gift cards to private customers`. If the sentence says anything more, or the rules are about gift cards themselves, nobody can tell."""
+    pack, plain = language(tag), folded(text)[0]
+    when, extra = _PARTLY[short]
+    if not re.search(pack.negation, plain) or _MORE[short].search(plain.strip(" .!،,")):
+        return False
+    names = _names(kind, short) | {pack.concept(key(w)) for w in kind.against}
+    if (found := when.search(plain)) is not None:
+        said = _NAME.findall(found["said"] or found["rest"])
+        return _people(" ".join(said if found["rest"] else said[-2:]), short, names)
+    return (item := extra.search(plain)) is not None and extra.search(folded(about)[0]) is None and _people(plain[item.end():], short, names)
 
 
 def _people(plain: str, tag: str, names: frozenset[str]) -> bool:

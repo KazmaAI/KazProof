@@ -16,7 +16,7 @@ from .groups import bounded, groups, limits, mentions
 from .matching import ACTIONS, APART, CONTRARY, DENYING, NEAR, SURE, Index, Link, Passage, concepts, measure, unvalued
 from .values import _SIGN, show
 
-VERSION = "10"
+VERSION = "11"
 MARGIN = 0.1  # candidates this close to the best one are considered together
 SAME_STEP = 0.4
 REVIEW = ("conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order")  # in order of urgency
@@ -631,7 +631,7 @@ def _narrower(general: Passage, special: Passage, beside: Mapping[tuple[str, str
         return False
     if any(mentions(label, tag, kind) for label in (general.path, *(v for p in (general, special) for values in p.scope.dims.values() for v in values)) for tag in ("en", "ar")):
         return False
-    return not any(limits(p.text, p.tag, kind) for p in beside.get(general.at[:2], ()) if p.id not in (general.id, special.id))
+    return not any(limits(p.text, p.tag, kind, f"{general.text} {special.text}") for p in beside.get(general.at[:2], ()) if p.id not in (general.id, special.id))
 
 
 def _excepted(general: Passage, other: Passage, index: Index, around: Mapping[tuple[str, str], Sequence[Passage]]) -> bool:
