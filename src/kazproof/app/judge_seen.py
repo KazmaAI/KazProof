@@ -65,12 +65,13 @@ class Reader:
     def __init__(self, store: Store):
         self.store = store
 
-    def _row(self, ident: str, piece: str, place: r.Occurrence, *, verdict: str, reason: str, agent: str, at: str | None, extra: Mapping[str, Any], proof: Iterable[str], rules: Mapping[str, Any], text: str = "", parts: Iterable[r.Part] = (), person: dict[str, Any] | None = None, ok: str = "", seen: Iterable[str] = ()) -> dict[str, Any]:
+    def _row(self, ident: str, piece: str, place: r.Occurrence, *, verdict: str, reason: str, agent: str, at: str | None, extra: Mapping[str, Any], proof: Iterable[str], rules: Mapping[str, Any], text: str = "", parts: Iterable[r.Part] = (), person: dict[str, Any] | None = None, ok: str = "", seen: Iterable[str] = (), other: str = "") -> dict[str, Any]:
         where = title(self.store, place.id)
         said = {"text": text or self.store.get(place.claim).text, "place": where, "file": f"{place.source.partition(':')[2]}/{place.locator.path or place.path}", "line": place.locator.line, "language": place.language}
         proofs = [_proof(x) for x in proof]
         _marked(said, proofs, verdict in WRONG)
-        return {"id": ident, "decision": ident, "piece": piece, "verdict": verdict, "severity": extra.get("severity") or "", "change": extra.get("change") or "none", "cause": extra.get("cause") or "", "reason": reason, "agent": agent, "at": at, **said, "proof": proofs, "looked": list(extra.get("looked") or ()), "notes": list(extra.get("notes") or ()),
+        change = extra.get("change") or "none"
+        return {"id": ident, "decision": ident, "piece": piece, "verdict": verdict, "severity": extra.get("severity") or "", "change": change, "correct": {"page": said["file"], "other": other}.get(change, "") if verdict in WRONG else "", "cause": extra.get("cause") or "", "reason": reason, "agent": agent, "at": at, **said, "proof": proofs, "looked": list(extra.get("looked") or ()), "notes": list(extra.get("notes") or ()),
                 "parts": [{"text": p.subject, "verdict": p.verdict, "reason": p.reason} for p in parts], "rules": dict(rules), "person": person, "agree": ok, "seen": list(seen)}
 
     def said(self, head: r.Decision) -> r.Decision | None:
@@ -105,9 +106,11 @@ class Reader:
         mark = plain((item.extra or {}).get(judged.MARKED))
         if not mark:
             return None
-        place = self.store.get(r.split_ref(self.store.get(mark["decision"]).occurrence)[0])
+        whole = self.store.get(mark["decision"])
+        place = self.store.get(r.split_ref(whole.occurrence)[0])
+        beside = next((x for e in whole.evidence if (x := self.store.get(self.store.get(e).selector)).form == "counterpart"), None)
         person = self._confirmed(item) if item.status not in ("withdrawn", "closed") else None
-        return self._row(item.id, item.id, place, verdict=mark["verdict"], reason=mark["reason"], agent=mark["by"], at=mark.get("at"), extra=mark, proof=mark["proof"], rules={"says": "different", "why": item.actual or ""}, text=item.title, person=person, ok="confirm" if item.status == "open" and not person else "", seen=(item.ref,))
+        return self._row(item.id, item.id, place, verdict=mark["verdict"], reason=mark["reason"], agent=mark["by"], at=mark.get("at"), extra=mark, proof=mark["proof"], rules={"says": "different", "why": item.actual or ""}, text=item.title, person=person, ok="confirm" if item.status == "open" and not person else "", seen=(item.ref,), other=f"{beside.source.partition(':')[2]}/{beside.path}" if beside is not None else "")
 
     def comparison(self, head: r.Comparison) -> dict[str, Any] | None:
         """The verdict about two statements of which none governs, or about something that is missing."""
@@ -155,12 +158,12 @@ def belongs(row: Mapping[str, Any], which: str) -> bool:
 
 
 def groups(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """One cause with all of its places, the gravest first, and then the one with the most places."""
+    """One cause with all of its places, the gravest first, and then the one with the most places. The wrong sentence itself stands before a difference that only follows from it."""
     rank = lambda x: r.SEVERITIES.index(x["severity"]) if x["severity"] in r.SEVERITIES else len(r.SEVERITIES)  # noqa: E731
     found: dict[Any, list[dict[str, Any]]] = {}
     for row in rows:
         found.setdefault((squash(row["cause"]).casefold(), row["verdict"] in WRONG) if row["cause"] else row["id"], []).append(row)
-    result = [{"cause": x[0]["cause"], "severity": x[0]["severity"], "places": len(x), "shown": x[:PLACES]} for x in (sorted(x, key=lambda y: (rank(y), y["place"], y["id"])) for x in found.values())]
+    result = [{"cause": x[0]["cause"], "severity": x[0]["severity"], "places": len(x), "shown": x[:PLACES]} for x in (sorted(x, key=lambda y: (rank(y), y["change"] not in ("page", "rule", "code"), not y["id"].startswith("decision:"), y["place"], y["id"])) for x in found.values())]
     return sorted(result, key=lambda x: (rank(x), -x["places"], x["shown"][0]["place"], x["shown"][0]["id"]))
 
 

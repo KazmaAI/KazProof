@@ -592,6 +592,22 @@ class LanguageTests(JudgeCase):
         self.cli("judge", "on", self.config)
         self.assertEqual(next(f for f in self.findings().values() if f["id"] == item["id"]), {**found, "revision": next(f for f in self.findings().values() if f["id"] == item["id"])["revision"], "history": next(f for f in self.findings().values() if f["id"] == item["id"])["history"]})
 
+    def test_the_wrong_sentence_stands_first_and_the_page_to_correct_has_a_name(self):
+        """The difference is told at the Arabic page, although the English one is wrong. A reader has to see at once which one that is."""
+        pair, wrong = next(x for x in self.ahead("--kind", "pair")["items"] if "14" in x["statement"]["text"]), self.item("within 30 days")
+        proof, more = ("rules/rules.md", "within 14 days", 3), {"cause": "old return period", "severity": "High"}
+        self.stored(self.answer(pair, "different", proof, change="other", **more))
+        alone = self.result("judge", "answers", self.config)["groups"][0]["shown"][0]
+        self.assertEqual((alone["file"], alone["change"], alone["correct"]), ("arabic/returns.md", "other", "guide/returns.md"))
+        self.stored(self.answer(wrong, "contradicted", proof, change="page", **more))
+        group, = self.result("judge", "answers", self.config)["groups"]
+        self.assertEqual([(x["file"], x["verdict"], x["correct"]) for x in group["shown"]], [("guide/returns.md", "contradicted", "guide/returns.md"), ("arabic/returns.md", "different", "guide/returns.md")])
+
+    def test_nothing_is_named_if_nobody_can_say_which_page_is_wrong(self):
+        pair = next(x for x in self.ahead("--kind", "pair")["items"] if "14" in x["statement"]["text"])
+        self.stored(self.answer(pair, "different", ("rules/rules.md", "within 14 days", 3), change="none", severity="High"))
+        self.assertEqual(self.result("judge", "answers", self.config)["groups"][0]["shown"][0]["correct"], "")
+
     def test_no_difference_at_all(self):
         items = self.ahead("--kind", "pair")["items"]
         self.stored(*(self.answer(x, "same", reason="Both say it.") for x in items if x["id"].startswith("finding:")))
