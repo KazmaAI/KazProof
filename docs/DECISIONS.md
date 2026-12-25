@@ -468,7 +468,7 @@ Applies to S03-05, S04-05 and S10-02.
 
 24 December 2026. The first audit of the own guides found the defect of D049 and 81 options that no guide named.
 
-- **The list of commands is written by a tool.** `docs/COMMANDS.md` holds every command, argument and option. A page written by hand would be wrong after the next change. Every option now has a description, which `--help` shows as well.
+- **The list of commands is written by a tool.** `docs/COMMANDS.md` holds every command, argument and option. A page written by hand would be wrong after the next change. Every option now has a description, which `--help` shows as well. The Arabic page is written by the same tool, from a table with one Arabic sentence for each English one. The program itself keeps printing English.
 - **The page is a second reading of the same code.** The tool asks the finished parser, KazProof reads the source without running it. Both have to agree, so each difference is a mistake in one of them. The first comparison showed 67. In three rows the page was wrong and named no default although the code has one. The others were false alarms of KazProof, and their causes are corrected and tested one by one. One sentence was reworded, because a key of a table has the name of a command there.
 - **An empty list is no default.** It collects what is given. Whoever writes `none` is right, and a sentence that names a default is not refuted by it.
 - **A sentence that points back is not refuted alone.** `Such commands then need --permissions` has its condition in the sentence before. It goes to a person, like a sentence with `if`.

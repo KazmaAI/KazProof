@@ -40,7 +40,7 @@ kazproof judge run project.toml
 | --- | --- | --- |
 | `claude` (Claude Code) | Anthropic | جاهز. النماذج `claude-opus-5-6` و`claude-sonnet-5-6` و`claude-haiku-5-5` |
 | `grok` (Grok Build) | xAI | جاهز. النموذج `grok-4.7` |
-| `opencode`، `codex`، `gemini` | | يعثر عليها KazProof ولا يعرضها للاختيار. لم يعط `opencode` إجابة بعد عند تجربته، وليس في `codex` خيار يأخذ منه كل أدواته، ولم يجرّب أحد `gemini` |
+| `opencode`، `codex`، `gemini` | | يعثر عليها KazProof ولا يعرضها للاختيار. لم يعط `opencode` إجابة بعد عند تجربته، وليس في `codex` خيار يمنع عنه كل أدواته، ولم يجرّب أحد `gemini` |
 
 تغيّر هذا الإذن الخيارات `--model` و`--effort` و`--requests` (200) و`--until` (90 يومًا) و`--source` (كلها). ويحذف `--hide NAME` اسمًا من كل نص. ويسحب `kazproof judge forbid project.toml --program claude` الإذن.
 
@@ -129,7 +129,7 @@ kazproof judge record project.toml answer.json --agent "Agent and model"
 
 تعطي `--share 1/3` و`--share 2/3` و`--share 3/3` ثلاثة وكلاء صفحات مختلفة. وتبقى الأجزاء كما هي أثناء عمل الآخرين. ويسأل `kazproof judge run` النموذج المأذون به عن أربع صفحات في وقت واحد، أو بالعدد الذي يحدده `--jobs`. وتسري حدود الإذن على كل الطلبات معًا. وتُحفظ كل إجابة فور وصولها، فلا يضيع عند التوقف شيء أُجيب عنه.
 
-الصفحة التي فيها جمل كثيرة تحتاج إلى إجابة طويلة. إذا انتهت إجابات نموذج قبل أوانها، فارفع `answer` في [إذنه](FORMATS.ar.md#المواقع-المنشورة-والأذونات)، مثلًا إلى 16,000 وحدة نصية.
+الصفحة التي فيها جمل كثيرة تحتاج إلى إجابة طويلة. إذا انقطعت إجابات نموذج قبل نهايتها، فارفع `answer` في [إذنه](FORMATS.ar.md#المواقع-المنشورة-والأذونات)، مثلًا إلى 16,000 وحدة نص (token).
 
 ## 4. ما يتحقق منه KazProof
 

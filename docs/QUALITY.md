@@ -83,6 +83,12 @@ KazProof checks its own guides. `kazproof.toml` in this repository names the cod
 python -B tools/commands.py
 ```
 
+It writes the page in both languages. The Arabic sentences stand in `tools/commands.ar.json`, one for each sentence that the program prints. The tool names each sentence that has none and then writes nothing.
+
+Every guide for users has an Arabic page beside it, `NAME.ar.md`. `tests/test_guide_pairs.py` fails if one is missing, or if the two differ in their headings, lines, code blocks, words in code, link targets or numbers. A change of one page therefore needs the same change in the other. The five pages for builders stay in English: the plan, this page, the decisions, the design and the page on development. After a change of the example with a product that changes, `python -B tests/test_walkthrough.py --write` writes the output into both pages.
+
+The pairs are not declared in `kazproof.toml`. A trial with them gave 180 differences between the two languages, and none was a wrong translation: links to the other language, names of commands that stay as they are, and sentences that say the same in another way. No test compares what the sentences mean, and no Arabic reader has approved the pages yet.
+
 To look at the state yourself, run `kazproof init`, `snapshot`, `extract` and `audit` with `kazproof.toml` and a `--state-dir` outside of this repository. Many statements wait for a person there, because no rule can decide what a sentence about behavior means.
 
 ## Build and check a release

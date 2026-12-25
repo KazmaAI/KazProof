@@ -66,7 +66,7 @@ No change since the evaluation at 2027-07-01T00:00:00Z.
 Standing: 1 contradicted, 1 without evidence, 0 statements waiting for a person, 0 open findings, 2 points to review in documents
 ```
 
-**الخيار `--as-of now` ضروري.** الوقت في `project.toml` ثابت، حتى يحصل الجميع على النتيجة نفسها من الملفات نفسها. وبدون `--as-of now` لا يمر الوقت: لا ينتهي أي استثناء، ولا تبدأ أي سياسة.
+**الخيار `--as-of now` مهم هنا.** الوقت في `project.toml` ثابت، حتى يحصل الجميع على النتيجة نفسها من الملفات نفسها. وبدون `--as-of now` لا يمر الوقت: لا ينتهي أي استثناء، ولا تبدأ أي سياسة.
 
 ويستطيع مجدول المهام أن يتصرف حسب رمز الخروج.
 
