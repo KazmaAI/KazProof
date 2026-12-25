@@ -1,6 +1,7 @@
 """A check that is repeated only does what something changed since. What it leaves out is counted here, and that it leaves out nothing that could have another answer."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -321,6 +322,20 @@ class RememberedTests(AgainCase):
         self.write("docs/en/p1.md", EN.format(n=1).replace("14", "50"))
         self.audit()
         self.compared("after the change")
+
+    def test_pages_that_ask_while_somebody_decides(self):
+        """The window answers several questions at once. Whatever else is written meanwhile, no answer fails, and the last one is right."""
+        self.write("docs/en/more.md", "# More\n\n" + "".join(f"Returns in hall {n} are possible within {n + 20} days.\n\n" for n in range(30)))
+        self.ready()
+        idents = [x["id"] for x in searching.search(self.config, kinds=["comparison"], limit=200).result["items"]]
+        asks = [lambda: searching.search(self.config, limit=5), lambda: overview.status(self.config), lambda: listing.statements(self.config, lacking="evidence", limit=1)]
+        with ThreadPoolExecutor(3) as pool:
+            for ident in idents[:6]:
+                answers = [pool.submit(x) for x in asks for _ in range(2)]
+                comparing.answer(self.config, [ident], accept=False, reason="x", actor="rana")
+                self.assertTrue(all(x.result(60).result for x in answers))
+                self.assertNotIn(ident, [x["id"] for x in searching.search(self.config, kinds=["comparison"], limit=200).result["items"]])
+        self.compared("after six decisions")
 
     def test_a_list_shows_nothing_that_somebody_altered(self):
         """Lists read only a few fields of each record, and each record is held against its digest as before."""

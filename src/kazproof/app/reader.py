@@ -123,7 +123,7 @@ class Light:
 def _light(kind: str) -> type[Light]:
     names = [x for x in BIG[kind] if "." not in x]
     more: dict[str, Any] = {name: property(lambda item, get=itemgetter(n): get(item._row)) for n, name in enumerate(names)}
-    for name in {"copy_of", "translation_of"}.intersection(names):  # They can name a record that nobody may see now.
+    for name in {"copy_of", "translation_of", "supersedes"}.intersection(names):  # They can name a record that nobody may see now.
         more[name] = property(lambda item, name=name, n=names.index(name): getattr(item.whole(), name) if item._row[n] is not None and item._reader.withheld else item._row[n])
     if kind == "claim":
         more["predicate"] = property(lambda item, n=names.index("predicate"): r.Predicate(**loads(item._row[n])) if item._row[n] is not None else None)
@@ -192,7 +192,7 @@ class Quick(Reader):
                 self._touched[event] = self._store.touched(event)
             changed, also = self._touched[event]
             other = changed | also if named else changed
-            known = {} if any(x.startswith(("snapshot:", "source:")) for x in changed) else {i: x for i, x in known.items() if i not in other and other.isdisjoint(x[0])}
+            known = {} if any(x.startswith(("snapshot:", "source:")) for x in changed) else {i: x for i, x in [*known.items()] if i not in other and other.isdisjoint(x[0])}  # Another page can add to it meanwhile.
         self.kept[f"memory {name}"] = (*self.now, known)
         return known
 
