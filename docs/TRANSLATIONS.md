@@ -1,6 +1,6 @@
 # Compare translations
 
-A translation can read well and say something else. "Only administrators" becomes "all users", 30 days become 14, a denial gets lost, a warning is missing, a button has another name in the program. `[[translations]]` tells KazProof which files are versions of each other, and from then on every version is compared with its original, passage by passage. The comparison works without a network, a translation service or a model. It does not judge style.
+A translation can read well and say something else. "Only administrators" becomes "all users", 30 days become 14, a denial gets lost, a warning is missing, a button has another name in the program. KazProof has to know which files are versions of each other. From then on every version is compared with its original, passage by passage. The comparison works without a network, a translation service or a model. It does not judge style.
 
 The example is a fictional help in English, Arabic and French with the texts of its program. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one.
 
@@ -10,6 +10,27 @@ cd sample
 ```
 
 ## 1. Describe the versions
+
+Nobody has to write the table by hand. The names of the files tell most of it, and a person says whether it is right:
+
+- `kazproof new … --language en --language ar --dry-run` shows how many pages have one in the other language, some examples, and what is left over. `--pairs yes` takes the pairs, `--pairs no` says that there are none.
+- `kazproof settings pairs CONFIG` shows the same for a project that exists. `--take` writes the pairs into the project file and keeps the version before, `--none` writes `translations = []`.
+- The window asks in **New check** after the languages, and has a form in **Settings** under **Documents in two languages**.
+
+These names are recognized, in every kind of file, also below other folders:
+
+| Original | Version |
+| --- | --- |
+| `en/page.md` | `ar/page.md` |
+| `page.md` | `ar/page.md` |
+| `page.en.md` | `page.ar.md` |
+| `page.md` | `page.ar.md`, `page_ar.md`, `page (Arabic).md` |
+| `English/page.md` | `Arabic/page.md`, `عربي/page.md`, `ar-SA/page.md` |
+| `page.md` in one source | `page.md` in another source whose language is Arabic |
+
+Names are only a hint, so nothing is compared before somebody said yes. As long as nobody answered, `audit`, `status` and the page **Overview** say that the languages are not compared. Letters such as `_ar` at the end of a name count only if the other page exists, or `war_ar.md` would be an Arabic page.
+
+If no names fit, or a program and its texts belong to it, describe them:
 
 ```toml
 [[translations]]
@@ -203,4 +224,4 @@ Sections and sentences may stand in another order, and sentences may be joined o
 - Style, tone and grammar beyond the listed rules.
 - The meaning in languages other than English and Arabic. These versions are never called correct by a rule, and a short extra sentence can go unnoticed. A [vocabulary](FORMATS.md#translations) can be registered for more languages.
 - Text in pictures.
-- Which side is right. If the original is wrong and its version is not, the difference is reported at the version.
+- Which side is right, as long as no document decides. A difference blames neither page. If the project has a [rule](FORMATS.md#comparisons-between-documents) and `kazproof compare` compared one of the two passages with a document that governs, `translations`, `next` and the window name the page to correct and that document. If the original is wrong, the finding belongs to `docs` and not to `translation`.

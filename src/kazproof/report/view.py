@@ -20,11 +20,11 @@ FORMAT, SCHEMA = "kazproof.report", 1
 NONE = "none"  # stands in totals for a value that is absent
 
 Kind = Literal["statement", "page", "version"]
-Standing = Literal["decided", "unlinked", "unclassified", "set aside", "governs", "asserts nothing", "removed"]
-OpenKind = Literal["recheck", "undecided", "insufficient", "partial", "comparison", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty"]
+Standing = Literal["decided", "agrees", "differs", "unlinked", "unclassified", "set aside", "governs", "asserts nothing", "removed"]
+OpenKind = Literal["recheck", "undecided", "insufficient", "partial", "comparison", "agrees", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty"]
 Since = Literal["new", "reopened", "corrected", "closed", "withdrawn", "accepted", "passed"]
 SINCE = ("new", "reopened", "corrected", "closed", "withdrawn", "accepted", "passed")
-OPEN_KINDS = ("recheck", "undecided", "insufficient", "partial", "comparison", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty")
+OPEN_KINDS = ("recheck", "undecided", "insufficient", "partial", "comparison", "agrees", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty")
 DECISIONS = ("dispute", "approve", "verify", "triage")
 PARTS = ("editor", "approved_by", "verifier")  # who takes part in a correction
 LIVE = ("candidate", "confirmed", "disputed", "resolved")  # causes that were not replaced by others or given up
@@ -355,10 +355,16 @@ class Report(Structure):
     shared: Shared | None = None  # none if it holds everything
     shown_to: tuple[Text, ...] = ()  # the people or groups whose rights decided what was evaluated, or nobody in particular
     name: str = ""  # what people read in place of `project`, if that ID says nothing to them
+    waiting: bool = False  # whether there are documents that nobody has read yet, although every question has an answer
 
     @property
     def title(self) -> str:
         return self.name or self.project
+
+    @property
+    def whole(self) -> bool:
+        """Whether anybody may call the audit complete. `complete` alone speaks of the questions that were asked."""
+        return self.complete and not self.waiting
 
     def total(self, table: str, by: str) -> Tally:
         return next(t for t in self.totals if (t.table, t.by) == (table, by))

@@ -33,6 +33,7 @@ def fresh(given: Given) -> Path:
     text, folder = given["name"].strip(), place(given["folder"])
     if not text or len(text) > 120 or printable(text) != text or re.search(r'[\\/:*?"<>|\0]', text) or text.endswith(".") or text in (".", "..") or _RESERVED.fullmatch(text):
         raise InvalidInput("this cannot be the name of a folder")
+    local.settled(folder / text)  # Something with this name can be there already, and be a link to another computer.
     return folder / text
 
 
@@ -78,6 +79,17 @@ def _backup(context: Context, given: Given) -> Mapping[str, Any]:
     except (OSError, Conflict):
         pass  # The backup is there. Only the window will not remember where.
     return {"folder": str(target), "saved": done, "looked": looked}
+
+
+def _exchange(context: Context, given: Given) -> Mapping[str, Any]:
+    """The history as one file for another KazProof or another program. The command itself refuses a file that is there already."""
+    try:
+        target = fresh({**given, "name": given["name"].strip().removesuffix(".zip")})
+    except InvalidInput as problem:
+        raise InvalidInput(str(problem).replace("name of a folder", "name of a file")) from None
+    target = target.with_name(f"{target.name}.zip")
+    local.settled(target)
+    return {"file": str(target), "exported": context.run("export", PROJECT, name(str(target))).result}
 
 
 def _trial(context: Context, given: Given) -> Mapping[str, Any]:
@@ -132,6 +144,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("approve.rollback", "Take the newest approval back", {**IDENT, "id": words("the approval to return to"), "reason": REASON}, _rollback, ("reason",), long=True),
     Action("care.about", "In which form the state is, how large, what can be removed, and the last backup from this window", IDENT, _about, ("project",)),
     Action("care.backup", "Write a backup into a new folder and look at it", {**IDENT, "folder": FOLDER, "name": NEW}, _backup, ("project", "folder", "name"), long=True),
+    Action("care.exchange", "Write the whole history into one file for another KazProof or another program", {**IDENT, "folder": FOLDER, "name": words("name of the new file in it")}, _exchange, ("project", "folder", "name"), long=True),
     Action("care.look", "What a backup holds, and whether it is complete", {**IDENT, "backup": BACKUP}, _with("workspace", "saved"), ("backup",), long=True),
     Action("care.trial", "Put a backup together in a new folder and check it there. The project does not change", {**IDENT, "backup": BACKUP, "folder": FOLDER, "name": NEW}, _trial, ("backup", "folder", "name"), long=True),
     Action("care.restore", "Put a backup in the place of the present state, which is kept", {**IDENT, "backup": BACKUP}, _with("workspace", "restore", more=("--aside",)), ("backup",), long=True),

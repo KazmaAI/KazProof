@@ -212,6 +212,161 @@ class AuditTests(TranslationCase):
         self.assertEqual(self.verdicts(), {"delete.md": "supported", "start.md": "supported"})
 
 
+class FolderTests(ProjectCase):
+    """English and Arabic lie in two folders with the same names in them."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure(source_toml("english"), source_toml("arabic", extra='language = "ar"'), rules='\n[[translations]]\nid = "help"\nsource = "english"\nversions = "arabic"\npages = [{from = "{page}.md", to = "{page}.md"}]\n')
+        self.write("english/guide/delete.md", EN)
+        self.write("arabic/guide/delete.md", AR.replace("30", "14"))
+        self.write("english/start.md", "# Start\n\nOpen the list.\n")
+        self.write("arabic/more.md", "# المزيد\n\nافتح القائمة.\n")
+        self.cli("init", self.config)
+
+    def test_the_same_names_in_two_folders(self):
+        found = self.run_json("audit", self.config, code=1)["result"]["state"]
+        self.assertEqual(found["versions"], {"contradicted": 3})
+        rows = {(x["page"], x["address"]): x["status"] for x in self.run_json("translations", self.config, code=1)["result"]["versions"]}
+        self.assertEqual(rows, {("arabic/guide/delete.md", "guide/delete.md"): "different", ("arabic/start.md", "start.md"): "different", ("arabic/more.md", "more.md"): "different"})
+        self.write("arabic/guide/delete.md", AR)
+        self.write("arabic/start.md", "# البداية\n\nافتح القائمة.\n")
+        (self.base / "arabic/more.md").unlink()
+        self.assertEqual(self.run_json("audit", self.config, code=None)["result"]["state"]["versions"], {"supported": 2})
+
+    def test_an_original_that_cannot_be_read_is_not_gone(self):
+        self.cli("audit", self.config, code=1)
+
+        def refuse(path, limit, read=files._read):
+            if Path(path).parts[-3:] == ("english", "guide", "delete.md"):
+                raise PermissionError(13, "Permission denied")
+            return read(path, limit)
+        with patch.object(files, "_read", refuse):
+            self.cli("audit", self.config, code=None)
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            page, = (o for o in store.heads("occurrence", method="translation") if o.path == "guide/delete.md")
+            self.assertEqual((page.state, store.find(next(d for d in store.heads("decision") if d.occurrence.startswith(page.id)).id).verdict), ("current", "insufficient"))
+
+
+class SettledTests(ProjectCase):
+    """A difference between two languages blames neither page. A document that decides can tell which one is right."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure(source_toml("rules", role="obligation", extra='approval = "approved"\nreaders = ["board"]'), source_toml("docs", extra='[sources.locales]\nar = ["ar/**"]'),
+                       rules='\n[[rules]]\nid = "r"\nquestion = "obligation"\nwithin = "all"\nauthority = ["rules"]\ntargets = ["docs"]\nrequire_approval = true\n\n[[translations]]\nid = "help"\nsource = "docs"\npages = [{from = "en/{page}.md", to = "ar/{page}.md"}]\n')
+        self.cli("init", self.config)
+
+    def say(self, english: int, arabic: int, rule: int | None) -> None:
+        self.write("docs/en/a.md", f"# Loans\n\nRecords are kept for {english} days.\n")
+        self.write("docs/ar/a.md", f"# السجلات\n\nتُحفظ السجلات لمدة {arabic} يومًا.\n")
+        self.write("rules/r.md", "# Rules\n\n" + ("The doors are blue.\n" if rule is None else f"Records are kept for {rule} days.\n"))
+
+    def found(self):
+        self.cli("compare", self.config, code=None)
+        self.cli("audit", self.config, "--no-snapshot", code=None)
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            return next(f for f in store.heads("finding") if f.type == "translation/value")
+
+    def test_which_page_is_right(self):
+        for (english, arabic, rule), (right, told, owner) in (((30, 14, 30), ("original", "Correct docs/ar/a.md. docs/en/a.md says the same as rules/r.md:3, which decides.", "translation")), ((30, 14, 14), ("version", "Correct docs/en/a.md. docs/ar/a.md says the same as rules/r.md:3, which decides.", "docs")),
+                                                              ((30, 14, 60), ("neither", "Correct both pages. Neither says the same as rules/r.md:3, which decides.", "translation")), ((30, 14, None), (None, "", "translation"))):
+            with self.subTest(english=english, arabic=arabic, rule=rule):
+                self.say(english, arabic, rule)
+                found = self.found()
+                self.assertEqual(((found.extra.get("deciding") or {}).get("right"), found.suggested_fix, found.owner), (right, told, owner))
+                self.assertNotIn("Correct the version", self.cli("inbox", self.config, code=None) + self.cli("group", "list", self.config, code=None))
+                shown = self.run_json("review", "show", self.config, found.id, code=None)["result"]
+                self.assertEqual((shown["deciding"]["right"] or None, [s["language"] for s in shown["sides"]]), (right, ["ar", "en"]))
+                self.assertEqual(told in self.cli("translations", self.config, "--no-snapshot", code=1), True)
+                self.assertEqual(self.found().rev, found.rev, "nothing new, nothing written")
+
+    def test_agreement_about_something_else_settles_nothing(self):
+        """A document that decides has to speak of the very thing in which both languages differ."""
+        for name, rule, english, arabic, told in (
+                ("a second amount in the sentence", "A ticket costs 12 EUR.", "A ticket costs 12 EUR and is valid for 3 days.", "تبلغ تكلفة التذكرة 12 يورو وهي صالحة لمدة 5 أيام.", ""),
+                ("a number behind it", "Records are kept for 30 days.", "Records are kept for 30 days in office 4.", "تُحفظ السجلات لمدة 30 يومًا في المكتب 7.", ""),
+                ("only one language says more", "A ticket costs 12 EUR.", "A ticket costs 12 EUR.", "تبلغ تكلفة التذكرة 12 يورو وهي صالحة لمدة 5 أيام.", ""),
+                ("another sentence with these words", "The fee is 12 EUR.", "The fee is 12 EUR. If you lose the key of the locker, the fee is 12 EUR.", "الرسوم 12 يورو. إذا فقدت مفتاح الخزانة فإن الرسوم 15 يورو.", ""),
+                ("the first amount itself", "A ticket costs 12 EUR.", "A ticket costs 12 EUR and is valid for 3 days.", "تبلغ تكلفة التذكرة 14 يورو وهي صالحة لمدة 3 أيام.", "Correct docs/ar/a.md. docs/en/a.md says the same as rules/r.md:3, which decides."),
+                ("the page in the language of the rule speaks of something else", "Tickets cost 12 EUR.", "Tickets cost 12 EUR. Parking and breakfast with tickets cost 15 EUR.", "تكلف التذاكر 12 يورو. يكلف الموقف والفطور مع التذاكر 12 يورو.", ""),
+                ("words that nobody translated", "A berth costs 45 EUR per night.", "A berth costs 55 EUR per night.", "تبلغ تكلفة الرصيف 45 يورو لكل ليلة.", "Correct docs/en/a.md. docs/ar/a.md says the same as rules/r.md:3, which decides."),
+                ("the amount fits and the time does not", "A berth costs 45 EUR per month.", "A berth costs 55 EUR per month.", "تبلغ تكلفة الرصيف 45 يورو في الأسبوع.", "docs/en/a.md does not say the same as rules/r.md:3, which decides. Look at both pages."),
+                ("both amounts differ", "A berth costs 45 EUR per night.", "A berth costs 55 EUR per night for 3 people.", "تبلغ تكلفة الرصيف 45 يورو لكل ليلة لعدد 5 أشخاص.", "docs/en/a.md does not say the same as rules/r.md:3, which decides. Look at both pages."),
+                ("a denial", "Pets are not allowed in the cabins.", "Pets are not allowed in the cabins.", "يُسمح بالحيوانات الأليفة في الكبائن.", "Correct docs/ar/a.md. docs/en/a.md says the same as rules/r.md:3, which decides.")):
+            with self.subTest(name):
+                self.write("docs/en/a.md", f"# Page\n\n{english}\n")
+                self.write("docs/ar/a.md", f"# صفحة\n\n{arabic}\n")
+                self.write("rules/r.md", f"# Rules\n\n{rule}\n")
+                self.cli("compare", self.config, code=None)
+                self.cli("audit", self.config, "--no-snapshot", code=None)
+                with Store.open(load_project(self.config).state, readonly=True) as store:
+                    found = [f for f in store.heads("finding") if f.type.startswith("translation/") and f.status == "open"]
+                self.assertEqual([f.suggested_fix for f in found], [told], [f.title for f in found])
+                self.assertEqual("which decides" in self.cli("translations", self.config, "--no-snapshot", code=1), bool(told))
+
+    def test_the_document_that_is_named_is_the_one_that_shows_it(self):
+        """Two rules, two documents that decide."""
+        self.write("contract/c.md", "# Contract\n\nRecords are kept for 14 days.\n")
+        self.config.write_text(self.config.read_text(encoding="utf-8").replace("[[sources]]", source_toml("contract", role="obligation", extra='approval = "approved"').strip() + "\n\n[[sources]]", 1)
+                               + '\n[[rules]]\nid = "c"\nquestion = "obligation"\nwithin = "all"\nauthority = ["contract"]\ntargets = ["docs"]\nrequire_approval = true\n', encoding="utf-8")
+        self.say(30, 14, 60)
+        self.found()
+        from kazproof.app import settling
+        from kazproof.compare.published import Point
+        point = Point("value", "High", "Records are kept for 30 days.", "x", shown="تُحفظ السجلات لمدة 14 يومًا.")
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            pairs = {(c.rule, store.get(c.other).path): c.id for c in store.heads("comparison") if c.other}
+            real = settling._pairs
+            for kept, told in (({("r", "en/a.md"), ("c", "en/a.md"), ("c", "ar/a.md")}, "Correct docs/en/a.md. docs/ar/a.md says the same as contract/c.md:3, which decides."), ({("c", "en/a.md"), ("r", "ar/a.md")}, "docs/en/a.md does not say the same as contract/c.md:3, which decides. Look at both pages.")):
+                ids = {pairs[k] for k in kept}
+                with patch.object(settling, "_pairs", lambda s, items: [c for c in real(s, items) if c.id in ids]):
+                    found = settling.weigh(store, ("source:docs", "en/a.md"), ("source:docs", "ar/a.md"), [point])
+                self.assertEqual(settling.sentence(found, "docs/en/a.md", "docs/ar/a.md"), told)
+
+    def test_a_cell_belongs_to_its_row(self):
+        """The same words can stand in two rows, and only one of them was compared with what governs."""
+        self.write("docs/en/a.md", "# Times\n\n| Thing | Time |\n| --- | --- |\n| Records are kept for | 30 days |\n| Parcels wait for | 30 days |\n")
+        self.write("docs/ar/a.md", "# المدد\n\n| الشيء | المدة |\n| --- | --- |\n| تُحفظ السجلات لمدة | 30 يومًا |\n| تنتظر الطرود لمدة | 10 أيام |\n")
+        self.write("rules/r.md", "# Rules\n\nRecords are kept for 30 days.\n")
+        self.assertEqual(self.found().suggested_fix, "")
+
+    def test_what_a_person_said_stays(self):
+        self.say(30, 14, 30)
+        found = self.found()
+        self.cli("review", "triage", self.config, found.id, "--owner", "product", "--reason", "x", "--actor", "rana")
+        self.say(30, 14, 14)
+        self.assertEqual((self.found().owner, self.found().extra["deciding"]["right"]), ("product", "version"))
+
+    def test_nobody_else_hears_of_the_document_that_decides(self):
+        self.say(30, 14, 30)
+        self.found()
+        told = self.cli("report", self.config, "--as", "guest", "--format", "json", "--output", self.base / "out", code=None)
+        self.assertNotIn("rules/", told + "".join(p.read_text(encoding="utf-8") for p in (self.base / "out").iterdir()))
+        self.cli("report", self.config, "--format", "json", "--output", self.base / "whole", code=None)
+        found, = (f for f in json.loads((self.base / "whole/report.json").read_text(encoding="utf-8"))["findings"] if f["type"] == "translation/value")
+        self.assertIn("rules", found["rests_on"], "what hides a part of a report from an audience goes by this")
+
+    def test_a_missing_page_is_no_question_of_right_and_wrong(self):
+        self.say(30, 14, 30)
+        self.write("docs/en/b.md", "# Doors\n\nThe doors are blue.\n")
+        self.found()
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            found = {f.type: f.id for f in store.heads("finding")}
+        asked = {k: self.run_json("review", "show", self.config, i, code=None)["result"]["deciding"]["asked"] for k, i in found.items()}
+        self.assertEqual(asked, {"translation/value": True, "translation/page": False})
+
+    def test_a_button_is_no_question_for_a_rule(self):
+        from kazproof.app import settling
+        from kazproof.compare.published import Point
+        self.say(30, 14, 30)
+        self.found()
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            pages = (("source:docs", "en/a.md"), ("source:docs", "ar/a.md"))
+            point = dict(severity="High", text="Records are kept for 30 days.", told="x", shown="تُحفظ السجلات لمدة 14 يومًا.")
+            self.assertEqual([getattr(settling.weigh(store, *pages, [Point(k, **point)]), "right", None) for k in ("value", "label")], ["original", None])
+
+
 class CommandTests(TranslationCase):
     def test_versions_now(self):
         self.swap("docs/ar/delete.md", "30", "14")

@@ -21,7 +21,7 @@ from ..report import view as v
 from ..review import causes
 from ..storage.store import Store
 from . import comparing, extracting, findings, present, surface
-from .auditing import examined, exemption, incomplete, never_read, standing
+from .auditing import examined, exemption, never_read, reach, standing, stands
 from .capture import UNREAD, manifest_of, read_at, too_old, unread, view_of
 
 
@@ -153,14 +153,18 @@ class Projection:
                            completeness=snapshot.completeness if snapshot else "missing", files=len(manifest_of(self.store, snapshot).entries) if snapshot else 0)
 
     @cached_property
+    def state(self) -> dict[str, Any]:
+        return standing(self.store, self.frame.basis)
+
+    @cached_property
     def standings(self) -> dict[str, str]:
-        needless = exemption(self.store, self.frame.basis["moment"])
+        needless, beside = exemption(self.store, self.frame.basis["moment"]), comparing.beside(self.store)
         decided = {r.split_ref(self.decisions[i].occurrence)[0] for i in self.current}
         found = {}
         for item in self.occurrences.values():
             claim = self.claims[r.split_ref(item.claim)[0]]
             found[item.id] = ("removed" if item.state == "removed" else "decided" if item.id in decided or item.method in PAIRED else
-                              needless(item) or ("unclassified" if claim.disposition == "unclassified" else "unlinked"))
+                              needless(item) or (stands(beside, item.id) if item.id in beside else "unclassified" if claim.disposition == "unclassified" else "unlinked"))
         return found
 
     def place_row(self, item: r.Occurrence) -> v.Place:
@@ -216,6 +220,7 @@ class Projection:
         for old in self.store.history(item.id):  # Its words can stem from a page that it no longer concerns.
             rests |= {s for i in old.decisions for s in self.answer_rests(self.decisions[i])}
             rests |= {self.proof_source(self.store.get(x)) for x in (old.extra or {}).get("product", ())}  # what the product did when the finding was opened
+            rests |= set(((old.extra or {}).get("deciding") or {}).get("sources", ()))  # what its suggestion names
         written = {old.reason for a in item.decisions for old in self.store.history(a) if old.basis != "verified"}  # A correction takes over the reason of the answer.
         return v.Finding(id=item.id, revision=item.rev, status=item.status, severity=item.severity, type=item.type, title=item.title, detail=item.actual, impact=item.impact if item.impact not in findings.SILENT else "", fix=item.suggested_fix,
                          reason=item.reason, owner=item.owner, cause=item.cause, answers=item.decisions, places=places, questions=tuple(sorted({a.question for a in answers})), rests_on=tuple(sorted(rests)),
@@ -285,18 +290,21 @@ class Projection:
                 yield self._about(kind, self.occurrences[r.split_ref(item.occurrence)[0]], item.id, item.reason, item)
 
     def _statements(self) -> Iterator[v.Open]:
-        ruling = {s.id for s in self.sources.values() if s.role == "obligation"}
+        ruling, beside = {s.id for s in self.sources.values() if s.role == "obligation"}, comparing.beside(self.store)
         for item in self.occurrences.values():
-            stands, claim = self.standings[item.id], self.claims[r.split_ref(item.claim)[0]]
-            if stands == "removed" or item.method in PAIRED:
+            state, claim = self.standings[item.id], self.claims[r.split_ref(item.claim)[0]]
+            if state == "removed" or item.method in PAIRED:
                 continue
-            if stands == "unlinked":
+            if state == "unlinked":
                 yield self._about("unlinked", item, item.id, "No evidence is linked.")
-            if claim.disposition == "unclassified" and stands != "decided":  # Also in a governing document: the sentence can be a duty that nobody noticed.
+            if state == "agrees":
+                governing = self.occurrences[beside[item.id].governing]
+                yield self._about("agrees", item, item.id, f"{_name(governing.source)}/{governing.locator.label()} says the same. Nobody confirmed that both speak of the same thing.", more=[_name(governing.source)])
+            if claim.disposition == "unclassified" and state != "decided":  # Also in a governing document: the sentence can be a duty that nobody noticed.
                 yield self._about("unclassified", item, item.id, (claim.extra or {}).get("why") or "Nobody classified the statement.")
             if item.status != "resolved":
                 yield self._about("place", item, item.id, LOST.get(self.today.of(item).became) or f"The place of the statement is {item.status}.")
-            if stands != "decided" and item.source in ruling and item.state == "current" and claim.disposition == "checkable" and claim.modality in ("must", "must_not"):
+            if state != "decided" and item.source in ruling and item.state == "current" and claim.disposition == "checkable" and claim.modality in ("must", "must_not"):
                 yield self._about("duty", item, item.id, "Nobody compared this duty with the product.", question="behavior")
 
     def _evidence(self) -> Iterator[v.Open]:
@@ -350,7 +358,7 @@ class Projection:
 
     def _unexamined(self) -> Iterator[v.Open]:
         """Why a report is incomplete although it has nothing else to ask."""
-        if examined(standing(self.store, self.frame.basis["moment"])):
+        if examined(self.state):
             return
         captured = sorted(name for name, ident in self.frame.basis["snapshots"].items() if ident is not None)
         for name in never_read(self.store, captured) or captured:
@@ -379,8 +387,8 @@ class Projection:
         grouped = tuple(self.cause_row(c, rests, before, shown) for c in self.store.heads("cause"))
         used = {x.spot.source for table in (places, proofs_, opened) for x in table}
         sources = tuple(self.source_rows(used))
-        complete = not incomplete(standing(self.store, self.frame.basis["moment"])) and not any(x.kind == "gap" for x in opened)
-        first = v.Report(project=self.store.project, engine=self.frame.engine, release=__version__, moment=self.frame.basis["moment"], complete=complete, baseline=self.frame.state,
+        came = reach(self.state, "partial" if any(x.kind == "gap" for x in opened) else "complete")
+        first = v.Report(project=self.store.project, engine=self.frame.engine, release=__version__, moment=self.frame.basis["moment"], complete=came != "partial", waiting=came == "waiting", baseline=self.frame.state,
                          since=self.since.state if self.since else None, selection={}, left_out={}, sources=sources,
                          findings=tuple(sorted(findings, key=lambda f: (not f.outstanding, r.SEVERITIES.index(f.severity), f.owner, f.title, f.id))),
                          places=tuple(places), answers=tuple(answers), proofs=tuple(proofs_), open=tuple(opened), causes=grouped)

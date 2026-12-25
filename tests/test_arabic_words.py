@@ -15,6 +15,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.compare.values import _SIGN, show
 from kazproof.interfaces.window.plain import words
+from kazproof.report.advice import COMMANDS, windowed
 from kazproof.report.arabic import BLANKS, CHOICES, KINDS, RECORDS, _index, _patterns, loses, pieces, sentence, value
 from kazproof.report.explained import EXPLAINED
 from kazproof.report.refused import FIELDS, PROBLEMS, REFUSED
@@ -95,6 +96,7 @@ class SentenceTests(unittest.TestCase):
             self.assertRegex(sentence(text) or "", "[\u0600-\u06ff]", text)
 
 
+PATHS = [x.relative_to(SOURCE).as_posix() for x in sorted(SOURCE.rglob("*.py"))]
 # Every module is read. These are the only ones whose refusals nobody gets in the window or a report, each with the reason.
 CONSOLE = {
     **dict.fromkeys(("app/__init__.py", "domain/ledger.py", "observe/impact.py", "review/pages.py", "sources/bundle.py"), "reads a ledger of the first release, which only the commands summary, find, focus and impact do"),
@@ -126,7 +128,7 @@ ELSEWHERE = {x: why for why, found in {
         "--limit expects a number from 1 to 100", "--limit expects a number from 0 to {}", "--limit expects a positive number", "--at says where the words of --quote stand, so name both", "--seen expects a record with its revision, such as {}@1", "--as-of expects a UTC time such as 2027-07-01T00:00:00Z, or now", "--decided-by, --language and --place belong to folders with --documents. This project has its own",
         "--earlier belongs to --task earlier", "name a new permission file with --permissions", "name a project file, or folders with --documents", "name the earlier audit with --earlier", "name the new folder for the check with --place", "a report needs no permission file, except with --for", "name the folder for the files with --output",
         "--until belongs to --status accepted or deferred and expects a UTC time such as 2027-07-01T00:00:00Z", "--edit expects a list of changes as JSON", "name a complete new file with --with, or single changes with --edit", "--permissions belongs to folders that stay where they are, name them with --documents or --decided-by",
-        "name a new file with --permissions, outside of the project. It says where the folders lie, because a project may not say it", "name at least one folder with --folder SOURCE=PATH", "{} does not wait any more, or not in this selection. Start again without --after", "supply --change or --lines", "expected a number", "expected a number from 1 to 100000",
+        "name a new file with --permissions, outside of the project. It says where the folders lie, because a project may not say it", "name at least one folder with --folder SOURCE=PATH", "choose one of --take, --none and --edit", "--pairs yes belongs to folders that are named with --documents, and to two languages. For a folder of the project use kazproof settings pairs when its documents are there", "{} does not wait any more, or not in this selection. Start again without --after", "supply --change or --lines", "expected a number", "expected a number from 1 to 100000",
         "--change and --lines describe a ledger directory, a project configuration is compared with its sources", "expected one line or FIRST-LAST, not {}", "{} expects unique NAME=VALUE pairs", "--for and --permissions belong together, the permission file says what the audience may see"),
     "is an example of the program for its own check of the records": ("Readers expect data that is already deleted.", "Retention is 30 days.", "The settings keep data for 14 days.", "login required"),
 }.items() for x in found}
@@ -249,9 +251,8 @@ def has_words(text: str) -> bool:
 
 class FixedTests(unittest.TestCase):
     def test_every_fixed_sentence_of_the_program_has_words(self):
-        paths = [x.relative_to(SOURCE).as_posix() for x in sorted(SOURCE.rglob("*.py"))]
-        self.assertLessEqual({*CONSOLE, *EXPLAINING}, set(paths))
-        lacking = {path: sorted(x for x in written(path) if not has_words(x)) for path in paths if path not in CONSOLE}
+        self.assertLessEqual({*CONSOLE, *EXPLAINING}, set(PATHS))
+        lacking = {path: sorted(x for x in written(path) if not has_words(x)) for path in PATHS if path not in CONSOLE}
         self.assertEqual({k: v for k, v in lacking.items() if v}, {})
 
     def test_a_sentence_without_words_is_found(self):
@@ -360,7 +361,7 @@ class FixedTests(unittest.TestCase):
         """The window names the decision, and the program says why not, by the name of the decision."""
         text = "nobody has looked at the evidence and found that occ:kept-en-records@2 is right. Use kazproof review decide first"
         bare_, arabic = words({"result": {"refused": {"withdraw": text}}})["said"][text]
-        self.assertEqual((bare_, bare(arabic)), ("nobody has looked at the evidence and found that this statement is right. Use kazproof review decide first", "لم يقارن أحد هذه العبارة بالأدلة ويجدها صحيحة. قرر ذلك أولًا."))
+        self.assertEqual((bare_, bare(arabic)), ("nobody has looked at the evidence and found that this statement is right. Decide on the page “Review” first", "لم يقارن أحد هذه العبارة بالأدلة ويجدها صحيحة. قرر ذلك أولًا."))
         self.assertEqual(words({"withdraw": text}), {})
         by = "comparison:0a1b2c3d4e5f60718293a4b5 changed since you looked at it, by kim on 2026-12-24 18:41 UTC: Same thing. Nothing was recorded, look at it again"
         self.assertEqual(bare(sentence(by)), "غيّر «kim» هذا الاختلاف بعد أن فتحتَ هذه الصفحة، بتاريخ 2026-12-24 18:41 UTC، والسبب المكتوب: Same thing. لم يُسجَّل شيء. افتح الصفحة من جديد.")
@@ -368,6 +369,22 @@ class FixedTests(unittest.TestCase):
     def test_evidence_that_somebody_named_meanwhile_has_words_too(self):
         text = "evidence was named for claim:0a1b2c3d4e5f60718293a4b5 since you looked at it, by kim on 2026-12-24 18:41 UTC: Same thing. Nothing was recorded, look at it again"
         self.assertEqual(bare(sentence(text)), "حدّد «kim» دليلًا آخر بعد أن فتحتَ هذه الصفحة، بتاريخ 2026-12-24 18:41 UTC، والسبب المكتوب: Same thing. لم يُسجَّل شيء. افتح الصفحة من جديد.")
+
+    def test_no_sentence_sends_somebody_from_the_window_to_a_command(self):
+        """`kazproof` stays only where the window has nothing that does the same."""
+        only = {"reference", "assist run", "example show"}  # tables of a manual out of the code of a program, a model, and what the permission to execute an example names
+        said = {x for x in (*ALL, *(y for path in PATHS if path not in CONSOLE for y in written(path))) if "kazproof " in x}
+        self.assertGreater(len(said), 40)
+        self.assertEqual({x for x in said if "kazproof " in windowed(x) and not any(f"kazproof {y}" in windowed(x) for y in only)} - {"{id} is disputed. {x} Look at the evidence and use kazproof review {x}", "{} is disputed. {} Look at the evidence and use kazproof review {}"}, set())
+        for before, after in (("nothing was evaluated yet, run kazproof audit", "nothing was evaluated yet, choose “Check now” on the page “Overview”"), ("sources changed, run kazproof watch or kazproof audit first", "sources changed, choose “Check now” on the page “Overview” first"),
+                              ("Use kazproof group list", "Open the page “Corrections”"), ("Decide with kazproof review decide what that means", "Decide on the page “Review” what that means"), ("kazproof workspace status names them", "the page “Care of the project” names them"),
+                              ("that is new. kazproof baseline list shows it", "that is new. The page “Approved states” shows it"), ("Look at the evidence and use kazproof review decide or kazproof review withdraw", "Look at the evidence and decide on the page “Review” or “Withdraw the finding” on the page “Review”"),
+                              ("so kazproof reference writes it", "so kazproof reference writes it"), ("use kazproof watching", "use kazproof watching"), ("a permission file, name it with --permissions", "a permission file, give it on the page “Settings”")):
+            self.assertEqual(windowed(before), after)
+        for name in COMMANDS:
+            self.assertNotIn("kazproof", windowed(f"Use kazproof {name} now"))
+        text = "I ran kazproof watch and it was right"  # a person, who may have meant the terminal
+        self.assertEqual((words({"reason": text}), words({"error": text})["said"][text][0]), ({}, "I ran “Check now” on the page “Overview” and it was right"))
 
     def test_the_kinds_of_records_are_those_of_the_program(self):
         from kazproof.domain import records

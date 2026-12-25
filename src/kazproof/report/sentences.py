@@ -12,6 +12,9 @@ from .refused import REFUSED
 
 # What was refused, and why -------------------------------------------------------------------------------------------
 REFUSALS = {
+    # Documents in two languages
+    "by their names no further page belongs to a page in another language. Nothing was written": "لا تدل الأسماء على مستندات متقابلة أخرى بلغتين. لم يُكتب شيء.",
+    "name each folder with its whole path": "اختر كل مجلد بمساره الكامل.",
     # Causes and corrections
     "the sources were captured again after the last evaluation, run kazproof watch first": "قُرئت المستندات من جديد ولم تُقارن بعد. أعد الفحص في النظرة العامة أولًا.",
     "{x} exceeds 16 MiB": "الملف «{0}» أكبر من 16 م.ب.",
@@ -95,6 +98,8 @@ REFUSALS = {
     "the number stands {n} times in the source of the sentence": "يرد الرقم في نص الجملة أكثر من مرة، وعدد مراته: {0}",
     "the file has no claim {x}": "لا توجد العبارة «{0}» في الملف",
     "the file writes this claim in a way that has to be changed by hand": "كُتبت هذه العبارة في الملف بطريقة يجب تغييرها يدويًا",
+    # Reports
+    "no font was found that can write this report in {x}, it lacks {n} signs such as {x}. Name a TrueType font with --font": "لا يوجد على هذا الجهاز خط فيه كل حروف هذا التقرير. ثبّت خطًا كهذا. تجد الطريقة في صفحة «متطلبات KazProof».",
     # Review
     "sources, statements or rules changed since the last evaluation, run kazproof watch first": "تغيّرت المستندات أو القواعد منذ آخر فحص. أعد الفحص في النظرة العامة أولًا.",
     "sources, statements or rules changed since the last evaluation, run kazproof watch or kazproof audit first": "تغيّرت المستندات أو القواعد منذ آخر فحص. أعد الفحص في النظرة العامة أولًا.",
@@ -217,6 +222,8 @@ REFUSALS = {
     "backup is incomplete: {said}": "النسخة الاحتياطية غير مكتملة: {0}", "backup is incomplete: {x} is missing": "النسخة الاحتياطية غير مكتملة. ينقصها «{0}».", "backup manifest is damaged": "قائمة النسخة الاحتياطية تالفة.", "backup uses an unsupported schema": "كتب إصدار آخر من KazProof هذه النسخة الاحتياطية.",
     "stopped, so nothing was written": "أُوقف العمل، ولم يُكتب شيء.", "the copy belongs to project {x}": "تخص النسخة المشروع «{0}».", "the copy is not sound, nothing was saved: {said}": "النسخة غير سليمة، ولم يُحفظ شيء: {0}", "this backup belongs to project {x}": "تخص هذه النسخة الاحتياطية المشروع «{0}».",
     "{x} already exists, choose a new directory": "يوجد «{0}» من قبل. اختر مجلدًا جديدًا.", "found no archive.json, export.json or claims.jsonl in the archive": "لا يوجد في هذا المكان تدقيق سابق يستطيع KazProof قراءته.",
+    "this project holds other data than the export, which only goes on from the same history. Put the project file into a new folder, start it there and import the export into that one":
+        "في هذا المشروع بيانات أخرى غير التي في ملف التبادل، ولا يُستورد الملف إلا إذا كان يكمل السجل نفسه. انسخ ملف المشروع إلى مجلد جديد، وابدأ المشروع هناك، ثم استورد الملف فيه.",
     "the export belongs to project {x}, this workspace is {x}": "تخص هذه الملفات المشروع «{0}»، وهذا المشروع هو «{1}».", "some documents may not be read any more since this began, so its results are not kept. Start it again": "لم تعد قراءة بعض المستندات مسموحة منذ بدأ العمل، فلم تُحفظ نتائجه. ابدأ من جديد.",
     "cannot open the workspace database: {said}": "تعذّر فتح بيانات هذا المشروع: {0}", "history is damaged, restore a backup: {said}": "سجل المشروع تالف. استعد نسخة احتياطية. السبب: {0}",
     # The window itself
@@ -227,9 +234,10 @@ REFUSALS = {
     "{x} is no name": "لا يمكن أن يكون «{0}» اسمًا.",
     "choose the folder with its whole path on this computer": "اختر المجلد بمساره الكامل على هذا الجهاز.",
     "there is no such folder": "هذا المجلد غير موجود.",
-    "this cannot be the name of a folder": "لا يمكن أن يكون هذا اسم مجلد.",
+    "this cannot be the name of a file": "لا يمكن استخدام هذا الاسم لملف.", "this cannot be the name of a folder": "لا يمكن أن يكون هذا اسم مجلد.",
     "nothing was checked yet, so there is nothing to freeze": "لم يُفحص شيء بعد، فلا شيء يمكن تجميده.",
     "say who you are first. The history keeps the name, and nobody approves or verifies the own work": "اكتب اسمك أولًا. يحفظ السجل الاسم، ولا يوافق أحد على عمله أو يتحقق منه.",
+    "no agreement waits for a person": "لا يوجد اتفاق ينتظر أحدًا.",
     "say who you are first, the history keeps the name with every answer": "اكتب اسمك أولًا. يحفظ السجل الاسم مع كل إجابة.",
     "nothing was installed. Accept the terms of the program first, nobody can do that for you": "لم يُثبَّت شيء. وافق أولًا على شروط البرنامج بنفسك.",
     "{x} is not there after the installation ({x})": "لم يُعثر على {0} بعد التثبيت.",
@@ -284,6 +292,7 @@ REFUSALS = {
 
 # Reasons that the program writes into the history and beside findings -------------------------------------------------
 REASONS = {
+    "What decides between two languages": "أُعيد النظر في اللغتين مقارنةً بالمستند المرجعي",
     "Evaluated at {day}": "قُيّمت المستندات على أساس {0}", "Compared at {day}": "قورنت المستندات على أساس {0}", "Configured sources": "مصادر المشروع",
     "Read {n} pages of {name}": "قُرئت صفحات من المصدر «{1}»، وعددها: {0}", "Editions of {name}": "نسخ المصدر «{0}»", "Captured {name}": "قُرئ المصدر «{0}»", "Captured {name} with the permissions {at}": "قُرئ المصدر «{0}» حسب ملف الأذونات {1}", "{name} could not be read": "تعذّرت قراءة المصدر «{0}»",
     "Exceptions that ended before {day}": "استثناءات انتهت قبل {0}", "Statements that nobody makes any more": "عبارات لم تعد في أي مستند", "Statements about {x}": "عبارات عن {0}", "Pages of {name}": "صفحات {0}", "Pages that are no longer compared": "صفحات لم تعد تُقارن",

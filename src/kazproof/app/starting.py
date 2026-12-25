@@ -15,14 +15,15 @@ import unicodedata
 from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import canonical, utc_text
 from ..extract.documents import FOREIGN, PAGES, TRANSCRIBERS
+from ..extract.rewrite import written
 from ..permissions import apart, ending, parse_permissions
 from ..project import Project, load_project, parse_project
-from ..sources import local, select
+from ..sources import local, naming, select
 from ..sources.files import is_link
 from ..sources.manifest import media_type
 from ..storage.blobs import write_atomic
 from ..storage.store import Clock, system_clock
-from . import sample, workspace
+from . import pairs, sample, workspace
 from .outcome import Outcome, count, quoted
 
 FILE = "project.toml"
@@ -51,6 +52,13 @@ TERMS = """
 # [[terms]]
 # id = "parcel"
 # names = {{ {names} }}
+"""
+VERSIONS = """
+# Pages that are versions of each other. Each one is compared with its original, sentence by sentence. {lang} stands for the language.
+"""
+APART = """
+# No page is the version of another one in another language, so nothing compares them as such.
+translations = []
 """
 SAMPLES = {"en": '["parcel", "parcels"]', "ar": '["طرد", "طرود"]'}
 PERMISSIONS = """# Which folders KazProof may read for the project {name}. It never writes there.
@@ -193,7 +201,7 @@ def counted(path: Path, most: int = 20_000, seconds: float = 2.0) -> dict[str, A
     while pending:
         try:
             with os.scandir(folder := pending.pop()) as listing:
-                within = {x.casefold() for x in folder.relative_to(path).parts}
+                within = folder.relative_to(path).as_posix()
                 for item in listing:
                     info = item.stat(follow_symlinks=False)
                     if stat.S_ISDIR(info.st_mode) and not is_link(info) and not select.ignored_directory(item.name, ()):
@@ -202,7 +210,7 @@ def counted(path: Path, most: int = 20_000, seconds: float = 2.0) -> dict[str, A
                         kind = media_type(item.name)
                         told["documents" if kind in PAGES or kind in TRANSCRIBERS else "foreign" if kind in FOREIGN else "other"] += 1
                         if kind in PAGES or kind in TRANSCRIBERS:
-                            found |= {x for x in SAMPLES if x in within or x in item.name.casefold().split(".")[1:-1]}  # As in the patterns of a new project.
+                            found |= {x for x in SAMPLES if x not in found and any(s.sure for s in naming.slots(f"{within}/{item.name}".removeprefix("./"), x))}  # As the patterns of a new project are made.
                     if sum(told.values()) >= most or time.monotonic() > until:
                         return result(True)
         except OSError:
@@ -234,10 +242,14 @@ def _new(place: Path) -> Obstacle | None:
 
 
 def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...] = (), governing: bool = False, documents: Sequence[Place] = (), deciding: Sequence[Place] = (), permissions: Path | None = None,
-            example: bool = False, dry_run: bool = False, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
-    """Make the folder with its project file, a place for the documents and an empty workspace. Folders in `documents` and `deciding` stay where they are, and a permission file says where."""
+            pair: bool | None = None, example: bool = False, dry_run: bool = False, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
+    """Make the folder with its project file, a place for the documents and an empty workspace. Folders in `documents` and `deciding` stay where they are, and a permission file says where.
+
+    `pair` is the answer of a person: the pages that belong together by their names are compared with each other, or none are. Without an answer they are only named."""
     place, named = _straight(folder), [*documents, *deciding]
-    if example and (named or languages or governing):
+    if pair and not (documents and len(languages) > 1):
+        raise InvalidInput("--pairs yes belongs to folders that are named with --documents, and to two languages. For a folder of the project use kazproof settings pairs when its documents are there")
+    if example and (named or languages or governing or pair is not None):
         raise InvalidInput("the example brings its own documents and languages, name nothing else for it")
     if bool(named) != (permissions is not None):
         raise InvalidInput("name a new file with --permissions, outside of the project. It says where the folders lie, because a project may not say it" if named else "--permissions belongs to folders that stay where they are, name them with --documents or --decided-by")
@@ -259,9 +271,19 @@ def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...]
         apart(permissions, place)
         allowed = PERMISSIONS.format(name=canonical(name)) + "".join(_folder(ident, reached(x.path)) for ident, x in sources if x)
         _readable(replace(project, permissions=parse_permissions(allowed.encode("utf-8"), name, place)), clock)
-    told = {"project": project.project, "folder": folder.name, "sources": [s.id for s in project.sources], "outside": [ident for ident, x in sources if x], "dry_run": dry_run}
+    found, seen = _matched(name, languages, moment, sources, place)
+    if named and len(languages) > 1:
+        if pair and not found.rows:
+            raise InvalidInput(f"by their names pages belong together only if {seen['first']} is the main language. Name --language {seen['first']} first" if seen["first"] else "no page belongs to a page in another language by its name. Leave out --pairs, and describe them later with kazproof settings pairs or [[translations]]")
+        text = _project(name, tuple(languages), moment, sources, found.locales, found.rows if pair else [], apart=pair is False)
+        project = parse_project(text.encode("utf-8"), place)
+    elif pair is False:
+        text = _project(name, tuple(languages) or ("en",), moment, sources, apart=True)
+        project = parse_project(text.encode("utf-8"), place)
+    told = {"project": project.project, "folder": folder.name, "sources": [s.id for s in project.sources], "outside": [ident for ident, x in sources if x], "dry_run": dry_run, "pairs": {**seen, "found": bool(found.rows), "taken": bool(pair)}}
+    about = [*_tongues(sources, languages), *_paired(told["pairs"], pair, languages, f"{_command('settings pairs', folder)}{_allowed(permissions)}", bool(named))]
     if dry_run:
-        return Outcome("new", told, [f"Would make {folder.name} with a project file and an empty workspace. Nothing was written.", *_reading(sources)])
+        return Outcome("new", told, [f"Would make {folder.name} with a project file and an empty workspace. Nothing was written.", *_reading(sources), *about])
     if permissions is not None:
         permissions.parent.mkdir(parents=True, exist_ok=True)
         _write(permissions, allowed)
@@ -281,7 +303,31 @@ def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...]
             permissions.unlink(missing_ok=True)  # It allows something for a project that does not exist.
         raise
     workspace.init(place / FILE, actor=actor, clock=clock)
-    return Outcome("new", told, _next(folder, sources, languages, governing, permissions, example))
+    return Outcome("new", told, [*_next(folder, sources, languages, governing, permissions, example), *about])
+
+
+def _matched(name: str, languages: Sequence[str], moment: str, sources: Sequence[tuple[str, Place | None]], base: Path) -> tuple[naming.Found, dict[str, Any]]:
+    """The pages of the named folders by their names, what belongs together, and how many pages that covers."""
+    names = pairs.Names()
+    if len(languages) < 2 or not any(x for _, x in sources):
+        return naming.Found(), {"declared": False, "languages": [], "rows": [], "more": [], "unknown": [], "first": ""}
+    project = parse_project(_project(name, tuple(languages), moment, sources).encode("utf-8"), base)
+    places = {ident: found for ident, x in sources if x and isinstance(found := reached(x.path), Path)}
+    for source in project.sources:
+        if source.id in places:
+            names.pages[source.id], whole = pairs.names_in(replace(source, root=places[source.id]))
+            names.more += [] if whole else [source.id]
+    found = pairs.proposed(project, names)
+    seen = pairs.told(parse_project(_project(name, tuple(languages), moment, sources, found.locales, found.rows).encode("utf-8"), base), names)
+    return found, {**seen, "first": "" if found.rows else pairs.better_first(project, names)}
+
+
+def paired(documents: Sequence[Place], deciding: Sequence[Place], languages: Sequence[str]) -> dict[str, Any]:
+    """The same that `kazproof new --dry-run` tells about pages in two languages, before there is a place for the new folder."""
+    if found := obstacles([x.path for x in (*documents, *deciding)]):
+        raise InvalidInput(str(found[0]))
+    found, seen = _matched(UNNAMED, languages, canonical(utc_text(system_clock())), [*_sources("documents", documents, True), *_sources("governing", deciding, False)], Path.cwd())
+    return {**seen, "found": bool(found.rows)}
 
 
 def _write(path: Path, content: str) -> None:
@@ -300,11 +346,43 @@ def _sources(name: str, given: Sequence[Place], here: bool) -> list[tuple[str, P
     return [(name if n == 1 else f"{name}-{n}", x) for n, x in enumerate(given, 1)] or ([(name, None)] if here else [])
 
 
-def _project(name: str, languages: tuple[str, ...], moment: str, sources: Sequence[tuple[str, Place | None]]) -> str:
+def _allowed(permissions: Path | None) -> str:
+    return f" --permissions {quoted(permissions)}" if permissions else ""
+
+
+def _tongues(sources: Iterable[tuple[str, Place | None]], languages: Sequence[str]) -> list[str]:
+    """A folder can say by its own name in which language everything in it is. That is a hint for the person who names it."""
+    return [f"{x.path.name} looks like a folder in {tag}. If everything in it is, write {tag}={x.path}" for _, x in sources if x and not x.language and len(languages) > 1 and (tag := naming.language_of_folder(x.path.absolute().parts, languages)) in languages[1:]]
+
+
+def _paired(seen: Mapping[str, Any], pair: bool | None, languages: Sequence[str], command: str, looked: bool) -> list[str]:
+    """What the names tell about versions of one page. Nothing is compared as such before somebody said yes."""
+    if len(languages) < 2 or not looked and pair is None:
+        return []
+    if pair is False:
+        return ["", "No page is compared with a page in another language, as you said. Change it with kazproof settings pairs"]
+    lines = ["", *(pairs.lines_of(seen["languages"], seen["rows"]) or [f"By their names all pages are in {languages[0]}"])]
+    if seen["more"]:
+        lines.append(f"Not every name was read in {', '.join(seen['more'])}, so there can be more")
+    if pair:
+        return [*lines, "Each of these pairs is compared, sentence by sentence"]
+    if seen["found"]:
+        return [*lines, "They are not compared with each other yet, because names are only a hint. If they belong together, add --pairs yes, or say it later with:", f"   {command} --take"]
+    if seen["first"]:
+        return [*lines, f"By their names they belong together if {seen['first']} is the main language, because a page without a sign counts as {languages[0]} now. Name --language {seen['first']} first"]
+    return [*lines, "By their names no page belongs to a page in another language, so they are not compared with each other"]
+
+
+def _patterns(tag: str, more: Iterable[str]) -> str:
+    return f"{tag} = {written(list(dict.fromkeys([*pairs.usual(tag), *more])))}"
+
+
+def _project(name: str, languages: tuple[str, ...], moment: str, sources: Sequence[tuple[str, Place | None]], locales: Mapping[str, Mapping[str, Sequence[str]]] | None = None, rows: Sequence[Mapping[str, Any]] = (), *, apart: bool = False) -> str:
+    """`locales` holds what the names in a folder tell besides `ar`, and `rows` the pages that belong together."""
     more = languages[1:]
-    places = "# Pages are in the first language. These are in another one.\nlocales = { " + ", ".join(f'{x} = ["**/{x}/**", "**/*.{x}.*"]' for x in more) + " }\n" if more else ""
-    text, told = HEAD.format(name=canonical(name), languages=canonical(list(languages)), moment=moment), ""
+    text, told = HEAD.format(name=canonical(name), languages=canonical(list(languages)), moment=moment) + (APART if apart else ""), ""
     for ident, place in sources:
+        places = "# Pages are in the first language. These are in another one.\nlocales = { " + ", ".join(_patterns(x, (locales or {}).get(ident, {}).get(x, ())) for x in more) + " }\n" if more else ""
         decides = ident.startswith("governing")
         about = (DECIDING if decides else DOCUMENTS) + (OUTSIDE if place else "")
         text += ("\n" + about if about != told else "") + f'\n[[sources]]\nid = "{ident}"\nkind = "files"\n' + ("elsewhere = true" if place else f'root = "{ident}"') + "\n"
@@ -313,6 +391,8 @@ def _project(name: str, languages: tuple[str, ...], moment: str, sources: Sequen
         told = about
     if authority := [x for x, _ in sources if x.startswith("governing")]:
         text += RULE.format(authority=canonical(authority), targets=canonical([x for x, _ in sources if x not in authority]))
+    if rows:
+        text += VERSIONS + "\n".join("[[translations]]\n" + "".join(f"{k} = {written(v)}\n" for k, v in row.items()) for row in rows)
     return text + (TERMS.format(names=", ".join(x + " = " + SAMPLES.get(x, '["…"]') for x in languages)) if more else "")
 
 
@@ -333,7 +413,7 @@ def _reading(sources: Iterable[tuple[str, Place | None]]) -> list[str]:
 
 
 def _next(folder: Path, sources: Sequence[tuple[str, Place | None]], languages: tuple[str, ...], governing: bool, permissions: Path | None, example: bool) -> list[str]:
-    more, allowed = languages[1:], f" --permissions {quoted(permissions)}" if permissions else ""
+    more, allowed = languages[1:], _allowed(permissions)
     lines = [f"Made {folder.name} with " + ("an invented library and its project file." if example else "a project file." if all(x for _, x in sources) else "a project file and a folder for the documents."), ""]
     steps = []
     if not example and (here := [ident for ident, x in sources if x is None]):

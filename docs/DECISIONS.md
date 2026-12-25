@@ -571,6 +571,20 @@ Applies to S13. Adds to D035 and D054.
 
 Applies to S13. Adds to D027, D030 and D054.
 
+## D057 · Two languages find each other by their names, and a person agrees · initial design
+
+25 December 2026. A trial with 60 invented pages in English and Arabic had 6 planted mistakes. Without a description of the versions 2 of them were never seen, and nothing said so. The description was a block of TOML that the person had to paste.
+
+- **Names propose, and a person decides.** D019 says that nothing is paired on a guess, and that holds. KazProof looks at the names, shows how many documents have a counterpart, some examples and what is left over, and waits for a yes. The numbers are not made from the guess: the finished description is applied to the same names, so they are the numbers of the later check.
+- **A no is an answer too.** `translations = []` keeps it. Without any answer, the overview, `status` and `audit` say that the languages are not compared.
+- **Letters at the end of a name need their counterpart.** `x_ar` is an Arabic page only if `x` or `x_en` is there. A folder or an ending of its own, such as `Arabic/` or `.ar.`, tells the language alone, and then the page is also read in it.
+- **A difference between two languages blames neither page.** The comparison starts at the original because it has to start somewhere. Only a document that decides can tell which page is right, and only if one of the two passages was compared with it and it speaks of the very thing that differs. If a sentence holds two amounts and the document knows one of them, it says nothing about the other. Then the finding names the page to correct and that document, and it belongs to whoever writes that page. It is weighed again with every check, because the document that decides can change alone.
+- **Agreement is no lack of evidence, and no evidence yet.** Of 104 statements that counted as without evidence, 31 said the same as a document that decides and 9 differed from it. They are counted apart now. A person still confirms that both speak of the same thing (D014), and one answer can do that for all of them that stand in the list. A statement that agrees with one document that decides and differs from another one is left out. Counting them as proven without a person was refused, because equal words do not prove an equal subject.
+- **A short page in another script is told as well.** Fewer than 20 letters were too little to tell. That holds for Latin names, which stand in Arabic texts. A page with Arabic letters only is never English, and one with mostly Arabic letters is doubted if nobody wrote its language down.
+- **A document is missing only if it is nowhere.** One folder can hold `ar/x`, `y_ar` and `z (Arabic)`. The first line of an entry that leads to a file that exists counts, and a page that is read in another language is no original.
+
+Applies to S13. Adds to D014, D019 and D046.
+
 ## D058 · Whom a page leaves out says whom it means · initial design
 
 25 December 2026. Three pages were misread by the rule for a narrower group (D052). One of them hid a contradiction.

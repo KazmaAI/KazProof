@@ -1,0 +1,15 @@
+{
+ "pairs.title": "{first} and {second}",
+ "pairs.all": "Documents ({language})",
+ "pairs.both": "With a counterpart ({language})",
+ "pairs.without": "Without a counterpart ({language})",
+ "pairs.alone": "Left over ({language})",
+ "pairs.examples": "Examples",
+ "pairs.without.show": "Documents without a counterpart ({language})",
+ "pairs.alone.show": "Documents that are left over ({language})",
+ "pairs.more": "Not listed here: {count}",
+ "pairs.large": "A folder is very large, so not every name was read. There can be more documents that belong together.",
+ "pairs.unknown": "The names in these folders are not known: {names}. Allow KazProof to read them, or check the project first.",
+ "pairs.layouts": "Names that KazProof recognizes",
+ "pairs.layouts.folders": "Two folders with the same names in them are recognized too, one for each language."
+}

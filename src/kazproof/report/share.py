@@ -179,7 +179,7 @@ class Export:
         places = {p.id: p for p in rows.places}
         shared = Shared(audience=self.rule.audience, hidden=tuple(x for x in DETAILS if x not in self.show))
         return verify(counted(only(
-            rows, "engine release moment complete selection left_out", project=self.rule.title, baseline=self.state(rows.baseline), since=self.state(rows.since), findings=tuple(self.finding(f, places) for f in rows.findings),
+            rows, "engine release moment complete waiting selection left_out", project=self.rule.title, baseline=self.state(rows.baseline), since=self.state(rows.since), findings=tuple(self.finding(f, places) for f in rows.findings),
             places=tuple(self.place(p, places) for p in rows.places), answers=tuple(map(self.answer, rows.answers)), proofs=tuple(map(self.proof, rows.proofs)), open=tuple(map(self.open, rows.open)), causes=tuple(map(self.cause, rows.causes)),
             sources=tuple(map(self.source, rows.sources)), shared=shared, shown_to=(), name="", totals=())))  # The names of groups inside are nothing for others, and `title` of the permission names the project.
 

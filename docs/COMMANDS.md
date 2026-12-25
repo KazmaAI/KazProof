@@ -23,7 +23,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 - `fix`: [list](#kazproof-fix-list), [show](#kazproof-fix-show), [propose](#kazproof-fix-propose), [approve](#kazproof-fix-approve), [reject](#kazproof-fix-reject), [applied](#kazproof-fix-applied), [verify](#kazproof-fix-verify)
 - `baseline`: [freeze](#kazproof-baseline-freeze), [verify](#kazproof-baseline-verify), [compare](#kazproof-baseline-compare), [list](#kazproof-baseline-list), [promote](#kazproof-baseline-promote), [rollback](#kazproof-baseline-rollback)
 - `change`: [check](#kazproof-change-check), [comment](#kazproof-change-comment)
-- `settings`: [show](#kazproof-settings-show), [change](#kazproof-settings-change)
+- `settings`: [show](#kazproof-settings-show), [change](#kazproof-settings-change), [pairs](#kazproof-settings-pairs)
 - `agent`: [serve](#kazproof-agent-serve), [skill](#kazproof-agent-skill), [prompt install](#kazproof-agent-prompt-install), [prompt work](#kazproof-agent-prompt-work)
 - `setup`: [show](#kazproof-setup-show), [add](#kazproof-setup-add), [remove](#kazproof-setup-remove)
 
@@ -135,7 +135,7 @@ kazproof compare LEFT [RIGHT] [--json] [--rule RULE] [--relation VALUE…] [--no
 Make a folder with a project file for a first check
 
 ```sh
-kazproof new FOLDER [--json] [--governing] [--documents PATH…] [--decided-by PATH…] [--permissions FILE] [--language TAG…] [--name NAME] [--example] [--dry-run] [--actor NAME]
+kazproof new FOLDER [--json] [--governing] [--documents PATH…] [--decided-by PATH…] [--permissions FILE] [--language TAG…] [--pairs VALUE] [--name NAME] [--example] [--dry-run] [--actor NAME]
 ```
 
 | Argument or option | Meaning | Default |
@@ -146,6 +146,7 @@ kazproof new FOLDER [--json] [--governing] [--documents PATH…] [--decided-by P
 | `--decided-by` | The same for a folder with documents that decide what is right, such as a policy, repeatable | none |
 | `--permissions` | A new permission file outside of the project, which says where `--documents` and `--decided-by` lie. Later commands need it | none |
 | `--language` | Language of the documents such as en or ar, the main one first, repeatable | none |
+| `--pairs` | Yes compares pages in two languages that belong together by their names, no says that none do. Without it `--dry-run` shows which ones they are, and nothing pairs them. Allowed: `yes`, `no` | none |
 | `--name` | Name of the project, otherwise made from the name of the folder | none |
 | `--example` | Fill the folder with an invented library, to try everything without documents of your own | off |
 | `--dry-run` | Check everything and say what would be made, without writing | off |
@@ -246,13 +247,14 @@ kazproof workspace upgrade CONFIG [--state-dir PATH] [--json]
 Write a verified copy to a new directory
 
 ```sh
-kazproof workspace backup CONFIG TARGET [--state-dir PATH] [--json]
+kazproof workspace backup CONFIG TARGET [--state-dir PATH] [--json] [--permissions FILE]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `TARGET` | New directory for the copy | required |
+| `--permissions` | Says where folders outside of the project lie, so that nothing is written among their documents. The file lies outside of the project | none |
 
 ## kazproof workspace restore
 
@@ -435,7 +437,7 @@ kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source 
 | `--source` | Only statements in this source | none |
 | `--path` | Only statements on this page | none |
 | `--disposition` | Only statements of this kind. Allowed: `checkable`, `procedure`, `narrative`, `example`, `unclassified` | none |
-| `--lacking` | Only statements that kept the last check incomplete. evidence: they need some and had none. proof: their evidence does not show enough. Allowed: `evidence`, `proof` | none |
+| `--lacking` | Only statements that kept the last check incomplete. evidence: they need some, and nothing was found that speaks of them. agrees: a document that decides says the same, and nobody confirmed it. proof: their evidence does not show enough. Allowed: `evidence`, `proof`, `agrees` | none |
 | `--find` | Only statements with these words. Case, vowel marks and the forms of a letter do not matter | none |
 | `--limit` | Show at most this many rows, 1 to 500. Default is all of them |  |
 | `--skip` | Number of rows to leave out before them | `0` |
@@ -1547,13 +1549,14 @@ kazproof import CONFIG ARCHIVE [--state-dir PATH] [--json] [--map NAME=SOURCE…
 Write all history and content to one portable ZIP file
 
 ```sh
-kazproof export CONFIG TARGET [--state-dir PATH] [--json]
+kazproof export CONFIG TARGET [--state-dir PATH] [--json] [--permissions FILE]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `TARGET` | New ZIP file | required |
+| `--permissions` | Says where folders outside of the project lie, so that nothing is written among their documents. The file lies outside of the project | none |
 
 ## kazproof settings show
 
@@ -1584,6 +1587,24 @@ kazproof settings change CONFIG [--json] [--with FILE] [--edit JSON] [--was DIGE
 | `--edit` | Single changes as a list, such as [{"at": "terms[0]", "remove": true}]. The others have "to" with a new value or "add" with a new row | none |
 | `--was` | Only if the file still has this digest, which settings show tells with `--json` | none |
 | `--dry-run` | Check the change and say what it means, without writing | off |
+
+## kazproof settings pairs
+
+Show which pages are compared with their version in another language, and which ones belong together by the names of their files
+
+```sh
+kazproof settings pairs CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--take] [--none] [--edit JSON] [--was DIGEST] [--dry-run]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--permissions` | Says where the folders outside of the project lie. The file lies outside of the project | none |
+| `--take` | Compare the pages with each other that belong together by their names. This changes the project file | off |
+| `--none` | Say that no page is the version of another one. This changes the project file too | off |
+| `--edit` | Show what a change would cover, without writing. The form is the one of settings change | none |
+| `--was` | Only if the project file still has this digest | none |
+| `--dry-run` | With `--take` or `--none`, check everything without writing | off |
 
 ## kazproof agent serve
 

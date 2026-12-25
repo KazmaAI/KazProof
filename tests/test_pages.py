@@ -22,7 +22,7 @@ from kazproof.compare.catalogs import compare_catalogs
 from kazproof.domain import records as r
 from kazproof.evidence.comparisons import IMPACT
 from kazproof.extract.catalogs import Message, Messages
-from kazproof.report import board, document as d, html, markdown, pages, texts, view
+from kazproof.report import advice, board, document as d, html, markdown, pages, texts, view
 from kazproof.report.compose import Composer, anchor
 from kazproof.report.machine import visible
 from kazproof.report.select import select
@@ -472,7 +472,7 @@ class WordTests(unittest.TestCase):
         for column, language in enumerate(texts.LANGUAGES):
             shown = {k: v for file in folder.glob(f"*.{language}.json") for k, v in json.loads(file.read_text(encoding="utf-8")).items()}
             page = {x: shown[f"{x}.title"] for x in ("review", "correct", "approve", "reports")}
-            wanted = {**{k: [v] for k, v in page.items()}, "check": [shown["results.check"], shown["results.title"]]}
+            wanted = {**{k: [v] for k, v in page.items()}, "care": [shown["approve.care"]], "settings": [shown["reports.set.title"]], "needs": [shown["needs.title"]], "new": [shown["start.new"]], "check": [shown["results.check"], shown["results.title"]]}
             quoted = lambda text: re.findall("“(.+?)”|«(.+?)»", text)  # noqa: E731
             self.assertEqual({k: ["".join(x) for x in quoted(v[column])] for k, v in texts.VALUES["window"].items()}, wanted)
             self.assertEqual(["".join(x) for x in quoted(texts.TEXTS["waits window"][column])], [page["review"], page["correct"]])
@@ -485,6 +485,22 @@ class WordTests(unittest.TestCase):
             found = re.findall(r"`kazproof [a-z ]+`(.{0,20})", page)
             self.assertGreater(len(found), 4)
             self.assertEqual({x[:len(said)] for x in found}, {said})
+
+    def test_a_stored_reason_with_a_command_names_the_page_too(self):
+        """Such reasons were stored by earlier versions, and a person can write one."""
+        report = invented.report(48)
+        first = next(f for f in report.findings if f.outstanding)
+        report = replace(report, findings=tuple(replace(f, reason="Look again with kazproof review decide, then run kazproof fix show") if f.id == first.id else f for f in report.findings))
+        for language, said in (("en", "(in the window: the page “Review”, the page “Corrections”)"), ("ar", "(في النافذة: صفحة «المراجعة»، صفحة «التصحيحات»)")):
+            page = pages.markdown(report, (language,))[f"report.{language}.md"].translate({0x2068: None, 0x2069: None})
+            self.assertIn(said, page)
+
+    def test_every_button_that_a_sentence_names_is_there(self):
+        folder, own = ROOT / "src/kazproof/interfaces/window/web/texts", {"check": "results", "review": "review", "correct": "correct", "approve": "approve", "care": "approve", "reports": "reports", "new": "start", "settings": "reports"}
+        for command, (page, button) in advice.COMMANDS.items():
+            with self.subTest(command):
+                self.assertIn(page, texts.VALUES["window"])
+                self.assertIn(button, {"", *json.loads((folder / f"{own[page]}.en.json").read_text(encoding="utf-8")).values()})
 
     def test_every_value_has_a_name(self):
         for group, values in (("owner", r.OWNERS), ("severity", r.SEVERITIES), ("status", r.STATUSES), ("question", r.QUESTIONS), ("role", r.QUESTIONS), ("since", view.SINCE), ("work", upcoming.KINDS), ("side", (board.REVIEW,)), ("kept", ("audit", *LABELS)), ("kept standing", ("current", "expired", "superseded", "revoked")), ("open", view.OPEN_KINDS), ("settles", view.OPEN_KINDS), ("action", r.OWNERS)):

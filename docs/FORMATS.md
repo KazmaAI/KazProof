@@ -65,7 +65,7 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 | `revision` | Branch, tag or commit of a `git` source. Only committed content is read | `HEAD` |
 | `max_file_bytes` | Larger files become a gap | 20 MiB |
 | `address`, `start`, `max_pages`, `max_age_days` | Only for the kind `live`, see [below](#published-sites-and-permissions) | |
-| `language`, `locales` | Language of the source, and patterns per language, such as `{ ar = ["**/ar/**"] }`. If nothing names the language of a page and most of its letters belong to another script, the page has a gap `language` | first project language |
+| `language`, `locales` | Language of the source, and patterns per language, such as `{ ar = ["**/ar/**"] }`. If nothing names the language of a page and most of its letters belong to another script, the page has a gap `language`. For Arabic it needs at least 20 letters, because Latin names stand in Arabic texts too. A page without a single letter of its language or of the Latin script has it always, however short it is | first project language |
 | `scope`, `effective_from`, `effective_to` | Applicability inherited by everything in the source | unknown |
 | `approval`, `owner`, `readers` | Approval state, responsible person or team, and the people and groups who may read it, see [results for others](#results-for-others) | unstated, none, everybody |
 | `scopes`, `accept_hidden`, `relist_days`, `max_age_days` | Only for the kind `feed`, see [below](#connected-systems) | |
@@ -369,13 +369,19 @@ reason = "Only for the support team"
 | `versions` | The source with the versions | the same source |
 | `original` | Language of the originals | first project language |
 | `languages` | Languages that need a version | all others of the project |
-| `pages`, `catalogs` | Tables with `from` and `to`, at least one of both keys. `{lang}` is a language, `{page}` a path with any number of folders, every other name one part of a path. Both sides use the same names. The first line that fits decides. A catalog that holds the original texts itself, such as XLIFF or gettext, only needs `to` | required |
-| `names` | How paths write a language, such as `pt-BR = "br"` | the language itself |
+| `pages`, `catalogs` | Tables with `from` and `to`, at least one of both keys. `{lang}` is a language, `{page}` a path with any number of folders, every other name one part of a path. Both sides use the same names. They may be the same path if `versions` is a source of its own, such as `{page}.md` in a folder for each language. The first line that fits decides, unless only a later one leads to a file that exists. A page that is read in another language of the project is no original. A catalog that holds the original texts itself, such as XLIFF or gettext, only needs `to` | required |
+| `names` | How paths write a language, such as `pt-BR = "br"` or `ar = "Arabic"` | the language itself |
 | `fallback` | Language that readers get if a page or the texts of the program are missing, such as `fr = "en"` | none, so a missing page is a gap |
 | `labels` | Tables with `source` and `path`, the catalogs of the program that the pages describe. Names of folders from `from` can be used in the path, so that each edition is compared with its own release | none |
 | `variables` | Expressions and what the generator puts in their place | none |
 | `base`, `content` | The same as for [sites](#sites), for versions that are captured web pages | `/`, the main element |
 | `review` | `true` if no version counts as proven before a person has confirmed it | `false` |
+
+`translations = []` says that no page is the version of another one. Without the key nobody has said anything, and `audit` and `status` tell which languages are not compared.
+
+`kazproof settings pairs CONFIG --json` returns `now` (what the file covers), `found` (what the names tell besides, or null) and `first` (the language that would have to be the main one for the names to fit). `now` and `found` have `languages`, one row for each further language with `originals`, `pages`, `paired`, `without`, `alone`, and examples in `lacking` and `extra`, and `rows`, one for each entry and language with `examples`. `found` also has the entries in `translations`, and in `edits` the changes as `settings change --edit` takes them. With `--edit` a change is only measured: `tried` has the same fields, and its `edits` also hold the patterns that let a source read the versions in their language. `kazproof new --json` has the same under `pairs`.
+
+A difference in `kazproof translations --json` has `settles` if a document that decides was compared with one of the two passages and speaks of what differs: a sentence that names the page to correct. `kazproof review show --json` has the same for a finding between two languages in `deciding`: `original` and `version` are `fits`, `differs` or empty, `right` is `original`, `version`, `neither` or empty, and `governing` names the places that decide.
 
 `[[translations.exceptions]]` has an `id`, a `reason` and at least one of `headings`, `texts` and `kinds`. `pages` and `languages` limit it further. The kinds are the last part of the type of a finding, such as `section` in `translation/section`. An exception that covers nothing is reported.
 
@@ -439,12 +445,14 @@ Results that rest on an earlier capture of a site have `not_read` with its sourc
 | --- | --- |
 | `check`, `before` | The last check that reached its end, and the one before it. `null` if there is none |
 | `interrupted` | Work that did not reach its end. `under_way` says that another program still does it |
-| `complete` | `true` only if everything was read and no question is open. It never says that the documents are right |
+| `complete` | `true` only if no question is open in what was checked. It never says that the documents are right |
+| `reach` | How far the check came, decided in one place for every command, page and report: `complete`, `waiting` if every question has an answer but there are documents that nobody has read yet, `partial` if something is open, or empty before the first check |
 | `waiting` | What waits for a person, counted by kind of work, severity and relation. `decide` counts what nobody has decided yet, `correct` the findings that somebody confirmed and that wait for their correction, `corrected` those that the last check found no more and that nobody has verified |
 | `since` | Files and points that came, changed or went between the two checks |
 | `files`, `unread`, `listed` | Files by state, how many were not read or only in part, and the first of them with the reason |
 | `never_read` | Sources from which no statement was taken |
 | `earlier` | How many findings came from an earlier audit, whatever their state is now |
+| `languages` | Whether pages in several languages are compared with each other: `declared`, `apart` for `translations = []`, and in `pairs` one row for each further language with `originals`, `pages`, `paired`, `without` and `alone`. `null` if the pages are in one language |
 | `outdated` | What was decided or changed since the last check |
 | `now` | With `--now`: files that differ from the last capture, and sources that were not asked |
 | `next` | The next step: `add`, `check`, `continue`, `wait`, `review`, `correct`, `documents` or `report` |
@@ -532,7 +540,7 @@ A finding with several places has the state that needs somebody most, in the ord
 
 ## Portable export, schema 1
 
-`kazproof export` writes one ZIP file with every revision in the order it was written, the event log, finished runs, all needed content and `export.json` with sizes and digests. Equal states give identical bytes. `kazproof import` loads it into a fresh workspace of the same project and keeps every ID and revision. The original event log is stored as content, and the new workspace records its own import event. Use `workspace backup` to keep the event chain itself.
+`kazproof export` writes one ZIP file with every revision in the order it was written, the event log, finished runs, all needed content and `export.json` with sizes and digests. Equal states give identical bytes. `kazproof import` loads it into a fresh workspace of the same project and keeps every ID and revision. The original event log is stored as content, and the new workspace records its own import event. Use `workspace backup` to keep the event chain itself. The file is refused in a folder that is read as a source, because its text would become a document. Only the permission file says where a folder outside of the project lies, so name it with `--permissions`. The same holds for `workspace backup`. An export only goes into a project with the same history or with none, and `--dry-run` says so too. In the window, **Make an exchange file** in the care of the project writes it.
 
 ## Statements read from pages
 
@@ -566,6 +574,8 @@ A claim is identified by its text, context and scope. The same sentence under an
 A page with a `document_id`, `doc_id` or `policy_id` is a controlled document. So is one with an `id` and a date or `supersedes`. Its `version` then counts its editions and says nothing about a version of the product. A later edition in the same source ends the earlier one on its effective date, or at once if neither names a date. Statements of the earlier edition carry that date in `ended`.
 
 Statements of a source with the role `obligation` are evidence for others. They are listed and compared. Those that name a command or option are also checked against the product, as [duties](AUDIT.md#duties-of-the-product). The others need no evidence. Neither do statements on archived pages, drafts and earlier editions. `standing.set_aside` counts those.
+
+The others without an answer are counted by what is known of them. `standing.unlinked` counts statements that nobody named evidence for and that no document that decides was found to speak of. `agreeing` counts those that say the same as a document that decides. They wait for somebody who confirms that both speak of the same thing, with `kazproof review accept --relation same --relation agrees`. `differing` counts those that differ from it, and each of them is one of the `comparisons` too. All three keep a check incomplete. `kazproof statements --lacking evidence` and `--lacking agrees` list the first two, the second one with the statement that decides in `agrees_with`. If somebody confirmed it after the last check, `agrees_with.confirmed` is true, and `confirmed` counts those in the whole list. One answer for many leaves out a statement from which another document that decides differs.
 
 ## Commands and options in code
 
@@ -706,7 +716,7 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 | `related` | Groups of statements that share a text, translation, cause, parent or subject with a direct effect. They were not rechecked |
 | `undocumented` | Public names that are in no document since this run, with `mentioned`, the lines that contain the name without a statement about it |
 | `never_read` | Captured sources of which no statement is known, because nobody used `kazproof extract` or named one in a claims file. If this holds for all of them, nothing was examined, and the command ends with 3 instead of 0 |
-| `standing` | Totals of the current state. `undocumented`, `unread` and `duties` count public names without a statement, incomplete inventories and duties that nobody compared. `unread_pages` counts pages that could not be read. As long as there is one, the command ends with 3 instead of 0. `partial_pages` counts pages with a part that could not be read, such as an embedded video. `audit` is incomplete then, `watch` only tells their number |
+| `standing` | Totals of the current state. `undocumented`, `unread` and `duties` count public names without a statement, incomplete inventories and duties that nobody compared. `unread_pages` counts pages that could not be read. As long as there is one, the command ends with 3 instead of 0. `waiting_pages` counts captured documents that nobody has read yet: no command read their statements, no person reviewed the whole page, and no comparison of whole pages looked at them. No report, no page and no `status` calls the check complete then. The exit code of `audit` does not change, because it speaks of the statements that somebody named. `partial_pages` counts pages with a part that could not be read, such as an embedded video. `audit` is incomplete then, `watch` only tells their number |
 
 `unexplained` is true for an answer that a full recheck changed although the incremental comparison saw no reason. The run is then reported as incomplete, corrects the answer and names the problem under `diagnostics`.
 
@@ -997,7 +1007,8 @@ The workspace keeps the content of a correction as one file, `kazproof-fix` sche
 | `project`, `moment` | The project, and the time at which statements were judged |
 | `name` | What the folder of the project is called, only there if the project got its ID from a folder with letters that an ID cannot hold: «عملاء 2026» gives `2026`, and a folder without Latin letters or digits gives `check`. Titles show it in place of `project` |
 | `engine`, `release` | The rules that decided, and the release that wrote the report |
-| `complete` | Whether the audit examined everything that it had to. It speaks of the whole audit, also in a narrowed report |
+| `complete` | Whether the audit examined everything that it had to. It speaks of the whole audit, also in a narrowed report, and it is false exactly when `audit` ends with 3. With `waiting`, no report calls the audit complete |
+| `waiting` | True if every question has an answer, but there are documents that nobody has read yet. `kazproof compare` or **Check now** in the window reads them. The manifest and SARIF have it only then |
 | `baseline`, `since` | The frozen state that is shown, and the one that it is compared with. Null for the newest evaluation and for no comparison. `created_at` is the time when it was frozen. `approval` has `at`, `until`, `by`, `reason`, `revoked_at` and `standing`, which is `current`, `superseded` or `revoked`. It does not say `expired`, so that the same state always gives the same report |
 | `selection`, `left_out` | What the reader asked for, and how many rows of each table are missing because of it |
 | `sources` | Role, approval, scope, revision, capture time and completeness of each source |
@@ -1016,7 +1027,8 @@ The workspace keeps the content of a correction as one file, `kazproof-fix` sche
 | `recheck` | Evidence of a reviewed or imported answer changed |
 | `undecided`, `insufficient`, `partial` | No rule can decide it, evidence is missing, or only a part was compared |
 | `comparison` | A difference between documents waits for an answer |
-| `unlinked`, `unclassified` | Nobody named evidence for a statement, or said what it is |
+| `agrees` | A document that decides says the same as a statement, and nobody confirmed that both speak of the same thing |
+| `unlinked`, `unclassified` | Nobody named evidence for a statement and no document that decides was found to speak of it, or nobody said what it is |
 | `place`, `evidence` | A statement or a piece of evidence cannot be located |
 | `undocumented`, `unread` | A public name without a statement, or a part of a source that could not be examined. With the `detail` `never_read` no statement of the whole source is known. This is only told if nothing was examined at all, because the report would be empty and incomplete without a reason |
 | `gap` | A source or file that was not captured, or a capture that is too old |

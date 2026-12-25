@@ -21,7 +21,9 @@ from kazproof.domain import records as r
 from kazproof.interfaces.window import server
 from kazproof.project import load_project
 from kazproof.report.places import split
+from kazproof.report.sentences import REFUSALS
 from kazproof.report.texts import VALUES
+from kazproof.storage import database
 from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
 from support.desk import AR, EN, KEPT, MARKED, SCRIPT, DeskCase
@@ -58,7 +60,7 @@ class ReviewCase(WindowCase, DeskCase):
 
     def without(self, text: str) -> str:
         """The place of a statement that no evidence is named for."""
-        return next(x["occurrence"] for x in self.ask("review.lacking", project=self.project, what="evidence")["result"]["statements"] if text in x["text"])
+        return next(x["occurrence"] for x in self.result("statements", self.config)["statements"] if text in x["text"] and x["source"] != "policy" and not x["evidence"])
 
     def last(self) -> int:
         with Store.open(load_project(self.config).state, readonly=True) as store:
@@ -222,9 +224,31 @@ class ActionTests(ReviewCase):
                 self.say("unlink", ident)
 
     def test_statements_without_evidence_are_those_that_the_check_counts(self):
-        for what in ("evidence", "proof"):
+        for what in ("evidence", "agrees", "proof"):
             self.assertEqual(self.ask("review.lacking", project=self.project, what=what)["result"], json.loads(self.cli("statements", self.config, "--lacking", what, "--limit", "50", "--json"))["result"])
         self.assertEqual(self.ask("review.lacking", project=self.project, what="evidence")["result"]["total"], self.ask("results.status", project=self.project)["result"]["standing"]["unlinked"])
+
+    def test_statements_that_agree_are_confirmed_at_once_and_nothing_else(self):
+        self.write("help/en/again.md", "# Again\n\n" + (self.base / "policy/lending.md").read_text(encoding="utf-8").partition("\n\n")[2])
+        self.job("results.check", project=self.project)
+        before = self.ask("results.status", project=self.project)["result"]["standing"]
+        found = self.ask("review.lacking", project=self.project, what="agrees")["result"]["statements"]
+        self.assertEqual(len(found), before["agreeing"])
+        self.assertTrue(found and all(x["agrees_with"]["text"] for x in found))
+        self.home.set(person="")
+        self.assertIn("say who you are", self.job("review.agree", state="failed", project=self.project, reason="x")["error"])
+        self.home.set(person="Rana")
+        hidden = found[0]["agrees_with"]["comparison"]
+        self.job("review.classify", project=self.project, id=found[0]["claim"], reason="x", **{"as": "narrative"})  # The list says nothing of it any more, although the comparison is still open.
+        listed = self.ask("review.lacking", project=self.project, what="agrees")["result"]["statements"]
+        self.assertEqual(len(listed), len(found) - 1)
+        self.job("review.agree", project=self.project, reason="The same rules")
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            self.assertEqual([store.get(x).status == "accepted" for x in (hidden, listed[0]["agrees_with"]["comparison"])], [False, True])
+        self.assertIn("no agreement waits", self.job("review.agree", state="failed", project=self.project, reason="x")["error"])
+        self.job("results.check", project=self.project)
+        after = self.ask("results.status", project=self.project)["result"]["standing"]
+        self.assertEqual((after["agreeing"], after["verdicts"].get("supported", 0) - before["verdicts"].get("supported", 0), after["comparisons"]), (0, len(listed), before["comparisons"]))
 
     def test_the_list_and_one_piece_are_those_of_the_console(self):
         for given, words in (({}, ()), ({"kind": ["comparison"], "language": ["ar"]}, ("--kind", "comparison", "--language", "ar")), ({"text": "--limit 3", "state": ["all"]}, ("--text=--limit 3", "--state", "all")),
@@ -359,6 +383,50 @@ class PageTests(ReviewCase):
     def tearDown(self):
         self.assertEqual(self.page.errors, [])
         self.assertEqual([x for x in self.page.asked if not x.startswith((f"http://127.0.0.1:{self.port}/", "about:", "data:", "blob:"))], [])
+
+    def test_statements_that_agree_with_one_answer(self):
+        self.write("help/en/again.md", "# Again\n\nA book is returned within 21 days.\n\nOnly librarians can delete a member account.\n")
+        self.job("results.check", project=self.project)
+        for language in ("en", "ar"):
+            self.open("/evidence/agrees", language)
+            self.assertIn(say("lack.agrees.with", language), self.page.text("#page"))
+            self.assertEqual(len(self.texts()), 2)
+            self.page.click(".review-open")
+            self.ready("document.querySelector('.review-number code')?.innerText.startsWith('comparison:')")
+        self.open("/evidence/agrees", "ar")
+        self.page.click("#page button.primary", say("lack.agrees.all", "ar"))
+        self.page.wait("!!document.querySelector('dialog textarea')")
+        self.assertIn("2", self.page.text("dialog"))
+        self.page.fill("dialog textarea", "The same rules")
+        self.page.click("dialog button.primary")
+        self.page.wait(f"document.querySelector('#said').innerText.includes({json.dumps(say('lack.agrees.done', 'ar'))})")
+        self.ready(f"document.querySelector('.review-line')?.innerText.includes({json.dumps(say('lack.agrees.confirmed', 'ar'))})")  # They stay in the list until the next check, and nobody is asked again.
+        self.assertFalse(self.page.js("!!document.querySelector('#page button.primary')"))
+        self.job("results.check", project=self.project)
+        standing = self.ask("results.status", project=self.project)["result"]["standing"]
+        self.assertEqual((standing["agreeing"], standing["verdicts"]["supported"]), (0, 2))
+
+    def test_which_of_two_languages_is_right(self):
+        """Only if a document that decides speaks of what differs. A page that is missing is no such question."""
+        self.write("help/en/return.md", "# Return\n\nA book is returned within 14 days.\n\nA lost card costs 5 EUR.\n")
+        self.write("help/ar/return.md", "# الإرجاع\n\nيُعاد الكتاب خلال 21 يومًا.\n\nتكلف البطاقة المفقودة 9 يورو.\n")
+        self.config.write_text(self.config.read_text(encoding="utf-8") + '\n[[translations]]\nid = "help"\nsource = "help"\npages = [{from = "en/{page}.md", to = "ar/{page}.md"}]\n', encoding="utf-8")
+        self.job("results.check", project=self.project)
+        found = {}
+        for item in self.ask("review.list", project=self.project, kind=["finding"], limit=50)["result"]["items"]:
+            if item["question"] == "translation" and ("return.md" in item["path"] or "records.md" in item["path"]):
+                found["missing" if "records" in item["path"] else "settled" if "14 days" in item["text"] else "unknown"] = item["id"]
+        self.assertEqual(set(found), {"missing", "settled", "unknown"})
+        for language in ("en", "ar"):
+            shown = {}
+            for name, ident in found.items():
+                self.open(f"/finding/{ident}", language)
+                shown[name] = self.page.text("#page")
+            for name, texts in (("settled", ("right.one", "right.correct", "right.fits", "right.differs")), ("unknown", ("right.unknown",)), ("missing", ())):
+                for text in ("right.one", "right.correct", "right.fits", "right.differs", "right.unknown", "right.neither", "right.look"):
+                    self.assertEqual(say(text, language) in shown[name], text in texts, (name, text, language))
+            self.assertIn("help/en/return.md", shown["settled"].partition(say("right.correct", language))[2])
+        self.assertEqual(self.page.errors, [])
 
     def test_the_list_with_its_filters(self):
         self.open()
@@ -806,6 +874,47 @@ class PageTests(ReviewCase):
 @unittest.skipUnless(CHROME, "no browser")
 class WholeWayTests(WindowCase, ProjectCase):
     """From statements without evidence to an approval that is not provisional, with the mouse alone."""
+
+    def test_a_confirmed_difference_leads_to_its_correction(self):
+        """It is a finding only after a check. The list of the review was empty then, and the corrections too, until somebody found the way there."""
+        rule = '[[rules]]\nid = "loans"\nquestion = "obligation"\nwithin = "all"\nauthority = ["policy"]\ntargets = ["help"]\nrequire_approval = false\n'
+        for language in ("en", "ar"):
+            with self.subTest(language), Browser() as page:
+                shutil.rmtree(self.base / ".kazproof", ignore_errors=True)
+                self.configure(source_toml("policy", role="obligation"), source_toml("help"), rule)
+                self.write("policy/loans.md", "# Loans\n\nReturn a book within 21 days.\n")
+                self.write("help/loans.md", "# Loans\n\nReturn a book within 30 days.\n")
+                self.home.set(person="Rana", language=language)
+                project, t = self.known(), json.loads((server.WEB / f"texts/review.{language}.json").read_text(encoding="utf-8"))
+                self.job("results.check", project=project)
+                item, = self.ask("review.list", project=project)["result"]["items"]
+                page.open(self.address(f"/project/{project}/review/comparison/{item['id']}"))
+                page.wait("!!document.querySelector('.review-answers button')")
+                page.js("document.querySelector('.review-answers button').click()")
+                page.fill(".review-decide textarea", "Both are about the same books")
+                page.click("button", t["review.save.next"])
+                page.wait(f"document.querySelector('#page').innerText.includes({json.dumps(t['review.none.next'])})")
+                self.assertEqual(self.ask("correct.list", project=project)["proposals"], [])
+                page.click("#page button.primary", t["review.none.go"])
+                page.wait(f"location.hash === '#/project/{project}/correct' && document.querySelector('#page').innerText.includes('Return a book within 30 days.')", 60)
+                self.assertEqual(len(self.ask("correct.list", project=project)["proposals"]), 1)
+                self.assertEqual(page.errors, [])
+
+    def test_a_page_that_cannot_open_names_no_command(self):
+        """The frame shows the sentence of the program itself then, and it told people to type something."""
+        self.configure(source_toml("help"))
+        self.write("help/guide.md", "# Records\n\nRecords are kept for at most 14 days.\n")
+        project = self.known()
+        self.job("results.check", project=project)
+        with patch.object(database, "VERSION", database.VERSION + 1), Browser() as page:  # The data of an older version.
+            self.assertIn("needs kazproof workspace upgrade", self.ask("review.list", ok=False, project=project)["error"])
+            for language, said in (("en", "needs “Convert the data” on the page “Care of the project”"), ("ar", next(v for k, v in REFUSALS.items() if "needs kazproof workspace upgrade" in k).partition("{")[0])):
+                self.home.set(person="Rana", language=language)
+                for name in ("review", "correct", "reports"):  # Reports said that nothing was checked yet, and asked for a check that is refused as well.
+                    page.open(self.address(f"/project/{project}/{name}"))
+                    page.wait("document.body.dataset.ready && !!document.querySelector('#page .state[data-tone=error]')")
+                    self.assertIn(said, page.text("#page"))
+                    self.assertNotIn("kazproof workspace", page.text("#page"))
 
     def test_a_check_becomes_complete_in_the_window(self):
         text = {x: {y: json.loads((server.WEB / "texts" / f"{y}.{x}.json").read_text(encoding="utf-8")) for y in ("results", "approve", "review")} for x in ("en", "ar")}

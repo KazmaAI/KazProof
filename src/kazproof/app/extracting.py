@@ -184,7 +184,7 @@ class PageWriter:
             self.report.touched.add(ident)
         self.remove(o for o in mine if o.id not in kept)
         counts, left_out, unread = coverage(page.reading, document)
-        if assumed and (reason := other_script(page.reading, language)):
+        if reason := other_script(page.reading, language, assumed=assumed):
             unread = (r.Gap(subject="page", reason="language", detail=reason), *unread)
         self.cover(language, key, "partial" if unread else "checked", counts, left_out, unread, document=page.info.document, supersedes=page.info.supersedes,
                    edition=page.info.edition, state=page.info.state, scope=plain(page.info.scope), ends=ends)

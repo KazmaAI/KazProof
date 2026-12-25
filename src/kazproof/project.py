@@ -200,6 +200,7 @@ class Project:
     change: Checks = field(default_factory=Checks)
     gate: Gate | None = None
     shown_to: tuple[str, ...] = ()  # the state is a copy that holds only what these people or groups may read
+    apart: bool = False  # somebody said that no page is the version of another one, with `translations = []`
 
     def without(self, closed: Collection[str]) -> Project:
         """The project as somebody sees it who may not know of these sources. What needs one of them is left out as a whole."""
@@ -661,17 +662,17 @@ def _captured(row, loc, address):
     return base, content
 
 
-def _ways(rows, loc, *, alone):
-    """`alone` allows a file that holds its original itself."""
+def _ways(rows, loc, *, alone, apart):
+    """`alone` allows a file that holds its original itself, `apart` the same path on both sides, because the versions lie in a folder of their own."""
     if not isinstance(rows, list) or not 1 <= len(rows) <= 1024:
         raise InvalidInput(f"{loc} expected 1 to 1024 tables with from and to")
     for index, row in enumerate(rows):
         where = f"{loc}[{index}]"
         _table(row, where, ("to",) if alone else ("from", "to"), ("from",) if alone else ())
         way = Way(_routed(row["to"], f"{where}.to"), _routed(row["from"], f"{where}.from") if "from" in row else "")
-        if apart := missing_fields(way):
-            raise InvalidInput(f"{where} uses {{{min(apart)}}} on one side only, so a version could not be matched with its original")
-        if way.version == way.written and "lang" not in routes.fields(way.version):
+        if single := missing_fields(way):
+            raise InvalidInput(f"{where} uses {{{min(single)}}} on one side only, so a version could not be matched with its original")
+        if not apart and way.version == way.written and "lang" not in routes.fields(way.version):
             raise InvalidInput(f"{where} names the same file twice, use {{lang}} where the paths differ")
         yield way
 
@@ -699,7 +700,7 @@ def _exceptions(rows, loc, languages):
 
 def _translations(data, sources, languages, terms):
     known = {s.id: s for s in sources}
-    for loc, row in _records(data, "translations", ("id", "source"), TRANSLATION_OPTIONS) if "translations" in data else ():
+    for loc, row in _records(data, "translations", ("id", "source"), TRANSLATION_OPTIONS) if data.get("translations", []) != [] else ():
         versions = row.get("versions", row["source"])
         for name, value in (("source", row["source"]), ("versions", versions)):
             if value not in known:
@@ -715,7 +716,7 @@ def _translations(data, sources, languages, terms):
             raise InvalidInput(f"{loc}.languages expected a second language of the project")
         if not row.keys() & {"pages", "catalogs"}:
             raise InvalidInput(f"{loc} expected pages or catalogs")
-        pages, catalogs = (tuple(_ways(row[k], f"{loc}.{k}", alone=k == "catalogs")) if k in row else () for k in ("pages", "catalogs"))
+        pages, catalogs = (tuple(_ways(row[k], f"{loc}.{k}", alone=k == "catalogs", apart=versions != row["source"])) if k in row else () for k in ("pages", "catalogs"))
         if len(chosen) > 1 and (same := next((w.version for w in (*pages, *catalogs) if "lang" not in routes.fields(w.version)), None)):
             raise InvalidInput(f"{loc} {same} would hold {' and '.join(chosen[:2])}, use {{lang}} in it")
         names = _pairs(row.get("names", {}), f"{loc}.names", languages)
@@ -854,7 +855,7 @@ def _validate(data, base, state_dir):
         raise InvalidInput("figures.max_age_days expected a number of days from 1 to 36500")
     terms = _terms(data, languages)
     return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports, terms, age,
-                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_references(data, ids)), tuple(_examples(data, ids)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)), change=_change(data, ids), gate=_gate(data))
+                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_references(data, ids)), tuple(_examples(data, ids)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)), change=_change(data, ids), gate=_gate(data), apart=data.get("translations") == [])
 
 
 def parse_project(raw: bytes, base: Path, *, state_dir: Path | None = None) -> Project:

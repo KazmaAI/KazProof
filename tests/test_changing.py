@@ -664,6 +664,40 @@ class NoteTests(ChangeCase):
         self.assertIn("- **مشكلات جديدة:** 2\n", arabic)
         self.assertNotRegex(re.sub(r"`[^`]*`|«[^»]*»|<[^>]*>|KazProof|sample-help", "", arabic), r"[A-Za-z]{3,}")
 
+    def test_the_note_has_the_name_that_people_gave_the_folder(self):
+        """The ID says `check` then, and the note stands where people of several projects read. Its hidden mark keeps the ID, or a renamed folder would get a second note."""
+        for project, folder, shown in (("check", "أرشيف العملاء", "أرشيف العملاء"), ("2026", "عملاء 2026", "عملاء 2026"), ("billing", "فحصي", "billing"), ("check", "Audit", "check")):
+            with self.subTest(folder):
+                self.git(self.folder, "checkout", "-q", "main")
+                for name in ("project.toml", "claims.toml", "product", "guide"):
+                    self.write(f"{self.folder}/{folder}/x", "")
+                    (self.repo / name).rename(self.repo / folder / name)
+                self.edit(f"{folder}/project.toml", 'project = "sample-help"', f'project = "{project}"')
+                self.keep()
+                self.git(self.folder, "checkout", "-q", "-B", "feature")
+                self.edit(f"{folder}/product/limits.toml", "files = 30", "files = 50")
+                self.keep()
+                out = self.base / "out"
+                self.cli("change", "check", f"{folder}/project.toml", "--repository", self.repo, "--base", "main", "--output", out, "--in", "en", "--in", "ar", "--format", "markdown", code=1)
+                texts = {x: (out / x).read_text(encoding="utf-8") for x in ("comment.en.md", "comment.ar.md", "report.en.md")}
+                self.assertIn(f"# Check of a change: {shown}\n", texts["comment.en.md"])
+                self.assertIn(f"# فحص تغيير مقترح: {shown}\n", texts["comment.ar.md"])
+                self.assertIn(f"# Audit report: {shown}\n", texts["report.en.md"])
+                self.assertTrue(texts["comment.en.md"].startswith(changing.marker(project)))
+                self.git(self.folder, "checkout", "-q", "main")
+                self.git(self.folder, "reset", "-q", "--hard", self.first)
+                self.git(self.folder, "clean", "-fdq")
+                self.git(self.folder, "checkout", "-q", "-B", "feature")
+
+    def test_the_folder_of_the_repository_is_the_name_of_a_project_at_its_top(self):
+        self.edit("project.toml", 'project = "sample-help"', 'project = "check"')
+        self.edit("product/limits.toml", "files = 30", "files = 50")
+        self.keep()
+        place = self.base / "دليل المكتبة"
+        self.repo.rename(place)
+        self.cli("change", "check", "project.toml", "--repository", place, "--base", "main", "--policy", "feature", "--output", self.base / "out", code=1)
+        self.assertIn(f"# Check of a change: {place.name}\n", (self.base / "out/comment.en.md").read_text(encoding="utf-8"))
+
     def test_what_it_tells_about_nothing(self):
         self.edit("guide/en/limits.md", "# Limits", "# All limits")
         self.keep()

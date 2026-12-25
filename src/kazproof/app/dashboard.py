@@ -69,5 +69,5 @@ def dashboard(config: Path, *, output: Path | None = None, languages: Iterable[s
     first = folder / f"dashboard.{chosen[0]}.html"
     owners = {name: len(items) for name, items in board.queues(shown.tasks).items()}
     lines = [*table([("outstanding findings", shown.report.count("outstanding")), ("waiting for somebody", f"{len(shown.tasks)}" + (f"  ({', '.join(f'{k} {n}' for k, n in owners.items())})" if owners else ""))]),
-             *([] if shown.report.complete else ["The audit is incomplete."]), "", f"Wrote {count(len(files), 'file')} to {shown_at(folder)}", *(f"  {name}" for name in manifest["files"])]
+             *([] if shown.report.whole else ["The audit is incomplete."]), "", f"Wrote {count(len(files), 'file')} to {shown_at(folder)}", *(f"  {name}" for name in manifest["files"])]
     return Outcome("dashboard", {"folder": folder.name, "first": first.name, "manifest": manifest, "outstanding": shown.report.count("outstanding"), "waiting": len(shown.tasks), "owners": owners}, lines, artifacts=[*manifest["files"]], opens=first if show else None)

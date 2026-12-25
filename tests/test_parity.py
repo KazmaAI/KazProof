@@ -274,7 +274,9 @@ class ReviewTests(RealCase):
 
     def usual(self) -> set[str]:
         """What every report can say, whatever was audited: its catalog, the values of the format, and names of files."""
-        catalog = [x for pair in TEXTS.values() for x in pair] + [x for group in VALUES.values() for pair in group.values() for x in pair] + [k for group in VALUES.values() for k in group]
+        rare = {("window", x) for x in ("care", "settings", "new", "needs")}  # Pages that a report names only beside a stored reason with a command. No report for others may have one, and "settings" is a file of the product here.
+        values = [(k, *pair) for name, group in VALUES.items() for k, pair in group.items() if (name, k) not in rare]
+        catalog = [x for pair in TEXTS.values() for x in pair] + [x for row in values for x in row]
         columns = [c for table in machine.tables(invented.report(3)) for c in (table.name, *table.columns)]
         fixed = ["kazproof report brief files manifest json jsonl sarif csv xlsx html pdf md schemastore org https finding occurrence claim decision evidence baseline snapshot record row end true false none external", "English العربية", "ltr rtl en ar fr",
                  *view.TABLES, *DETAILS, "The audit is incomplete. More may be wrong than these results show.", "The root folder or address of the source .", "Mon UTC GMT", *get_args(view.Standing), *get_args(view.OpenKind), *get_args(Operator), "day days occ", ENGINE, __version__, "unicodeCodePoints"]

@@ -218,6 +218,40 @@ class AwayTests(WindowCase):
         self.assertIn("link to another computer", self.stderr)
         self.quiet("a folder that a permission names")
 
+    def test_the_place_for_the_results_and_the_exchange_file(self):
+        """What is proposed, what a cloud service copies and where the exchange file lies is all found out without following such a link."""
+        self.cli("init", self.config)
+        ident, away = self.known(), self.link("away")
+        given = {"folders": [str(self.base / "help"), str(away / "docs")]}
+        for last in (away, away / "deeper"):
+            self.home.set(results=str(last))
+            self.assertNotEqual(self.ask("folders.results", **given)["place"], str(last))
+            self.quiet("the folder that was used last")
+        for place in (away, away / "deeper", self.base / "help"):
+            self.ask("folders.results", **given, place=str(place))
+            self.quiet("the question which service copies a folder")
+        with self.assertRaises(AssertionError):
+            self.ask("folders.pairs", documents=[{"path": str(away)}, {"path": str(self.base / "help")}], languages=["en", "ar"])
+        self.quiet("the documents in two languages")
+        (self.base / "out").mkdir()
+        self.link("out/history.zip")
+        for name, given in (("history", {"folder": str(self.base / "out")}), ("history.zip", {"folder": str(self.base / "out")}), ("history", {"folder": str(away)})):
+            self.assertIn("link to another computer", self.job("care.exchange", state="failed", project=ident, name=name, **given)["error"])
+            self.quiet("the exchange file")
+        self.assertIn("link to another computer", self.job("care.backup", state="failed", project=ident, name="history.zip", folder=str(self.base / "out"))["error"])
+        self.quiet("a backup with the name of a link")
+
+    def test_a_source_that_is_a_link(self):
+        """An export and a backup look where the sources lie, so that no copy gets among them."""
+        self.cli("init", self.config)
+        shutil.rmtree(self.base / "help")
+        self.link("help")
+        out = self.base.parent / f"{self.base.name}-out"
+        self.addCleanup(shutil.rmtree, out, True)
+        for words in (("export", self.config, out / "all.zip"), ("workspace", "backup", self.config, out / "saved"), ("settings", "pairs", self.config), ("audit", self.config), ("new", self.base / "other", "--documents", self.base / "help", "--dry-run")):
+            self.cli(*words, code=2)
+            self.quiet(words[0])
+
     def test_the_list_of_generated_files(self):
         self.cli("init", self.config)
         self.cli("audit", self.config, code=None)

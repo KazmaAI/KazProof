@@ -13,7 +13,7 @@ from .texts import shorten
 from .view import HARMLESS, OPEN_KINDS, Open, Place, Report, Spot
 
 ADDED, SETTLED = ("new", "reopened"), ("corrected", "closed", "withdrawn", "accepted")
-QUIET = ("unlinked", "unclassified", *HARMLESS)  # Nobody has checked these yet, which says nothing against them.
+QUIET = ("agrees", "unlinked", "unclassified", *HARMLESS)  # Nobody has checked these yet, which says nothing against them.
 GATE = {"passed": "gate passed", "failed": "gate failed", "undecided": "gate undecided", "off": "gate off"}
 ROWS, PLACES, FEW, LONG = 10, 3, 5, 160
 SIZE = 60_000  # characters. Services that show such a note refuse a little more.
@@ -130,7 +130,7 @@ class Note:
 def write(report: Report, about: Checked, language: str) -> str:
     """Markdown with nothing in it that a service would act on. Rows go if it would get too long."""
     note = Note(report, about, language)
-    title = "".join(x if isinstance(x, str) else x.text for x in note.words("check", project=Name(report.project)))
+    title = "".join(x if isinstance(x, str) else x.text for x in note.words("check", project=Name(report.title)))
     for rows in range(ROWS, -1, -1):
         text = markdown.write(Document(language, title, True, tuple(note.blocks(rows))))
         if len(text) <= SIZE:

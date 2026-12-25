@@ -119,7 +119,7 @@ $ kazproof audit project.toml
 Evaluated at 2027-07-01T00:00:00Z
 contradicted                       1
 open findings                      1  (docs 1)
-not linked                         8
+not linked                         4
 statements waiting for a person    0
 points to review in documents      4  (conflict 3, unclear 1)
 statements that nobody classified  1
@@ -127,6 +127,7 @@ pages read in part                 1
 Incomplete: help handbook.pdf (unrecognized) 1 picture of text in it was not recognized
 Incomplete: help (recognition) recognizing text in pictures needs a permission file with a table [[recognition]], name it with --permissions
 Incomplete: help handbook.pdf page 3 box 60 82 460 142 (unsupported) the text of this picture was not recognized
+The pages in ar are not compared with the same pages in en. kazproof settings pairs shows which ones belong together
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 
 $ kazproof next project.toml --kind correct
@@ -141,7 +142,7 @@ cause:52614d54ad96c3086d0c0b76  correct  Medium  for docs
   The evidence speaks against these places. Somebody writes a correction.
   kazproof group confirm project.toml cause:52614d54ad96c3086d0c0b76 --reason REASON --actor NAME
   kazproof fix propose project.toml cause:52614d54ad96c3086d0c0b76 --actor NAME
-Standing: 1 contradicted, 8 without evidence, 0 statements waiting for a person, 1 open finding (docs 1), 4 points to review in documents, 1 page read in part
+Standing: 1 contradicted, 4 without evidence, 0 statements waiting for a person, 1 open finding (docs 1), 4 points to review in documents, 1 page read in part
 ```
 
 `word/document.xml /body/p[3]` is the third paragraph of the text of the Word file. `Branches!B2` is the cell B2 of the sheet Branches.
@@ -197,13 +198,16 @@ $ kazproof audit project.toml
 Evaluated at 2027-07-01T00:00:00Z
 contradicted                       1
 open findings                      1  (docs 1, 1 to verify)
-not linked                         9
+not linked                         6
+agree, not confirmed               3
 statements waiting for a person    1
 statements that nobody classified  1
 pages read in part                 1
+Statements that agree with a document that decides wait for somebody who confirms it. Use kazproof review accept with --relation same --relation agrees
 Incomplete: help handbook.pdf (unrecognized) 1 picture of text in it was not recognized
 Incomplete: help (recognition) recognizing text in pictures needs a permission file with a table [[recognition]], name it with --permissions
 Incomplete: help handbook.pdf page 3 box 60 82 460 142 (unsupported) the text of this picture was not recognized
+The pages in ar are not compared with the same pages in en. kazproof settings pairs shows which ones belong together
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 
 $ kazproof next project.toml
@@ -233,7 +237,7 @@ occ:e2aa004be56da8dd97ce68e3  unclassified  api/openapi.yaml:9
   no rule recognizes a statement
   Nobody knows yet whether this sentence needs evidence. A person says what it is.
   kazproof review classify project.toml claim:950abb9039749e336ab4d675 --as KIND --reason REASON --actor NAME
-Standing: 1 contradicted, 9 without evidence, 1 statement waiting for a person, 1 open finding (docs 1, 1 to verify), 1 page read in part
+Standing: 1 contradicted, 6 without evidence, 3 agreeing with a document that decides, 1 statement waiting for a person, 1 open finding (docs 1, 1 to verify), 1 page read in part
 ```
 
 The words are right again, but nobody said so yet. Whoever corrected them records it, and somebody else verifies it, as for [every correction](REMEDIATION.md).

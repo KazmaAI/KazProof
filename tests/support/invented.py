@@ -89,7 +89,7 @@ def report(findings: int = 72, places: int = 2, sources: int = 3, *, complete: b
         for n, verdict in enumerate(VERDICTS):
             answer(count, place(count), verdict, QUESTIONS[n % len(QUESTIONS)], (proof(count),) if n % 2 else ())
             count += 1
-        for standing in ("unlinked", "unclassified", "set aside", "governs", "asserts nothing"):
+        for standing in ("agrees", "differs", "unlinked", "unclassified", "set aside", "governs", "asserts nothing"):
             place(count, standing=standing)
             count += 1
         for n, kind in enumerate(view.OPEN_KINDS * 2):

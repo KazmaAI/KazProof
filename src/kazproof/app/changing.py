@@ -242,7 +242,7 @@ def _check(folder: Path, file: str, *, base: str | None, head: str, staged: bool
         earlier, outdated = differing.remembered(newest(store, project)), _tables(store, project)
         reports = take(store, project, project.sources, actor=ACTOR, read=change.reader(store, change.after, change.head if change.head and not change.merged else change.after))
         seen = effects(store, project, moment, reports, actor=ACTOR)
-        whole = project_view(store, project, since=frozen.id)
+        whole = project_view(store, project, folder=PurePosixPath(change.file).parent.name or change.trees.top.name, since=frozen.id)
         tables = [x for k, x in _tables(store, project).items() if k not in outdated]
     never = [{"source": name, "subject": "*", "reason": "never_read", "detail": "no statement of its pages is known, so nothing could be checked"} for name in seen.result["never_read"]] if not examined(seen.result["standing"]) else []
     missing = [*seen.missing, *change.moved(), *never]

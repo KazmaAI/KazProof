@@ -317,6 +317,17 @@ class StartingTests(ProjectCase):
         self.write("other/documents/a.md", latin)
         self.cli("compare", "other/project.toml")
 
+    def test_a_short_page_in_another_script_is_told_too(self):
+        """One short sentence was too little to tell, so the page was read as English and nobody heard of it."""
+        self.cli("new", "one")
+        for text, told in (("# اتصل بنا\n\nنجيب خلال يومين.\n", (1, 1)), ("# Contact\n\nنجيب عبر Desk.\n", (1, 0)), ("# Contact\n\nاكتب to our office.\n", (0, 0)), ("# Contact\n\nWe answer.\n", (0, 0))):
+            for language, told in zip(("", 'language = "en"'), told):
+                config = self.base / "one/project.toml"
+                config.write_text(re.sub(r'\nlanguage = "en"', "", config.read_text(encoding="utf-8")).replace('role = "publication"', f'role = "publication"\n{language}'.rstrip()), encoding="utf-8")
+                self.write("one/documents/contact.md", text)
+                found = self.run_json("compare", "one/project.toml", code=None)["diagnostics"]
+                self.assertEqual([x["subject"] for x in found if x["reason"] == "language"], ["contact.md page"] * told, (text, language))
+
     def test_a_folder_without_pages_is_no_good_result(self):
         self.cli("new", "one")
         self.cli("new", "two", "--governing")

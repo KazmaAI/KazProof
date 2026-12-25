@@ -241,6 +241,23 @@ class WorkspaceTests(ProjectCase):
         self.write("help/new.md", head.format("2027-01-01", 2) + "Basic costs $14 per month.\n")
         self.assertEqual({t for _, t in self.compared()}, {"82% of customers renew their plan.", "The offer ends on 30 June 2027."})
 
+    def test_a_statement_of_an_earlier_edition_does_not_ask_for_evidence(self):
+        """It ended before the day of the check. The report and the list of what lacks evidence knew that, and the totals and the overview counted it as open."""
+        head = "---\ndocument_id: P-1\neffective_date: {}\nversion: {}\n---\n# Exports\n\n"
+        self.page("Exports are kept for 30 days.")
+        self.write("help/old.md", head.format("2026-01-01", 1) + "Exports were kept for 60 days.\n")
+        counts = {}
+        for edition, day in (("ended", "2027-01-01"), ("still valid", "2028-01-01")):
+            self.write("help/new.md", head.format(day, 2) + "Read the list.\n")
+            self.compared()
+            state = self.result("audit", self.config, code=None)["state"]
+            counts[edition] = state["unlinked"], state["set_aside"]
+            blocked = {b["reason"]: b["count"] for b in self.result("baseline", "freeze", self.config, code=None)["blockers"]}
+            self.assertEqual(blocked["statements without evidence"], state["unlinked"], edition)
+            self.assertEqual(self.result("status", self.config, code=None)["standing"]["unlinked"], state["unlinked"], edition)
+        self.assertEqual(counts["ended"][1] - counts["still valid"][1], 1, counts)
+        self.assertEqual(counts["still valid"][0] - counts["ended"][0], 1, counts)
+
     def test_a_page_that_nobody_should_follow_needs_no_evidence(self):
         text = "\n---\n# Exports\n\nExports were kept for 60 days.\n"
         self.page("Exports are kept for 30 days.")

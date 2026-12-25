@@ -23,7 +23,7 @@ FILE, VERSION, MOST = "window.json", 1, 50
 TURN, PATIENCE = program.TURN, 10.0  # Who holds this file may change the other one and the next one. The rest waits so many seconds.
 SAVED = "backups.json"  # where this person last saved each project
 PERMISSIONS = "permissions"  # the folder with a permission file for each project that has one
-DEFAULTS = {"person": "", "language": "", "look": "system"}
+DEFAULTS = {"person": "", "language": "", "look": "system", "results": ""}  # `results` is the folder in which this person made the last check
 folder = computer.settings  # The setup removes this folder if the person wants that, so both have to know the same place.
 
 
@@ -120,6 +120,7 @@ class Home:
     person = property(lambda self: self.data["person"])
     language = property(lambda self: self.data["language"])
     look = property(lambda self: self.data["look"])
+    results = property(lambda self: self.data["results"])
 
     def set(self, **given: str) -> None:
         if given.get("person") and not (is_person(given["person"]) and given["person"].isprintable() and len(given["person"]) <= 200):
@@ -143,14 +144,15 @@ class Home:
             told["problem"] = str(error) if local.there(place) else "the project file is not there any more"
         return told
 
-    def remember(self, path: Path) -> dict[str, Any]:
-        """The newest stands first. Only a file that reads as a project gets into the list."""
+    def remember(self, path: Path, results: Path | None = None) -> dict[str, Any]:
+        """The newest stands first. Only a file that reads as a project gets into the list. `results` is the folder that this person chose for a new one."""
         local.settled(path)
         text = str(self.settled(path) if path.exists() else path)
         load_project(Path(text))
         with self._change() as data:
             others = [x for x in data["projects"] if self.ident(x) != self.ident(text)]
             data["projects"] = [text, *others][:MOST]
+            data["results"] = str(results or data["results"])
         return self._told(text)
 
     @staticmethod

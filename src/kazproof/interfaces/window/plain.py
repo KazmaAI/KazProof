@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
+from ...report.advice import windowed
 from ...report.arabic import nameless, sentence
 from ...report.places import split
 
@@ -25,7 +26,7 @@ def _texts(value: Any, key: str = "") -> Iterator[tuple[str, str]]:
 
 
 def words(answer: Mapping[str, Any]) -> dict[str, Any]:
-    """`places` holds the document and the place in it in English and Arabic, `said` a sentence without the numbers of records and its Arabic words, both by what the answer has."""
+    """`places` holds the document and the place in it in English and Arabic, `said` a sentence without the numbers of records, with a page or a button in place of a command, and its Arabic words, both by what the answer has."""
     places: dict[str, list[str]] = {}
     said: dict[str, list[str]] = {}
     for key, text in _texts(answer):
@@ -35,6 +36,8 @@ def words(answer: Mapping[str, Any]) -> dict[str, Any]:
             places[text] = [*found, (split(text, "ar") or found)[1]]
         elif key in SENTENCES and text not in said and " " in text:
             bare, arabic = nameless(text), sentence(text, key != "error") or ""
+            if arabic or key == "error":  # Anything else can be the words of a person, who may have meant the terminal.
+                bare = windowed(bare)
             if arabic or bare != text:
                 said[text] = [bare, arabic]
     return {k: v for k, v in (("places", places), ("said", said)) if v}

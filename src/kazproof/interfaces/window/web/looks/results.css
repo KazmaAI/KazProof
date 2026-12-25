@@ -30,3 +30,4 @@
 .results-search .field:first-child { flex: 1 1 260px; max-width: 460px; }
 .results-search input { width: 100%; }
 @media (max-width: 760px) { .results-files > li, .results-sources > li { grid-template-columns: 1fr; } .results-checks > li > button { width: 100%; } }
+.results-pairs { border-block-start: 1px solid var(--line); padding-block: 12px 2px; margin-block-start: 12px; } .results-pairs p { margin: 6px 0 10px; }

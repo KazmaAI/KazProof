@@ -18,7 +18,7 @@ from ..project import Rule, load_project
 from ..sources import select
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, surface
-from .auditing import ensure, exemption, inputs, moment_of, rule_wire, standing
+from .auditing import ensure, exemption, inputs, moment_of, rule_wire, standing, stands
 from .capture import UNREAD, current_view, too_old, unread, view_of
 from .outcome import Outcome, count, table
 from .pairing import examined
@@ -108,9 +108,10 @@ def blockers(store: Store, basis: dict[str, Any], now: str, accepted: Iterable[r
     add((d.id for d in decisions if d.basis == "imported"), "imported decisions that were not verified here")
     add((d.id for d in decisions if d.expires_at and d.expires_at <= now), "decisions that expired")
     needless = exemption(store, basis["moment"])
-    unknown = set(store.lookup("disposition", "unclassified", kind="claim"))
+    unknown, beside = set(store.lookup("disposition", "unclassified", kind="claim")), comparing.beside(store)
     claim = lambda o: r.split_ref(o.claim)[0]  # noqa: E731
-    add((o.id for o in occurrences if o.id not in decided and claim(o) not in unknown and not needless(o)), "statements without evidence")
+    add((o.id for o in occurrences if o.id not in decided and claim(o) not in unknown and not needless(o) and o.id not in beside), "statements without evidence")
+    add((o.id for o in occurrences if o.id not in decided and not needless(o) and stands(beside, o.id) == "agrees"), "statements that agree with a document that decides, not confirmed")
     add((o.id for o in occurrences if o.id not in decided and claim(o) in unknown), "statements that nobody classified")
     add((o.id for o in occurrences if o.status != "resolved"), "statements without an exact place")
     add((e.id for e in proofs(store) if e.status not in ("resolved", "moved")), "evidence that could not be located")
@@ -168,7 +169,7 @@ def keep(store: Store, project: Project, moment: str, *, reason: str = "", actor
                         snapshots=tuple(sorted(i for i in basis["snapshots"].values() if i)), policy=basis["policy"],
                         created_at=utc_text(store.clock()), parent=parent.id if parent else None, reason=reason,
                         open_findings=sum(n for k, n in state["findings"].items() if k not in r.CLOSED), frozen_by=actor,
-                        unknowns=state["verdicts"].get("insufficient", 0) + state["verdicts"].get("partial", 0) + state["unlinked"])
+                        unknowns=state["verdicts"].get("insufficient", 0) + state["verdicts"].get("partial", 0) + state["unlinked"] + state["agreeing"])
     with store.change("baseline", actor=actor, reason=reason or "Froze the audit state") as change:
         return change.save(record), basis, True
 

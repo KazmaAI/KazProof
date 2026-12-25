@@ -99,7 +99,7 @@ def _lines(shown: view.Report) -> list[str]:
             *([] if shown.hides("open") else [("open questions", f"{shown.count('open')}  ({by('open', 'kind')})" if shown.count("open") else 0)]), *([(f"since {shown.since.created_at[:10]}", by("changes", "since") or "no change")] if shown.since else []),
             *([("left out", left)] if left else [])]
     head = [f"Prepared for {shown.shared.audience}, without {', '.join(shown.shared.hidden) or 'leaving out any kind of detail'}"] if shown.shared else []
-    return [*head, f"State of {shown.moment}" + (f", kept by {shown.baseline.id}" if shown.baseline else ""), *table(rows), *([] if shown.complete else ["The audit is incomplete."])]
+    return [*head, f"State of {shown.moment}" + (f", kept by {shown.baseline.id}" if shown.baseline else ""), *table(rows), *([] if shown.whole else ["The audit is incomplete."])]
 
 
 def report(config: Path, *, output: Path | None = None, formats: Iterable[str] = (), languages: Iterable[str] = (), selection: Mapping[str, Iterable[str]] | None = None, ident: str | None = None, since: str | None = None,
@@ -125,7 +125,7 @@ def report(config: Path, *, output: Path | None = None, formats: Iterable[str] =
     if folder is None:
         return Outcome("report", {"report": wire}, lines)
     files = {name: content if isinstance(content, bytes) else content.encode("utf-8") for form in chosen or FORMATS[:1] for name, content in WRITERS[form](shown, tuple(dict.fromkeys(languages)) or LANGUAGES[:1], given).items()}
-    about = {"project": shown.project, "moment": shown.moment, "complete": shown.complete, "baseline": shown.baseline.id if shown.baseline else None, "since": shown.since.id if shown.since else None,
+    about = {"project": shown.project, "moment": shown.moment, "complete": shown.complete, **({"waiting": True} if shown.waiting else {}), "baseline": shown.baseline.id if shown.baseline else None, "since": shown.since.id if shown.since else None,
              "audience": shown.shared.audience if shown.shared else None,
              **({"shown_to": list(shown.shown_to)} if shown.shown_to else {}), "selection": {k: list(x) for k, x in shown.selection.items()}, "release": shown.release, "view": digest_bytes(canonical(wire).encode("utf-8"))}
     manifest = replace_all(folder, FILES, files, about)

@@ -156,12 +156,18 @@ def upgrade(config: Path, *, state_dir: Path | None = None) -> Outcome:
     return Outcome("workspace upgrade", report, [text])
 
 
-def back_up(config: Path, target: Path, *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
-    project = load_project(config, state_dir=state_dir)
+def back_up(config: Path, target: Path, *, state_dir: Path | None = None, permissions: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """A permission file that cannot be read hinders no backup. Only nobody knows then where the folders outside of the project lie."""
+    project, unknown = load_project(config, state_dir=state_dir), ""
+    if permissions is not None:
+        try:
+            project = load_project(config, state_dir=state_dir, permissions=permissions)
+        except KazProofError as problem:
+            unknown = f"Nobody looked whether the copy lies among documents outside of the project: {problem}"
     target = outside(project, target)
     with open_store(project, clock=clock) as store:
         report = backup(store, target, stopped=stopped)
-    return Outcome("workspace backup", report, [f"Saved {count(report['events'], 'event')} and {count(report['blobs'], 'content file')}."],
+    return Outcome("workspace backup", report, [f"Saved {count(report['events'], 'event')} and {count(report['blobs'], 'content file')}.", *([unknown] if unknown else [])],
                    artifacts=[target.name])
 
 

@@ -20,7 +20,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app import sample, starting
 from kazproof.domain.errors import Cancelled, InvalidInput
 from kazproof.interfaces import cli
-from kazproof.interfaces.window import home, server
+from kazproof.interfaces.window import clouds, home, server
 from kazproof.interfaces.window.actions import PROJECT, Context, option, start
 from kazproof.permissions import load_permissions
 from kazproof.project import load_project
@@ -322,6 +322,20 @@ class ActionTests(PageCase):
         self.assertEqual(text(self.mine / "My check/project.toml"), text(same / "project.toml"))
         self.assertEqual(Path(plan["permissions"]).read_text(encoding="utf-8"), (self.base / "allowed.toml").read_text(encoding="utf-8"))
 
+    def test_documents_in_two_languages_are_those_of_the_console(self):
+        self.write("Company/Help/ar/returns.md", "# الإرجاع\n\nيمكنك إرجاع المنتج خلال 9 أيام.\n")
+        self.write("Company/Help/other.md", PAGE)
+        given = {k: v for k, v in self.given(languages=["en", "ar"]).items() if k in ("documents", "deciding", "languages")}
+        found = self.ask("folders.pairs", **given)
+        self.assertEqual((found["found"], [(x["originals"], x["paired"], x["without"], x["alone"]) for x in found["languages"]]), (True, [(2, 1, 1, 0)]))
+        self.assertEqual(list(self.mine.iterdir()), [])
+        words = ["new", self.base / "same", "--documents", self.docs, "--decided-by", self.rules, "--language", "en", "--language", "ar", "--permissions", self.base / "allowed.toml"]
+        self.assertEqual({k: v for k, v in self.result(*words, "--dry-run")["pairs"].items() if k != "taken"}, found)
+        for n, (answer, pairs) in enumerate((("yes", 1), ("no", 0), (None, 0))):
+            made = load_project(Path(self.made(name=f"check {n}", languages=["en", "ar"], **({"pairs": answer} if answer else {}))["path"]))
+            self.assertEqual((len(made.translations), made.apart), (pairs, answer == "no"))
+        self.assertEqual(self.ask("folders.pairs", **{**given, "languages": ["en"]})["found"], False)
+
     def test_the_folder_keeps_what_was_read_and_the_page_says_so(self):
         """Whoever takes the folder for harmless would hand the text of the documents to others."""
         told = self.made()
@@ -567,6 +581,85 @@ class FolderTests(PageCase):
             self.assertTrue(path.is_absolute())
 
 
+class ResultsTests(PageCase):
+    """The results hold the text of the documents, so their place is never proposed where a service copies it to the internet."""
+
+    def setUp(self):
+        super().setUp()
+        self.cloud = self.base / "Copied"
+        stand = patch.dict(os.environ, {"OneDrive": str(self.cloud)})
+        stand.start()
+        self.addCleanup(stand.stop)
+
+    def proposed(self, *folders: Path) -> Path:
+        return Path(self.ask("folders.results", folders=[str(x) for x in folders])["place"])
+
+    def cloudy(self, path: object) -> str:
+        return self.ask("folders.results", place=str(path))["cloud"]
+
+    def test_the_usual_place_is_no_copied_one(self):
+        """Windows moves the folder for documents into OneDrive when somebody agrees once. That one is not proposed, and nothing in it."""
+        with patch.object(start, "_usual", lambda: {"home": self.mine, "documents": self.cloud / "Documents"}):
+            (self.cloud / "Documents").mkdir(parents=True)
+            self.assertEqual(self.proposed(self.docs), self.mine / "KazProof")
+            self.assertEqual(self.proposed(self.cloud / "Documents"), self.mine / "KazProof")
+        with patch.object(start, "_usual", lambda: {"home": self.cloud}):  # The whole folder of this person is copied. The drive of the documents still has a place.
+            self.assertEqual(self.proposed(self.docs), clouds._root(self.docs) / "KazProof" if clouds._root(self.docs) else Path())
+
+    def test_a_place_on_the_drive_of_the_documents(self):
+        far = self.base / "far"
+        with patch.object(clouds, "_together", lambda one, other: one != self.docs), patch.object(clouds, "_root", lambda path: far):
+            self.assertEqual(self.proposed(self.docs, self.rules), far / "KazProof")
+        with patch.object(clouds, "_together", lambda one, other: False), patch.object(clouds, "_root", lambda path: None):  # A drive that can be taken out, or one that nobody may write on.
+            self.assertEqual(self.proposed(self.docs), self.mine / "KazProof")
+
+    def test_never_among_the_documents(self):
+        with patch.object(clouds, "_root", lambda path: None):
+            self.assertEqual(self.ask("folders.results", folders=[str(self.mine)])["place"], "")
+        with patch.object(clouds, "_root", lambda path: self.base / "far"):
+            self.assertEqual(self.proposed(self.mine), self.base / "far/KazProof")
+
+    def test_the_last_choice_counts(self):
+        chosen = self.base / "Checks"
+        self.made(place=str(chosen))
+        self.assertEqual(self.proposed(self.docs), chosen)
+        self.assertEqual(home.Home(self.home.place).results, str(chosen))  # Also in the next window.
+        self.assertEqual(self.proposed(chosen), self.mine / "KazProof")
+        self.made(place=str(self.cloud))  # Somebody can want it. It is still not proposed.
+        self.assertEqual(self.proposed(self.docs), self.mine / "KazProof")
+        self.made(place=str(chosen), name="Another")
+        shutil.rmtree(chosen)
+        self.assertEqual(self.proposed(self.docs), self.mine / "KazProof")
+
+    def test_which_service_copies_a_folder(self):
+        for path, service in ((self.cloud, "OneDrive"), (self.cloud / "a/b", "OneDrive"), (f"{self.cloud}-not", ""), (self.mine, ""), (self.base / "OneDrive - Company/x", "OneDrive"), (self.base / "Dropbox (Personal)", "Dropbox"), (self.base / "dropbox", "Dropbox"),
+                              (self.base / "My Drive/x", "Google Drive"), (self.base / "Library/CloudStorage/GoogleDrive-kim@example.org/x", "Google Drive"), (self.base / "iCloudDrive", "iCloud"), (self.base / "Mobile Documents/x", "iCloud"), (self.base / "Dropboxes", ""), ("here", ""), ("", "")):
+            with self.subTest(path):
+                self.assertEqual(self.cloudy(path), service)
+        self.write("Kim/.dropbox/info.json", json.dumps({"personal": {"path": str(self.base / "Box of Kim")}, "other": 1}))
+        self.assertEqual((self.cloudy(self.base / "Box of Kim/x"), self.cloudy(self.mine)), ("Dropbox", ""))
+        self.write("Kim/.dropbox/info.json", "[")
+        self.assertEqual(self.cloudy(self.base / "Box of Kim/x"), "")
+
+    def test_a_link_into_a_copied_folder(self):
+        self.cloud.mkdir()
+        if not link(self.cloud, self.base / "Harmless"):
+            self.skipTest("no links here")
+        self.assertEqual(self.cloudy(self.base / "Harmless/new"), "OneDrive")
+
+    def test_what_windows_knows_about_other_services(self):
+        with patch.object(clouds, "_windows", lambda: iter([(str(self.base / "Company cloud"), "Nextcloud"), ("", "x")])):
+            self.assertEqual(clouds.service(self.base / "Company cloud/x", clouds.known(self.mine, {}, "win32")), "Nextcloud")
+        if WINDOWS:
+            for path, name in clouds._windows():  # Their names stay here.
+                self.assertTrue(path and name)
+
+    def test_a_chosen_place_that_is_not_there_yet(self):
+        """The proposed folder is made with the check. Whoever wants another one begins in the nearest folder that is there."""
+        self.assertEqual(self.ask("folders.list", path=str(self.mine / "KazProof/deep"))["problem"], "missing")
+        self.assertEqual(self.ask("folders.list", path=str(self.mine / "KazProof/deep"), near=True)["path"], str(self.mine))
+
+
 class EarlierTests(PageCase):
     def setUp(self):
         super().setUp()
@@ -601,7 +694,7 @@ class TextTests(unittest.TestCase):
         """These names are put together while the page runs, so no search finds them."""
         kinds = {*(f"why.{x}" for x in (*starting.OBSTACLES, "none", "broken", "unnamed")), *(f"state.{x}" for x in ("gone", "broken", "permissions", "folders")),
                  *(f"pick.{x}" for x in (*start.ENDINGS, "home", "desktop", "documents", "downloads")), *(f"import.{x}" for x in ("claims", "findings", "withdrawn", "pages", "groups")),
-                 *(x + more for x in ("documents", "decides", "languages", "place", "summary") for more in ("", ".title")), "done.failed", "done.stopped"}
+                 *(x + more for x in ("documents", "decides", "languages", "pairs", "place", "summary") for more in ("", ".title")), "done.failed", "done.stopped", "pairs.yes", "pairs.no", *(f"summary.pairs.{x}" for x in ("yes", "no", "none"))}
         for language, texts in TEXTS.items():
             self.assertEqual({x for x in kinds if f"start.{x}" not in texts}, set(), language)
 
@@ -671,7 +764,9 @@ class BrowserTests(PageCase):
         self.at("/new/languages")
         self.press("next")
         self.at("/new/place")
-        self.assertEqual(self.value(".path input"), str(self.base / "Company"))
+        self.assertEqual(self.value(".path input"), str(self.mine / "KazProof"))
+        self.page.fill(".path input", str(self.base / "OneDrive"))
+        self.says("place.cloud", service="OneDrive")
         self.page.fill(".path input", str(self.mine))
         self.press("next")
         self.at("/new/summary")
@@ -692,6 +787,22 @@ class BrowserTests(PageCase):
         self.fine()
         self.press("done.review")
         self.page.wait(f"location.hash === '#/project/{self.home.projects()[0]['id']}/review'")
+
+    def test_other_documents_bring_another_place_until_somebody_chooses_one(self):
+        """The proposal goes with the drive of the documents. What the person typed stays, also after a way back."""
+        self.open()
+        self.begin()
+
+        def place(proposed: str) -> str:
+            with patch.object(clouds, "proposed", lambda *given: self.base / proposed):
+                self.page.js("location.hash = '/new/languages'")
+                self.at("/new/languages")
+                self.press("next")
+                self.at("/new/place")
+                return Path(self.value(".path input")).name
+        self.assertEqual([place(x) for x in ("one", "two")], ["one", "two"])
+        self.page.fill(".path input", str(self.mine))
+        self.assertEqual(place("three"), self.mine.name)
 
     def test_a_drive_keeps_its_letter_first(self):
         """Between Arabic words `C:` would turn into `:C`."""
@@ -844,6 +955,83 @@ class BrowserTests(PageCase):
         self.press("pick.take", "dialog.picker button")
         self.page.wait("document.querySelectorAll('#page .card').length === 1")
         self.assertIn(str(self.rules), self.page.text("#page .card"))
+        self.fine()
+
+    def two(self, language: str = "en") -> None:
+        self.write("Company/Help/ar/returns.md", "# الإرجاع\n\nيمكنك إرجاع المنتج خلال 9 أيام.\n")
+        self.open("/", language=language)
+        self.begin()
+        self.page.js("document.querySelectorAll('.choice input')[1].click()")
+        self.press("next")
+        self.at("/new/languages")
+        self.page.js("[...document.querySelectorAll('.choice input[type=checkbox]:not(:checked)')].forEach((x) => x.click())")
+        self.press("next")
+        self.at("/new/pairs")
+
+    def test_documents_in_two_languages_are_shown_and_a_person_answers(self):
+        for language in ("en", "ar"):
+            self.two(language)
+            if language == "ar":  # The window is in Arabic, and what has no sign is in English.
+                self.page.click("#page button", self.text("pairs.first.do", first="الإنجليزية"))
+                self.page.wait("!!document.querySelector('#page table')")
+            for path in ("Help/returns.md", "Help/ar/returns.md"):
+                self.assertIn(path, self.page.text("#page table"))
+            self.press("next")
+            self.says("pairs.missing")
+            self.page.js("document.querySelector('input[value=yes]').click()")
+            self.press("next")
+            self.at("/new/place")
+            self.page.fill(".path input", str(self.mine))
+            self.page.fill("#page .field input", f"check {language}")
+            self.press("next")
+            self.at("/new/summary")
+            self.says("summary.pairs.yes")
+            self.press("summary.go")
+            self.at("/new/done")
+            spec, = load_project(self.mine / f"check {language}/project.toml").translations
+            self.assertEqual(spec.original, "en")
+            self.fine()
+
+    def test_an_answer_counts_only_for_what_was_shown(self):
+        self.two()
+        self.page.js("document.querySelector('input[value=no]').click()")
+        self.press("next")
+        self.at("/new/place")
+        self.press("back")
+        self.at("/new/pairs")
+        self.assertTrue(self.page.js("document.querySelector('input[value=no]').checked"))
+        self.press("back")
+        self.at("/new/languages")
+        self.page.js("[...document.querySelectorAll('input[type=radio]')].find((x) => !x.checked).click()")
+        self.press("next")
+        self.at("/new/pairs")
+        self.assertEqual(self.page.js("document.querySelectorAll('input[type=radio]:checked').length"), 0)
+
+    def test_names_that_tell_nothing_are_said_and_no_dead_end(self):
+        self.write("Company/Help/ar/another.md", "# الإرجاع\n")
+        (self.docs / "ar/returns.md").unlink(missing_ok=True)
+        self.open("/")
+        self.begin()
+        self.press("next")
+        self.at("/new/languages")
+        self.press("next")
+        self.at("/new/pairs")
+        self.says("pairs.none")
+        self.press("next")
+        self.at("/new/place")
+
+    def test_a_folder_called_arabic(self):
+        self.write("Company/Arabic/returns.md", "# الإرجاع\n\nيمكنك إرجاع المنتج خلال 9 أيام.\n")
+        self.rules = self.base / "Company/Arabic"
+        self.open("/")
+        self.begin()
+        self.press("next")
+        self.at("/new/languages")
+        self.assertEqual(self.page.js("[...document.querySelectorAll('#page select')].slice(-2).map((x) => x.value)"), ["", "ar"])
+        self.press("next")
+        self.at("/new/pairs")
+        for path in ("Help/returns.md", "Arabic/returns.md"):
+            self.assertIn(path, self.page.text("#page table"))
         self.fine()
 
     def test_a_new_check_begins_with_the_language_of_the_window(self):
