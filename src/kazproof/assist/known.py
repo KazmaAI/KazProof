@@ -203,6 +203,7 @@ ALL: tuple[Known, ...] = (
     Known("gemini", "Gemini CLI", "Google", "gemini", (), untried="nobody has tried yet whether it works without tools and files"),
 )
 BY_NAME = {x.name: x for x in ALL}
+NAMES = ("claude", "grok", "opencode", "codex", "gemini")  # in the order of ALL, written out for whoever reads the commands without running them
 
 
 # What a program says instead of an answer ---------------------------------------------------------

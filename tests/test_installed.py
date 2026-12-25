@@ -255,6 +255,9 @@ class AllowTests(Pretending, JudgeCase):
     def files(self) -> list[Path]:
         return [x for x in self.home.rglob("*") if x.is_file()] if self.home.exists() else []
 
+    def test_every_program_has_its_name_in_the_commands(self):
+        self.assertEqual(tuple(known.BY_NAME), known.NAMES)
+
     def test_the_list_says_what_is_ready(self):
         self.found = ("claude", "codex")
         told = self.result("judge", "programs")

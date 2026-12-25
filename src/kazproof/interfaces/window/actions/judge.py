@@ -11,7 +11,7 @@ from ....app.outcome import Outcome
 from ....assist import known
 from ....domain.errors import InvalidInput, NotPermitted
 from ....domain.wire import digest, plain, utc_text
-from ....permissions import Assistance, ending, load_permissions
+from ....permissions import EFFORTS, Assistance, ending, load_permissions
 from ....project import load_project
 from ....storage import leftover
 from ....storage.store import system_clock
@@ -195,7 +195,7 @@ def _overrule(context: Context, given: Mapping[str, Any]) -> Outcome:
 HOW = {"type": "string", "enum": ["confirm", "accept", "dismiss", *VERDICTS, "partial", "no_claim"], "description": "What this person says"}
 ID = {**IDENT, "id": words("ID of the finding, the difference or the answer"), "how": HOW, "reason": words("Why, in the words of the person"), "seen": {"type": "array", "items": words("ID@REVISION"), "description": "What the page showed. If somebody changed it since, nothing is recorded"}}
 MODEL = {"model": words("name of the model in the permission file")}
-PROGRAM = {"program": words("name of the AI program"), "model": words("its model"), "effort": words("how long the model thinks"), "requests": {"type": "integer", "description": "most requests from now on"}}
+PROGRAM = {"program": {"type": "string", "enum": list(known.NAMES), "description": "name of the AI program"}, "model": words("its model"), "effort": {"type": "string", "enum": list(EFFORTS), "description": "how long the model thinks"}, "requests": {"type": "integer", "description": "most requests from now on"}}
 ACTIONS: tuple[Action, ...] = (
     Action("judge.status", "Whether the AI judges here, how far it is, and which agents answered", IDENT, _status, ("project",)),
     Action("judge.text", "The text that a person gives to an agent. It is sent to nobody", {**IDENT, "language": {"type": "string", "enum": list(prompting.LANGUAGES), "description": "language of the text"}}, _text, ("project", "language")),

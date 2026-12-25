@@ -440,7 +440,7 @@ def register(commands) -> None:
     _add(group, "programs", "list the AI programs of this computer that can judge. Nothing is sent", lambda a: permitting.programs(), config=False)
     cmd = _add(group, "allow", "let an AI program of this computer judge this project, and say what it may see and how much it may use. Nothing is sent yet", lambda a: permitting.allow(a.config, program=a.program, model=a.model, effort=a.effort, requests=a.requests, until=a.until, sources=a.source, hide=a.hide,
                                                                                                                                                             permissions=a.permissions or _own_place(a.config), state_dir=a.state_dir, actor=a.actor))
-    cmd.add_argument("--program", required=True, choices=tuple(known.BY_NAME), help="the program, as kazproof judge programs names it")
+    cmd.add_argument("--program", required=True, choices=known.NAMES, help="the program, as kazproof judge programs names it")
     cmd.add_argument("--model", metavar="NAME", help="the model. Default is the first one that kazproof judge programs names")
     cmd.add_argument("--effort", choices=EFFORTS, help="how long the model thinks. More takes longer and uses more of your plan")
     cmd.add_argument("--requests", type=_most, default=permitting.REQUESTS, metavar="N", help=f"most requests from now on. Each one holds one page, and a page with code can need a second one. Default is {permitting.REQUESTS}")
@@ -450,7 +450,7 @@ def register(commands) -> None:
     _permissions(cmd, "the permission file to write. Default is the one that the window uses for this project. Everything else in it stays")
     cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who allows it")
     cmd = _add(group, "forbid", "take the permission of such a program back. What it judged is kept", lambda a: permitting.forbid(a.config, program=a.program, permissions=a.permissions or _own_place(a.config)))
-    cmd.add_argument("--program", required=True, choices=tuple(known.BY_NAME), help="the program")
+    cmd.add_argument("--program", required=True, choices=known.NAMES, help="the program")
     _permissions(cmd, "the permission file to change. Default is the one that the window uses for this project")
     cmd = _add(group, "run", "let a permitted model judge. It gets the same pages, and its answers pass the same checks",
                lambda a: judge_run.run(a.config, permissions=_own_permission(a), provider=a.provider, limit=a.limit, jobs=a.jobs, kind=a.kind, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))

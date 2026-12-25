@@ -14,7 +14,7 @@ from ..extract.text import squash
 from . import judge_code, judge_texts
 from .judge_code import Programs
 from .judge_queue import ACROSS, Maker, Wait, page_of
-from .judge_sheets import PASSED, Asked, Book, File, Hung, Sheet, lines_of
+from .judge_sheets import PASSED, Asked, Book, File, Sheet, lines_of
 
 HINT = 260  # characters of a hint
 PASSAGES = 40_000  # characters of all passages that decide
