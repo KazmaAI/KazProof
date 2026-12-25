@@ -170,7 +170,7 @@ Under **What the AI found** you see first what needs a correction, the gravest c
 | **Answers that KazProof refused: 2** | Most often a quotation did not stand in the document | Nothing. The agent was told why, and the place still waits |
 | **Wait again, because a document changed: 10** | The AI read other words than those of today | Let the agent go on |
 
-You want no AI? Choose **Judge by yourself**, or **Switch the AI judge off** for this project. **Switch the AI judge on** takes that back, and **Settings** has the same switch. **Other texts for an agent** leads to two more texts: one installs KazProof on another computer, and one lets an agent begin a check of documents. [Begin with an agent](AGENT-START.md) says more.
+You want no AI? Choose **Judge by yourself**, or **Switch the AI judge off** for this project. **Switch the AI judge on** takes that back, and **Settings** has the same switch. **Other texts for an agent** leads to two more texts: one installs KazProof on another computer, and one lets an agent begin a check of documents. [Begin with an agent](AGENT-START.md) and [Let an AI agent judge](JUDGE.md) say more.
 
 ### Review
 
