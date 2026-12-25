@@ -103,8 +103,10 @@ class Watch:
             if not isinstance(args[0], int) and not (_plain(args[0] or ".") + os.sep).startswith(tuple(p + os.sep for p in self.open)):
                 self._refuse(f"list {_plain(args[0] or '.')}")
         elif event in self.PATHS:
-            for path in args[:self.PATHS[event]]:
-                self._changed(path, event)
+            count = self.PATHS[event]
+            folders = args[-count:] if event != "os.truncate" else (-1,)  # On Linux a name can belong to an open folder, for example when a whole folder is removed.
+            for path, folder in zip(args[:count], folders if len(folders) == count else folders * count, strict=True):
+                self._changed(_beside(path, folder), event)
 
     def _connected(self, name: str) -> None:
         """A command that writes opens the state for it before it looks whether there is something to do."""
@@ -138,6 +140,16 @@ class Watch:
             self.lasting = [x.name for x in late]
         finally:
             Watch.current = None
+
+
+def _beside(path: Any, folder: Any) -> Any:
+    """The whole path of a name in an open folder. Without a way to tell it, the name stays as it is."""
+    if isinstance(path, int) or not isinstance(folder, int) or folder < 0 or os.path.isabs(path):
+        return path
+    try:
+        return os.path.join(os.readlink(f"/proc/self/fd/{folder}"), os.fsdecode(path))
+    except OSError:
+        return path
 
 
 def _plain(path: Any) -> str:

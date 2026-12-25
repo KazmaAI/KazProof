@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import random
 import socket
+import shutil
 import subprocess
 import sys
 import threading
@@ -460,6 +461,23 @@ class MadeUpTests(WindowCase):
         self.assertEqual((len(watch.refused), len(watch.started), watch.written), (4, 1, ["inside.txt"]))
         self.assertFalse(outside.exists() or outside.with_name("never").exists())
         self.assertEqual(subprocess.run([sys.executable, "-c", ""]).returncode, 0, "afterwards all is as before")
+
+    def test_a_folder_that_is_removed_whole(self):
+        """Linux names what lies in it by the bare name and the open folder. It has to be told where it lies all the same."""
+        inside, outside = self.base / "gone", self.base.parent / f"{self.base.name}-stays"
+        self.addCleanup(shutil.rmtree, outside, ignore_errors=True)
+        for folder in (inside, outside):
+            folder.mkdir()
+            (folder / "x.txt").write_text("x")
+        watch = Watch(self.base)
+        watch.temp = watch.base
+        with watch:
+            shutil.rmtree(inside)
+            with self.assertRaises(Closed):
+                shutil.rmtree(outside)
+        self.assertEqual(watch.written, ["gone/x.txt", "gone"])
+        self.assertEqual(watch.refused, [f"write {whole._plain(outside / 'x.txt')}"])
+        self.assertTrue((outside / "x.txt").exists())
 
     # Pages and actions
 

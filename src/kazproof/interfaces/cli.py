@@ -200,7 +200,14 @@ def parse(root: argparse.ArgumentParser, argv: list[str] | None) -> argparse.Nam
         rest = getattr(args, "rest", None)
         if rest is None or getattr(args, rest.dest) or rest.nargs == "?" and len(left) > 1 or any(x.startswith("-") and x != "-" for x in left):
             root.error(f"unrecognized arguments: {' '.join(left)}")
-        found = [rest.type(x) if rest.type else x for x in left]
+        found = []
+        for x in left:
+            try:
+                found.append(rest.type(x) if rest.type else x)
+            except argparse.ArgumentTypeError as problem:
+                root.error(f"argument {rest.metavar or rest.dest}: {problem}")
+            except (TypeError, ValueError):
+                root.error(f"argument {rest.metavar or rest.dest}: invalid {getattr(rest.type, '__name__', 'text')} value: {x!r}")
         setattr(args, rest.dest, found if rest.nargs == "*" else found[0])
     return args
 
