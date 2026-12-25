@@ -374,8 +374,8 @@ class FlowTests(PromptCase):
                 continue
             command = [self.found if x == "ID" else x for x in command]
             if command[:2] == ["judge", "record"]:  # The agent writes this file after it has read the package.
-                items = self.result("judge", "next", command[2], code=(0, 3))["items"]
-                Path(command[3]).write_text("\n".join(json.dumps({"id": x["id"], "revision": x["revision"], "verdict": "unrelated" if "other" in x else "no_claim", "reason": "Only a trial."}) for x in items[-1:]), encoding="utf-8")
+                page = self.result("judge", "next", command[2], code=(0, 3))
+                Path(command[3]).write_text(json.dumps({"package": page["package"]["name"], "no_claim": re.findall(r"^\[(Q\d+)\]", page["text"], re.M)[-1:]}), encoding="utf-8")
             name = " ".join(command[:2]) if command[0] in ("review", "judge") else command[0] + (" try" if "--dry-run" in command else "")
             told[name] = self.cli(*command, code=(0, 1, 3))
             if found := re.search(r"(?:finding|occ|decision):[0-9a-f]+", told[name]):

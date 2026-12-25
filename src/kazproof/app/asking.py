@@ -58,15 +58,15 @@ def provider_for(rule: Assistance) -> Provider:
 
 
 def readable(value: Any) -> str:
-    """JSON that keeps every alphabet as it is written."""
-    return json.dumps(plain(value), ensure_ascii=False, indent=1)
+    """JSON that keeps every alphabet as it is written. A text stays one."""
+    return value if isinstance(value, str) else json.dumps(plain(value), ensure_ascii=False, indent=1)
 
 
 def prepare(rule: Assistance, question: Question) -> tuple[Request, Redactor, str]:
     """The request as it would be sent, and why it must not be sent, if there is a reason."""
-    said = list(texts(question.material))
+    said = list(question.texts or texts(question.material))
     found = next((told for text in said if (told := addressed(text))), "")
-    redactor = Redactor(rule.words, said)
+    redactor = Redactor(rule.words, texts(question.material))
     request = Request(question.purpose, question.instructions, readable(redactor.apply(question.material)), question.schema, rule.answer, canonical(question.abstention))
     return request, redactor, f"a passage {found}" if found else ""
 
@@ -100,44 +100,67 @@ def _settled(rule: Assistance, need: Amount, reply: Reply) -> tuple[Amount, str]
     return (Amount(1), "nothing") if reply.free else (need, "reserve")
 
 
-def ask(store: Store, run: RunHandle, rule: Assistance, permission: str, provider: Provider, question: Question, *, ordinal: int, actor: str, keep: Callable[[Change, Asked], None] = lambda change, asked: None) -> Asked:
-    """`keep` writes what follows from the answer in the same change as its receipt, so that nothing is paid for twice."""
+@dataclass
+class Sent:
+    """A request that is on its way. Its receipt holds the most that it can use."""
+
+    question: Question
+    request: Request
+    redactor: Redactor
+    need: Amount
+    usage: r.Usage
+
+
+def begin(store: Store, run: RunHandle, rule: Assistance, permission: str, question: Question, *, ordinal: int, actor: str) -> Sent | Asked:
+    """Take what the request can use from the limits. What comes back instead of a request was not sent."""
     request, redactor, withheld = prepare(rule, question)
     if withheld:
-        asked = Asked("withheld", withheld)
-        with store.change("assist", actor=actor, reason=f"Not shown to {rule.name}") as change:
-            keep(change, asked)
-        return asked
+        return Asked("withheld", withheld)
     need = reserve(rule, request)
-    for last in (False, True):
-        run.advance(run.cursor, store.run(run.id).stats)  # The lease outlives the longest answer.
-        ident, attempt = _identity(store, run.id, ordinal)
-        sent = store.blobs.put(canonical({**request.wire(), "model": rule.model, "kind": rule.kind, **({"effort": rule.effort} if rule.effort else {})}).encode("utf-8"))
-        with store.change("assist", actor=actor, reason=f"Asks {rule.name}") as change:
-            short = shortage(rule, spent(rule.name, store.heads("usage")), need)  # In the same change, so that two runs cannot share what is left.
-            if not short:
-                usage = change.save(r.Usage(id=ident, rev=1, project=store.project, run=run.id, ordinal=ordinal, attempt=attempt, provider=rule.name, model=rule.model, purpose=question.purpose, status="sent", request=sent, permission=permission, retention=rule.retention,
-                                            started_at=utc_text(store.clock()), input_tokens=need.input_tokens, output_tokens=need.output_tokens, cost=written(need.cost), currency=rule.currency, simulated=rule.simulated, redacted=dict(sorted(redactor.counts.items())), items=question.items))
-        if short:
-            return Asked("limit", short, final=True)
-        reply = _whole(keyless(os.environ.get(rule.key, "") if rule.key else "", _call(provider, request)))
-        data, problem = read(reply.text, question.schema) if reply.status == "answered" else (None, "")
-        status, detail = ("invalid", problem) if problem else (reply.status, reply.detail)
-        used, counted = _settled(rule, need, reply)
-        final, more = reply.final, status == "busy" and not last and reply.wait <= PATIENCE
-        if used.input_tokens > need.input_tokens or used.output_tokens > need.output_tokens:
-            final, detail = True, "; ".join(x for x in (detail, "it used more than a request may use") if x)
-        if status == "busy" and not more:
-            final, detail = True, f"{detail}, {rule.name} asks to wait for {reply.wait} seconds"
-        with store.change("assist", actor=actor, reason=f"{rule.name}: {status}") as change:
-            usage = change.save(replace(usage, status=status, response=store.blobs.put(reply.raw) if reply.raw or status == "answered" else None, finished_at=utc_text(store.clock()), input_tokens=used.input_tokens, output_tokens=used.output_tokens,
-                                        cost=written(used.cost), counted=counted, served_by=redactor.hide(reply.model[:200]).strip() or None, detail=detail[:1000]))
-            asked = Asked(status, detail, _shown(redactor, data), usage, final)
-            if not more:
-                keep(change, asked)
+    run.advance(run.cursor, store.run(run.id).stats)  # The lease outlives the longest answer.
+    ident, attempt = _identity(store, run.id, ordinal)
+    sent = store.blobs.put(canonical({**request.wire(), "model": rule.model, "kind": rule.kind, **({"effort": rule.effort} if rule.effort else {})}).encode("utf-8"))
+    with store.change("assist", actor=actor, reason=f"Asks {rule.name}") as change:
+        short = shortage(rule, spent(rule.name, store.heads("usage")), need)  # In the same change, so that two runs cannot share what is left.
+        if not short:
+            usage = change.save(r.Usage(id=ident, rev=1, project=store.project, run=run.id, ordinal=ordinal, attempt=attempt, provider=rule.name, model=rule.model, purpose=question.purpose, status="sent", request=sent, permission=permission, retention=rule.retention,
+                                        started_at=utc_text(store.clock()), input_tokens=need.input_tokens, output_tokens=need.output_tokens, cost=written(need.cost), currency=rule.currency, simulated=rule.simulated, redacted=dict(sorted(redactor.counts.items())), items=question.items))
+    return Asked("limit", short, final=True) if short else Sent(question, request, redactor, need, usage)
+
+
+def finish(store: Store, rule: Assistance, sent: Sent, came: Reply, *, actor: str, last: bool, keep: Callable[[Change, Asked], None] = lambda change, asked: None) -> tuple[Asked, int | None]:
+    """The receipt of an answer, and after how many seconds the same can be asked once more, if a busy provider wants that."""
+    reply = _whole(keyless(os.environ.get(rule.key, "") if rule.key else "", came))
+    data, problem = read(reply.text, sent.question.schema) if reply.status == "answered" else (None, "")
+    status, detail = ("invalid", problem) if problem else (reply.status, reply.detail)
+    used, counted = _settled(rule, sent.need, reply)
+    final, more = reply.final, status == "busy" and not last and reply.wait <= PATIENCE
+    if used.input_tokens > sent.need.input_tokens or used.output_tokens > sent.need.output_tokens:
+        final, detail = True, "; ".join(x for x in (detail, "it used more than a request may use") if x)
+    if status == "busy" and not more:
+        final, detail = True, f"{detail}, {rule.name} asks to wait for {reply.wait} seconds"
+    with store.change("assist", actor=actor, reason=f"{rule.name}: {status}") as change:
+        usage = change.save(replace(sent.usage, status=status, response=store.blobs.put(reply.raw) if reply.raw or status == "answered" else None, finished_at=utc_text(store.clock()), input_tokens=used.input_tokens, output_tokens=used.output_tokens,
+                                    cost=written(used.cost), counted=counted, served_by=sent.redactor.hide(reply.model[:200]).strip() or None, detail=detail[:1000]))
+        asked = Asked(status, detail, _shown(sent.redactor, data), usage, final)
         if not more:
+            keep(change, asked)
+    return asked, reply.wait if more else None
+
+
+def ask(store: Store, run: RunHandle, rule: Assistance, permission: str, provider: Provider, question: Question, *, ordinal: int, actor: str, keep: Callable[[Change, Asked], None] = lambda change, asked: None) -> Asked:
+    """`keep` writes what follows from the answer in the same change as its receipt, so that nothing is paid for twice."""
+    for last in (False, True):
+        sent = begin(store, run, rule, permission, question, ordinal=ordinal, actor=actor)
+        if isinstance(sent, Asked):
+            if sent.status == "withheld":
+                with store.change("assist", actor=actor, reason=f"Not shown to {rule.name}") as change:
+                    keep(change, sent)
+            return sent
+        asked, wait = finish(store, rule, sent, _call(provider, sent.request), actor=actor, last=last, keep=keep)
+        if wait is None:
             break
-        rest(reply.wait)
+        rest(wait)
     return asked
 
 

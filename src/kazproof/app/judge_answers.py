@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 import re
@@ -20,11 +21,14 @@ from ..evidence.view import View
 from ..extract.text import squash
 from ..project import Project
 from ..storage.store import Change, Store
-from . import comparing, suggesting
+from . import comparing, judge_reading, judge_texts, suggesting
 from .auditing import assessor, evaluated, inputs, keep as keep_finding, waiting
 from .capture import current_view
 from .findings import WRONG, beside, findings_for
-from .judge_queue import Maker, Wait, queue
+from .judge_package import Package
+from .judge_queue import Maker, Wait, page_of, queue
+from .judge_reading import Given
+from .judge_sheets import Book, Sheet, displayed
 
 OPERATION = "judge"
 STATEMENT = ("supported", "contradicted", "partial", "conflict", "insufficient", "no_claim")
@@ -74,6 +78,8 @@ class Answer:
     parts: tuple[r.Part, ...] = ()
     looked: tuple[tuple[str, str], ...] = ()  # files that were read
     notes: list[str] = field(default_factory=list)
+    versions: bool = False  # two versions of one page differ, and nothing decides which one is right
+    lacks: tuple[str, ...] = ()  # pages that do not have the words
 
 
 # Reading an answer ------------------------------------------------------------------------------------------------
@@ -182,6 +188,11 @@ def shown(files: Files, row: Any) -> tuple[Proof, list[str]]:
                 raise Refusal(f"“{quote[:200]}” stands {len(made)} times in {source}/{path}. " + ("Name the line" if made[0].locator.line else "Quote more words"))
             at = place.locator
             return Proof(source, path, quote, Hit(0, 0, quote, ""), at.line, at.inside, False, place.id), []
+        if not hits and (seen := displayed(view, path, quote)):
+            if len(seen) > 1 and line not in seen:
+                raise Refusal(f"“{quote[:200]}” stands {len(seen)} times in {source}/{path}, in the lines {', '.join(map(str, seen[:10]))}. Name the line")
+            at_ = line if line in seen else seen[0]
+            return Proof(source, path, quote, Hit(text.starts[at_ - 1], text.ends[at_ - 1], quote, ""), at_, f":{at_}", True), []
         if not hits:
             raise Refusal(f"“{quote[:200]}” is only a part of a longer word or number in {source}/{path}. Quote the whole of it" if every else f"“{quote[:200]}” does not stand in {source}/{path}. {_instead(view, path, quote, line)}")
     except InvalidInput as error:
@@ -238,7 +249,7 @@ def _own(store: Store, wait: Wait, proof: Proof) -> bool:
     return squash(proof.quote) in squash(store.get(place.claim).text) or squash(store.get(place.claim).text) in squash(proof.quote) and proof.line in (None, at.start_line)
 
 
-def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mapping[str, Any]) -> Answer:
+def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mapping[str, Any], given: Given | None = None) -> Answer:
     """The answer, if everything in it can be checked and stands."""
     if strange := next((k for k in row if k not in KNOWN), None):
         raise Refusal(f"there is no field {ascii(strange)[1:-1][:40]}. The fields are {', '.join(KNOWN)}")
@@ -247,7 +258,7 @@ def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mappin
     verdict, reason = _verdict(wait, row), _text(row, "reason")
     if not reason:
         raise Refusal("a verdict needs a reason")
-    answer = Answer(wait, verdict, reason, cause=_text(row, "cause", 300))
+    answer = Answer(wait, verdict, reason, cause=_text(row, "cause", 300), versions=given is not None and given.versions, lacks=given.lacks if given is not None else ())
     for one in _list(row, "proof", QUOTES):
         proof, notes = shown(files, one)
         answer.proofs = (*answer.proofs, *([proof] if proof not in answer.proofs else []))
@@ -263,10 +274,15 @@ def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mappin
         answer.looked = ()  # Only an answer that found nothing rests on them. A name in another one could tell of a document that somebody may not know.
     if verdict in PROVEN and not answer.proofs:
         raise Refusal(f"{verdict} needs a proof: the exact words that show it, with their file and line")
-    if verdict in STATEMENT and verdict != "insufficient" and answer.proofs and all(_own(store, wait, p) for p in answer.proofs):
+    if verdict in STATEMENT and verdict != "insufficient" and not answer.versions and answer.proofs and all(_own(store, wait, p) for p in answer.proofs):
         if verdict != "no_claim":
             raise Refusal("the sentence itself is no proof of itself. Quote what shows it")
-    if verdict == "conflict" and len({(p.source, p.path, p.line, p.at, p.quote) for p in answer.proofs}) < 2:
+    if answer.versions:
+        others = tuple(p for p in answer.proofs if not _own(store, wait, p))
+        if not others and not answer.lacks:
+            raise Refusal("different needs the words of the other side as well")
+        answer.proofs = others or answer.proofs
+    elif verdict == "conflict" and len({(p.source, p.path, p.line, p.at, p.quote) for p in answer.proofs}) < 2:
         raise Refusal("a conflict needs two proofs, one from each side")
     if verdict == "insufficient" and not answer.looked:
         raise Refusal("insufficient needs the files that you read, in looked, as SOURCE/PATH. The verdict waits again when one of them changes")
@@ -275,6 +291,12 @@ def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mappin
     answer.parts = _parts(row)
     wrong = verdict in ("contradicted", "conflict", "different")
     answer.change = _text(row, "change", 20) or "none"
+    if given is None and wait.finding is not None and verdict == "different":  # A passage that one page does not have is added there, whatever else was said.
+        one, other, _ = maker._between(wait)
+        if not one["text"]:
+            answer.lacks, answer.change = (one["file"],), "page"
+        elif other and not other["text"] and answer.change == "none":
+            answer.lacks, answer.change = (other["file"],), "other"
     if answer.change not in CHANGES:
         raise Refusal(f"change expects one of {', '.join(CHANGES)}")
     if not wrong and answer.change != "none":
@@ -340,8 +362,8 @@ def _names(row: Any, seen: Mapping[str, str]) -> list[tuple[str, str]]:
     return names
 
 
-def keep(store: Store, project: Project, rows: list[Any], agent: str) -> list[dict[str, Any]]:
-    """Every answer with what became of it. Nothing is stored of an answer that does not stand."""
+def keep(store: Store, project: Project, rows: list[Any], agent: str, *, package: Package | None = None, joined: bool = False) -> list[dict[str, Any]]:
+    """Every answer with what became of it. Nothing is stored of an answer that does not stand. `package` is what the judge saw, if that was not all of a page. `joined` if the caller stores it together with something else."""
     agent = " ".join(agent.split())
     if not person(agent) or len(agent) > NAMED:
         raise InvalidInput(f"--agent expects a name with at most {NAMED} characters")
@@ -351,59 +373,120 @@ def keep(store: Store, project: Project, rows: list[Any], agent: str) -> list[di
     _fits(store, project, moment)
     run = store.start_run(OPERATION, digest([plain(rows), agent, store.last_event()[0]]), owner=agent)
     try:
-        with store.together():
-            told = _kept(store, project, rows, agent, moment)
+        with nullcontext() if joined else store.together():
+            told = _Taker(store, project, agent, moment, package).take(rows)
     except BaseException:
         run.finish("failed", {"agent": agent, "items": []})
         raise
-    run.finish("completed", {"agent": agent, "moment": moment, "items": [{k: x[k] for k in ("id", "state", "verdict", "reason")} for x in told]})
+    run.finish("completed", {"agent": agent, "moment": moment, "items": [{k: x[k] for k in ("id", "state", "verdict", "reason")} for x in told if x["state"] != "missing"]})
     return told
 
 
-def _kept(store: Store, project: Project, rows: list[Any], agent: str, moment: str) -> list[dict[str, Any]]:
-    told: list[dict[str, Any]] = []
-    waits, every = {w.id: w for w in queue(store)}, {w.id: w for w in queue(store, judged_too=True)}
-    maker, files = Maker(store, project, assessor(store, project, moment)), Files(store, project)
-    good: dict[str, Answer] = {}
-    said: dict[str, str] = {}
-    for number, row in enumerate(rows, 1):
+class _Taker:
+    """Takes the answers of one call one by one."""
+
+    def __init__(self, store: Store, project: Project, agent: str, moment: str, package: Package | None):
+        self.store, self.project, self.agent, self.moment, self.package = store, project, agent, moment, package
+        self.waits, self.every = {w.id: w for w in queue(store)}, {w.id: w for w in queue(store, judged_too=True)}
+        self.maker, self.files = Maker(store, project, assessor(store, project, moment)), Files(store, project)
+        self.good: dict[str, Answer] = {}
+        self.said: dict[str, str] = {}
+        self.lost: set[str] = set()  # answers that were refused
+        self.told: list[dict[str, Any]] = []
+        self.book: Book | None = None
+        self.title = ""  # of the page to which the numbers belong
+
+    def take(self, rows: list[Any]) -> list[dict[str, Any]]:
+        for number, row in enumerate(rows, 1):
+            if judge_reading.is_page(row):
+                self._page(row)
+            else:
+                self._single(number, row)
+        if self.good:
+            Writer(self.store, self.project, self.moment, self.agent).write(list(self.good.values()))
+            if self.book is not None:
+                self._follow()
+        return self.told
+
+    def _single(self, number: int, row: Any) -> None:
         try:
-            names = _names(row, said)
+            names = _names(row, self.said)
         except Refusal as why:
-            told.append(_told(f"answer {number}", "refused", "", str(why)))
-            continue
+            self.told.append(_told(f"answer {number}", "refused", "", str(why)))
+            return
         for n, (ident, revision) in enumerate(names):
             mine = {k: v for k, v in row.items() if k != "also"} | {"id": ident, "revision": revision}
             try:
                 if n and not revision:
-                    if ident not in every:
-                        raise Refusal(_unknown(store, ident))
-                    mine["revision"] = maker.revised(every[ident])
-                mark = digest(plain({k: v for k, v in mine.items()}))
-                if ident in said:
-                    if said[ident] != mark:
-                        raise Refusal("this file has two different answers for it. The first one counts")
-                    continue
-                if ident not in every:
-                    raise Refusal(_unknown(store, ident))
-                answer = understood(store, maker, files, every[ident], mine)
-                said[ident] = mark
-                if ident not in waits:
-                    if _same(store, every[ident], answer):
-                        told.append(_told(ident, "unchanged", answer.verdict, "", answer.notes))
-                        continue
-                    _first(store, every[ident], agent)
-                good[ident] = answer
-                told.append(_told(ident, "stored", answer.verdict, "", answer.notes))
+                    if ident not in self.every:
+                        raise Refusal(_unknown(self.store, ident))
+                    mine["revision"] = self.maker.revised(self.every[ident])
+                self._one(ident, mine)
             except Refusal as why:
-                told.append(_told(ident, "refused", str(mine.get("verdict") or "")[:40], str(why)))
-    if good:
-        Writer(store, project, moment, agent).write(list(good.values()))
-    return told
+                self._refuse(ident, str(mine.get("verdict") or "")[:40], str(why))
+
+    def _refuse(self, ident: str, verdict: str, why: str, name: str = "") -> None:
+        self.lost.add(ident)
+        self.told.append(_told(ident, "refused", verdict, why, name=name, page=self.title))
+
+    def _page(self, row: Mapping[str, Any]) -> None:
+        """An answer about a page. It is taken apart, and each piece is checked like an answer of its own."""
+        self.book = self.book or Book(self.store, self.project, self.maker)
+        package, self.title = self.package, str(row["package"]).rpartition("@")[0]
+        try:
+            sheet, part = judge_reading.opened(self.book, row["package"])  # Also if the page was handed out by this process, because the files can have changed since.
+            if package is None:
+                package = Package(sheet, part, row["package"], whole=[f for f in self.book.deciding()[0] if f not in sheet.files] if self.book.deciding()[1] else [], pages=[f for f in sheet.files if f not in sheet.unread])
+                seen = None
+            else:
+                seen = package.hung
+            read = judge_reading.Reader(self.store, self.book, self.waits.values(), self.every.values(), self.agent).read(row, looked=package.look, hung=seen)
+        except InvalidInput as error:
+            self.told.append(_told(str(row["package"])[:300], "refused", "", str(error)))
+            return
+        for name, why in read.refused:
+            q = package.sheet.by_name().get(name)
+            self._refuse(q.occurrence.id if q is not None and q.occurrence is not None else name, "", why, name)
+        for g in read.given:
+            if g.needs and self.lost & set(g.needs):
+                continue  # The answer about the sentence has to be corrected first, and then this one is taken with it.
+            known = g.ident in self.every
+            try:
+                self._one(g.ident, {**g.row, "id": g.ident, "revision": self.maker.revised(self.every[g.ident]) if known else ""}, g)
+            except Refusal as why:
+                self._refuse(g.ident, str(g.row.get("verdict") or "")[:40], str(why), g.name)
+        open_ = [q for q in package.asked if q.name in read.missing] if self.package is not None else [package.sheet.by_name()[n] for n in read.missing]
+        self.told += [_told(q.occurrence.id if q.occurrence is not None else q.hung[0].wait, "missing", "", "", name=q.name, page=self.title) for q in open_]
+
+    def _one(self, ident: str, row: dict[str, Any], given: Given | None = None) -> None:
+        mark, name = digest(plain(row)), given.name if given else ""
+        if ident in self.said:
+            if self.said[ident] != mark:
+                raise Refusal("this file has two different answers for it. The first one counts")
+            return
+        if ident not in self.every:
+            raise Refusal(_unknown(self.store, ident))
+        answer = understood(self.store, self.maker, self.files, self.every[ident], row, given)
+        self.said[ident] = mark
+        if ident not in self.waits:
+            if _same(self.store, self.every[ident], answer):
+                self.told.append(_told(ident, "unchanged", answer.verdict, "", answer.notes, name, self.title))
+                return
+            _first(self.store, self.every[ident], self.agent)
+        self.good[ident] = answer
+        self.told.append(_told(ident, "stored", answer.verdict, "", answer.notes, name, self.title))
+
+    def _follow(self) -> None:
+        """Two pages of which every sentence and every difference was answered say the same, or they do not. Nobody is asked for that."""
+        store = self.store
+        done = {self.book.name(page_of(store.get(a.wait.occurrence))) for a in self.good.values()}
+        left = [w for w in queue(store) if w.asks == "page" and (pages := self.book.compared.get(w.occurrence)) and self.book.name(pages[0]) in done and not any((v := self.maker.view(s)) is None or v.unread(p) for s, p in pages)]
+        if left:
+            Writer(store, self.project, self.moment, self.agent).follow([(w, self.book.sheet(self.book.name(self.book.compared[w.occurrence][0]))) for w in left])
 
 
-def _told(ident: str, state: str, verdict: str, reason: str, notes: Iterable[str] = ()) -> dict[str, Any]:
-    return {"id": ident, "state": state, "verdict": verdict, "reason": reason, "notes": list(notes)}
+def _told(ident: str, state: str, verdict: str, reason: str, notes: Iterable[str] = (), name: str = "", page: str = "") -> dict[str, Any]:
+    return {**({"q": name, "page": page} if name else {}), "id": ident, "state": state, "verdict": verdict, "reason": reason, "notes": list(notes)}
 
 
 def _unknown(store: Store, ident: str) -> str:
@@ -442,6 +525,8 @@ def _same(store: Store, wait: Wait, answer: Answer) -> bool:
 def _first(store: Store, wait: Wait, agent: str) -> None:
     """The same agent can correct itself. Between two judges a person decides."""
     by, verdict, _ = _mine(store, wait)
+    if not by:
+        raise Refusal("nobody asks that now. It follows from the answers about the sentences of the page")
     if person(by) != person(agent):
         raise Refusal(f"{by} judged it already: {verdict}. A person decides between two judges, with kazproof review decide")
 
@@ -526,6 +611,12 @@ class Writer:
                 selectors.append(r.Selector(id=r.make_id("selector", judged.METHOD, source, p.path, squash(p.quote), p.at), form="quote", quote=p.quote, at=view.document(p.path).where(p.hit.start, p.hit.end), **common))
         if a.verdict == "insufficient":  # Another version of what was read can hold the answer.
             selectors += [r.Selector(id=r.make_id("selector", judged.METHOD, r.named_id("source", s), path, "file"), rev=1, project=store.project, source=r.named_id("source", s), path=path, form="file") for s, path in a.looked]
+        if a.versions and not mark:  # The sentence itself is the one side. A page that lacks it is the other one, as a whole.
+            own = store.get(place)
+            selectors.append(r.Selector(id=r.make_id("selector", "statement", place), rev=1, project=store.project, source=own.source, path=own.locator.path or own.path, form="statement", statement=place))
+            for source, _, path in (x.partition("/") for x in a.lacks):
+                source = r.named_id("source", source)
+                selectors.append(r.Selector(id=r.make_id("selector", judged.METHOD, source, path, "file"), rev=1, project=store.project, source=source, path=path, form="file"))
         wanted = {}
         for selector in selectors:
             if store.find(selector.id) is None:
@@ -556,7 +647,7 @@ class Writer:
             before = {"says": a.wait.comparisons[0].relation if a.wait.comparisons else "nothing", "by": judged.RULES}
         page = item.occurrence.source
         owner = OWNERS[a.change] if a.change != "page" or store.get(page).role != "translation" else "translation"
-        extra = {"rules": before, "change": a.change, "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, "comparisons": [c.id for c in a.wait.comparisons], **({"severity": a.severity} if a.severity else {}), **({"cause": a.cause} if a.cause else {}), **({"alarm": True} if alarm and verdict not in WRONG else {})}
+        extra = {"rules": before, "change": a.change, "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, "comparisons": [c.id for c in a.wait.comparisons], **({"versions": True} if a.versions else {}), **({"lacks": list(a.lacks)} if a.lacks else {}), **({"severity": a.severity} if a.severity else {}), **({"cause": a.cause} if a.cause else {}), **({"alarm": True} if alarm and verdict not in WRONG else {})}
         decision = r.Decision(id=decision_id(place, question), rev=prior.rev + 1 if prior else 1, project=store.project, occurrence=item.occurrence.ref, question=question, verdict=verdict, reason=a.reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE,
                               actor=self.agent, decided_at=self.now, evidence=tuple(dict.fromkeys(own)), citations=tuple(p.cited for p in a.proofs), breakdown=a.parts, supersedes=item.decision.supersedes if item.decision else None, dependency_key=item.key,
                               expires_at=item.ruling.expires_at if item.ruling else None, decision_owner=owner if verdict in WRONG else None, extra=extra)
@@ -608,9 +699,9 @@ class Writer:
         former = extra.get(judged.MARKED) or {}
         was = former.get("was") or {"severity": found.severity, "owner": found.owner, "suggested_fix": found.suggested_fix, "status": found.status, "reason": found.reason}
         proof = {e.id: e.content_digest or e.status for e in item.records if e.kind == "evidence" and e.selector in self.named[id(a)]}
-        mark = {"verdict": a.verdict, "reason": a.reason, "by": self.agent, "at": self.now, "change": a.change, "severity": a.severity, "cause": a.cause, "proof": [p.cited for p in a.proofs], "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, "decision": shows, "members": extra["members"], "evidence": proof, "was": was}
+        mark = {"verdict": a.verdict, "reason": a.reason, "by": self.agent, "at": self.now, "change": a.change, "severity": a.severity, "cause": a.cause, "proof": [p.cited for p in a.proofs], "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, **({"lacks": list(a.lacks)} if a.lacks else {}), "decision": shows, "members": extra["members"], "evidence": proof, "was": was}
         owner = {"page": "translation" if store.get(item.occurrence.source).role == "translation" or extra.get("translation") else "docs", "other": "docs"}.get(a.change, OWNERS[a.change])
-        words = {"page": f"Correct {version}. {a.reason}", "other": f"Correct {original}. {a.reason}", "none": f"They differ, and nothing in the project decides which one is right. {a.reason}"}.get(a.change, a.reason)
+        words = f"Add to {a.lacks[0]} what {original if a.lacks[0] == version else version} says. {a.reason}" if a.lacks else {"page": f"Correct {version}. {a.reason}", "other": f"Correct {original}. {a.reason}", "none": f"They differ, and nothing in the project decides which one is right. {a.reason}"}.get(a.change, a.reason)
         chosen = extra.get("decided", {})
         if wrong or a.verdict == "insufficient":
             now = replace(found, status="open", reason="", severity=chosen.get("severity", a.severity or found.severity), owner=chosen.get("owner", owner if wrong else found.owner), suggested_fix=words if wrong else found.suggested_fix)
@@ -618,6 +709,35 @@ class Writer:
             now = replace(found, status="withdrawn", reason=f"{'Both say the same' if a.verdict == 'same' else 'They speak of different things'}. {a.reason}")
         change.save(replace(now, extra={**extra, judged.MARKED: mark}))
         self.pages.update(extra["members"])
+
+    def follow(self, pages: list[tuple[Wait, Sheet]]) -> None:
+        """What the answers about all sentences and differences say about two whole pages."""
+        store = self.store
+        worker = assessor(store, self.project, self.moment)
+        with store.change(OPERATION, actor=self.agent, reason=f"{len(pages)} follow from what {self.agent} judged") as change:
+            for wait, sheet in pages:
+                differ = [reason for q in sheet.asked if q.occurrence is not None for d in store.referrers(q.occurrence.id, kind="decision", role="occurrence") if d.basis == judged.BASIS and (d.extra or {}).get("versions") for reason in [d.reason]]
+                marks = [m for h in {h.wait: h for q in sheet.asked for h in q.hung if h.about == "finding"} if (m := (store.get(h).extra or {}).get(judged.MARKED))]
+                differ += [m["reason"] for m in marks if m["verdict"] == "different"]
+                wrong = {"verdict": "contradicted", "reason": f"{judge_texts.REASONS['differ']} {' '.join(dict.fromkeys(differ))}"[:2000]}
+                self._follow(change, worker, wait, **(wrong if differ else {"verdict": "supported", "reason": judge_texts.REASONS["pages"]}))
+
+    def _follow(self, change: Change, worker: Assessor, wait: Wait, verdict: str, reason: str) -> None:
+        store = self.store
+        for item in worker.assess(wait.occurrence):
+            old = store.find(decision_id(wait.occurrence, item.question))
+            if old is None or old.basis == "reviewed":
+                continue
+            before = {"says": old.verdict, "by": judged.who(old)} if old.basis != judged.BASIS else plain((old.extra or {}).get("rules"))
+            for one in item.records:
+                if one.kind != "decision":
+                    change.save(one)
+            change.put(replace(old, rev=old.rev + 1, occurrence=item.occurrence.ref, verdict=verdict, reason=reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE, actor=self.agent, decided_at=self.now, dependency_key=item.key, breakdown=(),
+                               evidence=tuple(e.ref for e in item.records if e.kind == "evidence"), citations=(), extra={"rules": before, "change": "none", "differences": []}, decision_owner=None))
+            for packet in self.packets.get(wait.occurrence, ()):
+                change.save(replace(packet, status="answered", assignee=self.agent))
+        for c in wait.comparisons:
+            change.save(replace(store.get(c.id), status="dismissed", role=judged.ROLE, actor=self.agent, reason=f"{verdict}: {reason}"))
 
     def _page(self, change: Change, worker: Assessor, ident: str) -> None:
         """A page whose differences are all judged is judged as well."""

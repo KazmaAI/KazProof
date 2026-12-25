@@ -69,17 +69,21 @@ class Nearby:
     store: Store
     project: Project
     cut: list[str] = field(default_factory=list)  # what was too large to be searched
+    leave: frozenset[str] = frozenset()  # sources that the reader sees whole, so nobody has to look for places in them
 
     def __post_init__(self) -> None:
         ruling = {n for rule in self.project.rules for n in rule.authority}
         self.deciding = {s.id for s in self.project.sources if s.role in DECIDING or s.id in ruling}
         self._entries: list[_Entry] | None = None
+        self._views: dict[str, View | None] = {}
         self._holding: dict[str, list[int]] = defaultdict(list)
         self._pages: dict[tuple[str, str], list[tuple[r.Occurrence, r.Claim]]] = {}
         self._versions: dict[tuple[str, str], list[tuple[str, str]]] | None = None
 
     def view(self, source: str) -> View | None:
-        return current_view(self.store, r.named_id("source", source))
+        if source not in self._views:  # One question after another reads the same files.
+            self._views[source] = current_view(self.store, r.named_id("source", source))
+        return self._views[source]
 
     # What is searched ----------------------------------------------------------------------------------------------
 
@@ -87,7 +91,7 @@ class Nearby:
         if self._entries is not None:
             return self._entries
         found: list[_Entry] = []
-        for name in sorted(self.deciding):
+        for name in sorted(self.deciding - self.leave):
             ident, read = r.named_id("source", name), set()
             for item in self.store.referrers(ident, kind="occurrence", role="source"):
                 if item.state in ("removed", "draft", "archived") or item.method in PAIRED or item.status != "resolved":

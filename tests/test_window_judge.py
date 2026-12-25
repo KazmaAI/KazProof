@@ -5,6 +5,7 @@ from functools import partial
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -347,7 +348,7 @@ class PageTests(JudgedCase):
 
     def test_a_model_judges_after_a_clear_yes(self):
         self.permit()
-        fake = Fake(lambda request: {"answers": [{"id": x["id"], "reason": "Nothing in it can be wrong.", "verdict": "no_claim", "proof": [], "change": "none", "severity": "none", "cause": "", "parts": []} for x in json.loads(request.material)["items"]]})
+        fake = Fake(lambda request: {"package": "", "wrong": [], "supported": [], "partial": [], "no_claim": re.findall(r"^\[(Q\d+)\]", request.material, re.M), "undecided": []})
         with patch.object(judge_run, "provider_for", lambda rule: fake):
             self.show()
             self.page.click(".judge-ways button", say("model.look"))
@@ -357,7 +358,7 @@ class PageTests(JudgedCase):
                 self.assertIn(part, said)
             self.page.click("#page details.more summary")
             self.page.wait("document.querySelector('.judge-text')?.value.includes('You are the judge')")
-            self.assertIn(EN, self.page.js("document.querySelector('.judge-text').value"))
+            self.assertIn("Records are kept for 30 days.", self.page.js("document.querySelector('.judge-text').value"))
             self.page.click("#page .foot button.primary")
             self.page.wait(f"document.querySelector('#page').innerText.includes({json.dumps(say('send.yes.needed'))})")
             self.assertEqual(fake.requests, [])  # No box was ticked, so nothing left this computer.

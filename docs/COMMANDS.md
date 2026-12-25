@@ -811,16 +811,19 @@ kazproof review withdraw CONFIG ID… --reason TEXT --actor NAME [--state-dir PA
 
 ## kazproof judge next
 
-Hand out the next package: statements of one page with everything that could decide them, the gravest first
+Hand out the next package: one page with its versions in other languages, what decides, and its sentences as a numbered list, the gravest page first
 
 ```sh
-kazproof judge next CONFIG [--state-dir PATH] [--json] [--limit N] [--kind VALUE]
+kazproof judge next CONFIG [--state-dir PATH] [--json] [--share K/N] [--brief] [--items] [--limit N] [--kind VALUE]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `--limit` | Items of one package, at most 50. Default is 15 | `15` |
+| `--share` | Only pages of the K-th of N parts, such as 2/4, for several agents side by side. The parts stay the same while others judge | none |
+| `--brief` | Without the instructions, for an agent that has read them | off |
+| `--items` | For programs: one object for each question with everything beside it, instead of the page as one text | off |
+| `--limit` | For programs: questions of one package, at most 50. Default is 15 |  |
 | `--kind` | Only this kind. contradiction: rules say it is wrong. pair: two texts differ. open: no rule could decide. unlinked: nothing was found that decides it. agreement: rules say it is right. Allowed: `contradiction`, `pair`, `open`, `unlinked`, `agreement` | none |
 
 ## kazproof judge record
@@ -834,7 +837,7 @@ kazproof judge record CONFIG [FILE] [--state-dir PATH] [--json] [--answers JSON]
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `FILE` | File with the answers as JSON, one object in each line or a list. - reads the standard input | none |
+| `FILE` | File with the answer about the page as JSON, or with one object for each question. - reads the standard input | none |
 | `--answers` | The answers themselves instead of a file | none |
 | `--agent` | Name of the agent and model that judged, for the history | `ai` |
 
@@ -867,10 +870,10 @@ kazproof judge answers CONFIG [--state-dir PATH] [--json] [--which VALUE] [--ski
 
 ## kazproof judge run
 
-Let a permitted model judge. It gets the same packages, and its answers pass the same checks
+Let a permitted model judge. It gets the same pages, and its answers pass the same checks
 
 ```sh
-kazproof judge run CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--provider NAME] [--limit N] [--kind VALUE] [--dry-run] [--actor NAME]
+kazproof judge run CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--provider NAME] [--limit N] [--jobs N] [--kind VALUE] [--dry-run] [--actor NAME]
 ```
 
 | Argument or option | Meaning | Default |
@@ -878,7 +881,8 @@ kazproof judge run CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--pr
 | `CONFIG` | Project configuration file | required |
 | `--permissions` | Names the models that may be asked, what they may see and what they may use. The file lies outside of the project | none |
 | `--provider` | Which of the permitted models, if there are several | none |
-| `--limit` | Most requests of this run. Each one holds a few questions. Default is 20 | `20` |
+| `--limit` | Most requests of this run. Each one holds one page. Default is 20 | `20` |
+| `--jobs` | Requests at the same time, at most 16. The limits of the permission hold for all of them together. Default is 4 | `4` |
 | `--kind` | Only this kind. Allowed: `contradiction`, `pair`, `open`, `unlinked`, `agreement` | none |
 | `--dry-run` | Show word by word what would be sent. Nothing is | off |
 | `--actor` | Who runs this, for the history | `operator` |

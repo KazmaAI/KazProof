@@ -47,7 +47,9 @@ class FormatTests(unittest.TestCase):
                 self.assertTrue(args.keep_nothing, command)
 
     def test_it_names_only_options_and_commands_that_exist(self):
-        known = {o for action in parser()._subparsers._group_actions[0].choices.values() for a in action._actions for o in a.option_strings}
+        def options(command) -> set[str]:
+            return {o for a in command._actions for o in (*a.option_strings, *(x for inner in (a.choices.values() if isinstance(a.choices, dict) else ()) for x in options(inner)))}
+        known = options(parser())
         for option in set(re.findall(r"`(--[a-z-]+)", "".join(GIVEN.values()))):
             self.assertIn(option, known)
 

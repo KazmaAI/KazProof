@@ -15,7 +15,7 @@ from ..evidence import judged
 from ..evidence.links import decisions
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import judge_answers, judge_queue, judge_texts, settings, upcoming
+from . import judge_answers, judge_package, judge_queue, judge_sheets, judge_texts, settings, upcoming
 from .auditing import assessor, evaluate, evaluated
 from .following import last_evaluation
 from .judge_queue import MOST, SHOWN, counts_line
@@ -48,11 +48,12 @@ def _folders(project: Project, base: Path) -> list[dict[str, Any]]:
 
 
 def ahead(config: Path, *, limit: int = SHOWN, kind: str | None = None, typed: str | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """One object for each question with everything beside it, for programs."""
     if not 1 <= limit <= MOST:
         raise InvalidInput(f"--limit expects a number from 1 to {MOST}")
     project, named = load_project(config, state_dir=state_dir), typed or quoted(config)
     if not project.judge:
-        return Outcome("judge next", {"on": False, "items": [], "left": judge_queue.counted(()), "after": 0, "package": None}, ["The judge is off. Rules and people decide. kazproof judge on switches it on"])
+        return _off()
     with open_store(project, clock=clock) as store:
         basis = last_evaluation(store)
         found = judge_queue.queue(store)
@@ -66,6 +67,49 @@ def ahead(config: Path, *, limit: int = SHOWN, kind: str | None = None, typed: s
               "instructions": judge_texts.INSTRUCTIONS if items else "", "answer": judge_texts.EXAMPLE if items else None, "look": _folders(project, config.parent) if items else [], "not_searched": cut[:20],
               "record": f"kazproof judge record {named} FILE --agent NAME", "items": items}
     lines = _lines(result, named) if items else [_nothing(left, kind)]
+    return Outcome("judge next", result, [*lines, *(f"Incomplete: {x['detail']}" for x in diagnostics)], completeness="partial" if diagnostics else "complete", diagnostics=diagnostics, suppressed=result["after"])
+
+
+def _off() -> Outcome:
+    return Outcome("judge next", {"on": False, "items": [], "left": judge_queue.counted(()), "after": 0, "package": None, "text": ""}, ["The judge is off. Rules and people decide. kazproof judge on switches it on"])
+
+
+def shared(text: str | None) -> tuple[int, int]:
+    """`2/4` is the second of four parts of the pages."""
+    if text is None:
+        return 1, 1
+    one, slash, all_ = text.partition("/")
+    if not slash or not one.isdecimal() or not all_.isdecimal() or not 1 <= int(one) <= int(all_) <= 1000:
+        raise InvalidInput("--share expects a part of all pages such as 2/4")
+    return int(one), int(all_)
+
+
+def page(config: Path, *, kind: str | None = None, share: str | None = None, brief: bool = False, typed: str | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+    """The page with the gravest question, with its versions, what decides and its sentences, each once."""
+    mine, of = shared(share)
+    project, named = load_project(config, state_dir=state_dir), typed or quoted(config)
+    if not project.judge:
+        return _off()
+    with open_store(project, clock=clock) as store:
+        basis = last_evaluation(store)
+        found = judge_queue.queue(store)
+        maker = judge_queue.Maker(store, project, assessor(store, project, basis["moment"]))
+        book = judge_sheets.Book(store, project, maker)
+        writer = judge_package.Writer(book, found)
+        waiting = writer.pages(w for w in found if kind in (None, w.kind))
+        here = [x for x in waiting if book.belongs(x, mine, of)]
+        package = next((writer.write(book.sheet(x), part) for x in here for part in writer.ready(x)), None)
+        diagnostics, cut = upcoming.outdated(store, project, basis), list(maker.near.cut)
+    left = judge_queue.counted(found)
+    record = f"kazproof judge record {named} FILE --agent NAME"
+    if package is None:
+        lines = [f"Nothing waits in part {mine} of {of}. {count(len(waiting), 'page')} wait{'s' if len(waiting) == 1 else ''} in other parts" if waiting else _nothing(left, kind)]
+        result = {"on": True, "left": left, "after": left["total"], "package": None, "text": ""}
+    else:
+        look = [f"  {x['source']}  {x['role']}  {x['folder'] or 'not in a folder'}" for x in _folders(project, config.parent)] + [f"  A Word file, a PDF and the like: kazproof read {named} SOURCE PATH --json"]
+        text = judge_package.told(package, instructions="" if brief else judge_texts.SHEET, look=look)
+        result = {"on": True, "left": left, "after": left["total"] - len(package.waits), "package": {"name": package.name, "page": package.sheet.name, "part": package.part + 1, "parts": len(package.sheet.parts), "files": {package.sheet.letter(f): "/".join(f) for f in package.pages}, "questions": len(package.asked), "pages_left": len(here), "complete": package.complete and not package.left_out}, "text": text, "not_searched": cut[:20], "record": record}
+        lines = [f"{count(left['total'], 'question')} on {count(len(waiting), 'page')} for the judge: {counts_line(left)}", f"Write your answer into a file and run {record}", "", *text.split("\n")]
     return Outcome("judge next", result, [*lines, *(f"Incomplete: {x['detail']}" for x in diagnostics)], completeness="partial" if diagnostics else "complete", diagnostics=diagnostics, suppressed=result["after"])
 
 
@@ -168,11 +212,23 @@ def record(config: Path, file: Path | None = None, *, answers: str | None = None
 
 def recorded(command: str, told: list[dict[str, Any]], left: Mapping[str, int], agent: str, **more: Any) -> Outcome:
     numbers = Counter(x["state"] for x in told)
-    lines = [f"{x['state']}  {x['id']}" + (f"  {x['verdict']}" if x["verdict"] else "") + (f"  {x['reason']}" if x["reason"] else "") for x in told]
-    lines += [f"  note: {x['id']}: {n}" for x in told for n in x["notes"]]
-    lines += [f"{numbers['stored']} stored, {numbers['unchanged']} stored before, {numbers['refused']} refused. {count(left['total'], 'question')} left for the judge"]
-    result = {"agent": agent, "stored": numbers["stored"], "unchanged": numbers["unchanged"], "refused": numbers["refused"], "items": told, "left": left, **more}
-    return Outcome(command, result, lines, "incomplete" if numbers["refused"] else "ok")
+    several = len({x["page"] for x in told if "page" in x}) > 1  # Then a number alone names nothing.
+    name = lambda x: f"{x['page']} {x['q']}" if several and "q" in x else x.get("q") or x["id"]  # noqa: E731
+    lines, groups = [], {}
+    for x in told:
+        if "q" in x and x["state"] in ("stored", "unchanged", "missing"):
+            groups.setdefault((x["page"] if several else "", x["state"], x["verdict"]), []).append(x["q"])
+        else:
+            lines.append(f"{x['state']}  {name(x)}" + (f"  {x['verdict']}" if x["verdict"] else "") + (f"  {x['reason']}" if x["reason"] else ""))
+    if several:
+        lines = [*(f"{page}: {', '.join(f'{len(names)} {verdict or state}' for (p, state, verdict), names in groups.items() if p == page)}" for page in dict.fromkeys(p for p, _, _ in groups)), *lines]
+    else:
+        lines = [*(f"{state}  {verdict or 'no answer yet'}: {', '.join(dict.fromkeys(names))}" for (_, state, verdict), names in groups.items()), *lines]
+    lines += [f"  note: {name(x)}: {n}" for x in told for n in x["notes"]]
+    missing = f", {numbers['missing']} without an answer" if numbers["missing"] else ""
+    lines += [f"{numbers['stored']} stored, {numbers['unchanged']} stored before, {numbers['refused']} refused{missing}. {count(left['total'], 'question')} left for the judge"]
+    result = {"agent": agent, "stored": numbers["stored"], "unchanged": numbers["unchanged"], "refused": numbers["refused"], "missing": [name(x) for x in told if x["state"] == "missing"], "items": told, "left": left, **more}
+    return Outcome(command, result, lines, "incomplete" if numbers["refused"] or numbers["missing"] else "ok")
 
 
 # State ------------------------------------------------------------------------------------------------------------

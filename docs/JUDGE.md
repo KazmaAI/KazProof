@@ -10,7 +10,7 @@ After `kazproof audit project.toml` or `kazproof watch project.toml`, the last l
 
 ## 2. Bring your agent
 
-There are three ways. All of them use the same packages and the same checks.
+There are three ways. All of them use the same pages and the same checks.
 
 | Way | What you do |
 | --- | --- |
@@ -22,43 +22,63 @@ What an agent reads goes to whoever runs its model. That holds for the first two
 
 ## 3. What the agent does
 
-It takes one package after the other:
+It takes one page after the other:
 
 ```sh
 kazproof judge next project.toml
 ```
 
-A package has the statements of one page, the gravest page first, and further places with the same mistake. Each item holds the sentence as it stands with the lines around it, the passages that could decide it, a question, and at the end a hint of what the rules think. The passages come from rules, code, settings and the page in the other language. For a sentence without evidence, KazProof names the closest places. The agent can look into every other file itself.
+A package is one text, and everything stands in it once: the page with its versions in other languages and the numbers of the lines, what decides, and the sentences that wait, numbered `Q1`, `Q2` and so on. The gravest page comes first. If all documents that decide have at most 40,000 characters together, they stand there whole. Otherwise the package has the passages that rules compared or that lie closest, and says so. Of code and settings it always has passages. The agent can look into every other file itself. A very long page is cut at a heading, and the package says which part it is.
 
-It answers with one JSON object for each item:
+At the end of a line stands a `hint`, if the rules have something to say. If the rules think that two languages differ, the hint stands at the sentence that they speak of. The answer about the sentence settles that as well, so nothing is asked twice.
+
+The agent answers with one JSON object for the whole page:
 
 ```json
-{"id": "occ:…", "revision": "…", "verdict": "contradicted", "reason": "The page promises 30 days, and the policy allows 14.", "proof": [{"file": "policy/returns.md", "line": 3, "quote": "within 14 days"}], "change": "page", "severity": "High", "cause": "old period"}
+{
+  "package": "guide/returns.md@62a0460b20a7",
+  "wrong": [
+    {"q": "Q1", "verdict": "contradicted", "reason": "The page promises 30 days, and the policy allows 14.",
+     "proof": [{"file": "policy/returns.md", "quote": "within 14 days"}], "change": "A", "severity": "High", "cause": "old period"}
+  ],
+  "supported": [{"q": ["Q2", "Q6"], "proof": [{"file": "policy/returns.md", "quote": "Delivery takes 3 working days."}]}],
+  "no_claim": ["Q3"],
+  "undecided": ["Q4", "Q5"]
+}
 ```
 
 ```sh
-kazproof judge record project.toml answers.jsonl --agent "Agent and model"
+kazproof judge record project.toml answer.json --agent "Agent and model"
 ```
 
-KazProof stores what stands up to its checks, and refuses the rest with the reason, one by one. The agent corrects those answers and records them again. Recording a file twice changes nothing.
+KazProof stores what stands up to its checks and refuses the rest with the reason, one by one. It names every sentence without an answer, and that sentence still waits. The agent corrects those and records again with the same `package`. Recording a file twice changes nothing.
 
-| Verdict | Means |
+| Place in the answer | Means |
 | --- | --- |
-| `supported`, `contradicted` | The proof shows that the sentence is right, or wrong |
+| `wrong`, `contradicted` | A text that decides shows that the sentence is wrong |
+| `wrong`, `different` | The languages differ and nothing decides, or one of them lacks something |
+| `wrong`, `conflict` | Two texts that decide contradict each other |
+| `supported` | The proof shows that the sentence is right. One quotation can stand for several sentences |
 | `partial` | One part is shown, and nothing speaks for or against another |
-| `conflict` | Two documents that decide contradict each other |
-| `insufficient` | The agent looked, and nothing decides it. It names the files. If one of them changes, the question waits again |
-| `no_claim` | A heading, advice, an example or history. Nothing in it can be right or wrong |
-| `same`, `different`, `unrelated` | About two texts, such as a page and its version in another language |
+| `no_claim` | A heading, a step, advice, an example or history. Nothing in it can be right or wrong |
+| `undecided` | The agent looked, and nothing decides it. If one of the texts that it saw changes, the sentence waits again |
 
-If something is wrong, the answer says what has to change (the page, the other page, the rule or the code) and how grave it is.
+If something is wrong, the answer says in `change` which page has to be corrected (its letter in the package), or `rule`, `code` or `none`, and how grave it is.
+
+Nobody is asked whether a whole page says the same as its version in another language. That follows from the answers about the sentences.
+
+### Several agents at the same time
+
+`--share 1/3`, `--share 2/3` and `--share 3/3` give three agents different pages. The parts stay the same while the others judge. `kazproof judge run` asks a permitted model about four pages at a time, or as many as `--jobs` says. The limits of the permission hold for all requests together. Every answer is stored as soon as it comes, so a stop loses nothing that was answered.
+
+A page with many sentences needs a long answer. If answers of a model end too early, raise `answer` in its [permission](FORMATS.md#published-sites-and-permissions), for example to 16,000 tokens.
 
 ## 4. What KazProof checks
 
 - The quotation stands letter by letter in the captured version of the named file. Other spaces and line breaks are told and taken. Other words are refused, and the answer says what stands there instead.
 - A sentence is no proof of itself, and a part of a number is no quotation.
 - A verdict that needs a proof has one.
-- The sentence and the lines beside it have not changed since the package was made.
+- The page and its questions have not changed since the package was made. Otherwise the whole answer is refused, and the agent takes the package again.
 - Nobody else has judged it. Another agent does not replace the first one, and no agent replaces a person.
 
 KazProof cannot check whether the proof really shows the point. So look at the grave ones yourself.

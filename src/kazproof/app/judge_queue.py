@@ -60,6 +60,15 @@ def _grade(store: Store, decision: str) -> int:
     return r.SEVERITIES.index(found.severity) if found is not None else 2
 
 
+def compared(store: Store, place: r.Occurrence) -> tuple[tuple[str, str], tuple[str, str]] | None:
+    """The two pages of a statement about whole pages."""
+    for binding in store.referrers(r.split_ref(place.claim)[0], kind="binding"):
+        selector = store.get(binding.selector)
+        if selector.form == "counterpart":
+            return page_of(place), (selector.source.partition(":")[2], selector.path)
+    return None
+
+
 def queue(store: Store, *, judged_too: bool = False) -> list[Wait]:
     """Everything that nobody but a rule or an earlier audit has looked at. What a person decided is never handed out. `judged_too` adds what the judge answered already, so that it can correct itself."""
     result: dict[str, Wait] = {}
@@ -101,6 +110,9 @@ def queue(store: Store, *, judged_too: bool = False) -> list[Wait]:
             continue
         if c.rule and c.governing and c.other and c.relation in comparing.PAIRED:
             kind = SAYS.get(c.relation, "open")
+            if places[c.other].method in PAIRED:
+                result.setdefault(c.other, Wait(c.other, "open", "page", c.other)).comparisons.append(c)  # No rule can say anything about two whole pages.
+                continue
             one = result.setdefault(c.other, Wait(c.other, kind, "statement", c.other))
             one.comparisons.append(c)
             if KINDS.index(kind) < KINDS.index(one.kind):
@@ -126,6 +138,11 @@ def queue(store: Store, *, judged_too: bool = False) -> list[Wait]:
         place = r.split_ref(store.get(f.extra.get("shows") or next(iter(members))).occurrence)[0]
         if place in places and place not in settled:
             result[f.id] = Wait(f.id, "pair", "languages", place, finding=f, grade=r.SEVERITIES.index(f.severity))
+    if not judged_too:  # Whether two pages say the same follows from the answers about their sentences, so nobody is asked before those are there.
+        busy = {page_of(places[w.occurrence]) for w in result.values() if w.asks != "page"}
+        for w in [w for w in result.values() if w.asks == "page"]:
+            if busy & {*(compared(store, places[w.occurrence]) or ())}:
+                del result[w.id]
     return sorted(result.values(), key=lambda w: w.order(places[w.occurrence]))
 
 
@@ -255,7 +272,7 @@ class Maker:
         return {"text": text[:LONGEST], "file": f"{source}/{path}", "line": line, "at": at, "source": source, "role": self.roles.get(source, ""), "decides": source in self.near.deciding, "chosen": chosen, "language": language, "around": beside, "under": list(under),
                 **({"why": why} if why else {}), **({"form": form} if form else {}), **({} if complete and len(text) <= LONGEST else {"complete": False}), **_spoken(f"{text}\n{beside}")}
 
-    def _chosen(self, wait: Wait) -> list[dict[str, Any]]:
+    def chosen(self, wait: Wait) -> list[dict[str, Any]]:
         """What the rules compared the statement with."""
         rows = []
         for item in self.worker.assess(wait.occurrence) if wait.asks in ("statement", "unlinked") else ():
@@ -276,9 +293,9 @@ class Maker:
                     rows.append(self._passage(source, path, side["line"], side["text"], at=side["at"], chosen=True, language=side["language"], inner=self.store.get(ident).locator.start_line, under=side["under"]))
         return rows
 
-    def _passages(self, wait: Wait) -> list[dict[str, Any]]:
+    def passages(self, wait: Wait) -> list[dict[str, Any]]:
         occurrence = self.store.get(wait.occurrence)
-        rows, seen, result = self._chosen(wait), set(), []
+        rows, seen, result = self.chosen(wait), set(), []
         if occurrence.method not in PAIRED:
             claim = self.store.get(occurrence.claim)
             for item, other in self.near.counterparts(occurrence, claim):
@@ -298,7 +315,7 @@ class Maker:
                 result.append({"id": f"E{len(result) + 1}", **row})
         return result
 
-    def _hint(self, wait: Wait) -> dict[str, Any]:
+    def hint(self, wait: Wait) -> dict[str, Any]:
         """What was said before, and by whom."""
         if wait.again:
             last = wait.decisions[0]
@@ -326,7 +343,7 @@ class Maker:
                 told["page"] = alone[0].page.removeprefix("source:").replace(" ", "/", 1)
             if wait.asks == "page":
                 told["pages"] = [f"{s}/{p}" for s, p in ((one["file"].partition("/")[0], one["file"].partition("/")[2]), *self._compared(wait))]
-        return {"id": wait.id, "revision": revision(one, other), "kind": wait.kind, "statement": one, **({"other": other} if other else {}), **told, "passages": self._passages(wait), "question": judge_texts.QUESTIONS[wait.asks], "hint": self._hint(wait)}
+        return {"id": wait.id, "revision": revision(one, other), "kind": wait.kind, "statement": one, **({"other": other} if other else {}), **told, "passages": self.passages(wait), "question": judge_texts.QUESTIONS[wait.asks], "hint": self.hint(wait)}
 
     def _compared(self, wait: Wait) -> list[tuple[str, str]]:
         """The page that a whole page was compared with."""

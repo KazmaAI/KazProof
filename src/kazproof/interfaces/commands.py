@@ -414,13 +414,16 @@ def register(commands) -> None:
     _decided(cmd)
 
     group = commands.add_parser("judge", help="let an AI agent judge what the rules find, with proof that is checked", description="let an AI agent judge what the rules find, with proof that is checked").add_subparsers(dest="action", required=True)
-    cmd = _add(group, "next", "hand out the next package: statements of one page with everything that could decide them, the gravest first",
-               lambda a: judging.ahead(a.config, limit=a.limit, kind=a.kind, typed=_typed(a), state_dir=a.state_dir))
-    cmd.add_argument("--limit", type=int, default=judging.SHOWN, metavar="N", help=f"items of one package, at most {judging.MOST}. Default is {judging.SHOWN}")
+    cmd = _add(group, "next", "hand out the next package: one page with its versions in other languages, what decides, and its sentences as a numbered list, the gravest page first",
+               lambda a: judging.ahead(a.config, limit=judging.SHOWN if a.limit is None else a.limit, kind=a.kind, typed=_typed(a), state_dir=a.state_dir) if a.items or a.limit is not None else judging.page(a.config, kind=a.kind, share=a.share, brief=a.brief, typed=_typed(a), state_dir=a.state_dir))
+    cmd.add_argument("--share", metavar="K/N", help="only pages of the K-th of N parts, such as 2/4, for several agents side by side. The parts stay the same while others judge")
+    cmd.add_argument("--brief", action="store_true", help="without the instructions, for an agent that has read them")
+    cmd.add_argument("--items", action="store_true", help="for programs: one object for each question with everything beside it, instead of the page as one text")
+    cmd.add_argument("--limit", type=int, metavar="N", help=f"for programs: questions of one package, at most {judging.MOST}. Default is {judging.SHOWN}")
     cmd.add_argument("--kind", choices=judge_queue.KINDS, help="only this kind. contradiction: rules say it is wrong. pair: two texts differ. open: no rule could decide. unlinked: nothing was found that decides it. agreement: rules say it is right")
     cmd = _add(group, "record", "check the answers of an agent and keep those that stand up to it. Repeating a file changes nothing",
                lambda a: judging.record(a.config, a.file, answers=a.answers, agent=a.agent, state_dir=a.state_dir))
-    rest = cmd.add_argument("file", type=Path, nargs="?", help="file with the answers as JSON, one object in each line or a list. - reads the standard input")
+    rest = cmd.add_argument("file", type=Path, nargs="?", help="file with the answer about the page as JSON, or with one object for each question. - reads the standard input")
     cmd.set_defaults(rest=rest)
     cmd.add_argument("--answers", metavar="JSON", help="the answers themselves instead of a file")
     cmd.add_argument("--agent", default=judging.AGENT, metavar="NAME", help="name of the agent and model that judged, for the history")
@@ -429,10 +432,11 @@ def register(commands) -> None:
     cmd.add_argument("--which", choices=judge_seen.KINDS, default="wrong", help="only answers of this kind. disagree is where the rules had said the opposite, and overruled where a person did. Default is wrong")
     cmd.add_argument("--skip", type=int, default=0, metavar="N", help="causes before this part of the list")
     cmd.add_argument("--limit", type=int, default=judge_seen.SHOWN, metavar="N", help=f"causes in this part, at most {judge_seen.MOST}. Default is {judge_seen.SHOWN}")
-    cmd = _add(group, "run", "let a permitted model judge. It gets the same packages, and its answers pass the same checks",
-               lambda a: judge_run.run(a.config, permissions=a.permissions, provider=a.provider, limit=a.limit, kind=a.kind, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
+    cmd = _add(group, "run", "let a permitted model judge. It gets the same pages, and its answers pass the same checks",
+               lambda a: judge_run.run(a.config, permissions=a.permissions, provider=a.provider, limit=a.limit, jobs=a.jobs, kind=a.kind, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
     _assistance(cmd, purpose=False)
-    cmd.add_argument("--limit", type=_most, default=judge_run.REQUESTS, metavar="N", help=f"most requests of this run. Each one holds a few questions. Default is {judge_run.REQUESTS}")
+    cmd.add_argument("--limit", type=_most, default=judge_run.REQUESTS, metavar="N", help=f"most requests of this run. Each one holds one page. Default is {judge_run.REQUESTS}")
+    cmd.add_argument("--jobs", type=int, default=judge_run.JOBS, metavar="N", help=f"requests at the same time, at most {judge_run.MOST_JOBS}. The limits of the permission hold for all of them together. Default is {judge_run.JOBS}")
     cmd.add_argument("--kind", choices=judge_queue.KINDS, help="only this kind")
     cmd.add_argument("--dry-run", action="store_true", help="show word by word what would be sent. Nothing is")
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="who runs this, for the history")

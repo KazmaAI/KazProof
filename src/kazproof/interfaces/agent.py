@@ -14,7 +14,7 @@ import threading
 from typing import Any, BinaryIO
 
 from .. import __version__
-from ..app import judge_answers, judge_queue
+from ..app import judge_answers, judge_queue, judge_reading
 from ..app.outcome import SCHEMA, Outcome
 from ..app.upcoming import KINDS, MOST, SHOWN
 from ..app.waiting import stoppable
@@ -37,7 +37,7 @@ ABOUT = """KazProof checks whether documents are right, with evidence from the s
 - Keep IDs, scope and conditions with every statement that you repeat. "holds_for" and "under" say for which cases it holds.
 - "completeness": "partial" means that something is missing. Say so, and do not call the documents right.
 - "commands" are for the person who decides. Suggest one with your reasons, and do not run it under the name of a person."""
-JUDGE = """You are the judge of this project. What rules found is only a proposal until you or a person has looked: call it "found by rules, not judged yet" and never a mistake. Take packages with judge_next, judge every item with proof, and store the answers with judge_record until nothing waits or the person stops you. judge_record is the only tool that stores something. You approve nothing, verify no correction and change no document."""
+JUDGE = """You are the judge of this project. What rules found is only a proposal until you or a person has looked: call it "found by rules, not judged yet" and never a mistake. Take one page after the other with judge_next, judge every sentence with proof, and store the answer with judge_record until nothing waits or the person stops you. judge_record is the only tool that stores something. You approve nothing, verify no correction and change no document."""
 
 
 @dataclass(frozen=True)
@@ -82,6 +82,14 @@ def _names(told: str) -> dict[str, Any]:
     return {"type": "array", "items": {"type": "string"}, "description": told}
 
 
+PROOF = {"type": "array", "items": _some({"file": _text("SOURCE/PATH, or the letter of a page"), "quote": _text("Exact words of the file"), "line": _number("Only if the words stand there more than once")}, ("file", "quote")), "description": "What shows it"}
+SENTENCES = _names("Numbers of sentences, such as Q3")
+PAGE = {"package": _text("The name at the head of the package"),
+        "wrong": {"type": "array", "items": _some({"q": SENTENCES, "verdict": {"type": "string", "enum": list(judge_reading.WRONG)}, "reason": _text("Why, in one plain sentence"), "proof": PROOF, "change": _text("The letter of the page that has to be corrected, or rule, code or none"),
+                                                   "severity": {"type": "string", "enum": list(judge_answers.r.SEVERITIES)}, "cause": _text("A few words, the same for all places of the same mistake")}, ("q", "verdict", "reason", "proof", "severity")), "description": "Sentences that are wrong or differ"},
+        "supported": {"type": "array", "items": _some({"q": SENTENCES, "proof": PROOF}, ("q", "proof")), "description": "Sentences that a text shows to be right"},
+        "partial": {"type": "array", "items": _some({"q": SENTENCES, "reason": _text("Why"), "proof": PROOF, "parts": {"type": "array", "items": _some({"subject": _text("Words of the sentence"), "verdict": {"type": "string", "enum": list(judge_answers.STATEMENT)}, "reason": _text("Why")}, ("subject", "verdict", "reason"))}}, ("q", "reason", "proof", "parts")), "description": "Sentences of which one part is shown"},
+        "no_claim": SENTENCES, "undecided": SENTENCES, "looked": _names("Files that you read besides the package")}
 ANSWER = _some({"id": _text("ID of the item"), "revision": _text("Revision of the item"), "verdict": {"type": "string", "enum": list(judge_answers.VERDICTS)}, "reason": _text("Why, in one or two plain sentences"),
                 "proof": {"type": "array", "items": _some({"file": _text("SOURCE/PATH"), "line": _number("Line of the words. Leave it out for a file without lines"), "quote": _text("Exact words of the file")}, ("file", "quote")), "description": "What shows it"},
                 "change": {"type": "string", "enum": list(judge_answers.CHANGES), "description": "What has to change, if something is wrong"}, "severity": {"type": "string", "enum": list(judge_answers.r.SEVERITIES), "description": "Only if something is wrong"}, "cause": _text("Why it is wrong, in a few words, the same for all places of the same mistake"),
@@ -102,12 +110,12 @@ TOOLS = (
     Tool("uses", "What depends on a file", "Statements and answers that rest on a file, a statement or a piece of evidence. Use it before you edit a file.",
          {"item": _text("SOURCE/PATH, such as product/settings.toml, or the ID of a record"), "limit": _number("Entries in the answer. Default is 50. The nearest come first, and \"more\" counts the rest"), "related": {"type": "boolean", "description": "Also follow copies, translations, shared topics and causes"}},
          lambda x: ["uses", x["item"], *_given({"limit": 50, **x}, "limit"), *(["--related"] if x.get("related") else [])], ("item",)),
-    Tool("judge_next", "Next package for the judge", "You are the judge of this project. Gives you the statements of one page with everything that could decide them, the gravest first, and once the instructions how to judge. Judge every item, record the answers with judge_record, and ask for the next package until nothing waits.",
-         {"limit": _number(f"Items in one package, 1 to {judge_queue.MOST}. Default is {judge_queue.SHOWN}"), "kind": {"type": "string", "enum": list(judge_queue.KINDS), "description": "Only this kind"}},
-         lambda x: ["judge", "next", *_given(x, "limit", "kind")], sources=True, judge=True),
-    Tool("judge_record", "Record verdicts", "Checks each answer: its quotations have to stand letter by letter in the named files. Good answers count from now on, marked as judged by AI. Wrong ones are refused with the reason, so correct them and record them again. It approves nothing and changes no document.",
-         {"answers": {"type": "array", "items": ANSWER, "description": "One answer for each item of the package"}, "agent": _text("Your name and that of your model, for the history")},
-         lambda x: ["judge", "record", "--answers", json.dumps(x["answers"], ensure_ascii=False), "--agent", x["agent"]], ("answers", "agent"), "Record fewer answers at once", sources=True, judge=True, writes=True),
+    Tool("judge_next", "Next package for the judge", "You are the judge of this project. Gives you in \"text\" one page with its versions in other languages, what decides, its sentences with the numbers Q1, Q2 and so on, and the instructions how to judge. The gravest page comes first. Judge every sentence, record the answer with judge_record, and ask for the next package until nothing waits.",
+         {"brief": {"type": "boolean", "description": "Without the instructions, once you have read them"}, "share": _text("Only pages of this part of all pages, such as 2/4, if several agents judge side by side"), "kind": {"type": "string", "enum": list(judge_queue.KINDS), "description": "Only pages with this kind of question"}},
+         lambda x: ["judge", "next", *_given(x, "share", "kind"), *(["--brief"] if x.get("brief") else [])], (), "Judge this page with the console", sources=True, judge=True),
+    Tool("judge_record", "Record verdicts", "Takes your answer about one page: package, wrong, supported, partial, no_claim and undecided. Each quotation has to stand letter by letter in the named file. Good answers count from now on, marked as judged by AI. Wrong ones are refused with the reason, and sentences without an answer are named, so send those again with the same package. It approves nothing and changes no document.",
+         {"agent": _text("Your name and that of your model, for the history"), **PAGE, "answers": {"type": "array", "items": ANSWER, "description": "Instead of a page: answers about single questions with their ID and revision"}},
+         lambda x: ["judge", "record", "--answers", json.dumps(x["answers"] if "package" not in x and "answers" in x else {k: v for k, v in x.items() if k in PAGE}, ensure_ascii=False), "--agent", x["agent"]], ("agent",), "Record fewer answers at once", sources=True, judge=True, writes=True),
 )
 
 
