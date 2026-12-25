@@ -10,15 +10,41 @@ After `kazproof audit project.toml` or `kazproof watch project.toml`, the last l
 
 ## 2. Bring your agent
 
-There are three ways. All of them use the same packages and the same checks.
+There are four ways. All of them use the same packages and the same checks.
 
 | Way | What you do |
 | --- | --- |
+| An AI program on this computer | `kazproof judge allow project.toml --program claude`, then `kazproof judge run project.toml`. [More below](#an-ai-program-on-this-computer) |
 | Any agent that can run commands | `kazproof agent prompt work project.toml --task judge` prints a text. Paste it into the agent. Without `--task judge` the agent checks the documents first. With `--in ar` the text is in Arabic |
 | An agent with the Model Context Protocol | [Connect it](AGENT-ACCESS.md#3-connect-an-agent). It gets the tools `judge_next` and `judge_record` beside those that read |
-| A model that you permitted | `kazproof judge run project.toml --permissions ../allowed.toml` asks it. The [permission file](ASSISTANCE.md#2-allow-one-model) says which sources it may see and how much it may use. `--dry-run` shows every word that would be sent |
+| A model with an address of its own, or a program that you wrote | `kazproof judge run project.toml --permissions ../allowed.toml` asks it. The [permission file](ASSISTANCE.md#2-allow-one-model) says which sources it may see and how much it may use. `--dry-run` shows every word that would be sent |
 
-What an agent reads goes to whoever runs its model. That holds for the first two ways as well, and there no permission file of KazProof can prevent it.
+What an agent reads goes to whoever runs its model. That holds as well for an agent that you start yourself, and there no permission file of KazProof can prevent it.
+
+### An AI program on this computer
+
+If you use Claude Code or Grok Build, KazProof can ask it. You need no key and write no file.
+
+```sh
+kazproof judge programs
+kazproof judge allow project.toml --program claude
+kazproof judge run project.toml
+```
+
+The first command lists what is installed here. The second one is your permission. It prints who gets the texts, which model, which sources, how many requests at most and until when, and it sends nothing. The third one asks. In [the window](WINDOW.md#ai-judge) the page **AI judge** does the same with one tick and one button.
+
+| Program | Who gets the texts | State |
+| --- | --- | --- |
+| `claude` (Claude Code) | Anthropic | Ready. Models `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5` |
+| `grok` (Grok Build) | xAI | Ready. Model `grok-4.7` |
+| `opencode`, `codex`, `gemini` | | Found, but not offered. `opencode` gave no answer yet in a try, `codex` has no option that takes away all of its tools, and nobody tried `gemini` |
+
+`--model`, `--effort`, `--requests` (200), `--until` (90 days) and `--source` (all) change the permission. `--hide NAME` takes a name out of every text. `kazproof judge forbid project.toml --program claude` takes the permission back.
+
+- **It gets one text and gives one answer.** The program runs in an empty folder, without tools, files and internet search, and without your settings, instructions and memory. Before KazProof uses an answer, it reads which tools the program says that it gave to the model. If there is one, or if the program does not say it, the answer is not used and the run ends.
+- **It uses your own plan.** A request has no price, so the limits count requests and tokens. KazProof cannot see how much of your plan is left. What the maker does with the texts follows from the terms and settings of your plan.
+- **It stops with a reason.** If the limit of your plan is reached, if you are not signed in or if the model is unknown, the run ends and says what to do. Every answer until then is kept, and the next run goes on there.
+- **Only a person allows it.** The permission lies outside of the project, where the window keeps it too. `--permissions` names another file. A project file can permit nothing, and `--actor agent` is refused.
 
 ## 3. What the agent does
 

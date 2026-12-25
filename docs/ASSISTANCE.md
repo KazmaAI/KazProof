@@ -2,7 +2,7 @@
 
 Rules decide what they can prove. Everything else waits for a person. A model can read these statements first and suggest an answer, if you allow it. It never decides, and an audit without a model gives the same result as an audit with one.
 
-This way is for a person who wants to decide everything alone. If the AI should judge and you only overrule it where you see it otherwise, use [the judge](JUDGE.md) instead. It is on by default and takes the same permission file. The sample of this page has it switched off.
+This way is for a person who wants to decide everything alone. If the AI should judge and you only overrule it where you see it otherwise, use [the judge](JUDGE.md) instead. It is on by default and takes the same permission file. For an AI program that is installed on this computer, `kazproof judge allow` [writes that file for you](JUDGE.md#an-ai-program-on-this-computer). The sample of this page has it switched off.
 
 This page needs no model. An invented one, [reader.py](../examples/assisted/reader.py), knows two answers by heart. It runs on your computer, so nothing is sent and nothing is paid.
 
@@ -213,7 +213,7 @@ reader: 2 requests, 1,800 tokens in, 120 out, 0.0048 USD (simulated)
 
 ## What stays the same without a model
 
-- No other command than `kazproof assist` and `kazproof trial run` asks a model. `audit`, `watch`, `report` and all others read no `[[assistance]]` table, open no connection for it and give the same records.
+- No other command than `kazproof assist`, `kazproof judge run` and `kazproof trial run` asks a model. `audit`, `watch`, `report` and all others read no `[[assistance]]` table, open no connection for it and give the same records.
 - Suggestions and requests are kept beside the audit. No rule, finding, report or baseline reads them. A decision that somebody took over is a decision of that person and has their name.
 - If the provider, its program or the permission file disappears, everything that was decided stays, and the statements that wait go on waiting.
 

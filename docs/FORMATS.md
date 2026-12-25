@@ -159,7 +159,7 @@ until = "2027-08-31"
 | `until` | The last day in UTC, or an exact time | required |
 | `show` | The [details](REPORTS.md#7-a-report-for-others) that it may see: `conclusions`, `explanations`, `evidence`, `remarks`, `people`, `owners`, `scopes`, `revisions`, `ids`, `open`, `settled` | none |
 
-Each `[[assistance]]` table lets one model see text. No other command than `kazproof assist` reads it.
+Each `[[assistance]]` table lets one model see text. `kazproof assist`, `kazproof judge run` and `kazproof trial run` ask it.
 
 ```toml
 [[assistance]]
@@ -181,20 +181,42 @@ price_input = "3"
 price_output = "15"
 ```
 
+`kazproof judge allow` writes such a table for [an AI program of this computer](JUDGE.md#an-ai-program-on-this-computer). It names no price, because the program works with your own plan.
+
+```toml
+[[assistance]]
+name = "claude"
+kind = "program"
+program = "claude"
+path = "/home/kim/.local/bin/claude"
+model = "claude-opus-5-6"
+effort = "medium"
+sources = ["docs", "product"]
+purposes = ["judge"]
+retention = "The texts go to Anthropic. What is kept there follows from the terms and settings of that plan."
+until = "2027-08-31"
+calls = 200
+input_tokens = 8000000
+output_tokens = 6400000
+seconds = 540
+answer = 32000
+```
+
 | Key of `[[assistance]]` | Meaning | Default |
 | --- | --- | --- |
 | `name` | Its name in commands and receipts. The limits count everything that was ever asked under this name in the workspace | required |
-| `kind` | `stub` runs here and always says that it cannot tell. `command` is a program of yours. `messages` and `chat` are the two usual web interfaces | required |
+| `kind` | `stub` runs here and always says that it cannot tell. `command` is a program of yours. `messages` and `chat` are the two usual web interfaces. `program` is a known AI program of this computer | required |
 | `sources` | The sources whose text the model may see. A statement whose evidence lies elsewhere is not shown at all | required |
 | `purposes` | `judge` (look at the evidence of a statement), `classify` (say what a sentence is) and `trial` | required |
 | `until` | The last day in UTC, or an exact time | required |
 | `calls`, `input_tokens`, `output_tokens` | The most that may be used | required |
 | `model`, `retention` | The model, and what its provider does with the text as far as you know. The receipts repeat both | required, not for a stub |
-| `cost`, `currency`, `price_input`, `price_output` | The most that it may cost, and the price of a million tokens. Amounts stand in quotes, so that they stay exact | required, not for a stub |
+| `cost`, `currency`, `price_input`, `price_output` | The most that it may cost, and the price of a million tokens. Amounts stand in quotes, so that they stay exact | required, not for a stub. `program` does not take them |
 | `address` | The whole address that is asked, with `https`. Redirects are not followed | required for `messages` and `chat` |
 | `private` | Whether the address may belong to this computer or its network. Only then `http` is possible | `false` |
 | `key` | The name of the environment variable that holds the key. The key itself belongs into no file | none |
 | `command` | The program with its options. It starts with a whole path and lies outside of the project | required for `command` |
+| `program`, `path` | `claude` or `grok`, and the whole path of the program, outside of the project | required for `program` |
 | `words` | Names that nobody outside may read. They are taken out like secrets | none |
 | `seconds`, `answer` | The longest wait for one answer, up to 540, and its most tokens | 120, 4,096 |
 | `effort`, `cap` | `effort` is passed on. `cap` says whether a chat service calls the longest answer `max_completion_tokens` or `max_tokens` | none, `max_completion_tokens` |
