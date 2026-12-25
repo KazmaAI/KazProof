@@ -4,10 +4,12 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable
 from functools import cached_property
+import re
 from typing import Any
 
 from ..domain import records as r
 from ..evidence.stated import METHOD, NEEDS_EVIDENCE
+from ..extract.languages import language, sought
 from ..extract.quantities import convert, facts
 from . import comparing, present
 
@@ -51,7 +53,7 @@ class Ruling:
         if not there:
             return None
         here = {i for a, b, i in there if now.at.start_byte is not None and a < now.at.end_byte and now.at.start_byte < b} if now.at else set()
-        apart = [x for x in self._chosen(here, APART) if not self._equal(x) or _opposite(x)]
+        apart = [x for x in self._chosen(here, APART) if not self._equal(x) or self._opposite(x)]
         if apart:
             return self._wire(AGAINST, now, apart)
         asked = [i for i in here if self.store.get(self.store.get(i).claim).disposition in NEEDS_EVIDENCE]
@@ -65,6 +67,16 @@ class Ruling:
         """Whether the document that decides has every value of the page. A pair of two such sentences can still differ in a word, and that is for the person who looks at the pair. `bare` is the answer for a sentence without a value."""
         page, governing = (_values(self._text(i), self.store.get(i).language) for i in (pair.other, pair.governing))
         return all(any(kind == of and convert(value, unit, to) == amount for amount, to, of in governing) for value, unit, kind in page) if page else bare  # One year and 12 months are the same.
+
+    def _opposite(self, pair: r.Comparison) -> bool:
+        """Whether two sentences with the same values say the opposite, and nothing else keeps them apart: only one of them has a word that denies, or one has as the least what the other one has as the most."""
+        if len(pair.differences) != 1:
+            return False
+        (one,) = pair.differences
+        if one.aspect == "polarity":  # With such a word in both, one of them can stand in a condition, and then both say the same.
+            return len({re.search(language(self.store.get(i).language).negation, sought(self._text(i))) is None for i in (pair.other, pair.governing)}) == 2
+        limits = [{f.operator[0] for f in facts(x, "en")} for x in (one.other, one.governing)] if one.aspect == "value" else []
+        return limits in ([{"l"}, {"g"}], [{"g"}, {"l"}])
 
     def _text(self, ident: str) -> str:
         return self.store.get(self.store.get(ident).claim).text
@@ -85,15 +97,6 @@ class Ruling:
 def _values(text: str, tag: str) -> set[tuple[Any, Any]]:
     """Everything that a sentence states as a number, a date or a time."""
     return {(f.value, f.unit, f.kind) for f in facts(text, tag)}
-
-
-def _opposite(pair: r.Comparison) -> bool:
-    """Whether two sentences with the same values say the opposite, and nothing else keeps them apart: one denies what the other one says, or one has as the least what the other one has as the most."""
-    if len(pair.differences) != 1:
-        return False
-    (one,) = pair.differences
-    limits = [{f.operator[0] for f in facts(x, "en")} for x in (one.other, one.governing)] if one.aspect == "value" else []
-    return one.aspect == "polarity" or limits in ([{"l"}, {"g"}], [{"g"}, {"l"}])
 
 
 def told(found: dict[str, Any] | None) -> list[str]:

@@ -628,11 +628,11 @@ class DecidingTests(OldCase):
 
     def test_the_opposite_with_the_same_number_and_the_same_time_in_another_unit(self):
         """A denied duty contradicts its rule although the numbers are the same. One year and 12 months are no difference at all."""
-        self.write("policy/more.md", "# More\n\nGuests have to be at the desk 30 minutes before closing.\n\nA visit lasts at least 45 minutes.\n\nWe store your data for 12 months.\n")
-        said = {"Guests do not have to be at the desk 30 minutes before closing.": "against", "A visit lasts at most 45 minutes.": "against", "Your data is kept for one year.": "same"}
+        self.write("policy/more.md", "# More\n\nGuests have to be at the desk 30 minutes before closing.\n\nA visit lasts at least 45 minutes.\n\nA card that was not used for 24 months is deleted.\n\nWe store your data for 12 months.\n")
+        said = {"Guests do not have to be at the desk 30 minutes before closing.": "against", "A visit lasts at most 45 minutes.": "against", "Your data is kept for one year.": "same", "If you do not use your card for 24 months, it is deleted.": None}
         self.write("help/en/visit.md", "# Visit\n\n" + "\n\n".join(said) + "\n")
         claims, _ = rows()
-        self.archive = write(self.base / "visit", [{**claims[0], "id": f"C-{n}", "doc": "en/visit.md", "line": n * 2 + 1, "claim": x} for n, x in enumerate(said, 1)], [dict(id=f"F-{n}", claim_id=f"C-{n}", severity="High", fix_in="docs", topic="T", actual="A") for n in range(1, 4)], name="visit")
+        self.archive = write(self.base / "visit", [{**claims[0], "id": f"C-{n}", "doc": "en/visit.md", "line": n * 2 + 1, "claim": x} for n, x in enumerate(said, 1)], [dict(id=f"F-{n}", claim_id=f"C-{n}", severity="High", fix_in="docs", topic="T", actual="A") for n in range(1, 5)], name="visit")
         self.cli("compare", self.config, code=None)
         self.check()
         self.bring()
