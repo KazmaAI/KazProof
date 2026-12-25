@@ -177,7 +177,7 @@ EN = register(Language(
               (r"\b(?:should|recommended|ought to|we recommend)\b", "should"),
               (rf"{_MAY}|\b(?:optional|optionally|voluntary|voluntarily|might|(?:is|are) (?:allowed|permitted) to)\b", "may"),
               (r"\b(?:can|able to|lets you|allows you)\b", "can"), (r"\b(?:will|won't|going to)\b", "will")),
-    negation=r"\b(?:not|no|never|none|nobody|nothing(?! but\b)|neither|nor|cannot|nowhere|unavailable|unsupported)\b|n't\b|\b(?:go|goes|going|gone|went|do|stay|stays|remain|remains) without\b|\b(?:refrain|abstain)(?:s|ed|ing)? from\b", relatives=_relatives,
+    negation=r"\b(?:not|no|never|none|nobody|nothing(?! but\b)|neither|nor|cannot|nowhere|unavailable|unsupported)\b|n't\b|\b(?:go|goes|going|gone|went|do|stay|stays|remain|remains) without\b|\b(?:refrain|abstain)(?:s|ed|ing)? from\b|\bfasts?(?= (?:for|before|at least|from)\b)", relatives=_relatives,
     neutral=r"\bnot (?:only|just|merely|simply)\b|\bbut also\b|\bno matter\b|\bwhether or not\b|\bno later than\b|\bno more than\b|\bnot more than\b|\bno less than\b|\bnot less than\b|\bno fewer than\b|\bno limits?\b|^\s*no(?=,)|\bnot (?:prohibited|forbidden|banned|disallowed)\b|\bno\.(?=\s*(?:\d|[a-z]{1,5}-?\d))|\b[a-z]{3,} (?<!\bare )(?<!\bwas )(?<!\bhas )(?<!\bwith )(?<!\bwere )(?<!\bhave )(?<!there )no(?= (?:\d{3,}|0\d*)\b(?!-?[a-z]))",
     quantifiers=((r"(?<!-)\bonly\b|\bexclusively\b|\bsolely\b", "only"), (r"\b(?:all|every|each|any|always|everyone|anyone|everybody)\b", "all"),
                  (r"\b(?:some|several|certain|sometimes|many|most|multiple|various|occasionally)\b", "some"), (r"\b(?:none|nobody|no one)\b", "none")),
