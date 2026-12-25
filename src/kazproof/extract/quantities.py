@@ -375,7 +375,7 @@ def _hours(pack: Language) -> tuple[re.Pattern, ...]:
             re.compile(rf"(?:{pack.ratio})(?:\W+\w+)?\W*$"), re.compile(rf"\s*(?:{pack.ratio})(?!\w)"))
 
 
-_SINCE_SAID = re.compile(rf"(?<=\u0645\u0646 )({WORD})( \u0639\u0634\u0631\u0629)?\\s*(?:\u0627\u0644\u064a|\u062d\u062a\u064a)\\s*$")  # `\u0645\u0646 \u0627\u0644\u062b\u0627\u0645\u0646\u0629 \u0625\u0644\u0649`
+_SINCE_SAID = re.compile(rf"(?<=من )({WORD})( عشرة)?\s*(?:الي|حتي)\s*$")  # `من الثامنة إلى`
 _SINCE = re.compile(r"(?<![\d:.,])(\d{1,2})\s*(?:[-\u2013\u2014]|to|and|until|till|الي|حتي|و)\s*$")
 
 
@@ -588,7 +588,7 @@ def numbered(text: str, tag: str) -> tuple[Numbered, ...]:
             names.append(more[0])
             end = more.end()
         if names[-1].isdigit() and (_measured(text, places[end - 1] + 1, pack) or _counts(plain, end, _digits(names[-1]), pack)):
-            continue  # `Open the gate 5 minutes before the start.` and `\u0628\u0627\u0642\u0629 \u0627\u0644\u0641\u0631\u064a\u0642 8 \u0623\u0634\u062e\u0627\u0635`, eight people in the team plan
+            continue  # `Open the gate 5 minutes before the start.` and `باقة الفريق 8 أشخاص`, eight people in the team plan
         found.append(Numbered(str(kind).rstrip("+"), frozenset(str(_digits(n)) if n.isdigit() else n for n in names), places[match.start()], places[start], places[end - 1] + 1))
     return tuple(found)
 

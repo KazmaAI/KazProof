@@ -17,7 +17,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.domain.errors import InvalidInput
 from kazproof.extract import statements
 from kazproof.extract.documents import read
-from kazproof.extract.languages import Language, language, register, supported
+from kazproof.extract.languages import Language, key, language, naming, register, supported
 from kazproof.extract.python import Module
 from kazproof.extract.quantities import convert, counted, facts, label_unit, named, numbered, numerals, rhythms
 from kazproof.extract.statements import extract
@@ -425,7 +425,7 @@ class QuantityTests(unittest.TestCase):
                     self.assertIn(value, numerals(text, tag))
         for text, value in (("الأطفال دون سن الثانية عشرة", "lt 12"), ("الأطفال دون الثانية عشرة", "lt 12"), ("ابتداءً من سن العاشرة", "eq 10"), ("في اليوم الثاني عشر", ""), ("الطابق الثاني", "")):
             self.assertEqual(" ".join(f"{f.operator} {f.value}" for f in facts(text, "ar") if f.kind == "number"), value, text)
-        for text, times in (("الساعة الحادية عشرة صباحًا", "11:00"), ("من التاسعة صباحًا إلى الثانية بعد الظهر", "09:00 14:00"), ("السابعة مساءً", "19:00"), ("المرة الثانية", "")):
+        for text, times in (("الساعة الحادية عشرة صباحًا", "11:00"), ("من التاسعة صباحًا إلى الثانية بعد الظهر", "09:00 14:00"), ("السابعة مساءً", "19:00"), ("من الثامنة إلى الحادية عشرة صباحًا", "08:00 11:00"), ("المرة الثانية", "")):
             self.assertEqual(" ".join(f.value for f in facts(text, "ar") if f.kind == "clock"), times, text)
 
     def test_long_runs_take_no_time(self):
@@ -451,6 +451,15 @@ class QuantityTests(unittest.TestCase):
                 expected += [(str(f.value), f.unit, f.operator, f.per, f.start + at, f.end + at) for f in facts(sentence, tag)]
                 at += len(sentence)
             self.assertEqual([(str(f.value), f.unit, f.operator, f.per, f.start, f.end) for f in facts(text, tag)], expected)
+
+    def test_a_word_that_stands_as_a_name(self):
+        for text, tag, label, wanted in (("On Start you can add 1 branch.", "en", False, {"start": True, "branch": False}), ("A move that has not started can start.", "en", False, {"start": False}), ("The Business plan has 20 branches.", "en", False, {"business": True}), ("It is not our business.", "en", False, {"business": False}),
+                                         ("Business customers pay later.", "en", False, {"business": None, "customers": False}), ("Team", "en", True, {"team": True}), ("Today we are a team of 14 people.", "en", False, {"team": False}), ("Team and Business go back 12 months.", "en", False, {"business": True, "team": None}),
+                                         ("Our Prices And Plans For Every Team", "en", False, {"team": None}), ("Closed on Monday in March.", "en", False, {"monday": None, "march": None}), ("Business plans include support.", "en", False, {"business": True}),
+                                         ("باقة الفريق تشمل 8 أشخاص", "ar", False, {key("الفريق"): True, key("أشخاص"): None}), ("الفريق", "ar", True, {key("الفريق"): True})):
+            with self.subTest(text):
+                found = naming(text, tag, label)
+                self.assertEqual({w: found[w] for w in wanted}, wanted)
 
     def test_packs_can_be_added(self):
         self.assertTrue(supported("ar-EG") and supported("en"))
