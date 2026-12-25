@@ -80,6 +80,12 @@ class SiteAuditTests(SiteCase):
         self.assertIn("3 pages as written", self.cli("site", self.config))
         self.assertEqual(self.run_json("watch", self.config)["result"]["assessed"], 0)
 
+    def test_pages_that_nobody_wrote_are_not_waiting_for_a_reader(self):
+        """`own` names them. Nobody read the statements of the written pages yet, so only those keep the check from being complete."""
+        self.cli("audit", self.config, code=None)
+        told = self.result("status", self.config, code=None)
+        self.assertEqual((told["reach"], told["standing"]["waiting_pages"]), ("waiting", 3))
+
     def test_a_rule_that_hides_warnings_is_one_finding_with_both_languages(self):
         self.cli("audit", self.config)
         self.write("site/site.css", RULE)

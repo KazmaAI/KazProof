@@ -227,9 +227,9 @@ def unopened(store: Store, described: Iterable[Mapping[str, Any]] = ()) -> Itera
 
 def standing(store: Store, basis: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Totals of the current state, computed from the records alone. A frozen state has no runs, so its `basis` is given."""
-    basis = basis or evaluated(store) or {}
+    judged = basis or evaluated(store) or {}
     verdicts: Counter[str] = Counter()
-    basis: Counter[str] = Counter()
+    rests: Counter[str] = Counter()
     whole: dict[str, Counter[str]] = {name: Counter() for name in WHOLE}
     decided = set()
     current, shown_ = [], {o.id: "pages" if o.method == SITE_PAGE else "versions" for o in store.heads("occurrence", method=PAIRED)}
@@ -240,8 +240,8 @@ def standing(store: Store, basis: Mapping[str, Any] | None = None) -> dict[str, 
             continue
         current.append(decision)
         verdicts[decision.verdict] += 1
-        basis[decision.basis] += 1
-    needless = exemption(store, basis.get("moment"))
+        rests[decision.basis] += 1
+    needless = exemption(store, judged.get("moment"))
     places: Counter[str] = Counter()
     linked: Counter[str] = Counter()
     ruling = {s.id for s in store.heads("source") if s.role == "obligation"}
@@ -262,11 +262,11 @@ def standing(store: Store, basis: Mapping[str, Any] | None = None) -> dict[str, 
     sort = lambda c: dict(sorted(c.items()))  # noqa: E731
     pairs = Counter(c.relation for c in comparing.work(store))
     shown = surface.recorded(store)
-    return {"verdicts": sort(verdicts), **{k: sort(v) for k, v in whole.items()}, "comparisons": sort(pairs), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"], "set_aside": linked["set aside"],
+    return {"verdicts": sort(verdicts), **{k: sort(v) for k, v in whole.items()}, "comparisons": sort(pairs), "basis": sort(rests), "occurrences": sort(places), "unlinked": linked["unlinked"], "set_aside": linked["set aside"],
             "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
             "undecided": undecided, "unclassified": len(unclassified(store, decided)), "duties": duties,
             "undocumented": sum(len((c.extra or {}).get(surface.GAP, ())) for c in shown), "unread": sum(bool(c.inaccessible) for c in shown),
-            **{name: len(store.ids("coverage", method=extracting.METHOD_COVERAGE, status=status)) for name, status in (("unread_pages", "inaccessible"), ("partial_pages", "partial"))}, "waiting_pages": sum(1 for _ in unopened(store, basis.get("pairs", ())))}
+            **{name: len(store.ids("coverage", method=extracting.METHOD_COVERAGE, status=status)) for name, status in (("unread_pages", "inaccessible"), ("partial_pages", "partial"))}, "waiting_pages": sum(1 for _ in unopened(store, judged.get("pairs", ())))}
 
 
 def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]:
