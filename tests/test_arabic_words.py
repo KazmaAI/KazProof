@@ -15,13 +15,14 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.compare.values import _SIGN, show
 from kazproof.interfaces.window.plain import words
-from kazproof.report.arabic import BLANKS, KINDS, RECORDS, loses, pieces, sentence, value
+from kazproof.report.arabic import BLANKS, CHOICES, KINDS, RECORDS, loses, pieces, sentence, value
 from kazproof.report.explained import EXPLAINED
-from kazproof.report.refused import FIELDS, PROBLEMS
+from kazproof.report.refused import FIELDS, PROBLEMS, REFUSED
 from kazproof.report.sentences import ALL, NOTES, REASONS
 from kazproof.report.texts import ARABIC_TWO, ARABIC_UNITS, Words
 from kazproof.report.view import Value
 from kazproof.review.causes import _RULED
+from support import wording
 
 
 def bare(text: str | None) -> str | None:
@@ -254,6 +255,16 @@ class FixedTests(unittest.TestCase):
         text = "the archive was not imported, 2 problem(s):\n  pass-1/claims.jsonl:3 needs doc and lang\n  pass-1/claims.jsonl:4 repeats claim C-1, first seen at pass-1/claims.jsonl:2"
         self.assertEqual(bare(sentence(text)), "لم يُستورد التدقيق السابق، وعدد المشكلات فيه: 2. pass-1/claims.jsonl:3: يلزم doc وlang؛ pass-1/claims.jsonl:4: يتكرر claim «C-1»، وورد أول مرة في «pass-1/claims.jsonl:2».")
         self.assertEqual(bare(sentence("sources[0].root expected local path")), "sources[0].root: يلزم هنا مسار على هذا الجهاز")
+
+    def test_the_words_are_those_of_the_window(self):
+        """One idea has one word on every page, and no sentence promises that a document is right."""
+        wrong = {}
+        for texts in (EXPLAINED, FIELDS, PROBLEMS, REFUSED, *CHOICES.values()):
+            for english, arabic in texts.items():
+                if found := [x for rule in (wording.avoided, wording.spelling, wording.promise, wording.numbers) for x in rule("", "", re.sub("\u2066[^\u2069]*\u2069", "KazProof", arabic))]:
+                    wrong[english] = found
+        self.assertEqual(wrong, {})
+        self.assertTrue([*wording.avoided("", "", "الملف غير كامل")])
 
     def test_records_have_no_numbers(self):
         self.assertEqual(sentence("fix:0a1b2c3d4e5f60718293a4b5 is proposed, only a proposal can be approved"), "حالة هذا التصحيح: مقترح. لا يمكن الموافقة إلا على تصحيح مقترح.")
