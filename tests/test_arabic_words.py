@@ -76,6 +76,8 @@ class SentenceTests(unittest.TestCase):
         """`Missing signature` in a reason says nothing about a setting of that name. As a refusal it does."""
         for text in ("missing signature", "missing reason", "unknown key", "unknown field work", "it became better", "It is stated", "There is no program for this", "There is no command here", "The model said no. It said: ask later", "permissions: ask Omar", "permissions: only for staff"):
             self.assertIsNone(sentence(text, True), text)
+        self.assertEqual(bare(sentence("translations[0] {page}.md would hold ar and fr, use {lang} in it")), "translations[0]: ستقع في «{page}.md» لغتان معًا: ar وfr. اكتب {lang} فيه.")
+        self.assertEqual(bare(sentence("there is no project file project.toml in that folder. kazproof new FOLDER makes one")), "لا يوجد ملف المشروع «project.toml» في ذلك المجلد. إن نُقل المشروع فافتحه من مكانه الجديد، أو ابدأ فحصًا جديدًا.")
         self.assertEqual(bare(sentence("missing schema")), "ينقص الإعداد schema")
         for text in ("missing internal[0].reason", "permissions: missing folder[0].path", "there is no command records export"):
             self.assertIsNotNone(sentence(text, True), text)
