@@ -184,14 +184,24 @@ def _words(parser: argparse.ArgumentParser, rng: random.Random) -> list[str]:
     return result
 
 
+def _loses_words() -> bool:
+    """Whether this argparse forgets a word that can be left out if an option stands before it. Early releases of Python 3.11 do, and later ones take it."""
+    trial = argparse.ArgumentParser(add_help=False)
+    trial.add_argument("first")
+    trial.add_argument("second", nargs="?")
+    trial.add_argument("--option")
+    return bool(trial.parse_known_args(["a", "--option=1", "b"])[1])
+
+
 def attempts(parser: argparse.ArgumentParser, program: Program, number: int, seed: int, parse: Callable[..., Any] = argparse.ArgumentParser.parse_args) -> tuple[Counter[str], list[str]]:
     """Random command lines for the real parser and for the static check. Returns totals and commands that only one of them accepts. `parse` is how the program uses its parser."""
-    rng, totals, unlike = random.Random(seed), Counter(), []
+    rng, totals, unlike, loses = random.Random(seed), Counter(), [], _loses_words()
     for _ in range(number):
         words = _words(parser, rng)
         text = " ".join([program.root.name, *map(shlex.quote, words)])
+        said = io.StringIO()
         try:
-            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            with contextlib.redirect_stderr(said), contextlib.redirect_stdout(io.StringIO()):
                 parse(parser, words)
             real = "accepted"
         except SystemExit as stop:
@@ -199,6 +209,6 @@ def attempts(parser: argparse.ArgumentParser, program: Program, number: int, see
         line = lines(text)[0]
         found = check(line, *program_of(line, [program]))
         totals[f"{real}, {found.state}"] += 1
-        if found.state != real:
+        if found.state != real and not (loses and real == "refused" and "unrecognized arguments" in said.getvalue()):
             unlike.append(f"{text}: {real} by the parser, {found.state} here: {'; '.join([*found.problems, *found.open])}")
     return totals, unlike
