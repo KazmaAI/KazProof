@@ -388,6 +388,22 @@ def _standing(hits: list[Hit], selector: Selector, view: View, path: str) -> lis
     return [h for h in hits if any(a <= h.start and h.end <= b for a, b in parts)]
 
 
+def _beside(text: Text, first: int, last: int) -> tuple[str, str]:
+    """The nearest lines with words before and after these."""
+    line = lambda n: squash(text.line(n))  # noqa: E731
+    return next(filter(None, map(line, range(first - 1, 0, -1))), ""), next(filter(None, map(line, range(last + 1, text.line_count + 1))), "")
+
+
+def _same_place(hit: Hit, hits: list[Hit], prior: Prior, text: Text) -> bool:
+    """Whether these words still stand where somebody named them. A comparison of lines alone also pairs equal words of two sections that changed places, so what stands before or after them has to be the same."""
+    around = lambda h: _beside(text, text.line_of(h.start), text.line_of(max(h.start, h.end - 1)))  # noqa: E731
+    at = prior.locator
+    was, now = _beside(prior.view.text(at.path), at.start_line, at.end_line or at.start_line), around(hit)
+    if was == now or was[0] and was[0] == now[0]:
+        return True
+    return bool(was[1]) and was[1] == now[1] and not any(was[0] and was[0] == around(h)[0] for h in hits if h is not hit)
+
+
 def _narrow(hits: list[Hit], selector: Selector, view: View, path: str, prior: Prior | None) -> list[Hit]:
     """Reduce several matches by the named place and the stated context, then by where the earlier one moved to."""
     if selector.at is not None and prior is None:  # Later it is followed. The same name can belong to another part by then.
@@ -403,6 +419,8 @@ def _narrow(hits: list[Hit], selector: Selector, view: View, path: str, prior: P
         if place:
             text = view.text(path)
             near = [h for h in hits if text.line_of(h.start) <= place[1] and text.line_of(max(h.start, h.end - 1)) >= place[0]]
+            if selector.at is not None:
+                near = [h for h in near if _same_place(h, hits, prior, text)]
             if len(near) == 1 or selector.at is not None:
                 return near  # If the words are gone from a place that somebody named, the same words elsewhere are not what they meant.
         elif selector.at is not None:
@@ -480,4 +498,6 @@ def _resolve(selector: Selector, view: View, prior: Prior | None, path: str | Re
         if others:
             names = tuple(p for p, _ in others)
             return Resolution("ambiguous", f"gone from {selector.path}, {len(names)} changed files contain it", candidates=names)
+    if problem is None and selector.at is not None:  # They can stand elsewhere in the file.
+        return Resolution("missing", f"the words do not stand at {selector.at} in {path}{' any more' if prior else ''}")
     return problem or Resolution("missing", f"no {selector.form} matches in {path}")

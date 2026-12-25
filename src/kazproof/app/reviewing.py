@@ -294,13 +294,30 @@ def _stated(store: Store, project: Project, claim: r.Claim) -> r.Claim:
     return claim
 
 
-def _within(selector: r.Selector, found: Resolution, other: r.Selector) -> bool:
+def _within(selector: r.Selector, found: Resolution, other: r.Selector, worker: Assessor) -> bool:
     """Whether new evidence says exactly what was named before: the same value, or what stands in the bare lines of an earlier audit, which no rule can read."""
     if (other.source, other.form, other.path, other.key) == (selector.source, selector.form, selector.path, selector.key) and other.form in r.VALUES:
         return True
     at = found.locator
-    return other.form == "lines" and (other.source, other.path) == (selector.source, selector.path) and at is not None and at.start_line is not None \
-        and other.lines[0] <= at.start_line and (at.end_line or at.start_line) <= other.lines[1]
+    if other.form != "lines" or (other.source, other.path) != (selector.source, selector.path) or at is None or at.start_line is None:
+        return False
+    known = worker.evidence(other.id)[1]  # The lines can have moved since they were named.
+    first, last = (known.locator.start_line, known.locator.end_line or known.locator.start_line) if known and known.locator and known.locator.start_line else other.lines
+    return first <= at.start_line and (at.end_line or at.start_line) <= last
+
+
+def _own(store: Store, selector: r.Selector, found: Resolution, worker: Assessor) -> r.Selector:
+    """A name for this place. Somebody can have named the same lines, or the same place of a Word file, when other words stood there. That evidence follows its words, so it cannot stand for these."""
+    if selector.form != "lines" and selector.at is None:
+        return selector
+    name, number, where = selector.id, 1, lambda x: x and (x.path, x.start_byte, x.end_byte)
+    while store.find(selector.id) is not None:
+        known = worker.evidence(selector.id)[1]
+        if known is not None and where(known.locator) == where(found.locator):
+            break
+        number += 1
+        selector = replace(selector, id=r.make_id("selector", name, number))
+    return selector
 
 
 def link(config: Path, idents: list[str], *, source: str, path: str | None = None, key: str | None = None, lines: tuple[int, ...] = (), quote: str | None = None, at: str | None = None, option: str | None = None,
@@ -335,7 +352,8 @@ def link(config: Path, idents: list[str], *, source: str, path: str | None = Non
             if result.status == "ambiguous" and form == "quote":
                 raise Conflict(f"{source}/{path}: {result.detail}. Name one with --at, as kazproof read shows it, or longer words")
             raise Conflict(f"{source}/{path}: {result.detail or result.status}")
-        unsaid = False
+        unsaid, worker = False, assessor(store, project, moment_of(project, None, clock))
+        selector = _own(store, selector, result, worker)
         with store.change("evidence", actor=actor, reason=reason.strip()) as change:
             if store.find(selector.id) is None:
                 change.save(selector)
@@ -344,7 +362,7 @@ def link(config: Path, idents: list[str], *, source: str, path: str | None = Non
                                       role="context" if context else "decisive"))
                 if not context:
                     for other in linked(store, claim.id, question):
-                        if other.method == DERIVED or other.selector != selector.id and _within(selector, result, store.get(other.selector)):
+                        if other.method == DERIVED or other.selector != selector.id and _within(selector, result, store.get(other.selector), worker):
                             change.save(replace(other, role="none"))
                 new = _stated(store, project, claim) if not context else claim
                 unsaid = unsaid or limit is None and form in r.VALUES and open_bound(new.predicate, key)
