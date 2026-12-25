@@ -149,7 +149,7 @@
  "judge.change.other": "The other page",
  "judge.change.rule": "The document that decides",
  "judge.change.code": "The product",
- "judge.change.none": "Nothing",
+ "judge.change.none": "The AI could not tell. Somebody has to decide which side is right.",
  "judge.line.at": "line {line}",
  "judge.verdict.supported": "Supported",
  "judge.verdict.contradicted": "Contradicted",

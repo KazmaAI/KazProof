@@ -72,7 +72,7 @@ class ChangeCase(PageCase):
 
     def fixes(self) -> dict[str, tuple[str, str]]:
         found = self.run_json("judge", "answers", self.config, code=(0, 1, 3))["result"]
-        return {x["file"]: (x["verdict"], x["change"]) for g in found["groups"] for x in g["shown"]}
+        return {x["file"]: (x["verdict"], x["change"]) for g in found["groups"] for x in reversed(g["shown"])}  # Of each page the first one counts, which is the sentence itself.
 
 
 class ChangeTests(ChangeCase):
