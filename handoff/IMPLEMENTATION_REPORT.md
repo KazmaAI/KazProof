@@ -4,18 +4,18 @@ KazProof finds out which statements in documents are still true, shows why, and 
 
 ## Result
 
-- **All 66 tasks of the builder are done.** 15 tasks are open because they need somebody else: twelve independent acceptances, the pilot with a real model, the decisions about distribution and the final decision.
-- Of 194 requirements in plan, design, quality checks and register, 164 are implemented and tested, 5 wait for the judgement of somebody else, 4 are done in part, 20 are blocked and one is left out on purpose. The [matrix](ACCEPTANCE_MATRIX.md) has them all.
+- **All 68 tasks of the builder are done.** 15 tasks are open because they need somebody else: twelve independent acceptances, the pilot with a real model, the decisions about distribution and the final decision.
+- Of 196 requirements in plan, design, quality checks and register, 166 are implemented and tested, 5 wait for the judgement of somebody else, 4 are done in part, 20 are blocked and one is left out on purpose. The [matrix](ACCEPTANCE_MATRIX.md) has them all.
 - The package needs only Python 3.11 or later. It opens no connection, starts no other program and asks no model unless a permission names it.
 
 | | |
 | --- | ---: |
-| Lines of the program in Python | 66,097 |
-| Lines of the page of the window, without its texts | 4,185 |
-| Lines of tests and their helpers | 56,117 |
+| Lines of the program in Python | 81,377 |
+| Lines of the page of the window, without its texts | 5,036 |
+| Lines of tests and their helpers | 67,894 |
 | Tests | 3,552 |
-| Commands | 107 |
-| Pages for users | 25 |
+| Commands | 121 |
+| Pages for users | 27 |
 | Rules broken on purpose to test the tests | about 3,000 |
 
 ## What it can do
@@ -34,6 +34,9 @@ KazProof finds out which statements in documents are still true, shows why, and 
 | Can I give this to others? | Eight formats, two languages, and only what a permission names | [Reports](../docs/REPORTS.md) |
 | Can I use it without a terminal? | A window in English and Arabic for every step, a setup file for Windows, and a page that finds missing programs | [The window](../docs/WINDOW.md) |
 | Can an agent set it up and do a first check? | Two texts to paste into an agent, made of fixed sentences | [Begin with an agent](../docs/AGENT-START.md) |
+| Which of the places are really wrong? | An AI judges each one and quotes the proof, and a person can overrule it. On in every project, with a switch | [The judge](../docs/JUDGE.md) |
+| Can I just tell Claude to do it? | One command or button teaches the agents of the account. Then one sentence is enough | [Agents](../docs/AGENT-ACCESS.md#4-or-give-it-instructions) |
+| What became of the findings of an old audit? | A list by the old numbers: still there, changed or gone, and what the judge says about the sentence of today | [Backlog](../docs/BACKLOG.md) |
 | Can a model or an agent help? | Suggestions that have to stand up to their sources, and a server that only reads | [Assistance](../docs/ASSISTANCE.md), [agents](../docs/AGENT-ACCESS.md) |
 
 ## How it was built
@@ -48,7 +51,7 @@ Each task began with tests for the expected result and for a near case that must
 | S10 | Agents, checks of changes, limits | 11 |
 | S11, and the sample, guides and release tool of S12 | Files, connectors, rights, size, operation | 12 |
 | S12 | This handoff and the one command that checks everything | 13 |
-| S13 | The window, the setup for Windows and the prompts for agents | 14 |
+| S13 | The window, the setup for Windows, the prompts for agents, the AI judge and the skill for agents | 14 |
 
 All of them are drafts, stacked on each other. `main` was not changed.
 

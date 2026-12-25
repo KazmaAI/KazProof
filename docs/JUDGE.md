@@ -10,7 +10,7 @@ After `kazproof audit project.toml` or `kazproof watch project.toml`, the last l
 
 ## 2. Bring your agent
 
-There are four ways. All of them use the same pages and the same checks.
+There are five ways. All of them use the same pages and the same checks.
 
 | Way | What you do |
 | --- | --- |
