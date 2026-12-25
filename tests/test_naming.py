@@ -53,6 +53,11 @@ class LayoutTests(unittest.TestCase):
         for paths in (("war_ar.docx", "solar.docx"), ("a.md", "ar/b.md"), ("a.md", "a.ar.docx"), ("a.md", "b.md"), ("ar.md", "a.md"), ()):
             self.assertEqual(self.ways(*paths), ([], {}), paths)
 
+    def test_a_word_behind_the_letters_is_no_region(self):
+        for path, sure in (("ar-SA/x.md", True), ("ar-Arab/x.md", True), ("AR-Rent/x.md", False), ("ar_docs/x.md", False)):
+            self.assertEqual(bool(propose([Folder("docs", (path,))], ("en", "ar")).locales), sure, path)
+        self.assertEqual(self.ways("en_docs/x.md", "ar_docs/x.md")[0], [("{lang}_docs/{page}.md",) * 2])
+
     def test_other_languages_and_another_main_one(self):
         self.assertEqual(self.ways("en/x.md", "ar/x.md", languages=("ar", "en")), ([(LANG, LANG)], {}))
         row, = propose([Folder("docs", ("x.md", "ar/x.md", "French/x.md"))], ("en", "ar", "fr")).rows

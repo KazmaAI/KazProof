@@ -18,6 +18,7 @@ SPELLED = {
     "tr": ("Turkish", "Türkçe", "Turkce"), "ru": ("Russian", "Русский"), "uk": ("Ukrainian", "Українська"), "pl": ("Polish", "Polski"), "fa": ("Persian", "Farsi", "فارسی"), "ur": ("Urdu", "اردو"), "he": ("Hebrew", "עברית"),
     "hi": ("Hindi", "हिन्दी"), "id": ("Indonesian",), "zh": ("Chinese", "中文"), "ja": ("Japanese", "日本語"), "ko": ("Korean", "한국어"),
 }
+SCRIPTS = "Arab|Cyrl|Deva|Grek|Hans|Hant|Hebr|Latn"  # `ar-Arab` names a language, `AR-Rent` does not
 ABOVE = ("one", "two", "three", "four", "five", "six")  # fields for the folders above the one that names the language
 NAME = "name"  # one name without folders
 FOLDER, WHOLE, START, END = "folder", "whole", "start", "end"
@@ -56,7 +57,7 @@ class Found:
 @lru_cache(maxsize=256)
 def _form(tag: str) -> str:
     base = tag.partition("-")[0]
-    region = "" if "-" in tag else r"(?:[-_](?:[A-Za-z]{2}|[A-Za-z]{4}|\d{3}))?"
+    region = "" if "-" in tag else rf"(?:[-_](?:[A-Za-z]{{2}}|{SCRIPTS}|\d{{3}}))?"
     words = "|".join(map(re.escape, sorted(SPELLED.get(base, ()), key=len, reverse=True)))
     return f"(?:{'[-_]'.join(map(re.escape, tag.split('-')))}{region}{'|' if words else ''}{words})"
 
