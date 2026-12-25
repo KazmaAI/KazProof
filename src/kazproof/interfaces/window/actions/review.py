@@ -89,7 +89,7 @@ def _link(context: Context, given: Mapping[str, Any]) -> Outcome:
         raise InvalidInput(f"{what} names no lines such as 12 or 12-14")
     if way != "option" and not given.get("path", ""):
         raise InvalidInput("choose the file that holds the evidence")
-    said = [option("--source", given["source"]), *([option("--path", given["path"])] if way != "option" else []), *([option(f"--{way}", what)] if way != "file" else []), *(option(f"--{key}", given[key]) for key in ("limit", "question") if key in given)]
+    said = [option("--source", given["source"]), *([option("--path", given["path"])] if way != "option" else []), *([option(f"--{way}", what)] if way != "file" else []), *(option(f"--{key}", given[key]) for key in ("limit", "question", "at") if key in given)]
     return _answer(context, given, "link", *said, *(["--context"] if given.get("context") else []))
 
 
@@ -118,7 +118,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("review.files", "Files in which the evidence can stand, and the sources that hold them", {**IDENT, **PAGED, "source": words("Only this source")}, _files, ("project",)),
     Action("review.parts", "What was read from one file, part by part", {**IDENT, "source": words("Its source"), "path": words("Its path in the source"), "find": PAGED["find"], "skip": PAGED["skip"]}, _parts, ("project", "source", "path")),
     Action("review.link", "Say which evidence answers a question about a statement", {**WHY, "source": words("Source that holds the evidence"), "path": words("File in that source"), "way": {"type": "string", "enum": list(WAYS)}, "what": words("The key, the exact words, the lines or the name"),
-           "limit": {"type": "string", "enum": ["maximum", "minimum"]}, "question": QUESTION, "context": {"type": "boolean", "description": "Show it to people, but do not decide with it"}}, _link, (*NEEDS, "source"), long=True),
+           "at": words("Where the exact words stand, as `review.parts` names the place, if the file holds them more than once"), "limit": {"type": "string", "enum": ["maximum", "minimum"]}, "question": QUESTION, "context": {"type": "boolean", "description": "Show it to people, but do not decide with it"}}, _link, (*NEEDS, "source"), long=True),
     Action("review.unlink", "Say that evidence does not answer the question about a statement", {**WHY, "selector": words("Only this piece of evidence"), "question": QUESTION}, _unlink, NEEDS, long=True),
     Action("review.check", "Take the answers into account, without reading the documents again", IDENT, lambda c, g: c.run("watch", PROJECT, "--no-snapshot", option("--actor", c.actor)), ("project",), long=True),
 )

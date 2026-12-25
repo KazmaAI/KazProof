@@ -303,12 +303,14 @@ def _within(selector: r.Selector, found: Resolution, other: r.Selector) -> bool:
         and other.lines[0] <= at.start_line and (at.end_line or at.start_line) <= other.lines[1]
 
 
-def link(config: Path, idents: list[str], *, source: str, path: str | None = None, key: str | None = None, lines: tuple[int, ...] = (), quote: str | None = None, option: str | None = None,
+def link(config: Path, idents: list[str], *, source: str, path: str | None = None, key: str | None = None, lines: tuple[int, ...] = (), quote: str | None = None, at: str | None = None, option: str | None = None,
          symbol: str | None = None, run: str | None = None, limit: str | None = None, question: str = "behavior", context: bool = False, reason: str, actor: str, seen: Iterable[str] = (), state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """Say which evidence answers a question about statements. It replaces links that kazproof found itself."""
     project = load_project(config, state_dir=state_dir)
     if not reason.strip():
         raise InvalidInput("a link needs a reason")
+    if at is not None and not quote:
+        raise InvalidInput("--at says where the words of --quote stand, so name both")
     if source not in {s.id for s in project.sources}:
         raise InvalidInput(f"unknown source {source}, configured sources are {', '.join(s.id for s in project.sources)}")
     name = r.named_id("source", source)
@@ -326,10 +328,12 @@ def link(config: Path, idents: list[str], *, source: str, path: str | None = Non
             raise InvalidInput("name the evidence with --path or --option")
         form = "interface" if option else "key" if key else "symbol" if symbol else "receipt" if run else "lines" if lines else "quote" if quote else "file"
         key = key or symbol or run
-        selector = r.Selector(id=r.make_id("selector", "reviewed", name, form, path, key, list(lines), quote, *([limit] if limit else [])), rev=1, project=store.project, source=name, form=form, path=path, key=key,
-                              lines=lines, quote=quote, limit=limit)
+        selector = r.Selector(id=r.make_id("selector", "reviewed", name, form, path, key, list(lines), quote, *([limit] if limit else []), *([f"at {at}"] if at else [])), rev=1, project=store.project, source=name, form=form, path=path, key=key,
+                              lines=lines, quote=quote, limit=limit, at=at)
         result = resolve(selector, view)
         if not result.found:
+            if result.status == "ambiguous" and form == "quote":
+                raise Conflict(f"{source}/{path}: {result.detail}. Name one with --at, as kazproof read shows it, or longer words")
             raise Conflict(f"{source}/{path}: {result.detail or result.status}")
         unsaid = False
         with store.change("evidence", actor=actor, reason=reason.strip()) as change:

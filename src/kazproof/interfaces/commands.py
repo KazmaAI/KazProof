@@ -352,7 +352,7 @@ def register(commands) -> None:
     cmd.add_argument("--reason", required=True, metavar="TEXT", help="why, for the history")
     cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who decides")
     cmd = _add(group, "link", "say which evidence answers a question about statements",
-               lambda a: reviewing.link(a.config, a.ids, source=a.source, path=a.path, key=a.key, lines=a.lines, quote=a.quote, option=a.option, symbol=a.symbol, run=a.run, limit=a.limit, question=a.question, context=a.context,
+               lambda a: reviewing.link(a.config, a.ids, source=a.source, path=a.path, key=a.key, lines=a.lines, quote=a.quote, at=a.at, option=a.option, symbol=a.symbol, run=a.run, limit=a.limit, question=a.question, context=a.context,
                                         reason=a.reason, seen=a.seen, state_dir=a.state_dir, actor=a.actor))
     _seen(cmd)
     cmd.add_argument("ids", nargs="+", metavar="id", help="claim or occurrence, or a finding or cause for all of its statements")
@@ -365,6 +365,7 @@ def register(commands) -> None:
     where.add_argument("--lines", type=_lines, default=(), metavar="FIRST-LAST", help="lines of the file, such as 12-14")
     where.add_argument("--quote", metavar="TEXT", help="exact text in the file")
     where.add_argument("--option", metavar="COMMAND", help="command or option of a program, such as 'records export --days'")
+    cmd.add_argument("--at", metavar="PLACE", help="with --quote: where the words stand, as kazproof read names the place, if the file holds the same words in several places. This is also the way for Word and PDF files, which have no lines")
     cmd.add_argument("--limit", choices=["maximum", "minimum"], help="what the value of --key or --symbol is, if its name does not say so")
     cmd.add_argument("--question", default="behavior", choices=["behavior", "obligation", "publication", "measurement"], help="which question the evidence answers")
     cmd.add_argument("--context", action="store_true", help="show it to reviewers, but do not decide with it")

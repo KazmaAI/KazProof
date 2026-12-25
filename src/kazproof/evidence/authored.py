@@ -14,7 +14,7 @@ from ..extract.quantities import unit_name
 from ..project import Project, _name, _table
 
 LIMIT = 16 * 1024 * 1024
-SELECTOR = ("form", "key", "lines", "quote", "context", "scope", "dependency", "effective_from", "effective_to", "limit")
+SELECTOR = ("form", "key", "lines", "quote", "context", "scope", "dependency", "effective_from", "effective_to", "limit", "at")
 CLAIM = ("subject", "operator", "value", "unit", "modality", "polarity", "quantifier", "conditions", "exceptions", "scope",
          "effective_from", "effective_to", "context", "question", "questions", "evidence", "context_evidence", "occurrences",
          "disposition", "severity", "impact")
@@ -106,7 +106,7 @@ def parse(raw: bytes, project: Project, name: str) -> Authored:
         record = _located(where, lambda: r.Selector(
             id=r.named_id("selector", row["id"]), source=source(row["source"], f"{where}.source"), form=form, path=row["path"],
             key=row.get("key"), lines=_list(lines, f"{where}.lines"), quote=row.get("quote"),
-            context=_list(row.get("context", []), f"{where}.context"), scope=Scope.written(row), dependency=row.get("dependency", "value"), limit=row.get("limit"),
+            context=_list(row.get("context", []), f"{where}.context"), scope=Scope.written(row), dependency=row.get("dependency", "value"), limit=row.get("limit"), at=row.get("at"),
             origin=origin(row["id"]), **common))
         selectors[row["id"]] = record
         result.selectors.append(record)

@@ -694,7 +694,7 @@ kazproof review classify CONFIG ID… --as VALUE --reason TEXT --actor NAME [--s
 Say which evidence answers a question about statements
 
 ```sh
-kazproof review link CONFIG ID… --source ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--path PATH] [--key KEY | --symbol NAME | --run NAME | --lines FIRST-LAST | --quote TEXT | --option COMMAND] [--limit VALUE] [--question VALUE] [--context]
+kazproof review link CONFIG ID… --source ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--path PATH] [--key KEY | --symbol NAME | --run NAME | --lines FIRST-LAST | --quote TEXT | --option COMMAND] [--at PLACE] [--limit VALUE] [--question VALUE] [--context]
 ```
 
 | Argument or option | Meaning | Default |
@@ -710,6 +710,7 @@ kazproof review link CONFIG ID… --source ID --reason TEXT --actor NAME [--stat
 | `--lines` | Lines of the file, such as 12-14 | none |
 | `--quote` | Exact text in the file | none |
 | `--option` | Command or option of a program, such as 'records export `--days`' | none |
+| `--at` | With `--quote`: where the words stand, as kazproof read names the place, if the file holds the same words in several places. This is also the way for Word and PDF files, which have no lines | none |
 | `--limit` | What the value of `--key` or `--symbol` is, if its name does not say so. Allowed: `maximum`, `minimum` | none |
 | `--question` | Which question the evidence answers. Allowed: `behavior`, `obligation`, `publication`, `measurement` | `behavior` |
 | `--context` | Show it to reviewers, but do not decide with it | off |

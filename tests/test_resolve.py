@@ -16,6 +16,24 @@ GUIDE = "# Guide\n\n## Limits\n\nKeep **30** days.\n\n## Other\n\nKeep 30 days.\
 CODE = "import os\n\nDAYS = 14\n\ndef keep(days=DAYS):\n    return days\n"
 
 
+class PlaceTests(unittest.TestCase):
+    """Words that stand twice, with the name of one of the two places."""
+
+    def test_the_named_place_and_no_other(self):
+        text = "# A\n\nKeep 30 days.\n\nMore.\n\nKeep 30 days. Keep 30 days.\n"
+        now = view({"a.md": text})
+        found = lambda at: resolve(selector("quote", quote="Keep 30 days.", at=at), now)  # noqa: E731
+        self.assertEqual((found(None).status, found("line 3").status, found("line 3").locator.start_line), ("ambiguous", "resolved", 3))
+        self.assertEqual((found("line 7").status, found("line 5").status, found("line 99").status), ("ambiguous", "missing", "missing"))
+
+    def test_the_same_words_elsewhere_do_not_take_its_place(self):
+        before = "# A\n\nKeep 30 days.\n\nMore words here.\n\nKeep 30 days.\n"
+        named = selector("quote", quote="Keep 30 days.", at="line 3")
+        for after, line in (("# A\n\nNew.\n\nKeep 30 days.\n\nMore words here.\n\nKeep 30 days.\n", 5), ("# A\n\nMore words here.\n\nKeep 30 days.\n", None), ("# A\n\nKeep 14 days.\n\nMore words here.\n\nKeep 30 days.\n", None)):
+            found = follow(named, view({"a.md": before}), view({"a.md": after}))[1]
+            self.assertEqual((found.found, found.locator.start_line if found.locator else None), (line is not None, line), after)
+
+
 class AnchorTests(unittest.TestCase):
     def test_each_form_finds_its_place(self):
         files = view({"a.md": GUIDE, "a.py": CODE, "a.json": '{"r": {"days": 14}}', "a.html": '<main><p id="x">Keep <b>30</b> days</p></main>',

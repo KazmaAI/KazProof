@@ -422,7 +422,7 @@
  "review.link.save": "Save the evidence",
  "review.link.done": "The evidence is saved. The next check uses it.",
  "review.link.not": "The evidence could not be saved. Nothing was changed. Read why, then choose another place.",
- "review.link.twice": "These words stand in the file more than once, so nothing was saved. Under “How to name it”, choose longer words, the lines or the whole file.",
+ "review.link.twice": "These words stand in the file more than once, so nothing was saved. Set “How to name it” to “Choose from what was read” and pick the place, or write longer words.",
  "review.link.context": "Only shown, does not decide",
  "review.link.rule": "Found by a rule",
  "review.link.equal": "Equal places that this holds for too: {count}",

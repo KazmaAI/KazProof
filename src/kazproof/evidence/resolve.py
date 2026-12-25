@@ -381,8 +381,17 @@ def _path(selector_path: str, view: View, prior: Prior | None) -> str | Resoluti
     return Resolution("missing", f"{selector_path} is not in the snapshot")
 
 
+def _standing(hits: list[Hit], selector: Selector, view: View, path: str) -> list[Hit]:
+    """Those in the part of the file that has this name."""
+    document = view.document(path)
+    parts = [(b.start, b.end) for b in document.blocks if document.where(b.start, b.end) == selector.at]
+    return [h for h in hits if any(a <= h.start and h.end <= b for a, b in parts)]
+
+
 def _narrow(hits: list[Hit], selector: Selector, view: View, path: str, prior: Prior | None) -> list[Hit]:
-    """Reduce several matches by stated context, then by where the earlier one moved to."""
+    """Reduce several matches by the named place and the stated context, then by where the earlier one moved to."""
+    if selector.at is not None and prior is None:  # Later it is followed. The same name can belong to another part by then.
+        return _standing(hits, selector, view, path)
     if selector.context:
         wanted = [fold(c) for c in selector.context]
         inside = [h for h in hits if all(any(w == fold(x) for x in h.chain) for w in wanted)]
@@ -394,9 +403,11 @@ def _narrow(hits: list[Hit], selector: Selector, view: View, path: str, prior: P
         if place:
             text = view.text(path)
             near = [h for h in hits if text.line_of(h.start) <= place[1] and text.line_of(max(h.start, h.end - 1)) >= place[0]]
-            if len(near) == 1:
-                return near
-    return hits
+            if len(near) == 1 or selector.at is not None:
+                return near  # If the words are gone from a place that somebody named, the same words elsewhere are not what they meant.
+        elif selector.at is not None:
+            return []
+    return hits if selector.at is None else _standing(hits, selector, view, path)
 
 
 def _elsewhere(selector: Selector, view: View, prior: Prior | None) -> list[tuple[str, Hit]]:

@@ -25,6 +25,7 @@ from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
 from support.desk import AR, EN, KEPT, MARKED, SCRIPT, DeskCase
 from support.office import docx, par, run
+from support.paper import line, simple
 from support.models import AssistCase, Fake, quoting
 from support.project import ProjectCase, source_toml
 from support.window import WindowCase
@@ -180,6 +181,42 @@ class ActionTests(ReviewCase):
                 weak = [x["occurrence"] for x in self.ask("review.lacking", project=self.project, what="proof")["result"]["statements"]]
                 self.assertEqual(ident in weak, told["verdict"] == "insufficient")  # It is in no other list, and still keeps the check incomplete.
                 self.do("unlink", ident)
+
+    def test_words_that_stand_twice_in_a_word_or_pdf_file(self):
+        """Such a file has no lines, so the place has a name. It is followed when the file changes, and the same words elsewhere never take its place."""
+        said = "Kept for 14 days."
+        word = lambda *texts: docx("".join(par(run(x)) for x in texts))  # noqa: E731
+        paper = lambda *texts: simple("\n".join(line(x, 20, 170 - 40 * n) for n, x in enumerate(texts)))  # noqa: E731
+        ident = self.without(EN)
+        for name, make in (("rules.docx", word), ("rules.pdf", paper)):
+            with self.subTest(name):
+                self.write(f"product/{name}", make(said, "Returned later.", said))
+                self.cli("audit", self.config, code=None)
+                parts = self.ask("review.parts", project=self.project, source="product", path=name)["result"]["parts"]
+                self.assertEqual([(x["text"], x["repeated"]) for x in parts], [(said, True), ("Returned later.", False), (said, True)])
+                self.assertEqual(len({x["at"] for x in parts}), 3)
+                words = ("--source", "product", "--path", name, "--quote", said)
+                self.say("link", ident, *words, code=2)
+                self.assertIn("2 places match", self.stderr)
+                self.assertIn("Name one with --at", self.stderr)
+                self.say("link", ident, *words, "--at", "/body/p[99]", code=2)
+                self.say("link", ident, *words, "--at", parts[1]["at"], code=2)  # Other words stand there.
+                self.say("link", ident, "--source", "product", "--path", name, "--at", parts[2]["at"], code=2)
+                self.say("link", ident, *words, "--at", parts[2]["at"])
+                self.do("link", ident, source="product", path=name, way="quote", what=said, at=parts[2]["at"])  # The window says the same.
+                link, = self.looked(ident)["links"]
+                self.assertEqual((link["side"]["text"], link["side"]["at"]), (said, parts[2]["at"]))
+                self.cli("watch", self.config, "--no-snapshot", code=None)
+                self.write(f"product/{name}", make("News come first.", said, "Returned later.", said))
+                self.cli("audit", self.config, code=None)
+                link, = self.looked(ident)["links"]
+                now = self.ask("review.parts", project=self.project, source="product", path=name)["result"]["parts"]
+                self.assertEqual((link["side"]["read"], link["side"]["at"]), ("resolved", now[3]["at"]))
+                self.write(f"product/{name}", make("News come first.", said, "Returned later."))
+                self.cli("audit", self.config, code=None)
+                link, = self.looked(ident)["links"]
+                self.assertNotIn(link["side"] and link["side"]["read"], ("resolved", "moved"), link)
+                self.say("unlink", ident)
 
     def test_statements_without_evidence_are_those_that_the_check_counts(self):
         for what in ("evidence", "proof"):
@@ -514,6 +551,20 @@ class PageTests(ReviewCase):
                     self.page.wait("!!document.querySelector('[data-outlook]')")
                     self.assertEqual([x["place"] for x in self.looked(ident)["links"]], [place])
                     self.do("unlink", ident)
+        self.write("product/words.docx", docx("".join(par(run(x)) for x in ("Kept for 14 days.", "Returned later.", "Kept for 14 days."))))
+        self.cli("audit", self.config, code=None)
+        for language in ("en", "ar"):
+            with self.subTest("a file without lines", language=language):
+                self.open(f"/statement/{ident}", language)
+                self.page.click(".review-evidence button", say("link.add", language))
+                self.page.click(".review-form a, .review-form button", "words.docx")
+                self.page.wait("!!document.querySelector('.review-parts input[type=radio]')")
+                self.page.js("document.querySelectorAll('.review-parts input[type=radio]')[2].click()")
+                self.page.fill(".review-form textarea", "Read it")
+                self.page.click(".review-form button", say("link.save", language))
+                self.page.wait("!!document.querySelector('[data-outlook]')")
+                self.assertRegex(self.looked(ident)["links"][0]["side"]["at"], r"p\[3\]$")
+                self.do("unlink", ident)
         self.open(f"/statement/{ident}", "ar")
         self.page.click(".review-evidence button", say("link.add", "ar"))
         self.page.click(".review-form a, .review-form button", "rules.md")

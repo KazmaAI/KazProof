@@ -38,7 +38,7 @@ def title(store: Store, node: str) -> str:
         return "the same text" if node.startswith("text:") else node.partition(":")[2]
     record = store.get(node)
     if record.kind == "selector":
-        return f"{record.source.partition(':')[2]}/{record.path} {record.key or record.quote or ''}".strip()[:160]
+        return f"{record.source.partition(':')[2]}/{record.path} {f'{record.at} ' if record.at else ''}{record.key or record.quote or ''}".strip()[:160]
     if record.kind == "occurrence":
         at = record.locator
         return f"{record.source.partition(':')[2]}/{at.label() if at.path else f'{record.path}:{at.start_line}' if at.start_line else record.path}"
