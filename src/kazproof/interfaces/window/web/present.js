@@ -1,5 +1,5 @@
 // What stands today where an earlier audit had read a sentence. Every page that shows an old sentence takes this from here, so that none of them tells it as the text of today.
-import { answer, by } from "./judged.js";
+import { answer, at, by } from "./judged.js";
 import { el, muted, quote, row, spot, tag, text } from "./parts.js";
 
 const TONES = { stands: "medium", unread: "low", changed: "info", gone: "info" };
@@ -21,7 +21,7 @@ export function judged(app, found) {
   if (!found) return null;
   const t = app.t;
   return el("div", { class: "k-today", data: { said: found.kind } }, row(by(app, found.who), answer(app, found.verdict)), muted(t(found.old ? "earlier.answer.old" : "earlier.answer.now")), found.reason ? el("p", { dir: "auto" }, found.reason) : null,
-    found.proof.slice(0, 3).map((x) => [quote(x.text), el("p", { class: "muted" }, spot(x.file, {}, x.line ? t("judge.line.at", { line: app.number(x.line) }) : x.place || null))]));
+    found.proof.slice(0, 3).map((x) => [quote(x.text), el("p", { class: "muted" }, at(app, x))]));
 }
 // Other documents that have the old sentence, for example the same page under a new name.
 export const also = (app, places) => (places?.length ? el("p", { class: "muted" }, app.t("earlier.also"), " ", places.map((x, n) => [n ? " · " : "", spot(x)])) : null);

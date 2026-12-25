@@ -133,6 +133,8 @@ An import takes over what another tool or person found in your documents earlier
 
 **Old findings** lists each finding by its old number, with what the audit had read and what became of it:
 
+![Each old finding with what became of it and what the AI says](images/earlier.png)
+
 | You read | It means |
 | --- | --- |
 | **Still there** | The page still has the old sentence |
@@ -154,6 +156,8 @@ You find this list again on the page **Overview** and through **Old findings by 
 
 **Overview** says what the last check found, what is new since the one before, and under **What was not read** what nobody knows. There you also find pictures, empty documents and files that a document links to and that are not there. **Check now** reads all documents again. You can stop a check. What it stored is kept, and **Continue** goes on with it. A check changes no document. [How an answer is reached](AUDIT.md) explains the rules.
 
+![The overview shows what is open and what was not read](images/overview.png)
+
 ### Documents
 
 **Documents** lists every file that KazProof found, and whether it could be read. Open one to see the statements that were taken from it. **Statements** shows those of all documents, with a search. Here you only look.
@@ -162,7 +166,11 @@ You find this list again on the page **Overview** and through **Old findings by 
 
 The rules of KazProof compare words and numbers, and they do not understand a text. Much of what they find is no mistake. So after a check, **AI judge** is the next step: an AI agent reads each place, says what is true there, and quotes what shows it. KazProof refuses an answer whose quotation does not stand in the document. This is on in every project, and nothing is sent or started by itself.
 
+![The AI judge shows each mistake with the sentence, its evidence and the reason](images/judge.png)
+
 There are two ways, and you can use either.
+
+![Two ways: an AI program of this computer, or your own agent](images/agent.png)
 
 - **With an AI program of this computer**. If Claude Code or Grok Build is installed here, the page has chosen it already. It shows who gets the texts, from which sources, and how many requests it may use at most. Tick the box and choose the button below it. KazProof asks the program without tools and files, and it uses your own plan. If the limit of that plan is reached, the page says so and every answer is kept. **Take the permission back** ends it.
 - **With your own agent**. An agent is a program such as Claude or Codex that can work on this computer. Choose **Add KazProof to my agents** once. From then on you open your agent and write one sentence, such as `Use KazProof to judge the project “Today”.` The page shows the sentence for your project. For an agent that knows no skills, choose **Copy the text** and paste it as a message. The agent takes one package after the other. The page counts the answers by itself, and you can close it meanwhile. If the agent stops halfway, tell it to go on. Every answer until then is kept.
@@ -183,6 +191,8 @@ You want no AI? Choose **Judge by yourself**, or **Switch the AI judge off** for
 ### Review
 
 **Review** shows what waits for a decision, one piece after the other. **Who judged** chooses between what only the rules found, what the AI judged and what a person decided. If the AI judged a piece, its answer stands above both sides. You confirm a finding, choose **Postpone** or choose **Accept for a time**. If two languages of one document differ, neither of them is wrong by itself. If a document that decides speaks of it, the page names that document and the page to correct. **Other decisions** and **Not possible now** show the rest, with the reasons. Each decision needs a reason and stays in the history. After the last one, **Check and show corrections** begins the check that takes your decisions into account, and leads to what has to change. Under **Show or change the evidence** you see what a statement rests on, name more or remove it. Your documents stay as they are.
+
+![The review lists what waits for a decision, the gravest first](images/review.png)
 
 ### Corrections
 

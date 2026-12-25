@@ -120,7 +120,7 @@ class NameTests(unittest.TestCase):
             self.assertEqual(set(re.findall(r"\b[\w-]+\.(?:org|com|net|io)\b", GUIDES[language])), {"python.org"})
             self.assertIn(f"`{setup_file.name('VERSION')}`", GUIDES[language])
         self.assertIn("from python.org", setup_file.SCRIPT)
-        self.assertEqual(*({x for x in found if not x.startswith(("#", "WINDOW"))} for found in links.values()))
+        self.assertEqual(*({x.replace(".ar.png", ".png") for x in found if not x.startswith(("#", "WINDOW"))} for found in links.values()))
 
     def test_the_guide_begins_where_people_look(self):
         for page in ("README.md", "docs/README.md", "docs/FIRST-STEPS.md"):

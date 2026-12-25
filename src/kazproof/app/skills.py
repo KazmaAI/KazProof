@@ -50,6 +50,7 @@ def write(output: Path) -> Outcome:
 
 
 def _here(program: str) -> bytes:
+    """Only an installed KazProof has a beginning that works from everywhere."""
     return f"""# KazProof on this computer
 
 If the command `kazproof` is not known, begin each command with this in its place:
@@ -83,18 +84,18 @@ def _state(folder: Path, given: Mapping[str, bytes]) -> str:
     return "ready" if there == dict(given) else "old"
 
 
-def _told(program: str) -> tuple[dict[str, bytes], list[dict[str, str]]]:
-    given = {**files(), HERE: _here(program)}
+def _told(program: str | None) -> tuple[dict[str, bytes], list[dict[str, str]]]:
+    given = {**files(), **({HERE: _here(program)} if program else {})}
     return given, [{"for": name, "folder": str(folder := home() / place / NAME), "state": _state(folder, given)} for name, place in PLACES.items()]
 
 
-def state(program: str) -> Outcome:
+def state(program: str | None) -> Outcome:
     """Whether the agents of this account know KazProof. Looking writes nothing."""
     _, places = _told(program)
     return Outcome("agent skill", {"places": places, "ready": all(x["state"] == "ready" for x in places)}, [f"{x['folder']}: {x['state']}" for x in places])
 
 
-def install(program: str) -> Outcome:
+def install(program: str | None) -> Outcome:
     """Every agent of this account that reads one of the two folders knows KazProof then. Nothing is started, and no setting of an agent is touched."""
     given, places = _told(program)
     if changed := [x["folder"] for x in places if x["state"] == "changed"]:
@@ -112,7 +113,7 @@ def install(program: str) -> Outcome:
                    [*lines, "", "Open Claude or another agent that works on this computer, and write for example:", "  Use KazProof to check my documents"])
 
 
-def remove(program: str) -> Outcome:
+def remove(program: str | None) -> Outcome:
     """Take out what KazProof wrote. A file that somebody changed stays."""
     _, places = _told(program)
     gone, kept = [], []

@@ -41,7 +41,7 @@ from kazproof.assist.redact import PATTERNS
 
 PREVIOUS = "a02db72"  # The last state with an older format of the stored data. An upgrade starts there.
 ABOUT, SUMS = "release.json", "SHA256SUMS"
-FOR_BUILDERS = ("PLAN.md", "QUALITY.md", "DECISIONS.md", "DESIGN.md")  # They speak to those who build KazProof, and link to the register.
+FOR_BUILDERS = ("PLAN.md", "QUALITY.md", "DECISIONS.md", "DESIGN.md", "DEVELOP.md")  # They speak to those who build KazProof, and link to the register.
 SAMPLES = (".md", ".html", ".css", ".toml", ".json", ".jsonl", ".csv", ".txt", ".py", ".po", ".docx", ".xlsx", ".pptx", ".pdf", ".png", ".patch", ".yml", ".yaml")
 PAGE = (".html", ".css", ".js", ".json", ".svg", ".ico")  # the files of the window
 PARTS = ("METADATA", "RECORD", "WHEEL", "entry_points.txt", "top_level.txt")
@@ -199,11 +199,11 @@ def guides(release: Path, about: dict) -> str:
     """Pages and samples only, and no link that ends nowhere."""
     held = opened(release / f"kazproof-{about['version']}-guides.zip")
     for name in held:
-        need(re.fullmatch(r"docs/[A-Z-]+(?:\.ar)?\.md", name) or name.startswith("examples/") and (name.endswith(SAMPLES) or name.endswith("/integrations/pre-commit")) and not re.search(r"(?:^|/)[._]", name), f"the guides hold {name}")
+        need(re.fullmatch(r"docs/(?:[A-Z-]+(?:\.ar)?\.md|images/[a-z-]+(?:\.ar)?\.png)", name) or name.startswith("examples/") and (name.endswith(SAMPLES) or name.endswith("/integrations/pre-commit")) and not re.search(r"(?:^|/)[._]", name), f"the guides hold {name}")
     folders = {"/".join(name.split("/")[:n]) for name in held for n in range(1, name.count("/") + 1)}
     links = 0
     for name, data in held.items():
-        for link in re.findall(r"\]\(([^)\s]+)\)", data.decode("utf-8")) if name.startswith("docs/") else ():
+        for link in re.findall(r"\]\(([^)\s]+)\)", data.decode("utf-8")) if name.startswith("docs/") and name.endswith(".md") else ():
             path, _, anchor = link.partition("#")
             if "://" not in link:
                 aim = os.path.normpath(f"docs/{path}").replace("\\", "/") if path else name

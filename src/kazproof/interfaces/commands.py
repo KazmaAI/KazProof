@@ -887,7 +887,8 @@ def _skill(args: argparse.Namespace) -> Outcome:
     from .window import installed
     if args.output:
         return skills.write(args.output)
-    program = prompting.begun(installed.python())
+    there = installed.python()
+    program = prompting.begun(there) if there else None
     return (skills.state if args.state else skills.remove if args.remove else skills.install)(program)
 
 

@@ -149,9 +149,19 @@ class TeachTests(ProjectCase):
         for place in self.places:
             for name, data in skills.files().items():
                 self.assertEqual((place / name).read_bytes(), data)
-            self.assertIn("-m kazproof", (place / skills.HERE).read_text(encoding="utf-8"))
+            self.assertFalse((place / skills.HERE).exists(), "KazProof runs from a folder here, so there is no such beginning")
         self.assertEqual(self.states(), ["ready", "ready"])
         self.assertEqual(self.teach()["written"], [])
+
+    def test_an_installed_one_says_how_a_command_begins(self):
+        with patch("kazproof.interfaces.window.installed.python", lambda: Path(sys.executable)):
+            self.teach()
+            self.assertEqual(self.states(), ["ready", "ready"])
+        for place in self.places:
+            told = (place / skills.HERE).read_text(encoding="utf-8")
+            self.assertIn("-m kazproof", told)
+            self.assertIn(Path(sys.executable).name, told)
+        self.assertEqual(self.states(), ["old", "old"], "another installation begins its commands in another way")
 
     def test_an_update_replaces_its_own_files_only(self):
         with patch.object(skills, "files", lambda: {"SKILL.md": b"Older\n", "references/former.md": b"Gone later\n"}):

@@ -16,7 +16,7 @@ KazProof knows which statement of a document rests on which evidence. You can as
 kazproof agent projects --json
 ```
 
-2. Let KazProof print the steps for the task, and follow them to the end. Its text names every command for this computer. Use the `file` in place of `project.toml`.
+2. Let KazProof print the steps for the task, and follow them to the end. Its text names every command. Use the `file` in place of `project.toml`. If the command `kazproof` worked in step 1, write `kazproof` in place of the long beginning with the path of Python: it is the same program, and the person then has to allow only one. Run each command alone, without joining it to another one and without changing the folder.
 
 ```sh
 kazproof agent prompt work project.toml --task judge

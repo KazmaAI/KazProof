@@ -1,64 +1,50 @@
 # KazProof
 
-**Verify what your documentation promises. Find what needs another look when a source changes.**
+**Find where your documents contradict each other, their rules or their translation, with the proof beside each answer.**
 
-A limit changes from 30 to 14 days. Which support answers, command examples, translations and live pages still say 30? Which statements describe older releases and should stay unchanged? KazProof traces each answer to its governing source and shows reviewers the evidence.
+[بالعربية](README.ar.md)
 
-**Local development preview.** KazProof captures local files (text, web pages, [PDF, Office files and scans](docs/FILES.md)), Git revisions and saved web pages, and published sites and other systems if you permit it. It checks recorded statements against them and reports what a change affects. It reads the statements of your pages itself, and can also start from your own list or from an existing audit. It uses Python 3.11+ with no runtime packages, opens no connection unless a [permission file](docs/LIVE.md) names the site, starts no [connector](docs/CONNECTORS.md) that such a file does not name, and asks no AI model and executes no example unless such a file [names it](docs/ASSISTANCE.md). Distribution and licensing await the owner's decision.
+A rule says 14 days. A help page still says 30, and the Arabic page says 21. KazProof reads all of them, puts the sentences beside each other, and lets an AI judge which ones are really wrong. Each answer quotes the words that show it. You have the last word, and KazProof changes no document.
 
-## See it work
+![The page AI judge lists the mistakes with their proof](docs/images/judge.png)
 
-If you never used a terminal, begin with [the guide to the window](docs/WINDOW.md) ([بالعربية](docs/WINDOW.ar.md)). It installs KazProof on Windows and leads through a first check with a mouse.
+## What it does
 
-[Your first audit](docs/FIRST-STEPS.md) installs KazProof and goes the whole way in the console with a small sample in English and Arabic: find, correct, confirm, approve, follow the next release. It ends with your own documents. The [walkthrough](docs/WALKTHROUGH.md) changes a setting in a small fictional product and shows which help pages, web pages and translations are wrong now, which need a person and which stay as they are. The [second walkthrough](docs/POLICY-CHANGE.md) has no code at all: a policy takes effect on a date and contradicts help pages in two languages.
+1. **It reads your documents**: text, web pages, PDF, Word, Excel, PowerPoint, scans, program settings and published sites, in English and Arabic.
+2. **It finds what may not fit**: against the documents that decide, between two languages, and since the last check.
+3. **An AI judges each place.** That is on in every project, and you can switch it off. KazProof refuses an answer whose quotation does not stand in the document.
+4. **You decide.** Agree, overrule, correct with a second person, approve a state and write a report.
+5. **The next check asks only about what changed.** An earlier audit can be taken over with its old numbers.
 
-## Inspect a ledger without a workspace
+It runs on your computer, needs no account and no other package, and sends nothing by itself.
 
-From the checkout in PowerShell, run these commands separately.
+## Begin
 
-```powershell
-$env:PYTHONPATH = (Resolve-Path ./src).Path
-python -B -m kazproof doctor examples/project.toml
-python -B -m kazproof verify examples/retention
-python -B -m kazproof impact examples/retention --lines settings.toml:2,1
-python -B -m kazproof find examples/retention "الاحتفاظ"
-```
-
-The fictional ledger has two open findings and one withdrawn finding. The change touches one citation, one other direct dependency and three related claims. [CLI and bundle guide](docs/PREVIEW.md) covers installation, expected results, the Python review API and limits.
-
-## Start here
-
-| If you want to… | Open |
+| You want to… | Do this |
 | --- | --- |
-| Install it and begin with a window and a mouse | [Use KazProof in its window](docs/WINDOW.md), [بالعربية](docs/WINDOW.ar.md) |
-| Install it and begin in the console | [Your first audit](docs/FIRST-STEPS.md) |
-| Find a guide: by example, for the results, or to connect it | [Guides](docs/README.md) |
-| Know how a verdict is reached | [Audit reference](docs/AUDIT.md) |
-| Read or write the data | [Formats](docs/FORMATS.md) |
-| Build a release and check it as a stranger would | [Verification and release plan](docs/QUALITY.md#build-and-check-a-release) |
-| Understand the product, priorities and delivery stages | [Comprehensive plan](docs/PLAN.md) |
-| Review the finished program independently | [Handoff for the audit](handoff/INDEPENDENT_AUDIT_HANDOFF.md) |
-| Know what is built, what is limited and what is open | [Implementation report](handoff/IMPLEMENTATION_REPORT.md) and [known limitations](handoff/KNOWN_LIMITATIONS.md) |
-| Build or resume work | [Agent rules](AGENTS.md) and [handoff procedure](work/README.md) |
-| Continue development in a new session | [Foundation handoff](work/FOUNDATION.md) |
-| Choose an implementation task | [Stage and task register](work/ROADMAP.md) |
-| Understand the data, algorithms and interfaces | [Technical design](docs/DESIGN.md) |
-| Test an implementation or approve a release | [Verification and release plan](docs/QUALITY.md) |
-| Inspect decisions and remaining owner choices | [Decision record](docs/DECISIONS.md) |
-| See who attempted a task and what happened | [Task histories](work/events/) |
+| use a window and a mouse | Open the setup file on Windows and follow [the guide to the window](docs/WINDOW.md) ([بالعربية](docs/WINDOW.ar.md)) |
+| tell Claude or another agent to do it | Run `kazproof agent skill` once, or choose **Add KazProof to my agents** in the window. Then write to your agent: `Use KazProof to check my documents.` [More](docs/AGENT-ACCESS.md#4-or-give-it-instructions) |
+| use the console | Follow [your first audit](docs/FIRST-STEPS.md) with a small sample |
 
-From the repository root, with Python 3.11+ and Git, run these commands separately.
+It needs Python 3.11 or newer. The setup file looks for it and helps if it is missing.
 
-```sh
-python -B tools/work.py check
-python -B tools/work.py status
-python -B tools/work.py next
-```
+## Read more
 
-The register describes the work. Committed events describe progress. Git preserves the implementation behind each checkpoint. A fresh clone can reconstruct the handoff without chat history or access to a private dataset.
+| If you want to… | Read |
+| --- | --- |
+| let an AI judge, and know what it may do | [The judge](docs/JUDGE.md) |
+| take over an earlier audit | [From an old audit to a release](docs/BACKLOG.md) |
+| compare two languages | [Translations](docs/TRANSLATIONS.md) |
+| correct what was found | [Correct what was found](docs/REMEDIATION.md) |
+| hand over a report | [Write a report](docs/REPORTS.md) |
+| know how an answer is reached | [How a verdict is reached](docs/AUDIT.md) |
+| see every guide, by example and by task | [Guides](docs/README.md) |
+| look up a command | [Every command](docs/COMMANDS.md) |
+| know what KazProof cannot do | [Known limitations](handoff/KNOWN_LIMITATIONS.md) |
+| change KazProof itself | [Work on KazProof](docs/DEVELOP.md) |
 
-## Scope
+## What it does not promise
 
-The same claim can be checked against executable behavior, an approved document, a published website and another language. Each comparison keeps its own scope and verdict. A conflict between an obligation and actual behavior stays visible until an accountable reviewer resolves it.
+An empty list means that nothing is open in what was checked. There can be mistakes that no document contradicts, and an AI can be wrong. So every answer says whether the rules, an AI or a person gave it, and only a person can approve.
 
-Local operation, reproducible evidence and independent verification are fundamental. A team can start with two documents, without a code repository, remote model or hosted service.
+This is a preview for local use. It is not published, and no license was chosen yet.

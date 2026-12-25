@@ -116,7 +116,7 @@ class ContentTests(ReleaseCase):
             release.package(self.folder, about)
 
     def test_what_does_not_belong_into_the_guides(self):
-        for name in ("docs/notes.txt", "examples/one/.kazproof/state.json", "examples/one/run.exe", "examples/one/.env.txt", "work/README.md", "examples/one/.hidden"):
+        for name in ("docs/notes.txt", "docs/images/notes.txt", "docs/images/Desk 1.png", "docs/picture.png", "examples/one/.kazproof/state.json", "examples/one/run.exe", "examples/one/.env.txt", "work/README.md", "examples/one/.hidden"):
             with self.subTest(name):
                 self.guides[name] = b""
                 self.refused(release.guides, "the guides hold")
