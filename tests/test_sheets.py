@@ -27,6 +27,9 @@ from support import invented, papers, sarif as format_
 import test_report
 
 
+SELDOM = {"number", "audit", "earlier_statement", "became", "today"}  # What only an earlier audit fills. The sheets leave out those that are empty in every row, and no other column.
+
+
 def cells(report: view.Report, language: str = "en") -> dict[str, list[list[str | int | None]]]:
     return papers.sheets(xlsx.write(report, language))
 
@@ -43,15 +46,34 @@ class SheetTests(unittest.TestCase):
                     self.assertEqual(table.name, "totals")
                     continue
                 rows = found[name]
-                self.assertEqual(rows[0], [words.name("column", c) for c in table.columns])
+                there = [n for n, c in enumerate(table.columns) if c not in SELDOM or any(row[n] not in (None, "") for row in table.rows)]
+                self.assertEqual(rows[0], [words.name("column", table.columns[n]) for n in there])
                 self.assertEqual(len(rows) - 1, len(table.rows))
                 for row, wanted in zip(rows[1:], table.rows):
-                    row = [*row, *[None] * (len(wanted) - len(row))]
-                    for column, shown, value in zip(table.columns, row, wanted):
+                    row = [*row, *[None] * (len(there) - len(row))]
+                    for column, shown, value in zip([table.columns[n] for n in there], row, [wanted[n] for n in there]):
                         if column in ("finding", "title", "statement", "path", "text", "excerpt", "id", "place", "observed", "stated", "detail", "scope", "line", "actor", "source", "revision", "snapshot", "files"):
                             self.assertEqual(shown, None if value in (None, "") else visible(value) if isinstance(value, str) else value, column)
                         else:
                             self.assertEqual(shown is None, value in (None, ""), column)
+
+    def test_the_columns_of_an_earlier_audit(self):
+        """They are there as soon as one row fills them, with the words of the page of today and the state in the language of the report."""
+        now = view.Today("changed", "The page says this now.", True, 4)
+        at = next(n for n, f in enumerate(self.report.findings) if f.places)
+        old = self.report.findings[at]
+        findings = [*self.report.findings]
+        findings[at] = replace(old, origin="F-7", audit="october", earlier=(view.Earlier(old.places[0], "The page said this.", now),))
+        report = replace(self.report, findings=tuple(findings), places=tuple(replace(p, today=now) if p.id == old.places[0] else p for p in self.report.places))
+        for language in ("en", "ar"):
+            words, found = Words(language), cells(report, language)
+            for sheet, wanted in (("findings", {"number": "F-7", "audit": "october", "earlier_statement": "The page said this.", "became": VALUES["became"]["changed"][language == "ar"], "today": now.text}),
+                                  ("statements", {"became": VALUES["became"]["changed"][language == "ar"], "today": now.text})):
+                head, *rows = found[words.name("sheet", sheet)]
+                places = [head.index(words.name("column", c)) for c in wanted]
+                self.assertIn([*wanted.values()], [[row[n] for n in places] for row in rows if len(row) > max(places)], (language, sheet))
+                none = cells(self.report, language)[words.name("sheet", sheet)][0]
+                self.assertFalse({words.name("column", c) for c in wanted if c != "number"} & set(none))
 
     def test_every_column_and_value_has_a_name_in_both_languages(self):
         groups = {"severity": "severity", "owner": "owner", "status": "status", "since": "since", "verdict": "verdict", "standing": "standing", "state": "state", "role": "role", "approval": "approval", "completeness": "completeness"}
