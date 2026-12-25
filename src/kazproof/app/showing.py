@@ -175,7 +175,7 @@ class Desk:
                        "earlier": {"audit": first.actor.partition(":")[2], "found": item.actual, "places": list(first.citations)} if first.basis == "imported" else None}
         self._judged(piece)
         if piece.place.method == TRANSLATED:  # Neither language is wrong by itself. Only a document that decides can tell.
-            piece.more["deciding"] = plain((item.extra or {}).get(settling.MARK)) or {"original": "", "version": "", "right": "", "governing": []}
+            piece.more["deciding"] = {**(plain((item.extra or {}).get(settling.MARK)) or {"original": "", "version": "", "right": "", "governing": []}), "asked": (item.extra or {}).get("difference") in settling.KINDS}
         return piece
 
     def comparison(self, item: r.Comparison) -> Piece:

@@ -289,6 +289,10 @@ class SettledTests(ProjectCase):
                 ("only one language says more", "A ticket costs 12 EUR.", "A ticket costs 12 EUR.", "تبلغ تكلفة التذكرة 12 يورو وهي صالحة لمدة 5 أيام.", ""),
                 ("another sentence with these words", "The fee is 12 EUR.", "The fee is 12 EUR. If you lose the key of the locker, the fee is 12 EUR.", "الرسوم 12 يورو. إذا فقدت مفتاح الخزانة فإن الرسوم 15 يورو.", ""),
                 ("the first amount itself", "A ticket costs 12 EUR.", "A ticket costs 12 EUR and is valid for 3 days.", "تبلغ تكلفة التذكرة 14 يورو وهي صالحة لمدة 3 أيام.", "Correct docs/ar/a.md. docs/en/a.md says the same as rules/r.md:3, which decides."),
+                ("the page in the language of the rule speaks of something else", "Tickets cost 12 EUR.", "Tickets cost 12 EUR. Parking and breakfast with tickets cost 15 EUR.", "تكلف التذاكر 12 يورو. يكلف الموقف والفطور مع التذاكر 12 يورو.", ""),
+                ("words that nobody translated", "A berth costs 45 EUR per night.", "A berth costs 55 EUR per night.", "تبلغ تكلفة الرصيف 45 يورو لكل ليلة.", "Correct docs/en/a.md. docs/ar/a.md says the same as rules/r.md:3, which decides."),
+                ("the amount fits and the time does not", "A berth costs 45 EUR per month.", "A berth costs 55 EUR per month.", "تبلغ تكلفة الرصيف 45 يورو في الأسبوع.", "docs/en/a.md does not say the same as rules/r.md:3, which decides. Look at both pages."),
+                ("both amounts differ", "A berth costs 45 EUR per night.", "A berth costs 55 EUR per night for 3 people.", "تبلغ تكلفة الرصيف 45 يورو لكل ليلة لعدد 5 أشخاص.", "docs/en/a.md does not say the same as rules/r.md:3, which decides. Look at both pages."),
                 ("a denial", "Pets are not allowed in the cabins.", "Pets are not allowed in the cabins.", "يُسمح بالحيوانات الأليفة في الكبائن.", "Correct docs/ar/a.md. docs/en/a.md says the same as rules/r.md:3, which decides.")):
             with self.subTest(name):
                 self.write("docs/en/a.md", f"# Page\n\n{english}\n")
@@ -320,6 +324,15 @@ class SettledTests(ProjectCase):
         self.found()
         told = self.cli("report", self.config, "--as", "guest", "--format", "json", "--output", self.base / "out", code=None)
         self.assertNotIn("rules/", told + "".join(p.read_text(encoding="utf-8") for p in (self.base / "out").iterdir()))
+
+    def test_a_missing_page_is_no_question_of_right_and_wrong(self):
+        self.say(30, 14, 30)
+        self.write("docs/en/b.md", "# Doors\n\nThe doors are blue.\n")
+        self.found()
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            found = {f.type: f.id for f in store.heads("finding")}
+        asked = {k: self.run_json("review", "show", self.config, i, code=None)["result"]["deciding"]["asked"] for k, i in found.items()}
+        self.assertEqual(asked, {"translation/value": True, "translation/page": False})
 
     def test_a_button_is_no_question_for_a_rule(self):
         from kazproof.app import settling

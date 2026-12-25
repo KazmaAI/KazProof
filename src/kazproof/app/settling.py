@@ -57,9 +57,11 @@ def _statements(store: Store, source: str, path: str, text: str, line: int | Non
     return found if whole or all(_bare(store.get(x.claim).text) in passage for x in found) or len(found) == 1 else []  # Nobody knows which row a cell belongs to.
 
 
-def _values(text: str, tag: str) -> set[tuple[Any, ...]]:
-    """Everything in a text that counts or measures something, in the same units for every language."""
-    return {*((measure(f), str(f.base), str(f.high)) for f in facts(text, tag)), *(x.pace for x in rhythms(text, tag) if not x.stated), *((x.kind, x.name) for x in named(text, tag))}
+def _values(text: str, tag: str) -> tuple[set[tuple[Any, ...]], set[tuple[Any, ...]]]:
+    """Everything in a text that counts or measures something, in the same units for every language, and how often something happens."""
+    found, often = facts(text, tag), {x.pace for x in rhythms(text, tag) if not x.stated}
+    days = {(x.kind, x.name) for x in named(text, tag)}
+    return {*((measure(f), str(f.base), str(f.high), f.per) for f in found), *days} or often, often
 
 
 def _pairs(store: Store, items: Iterable[r.Occurrence]) -> list[r.Comparison]:
@@ -73,15 +75,23 @@ def _one(store: Store, point: Point, mine: tuple[str, str], theirs: tuple[str, s
     A statement can agree with what governs and still differ from the other language in something of which nothing governs, such as a second amount in the same sentence."""
     if against := [x.governing for x in pairs if x.relation in DIFFERS]:
         return "differs", against
-    good = [x for x in pairs if x.relation in FITS]
+    known = {x.governing for x in others if x.relation != "unclear"}
+    good = [x for x in pairs if x.relation in FITS and (x.governing in known or store.get(store.get(x.governing).claim).language != theirs[1])]  # If the page in the language of the rule does not surely speak of the same thing, the other one hardly does.
     if point.kind != "value":  # A denial or a condition holds for the whole sentence, so that one has to be the same, or the other side was found to be different.
         whole = {_bare(mine[0])}
         apart = {x.governing for x in others if x.relation in (*DIFFERS, "qualifier")}
         good = [x for x in good if _bare(store.get(store.get(x.other).claim).text) in whole and (x.relation == "same" or x.governing in apart)]
     else:
-        own, far = _values(*mine), _values(*theirs)
-        ruling = {x.governing: _values((claim := store.get(store.get(x.governing).claim)).text, claim.language) for x in good}
-        good = [x for x in good if own - far and own - far <= ruling[x.governing] and not (far - own) & ruling[x.governing]]
+        if not good and all(x.relation == "unclear" for x in pairs):  # The other side was compared with what governs, and both sides are one sentence in two languages. So the same document speaks of this side too, although no word of it was known.
+            good = [x for x in others if x.relation in DIFFERS]
+        (own, often), (far, _) = _values(*mine), _values(*theirs)
+
+        def says(ident: str) -> bool:
+            """Whether what governs names each value that only this side has, and none that only the other side has."""
+            claim = store.get(store.get(ident).claim)
+            ruling, how_often = _values(claim.text, claim.language)
+            return own - far <= ruling and not (far - own) & ruling and not (often and how_often and often.isdisjoint(how_often))
+        good = [x for x in good if own - far and says(x.governing)]
     return ("fits", [x.governing for x in good]) if good else ("", [])
 
 

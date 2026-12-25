@@ -203,7 +203,7 @@ function sides(app, now, whole) {
 function deciding(app, now) {
   const t = app.t, found = now.deciding;
   if (!found || now.state === "closed") return null;
-  if (!found.governing.length) return muted(t("review.right.unknown"));
+  if (!found.governing.length) return found.asked ? muted(t("review.right.unknown")) : null; // Nobody asks which page is right if one of them is missing.
   const right = { original: 1, version: 0 }[found.right], wrong = now.sides[right === undefined ? -1 : 1 - right];
   return el("div", { class: "review-right" }, text([state(right === undefined ? "warn" : "ok", t(`review.right.${right === undefined ? found.right || "look" : "one"}`)), " ", path(found.governing[0])]), wrong ? text([t("review.right.correct"), " ", path(wrong.place)]) : null);
 }
