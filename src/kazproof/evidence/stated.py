@@ -158,6 +158,8 @@ def standing(document: Document, tag: str) -> tuple[str, str] | None:
                 continue
             plain = folded(text)[0].strip()
             for pack in packs:
+                if (warned := re.match(rf"(?:{pack.notices})\s*[:!]\s+", plain)) and not re.search(pack.shows, plain):  # `Note: this page is outdated`
+                    plain = plain[warned.end():]
                 if (label := re.search(pack.standing, plain)) and (state := _status(label["value"], tag)):
                     return state, text
                 for pattern, state in pack.speaks:
@@ -193,7 +195,7 @@ def page_info(document: Document, tag: str) -> PageInfo:
         text = squash(block.text)
         if not (day := _date(text, tag)):
             days = [f for f in facts(text, tag) if f.kind == "date" and not f.ambiguous]
-            if len(days) == 2 and len(text[days[1].end:].split()) <= 4 and any(side == "since" and re.fullmatch(pattern, folded(text[:days[0].start])[0].strip(" :")) for pattern, side in pack.declared):  # `In force from 1 January 2021 to 31 December 2025`
+            if len(days) == 2 and len(text[days[1].end:].split()) <= 4 and (re.search(pack.document, folded(text)[0]) or any(side == "since" and re.fullmatch(pattern, folded(text[:days[0].start])[0].strip(" :")) for pattern, side in pack.declared)):  # `In force from 1 January 2021 to 31 December 2025`
                 since, until = window(text, tag)
                 if since and until:
                     values.setdefault("since", since)

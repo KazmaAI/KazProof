@@ -221,17 +221,17 @@ class MeaningTests(unittest.TestCase):
         """`Until September 2026 the free trial lasted 14 days` was compared with the rule of today."""
         for tag, table in {
                 "en": {"tells how it was": ("Until September 2026 the free trial lasted 14 days.", "It used to be once a day.", "Before, they ended after 24 hours.", "In those days routine blood results took five working days.", "For passwords from before this change 8 were enough.", "A password with 6 characters was enough at that time.",
-                                            "Until the end of 2022 another rule applied: “A large locker costs 3 dinars for each day.”", "Previously, exports were kept for 14 days.", "The building dates from 1891 and used to be a market.", "Back then it cost 5 dinars."),
-                       "an example": ("Example: Karim packs a suitcase of 11 kilograms for the coach.", "Example – your appointment is on Tuesday at 10:00.", "SAMPLE – Approval no. 0000-0000, valid until 14 May."),
-                       "a plan": ("We are considering keeping the clinic open until 17:00 on Saturdays.", "We are planning to open at 7:00.", "The clinic is thinking about closing at 18:00."),
+                                            "Until the end of 2022 another rule applied: “A large locker costs 3 dinars for each day.”", "Previously, exports were kept for 14 days.", "The building dates from 1891 and used to be a market.", "Back then it cost 5 dinars.", "The deposit was 10 dinars before 2024.", "Years ago the deposit was 10 dinars.", "An earlier version of this page said that towels cost 2 dinars."),
+                       "an example": ("Example: Karim packs a suitcase of 11 kilograms for the coach.", "Example – your appointment is on Tuesday at 10:00.", "SAMPLE – Approval no. 0000-0000, valid until 14 May.", "Example 2: the member pays 6 dinars."),
+                       "a plan": ("We are considering keeping the clinic open until 17:00 on Saturdays.", "We are planning to open at 7:00.", "The clinic is thinking about closing at 18:00.", "It is planned to open at 6:00."),
                        "quotes others": ("Older leaflets from 2022 still say: “Refunds are paid within 15 working days.”", "An old page says “Exports are kept for 14 days”."),
-                       "": ("After your trial has ended, we keep the data for 60 days.", "Example pages are deleted after 30 days.", "We consider a request within 5 days.", "The price was raised and is now $24.", "Before the appointment, adults do not eat for 10 hours.", "Until September 2026 the free trial lasts 14 days.", "The tool used to delete files needs 5 minutes.",
+                       "": ("After your trial has ended, we keep the data for 60 days.", "Example pages are deleted after 30 days.", "We consider a request within 5 days.", "The price was raised and is now $24.", "Bookings that were made before 2026 stay valid for 12 months.", "Before the 2027 season starts, book your locker within 5 days.", "Before the appointment, adults do not eat for 10 hours.", "Until September 2026 the free trial lasts 14 days.", "The tool used to delete files needs 5 minutes.",
                             "Customers are used to 14 days.", "If you are considering a change, tell us 5 days before.", "Exports that were kept for 14 days are deleted.", "Last year we reached 99.9%.", "Measured in May 2027, an export took 9 seconds.", "In the past year we sold 500 tickets.", "For example, exports are kept for 30 days.", "Older versions are deleted after 30 days.", "The page says “Saved” after 5 seconds.",
                             "Until 2030 we keep the records.")},
-                "ar": {"tells how it was": ("كانت مدة التجربة المجانية 14 يومًا حتى سبتمبر 2026، وقد زادت الآن أسبوعًا.", "حتى نهاية عام 2019 كانت القاعدة مختلفة: «تُحذف تسجيلات الكاميرات بعد 48 ساعة.»", "وكانت نتائج تحاليل الدم المعتادة تستغرق آنذاك خمسة أيام عمل.", "كانت أجرة الاستشارة 18 دينارًا.", "وكان في السابق سوقًا للتمر."),
-                       "an example": ("مثال: وصلت حافلة لينا متأخرة 75 دقيقة، فاستردت نصف الثمن.", "نموذج – الموافقة رقم 0000 سارية حتى 14 مايو."), "a plan": ("ونحن ندرس إبقاء العيادة مفتوحة حتى الساعة ١٧:٠٠.", "نخطط لفتح فرع خلال 6 أشهر."),
-                       "quotes others": ("لا تزال منشورات قديمة من عام 2020 تقول: «تسدد الشركات فواتيرنا خلال 14 يومًا.»",),
-                       "": ("إذا كانت الرسوم 5 دنانير فادفعها نقدًا.", "بعد انتهاء التجربة نحفظ البيانات 60 يومًا.", "كان السعر 20 دولارًا وأصبح الآن 24 دولارًا.", "ندرس كل طلب خلال 5 أيام.", "تُحذف الأمثلة بعد 30 يومًا.")}}.items():
+                "ar": {"tells how it was": ("كانت مدة التجربة المجانية 14 يومًا حتى سبتمبر 2026، وقد زادت الآن أسبوعًا.", "حتى نهاية عام 2019 كانت القاعدة مختلفة: «تُحذف تسجيلات الكاميرات بعد 48 ساعة.»", "وكانت نتائج تحاليل الدم المعتادة تستغرق آنذاك خمسة أيام عمل.", "كانت أجرة الاستشارة 18 دينارًا.", "كان الإيداع 10 دنانير قبل عام 2024.", "وكان في السابق سوقًا للتمر."),
+                       "an example": ("مثال: وصلت حافلة لينا متأخرة 75 دقيقة، فاستردت نصف الثمن.", "نموذج – الموافقة رقم 0000 سارية حتى 14 مايو.", "مثلًا: يحجز عضو الملعب 90 دقيقة.", "مثال 2: يدفع العضو 6 دنانير."), "a plan": ("يناقش المجلس فرض رسم قدره 3 دنانير.", "ونحن ندرس إبقاء العيادة مفتوحة حتى الساعة ١٧:٠٠.", "نخطط لفتح فرع خلال 6 أشهر."),
+                       "quotes others": ("لا تزال منشورات قديمة من عام 2020 تقول: «تسدد الشركات فواتيرنا خلال 14 يومًا.»", "يقول المنشور القديم: «المناشف مجانية».", "كتيب قديم يقول: «المناشف مجانية»."),
+                       "": ("إذا كانت الرسوم 5 دنانير فادفعها نقدًا.", "بعد انتهاء التجربة نحفظ البيانات 60 يومًا.", "كان السعر 20 دولارًا وأصبح الآن 24 دولارًا.", "ندرس كل طلب خلال 5 أيام.", "ندرس التقرير خلال يومين.", "يناقش المدير التقارير خلال 3 أيام.", "تُحذف الأمثلة بعد 30 يومًا.")}}.items():
             for why, texts in table.items():
                 for text in texts:
                     with self.subTest(text):
@@ -304,13 +304,14 @@ class PageTests(unittest.TestCase):
         """Prices of a draft and of a replaced list were compared like valid ones, because only front matter was read."""
         for tag, state, lines in (
                 ("en", "archived", ("**No longer valid. Replaced on 1 October 2026 by the current price list.**", "- Status: withdrawn", "Withdrawn.", "Archive. This page was published on 9 January 2012 and is kept as it was. It does not say what applies today.", "A few pages from our album. Everything here is history.",
-                                    "This page was replaced by the rules of 2026.", "**Kept for the archive only.**", "This document is no longer in force.", "Status: replaced since 1 May 2026")),
-                ("en", "draft", ("Status: draft for the meeting in January. Not decided, not for customers.", "- Status: draft", "Draft, not decided.", "**Draft**", "This is a draft.", "This page is only a proposal for the meeting.", "- Nobody has approved this page")),
+                                    "This page was replaced by the rules of 2026.", "**Kept for the archive only.**", "This document is no longer in force.", "This page has expired.", "These rules no longer apply.", "Note: this page is outdated.", "These opening hours were valid until 2025.", "Status: replaced since 1 May 2026")),
+                ("en", "draft", ("Status: draft for the meeting in January. Not decided, not for customers.", "- Status: draft", "Draft, not decided.", "**Draft**", "This is a draft.", "This page is only a proposal for the meeting.", "Draft of 3 May 2026", "Proposal, not yet approved.", "Preliminary version.", "- Nobody has approved this page")),
                 ("en", "current", ("An old card is no longer valid.", "Drafts are deleted after 30 days.", "This page replaces the price list of 2025.", "Status: approved", "Valid from 1 October 2026. This list replaces the price list of 2025.", "Here you see how a draft is saved.", "Draft emails are kept.", "Withdrawn money is shown.", "- **Draft**: The order was not sent yet.",
-                                   "Replaced parts are kept for 30 days.", "Archive", "If this page is no longer valid, tell us.", "A withdrawn page is not deleted.", "Is this page a draft?", "Nobody has approved the order yet.", "This page is not a draft.")),
-                ("ar", "archived", ("**لم تعد سارية. حلت محلها قائمة الأسعار الحالية في 1 أكتوبر 2026.**", "- الحالة: ملغاة", "أرشيف. نُشرت هذه الصفحة في 9 يناير 2012، وهي لا تذكر ما يسري اليوم.", "صفحات من ألبومنا. كل ما هنا من الماضي، أما المعمول به اليوم فتجدونه في الصفحات الأخرى.", "هذه الوثيقة لم تعد صالحة.", "محفوظة للأرشيف فقط.")),
+                                   "Replaced parts are kept for 30 days.", "Archive", "If this page is no longer valid, tell us.", "A withdrawn page is not deleted.", "Is this page a draft?", "Nobody has approved the order yet.", "This page is not a draft.",
+                                   "Not approved requests are returned.", "This document does not say what applies to dogs.", "This page no longer applies to dogs.", "Example: this page is outdated.", "Draft beer costs 3 dinars.", "Expired tickets are not accepted.", "Everything here is made by hand.")),
+                ("ar", "archived", ("**لم تعد سارية. حلت محلها قائمة الأسعار الحالية في 1 أكتوبر 2026.**", "- الحالة: ملغاة", "أرشيف. نُشرت هذه الصفحة في 9 يناير 2012، وهي لا تذكر ما يسري اليوم.", "صفحات من ألبومنا. كل ما هنا من الماضي، أما المعمول به اليوم فتجدونه في الصفحات الأخرى.", "هذه الوثيقة لم تعد صالحة.", "هذه القائمة قديمة ولم تعد صالحة.", "انتهت صلاحية هذه الصفحة.", "لا تسري هذه القواعد بعد الآن.", "ملاحظة: هذه الصفحة ملغاة.", "محفوظة للأرشيف فقط.")),
                 ("ar", "draft", ("- الحالة: مسودة", "مسودة، لم يُبت فيها.", "هذه الصفحة مسودة.")),
-                ("ar", "current", ("البطاقة القديمة لم تعد صالحة.", "تُحذف المسودات بعد 30 يومًا.", "تحل هذه الصفحة محل قائمة أسعار 2025.", "الحالة: معتمدة"))):
+                ("ar", "current", ("البطاقة القديمة لم تعد صالحة.", "تُحذف المسودات بعد 30 يومًا.", "تحل هذه الصفحة محل قائمة أسعار 2025.", "لا تسري هذه القواعد على الأطفال.", "انتهت صلاحية بطاقتك؟", "تُحفظ المسودة كل 5 دقائق.", "الحالة: معتمدة"))):
             for line in lines:
                 with self.subTest(line):
                     found, told = self.state(f"# Prices\n\n{line}\n\n## Plans\n\nStart costs $7.\n", tag)
@@ -318,12 +319,14 @@ class PageTests(unittest.TestCase):
                     self.assertTrue(told in line.replace("*", ""), told)
         self.assertEqual(self.state("# Price list 2027 (draft)\n\nStart costs $7.\n")[0], "draft")
         self.assertEqual(self.state("# Draft: Refunds from 2027\n\nStart costs $7.\n")[0], "draft")
+        self.assertEqual([self.state(f"# {title}\n\nStart costs $7.\n")[0] for title in ("Rules 2028 – draft", "Withdrawn: what it means for a request", "Expired - what now?", "Drafts", "Archive: rules of 2019")], ["draft", "current", "current", "current", "archived"])
         self.assertEqual(self.state("# How to save a draft\n\nPress Save.\n")[0], "current")
         self.assertEqual(self.state("# Prices\n\nStart costs $7.\n\n## Notes\n\nNo longer valid.\n")[0], "current")  # Behind the second heading it speaks of its part.
         self.assertEqual(self.state("---\nstatus: withdrawn\n---\n\n# Prices\n"), ("archived", "status: withdrawn"))
 
     def test_from_one_day_to_another(self):
-        for text, tag in (("In force from 1 January 2021 to 31 December 2025", "en"), ("Valid from 1 January 2021 until 31 December 2025.", "en"), ("سارية من 1 يناير 2021 إلى 31 ديسمبر 2025", "ar"), ("تسري من 1 يناير 2021 حتى 31 ديسمبر 2025.", "ar")):
+        for text, tag in (("In force from 1 January 2021 to 31 December 2025", "en"), ("Valid from 1 January 2021 until 31 December 2025.", "en"), ("سارية من 1 يناير 2021 إلى 31 ديسمبر 2025", "ar"), ("تسري من 1 يناير 2021 حتى 31 ديسمبر 2025.", "ar"),
+                          ("These rules apply from 1 January 2021 until 31 December 2025.", "en"), ("تسري هذه القواعد من 1 يناير 2021 إلى 31 ديسمبر 2025.", "ar")):
             with self.subTest(text):
                 scope = page_info(read(f"# Rules\n\n- {text}\n\nA fee is due.\n".encode(), "text/markdown", "a.md"), tag).scope
                 self.assertEqual((scope.effective_from, scope.effective_to), ("2021-01-01T00:00:00Z", "2026-01-01T00:00:00Z"))
