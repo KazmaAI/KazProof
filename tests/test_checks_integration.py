@@ -139,9 +139,9 @@ class RunningTests(JobCase):
             path.parent.mkdir(exist_ok=True)
             path.write_text("raise SystemExit('of the change')\n", encoding="utf-8")
         self.commit("repo")
-        # An installed console program starts from its own folder and not from the present one.
+        # An installed console program starts from its own folder and not from the present one. Another KazProof can be installed on this computer, so this tree comes first.
         start = self.base / "programs" / "start.py"
-        start.write_text(f"import sys\nsys.path.append({str(ROOT / 'src')!r})\nfrom kazproof.interfaces.cli import main\nsys.exit(main())\n", encoding="utf-8")
+        start.write_text(f"import sys\nsys.path.insert(1, {str(ROOT / 'src')!r})\nfrom kazproof.interfaces.cli import main\nsys.exit(main())\n", encoding="utf-8")
         (self.base / "programs" / "kazproof").write_text(f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" -B "{start.as_posix()}" "$@"\n', encoding="utf-8", newline="\n")
         code, summary = self.job()
         self.assertEqual(code, 0, self.said)
