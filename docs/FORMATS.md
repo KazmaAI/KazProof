@@ -59,7 +59,7 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 
 ## Project file, schema 1
 
-[PREVIEW](PREVIEW.md) explains the required fields and path rules. A source accepts these optional keys. `rules` is optional too.
+[Check a project](PREVIEW.md#check-a-project-before-its-sources-are-read) explains the required fields and path rules. A source accepts these optional keys. `rules` is optional too.
 
 | Key | Meaning | Default |
 | --- | --- | --- |
@@ -252,7 +252,7 @@ until = "2027-08-31"
 
 #### Recognition of scanned pages
 
-`[[recognition]]` names a program that may recognize the text in pictures: files that match `scans` of their source, and pages of a document that hold only a picture. KazProof brings no such program, and it gives a picture only to one that this file names. The page “What KazProof needs” of the window looks whether Tesseract is installed and can install it, but that alone lets it read nothing.
+`[[recognition]]` names a program that may recognize the text in pictures: files that match `scans` of their source, and pages of a document that hold only a picture. KazProof brings no such program, and it gives a picture only to one that this file names. The page **What KazProof needs** of the window looks whether Tesseract is installed and can install it, but that alone lets it read nothing.
 
 ```toml
 [[recognition]]
@@ -625,7 +625,7 @@ A finding with several places has the state that needs somebody most, in the ord
 
 `kazproof statements CONFIG --find TEXT` lists only statements with these words. Case, vowel marks and the forms of an Arabic letter do not matter. `--limit` shows at most 500 of them, and `--skip` leaves out the ones before. In `--json`, `total` counts all statements that fit. In `answers`, each statement has the newest one for each question, whose `basis` is `imported` if only an earlier audit said it, and `open` with what waits for a person there. `--lacking evidence` lists the statements that had no evidence in the last evaluation, and `--lacking proof` those whose evidence does not show enough. In the list of those without evidence, statements that give a value, deny something or name a duty or a limit come first. If a governing statement comes near one of them, it stands in `closest` with `source`, `path`, `line`, `at`, `text`, `language` and `score`, a decimal from 0 to 1. KazProof could not tell whether both speak of the same thing, so this is no finding. Between two languages, an equal value counts as a sign too.
 
-Every sentence, table cell, list item, caption and image text becomes a claim with a disposition: `checkable`, `procedure` (a step), `narrative`, `example` or `unclassified`. So does every command in a code sample, as an `example` with the form `command`. Text that no language pack describes is `unclassified`. A sentence that tells how something was ("Until September 2026 the free trial lasted 14 days"), a plan, or the words of an old document is `narrative`. An example is an `example`, to the end of its paragraph. `extra.why` says which of them it is, and none of them is compared with a rule. The coverage record of a page counts all of them, together with the regions that hold no statement, such as code samples and comments. Regions that cannot be read are gaps, and the command returns 3, also when it is repeated. The same holds for [documents without a reader](FILES.md#5-what-is-read). `unknown` in the result lists files whose ending says nothing. They are no gap, but they prevent a clean label. A source without any page is named, and if no source has one, the command returns 3.
+Every sentence, table cell, list item, caption and image text becomes a claim with a disposition: `checkable`, `procedure` (a step), `narrative`, `example` or `unclassified`. So does every command in a code sample, as an `example` with the form `command`. Text that no language pack describes is `unclassified`. A sentence that tells how something was ("Until September 2026 the free trial lasted 14 days"), a plan, or the words of an old document is `narrative`. An example is an `example`, to the end of its paragraph. `extra.why` says which of them it is, and none of them is compared with a rule. The coverage record of a page counts all of them, together with the regions that hold no statement, such as code samples and comments. Regions that cannot be read are gaps, and the command returns 3, also when it is repeated. The same holds for [documents without a reader](FILES.md#5-what-is-read). `unknown` in the result lists files whose ending says nothing. They are no gap, but they prevent the label `clean`. A source without any page is named, and if no source has one, the command returns 3.
 
 | Field | How it is filled |
 | --- | --- |
@@ -1240,7 +1240,7 @@ What is closed is hidden together with everything that rests on it, as for a [wi
 
 `baseline verify` recalculates every digest, checks all captured content and decides every statement again from that content. It needs neither the sources nor the network. It exits with 1 if a member was modified or a decision does not follow from its evidence. If a later release changed the decision rules, only verdicts are compared.
 
-`baseline promote --approver NAME [--label LABEL]` adds an [approval](REMEDIATION.md#approve-the-result), which is a baseline record of its own with the label `clean`, `exceptions` or `provisional`. Contradicted, undecided, imported, expired and unlocated statements, open and accepted findings, review work, incomplete captures, files that nobody can tell the kind of and pages without a finished review all prevent a clean label, and each reason is listed with a count in `blockers`. With `exceptions`, accepted findings and their statements are left out of this list. Names are recorded as given. The tool does not authenticate people. Where two people are needed, names are compared without regard to capital letters, spaces, wide letters and characters that nobody sees. Letters of another alphabet that only look the same are not recognized.
+`baseline promote --approver NAME [--label LABEL]` adds an [approval](REMEDIATION.md#approve-the-result), which is a baseline record of its own with the label `clean`, `exceptions` or `provisional`. Contradicted, undecided, imported, expired and unlocated statements, open and accepted findings, review work, incomplete captures, files that nobody can tell the kind of and pages without a finished review all prevent the label `clean`, and each reason is listed with a count in `blockers`. With `exceptions`, accepted findings and their statements are left out of this list. Names are recorded as given. The tool does not authenticate people. Where two people are needed, names are compared without regard to capital letters, spaces, wide letters and characters that nobody sees. Letters of another alphabet that only look the same are not recognized.
 
 | Field of a baseline | Content |
 | --- | --- |
@@ -1248,7 +1248,7 @@ What is closed is hidden together with everything that rests on it, as for a [wi
 | `created_at`, `frozen_by`, `approved_by`, `reason` | Who did it, when and why. `created_at` of an approval is the time of the approval |
 | `open_findings`, `unknowns` | Counts of the state. Zero for `clean` and `exceptions` |
 | `exceptions`, `expires_at` | Accepted findings that the approval names, and its end |
-| `left_open` | For `provisional`: each `reason` and `count` that would prevent a clean label |
+| `left_open` | For `provisional`: each `reason` and `count` that would prevent the label `clean` |
 | `revoked_by`, `revoked_at` | Set by `baseline rollback`, whose reason replaces the former one. The earlier revision keeps that |
 | `standing` | Not stored: `current`, `superseded`, `expired` or `revoked`, and empty for a frozen state |
 
