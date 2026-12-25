@@ -31,8 +31,12 @@ export function learn(told) { for (const [kind, all] of Object.entries(learnt)) 
 const arabic = () => document.documentElement.lang === "ar";
 // A sentence of the program in the language of the window, as far as it has words there.
 export const sentence = (value) => { const known = learnt.said.get(value); return (arabic() && known?.[1]) || known?.[0] || value; };
+// The direction of what is shown. A browser takes the first letter, also of a name or path that a sentence keeps apart, and an Arabic sentence that begins with one would run from the left.
+export const sense = (shown) => { const bare = String(shown ?? "").replace(/[\u2066-\u2068][^\u2069]*\u2069/g, ""); return bare !== shown && /[\u0600-\u06ff]/.test(bare) ? "rtl" : "auto"; };
 // The same with the English words below, for whoever has to help.
 export const program = (value, given = {}) => { const known = learnt.said.get(value); return el("div", { class: "k-program" }, arabic() && known?.[1] ? el("p", {}, known[1]) : null, el("p", { class: "muted", lang: "en", dir: "ltr", ...given }, known?.[0] ?? value)); };
+// A refusal in place of a part of the page, in the language of the window. In Arabic the English words stand below.
+export const refusal = (value) => { const said = sentence(value); return el("div", {}, state("error", said), arabic() && said !== value ? el("p", { class: "muted", lang: "en", dir: "ltr" }, learnt.said.get(value)?.[0] ?? value) : null); };
 // Where something stands: the document and "page 3" or "paragraph 6". The exact place is its title. `line` is a line that the page knows by itself.
 export const known = (value) => learnt.places.has(value);
 export function spot(value, given = {}, line = null) {
@@ -219,7 +223,7 @@ export function paged({ rows, load, draw, heads, size = 25, label, none }) {
       earlier.disabled = !from;
       later.disabled = from + size >= total;
       if (moved) { words.tell(told.textContent); if (lost()) (later.disabled ? earlier : later).focus(); }
-    } catch (problem) { if (mine === turn) list.replaceChildren(state("error", problem.message), row(button(t("app.again"), () => show(from)))); }
+    } catch (problem) { if (mine === turn) list.replaceChildren(refusal(problem.message), row(button(t("app.again"), () => show(from)))); }
     finally { if (mine === turn) node.removeAttribute("aria-busy"); }
   }
   node.again = (from = at) => show(from);
@@ -319,7 +323,7 @@ export function steps(root, all, { data = {}, done, cancel, label = t("app.steps
       if (gap) return missing.replaceChildren(state("error", gap));
       if (at + 1 < all.length) await go(at + 1);
       else await done?.(data);
-    } catch (problem) { console.warn(problem); missing.replaceChildren(state("error", problem.message)); }
+    } catch (problem) { console.warn(problem); missing.replaceChildren(refusal(problem.message)); }
     finally { next.disabled = false; back.disabled = !at && !cancel; if (lost()) next.focus(); }
   }
   async function go(to_, quiet = false) {
@@ -339,7 +343,7 @@ export function steps(root, all, { data = {}, done, cancel, label = t("app.steps
     back.textContent = at ? t("app.back") : t("app.cancel");
     if (!quiet) { heading.focus({ preventScroll: true }); window.scrollTo(0, 0); }
     try { await all[at].show(inside, data, me); }
-    catch (problem) { console.warn(problem); inside.replaceChildren(state("error", problem.message), row(button(t("app.again"), () => go(at)))); }
+    catch (problem) { console.warn(problem); inside.replaceChildren(refusal(problem.message), row(button(t("app.again"), () => go(at)))); }
   }
   const me = { data, go, next: forward, primary: next, get at() { return at; } };
   me.ready = go(0, true);

@@ -1,5 +1,5 @@
 // The first pages: projects, a new check in steps, a project that exists, an earlier audit, the example.
-import { button, card, confirm, el, field, head, input, link, muted, primary, program, row, select, state, tag, text, title } from "../parts.js";
+import { button, card, confirm, el, field, head, input, link, muted, primary, program, row, select, sentence, state, tag, text, title } from "../parts.js";
 import { plain, tidy, where, why } from "../picker.js";
 import { cause } from "./results.js";
 
@@ -51,7 +51,7 @@ function project(app, x) {
   app.ask("projects.state", { project: x.id }).then((found) => {
     if (found.problem) put(about, el("p", {}, state("warn", app.t(`start.state.${found.problem}`))), ["folders", "permissions"].includes(found.problem) ? button(app.t("start.state.choose"), () => app.go(`/folders/${x.id}`)) : null, found.problem === "broken" ? reason(found.detail) : null);
     else if (!found.begun) put(about, muted(app.t("start.state.fresh")), button(app.t("start.state.run"), app.attempt(async () => { done = { id: x.id, folder: x.folder }; await first(app); })));
-  }).catch((problem) => put(about, state("warn", problem.message)));
+  }).catch((problem) => put(about, state("warn", sentence(problem.message))));
   return node;
 }
 

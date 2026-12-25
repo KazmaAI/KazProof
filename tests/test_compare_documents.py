@@ -579,6 +579,106 @@ class GroupTests(unittest.TestCase):
         for line in ("تأسست الشركة عام 1990.", "تدفع الشركات بالفاتورة.", "شركتنا في مسقط."):
             self.assertEqual(self.found(line, *arabic), 0, line)
 
+    def test_a_page_that_only_says_whom_it_does_not_serve(self):
+        """Who does not serve private customers means companies when it says customers. Then two rules for them contradict each other."""
+        business = {"en": ("Customers can return a product within 30 days.", "Business customers can return a product within 14 days."),
+                    "ar": ("يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا.")}
+        private = {"en": (business["en"][0], "Private customers can return a product within 14 days."), "ar": (business["ar"][0], "يمكن للعملاء الأفراد إرجاع المنتج خلال 14 يومًا.")}
+        staff = "Employees get 30 days of leave.", "Temporary employees get 14 days of leave."
+        for rules, lines in (
+                (business["en"], ("We do not serve private customers.", "We don't sell to consumers.", "These terms do not apply to private customers.", "This page is not for private customers.", "Private customers are not served here.", "Private customers cannot order here.",
+                                  "We do not accept private customers.", "No sales to private individuals.", "Private customers are excluded.", "This offer is valid for everybody except private customers.", "Consumers cannot use this shop.", "We never deliver to private persons.", "Not for private customers.", "Sorry, no private customers.", "If you are a private customer, this page is not for you.")),
+                (private["en"], ("We do not serve business customers.", "We do not sell to companies.", "Companies are not served here.", "This page is not for corporate customers.")),
+                (business["ar"], ("لا نخدم العملاء الأفراد.", "لا نبيع للمستهلكين.", "لا تسري هذه الشروط على العملاء الأفراد.", "هذه الصفحة ليست للأفراد.", "لا نقبل العملاء الأفراد.", "تسري هذه الشروط على الجميع باستثناء الأفراد.", "لا يمكن للأفراد الطلب هنا.", "لسنا متجرًا للأفراد.", "الأفراد غير مشمولين.")),
+                (private["ar"], ("لا نخدم الشركات.", "لا نبيع لعملاء الشركات.", "هذه الصفحة ليست للشركات.")),
+                (staff, ("This page does not apply to permanent employees.",))):
+            self.assertEqual(self.found(*rules), 0)
+            for line in lines:
+                with self.subTest(line):
+                    self.assertEqual((self.found(line, *rules), self.found(*rules, line)), (1, 1))
+        for rules, lines in (  # These say nothing about whom the page means.
+                (business["en"], ("Private customers receive an invoice.", "We do not serve coffee.", "The office does not open on Mondays.", "We do not share private data.", "The invoice is not for tax purposes.", "Private messages are not read.", "Private customers cannot return opened products.", "Orders are not delivered on Sunday.")),
+                (business["ar"], ("يحصل العملاء الأفراد على فاتورة.", "لا نقدم القهوة.", "لا يفتح المكتب يوم الاثنين.", "لا نشارك البيانات الخاصة.", "لا يمكن للعملاء الأفراد إرجاع منتج مفتوح."))):
+            for line in lines:
+                with self.subTest(line):
+                    self.assertEqual(self.found(line, *rules), 0)
+
+    def test_only_can_belong_to_the_time_or_to_the_group(self):
+        """`Business customers can only return within 14 days` limits what they can do. `Only business customers` says that nobody else can."""
+        general, arabic = "Customers can return a product within 30 days.", "يمكن للعملاء إرجاع المنتج خلال 30 يومًا."
+        for first, second in ((general, "Business customers can only return a product within 14 days."), (general, "Business customers can return a product only within 14 days."), (general, "Business customers can return a product within 14 days only."),
+                              (arabic, "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا فقط."), (arabic, "يمكن لعملاء الشركات إرجاع المنتج فقط خلال 14 يومًا.")):
+            for pair in ((first, second), (second, first)):
+                with self.subTest(pair):
+                    self.assertEqual(self.found(*pair), 0)
+        for first, second in ((general, "Only business customers can return a product within 14 days."), (general, "Business customers only can return a product within 14 days."), (general, "Customers can only return a product within 14 days."),
+                              ("Business customers can return a product within 30 days.", "Business customers can only return a product within 14 days."), ("All customers can return a product within 30 days.", "Business customers can only return a product within 14 days."),
+                              ("Customers can only return a product within 30 days.", "Business customers can return a product within 14 days."),
+                              (arabic, "يمكن لعملاء الشركات فقط إرجاع المنتج خلال 14 يومًا."), (arabic, "فقط عملاء الشركات يمكنهم إرجاع المنتج خلال 14 يومًا."), (arabic, "يمكن للعملاء إرجاع المنتج خلال 14 يومًا فقط."),
+                              ("يمكن لجميع العملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا فقط.")):
+            for pair in ((first, second), (second, first)):
+                with self.subTest(pair):
+                    self.assertEqual(self.found(*pair), 1)
+
+    def test_only_behind_the_group_can_still_belong_to_it(self):
+        """`Business customers are the only ones who can` leaves nobody else a right, so the general rule contradicts it."""
+        for first, second in (("Customers can return a product within 30 days.", "Business customers are the only ones who can return a product within 14 days."), ("Customers can return a product within 30 days.", "Business customers, and only they, can return a product within 14 days."),
+                              ("يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "عملاء الشركات هم فقط من يمكنهم إرجاع المنتج خلال 14 يومًا.")):
+            for pair in ((first, second), (second, first)):
+                with self.subTest(pair):
+                    self.assertEqual(self.found(*pair), 1)
+        self.assertEqual(self.found("Customers can return a product within 30 days.", "Business customers are only allowed to return a product within 14 days."), 0)
+
+    def test_a_company_or_a_person_that_is_nobody_left_out(self):
+        """`The delivery company does not deliver on Sunday` leaves out no companies, so the rule for private customers stays an exception."""
+        general, arabic = "Customers can return a product within 30 days.", "يمكن للعملاء إرجاع المنتج خلال 30 يومًا."
+        business, private, new = (f"{x} customers can return a product within 14 days." for x in ("Business", "Private", "New"))
+        for special, lines in (
+                (private, ("The delivery company does not deliver on Sunday.", "The business is not open on Friday, order online.", "Payments with company cards are not accepted.", "We never share your data with other companies.")),
+                (business, ("The contact person is not available on Friday.", "No person can use two coupons.", "We do not sell private customer data.", "Private customers receive an invoice, and we do not deliver on Sunday.", "Private customers do not pay sales tax.")),
+                (new, ("The current price list is not available here.", "We do not accept current passwords."))):
+            for line in lines:
+                with self.subTest(line):
+                    self.assertEqual(self.found(line, general, special), 0)
+        for special, lines in (("يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا.", ("لا نبيع بيانات الأفراد.", "يحصل الأفراد على فاتورة ولا نوصل يوم الجمعة.")), ("يمكن للعملاء الأفراد إرجاع المنتج خلال 14 يومًا.", ("لا نقبل بطاقات الشركة.",)), ("يمكن للعملاء الجدد إرجاع المنتج خلال 14 يومًا.", ("لا نقبل الطلب في الوقت الحالي.",))):
+            for line in lines:
+                with self.subTest(line):
+                    self.assertEqual(self.found(line, arabic, special), 0)
+        for special, lines in ((private, ("We do not accept any company as a customer.", "Businesses cannot order here.")), (new, ("Existing customers are not served here.",)),
+                               (business, ("Nothing here applies to consumers.", "Private customers are not eligible.", "This shop is closed to private customers.", "Our service is unavailable to private customers.", "We do not serve private or retail customers.", "This information is not for private customers.", "We sell to everybody, but not to private customers."))):
+            for line in lines:
+                with self.subTest(line):
+                    self.assertEqual(self.found(line, general, special), 1)
+        for line in ("لا نقدم خدماتنا للأفراد.", "متجرنا غير متاح للأفراد.", "نخدم الشركات ولا نخدم الأفراد."):
+            with self.subTest(line):
+                self.assertEqual(self.found(line, arabic, "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا."), 1)
+
+    def test_customers_of_a_sector(self):
+        general = "يمكن للعملاء إرجاع المنتج خلال 30 يومًا."
+        for text in ("يمكن لعملاء قطاع الأعمال إرجاع المنتج خلال 14 يومًا.", "يمكن لعملاء قطاع الشركات إرجاع المنتج خلال 14 يومًا.", "يمكن لعملاء قطاع الأفراد إرجاع المنتج خلال 14 يومًا."):
+            for pair in ((general, text), (text, general)):
+                with self.subTest(pair):
+                    self.assertEqual(self.found(*pair), 0)
+        for first, second in ((general, "يمكن لعملاء القطاع إرجاع المنتج خلال 14 يومًا."), (general, "يمكن لعملاء قطاع السيارات إرجاع المنتج خلال 14 يومًا."), ("يمكن للعملاء إرجاع المنتج التالف مع الفاتورة والعلبة إلى المتجر خلال 30 يومًا.", "يمكن لعملاء قطاع الأعمال وغيرهم إرجاع المنتج التالف مع الفاتورة والعلبة إلى المتجر خلال 14 يومًا."),
+                              ("يمكن لعملاء الشركات إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء قطاع الأعمال إرجاع المنتج خلال 14 يومًا."), ("يمكن لجميع العملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء قطاع الأعمال إرجاع المنتج خلال 14 يومًا.")):
+            for pair in ((first, second), (second, first)):
+                with self.subTest(pair):
+                    self.assertEqual(self.found(*pair), 1)
+        self.assertEqual(self.found(general, "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا.", head="الإرجاع لعملاء قطاع الأعمال"), 1)
+
+    def test_a_word_for_the_whole_company_names_no_group(self):
+        rules = "Customers can return a product within 30 days.", "Business customers can return a product within 14 days."
+        arabic = "يمكن للعملاء إرجاع المنتج خلال 30 يومًا.", "يمكن لعملاء الشركات إرجاع المنتج خلال 14 يومًا."
+        for head in ("Company-wide shop", "The companywide shop", "Enterprise-wide returns"):
+            self.assertEqual(self.found(*rules, head=head), 0, head)
+        for head in ("متجر على مستوى الشركة", "القواعد على مستوى المؤسسة"):
+            self.assertEqual(self.found(*arabic, head=head), 0, head)
+        self.assertEqual(self.found(*rules, path="company-wide/returns.md"), 0)
+        for head in ("Company returns", "Company shop", "Returns for a company", "Company-wide shop for companies", "Wide business range"):
+            self.assertEqual(self.found(*rules, head=head), 1, head)
+        for head in ("متجر الشركات", "الإرجاع على مستوى الشركات", "متجر على مستوى الشركة للشركات"):
+            self.assertEqual(self.found(*arabic, head=head), 1, head)
+
     def test_another_document_or_language_with_the_same_exception(self):
         def told(first: str, second: str, tag: str) -> list[tuple[int, int]]:
             both = [*page(first, path="a.md"), *page(second, path="b.md", tag=tag)]

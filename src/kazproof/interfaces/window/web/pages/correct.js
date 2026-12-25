@@ -1,5 +1,5 @@
 // Causes and corrections. The program decides who may do what, and the page says it before the click.
-import { el, button, icon, primary, link, to, row, card, tag, state, quote, code, title, head, muted, text, field, input, area, select, details, empty, filters, copy, differ, lost, spot, sentence, program, visible } from "../parts.js";
+import { el, button, icon, primary, link, to, row, card, tag, state, quote, code, title, head, muted, text, field, input, area, select, details, empty, filters, copy, differ, lost, spot, sentence, program, visible, sense } from "../parts.js";
 
 const STEPS = ["group", "words", "approve", "change", "check"];
 const OPEN = ["candidate", "confirmed", "disputed", "proposal"];
@@ -34,7 +34,7 @@ const at = (app, kind, id) => `${front(app)}/${kind}/${id}`;
 const foreign = (app, value) => { const bare = value.replace(/“[^”]*”|\S*[/\\]\S*/g, ""), many = (x) => bare.match(x)?.length ?? 0; return app.language === "ar" && many(/[A-Za-z]{2,}/g) > many(/[\u0621-\u064a]{2,}/g); }; // Quotes and paths have words of their own.
 const said = (app, known, value) => el("div", {}, known(value) ? el("p", {}, known(value)) : null, foreign(app, value) ? [muted(app.t("correct.english")), el("p", { lang: "en", dir: "auto", class: "muted" }, value)] : own(value));
 const named = (app, known, value) => [el("h1", {}, el("bdi", {}, known(value) || value)), known(value) || !foreign(app, value) ? "" : muted(app.t("correct.english.title"))];
-const own = (value, given = {}) => el("p", { dir: "auto", ...given }, sentence(value));
+const own = (value, given = {}) => el("p", { dir: sense(sentence(value)), ...given }, sentence(value));
 const sides = (app, values = SIDES) => values.map((x) => [x, app.t(`correct.owner.${x}`)]);
 const severity = (app, value) => tag(app.t(`correct.severity.${value}`), value.toLowerCase());
 // The program ends a wait at the begin of this day in UTC. The two signs keep the order of its parts after Arabic letters.

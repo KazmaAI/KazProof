@@ -216,7 +216,7 @@ Some steps need a second person. Whoever wrote a correction can neither approve 
 | The stored data cannot be read | Delete nothing. **Care of the project** shows **The safe way** |
 | KazProof does not start, and a box names a reason | Start it once more. If the box comes back, the file that it names says more. Installing KazProof again repairs the program and keeps your projects |
 
-A sentence that KazProof adds in English comes from the program itself. Pass it on word for word when you ask somebody for help.
+A sentence that KazProof adds in English comes from the program itself. Pass it on word for word when you ask somebody for help. In the Arabic window its Arabic words stand above it. What a document says is never translated. What a person wrote stays as it is, unless it is exactly a sentence of the program.
 
 ## 9. Remove KazProof
 

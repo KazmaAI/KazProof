@@ -1,5 +1,5 @@
 // Two places of a project: states that somebody approved, and the care of everything that is stored.
-import { button, card, code, confirm, el, facts as pairs, field, head, input, link, muted, primary, program, quote, row, select, sentence, state, tabs, tag, text, title } from "../parts.js";
+import { button, card, code, confirm, el, facts as pairs, field, head, input, link, muted, primary, program, quote, row, select, sentence, state, tabs, tag, text, title, sense } from "../parts.js";
 
 // What the program says in a refusal, and the name of the text that explains it. The first one that fits counts.
 const SAID = [
@@ -38,7 +38,7 @@ const date = (now) => [now.getFullYear(), two(now.getMonth() + 1), two(now.getDa
 const when = (time) => { const now = new Date(time); return apart(`${date(now)} ${two(now.getHours())}:${two(now.getMinutes())}`); };
 const day = (time) => apart(time.slice(0, 10));
 const size = (app, bytes) => app.size(bytes);
-const from = (told) => el("bdi", {}, told);
+const from = (told) => el("bdi", { dir: sense(told) }, told);
 // The program writes this word if nobody gave a name.
 const who = (app, name) => (name === "operator" ? app.t("approve.noname") : from(name));
 const facts = (...rows) => pairs(rows);

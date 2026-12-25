@@ -88,8 +88,9 @@ def concepts(text: str, tag: str) -> tuple[frozenset[str], int, frozenset[str]]:
 
 def _grouped(words: frozenset[str], text: str, tag: str) -> frozenset[str]:
     """`Corporate customers` and `business customers` are the same people."""
-    names = {g.stem: g.kind.name for g in groups(text, tag) if g.kind}
-    return frozenset(names.get(w, w) for w in words)
+    found = [g for g in groups(text, tag) if g.kind]
+    names, idle = {g.stem: g.kind.name for g in found if g.kind}, {g.sector for g in found if g.sector}
+    return frozenset(names.get(w, w) for w in words if w not in idle)
 
 
 def _blank(text: str, start: int, end: int) -> str:

@@ -132,7 +132,7 @@ export const app = {
   attempt: (act) => async (event) => {
     const from = event?.currentTarget?.tagName === "BUTTON" ? event.currentTarget : null, had = from === document.activeElement;
     if (from) from.disabled = true;
-    try { await act(event); } catch (problem) { console.warn(problem); app.say(problem.message, "error"); }
+    try { await act(event); } catch (problem) { console.warn(problem); app.say(parts.sentence(problem.message), "error"); }
     finally { if (from) { from.disabled = false; if (had && from.isConnected && parts.lost()) from.focus({ preventScroll: true }); } }
   },
   async settings(changed) { Object.assign(app, await app.ask("person.set", changed)); for (const name of ["look", "language"]) sessionStorage.setItem(name, app[name]); await dress(); await show(true); },
@@ -379,7 +379,7 @@ async function show(stay = false, given) {
     else root.append(parts.title(app.t(unknown ? "app.noproject" : "app.nopage")), parts.text(app.t(unknown ? "app.noproject.about" : "app.nopage.about")), parts.row(parts.primary(app.t("app.home"), () => app.go("/"))));
   } catch (problem) {
     console.warn(problem);
-    if (turn === shown) root.replaceChildren(parts.title(app.t("app.failed")), parts.state("error", problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show()), app.project && path.startsWith("/project/") && path !== CARE.replace(":project", app.project) ? parts.button(app.t("app.care"), () => app.go(CARE.replace(":project", app.project))) : null));
+    if (turn === shown) root.replaceChildren(parts.title(app.t("app.failed")), parts.refusal(problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show()), app.project && path.startsWith("/project/") && path !== CARE.replace(":project", app.project) ? parts.button(app.t("app.care"), () => app.go(CARE.replace(":project", app.project))) : null));
   }
   clearTimeout(late);
   if (turn !== shown) return;

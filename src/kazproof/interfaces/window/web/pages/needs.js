@@ -1,5 +1,5 @@
 // What KazProof needs: every part with its state, what it is for and what to do. The server knows the parts and the commands, this page only shows them.
-import { busy, button, card, check, code, confirm, copy, details, el, facts, muted, quote, row, state, tag, text, title, to } from "../parts.js";
+import { busy, button, card, check, code, confirm, copy, details, el, facts, muted, quote, row, sentence, state, tag, text, title, to } from "../parts.js";
 
 const NAMES = { python: "Python", git: "Git", tesseract: "Tesseract", docker: "Docker", bwrap: "bubblewrap" };
 const TONES = { ready: "ok", needs_you: "warn", not_set_up: "off" };
@@ -52,7 +52,7 @@ async function show(root, app) {
     finally { list.removeAttribute("aria-busy"); }
     if (told.now.part && !going) {  // It was started before this page was opened.
       going = told.now.part;
-      watch((now) => !now.part).then(() => { going = ""; if (root.isConnected) return look(); }).catch((problem) => app.say(problem.message, "error"));
+      watch((now) => !now.part).then(() => { going = ""; if (root.isConnected) return look(); }).catch((problem) => app.say(sentence(problem.message), "error"));
     }
     draw();
   }
@@ -124,7 +124,7 @@ async function show(root, app) {
     const parts = [];
     if (part.why) parts.push(el("p", { class: "todo" }, state("warn", t(`needs.why.${part.why}`))));
     if (part.why === "stopped" && told.system === "linux") parts.push(text(t("needs.docker.right")));
-    if (part.install) parts.push(row(button(t("needs.install"), () => install(part).catch((problem) => app.say(problem.message, "error")), { disabled: Boolean(going), "aria-label": t("needs.install.name", { name }) }), el("span", { class: "muted" }, t("needs.install.first"))));
+    if (part.install) parts.push(row(button(t("needs.install"), () => install(part).catch((problem) => app.say(sentence(problem.message), "error")), { disabled: Boolean(going), "aria-label": t("needs.install.name", { name }) }), el("span", { class: "muted" }, t("needs.install.first"))));
     else if (part.copy) parts.push(text(t("needs.copy.what")), command(part.copy));
     else if (part.files?.length && told.system === "windows") parts.push(way(part));
     else if (!there) parts.push(text(part.id === "font" ? t("needs.font.byhand") : told.system === "windows" ? t("needs.nowinget", { name }) : t("needs.byhand")));

@@ -12,11 +12,11 @@ from ..domain.scope import ANY, Scope
 from ..extract.languages import folded, language
 from ..extract.quantities import UNITS, WEEKDAYS, Fact, convert, named, opposed, pace, rhythms, same_clock, told_rate, told_side
 from ..extract.text import squash
-from .groups import groups, limits, mentions
+from .groups import bounded, groups, limits, mentions
 from .matching import ACTIONS, APART, CONTRARY, DENYING, NEAR, SURE, Index, Link, Passage, concepts, measure, unvalued
 from .values import _SIGN, show
 
-VERSION = "9"
+VERSION = "10"
 MARGIN = 0.1  # candidates this close to the best one are considered together
 SAME_STEP = 0.4
 REVIEW = ("conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order")  # in order of urgency
@@ -620,7 +620,7 @@ def _steps(result: Result, present: Sequence[Passage], theirs: Sequence[Passage]
 
 def _narrower(general: Passage, special: Passage, beside: Mapping[tuple[str, str], Sequence[Passage]]) -> bool:
     """`Customers have 30 days` and, in the same section, `business customers have 14 days`. The second one is the exception to the first one. Everything that leaves a doubt is no such pair."""
-    if general.section != special.section or general.tag != special.tag or general.quantifier or special.quantifier not in (None, "all"):  # `All customers have 30 days` leaves no exception.
+    if general.section != special.section or general.tag != special.tag or general.quantifier or special.quantifier not in (None, "all") and not (special.quantifier == "only" and bounded(special.text, special.tag)):  # `All customers have 30 days` leaves no exception.
         return False
     mine, theirs = groups(general.text, general.tag), groups(special.text, special.tag)
     if len(mine) != 1 or len(theirs) != 1 or mine[0].kind or mine[0].people != theirs[0].people or (kind := theirs[0].kind) is None or theirs[0].joined:

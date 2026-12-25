@@ -780,6 +780,27 @@ class PageTests(CorrectCase):
         self.open(f"/fix/{again['id']}")
         self.assertEqual(self.page.js(told)[:2], [["New state", "Verified"], ["Former state", "The same check finds the mistake there"]])
 
+    def test_an_arabic_sentence_that_begins_with_the_words_of_a_person_runs_from_the_right(self):
+        """A browser takes the direction from the first letter, here from “Read both”, and then the count at the end stands at the wrong side."""
+        fix = self.approved()
+        self.change()
+        self.do("applied", id=fix["id"])
+        self.person("Ann")
+        self.do("verify", fix=fix["id"], reason="Read both pages")
+        self.ask("person.set", language="ar")
+        self.addCleanup(self.ask, "person.set", language="en")
+        seen = "[...document.querySelectorAll('main p, main bdi')].filter(x => x.textContent.includes('Read both pages')).map(x => [x.textContent.includes('تبيّن'), getComputedStyle(x).direction])"
+        self.open(f"/fix/{fix['id']}")
+        self.page.js("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+        self.assertEqual({*map(tuple, self.page.js(seen))}, {(True, "rtl")})
+        self.page.open(self.address(f"/project/{self.project}/care/history"))
+        self.page.wait("document.querySelector('main bdi')")
+        self.says("Read both pages")
+        self.assertIn([True, "rtl"], self.page.js(seen))
+        self.assertEqual([x for x in self.page.js(seen) if x[1] != "rtl"], [])
+        self.assertEqual(self.page.js("import('/parts.js').then(({ sense }) => ['Read both', 'اقرأ', '\u2068Kim\u2069: ok'].map(sense))"), ["auto"] * 3)  # What a person wrote keeps its own direction.
+        self.calm()
+
     def test_a_long_text_is_folded_and_not_cut(self):
         """What stays the same in a very long sentence is folded, and one click shows all of it."""
         said = f"Records of {'very ' * 200}old customers are kept for 30 days."
