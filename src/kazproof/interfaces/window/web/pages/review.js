@@ -163,7 +163,7 @@ async function piece(root, app, ident, chosen, kept = null) {
     now.owner ? el("span", { class: "muted" }, t("review.owner", { owner: t(`review.owner.${now.owner}`) })) : null, now.question ? el("span", { class: "muted" }, t("review.question", { question: t(`review.question.${now.question}`) })) : null);
 
   const { node: decide, ending, keys, take } = decision(root, app, now, { chosen, at, before, after, again, outdated: isOutdated(answer) });
-  root.replaceChildren(...[way, heading, tags, ...news(app, now, chosen, kept), ...stale(app, answer, again), text(why(app, now, whole)), sides(app, now, whole), now.sides.some((x) => x.equal && x.role === "evidence") ? state("off", t("review.equal")) : null, differences(app, now, whole), ...places(app, now, chosen), stated ? evidence(app, now, { ...KIT, again, chosen, draft: kept?.draft ?? "" }) : beside(app, now), ...suggestions(app, now),
+  root.replaceChildren(...[way, heading, tags, ...news(app, now, chosen, kept), ...stale(app, answer, again), text(why(app, now, whole)), settled(app, now), sides(app, now, whole), now.sides.some((x) => x.equal && x.role === "evidence") ? state("off", t("review.equal")) : null, differences(app, now, whole), ...places(app, now, chosen), stated ? evidence(app, now, { ...KIT, again, chosen, draft: kept?.draft ?? "" }) : beside(app, now), ...suggestions(app, now),
     decide, explained(app, now), past(app, now), numbers(app, now, others), keys, ending].filter(Boolean));
   if (now.answers.includes(kept?.name)) take(kept.name, kept.values);
 }
@@ -191,6 +191,8 @@ function why(app, now, whole) {
 const beside = (app, now) => (now.kind === "comparison" || now.sides[0]?.form === "page" || now.state === "closed" ? null : row(to(app.t("review.evidence.change"), pieceAt(app, now.place))));
 
 const FIXED = new Set(["value", "currency", "unit", "polarity", "quantifier", "strength", "date", "period", "clock", "rate"]); // The program puts these into words. Everything else is taken from the documents.
+// An old finding whose sentence is gone can be brought to its end, and the way there is not obvious.
+const settled = (app, now) => (old(now) && now.state === "waiting" && (now.earlier.became === "changed" || now.earlier.became === "gone" && now.answers.includes("remove")) ? muted(app.t(`review.settle.${now.earlier.became}`)) : null);
 // Only an earlier audit said that this is wrong. No rule and no person here has judged it since, so it is no verdict of today.
 const old = (now) => Boolean(now.earlier) && !now.earlier.judged;
 const marked = (all) => all.map((x) => (x.marked ? el("mark", {}, gaps(x.text)) : gaps(x.text)));

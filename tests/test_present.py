@@ -158,6 +158,49 @@ class WordingTests(OldCase):
         self.assertEqual(self.became("A desk is sent within 9 days.", page, name="en/desk.docx", line=2), ("changed", "A desk is sent within 8 days."))
 
 
+class ClosingTests(OldCase):
+    """A sentence that was corrected before anybody imported the audit. No capture shows the mistake, so only people can bring such a finding to its end, and one of them did not write the correction."""
+
+    def setUp(self):
+        super().setUp()
+        self.bring()
+        self.check()
+
+    def confirmed(self, number: str) -> str:
+        return self.result("group", "confirm", self.config, self.of(number), "--title", "One point", "--mechanism", "An old rule", "--remedy", "Say what the rules say", "--reason", "It was real", "--actor", "Rana")["causes"][0]["id"]
+
+    def status(self, number: str) -> str:
+        return next(x["status"] for x in self.earlier()["findings"] if x["number"] == number)
+
+    def test_people_bring_it_to_its_end(self):
+        cause = self.confirmed("F-2")
+        self.cli("fix", "applied", self.config, cause, "--actor", "Rana", code=None)
+        self.assertEqual(self.seen("F-2")["sides"][0]["text"], NOW["F-2"])  # From now on it is about the words of today.
+        self.assertEqual(self.seen("F-2")["earlier"]["said"], SAID["F-2"][3])
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertNotEqual(self.status("F-2"), "closed")  # Nobody has compared the new words with the rules yet.
+        self.cli("review", "decide", self.config, self.seen("F-2")["decision"], "--verdict", "supported", "--reason", "Both say 4 EUR", "--actor", "Kim", code=None)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Rana", "--reason", "Read it", code=2)
+        self.assertIn("somebody else has to verify", self.stderr)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertEqual(self.status("F-2"), "closed")
+        self.assertEqual({x["number"]: x["became"] for x in self.earlier()["findings"]}["F-2"], "changed")
+        self.assertEqual(self.result("workspace", "check", self.config)["problems"], [])
+
+    def test_new_words_that_are_wrong_as_well(self):
+        cause = self.confirmed("F-3")
+        self.cli("fix", "applied", self.config, cause, "--actor", "Rana", code=None)
+        self.cli("review", "decide", self.config, self.seen("F-3")["decision"], "--verdict", "contradicted", "--reason", "The rules say something else", "--actor", "Kim", code=None)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertNotEqual(self.status("F-3"), "closed")
+
+    def test_a_sentence_that_is_still_there_or_has_no_successor(self):
+        for number in ("F-1", "F-5"):
+            with self.subTest(number):
+                self.cli("fix", "applied", self.config, self.confirmed(number), "--actor", "Rana", code=2)
+                self.assertIn("has changed since it was found wrong", self.stderr)
+
+
 class PlaceTests(OldCase):
     def test_without_a_source_nobody_can_tell(self):
         self.bring("--name", "x")

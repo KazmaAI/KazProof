@@ -93,6 +93,8 @@ F-1  High  open  Its sentence still stands there
 This compares words and judges nothing. A sentence that is not there any more can be corrected, moved or only put in another way
 ```
 
+Was a sentence corrected before you imported the audit? Then no capture of KazProof shows the mistake. Confirm the cause and use `fix applied` as below. KazProof records the most similar sentence of today, somebody compares it with the evidence, and somebody who did not record it verifies it.
+
 If a page has other words now, the list shows the most similar sentence of today. `--became changed` lists only those, and `--became gone` what stood on pages that are not there any more. Every other list and every report tells an old sentence in the same way: never as the text of today, if the page does not have it.
 
 The findings already form groups, because the old audit named the same line of the product and the same correction for four of them.

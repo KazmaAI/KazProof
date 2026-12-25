@@ -109,6 +109,13 @@ class PageTests(OldWindowCase):
                         self.assertIn(said, self.page.text(".review-side[data-role=earlier]"))
                         self.assertIn(TEXTS[language][{"F-2": "earlier.today.near", "F-3": "earlier.today.near", "F-4": "earlier.today.gone", "F-5": "earlier.today.line"}[number]].replace("{line}", "3"), here)
 
+    def test_the_way_to_the_end_of_a_corrected_one(self):
+        self.bring()
+        self.check()
+        for language in TEXTS:
+            shown = {number: [k for k in ("changed", "gone") if TEXTS[language][f"review.settle.{k}"] in self.open(f"review/finding/{self.of(number)}", language)] for number in ("F-1", "F-2", "F-4")}
+            self.assertEqual(shown, {"F-1": [], "F-2": ["changed"], "F-4": ["gone"]})
+
     def test_both_sides_word_for_word_the_same(self):
         self.bring()
         self.check()

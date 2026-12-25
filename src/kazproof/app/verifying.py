@@ -19,7 +19,7 @@ from ..extract.text import squash
 from ..project import Project, load_project
 from ..review.edits import LOCAL, Place, whole
 from ..storage.store import Clock, Store, system_clock
-from . import proving
+from . import present, proving
 from .capture import completeness, dated, take
 from .comparing import at, row
 from .fixing import moved
@@ -91,7 +91,7 @@ def _moment(store: Store, project: Project, as_of: str | None, clock: Clock) -> 
 
 def _restated(store: Store, project: Project, found: Iterable[Spot], edits: Mapping[str, r.Edit], *, actor: str) -> None:
     """A statement of an earlier audit does not read its page. Record the words that stand at its place now."""
-    seen = Captures(store)
+    seen, today = Captures(store), present.newest(store)
     with store.change("claims", actor=actor, reason="Followed the corrected words") as change:
         for spot in found:
             before, now = store.get(spot.old.occurrence), store.get(spot.occurrence)
@@ -99,6 +99,9 @@ def _restated(store: Store, project: Project, found: Iterable[Spot], edits: Mapp
             if before.method in (METHOD, *PAIRED) or before.snapshot is None or now.state == "removed" or store.get(now.claim).text != claim.text or claim.origin is not None and claim.origin.namespace.startswith("authored:"):
                 continue
             old, view = seen.then(before), seen.now(before.source)
+            if claim.origin is not None and view is not None and (there := today.of(now)).became == present.CHANGED and there.near and before.status == "unresolved":  # Corrected between that audit and the first look of KazProof, so no two captures differ.
+                restate(store, change, Place(replace(now, locator=there.at), spot.finding, r.Edit(occurrence=before.id, decision=spot.old.ref, way="text", before=claim.text, after=there.text)), view)
+                continue
             if view is None or path not in view.entries or view.entries[path].blob == old.entries[path].blob:
                 continue
             known = edits.get(before.id)
