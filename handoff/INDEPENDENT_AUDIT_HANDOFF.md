@@ -8,9 +8,9 @@ For the reviewer who did not build KazProof. The builder cannot accept their own
 | --- | --- |
 | Repository | `KazmaAI/KazProof`, private |
 | Branch | `claude/s13-window` |
-| Last commit that changes the program, its tests, tools, guides or samples | `d0c3db35e60dc0922a3fd104db006e4b1776e073` |
-| Commits after it | Only `handoff/` and `work/events/`. `git diff --stat d0c3db35e60d HEAD -- . ":!handoff" ":!work/events"` prints nothing |
-| Version | `0.1.0rc3` |
+| Last commit that changes the program, its tests, tools, guides or samples | `2e9d909dedec5d746d031bf0ccb28aafee2be76f` |
+| Commits after it | Only `handoff/` and `work/events/`. `git diff --stat 2e9d909dedec HEAD -- . ":!handoff" ":!work/events"` prints nothing |
+| Version | `0.1.0rc4` |
 
 The branch is the top of a stack of draft pull requests, one for each stage. `main` still holds the first plan. Nothing was merged, and nothing was published.
 
@@ -21,7 +21,7 @@ The branch is the top of a stack of draft pull requests, one for each stage. `ma
 ```sh
 git clone --branch claude/s13-window https://github.com/KazmaAI/KazProof.git
 cd KazProof
-git checkout d0c3db35e60d
+git checkout 2e9d909dedec
 python -B tools/verify.py
 ```
 

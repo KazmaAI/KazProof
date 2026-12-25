@@ -20,16 +20,16 @@ The checklist stands in [QUALITY](../docs/QUALITY.md#release-checklist).
 
 | System | Python | Tests, none failed | Checks of the release |
 | --- | --- | --- | --- |
-| Windows 11 | 3.15.2 | 4,335, 7 left out | All passed |
-| Windows 11 | 3.14.10 | 4,335, 9 left out | All passed |
-| Windows 11 | 3.13.18 | 4,335, 9 left out | All passed |
-| Ubuntu in WSL | 3.14.4 | 4,335, 306 left out | Not tried, this system has no pip |
-| Debian container without Git, fonts, browser and network | 3.12.16 | 4,325, 413 left out | All passed |
-| Debian container without Git, fonts, browser and network | 3.11.18 | 4,325, 414 left out | All passed |
+| Windows 11 | 3.15.2 | 4,350, 7 left out | All passed |
+| Windows 11 | 3.14.10 | 4,350, 9 left out | All passed |
+| Windows 11 | 3.13.18 | 4,350, 9 left out | All passed |
+| Ubuntu in WSL | 3.14.4 | 4,350, 306 left out | Not tried, this system has no pip |
+| Debian container without Git, fonts, browser and network | 3.12.16 | 4,340, 413 left out | All passed |
+| Debian container without Git, fonts, browser and network | 3.11.18 | 4,340, 414 left out | All passed |
 
 Tests are left out where the system lacks something they need, such as Git, a browser, an isolated container or the right to make links, and where they test what only Windows has. Each names its reason.
 
-With Python 3.14 the first run beside two others had one failure: the browser did not answer in time. The test then passed 24 times in a row, and all tests passed in a run without the others. The table shows that run. A run of the commit before had one failure of the same kind with Python 3.13, when Windows had no buffer space left for connections.
+No test failed in this run. Two runs of earlier commits, with up to six systems at the same time on one computer, had one failure each in a browser: no answer in time with Python 3.14, and no buffer space for connections with Python 3.13. Both tests passed when repeated. The run above took three or four systems at a time.
 
 macOS was never tried. Older versions than Python 3.11 are refused by the installer.
 
@@ -39,9 +39,9 @@ macOS was never tried. Older versions than Python 3.11 are refused by the instal
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `kazproof-0.1.0rc3-py3-none-any.whl` | 6,212,732 | `52d4d09755e65da1f0c082781c61c4d533be0421b7919bbb69d768b490186ebd` |
-| `kazproof-0.1.0rc3-guides.zip` | 1,589,169 | `276f8b32f2ab83ec89d8b5cf1cd1e4531802319b38d5a54ba7e2c45177487c8e` |
-| `KazProof-Setup-0.1.0rc3.cmd` | 6,346,902 | `523084189eb0e29a59af823b005e8c0addfac5867a63d18438f5e059567e8447` |
+| `kazproof-0.1.0rc4-py3-none-any.whl` | 6,214,121 | `b9744117df05064e20dd204f6c767b5b3383cd9014f239423f010f9bd056de73` |
+| `kazproof-0.1.0rc4-guides.zip` | 2,311,277 | `b5865a4aefb636526699a0d2e30bf0edbc633324be107a5de344d61619dd321b` |
+| `KazProof-Setup-0.1.0rc4.cmd` | 6,348,291 | `011e1095690a920a9f728b69a5059ad53f4cc03895bbcadd90e9b5905f358cf4` |
 
 The files are not signed. `SHA256SUMS` finds damage and no forgery, so the digests have to reach the reader on another way than the files.
 
