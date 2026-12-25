@@ -274,7 +274,9 @@ class ReviewTests(RealCase):
 
     def usual(self) -> set[str]:
         """What every report can say, whatever was audited: its catalog, the values of the format, and names of files."""
-        catalog = [x for pair in TEXTS.values() for x in pair] + [x for group in VALUES.values() for pair in group.values() for x in pair] + [k for group in VALUES.values() for k in group]
+        rare = {("window", x) for x in ("care", "settings", "new", "needs")}  # Pages that a report names only beside a stored reason with a command. No report for others may have one, and "settings" is a file of the product here.
+        values = [(k, *pair) for name, group in VALUES.items() for k, pair in group.items() if (name, k) not in rare]
+        catalog = [x for pair in TEXTS.values() for x in pair] + [x for row in values for x in row]
         columns = [c for table in machine.tables(invented.report(3)) for c in (table.name, *table.columns)]
         fixed = ["kazproof report brief files manifest json jsonl sarif csv xlsx html pdf md schemastore org https finding occurrence claim decision evidence baseline snapshot record row end true false none external", "English العربية", "ltr rtl en ar fr",
                  *view.TABLES, *DETAILS, "The audit is incomplete. More may be wrong than these results show.", "The root folder or address of the source .", "Mon UTC GMT", *get_args(view.Standing), *get_args(view.OpenKind), *get_args(Operator), "day days occ", ENGINE, __version__, "unicodeCodePoints"]
@@ -295,10 +297,7 @@ class ReviewTests(RealCase):
         complete = self.every(self.config, self.base / "own")
         own = self.unexplained(complete, "customers", "Help of the record service", *pages)
         for name in ("report.en.html", "report.ar.html", "report.en.md", "report.ar.pdf", "report.sarif", "report.json", "report.jsonl", "report.en.xlsx"):
-            self.assertLessEqual({"toml", "plans"}, own[name], f"{name}: files of the product")
-        # "Settings" is also a page of the window, which every report can name, so the file is looked for by its whole name.
-        named = lambda files: {name for name, data in files.items() if "settings.toml" in re.sub(r"\s", "", self.shown(name, data)).casefold()}  # noqa: E731
-        self.assertEqual((named(public), {"report.en.html", "report.ar.html", "report.en.md", "report.ar.pdf", "report.sarif", "report.json", "report.jsonl", "report.en.xlsx"} - named(complete)), (set(), set()))
+            self.assertLessEqual({"settings", "toml", "plans"}, own[name], f"{name}: files of the product")
         self.assertIn("sam", own["report.en.html"], "who read the pages")
         # What the product does now is a value of a source that is not listed.
         now = lambda files: {name for name, data in files.items() if re.search(r"(?<![\w.:-])14 (?:days|jours|يوم)", self.shown(name, data))}  # noqa: E731
