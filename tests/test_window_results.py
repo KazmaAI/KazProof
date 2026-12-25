@@ -928,7 +928,7 @@ class PageTests(ResultCase):
         self.cli("init", self.config)
         self.cli("audit", self.config, code=None)
         told = self.status()
-        self.assertEqual((told["complete"], told["files"]["waiting"], told["standing"]["waiting_pages"]), (False, 5, 3))
+        self.assertEqual((told["complete"], told["files"]["waiting"], told["reach"], told["standing"]["waiting_pages"]), (True, 5, "waiting", 3))
         for language in ("en", "ar"):
             self.home.set(language=language)
             self.visit(anew=True)

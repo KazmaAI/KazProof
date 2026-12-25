@@ -213,14 +213,16 @@ def anchor(store: Store, project: Project, *, actor: str) -> list[str]:
 def unopened(store: Store, described: Iterable[Mapping[str, Any]] = ()) -> Iterator[tuple[str, str]]:
     """Captured documents that nobody has read yet, by source and path, so nobody knows what they say. A plain `audit` does not read the statements of a source before `extract` or `compare` did it once.
     As for an approval, a page counts as read if a person reviewed all of it, or if it was compared as a whole with the page that it comes from. A document that decides also does if somebody named evidence in it. `described` are the sites and translations of the evaluation."""
-    own = {r.named_id("source", x["rendered"]): x["own"] for x in described if "own" in x}
-    cited, seen = {(source, path) for _, source, path in store.values("selector", "source", "path")}, pairing.examined(store)
-    seen |= {(source, path) for _, source, path, status, name in store.values("coverage", "source", "path", "status", "method") if status == "checked" or name == extracting.METHOD_COVERAGE and status != "not_inspected"}
-    for source in store.heads("source"):
-        if source.role in extracting.ROLES and (view := current_view(store, source.id)) is not None:
-            for path, entry in view.entries.items():
-                if entry.status in READ and (view.is_document(path) or view.is_foreign(path)) and (source.id, path) not in seen and not (source.role == "obligation" and (source.id, path) in cited) and not (source.id in own and first(tuple(own[source.id]), path)):
-                    yield source.id, path
+    seen = {(source, path) for _, source, path, status, name in store.values("coverage", "source", "path", "status", "method") if status == "checked" or name == extracting.METHOD_COVERAGE and status != "not_inspected"}
+    views = [(source, view) for source in store.heads("source") if source.role in extracting.ROLES and (view := current_view(store, source.id)) is not None]
+    left = [(source, path) for source, view in views for path, entry in view.entries.items() if entry.status in READ and (view.is_document(path) or view.is_foreign(path)) and (source.id, path) not in seen]
+    if not left:  # As after every check of the window. The rest reads much more.
+        return
+    own = {r.named_id("source", x["rendered"]): tuple(x["own"]) for x in described if "own" in x}
+    compared, cited = pairing.examined(store), {(source, path) for _, source, path in store.values("selector", "source", "path")}
+    for source, path in left:
+        if (source.id, path) not in compared and not (source.role == "obligation" and (source.id, path) in cited) and not first(own.get(source.id, ()), path):
+            yield source.id, path
 
 
 def standing(store: Store, basis: Mapping[str, Any] | None = None) -> dict[str, Any]:

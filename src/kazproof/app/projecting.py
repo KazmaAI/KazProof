@@ -361,7 +361,7 @@ class Projection:
         used = {x.spot.source for table in (places, proofs_, opened) for x in table}
         sources = tuple(self.source_rows(used))
         came = reach(self.state, "partial" if any(x.kind == "gap" for x in opened) else "complete")
-        first = v.Report(project=self.store.project, engine=self.frame.engine, release=__version__, moment=self.frame.basis["moment"], complete=came == "complete", waiting=came == "waiting", baseline=self.frame.state,
+        first = v.Report(project=self.store.project, engine=self.frame.engine, release=__version__, moment=self.frame.basis["moment"], complete=came != "partial", waiting=came == "waiting", baseline=self.frame.state,
                          since=self.since.state if self.since else None, selection={}, left_out={}, sources=sources,
                          findings=tuple(sorted(findings, key=lambda f: (not f.outstanding, r.SEVERITIES.index(f.severity), f.owner, f.title, f.id))),
                          places=tuple(places), answers=tuple(answers), proofs=tuple(proofs_), open=tuple(opened), causes=grouped)

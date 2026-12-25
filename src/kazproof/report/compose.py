@@ -204,7 +204,7 @@ class Composer:
             chosen = joined(((w.name("property", k) or k, ": ", *joined(((self._choice(k, x),) for x in values), self.comma)) for k, values in report.selection.items()), self.semicolon)
             left = joined(((w.name("row", k) or k, " ", str(n)) for k, n in report.left_out.items()), self.comma) or w("nothing left")
             blocks.append(Paragraph(w("selected", selection=chosen, left=left), "warning"))
-        blocks.append(Paragraph(w("complete" if report.complete else "waiting" if report.waiting else "incomplete"), "plain" if report.complete else "warning"))
+        blocks.append(Paragraph(w("complete" if report.whole else "waiting" if report.complete else "incomplete"), "plain" if report.whole else "warning"))
         return blocks
 
     def rights(self) -> Paragraph:

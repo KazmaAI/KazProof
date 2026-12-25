@@ -99,9 +99,10 @@ async function work(app, action, given) {
 // Overview ----------------------------------------------------------------------------------------------------------
 
 function answer(app, seen, act) {
+  const whole = seen.reach === "complete"; // The program decides in one place whether the check may be called complete, for this page and for every report.
   const { check: last, interrupted: halted, next } = seen, changed = sum(seen.now?.files), busy = running === app.project || halted?.under_way;
   const [tone, key] = busy ? ["busy", "running"] : halted ? ["warn", "stopped"] : !last ? seen.begun ? ["warn", "begun"] : ["off", next === "add" ? "empty" : "never"]
-    : changed || seen.outdated.length ? ["warn", "changed"] : seen.complete ? ["ok", "complete"] : ["warn", "incomplete"];
+    : changed || seen.outdated.length ? ["warn", "changed"] : whole ? ["ok", "complete"] : ["warn", "incomplete"];
   const go = {
     add: () => primary(app.t("results.look"), act.again), wait: () => primary(app.t("results.look"), act.again), check: () => primary(app.t("results.check"), act.check), continue: () => primary(app.t("results.continue"), act.resume),
     review: () => primary(app.t("results.review"), () => app.go(place.review(app))), correct: () => primary(app.t("results.correct"), () => app.go(place.correct(app))), languages: () => primary(app.t("results.languages"), () => app.go(place.languages(app))), documents: () => primary(app.t("results.unread"), () => app.go(place.list(app, { state: TROUBLE.join(" ") }))), report: () => primary(app.t("results.report"), () => app.go(place.report(app))),
@@ -113,7 +114,7 @@ function answer(app, seen, act) {
     el("h2", { class: "results-standing" }, state(tone, app.t(`results.now.${key}`))),
     last ? mix(app, "results.last", { time: app.time(last.finished), day: day(last.moment) }) : null,
     text(app.t(`results.now.${about}`)),
-    last && !busy && !halted && (!seen.complete || seen.files.waiting) ? open(app, seen) : null,
+    last && !busy && !halted && (!whole || seen.files.waiting) ? open(app, seen) : null,
     seen.outdated.includes("statements") && !changed ? muted(app.t("results.outdated.statements")) : null,
     muted(app.t(`results.step.${step}`)),
     ends(go[step](), ["check", "wait", "add"].includes(step) ? null : button(app.t("results.check"), act.check)),

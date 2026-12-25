@@ -99,7 +99,7 @@ def _lines(shown: view.Report) -> list[str]:
             *([] if shown.hides("open") else [("open questions", f"{shown.count('open')}  ({by('open', 'kind')})" if shown.count("open") else 0)]), *([(f"since {shown.since.created_at[:10]}", by("changes", "since") or "no change")] if shown.since else []),
             *([("left out", left)] if left else [])]
     head = [f"Prepared for {shown.shared.audience}, without {', '.join(shown.shared.hidden) or 'leaving out any kind of detail'}"] if shown.shared else []
-    return [*head, f"State of {shown.moment}" + (f", kept by {shown.baseline.id}" if shown.baseline else ""), *table(rows), *([] if shown.complete else ["The audit is incomplete."])]
+    return [*head, f"State of {shown.moment}" + (f", kept by {shown.baseline.id}" if shown.baseline else ""), *table(rows), *([] if shown.whole else ["The audit is incomplete."])]
 
 
 def report(config: Path, *, output: Path | None = None, formats: Iterable[str] = (), languages: Iterable[str] = (), selection: Mapping[str, Iterable[str]] | None = None, ident: str | None = None, since: str | None = None,
