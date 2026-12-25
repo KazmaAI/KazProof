@@ -129,6 +129,13 @@ SENTENCES: dict[str, tuple[str, str]] = {
     "work.earlier.about": (
         "Somebody audited these documents before. Take the result over into KazProof, first only as a trial run, and tell me what became of each old finding.",
         "دقّق شخص هذه المستندات من قبل. انقل النتيجة إلى KazProof، على سبيل التجربة فقط في البداية، وأخبرني بما آلت إليه كل ملاحظة قديمة."),
+    "work.judge": ("# Judge what KazProof found", "# الحكم فيما وجده KazProof"),
+    "work.judge.about": (
+        "KazProof checked these documents by fixed rules. You are the judge: look at what the rules found, say what is true, and prove it.",
+        "فحص KazProof هذه المستندات بقواعد ثابتة. أنت الحَكَم: انظر فيما وجدته القواعد، وقل ما هو الصحيح وأثبته."),
+    "work.about.judge": (
+        "KazProof is a program on this computer. It finds the statements in the documents and puts beside each one what could decide it. Its rules compare words and numbers and are often wrong. So you judge, and KazProof checks each of your quotations letter by letter and keeps your verdict, marked as judged by AI. I can overrule each of them.",
+        "يعمل برنامج KazProof على هذا الجهاز. يجد العبارات في المستندات ويضع بجانب كل منها ما قد يحسمها. تقارن قواعده الكلمات والأرقام وتخطئ كثيرًا. لذلك تحكم أنت، ويتحقق KazProof من كل اقتباس منك حرفًا بحرف، ويحفظ حكمك موسومًا بأنه حكم الذكاء الاصطناعي. ويمكنني نقض أي حكم منها."),
     "work.about": (
         "KazProof is a program on this computer. It compares what documents say, shows the evidence and leaves every decision to a person.",
         "يعمل برنامج KazProof على هذا الجهاز. يقارن ما تقوله المستندات ويعرض الأدلة ويترك كل قرار لشخص."),
@@ -153,6 +160,15 @@ SENTENCES: dict[str, tuple[str, str]] = {
     "work.read": (
         "- You read, run the checks below and explain. You never decide, approve, verify, close or publish anything, and you never correct a document. Only I do that.",
         "- أنت تقرأ وتشغّل الفحوص المذكورة أدناه وتشرح. لا تقرر شيئًا أبدًا، ولا توافق على شيء، ولا تتحقق من تصحيح، ولا تغلق ملاحظة، ولا تنشر شيئًا، ولا تصحح مستندًا. أنا وحدي أفعل ذلك."),
+    "work.read.judge": (
+        "- You read, run the checks below, judge the packages of KazProof and explain. You never approve, verify a correction, close or publish anything, and you never correct a document. Only I do that.",
+        "- أنت تقرأ وتشغّل الفحوص المذكورة أدناه وتحكم في الحزم التي يعطيك إياها KazProof وتشرح. لا توافق على شيء أبدًا، ولا تتحقق من تصحيح، ولا تغلق ملاحظة، ولا تنشر شيئًا، ولا تصحح مستندًا. أنا وحدي أفعل ذلك."),
+    "work.commands.judge": (
+        "- Run only the commands that stand here. To look further, you may also use these commands of KazProof, which only read: {reads}. `judge record` is the only one with which you store a verdict. Never run another one that records a decision, not under my name and not under any other.",
+        "- شغّل فقط الأوامر المذكورة هنا. ولمزيد من الاطلاع يجوز لك أيضًا استخدام أوامر KazProof التالية، وهي تقرأ فقط: {reads}. الأمر `judge record` هو الوحيد الذي تحفظ به حكمًا. لا تشغّل أبدًا أمرًا آخر يسجل قرارًا، لا باسمي ولا باسم آخر."),
+    "work.answers": (
+        "- The only file that you write is the one with your answers:",
+        "- الملف الوحيد الذي تكتبه هو ملف إجاباتك:"),
     "work.read.explain": (
         "- You read and explain, and you run no check. You never decide, approve, verify, close or publish anything, and you never correct a document. Only I do that.",
         "- أنت تقرأ وتشرح ولا تشغّل أي فحص. لا تقرر شيئًا أبدًا، ولا توافق على شيء، ولا تتحقق من تصحيح، ولا تغلق ملاحظة، ولا تنشر شيئًا، ولا تصحح مستندًا. أنا وحدي أفعل ذلك."),
@@ -228,6 +244,15 @@ SENTENCES: dict[str, tuple[str, str]] = {
     "do.check": (
         "Compare the documents and evaluate the result. This can take some minutes.",
         "قارن المستندات وقيّم النتيجة. قد يستغرق ذلك بضع دقائق."),
+    "do.judge.next": (
+        "Now you judge. This command gives you one package: the instructions, and statements of one page with the passages that could decide them. Read the instructions the first time as a whole and follow them. With `--json` you get the same as data.",
+        "الآن تحكم أنت. يعطيك هذا الأمر حزمة واحدة: التعليمات، وعبارات من صفحة واحدة مع المقاطع التي قد تحسمها. اقرأ التعليمات كاملة في المرة الأولى واتبعها. ومع `--json` تحصل على المحتوى نفسه كبيانات."),
+    "do.judge.record": (
+        "Judge every item. If its passages do not decide it, look into the other documents and files of the project yourself before you say `insufficient`. Write one JSON object in each line into the file with your answers, replace what was in it, and record it. In place of NAME put the name of yourself and of your model. Then look at the output: correct each answer that was refused, and record again.",
+        "احكم في كل بند. إذا لم تحسمه مقاطعه، فابحث بنفسك في بقية مستندات المشروع وملفاته قبل أن تقول `insufficient`. اكتب كائن JSON واحدًا في كل سطر في ملف إجاباتك بدلًا مما كان فيه، ثم سجّله. ضع مكان NAME اسمك واسم نموذجك. ثم انظر إلى النتيجة: صحح كل إجابة رُفضت، وسجّلها مجددًا."),
+    "do.judge.again": (
+        "Repeat the last two steps until KazProof says that nothing waits for the judge, or until I stop you. The gravest come first. If you have to end earlier, say how many are left. The next agent goes on there. Then see what was judged and what is left, and delete the file with your answers.",
+        "كرر الخطوتين الأخيرتين حتى يقول KazProof إنه لا شيء ينتظر الحَكَم، أو حتى أوقفك. الأخطر يأتي أولًا. إذا اضطررت إلى التوقف قبل ذلك، فاذكر كم بقي، ويتابع الوكيل التالي من هناك. ثم انظر ما حُكم فيه وما بقي، واحذف ملف إجاباتك."),
     "do.now": (
         "See whether the files are still those of the last check. This only looks and stores nothing. If files differ, or if a source was not looked at, begin your report with that: the date of the results, how many files changed since then, that a mistake below may be corrected already, and that new mistakes are missing. Then offer me a new check, and do not run it yourself.",
         "تحقق مما إذا كانت الملفات ما زالت كما كانت في آخر فحص. هذا الأمر ينظر فقط ولا يحفظ شيئًا. إذا اختلفت ملفات أو لم يُنظر في أحد المصادر، فابدأ تقريرك بذلك: تاريخ النتائج، وعدد الملفات التي تغيّرت منذ ذلك الحين، وأن خطأ مذكورًا أدناه ربما صُحح، وأن الأخطاء الجديدة غير مذكورة. ثم اعرض عليّ فحصًا جديدًا، ولا تشغّله بنفسك."),
@@ -265,6 +290,9 @@ SENTENCES: dict[str, tuple[str, str]] = {
     "hand.findings": (
         "- Every finding, in the order of `next`: the document and the place in words with which I can find it, such as the heading and the sentence, the words that stand there, the words that would fit the evidence, and the evidence with its place. The new words are only a suggestion.",
         "- كل ملاحظة بترتيب `next`: المستند والموضع بكلمات أستطيع بها العثور عليه، مثل العنوان والجملة، والكلمات الموجودة هناك، والكلمات التي توافق الأدلة، والدليل مع موضعه. الكلمات الجديدة اقتراح فقط."),
+    "hand.judged": (
+        "- What you judged: how many statements are right, wrong and not decided, how many questions are left for the judge, and where you say something else than the rules. Call nothing a mistake that only the rules found and nobody judged.",
+        "- ما حكمت فيه: عدد العبارات الصحيحة والخاطئة وغير المحسومة، وعدد الأسئلة التي ما زالت تنتظر الحَكَم، والمواضع التي تخالف فيها القواعد. لا تصف بأنه خطأ ما وجدته القواعد وحدها ولم يحكم فيه أحد."),
     "hand.gaps": (
         "- What was not read, not compared or not checked, and why.",
         "- ما لم يُقرأ أو لم يُقارن أو لم يُفحص، والسبب."),

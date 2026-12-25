@@ -24,13 +24,14 @@ from .prompt_texts import SENTENCES
 from .workspace import made, open_store
 
 LANGUAGES = ("en", "ar")
-TASKS = ("first", "explain", "earlier")
+TASKS = ("first", "explain", "earlier", "judge")
 FOLDER, PACKAGE = "RELEASE-FOLDER", "PACKAGE"  # The marked places of the guide, for a person who has no KazProof yet.
 ENV = "$HOME/kazproof-env"  # PowerShell and every shell of Linux and macOS know $HOME.
 ACTOR = "agent"  # In the history, no person has run what an agent ran.
 LONGEST = starting.LONGEST
-READS = ("status", "next", "review search", "review show", "explain", "documents", "sources", "uses", "history")  # what an agent may run besides its steps
+READS = ("status", "next", "review search", "review show", "explain", "documents", "sources", "uses", "history", "read", "judge status")  # what an agent may run besides its steps
 WIDER = ("network", "sharing", "assistance", "execution", "recognition", "connections")  # what a permission file can allow besides reading folders
+ANSWERS = "judge-answers.jsonl"  # beside the project file, for the agent that judges
 SHOWN, NEXT = 20, 10  # findings in one list, and pieces of work, of which `next` shows no more
 WHEEL = re.compile(r"kazproof-(\d{1,4}(?:\.\d{1,4}){1,3}(?:(?:a|b|rc)\d{1,4})?(?:\.dev\d{1,4})?)-py3-none-any\.whl")
 SMALL = 1024 * 1024  # bytes of a file that describes a release
@@ -157,26 +158,30 @@ def work(project: Path | None = None, *, task: str = "first", documents: Sequenc
             raise InvalidInput("--decided-by, --language and --place belong to folders with --documents. This project has its own")
         known = load_project(project, permissions=permissions)
         outside = any(s.elsewhere for s in known.sources)
-        if task == "explain":
+        if task in ("explain", "judge"):
             _checked(known)
-            permissions = permissions if outside else None  # Only to see whether files outside of the project changed.
+            if task == "judge" and not known.judge:
+                raise Conflict("the judge is off in this project. kazproof judge on switches it on")
+            permissions = permissions if outside and task == "explain" else None  # Only to see whether files outside of the project changed.
         more = [x for x in WIDER if permissions and getattr(known.permissions, x)]
-        if outside and permissions is None and task != "explain":
+        if outside and permissions is None and task not in ("explain", "judge"):
             raise InvalidInput("documents of this project lie outside of it. Name the permission file that says where, with --permissions")
         config, making = project.absolute(), []
     else:
         config, making = _new(task, documents, deciding, languages, place, permissions)
     run = f"{'& ' if windows else ''}{named(program) if program else _python(windows)} -P -m kazproof"
     archive = _archive(earlier) if earlier else None
-    lines = [say(f"work.{task}"), "", say(f"work.{task}.about"), say("work.about"), say("language"), say("english"), "", say("names"), "", say("names.about"), ""]
-    names = [("project", config), *(("documents", x) for x in documents), *(("deciding", x) for x in deciding), *([("place", config.parent)] if making else []), *([("archive", archive)] if archive else []), *([("permissions", permissions)] if permissions else [])]
+    judge = task != "explain" and (known is None or known.judge)  # The agent has the last word after the rules, unless the person switched that off.
+    answers = config.parent / ANSWERS
+    lines = [say(f"work.{task}"), "", say(f"work.{task}.about"), say("work.about.judge" if judge else "work.about"), say("language"), say("english"), "", say("names"), "", say("names.about"), ""]
+    names = [("project", config), *(("documents", x) for x in documents), *(("deciding", x) for x in deciding), *([("place", config.parent)] if making else []), *([("archive", archive)] if archive else []), *([("permissions", permissions)] if permissions else []), *([("answers", answers)] if judge else [])]
     lines += [x for name, path in names for x in (say(f"work.{name}"), *_fenced([named(path)], 2))]  # On a line of its own, a path keeps its order also in Arabic.
     reads = ("، " if language == "ar" else ", ").join(f"`{x}`" for x in READS)
-    lines += ["", say("borders"), "", say("work.read.explain" if task == "explain" else "work.read"), say("work.commands", reads=reads), *([] if task == "explain" else [say("work.actor")]), *map(say, ("home", "work.untouched", "work.data"))]
+    lines += ["", say("borders"), "", say("work.read.explain" if task == "explain" else "work.read.judge" if judge else "work.read"), say("work.commands.judge" if judge else "work.commands", reads=reads), *([] if task == "explain" else [say("work.actor")]), *map(say, ("home", "work.untouched", "work.data"))]
     lines += [say("work.permit.none" if permissions is None else "work.permit.new" if making else "work.permit.old"), *([say("work.permit.more", more=("، " if language == "ar" else ", ").join(say(f"permit.{x}") for x in more))] if more else [])]
-    lines += [*map(say, ("work.nothing", "work.gaps", "work.codes", "work.other")), "", say("steps"), "", *([say("work.shell")] if windows else []), say("work.program"), "", *_numbered(say, _work(run, task, named(config), making, named(archive) if archive else "", f" --permissions {named(permissions)}" if permissions else "", len(documents) == 1, len(deciding) == 1))]
+    lines += [*map(say, ("work.nothing", "work.gaps", "work.codes", "work.other")), "", say("steps"), "", *([say("work.shell")] if windows else []), say("work.program"), "", *_numbered(say, _work(run, task, named(config), making, named(archive) if archive else "", f" --permissions {named(permissions)}" if permissions else "", len(documents) == 1, len(deciding) == 1, named(answers) if judge else ""))]
     lines += ["", say("work.more"), "", *_fenced([f"{run} --help"])]
-    lines += ["", say("hand"), "", *([say("hand.old")] if archive else []), *map(say, ("hand.findings", "hand.gaps")), *([] if known and (known.translations or known.apart) else [say("hand.versions")]), say("hand.decisions")]
+    lines += ["", say("hand"), "", *([say("hand.old")] if archive else []), *([say("hand.judged")] if judge else []), *map(say, ("hand.findings", "hand.gaps")), *([] if known and (known.translations or known.apart) else [say("hand.versions")]), say("hand.decisions")]
     lines += ["", say("hand.window"), "", *_fenced([f"{run} app --window {named(config)}"]), "", say("hand.address")]
     return _told("work", language, lines, {"task": task, "permissions": permissions is not None, "more": list(more)})
 
@@ -192,8 +197,8 @@ def _checked(project: Project) -> None:
 
 def _new(task: str, documents: Sequence[Path], deciding: Sequence[Path], languages: Sequence[str], place: Path | None, permissions: Path | None) -> tuple[Path, list[str]]:
     """The program itself says whether it would make this project. Nothing is written."""
-    if task == "explain":
-        raise InvalidInput("only a project that was checked can be explained. Name its project file")
+    if task in ("explain", "judge"):
+        raise InvalidInput(f"only a project that was checked can be {'explained' if task == 'explain' else 'judged'}. Name its project file")
     if place is None or permissions is None:
         raise InvalidInput("name the new folder for the check with --place" if place is None else "name a new permission file with --permissions")
     place, permissions = place.absolute(), permissions.absolute()
@@ -213,7 +218,7 @@ def _archive(path: Path) -> Path:
     raise InvalidInput("the earlier audit is a folder or a ZIP file on this computer" if found.kind == "file" else str(found))
 
 
-def _work(run: str, task: str, project: str, making: Sequence[str], archive: str, allowed: str, documents: bool, deciding: bool) -> list[tuple[str, list[str], str]]:
+def _work(run: str, task: str, project: str, making: Sequence[str], archive: str, allowed: str, documents: bool, deciding: bool, answers: str) -> list[tuple[str, list[str], str]]:
     """Each step: its sentence, its commands and a remark."""
     actor = f" --actor {ACTOR}"
     begin = ("do.new", [f"{run} {x}" for x in making], "") if making else ("do.init", [f"{run} init {project}{actor}"], "")
@@ -222,14 +227,17 @@ def _work(run: str, task: str, project: str, making: Sequence[str], archive: str
     look = ("do.look", [*([] if task == "explain" else state), f"{run} next {project} --limit {NEXT}", f"{run} review search {project} --state all --limit {SHOWN}"], "")
     why = ("do.why", [f"{run} explain {project} ID"], "")
     unread = ("do.unread", [f"{run} documents {project}"], "")
+    judging = [("do.judge.next", [f"{run} judge next {project}"], ""), ("do.judge.record", [f'{run} judge record {project} {answers} --agent "NAME"'], ""), ("do.judge.again", [f"{run} judge status {project}"], "")] if answers else []
+    if task == "judge":
+        return [*judging, look, why, unread]
     if task == "explain":
         return [("do.now", [f"{run} status {project} --now{allowed}"], ""), look, why, unread]
     if task == "first":
-        return [begin, ("do.check", check, ""), look, why, unread]
+        return [begin, ("do.check", check, ""), *judging, look, why, unread]
     maps = (" --map documents=documents" if making and documents else "") + (" --map evidence=governing" if making and deciding else "")  # With several folders, only the trial run can tell.
     bring = f"{run} import {project} {archive}{maps}"
     return [begin, ("do.read", [f"{run} snapshot {project}{allowed}{actor}"], ""), ("do.try", [f"{bring} --dry-run --json", f"{run} sources {project}"], "do.map"), ("do.ask", [], ""), ("do.import", [f"{bring}{actor}", *check], ""),
-            ("do.became", [f"{run} review earlier {project}", f"{run} explain {project} ID"], ""), look, unread]
+            ("do.became", [f"{run} review earlier {project}", f"{run} explain {project} ID"], ""), *judging, look, unread]
 
 
 # Both ----------------------------------------------------------------------------------------

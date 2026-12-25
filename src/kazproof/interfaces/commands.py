@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judging, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judge_run, judging, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
 from ..domain import records as r
 from ..domain.errors import InvalidInput, NotPermitted
@@ -424,6 +424,13 @@ def register(commands) -> None:
     cmd.add_argument("--answers", metavar="JSON", help="the answers themselves instead of a file")
     cmd.add_argument("--agent", default=judging.AGENT, metavar="NAME", help="name of the agent and model that judged, for the history")
     _add(group, "status", "tell what was judged and by whom, what waits, what was refused, and where a person or the rules say something else", lambda a: judging.status(a.config, state_dir=a.state_dir))
+    cmd = _add(group, "run", "let a permitted model judge. It gets the same packages, and its answers pass the same checks",
+               lambda a: judge_run.run(a.config, permissions=a.permissions, provider=a.provider, limit=a.limit, kind=a.kind, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
+    _assistance(cmd, purpose=False)
+    cmd.add_argument("--limit", type=_most, default=judge_run.REQUESTS, metavar="N", help=f"most requests of this run, each with up to {judge_run.AT_ONCE} questions. Default is {judge_run.REQUESTS}")
+    cmd.add_argument("--kind", choices=judging.KINDS, help="only this kind")
+    cmd.add_argument("--dry-run", action="store_true", help="show word by word what would be sent. Nothing is")
+    cmd.add_argument("--actor", default="operator", metavar="NAME", help="who runs this, for the history")
     for word, text in (("on", "let the judge have the last word after the rules. Its former verdicts count again, as far as nothing changed since"), ("off", "let rules and people decide alone. The verdicts of the judge are kept and stop counting")):
         cmd = _add(group, word, text, lambda a, on=word == "on": judging.switch(a.config, on, state_dir=a.state_dir, actor=a.actor))
         cmd.add_argument("--actor", default="operator", metavar="NAME", help="who switches, for the history")

@@ -220,13 +220,15 @@ def serve(args: argparse.Namespace) -> int:
     project = [str(args.config), *(["--state-dir", str(args.state_dir)] if args.state_dir else [])]
 
     def run(words: list[str]) -> Outcome:
-        asked = resolve([words[0], *project, *words[1:], *(x for name in args.shown_to for x in ("--as", name))], Told)
+        depth = 2 if words[0] == "judge" else 1
+        asked = resolve([*words[:depth], *project, *words[depth:], *(x for name in args.shown_to for x in ("--as", name))], Told)
         asked.typed = args.config.name  # An agent needs no folder of this computer.
         return workspace_commands.execute(asked)
     try:
-        with open_store(load_project(args.config, state_dir=args.state_dir)):
+        project_ = load_project(args.config, state_dir=args.state_dir)
+        with open_store(project_):
             pass  # A project that cannot be read is told at once and not to the agent.
-        agent.serve(run, limited=bool(args.shown_to))
+        agent.serve(run, limited=bool(args.shown_to), judge=project_.judge)
     except KazProofError as error:
         print(printable(f"kazproof: {error}"), file=sys.stderr)
         return error.exit_code
