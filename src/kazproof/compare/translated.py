@@ -25,7 +25,7 @@ from .matching import measure
 from .published import SEVERE, Compared, Point, Unit, duty, gravity, lost_points, quote, tidy, written
 from .values import show
 
-VERSION = "3"
+VERSION = "4"
 KINDS = ("page", "draft", "missing", "section", "untranslated", "added", "value", "meaning", "scope", "term", "label", "code", "placeholder", "plural", "agreement", "order", "notice",
          "direction", "language", "title", "description", "image", "link", "stale", "twice")  # differences that a project can declare as intended
 MERGED = ((1, 1), (1, 2), (2, 1), (2, 2))  # how many sentences can stand for how many
@@ -470,7 +470,7 @@ _FLIPPED = {"gt": "le", "ge": "lt", "lt": "ge", "le": "gt"}
 
 def _turned(fact: Fact, sense: Sense) -> bool:
     """`Not more than five` is a bound and no denial."""
-    before = folded(re.split(r"[.;,\n\u060c\u061b]", sense.plain[:fact.start])[-1])[0]
+    before = folded(re.split(r"[.:;,\n\u060c\u061b]", sense.plain[:fact.start])[-1])[0]
     return fact.operator in ("gt", "lt") and re.search(language(sense.tag).negation, re.sub(language(sense.tag).neutral, " ", before)) is not None
 
 

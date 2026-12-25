@@ -138,6 +138,7 @@ class Language:
     signs: tuple[str, str] = (r"(?!)", r"(?!)")  # letters for both that mean something else behind a bare number
     night: str = r"(?!)"  # late in the evening or early in the morning
     clock: str = r"(?!)"  # an hour named as `hour`, with what may follow as `more` and `part`
+    spoken: str = r"(?!)"  # the same without the word for hour, which only counts with the half of the day behind it
     midnight: str = r"(?!)"
     noon: str = r"(?!)"
     ratio: str = r"(?!)"  # before or behind two numbers with a colon that are no time
@@ -149,13 +150,25 @@ class Language:
     unrated: str = r"(?!)"  # words behind such a unit that make it a date, as in `in the last month`
     per: str = r"(?!)"  # between a measure and what it refers to, as in `requests per minute`
     workdays: str = r"(?!)"  # days on which a business works
+    workhours: str = r"(?!)"  # and hours
     numbers: Mapping[str, int] = field(default_factory=dict)
     ordinals: Mapping[str, int] = field(default_factory=dict)
+    beyond_ten: str = r"(?!)"  # directly behind an ordinal that is ten more with it, as in the Arabic eleventh and twelfth
     before_ten: Mapping[str, int] = field(default_factory=dict)  # words that only count together with ten, as in Arabic eleven and twelve
     joint: str = ""  # `and` inside a number, a word of its own or, with prefixes, a letter before the next one
     half: str = r"(?!)"  # `and a half`
+    vacant: str = r"(?!)"  # ends right before the group `said` of such a pattern if it says that nobody uses something, as in `until a table is free`
+    added: tuple[tuple[str, str], ...] = ()  # behind one or more of a unit, with the part of it that comes on top, as in `an hour and a quarter`
+    portion: str = r"(?!)"  # a part of a unit, as in `half an hour`, with the groups `unit` and `part`, or `three` for three quarters
+    sole: str = r"(?!)"  # one of a unit before such an addition, as its group `unit`
+    priced: tuple[tuple[str, str], ...] = ()  # that something costs nothing, half or all of its price, with 0, 0.5 or 1
     scales: Mapping[str, int] = field(default_factory=dict)
     duals: Mapping[str, str] = field(default_factory=dict)  # one word for two of a unit
+    coupled: Mapping[str, str] = field(default_factory=dict)  # the same directly before the thing that is measured, and also words such as `daily` that look like it
+    plural: frozenset[str] = frozenset()  # units that mean several without a number, so that they state no amount
+    countable: Callable[[str, int, str], bool] | None = None  # whether a folded word behind this number names what is counted, with the text behind it
+    paired: Callable[[str], bool] | None = None  # whether a folded word means two of a thing
+    aged: str = r"(?!)"  # ends right before an ordinal that is an age
     prefixes: tuple[str, ...] = ()  # attached particles that may precede a listed word
     comparators: tuple[tuple[str, str], ...] = ()
     postfix: frozenset[str] = frozenset()  # comparators that may also follow the value

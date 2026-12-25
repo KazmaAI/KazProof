@@ -18,7 +18,7 @@ from ..domain.errors import InvalidInput
 from ..domain.scope import DIMENSIONS, Scope
 from ..domain.wire import canonical
 from ..extract.languages import GENERIC, folded, language
-from ..extract.quantities import facts, label_unit, tidy
+from ..extract.quantities import PRICE, facts, label_unit, tidy
 from ..extract.regions import Document
 from ..extract.statements import VERSION as STATEMENTS
 from ..extract.statements import Reading, Statement, extract, window
@@ -235,10 +235,10 @@ def shown(item: Statement) -> str:
 
 
 def predicate_of(item: Statement) -> r.Predicate | None:
-    """Only a sentence with exactly one value can be compared by rule."""
+    """Only a sentence with exactly one value can be compared by rule. That something is free or costs half is no value that a setting could hold."""
     if item.disposition not in ("checkable", "procedure") or item.polarity == "negative":
         return None
-    values = [f for f in _outside(item) if f.kind != "period" and not (f.kind == "date" and (item.since or item.until))]
+    values = [f for f in _outside(item) if f.kind != "period" and f.unit != PRICE and not (f.kind == "date" and (item.since or item.until))]
     if len(values) != 1:
         return None
     fact = values[0]

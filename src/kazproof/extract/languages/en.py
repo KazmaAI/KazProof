@@ -1,4 +1,6 @@
 """English."""
+import re
+
 from . import Language, Measures, Usage, register
 from .en_grammar import check
 
@@ -57,6 +59,36 @@ _MOVED = "reduces?|reduced|cuts?|increases?|increased|improves?|improved|raises?
 _MAY = r"(?<!\d )(?<!\bin )(?<!\bof )(?<!\bby )(?<!\bsince )(?<!\buntil )(?<!\bfrom )(?<!\bto )(?<!\bearly )(?<!\blate )\bmay\b(?! \d)"  # not the month
 _VAGUE = r"(?:before|ever|usual|normal|others?|other \w+|competitors|the competition|any)\b"
 
+# Whatever is more of something than another thing, except words that only look like it. `Newer` is less for an age and more for a version, so nobody can tell.
+_LESSER = "short|small|low|earli|young|thin|light|narrow|cold|cool|slow|cheap|clos|near|soon|quiet|weak|dark|few|poor|dri".replace("|", "er|") + "er|less \\w+"
+_GREATER = r"(?!(?:oth|rath|eith|neith|wheth|toge\w+|new|bett|ev|nev|furth|ov|und|aft|numb|ord|us|own|memb|custom)er\b)[a-z]{2,}er|more \w+"
+_ORDINALS = {w: n for n, w in enumerate("""first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth
+    nineteenth twentieth""".split(), 1)} | {t[:-1] + "ieth": n for t, n in _TENS.items()}
+_ORDINALS |= {f"{t}-{w}": n + _ORDINALS[w] for t, n in _TENS.items() for w in list(_ORDINALS)[:9]}
+
+_FEE = r"(?:charges?|costs?|fees?)"
+_EXTRA = r"(?:extra |additional |further |added )?"
+_IDLE = (r"(?:spaces?|seats?|rooms?|places?|tables?|beds?|slots?|lines?|hands?|colleagues?|doctors?|nurses?|staff|agents?|advis[eo]rs?|exits?|doors?|paths?|lanes?|ways?|memory|disks?|storage|spots?|times?|appointments?|people|person"
+         r"|one|he|she|they|you|we|i|somebody|someone|nobody|anybody|everybody|everyone)")  # what is free because nobody uses it
+_WAIT = r"(?:until|till|as soon as|when|whenever|once|if|while|in case|whether)"
+_VACANT = rf"\b{_WAIT}\b[^.;:!?,]*$|\b{_IDLE} (?:(?:will|can|may|must|should|has|have) )?$"
+_BEHIND = r"(?=\s*(?:[.,;:!?)]|$)|\s(?:for|within|during|in|on|up to|after|before|with|and|or|but|to (?:all|every\w*|any\w*|members|customers|children|students|visitors))\b)"
+_PRICED = ((rf"\bfree of (?:any |all )?{_EXTRA}{_FEE}\b|\bfor free\b(?! \w+(?:s|ing)\b)|\b(?:at|with|for|is|are|has|have|charges?) no {_EXTRA}{_FEE}\b(?! \w*(?:limit|cent|type|code|item))|\bwithout (?:any )?{_EXTRA}(?:charge|cost|fees?)\b"
+            r"|\b(?:costs?|charges?|charged|pays?|paid) (?:(?:you|them|us|him|her|absolutely) )*nothing\b|\bnothing to pay\b"
+            rf"|\b(?P<said>(?:is|are|was|were|be|been|remains?) (?:(?:always|also|entirely|completely|totally|still|not) )*free){_BEHIND}"
+            rf"|\b(?:travels?|rides?|enters?|goes?|visits?|eats?|parks?|ships?|shipped|delivered|admitted|admission|entry|entrance|delivery|shipping|parking) free{_BEHIND}|(?:^|(?<=: ))free(?:\W*$|(?= (?:over|above|under|up to|for|with|within)\b))", "0"),
+           (r"\b(?:at )?half(?:[ -]price|(?: of)? (?:the|its|their|your|this|that) (?:(?:full|normal|regular|usual|ticket) )?(?:price|fare|fee|cost))\b", "0.5"),
+           (r"\b(?:at )?(?:the )?(?:full|whole|entire) (?:price|fare|fee)\b(?! (?:is|was|of)\b|\s*:)", "1"))
+
+
+def _countable(word: str, number: int, behind: str) -> bool:
+    """`Team 8 people` counts them, and `room 12 guests` names their room. English has a verb between a thing and how many it holds, except at the end of a short label."""
+    return (word.endswith("s") and not word.endswith(("ss", "us", "is")) or word in _MANY) and word not in _EVERY_VERB and re.match(r"\s*(?:[.,;)]|$)", behind) is not None
+
+
+_MANY = frozenset("people children men women staff feet mice teeth geese".split())
+_EVERY_VERB = frozenset(f for v in _VERBS for f in _forms(v))
+
 EN = register(Language(
     tag="en", name="English", letters=r"[A-Za-z]",
     units={**{w: u for u, words in {
@@ -72,7 +104,7 @@ EN = register(Language(
         "request": "request requests", "page": "page pages", "test": "test tests", "time": "time times", "item": "item items",
         "character": "character characters", "row": "row rows", "copy": "copy copies", "device": "device devices", "member": "member members",
         "administrator": "administrator administrators admin admins", "attempt": "attempt attempts", "version": "",
-        "USD": "dollar dollars usd", "EUR": "euro euros eur", "GBP": "pound pounds gbp", "SAR": "riyal riyals sar", "AED": "dirham dirhams aed",
+        "USD": "dollar dollars usd", "EUR": "euro euros eur", "pound": "pound pounds", "GBP": "gbp", "riyal": "riyal riyals", "dirham": "dirham dirhams", "dinar": "dinar dinars", "SAR": "sar", "AED": "aed",
     }.items() for w in words.split()}},
     per=r"\bper\b|/|\beach\b", rated=r"per|for each|for every", repeated=r"each|every", briefly=r"an?",
     recurring={"hourly": "hour", "daily": "day", "nightly": "day", "weekly": "week", "monthly": "month", "quarterly": "quarter", "yearly": "year", "annually": "year", "annual": "year"},
@@ -88,11 +120,13 @@ EN = register(Language(
         sector district lane pier depot warehouse plant site unit branch class grade group team phase stage step chapter section article clause paragraph appendix annex figure lesson module volume tier channel camera pump tank machine
         engine lift elevator pool court field pitch cabin berth carriage car vehicle truck cell bed studio lab laboratory shelf rack slot""".split()) for w, n in ((n, n), (n + "s", n + "+"))}, numbering=r"no\.?|number|nr\.?|#",
     lasting=r"within|for(?: up to| at least| at most| more than| less than)?|after|(?:up to|at least|at most|more than|less than|longer than|shorter than)", lone=r"an? ", dated=r"\w+ or two\b|an? \w+ or two\b|an? second \w",
-    workdays=r"(?:business|working|work)[ -]?days?|weekdays",
+    workdays=r"(?:business|working|work)[ -]?days?|weekdays", workhours=r"(?:business|working|work|office)[ -]?hours?",
     numbers={"zero": 0, **_ONES, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
              "seventeen": 17, "eighteen": 18, "nineteen": 19, **_TENS,
              **{f"{t}-{o}": tv + ov for t, tv in _TENS.items() for o, ov in _ONES.items()}},
-    joint="and", half=r"\s+and\s+a\s+half(?!\w)",
+    joint="and", half=r"\s+and\s+a\s+half(?!\w)", added=((r"\s+and\s+a\s+half(?!\w)", "0.5"), (r"\s+and\s+(?:a|one)\s+quarter(?!\w)", "0.25"), (r"\s+and\s+three\s+quarters(?!\w)", "0.75")),
+    portion=r"(?<![\w-])(?:(?P<three>three[ -]quarters)|(?:a |one )?(?P<part>half|quarter))(?: of)? an? (?P<unit>[a-z]+)(?![\w-])", sole=r"(?<![\w-])(?<!half )(?<!half of )(?<!quarter of )(?<!quarters of )an? (?P<unit>[a-z]+)(?= and )",
+    priced=_PRICED, vacant=_VACANT, countable=_countable,
     scales={"hundred": 100, "thousand": 1000, "k": 1000, "million": 10**6, "m": 10**6, "billion": 10**9, "bn": 10**9},
     comparators=(("no more than", "le"), ("not more than", "le"), ("at most", "le"), ("up to", "le"), ("a maximum of", "le"), ("maximum", "le"),
                  ("within", "le"), ("no less than", "ge"), ("not less than", "ge"), ("no fewer than", "ge"), ("at least", "ge"),
@@ -104,7 +138,7 @@ EN = register(Language(
     bounds=((r"(?:not|never|cannot|n't|no)(?: be| become| get)? (?:more|longer|larger|greater|higher|later|bigger) than", "le"),
             (r"(?:not|never|cannot|n't|no)(?: be| become| get)? (?:less|shorter|smaller|lower|fewer|earlier) than", "ge"),
             (r"(?:not|never|cannot|n't) (?:exceed|(?:be )?(?:raised|set|increased|go|grow|pushed) (?:above|over|beyond|past|higher than))", "le"),
-            (r"(?:not|never|cannot|n't) (?:be )?(?:lowered|set|reduced|go|fall|drop) (?:below|under|lower than)", "ge"), (r"(?:longer|larger|higher|later|bigger|older|thicker|heavier|taller|wider|deeper|warmer|hotter) than", "gt"), (r"(?:shorter|smaller|lower|earlier|younger|thinner|lighter|narrower|colder|cooler) than", "lt"),
+            (r"(?:not|never|cannot|n't) (?:be )?(?:lowered|set|reduced|go|fall|drop) (?:below|under|lower than)", "ge"), (rf"(?:not|never|no)(?: be| become| get)? (?:{_LESSER}) than", "ge"), (rf"(?:not|never|no)(?: be| become| get)? (?:{_GREATER}) than", "le"), (rf"(?:{_LESSER}) than", "lt"), (rf"(?:{_GREATER}) than", "gt"),
             (r"(?:limited to|limit (?:is|of)|limits? are|capped at|maximum (?:is|of)|max(?:\.| is)?)", "le"), (r"(?:minimum (?:is|of)|min(?:\.| is)?|starting (?:at|from)|starts at)", "ge")),
     unlimited=r"\bunlimited\b|\bwithout (?:a |any )?limits?\b|\bno limits?\b|\bforever\b|\bindefinitely\b",
     months={m: i for i, names in enumerate(("january jan", "february feb", "march mar", "april apr", "may", "june jun", "july jul",
@@ -248,7 +282,7 @@ EN = register(Language(
         make made does doing being been get got go goes went come coming takes based able upon within under over against along among toward towards much more most less least few several very quite rather really actually usually currently""".split()),
     bounding=r"(?:\b(?:not|cannot|never|no)|n't)(?: \w+){0,4} (?:exceed\w*|(?:more|less|fewer|longer|larger|later|earlier|bigger|smaller|higher|lower|older) than|over|under|above|below)\b",
     exclusive=r"(?:\b(?:not|cannot|never|no|nobody|none|nothing)\b|n't\b).*\b(?:except|but|unless|other than|until)\b",
-    ordinals={w: n for n, w in enumerate("first second third fourth fifth sixth seventh eighth ninth tenth".split(), 1)},
+    ordinals=_ORDINALS,
     undoes=r"\bun(?P<word>available|supported)\b",
     strict=r"\b(?:if(?! (?:possible|necessary|needed|required|desired|applicable|any|you (?:want|wish|like|prefer))\b)|unless|except\w*|provided(?: that)?|as long as|excluding|with the exception of|in case)\b",
     obliges=r"\b(?:must|shall|ha(?:ve|s) to|mandatory|obligatory|compulsory|(?:is|are|be|was|were)(?: \w+ly)? required(?! by)|needs? to|obliged)\b(?! not)",

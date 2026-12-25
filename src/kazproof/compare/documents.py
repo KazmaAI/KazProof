@@ -16,7 +16,7 @@ from .groups import bounded, groups, limits, mentions
 from .matching import ACTIONS, APART, CONTRARY, DENYING, NEAR, SURE, Index, Link, Passage, concepts, measure, unvalued
 from .values import _SIGN, show
 
-VERSION = "10"
+VERSION = "11"
 MARGIN = 0.1  # candidates this close to the best one are considered together
 SAME_STEP = 0.4
 REVIEW = ("conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order")  # in order of urgency

@@ -13,7 +13,7 @@ import re
 
 from ..domain.scope import Scope
 from ..extract.languages import folded, key, language
-from ..extract.quantities import Fact, counted, facts, label_unit, named, numbered, rhythms
+from ..extract.quantities import PRICE, Fact, counted, facts, label_unit, named, numbered, rhythms
 from ..extract.text import squash
 from .groups import groups
 
@@ -145,7 +145,7 @@ def links(text: str, tag: str) -> tuple[Link, ...]:
     return tuple(result)
 
 
-_TIME = ("duration", "calendar", "workday")
+_TIME = ("duration", "calendar", "workday", "workhour")
 _IMPLIED = {kind: frozenset(language("en").stem(w) for w in words.split()) for kind, words in {
     "time": "time duration long period", "clock": "hour time clock", "money": "price fee amount sum", "data": "size space", "ratio": "rate share"}.items()}
 
@@ -219,7 +219,7 @@ class Passage:
         body = _grouped(body, self.main, self.tag)
         result = {w: _FOREIGN if w in foreign else 1.0 for w in sorted(body)}
         for kind in self.measures:  # What is measured identifies a statement. How much is what gets compared.
-            result = {w: v for w, v in result.items() if w not in _IMPLIED.get(kind, ())} | {f"unit:{kind}": _MEASURE}
+            result = {w: v for w, v in result.items() if w not in _IMPLIED.get(kind, ())} | {f"unit:{kind}": 1.0 if kind == PRICE else _MEASURE}
         paced = {language("en").stem(u) for f in self.values for u in f.per}
         result = {w: _QUALIFIER if w in paced else v for w, v in result.items()}
         for phrase in (*self.conditions, *self.exceptions):

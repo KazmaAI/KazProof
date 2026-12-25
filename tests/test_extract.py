@@ -19,7 +19,7 @@ from kazproof.extract import statements
 from kazproof.extract.documents import read
 from kazproof.extract.languages import Language, language, register, supported
 from kazproof.extract.python import Module
-from kazproof.extract.quantities import convert, counted, facts, named, numbered, numerals, rhythms
+from kazproof.extract.quantities import convert, counted, facts, label_unit, named, numbered, numerals, rhythms
 from kazproof.extract.statements import extract
 from kazproof.extract.structured import Malformed, lookup, parse
 from kazproof.extract.text import Text
@@ -196,7 +196,7 @@ class QuantityTests(unittest.TestCase):
         self.assertEqual(self.read("one of them on its own"), [])
 
     def test_arabic(self):
-        self.assertEqual(self.read("مدة الاحتفاظ ٣٠ يومًا، ولا تقل عن ١٬٥٠٠٫٥ ريال", "ar"), [("30", "day", "eq"), ("1500.5", "SAR", "ge")])
+        self.assertEqual(self.read("مدة الاحتفاظ ٣٠ يومًا، ولا تقل عن ١٬٥٠٠٫٥ ريال", "ar"), [("30", "day", "eq"), ("1500.5", "riyal", "ge")])
         self.assertEqual(self.read("خلال يومين منذ ١ يوليو ٢٠٢٧ بنسبة ١٥٪", "ar"), [("2", "day", "le"), ("2027-07-01", None, "eq"), ("15", "percent", "eq")])
         self.assertEqual(self.read("ثلاثون يوماً", "ar"), self.read("30 يوما", "ar"))
 
@@ -298,11 +298,113 @@ class QuantityTests(unittest.TestCase):
         for text in ("Open the gate 5 minutes before the start.", "Each room 5 people.", "The room a guest uses.", "Port 443 is open."):
             self.assertEqual(said(text), [], text)
 
+    def test_an_amount_behind_a_name(self):
+        """`باقة الفريق 8 أشخاص` was read as team no. 8, and the right Arabic page was then named as the one to correct."""
+        said = lambda text, tag="ar": ([(x.kind, sorted(x.names)) for x in numbered(text, tag)], [(int(f.value), f.unit) for f in facts(text, tag) if f.kind == "number"])  # noqa: E731
+        for text, value in (("تضم باقة الفريق 8 أشخاص", (8, None)), ("أجرة الحافلة 4 دنانير", (4, "dinar")), ("تتسع القاعة 40 شخصًا", (40, None)), ("تتسع الحافلة 45 راكبًا", (45, None)), ("تتسع القاعة 100 شخص", (100, None)), ("يستخدم الفريق 5 مستودعات", (5, None)), ("المجموعة 12 حقيبة", (12, None))):
+            with self.subTest(text):
+                self.assertEqual(said(text), ([], [value]))
+        self.assertEqual((said("Team 8 people", "en"), said("Bus 4 dinars", "en")), (([], [(8, None)]), ([], [(4, "dinar")])))
+        for text, tag, names in (("الغرفة 12", "ar", ("room", "12")), ("الحافلة 4 تغادر الساعة 9:00", "ar", ("bus", "4")), ("الغرفة 12 في الطابق الثاني", "ar", ("room", "12")), ("البوابة 5 مفتوحة", "ar", ("gate", "5")), ("الغرفة 40 مغلقة", "ar", ("room", "40")), ("الحافلة 12 مجانًا", "ar", ("bus", "12")), ("الحافلة 4 لا تعمل", "ar", ("bus", "4")),
+                                 ("Bus 4 leaves at 9:00", "en", ("bus", "4")), ("Gate 5 opens", "en", ("gate", "5")), ("Room 12 guests pay here", "en", ("room", "12")), ("Room 12 on floor 2", "en", ("room", "12"))):
+            with self.subTest(text):
+                self.assertIn((names[0], [names[1]]), said(text, tag)[0])
+
     def test_how_many_of_a_thing(self):
         said = lambda text, tag="en": [(word, str(f.value), f.operator) for word, f in counted(text, tag)]  # noqa: E731
         self.assertEqual(said("Two doctors sign at least 3 forms."), [("doctors", "2", "eq"), ("forms", "3", "ge")])
         self.assertEqual((said("يوقع ثلاثة أطباء.", "ar"), said("يوقع طبيب واحد.", "ar")), ([("أطباء", "3", "eq")], [("طبيب", "1", "eq")]))
         self.assertEqual((said("One of the doctors signs."), said("Room 12 closes.")), ([], []))
+        self.assertEqual((said("paid in up to six monthly instalments"), said("paid in at most 4 monthly instalments"), said("It costs 4 dollars monthly.")), ([("instalments", "6", "le")], [("instalments", "4", "le")], []))
+        self.assertEqual([facts(x, "en")[0].per for x in ("at most 4 monthly instalments", "100 requests monthly", "3 monthly")], [(), ("month",), ("month",)])
+
+    def test_parts_of_a_unit(self):
+        """`An hour and a half` was read as one hour, and then `at least an hour and a half late` agreed with `at least 60 minutes`."""
+        base = lambda text, tag: [(f"{f.base.normalize():f}", f.family, f.operator) for f in facts(text, tag)]  # noqa: E731
+        for tag, table in {
+                "en": {"at least an hour and a half late": ("5400", "duration", "ge"), "It takes an hour and a half.": ("5400", "duration", "eq"), "one hour and a half": ("5400", "duration", "eq"), "a year and a half": ("18", "calendar", "eq"), "an hour and a quarter": ("4500", "duration", "eq"),
+                       "half an hour before arrival": ("1800", "duration", "eq"), "within half a year": ("6", "calendar", "le"), "for a quarter of an hour": ("900", "duration", "eq"), "for the first quarter of an hour": ("900", "duration", "eq"), "three quarters of an hour": ("2700", "duration", "eq"),
+                       "at least half a litre": ("0.5", "volume", "ge"), "half a million rows": ("500000", "count:row", "eq"), "an hour": None, "after an hour": ("3600", "duration", "eq"),
+                       "a half-day course": None, "the second half of the year": None, "half of the users": None, "every half hour": None},
+                "ar": {"متأخرة ساعة ونصف الساعة على الأقل": ("5400", "duration", "ge"), "سنة ونصف السنة": ("18", "calendar", "eq"), "خلال ساعة ونصف": ("5400", "duration", "le"), "ساعتين ونصف الساعة": ("9000", "duration", "eq"), "ساعة وربع": ("4500", "duration", "eq"), "3 ساعات ونصف": ("12600", "duration", "eq"),
+                       "يُقفل الحساب ربع ساعة": ("900", "duration", "eq"), "بمدة نصف ساعة": ("1800", "duration", "eq"), "خلال نصف سنة": ("6", "calendar", "le"), "ثلاثة أرباع الساعة": ("2700", "duration", "eq"), "نصف لتر": ("0.5", "volume", "eq"),
+                       "النصف الثاني من السنة": None, "نصف السنة الأول": None, "كل نصف ساعة": None, "تقرير نصف سنوي": None, "نصف المستخدمين": None, "ساعة": None}}.items():
+            for text, value in table.items():
+                with self.subTest(text):
+                    self.assertEqual(base(text, tag), [value] if value else [])
+        self.assertEqual([str(x) for t, tag in (("every half an hour", "en"), ("كل نصف ساعة", "ar"), ("كل ربع سنة", "ar")) for x in rhythms(t, tag)], ["every 30 minutes", "every 30 minutes", "every 3 months"])
+
+    def test_two_of_a_unit_in_one_word(self):
+        for text, value in {"خلال يومي عمل": ("2", "workday", "le"), "بعد يومي عمل": ("2", "workday", "eq"), "ساعتي عمل": ("2", "workhour", "eq"), "ساعتي انتظار": ("2", "hour", "eq"), "خلال أسبوعي إجازة": ("2", "week", "le"), "دولارين": ("2", "USD", "eq"), "بدينارين": ("2", "dinar", "eq"),
+                            "مترين": ("2", "meter", "eq"), "تقرير يومي": None, "عمل يومي": None, "يومي السبت والأحد": None, "شهري يناير وفبراير": None, "المستخدمين": None, "ساعتي الجديدة": None}.items():
+            with self.subTest(text):
+                self.assertEqual(self.read(text, "ar"), [value] if value else [])
+        said = lambda text: ", ".join(map(str, rhythms(text, "ar")))  # noqa: E731
+        self.assertEqual((said("خلال يومي عمل"), said("يومي السبت والأحد"), said("شهري يناير وفبراير"), said("تقرير يومي"), said("نسخ شهري")), ("", "", "", "every day", "every month"))
+
+    def test_several_without_a_number_is_no_amount(self):
+        for text in ("خلال أيام قليلة", "خلال أيام", "بعد ساعات", "لمدة أيام عمل"):
+            self.assertEqual(self.read(text, "ar"), [], text)
+        self.assertEqual(self.read("within a few days"), [])
+
+    def test_hours_of_work_are_a_unit_of_their_own(self):
+        for text, tag in (("4 working hours", "en"), ("four business hours", "en"), ("4 ساعات عمل", "ar"), ("أربع ساعات عمل", "ar")):
+            self.assertEqual(self.read(text, tag), [("4", "workhour", "eq")], text)
+        self.assertEqual((convert(Decimal(8), "workhour", "hour"), convert(Decimal(8), "workhour", "workday")), (None, None))
+        self.assertEqual((self.read("our working hours"), self.read("4 hours of work")), ([], [("4", "hour", "eq")]))
+
+    def test_currencies_that_several_countries_share(self):
+        for text, tag, unit in (("5 dinars", "en", "dinar"), ("٥ دنانير", "ar", "dinar"), ("خمسة عشر دينارًا", "ar", "dinar"), ("5 riyals", "en", "riyal"), ("5 دراهم", "ar", "dirham"), ("KWD 5", "en", "KWD"), ("It costs KWD 5 a month.", "en", "KWD"), ("5 KWD", "en", "KWD"), ("5 د.ك", "ar", "KWD")):
+            with self.subTest(text):
+                fact, = facts(text, tag)
+                self.assertEqual((fact.unit, fact.family, int(fact.value)), (unit, "money", 15 if "عشر" in text else 5))
+        for one, other, fits in (("KWD", "dinar", True), ("dinar", "KWD", True), ("dinar", "BHD", True), ("KWD", "BHD", False), ("dinar", "riyal", False), ("dinar", "USD", False), ("SAR", "riyal", True), ("QAR", "riyal", True)):
+            self.assertEqual(convert(Decimal(5), one, other), Decimal(5) if fits else None, (one, other))
+        self.assertEqual(facts("at most KWD 5 to 10", "en")[0].operator, "le")
+
+    def test_what_costs_nothing_half_or_all(self):
+        for tag, table in {
+                "en": {"Bicycles travel free of charge.": "0", "Each passenger can bring 2 suitcases at no cost.": "0", "We charge nothing for children under 12.": "0", "You pay nothing for the first three hours.": "0", "Parking is free for the first 2 hours.": "0", "A second visit is free within 14 days.": "0", "It is included without extra charge.": "0",
+                       "Children under 12 travel free.": "0", "Free": "0", "There is no charge for returns.": "0", "Dogs travel at half price.": "0.5", "State schools pay half the price.": "0.5", "Adults pay the full price.": "1", "Parking is not free of charge.": "0",
+                       "The free trial lasts 14 days.": "", "Feel free to call us.": "", "until enough space is free": "", "Free space is shown.": "", "sugar-free drinks": "", "You are free to choose.": "", "as soon as a colleague is free": "", "Keep the exit free.": "", "a table is free": "", "free from sugar": "", "The full price is $24.": "",
+                       "There is no cost limit.": "", "half the users": ""},
+                "ar": {"تسافر الدراجات مجانًا.": "0", "الوقوف مجاني خلال أول 20 دقيقة.": "0", "النسخة الأولى مجانية.": "0", "لا تدفعون شيئًا عن أول ساعتين.": "0", "التوصيل بدون رسوم إضافية.": "0", "نرد نصف الثمن.": "0.5", "يسافر المرافق بنصف الثمن.": "0.5", "تدفع المدارس نصف السعر.": "0.5", "يدفع البالغون السعر الكامل.": "1",
+                       "مدة التجربة المجانية ثلاثة أسابيع.": "", "الإنترنت المجاني": "", "جلستان مجانيتان": "", "نسخة مجانية": "", "نصف المستخدمين": "", "بدون إنترنت": ""}}.items():
+            for text, value in table.items():
+                with self.subTest(text):
+                    self.assertEqual(" ".join(str(f.value) for f in facts(text, tag) if f.family == "price"), value)
+        fact = next(f for f in facts("Dogs travel at half price.", "en") if f.unit == "price")
+        self.assertEqual((fact.kind, fact.operator, fact.base), ("number", "eq", Decimal("0.5")))
+        self.assertIsNone(label_unit("Price"))
+
+    def test_any_comparison_is_a_bound(self):
+        for text, operator in (("faster than 75 km", "gt"), ("deeper than 3 m", "gt"), ("slower than 20 km", "lt"), ("cheaper than $5", "lt"), ("closer than 2 m", "lt"), ("no faster than 75 km", "le"), ("not slower than 20 km", "ge"), ("more expensive than $5", "gt"), ("less expensive than $5", "lt"),
+                               ("rather than 5 days", "eq"), ("other than 5 days", "eq"), ("larger than 5 GB", "gt")):
+            self.assertEqual(facts(text, "en")[0].operator, operator, text)
+        for text, operator in (("أسرع من 75 كيلومترًا", "gt"), ("أطول من 3 أمتار", "gt"), ("أقصر من 3 أمتار", "lt"), ("أثقل من 20 كيلوغرامًا", "gt"), ("اسم من 5 أحرف", "eq"), ("أقسام من 5 أحرف", "eq")):
+            self.assertEqual(facts(text, "ar")[0].operator, operator, text)
+
+    def test_a_second_name_with_its_number(self):
+        for text, values in (("Team includes 8 and Business 25.", ["8", "25"]), ("Start includes 2, Pro 8 and Business 25.", ["2", "8", "25"]), ("It runs on Windows 7 and Windows 8.", []), ("It supports 5 users and Windows 7.", ["5"]), ("Bring 3 and Windows 7 stays installed.", ["3"])):
+            self.assertEqual([str(f.value) for f in facts(text, "en")], values, text)
+
+    def test_two_of_a_thing_in_one_word(self):
+        said = lambda text: [(str(f.value), text[f.start:f.end]) for _, f in counted(text, "ar")]  # noqa: E731
+        self.assertEqual((said("تتسع باقة البداية لشخصين."), said("لك حقيبتان."), said("خذ حقيبتين معك.")), ([("2", "لشخصين")], [("2", "حقيبتان")], [("2", "حقيبتين")]))
+        self.assertEqual(said("شخصين اثنين"), [("2", "اثنين")])
+        for text in ("يحق للموظفين الدخول.", "عنوان المكتب في لبنان", "ستين يومًا", "يوم الاثنين", "بين المدينتين حافلة", "تمرين اليوم", "الطيران فوق البحر", "بعد حين", "بساتين المدينة"):
+            self.assertEqual([x for x in said(text) if x[0] == "2"], [("2", "المدينتين")] if "المدينتين" in text else [], text)
+
+    def test_ordinals_in_words(self):
+        for tag, table in {"en": {"the twelfth day": 12, "the twenty-first page": 21, "the twenty first page": 21, "the thirtieth": 30, "the thirty-first": 31, "the 21st": 21},
+                           "ar": {"دون سن الثانية عشرة": 12, "اليوم الحادي عشر": 11, "اليوم الحادي والعشرون": 21, "في اليوم الحادي والثلاثين": 31, "الصفحة الخامسة عشرة": 15}}.items():
+            for text, value in table.items():
+                with self.subTest(text):
+                    self.assertIn(value, numerals(text, tag))
+        for text, value in (("الأطفال دون سن الثانية عشرة", "lt 12"), ("الأطفال دون الثانية عشرة", "lt 12"), ("ابتداءً من سن العاشرة", "eq 10"), ("في اليوم الثاني عشر", ""), ("الطابق الثاني", "")):
+            self.assertEqual(" ".join(f"{f.operator} {f.value}" for f in facts(text, "ar") if f.kind == "number"), value, text)
+        for text, times in (("الساعة الحادية عشرة صباحًا", "11:00"), ("من التاسعة صباحًا إلى الثانية بعد الظهر", "09:00 14:00"), ("السابعة مساءً", "19:00"), ("المرة الثانية", "")):
+            self.assertEqual(" ".join(f.value for f in facts(text, "ar") if f.kind == "clock"), times, text)
 
     def test_long_runs_take_no_time(self):
         started = time.monotonic()

@@ -10,6 +10,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.domain.records import Claim
+from kazproof.evidence.stated import Glossary, read_page
 from kazproof.extract.documents import read
 from kazproof.extract.languages import Language, language, register
 from kazproof.extract.quantities import facts
@@ -151,6 +153,20 @@ class MeaningTests(unittest.TestCase):
         for text, unit in (("180 مللي ثانية", "millisecond"), ("5 ميغا بايت", "megabyte"), ("5 ثوان", "second")):
             self.assertEqual([f.unit for f in facts(text, "ar")], [unit], text)
 
+    def test_what_costs_nothing_is_no_denial(self):
+        for text, tag, polarity in (("Each passenger can bring 2 suitcases at no cost.", "en", "positive"), ("We charge nothing for children.", "en", "positive"), ("It is included without charge.", "en", "positive"), ("There is no charge for returns.", "en", "positive"),
+                                    ("لا تدفعون شيئًا عن أول ساعتين.", "ar", "positive"), ("التوصيل بدون رسوم.", "ar", "positive"), ("Parking is not free of charge.", "en", "negative"), ("Travel at no cost is not possible.", "en", "negative"),
+                                    ("Delivery is not possible without an address.", "en", "negative"), ("لا يسافر أحد مجانًا.", "ar", "negative")):
+            with self.subTest(text):
+                item = analyse(text, tag)
+                self.assertEqual((item.polarity, any("charge" in x or "رسوم" in x for x in item.conditions)), (polarity, False))
+        self.assertEqual(analyse("السبت من التاسعة صباحًا إلى الثانية بعد الظهر.", "ar").conditions, ())
+
+    def test_an_exception_ends_before_the_verb(self):
+        self.assertEqual(analyse("Everyone except students pays the full fee.", "en").exceptions, ("except students",))
+        self.assertEqual(analyse("Everyone except trial users can export.", "en").exceptions, ("except trial users",))
+        self.assertEqual(analyse("Exports are free except support plans.", "en").exceptions, ("except support plans",))
+
     def test_opposite_sentences_differ(self):
         for tag, positive, negative in (("en", "Owners can delete exports.", "Owners cannot delete exports."),
                                         ("ar", "يمكن للمالكين حذف الملفات.", "لا يمكن للمالكين حذف الملفات.")):
@@ -168,7 +184,16 @@ class MeaningTests(unittest.TestCase):
         self.assertEqual((item.disposition, [fact(f) for f in item.facts]), ("checkable", ["le 5000 row"]))
 
 
+def told(text: str, tag: str = "en", kind: str = "text/markdown") -> list[Claim]:
+    """The claims of a page, as they are stored."""
+    return [x.claim for x in read_page(read(text.encode("utf-8"), kind, "a.md"), tag, Glossary(()), "sample").items]
+
+
 class PageTests(unittest.TestCase):
+    def test_a_setting_cannot_hold_that_something_is_free(self):
+        found = [x.predicate and (x.predicate.value, x.predicate.unit) for x in told("Orders above $50 ship for free.\n\nParking is free.\n\nDogs travel at half price.\n\nA ticket costs 5 dinars.\n")]
+        self.assertEqual(found, [(50, "USD"), None, None, (5, "dinar")])
+
     def test_every_block_has_a_disposition(self):
         for name, tag in (("export.md", "en"), ("export.html", "en"), ("limits.ar.md", "ar"), ("broken.md", "en"), ("notes.txt", "en")):
             found, document = reading(name, tag)

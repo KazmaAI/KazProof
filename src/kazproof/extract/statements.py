@@ -14,11 +14,11 @@ import re
 from . import commands
 from .documents import VERSION as DOCUMENTS
 from .languages import Language, folded, language, supported
-from .quantities import Fact, facts
+from .quantities import PRICE, Fact, facts
 from .regions import PROSE, Block, Document
 from .text import squash
 
-VERSION = f"5.{DOCUMENTS}.{commands.VERSION}"
+VERSION = f"6.{DOCUMENTS}.{commands.VERSION}"
 LONGEST = 4000  # characters of one sentence, longer ones are kept whole and stay unclassified
 _SPACE, _STEP = re.compile(r"\s*"), re.compile(r"\s*\d{1,3}")
 _END = re.compile(r"(?<![.!?؟。！？])[.!?؟。！？]+[\"'\u201d\u2019\u00bb)\]]*(?=\s|$)")
@@ -218,7 +218,7 @@ def _qualifiers(clause: _Clause) -> tuple[list[tuple[int, int, str]], int]:
         """`after 30 days` and `30 days before the end` belong to a value."""
         return re.match(pack.limits, folded(text[start:])[0]) is not None and any(
             f.start >= start and len(text[end:f.start].split()) <= 1 or f.end <= start and not text[f.end:start].strip() for f in stated)
-    marks = [m for m in marks if m[2] == "exception" or not bounds_value(*m[:2])]
+    marks = [m for m in marks if (m[2] == "exception" or not bounds_value(*m[:2])) and not any(f.start <= m[0] < f.end and (f.unit == PRICE or f.kind == "clock") for f in stated)]  # `Without charge` and `بعد الظهر` are values.
     found: list[tuple[int, int, str]] = []
     lead = 0
     for start, end, kind in marks:
@@ -230,7 +230,8 @@ def _qualifiers(clause: _Clause) -> tuple[list[tuple[int, int, str]], int]:
             stop = following
         if text[:start].strip() and _verbal(_Clause(text[:start], pack)) is None:  # The main verb may follow behind the phrase.
             words = [(m.start(), folded(m[0])[0]) for m in _TOKEN.finditer(text, end, stop)]
-            stop = next((at for at, word in words[1:] if word in pack.auxiliaries), stop)
+            plain = [w for _, w in words]
+            stop = next((at for i, (at, word) in enumerate(words) if i and (word in pack.auxiliaries or _finite(plain, i, pack) and not pack.verb_first and not re.search(pack.noun, f"{plain[i - 1]} {word} {(plain[i + 1:] or [''])[0]}"))), stop)
         body = text[start:stop].rstrip(" .!;؛،,")
         if len(body.split()) < 2:
             continue
@@ -249,6 +250,10 @@ def _signals(clause: _Clause) -> tuple[str, str, str | None]:
     plain = re.sub(pack.neutral, lambda m: "\0" * len(m[0]), clause.masked)
     for pattern in (pack.unlimited, *(p for p, _ in pack.bounds)):  # `must not exceed 10` is an obligation with an upper bound.
         plain = re.sub(rf"(?<!\w)(?:{pattern})(?!\w)", lambda m: "\0" * len(m[0]), plain)
+    for fact in facts(clause.text, pack.tag):  # `At no cost` denies nothing.
+        if fact.unit == PRICE:
+            first, last = bisect_left(clause.places, fact.start), bisect_left(clause.places, fact.end)
+            plain = plain[:first] + "\0" * (last - first) + plain[last:]
     for phrase, _ in pack.comparators:
         plain = plain.replace(phrase, "\0" * len(phrase)) if " " in phrase else plain
     modality = next((name for pattern, name in pack.modality if re.search(pattern, plain)), "is")

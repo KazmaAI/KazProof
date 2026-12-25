@@ -1,7 +1,9 @@
 """Arabic. Words are listed without vowel marks and with a plain alef, as `key` folds them."""
+import re
+
 from . import Language, Measures, Usage, folded, key, register
-from .ar_grammar import check
-from .ar_words import table
+from .ar_grammar import _PLURAL, check
+from .ar_words import nouns, several, table
 
 
 def _table(groups: dict[str, str]) -> dict[str, str]:
@@ -34,27 +36,67 @@ _WEEKDAYS = {key(w): n for n, w in enumerate("اثنين ثلاثاء أربعا
 _STATES = {key(w): state for state, words in {"open": "مفتوح مفتوحة", "closed": "مغلق مغلقة", "locked": "مقفل مقفلة", "public": "عام عامة", "private": "خاص خاصة", "visible": "ظاهر ظاهرة مرئي مرئية", "hidden": "مخفي مخفية", "automatic": "تلقائي تلقائية",
                                               "manual": "يدوي يدوية", "temporary": "مؤقت مؤقتة", "permanent": "دائم دائمة", "empty": "فارغ فارغة", "full": "ممتلئ ممتلئة"}.items() for w in words.split()}
 
+_UNITS = {
+    "second": "ثانية ثوان ثواني", "minute": "دقيقة دقائق", "hour": "ساعة ساعات", "day": "يوم يوما أيام اليوم", "week": "أسبوع أسبوعا أسابيع",
+    "month": "شهر شهرا أشهر شهور شهريا", "year": "سنة سنوات عام عاما أعوام سنويا", "byte": "بايت", "kilobyte": "كيلوبايت", "megabyte": "ميغابايت ميجابايت",
+    "gigabyte": "غيغابايت جيجابايت", "terabyte": "تيرابايت", "liter": "لتر لترا لترات", "milliliter": "مليلتر مليلترا مليلترات", "foot": "قدم قدما أقدام", "mile": "ميل ميلا أميال", "inch": "بوصة بوصات", "gram": "غرام غراما غرامات جرام جراما جرامات",
+    "kilogram": "كيلوغرام كيلوغراما كيلوغرامات كيلوجرام كيلوجراما كيلوجرامات", "millimeter": "مليمتر مليمترا مليمترات", "centimeter": "سنتيمتر سنتيمترا سنتيمترات",
+    "meter": "متر مترا أمتار", "kilometer": "كيلومتر كيلومترا كيلومترات", "percent": "بالمئة بالمائة", "user": "مستخدم مستخدما مستخدمين مستخدمون مستخدمي",
+    "seat": "مقعد مقعدا مقاعد", "project": "مشروع مشروعا مشاريع", "file": "ملف ملفا ملفات", "request": "طلب طلبا طلبات", "page": "صفحة صفحات",
+    "test": "اختبار اختبارا اختبارات", "time": "مرة مرات", "item": "عنصر عنصرا عناصر", "character": "حرف حرفا أحرف حروف", "row": "صف صفا صفوف",
+    "copy": "نسخة نسخ", "device": "جهاز جهازا أجهزة", "member": "عضو عضوا أعضاء", "administrator": "مسؤول مسؤولا مسؤولين مسؤولون مدير مديرين مدراء",
+    "attempt": "محاولة محاولات", "USD": "دولار دولارا دولارات", "EUR": "يورو", "pound": "جنيه جنيها جنيهات", "riyal": "ريال ريالا ريالات", "dirham": "درهم درهما دراهم", "dinar": "دينار دينارا دنانير"}
+
+
+def _two(word: str) -> str:
+    return word[:-1] + "ت" if word.endswith("ة") else word
+
+
+# Two of them, from the first word of each unit. `مستخدمين` and its like also mean several, and `قدمين` two feet to walk on.
+_DUALS = {unit: " ".join(w for x in (["عام", "سنة"] if unit == "year" else words.split()[:1]) for end in ("ان", "ين") if key(w := _two(x) + end) not in _table(_UNITS)) for unit, words in _UNITS.items() if unit not in ("percent", "EUR", "foot")}
+_COUPLED = {key(_two(w) + end): unit for unit, w in (("day", "يوم"), ("week", "أسبوع"), ("month", "شهر"), ("year", "سنة"), ("year", "عام"), ("hour", "ساعة"), ("minute", "دقيقة"), ("second", "ثانية")) for end in ("ي", "ا") if end == "ي" or unit in ("hour", "minute", "second", "year") and w != "عام"}
+_MEANINGS = table(key)
+_ONE, _SEVERAL, _APART = nouns(key)
+_IDLE = frozenset(key(w) for w in "أيضا معا غدا أبدا دائما فورا مجانا حاليا أحيانا فعلا فقط مؤقتا يدويا تلقائيا مباشرة قريبا سابقا لاحقا حصرا جدا تقريبا عادة شيئا ليلا نهارا صباحا مساء ظهرا عصرا".split())
+
+
+def _countable(word: str, number: int, behind: str) -> bool:
+    """`باقة الفريق 8 أشخاص` counts people, and `الحافلة 4 تغادر` names a bus. Three to ten stand before several, more than that before one with another ending."""
+    if word in _IDLE or word.startswith("ال") or word.startswith("ي") and not several(word):
+        return False
+    rest = number % 100
+    if 3 <= rest <= 10:
+        return several(word) or word in _SEVERAL
+    if rest == 0:
+        return word in _ONE
+    return rest > 10 and (word.endswith("ا") and (word[:-1] in _ONE or not re.match(r"[من]|\w+يا$", word) and len(word) > 3) or word.endswith("ة") and word in _ONE)
+
+
+def _paired(word: str) -> bool:
+    """`شخصين` and `حقيبتان`. `موظفين` can be more than two."""
+    base = word[:-2]
+    return word.endswith(("ان", "ين")) and word not in _MEANINGS and (base.endswith("ت") and base[:-1] + "ة" in _MEANINGS and base[:-1] + "ة" not in _SEVERAL or base in _APART)
+
+
+_PRICE = r"(?:ال)?(?:سعر|ثمن|اجرة|رسوم|تكلفة|كلفة)(?:ه|ها|هم|نا|كم)?"
+_PRICED = ((r"(?<!\w)(?:و|ف)?(?:مجانا|بالمجان)(?!\w)|(?<=[^\W\d_] )(?P<said>مجانية?)(?!\w)|(?<!\w)[وف]?(?:بدون|دون|بلا|من دون|من غير) (?:اي )?(?:رسوم|مقابل|تكلفة|كلفة|اجر)(?!\w)(?: اضافية?)?"
+            r"|(?<!\w)[وف]?لا (?:[تنيا](?:دفع|تقاضي|طلب|كلف)\w*) (?:\w+ )?(?:شييا|اي رسوم|رسوما)(?!\w)|(?<!\w)[وف]?لا [يت]وجد (?:اي )?(?:رسوم|تكلفة)(?!\w)", "0"),
+           (rf"(?<!\w)[وف]?[بل]?نصف {_PRICE}(?!\w)", "0.5"),
+           (rf"(?<!\w)[وف]?[بل]?كامل {_PRICE}(?!\w)|(?<!\w)[وف]?(?:ال|بال|لل)(?:سعر|ثمن|اجرة) (?:ال)?(?:كاملة?|كاملا)(?!\w)", "1"))
+_DEFINITE = r"(?:^|[^\w])(?:[وفبلك]?ال\w+|لل\w+|\w{2,}(?:تنا|تكم|تك|ته|تها|تهم)|[وف]?(?:[يت]كون|كانت?|[يت]بقي|هو|هي|هذا|هذه|نفسه|نفسها|كله|كلها|هنا))\s+$"
+
 AR = register(Language(
     tag="ar", name="Arabic", letters=r"[\u0621-\u064a]", direction="rtl", decimal="٫", group="٬",
-    units=_table({
-        "second": "ثانية ثوان ثواني", "minute": "دقيقة دقائق", "hour": "ساعة ساعات", "day": "يوم يوما أيام اليوم", "week": "أسبوع أسبوعا أسابيع",
-        "month": "شهر شهرا أشهر شهور شهريا", "year": "سنة سنوات عام عاما أعوام سنويا", "byte": "بايت", "kilobyte": "كيلوبايت", "megabyte": "ميغابايت ميجابايت",
-        "gigabyte": "غيغابايت جيجابايت", "terabyte": "تيرابايت", "liter": "لتر لترا لترات", "milliliter": "مليلتر مليلترا مليلترات", "foot": "قدم قدما أقدام", "mile": "ميل ميلا أميال", "inch": "بوصة بوصات", "gram": "غرام غراما غرامات جرام جراما جرامات",
-        "kilogram": "كيلوغرام كيلوغراما كيلوغرامات كيلوجرام كيلوجراما كيلوجرامات", "millimeter": "مليمتر مليمترا مليمترات", "centimeter": "سنتيمتر سنتيمترا سنتيمترات",
-        "meter": "متر مترا أمتار", "kilometer": "كيلومتر كيلومترا كيلومترات", "percent": "بالمئة بالمائة", "user": "مستخدم مستخدما مستخدمين مستخدمون مستخدمي",
-        "seat": "مقعد مقعدا مقاعد", "project": "مشروع مشروعا مشاريع", "file": "ملف ملفا ملفات", "request": "طلب طلبا طلبات", "page": "صفحة صفحات",
-        "test": "اختبار اختبارا اختبارات", "time": "مرة مرات", "item": "عنصر عنصرا عناصر", "character": "حرف حرفا أحرف حروف", "row": "صف صفا صفوف",
-        "copy": "نسخة نسخ", "device": "جهاز جهازا أجهزة", "member": "عضو عضوا أعضاء", "administrator": "مسؤول مسؤولا مسؤولين مسؤولون مدير مديرين مدراء",
-        "attempt": "محاولة محاولات", "USD": "دولار دولارا دولارات", "EUR": "يورو", "GBP": "جنيه جنيها", "SAR": "ريال ريالا ريالات", "AED": "درهم درهما دراهم"}),
+    units=_table(_UNITS), plural=frozenset(_PLURAL),
     numbers={key(w): n for table in (_ONES, _TENS) for n, words in table.items() for w in words.split()} | {key("صفر"): 0}
     | {key(w): 100 * n for n, stem in enumerate("ثلاث أربع خمس ست سبع ثمان تسع".split(), 3) for w in (stem + "مئة", stem + "مائة", *((stem + "يمئة", stem + "يمائة") if n == 8 else ()))}
     | {key(w): n for n, words in {200: "مئتان مئتين مئتا مئتي مائتان مائتين مائتا مائتي", 2000: "ألفان ألفين", 2 * 10**6: "مليونان مليونين"}.items() for w in words.split()},
     before_ten={key(w): n for n, words in {1: "أحد إحدى", 2: "اثنا اثني اثنتا اثنتي"}.items() for w in words.split()}, joint="و", half=r"\s+ونصف(?!\w)",
-    ordinals={key(w): n for n, words in enumerate(("أول أولى", "ثاني ثانية", "ثالث ثالثة", "رابع رابعة", "خامس خامسة", "سادس سادسة", "سابع سابعة", "ثامن ثامنة", "تاسع تاسعة", "عاشر عاشرة"), 1) for w in words.split()},
+    added=((r"\s+ونصف(?!\w)", "0.5"), (r"\s+وربع(?!\w)", "0.25"), (r"\s+وثلاثة ارباع(?!\w)", "0.75"), (r"\s+الا ربعا?(?!\w)", "-0.25")),
+    portion=r"(?<!\w)[وف]?[بلك]?(?:(?P<three>ثلاثة? ارباع)|(?P<part>نصف|ربع)) (?P<unit>\w+)(?!\w)", sole=r"(?<!\w)[وف]?[بلك]?(?P<unit>\w+)(?= (?:ونصف|وربع|وثلاثة|الا ربع))", priced=_PRICED, vacant=rf"(?s)^(?!.*{_DEFINITE})",
+    beyond_ten=r"\s+عشرة?(?!\w)", ordinals={"حادي": 1, "حادية": 1} | {key(w): n for n, words in enumerate(("أول أولى", "ثاني ثانية", "ثالث ثالثة", "رابع رابعة", "خامس خامسة", "سادس سادسة", "سابع سابعة", "ثامن ثامنة", "تاسع تاسعة", "عاشر عاشرة"), 1) for w in words.split()},
     scales={key(w): n for n, words in {100: "مئة مائة", 1000: "ألف آلاف ألفا", 10**6: "مليون ملايين", 10**9: "مليار"}.items() for w in words.split()},
-    duals=_table({"day": "يومان يومين", "week": "أسبوعان أسبوعين", "month": "شهران شهرين", "year": "سنتان سنتين عامان عامين", "hour": "ساعتان ساعتين",
-                  "minute": "دقيقتان دقيقتين", "second": "ثانيتان ثانيتين", "user": "مستخدمان", "project": "مشروعان مشروعين", "file": "ملفان ملفين",
-                  "time": "مرتان مرتين", "copy": "نسختان نسختين", "page": "صفحتان صفحتين", "device": "جهازان جهازين"}),
+    duals=_table(_DUALS), coupled=_COUPLED, countable=_countable, paired=_paired, aged=key(r"(?<!\w)(?:[وفبل]?سن|[وف]?(?:دون|تحت|فوق)|عمر|يبلغ|بلغ|تبلغ)") + r"\s+$",
     prefixes=("وال", "بال", "لل", "ال", "و", "ف", "ب", "ل", "ك"),
     rated=r"لكل|عن كل", repeated=r"كل", briefly=r"في", unrated=r"\d|ال(?:او[ل]\w*|ثاني\w*|ثالث\w*|رابع\w*|خامس\w*|سادس\w*|سابع\w*|ماضي\w*|قادم\w*|مقبل\w*|سابق\w*|تالي\w*|جاري\w*|حالي\w*|اخير\w*|نفس\w*)|من|نفسه|نفسها|ذاته|ذاتها",
     recurring={key(w): unit for w, unit in (("يوميا", "day"), ("أسبوعيا", "week"), ("شهريا", "month"), ("سنويا", "year"), ("يومي", "day"), ("يومية", "day"), ("ليليا", "day"),
@@ -64,7 +106,7 @@ AR = register(Language(
     weekdays=_WEEKDAYS, weekday=rf"(?<!\w)(?:[وفبل]{{0,2}}(?:يوم|ايام)\s+(?:ال)?|[وفبل]{{0,2}}ال)(?P<day>{'|'.join(_WEEKDAYS)})(?!\w)",
     lasting=key("خلال|في غضون|لمدة|مدة|بعد|قبل|لفترة|أقل من|أكثر من|حتى"), lone="", dated=r"\w+ (?:\d|رمضان|شوال|من (?:ال)?(?:عام|سنة|شهر|يوم))", article="ال",
     morning=key("صباحا|فجرا|في الصباح"), evening=key("مساء|مساءا|ظهرا|عصرا|بعد الظهر|في المساء"), signs=("ص", "م"), night=key("ليلا"),
-    clock=key("(?:ال)?ساعة (?:ال)?") + r"(?P<hour>\w+)" + f"(?P<more> {key('عشرة')}| {key('عشر')})?(?P<part> {key('والنصف')}| {key('والربع')})?", midnight=key("منتصف الليل"),
+    clock=key("(?:ال)?ساعة (?:ال)?") + r"(?P<hour>\w+)" + f"(?P<more> {key('عشرة')}| {key('عشر')})?(?P<part> {key('والنصف')}| {key('والربع')})?", spoken=r"[وفبل]?ال(?P<hour>\w+ة)(?P<more> عشرة)?(?P<part> والنصف| والربع)?", midnight=key("منتصف الليل"),
     sooner=(key("قبل|في موعد أقصاه"), key("حتى|لغاية|إلى غاية")), later=(key("بعد|عقب"), key("من|منذ|(?:ابتداء|اعتبارا|بدءا|بداية|انطلاقا) من")), reckoned=(key("قبل|من قبل"), key("بعد|من(?! قبل)")), parted=key("من(?! قبل)"), beside=key("(?:يوم|تاريخ|الساعة) "), noon=key("منتصف النهار"), ratio=key("مقياس|نسبة"),
     auxiliaries=frozenset("يمكن يمكنك يمكنه يمكنها يمكنهم يجب يجوز ينبغي يحق يستطيع تستطيع".split()),
     per=r"(?:^|\s)(?:لكل|في|كل)(?:\s|$)|/",
@@ -76,13 +118,13 @@ AR = register(Language(
         "table": "جدول/جداول", "class": "فئة/فئات", "group": "مجموعة/مجموعات", "team": "فريق/فرق", "phase": "مرحلة/مراحل", "step": "خطوة/خطوات", "level": "مستوى/مستويات", "chapter": "فصل/فصول", "section": "قسم/أقسام", "article": "مادة/مواد",
         "clause": "بند/بنود", "paragraph": "فقرة/فقرات", "appendix": "ملحق/ملاحق", "figure": "شكل/أشكال", "lesson": "درس/دروس", "unit": "وحدة/وحدات", "tank": "خزان/خزانات", "machine": "آلة/آلات", "pool": "مسبح/مسابح", "bed": "سرير/أسرة"}.items()
         for many, part in enumerate(words.split("/")) for w in part.split()}, numbering="رقم",
-    workdays=r"(?:يوم|أيام|يومًا|يوما)\s+عمل",
+    workdays=r"(?:يوم|أيام|يومًا|يوما)\s+عمل", workhours=r"(?:ساعة|ساعات)\s+(?:عمل|دوام)",
     comparators=tuple((key(p), op) for p, op in (
         ("لا يزيد عن", "le"), ("لا تزيد عن", "le"), ("لا يتجاوز", "le"), ("لا تتجاوز", "le"), ("بحد أقصى", "le"), ("كحد أقصى", "le"), ("حتى", "le"),
         ("خلال", "le"), ("لا يقل عن", "ge"), ("لا تقل عن", "ge"), ("على الأقل", "ge"), ("على الأكثر", "le"), ("بحد أعلى", "le"), ("كحد أعلى", "le"), ("فأكثر", "ge"), ("فأقل", "le"), ("بحد أدنى", "ge"), ("كحد أدنى", "ge"), ("أو أكثر", "ge"),
         ("أو أقل", "le"), ("أكثر من", "gt"), ("يزيد عن", "gt"), ("أقل من", "lt"), ("أكبر من", "gt"), ("أصغر من", "lt"), ("أعلى من", "gt"), ("أدنى من", "lt"), ("فوق سن", "gt"), ("تحت سن", "lt"), ("دون سن", "lt"), ("فوق", "gt"), ("تحت", "lt"), ("دون", "lt"), ("نحو", "approx"), ("حوالي", "approx"), ("تقريبا", "approx"))),
     postfix=frozenset(key(p) for p in ("على الأكثر", "بحد أعلى", "كحد أعلى", "فأكثر", "فأقل", "بحد أقصى", "كحد أقصى", "على الأقل", "بحد أدنى", "كحد أدنى", "أو أكثر", "أو أقل", "تقريبا")),
-    bounds=((r"ا?لا [يت](?:زيد|تجاوز|تعدي)(?: \S+){0,4}(?: عن| علي)?", "le"), (r"ا?لا [يت]قل(?: \S+){0,4} عن", "ge"),
+    bounds=((r"لم [يت]بلغ(?:وا|ن)?(?: سن)?", "lt"), (r"[وفبل]?(?:اسرع|اطول|اثقل|ابعد|اقدم|اعمق|اعرض|اسمك|اغلي|اوسع|ادفا|احر|اشد|ازيد) من", "gt"), (r"[وفبل]?(?:ابطا|اقصر|اخف|اقرب|اضيق|ارق|ارخص|ابرد|انحف) من", "lt"), (r"ا?لا [يت](?:زيد|تجاوز|تعدي)(?: \S+){0,4}(?: عن| علي)?", "le"), (r"ا?لا [يت]قل(?: \S+){0,4} عن", "ge"),
             (r"(?<!غير )(?:يقتصر|تقتصر|مقتصرة?|محدودة?|محددة?)(?: علي| ب)?", "le"), (r"(?:الحد الاقصي|اقصي حد)(?: هو)?", "le"), (r"(?:الحد الادني|ادني حد)(?: هو)?", "ge")),
     unlimited=r"غير محدود(?:ة|ا)?(?!\w)|(?:الي اجل غير مسمي|الي الابد|للابد)(?!\w)|(?:بلا|دون|بدون|لا) حد(?:ود)?(?!\w)",
     nominal=True, verb_first=True,
@@ -160,7 +202,7 @@ AR = register(Language(
                           .split())),
     verbs=frozenset(key(v) for v in _VERBS),
     verb=r"[وف]?ي(?!وم|ورو|ناير|ونيو|وليو|مين|سار|قين|د\b|دوي)\w{3,}",
-    imperatives=frozenset(key(v) for v in "افتح اختر انقر اضغط أدخل انتقل حدد اكتب شغل احفظ انسخ الصق احذف أضف أرسل حمل نزل ثبت فعل عطل سجل أعد تحقق راجع أنشئ أغلق ابحث استخدم اسحب".split()),
+    imperatives=frozenset(key(v) for v in "جرب افتح اختر انقر اضغط أدخل انتقل حدد اكتب شغل احفظ انسخ الصق احذف أضف أرسل حمل نزل ثبت فعل عطل سجل أعد تحقق راجع أنشئ أغلق ابحث استخدم اسحب".split()),
     stop=frozenset(key(w) for w in "من في على إلى عن مع هذا هذه ذلك تلك التي الذي ما لا لم لن أن إن كان كانت يكون تكون هو هي هم أو ثم قد كل بعد قبل عند عبر أي و يمكن يمكنك يمكنكم يجب ينبغي أثناء مدة يستطيع تستطيع دون فوق تحت أكبر أصغر أعلى أدنى".split()),
     booleans={key(w): v for v, words in {True: "نعم صحيح مفعل مفعلة", False: "معطل معطلة خطأ"}.items() for w in words.split()},
     endings=((r"(?<=\w{3})(?:ات|ون|ين|ة)$", ""),),
@@ -201,7 +243,7 @@ AR = register(Language(
         "سجل": "سجلات", "تصدير": "تصدر يصدر صدر", "سعر": "أسعار تكلفة تكلف يكلف", "طلب": "طلبا طلبات", "استرداد": "تسترد يسترد مسترد مستردة",
         "صف": "صفوف صفا", "خطة": "خطط", "رابط": "روابط", "مساحة": "مساحات", "عضو": "أعضاء عضوا", "شحن": "تشحن يشحن توصيل", "إلغاء": "ألغيت تلغي يلغي"}.items()
         for w in (stem, *words.split())},
-    meanings=table(key),
+    meanings=_MEANINGS,
     idioms=(*((rf"[وفبل]{{0,2}}(?:ال)?(?:يوم |ايام )?ال{word}", name) for word, name in {"احد": "sunday", "اثنين": "monday", "ثلاثاء": "tuesday", "اربعاء": "wednesday", "خميس": "thursday", "جمعة": "friday", "سبت": "saturday"}.items()), *tuple((rf"[وفبلك]{{0,2}}(?:ال)?(?:{pattern})", name) for pattern, name in {
         r"منتصف الليل": "midnight", r"كلم(?:ة|ات|ت|تي) (?:ال)?(?:مرور|سر)\w*": "password", r"رمز (?:ال)?مرور\w*": "password", r"(?:تسجيل|سجل|يسجل|تسجل|سجلت) (?:ال)?دخول\w*": "login",
         r"(?:تسجيل|سجل|يسجل|تسجل) (?:ال)?خروج\w*": "logout", r"(?:رسال(?:ة|ت\w*)|رسايل) (?:ال)?بريد\w*(?: (?:ال)?الكتروني\w*)?": "email message", r"بريد\w* (?:ال)?الكتروني\w*": "email", r"(?:مساح(?:ة|ات|ت\w+)|بيئ(?:ة|ات)) (?:ال)?عمل\w*": "workspace",
