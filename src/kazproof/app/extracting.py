@@ -19,6 +19,7 @@ from ..project import Project, Source, load_project
 from ..sources.files import language_of
 from ..sources.manifest import UNKNOWN
 from ..storage.store import Change, Clock, Store, system_clock
+from . import leads
 from .capture import current_view, pick, source_record
 from .following import by_page, followed
 from .outcome import Outcome, count
@@ -187,7 +188,7 @@ class PageWriter:
         if reason := other_script(page.reading, language, assumed=assumed):
             unread = (r.Gap(subject="page", reason="language", detail=reason), *unread)
         self.cover(language, key, "partial" if unread else "checked", counts, left_out, unread, document=page.info.document, supersedes=page.info.supersedes,
-                   edition=page.info.edition, state=page.info.state, scope=plain(page.info.scope), ends=ends)
+                   edition=page.info.edition, state=page.info.state, scope=plain(page.info.scope), ends=ends, leads=leads.of(document, path), empty=leads.empty(document))
 
     def cover(self, language: str | None, key: str, status: str, counts: Any = None, left_out: Any = (), unread: Any = (), **extra: Any) -> None:
         entry = self.view.entries[self.path]
@@ -257,7 +258,7 @@ def _pages(store: Store, view: View, version: list[Any], recorded: Mapping[str, 
 def refresh(store: Store, project: Project, sources: Iterable[str], *, actor: str) -> Refresh:
     """Read new and changed pages of these sources, given as record IDs. A repeated call without a change writes nothing."""
     glossary, report = Glossary(project.terms), Refresh()
-    version = [VERSION, glossary.wire]
+    version = [VERSION, glossary.wire, leads.VERSION]
     for source in sources:
         view = current_view(store, source)
         if view is None:

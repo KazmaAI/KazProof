@@ -3,17 +3,21 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import shutil
 import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+from kazproof.app import listing
 from kazproof.evidence.points import file_at
 from kazproof.evidence.rendered import Rendered
 from kazproof.evidence.site import SHOWN, STANDS
 from kazproof.evidence.translation import CATALOG, ORIGIN, PAGE
 from kazproof.sources.routes import Route
 from kazproof.sources.translations import Way
+from support.office import docx, par
+from support.project import ProjectCase, rule_toml, source_toml
 from support.site import page, publication, told
 from support.translation import translated
 from support.unread import asked, lock, recalled, site, translation
@@ -226,6 +230,104 @@ class TranslationTests(unittest.TestCase):
         now.labels = {"app": lock(now.labels["app"], ("strings/ar.json",))}
         found = now.page("ar/a.md")
         self.assertEqual(len(recalled(before.page("ar/a.md"), found)), 1, told(found))
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(40)
+
+
+class FileTests(ProjectCase):
+    """Files that nobody read stand by name wherever the unread documents stand, each once and with the reason."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure(source_toml("rules", role="obligation", extra='approval = "approved"'), source_toml("site"), rules=rule_toml("shop", "obligation", "all", ["rules"], ["site"], True))
+        self.write("rules/keep.md", EN)
+        self.write("site/keep.md", EN)
+
+    def check(self) -> dict[str, dict]:
+        """Every file by its path, as the list of the documents has it."""
+        if not (self.base / ".kazproof").exists():
+            self.cli("init", self.config)
+        self.cli("compare", self.config, code=None)
+        self.cli("audit", self.config, code=None)
+        found = self.result("documents", self.config, *(x for k in listing.STATES for x in ("--state", k)), code=None)["documents"]
+        self.assertEqual(len({(x["source"], x["path"]) for x in found}), len(found))
+        return {x["path"]: x for x in found if x["source"] == "site" or not x["path"].startswith("keep")}
+
+    def states(self) -> dict[str, tuple[str, list[str]]]:
+        return {k: (x["state"], [w["detail"] for w in x["why"]]) for k, x in self.check().items()}
+
+    def reported(self, language: str = "en") -> tuple[dict, str]:
+        target = self.base / f"out-{language}"
+        shutil.rmtree(target, ignore_errors=True)
+        self.cli("report", self.config, "--format", "json", "--format", "markdown", "--in", language, "--output", target, code=None)
+        return json.loads((target / "report.json").read_text(encoding="utf-8")), (target / f"report.{language}.md").read_text(encoding="utf-8")
+
+    def test_a_picture_can_hold_text(self):
+        self.write("site/plans.png", PNG)
+        self.write("site/board.jpg", PNG)
+        self.write("site/a.html", '<header><img src="logo.png" alt="Shop"></header><p>Our plans.</p><img src="plans.png" alt="Plans"><img src="line.gif" alt="">')
+        self.write("site/b.html", '<link rel="icon" href="icon.png"><p>Our plans again.</p><img src="./plans.png?v=2" alt="Plans">')
+        for name in ("logo.png", "line.gif", "icon.png", "back.png"):
+            self.write(f"site/{name}", PNG)
+        self.write("site/look.css", "body { background: url('back.png') }")
+        found = self.states()
+        self.assertEqual({k: v for k, v in found.items() if v[0] != "read"}, {"plans.png": ("picture", ["a.html", "b.html"]), "board.jpg": ("picture", []), **dict.fromkeys(("logo.png", "line.gif", "icon.png", "back.png", "look.css"), ("other", []))})
+        seen = self.result("status", self.config, code=None)
+        self.assertEqual((seen["unread"], {x["path"] for x in seen["listed"]}, seen["next"]), (2, {"plans.png", "board.jpg"}, "report" if not seen["waiting"]["total"] else "review"))
+        self.assertIn("site/plans.png  a picture, so nobody read what stands in it, shown on a.html", self.cli("status", self.config, code=None))
+        for language, words in (("en", "It is a picture and stands on a.html, b.html. Nobody read what is in it."), ("ar", "لم يقرأ أحد ما فيها")):
+            data, told = self.reported(language)
+            self.assertIn(words, told)
+            self.assertEqual({(x["spot"]["path"], x["detail"]) for x in data["open"] if x["kind"] == "unseen"}, {("plans.png", "picture"), ("board.jpg", "picture")})
+            self.assertEqual({x["name"]: x["completeness"] for x in data["sources"]}, {"rules": "complete", "site": "complete"})  # Every document was read.
+
+    def test_nothing_stands_in_it(self):
+        self.write("site/form.md", "")
+        self.write("site/blank.html", "<html><head><title></title></head><body> </body></html>")
+        self.write("site/letter.docx", docx(par("")))
+        self.write("site/title.md", "# Only a title\n")
+        self.write("site/shown.html", '<img src="plan.png" alt="">')
+        self.write("site/plan.png", PNG)
+        self.write("site/.gitkeep", "")
+        self.write("site/code/__init__.py", "")
+        found = self.states()
+        self.assertEqual({k for k, v in found.items() if v[0] == "empty"}, {"form.md", "blank.html", "letter.docx"})
+        self.assertEqual({found[k][0] for k in (".gitkeep", "code/__init__.py")}, {"other"})
+        self.assertEqual({found[k][0] for k in ("title.md", "shown.html")}, {"read"})
+        self.assertIn("Nothing stands in it.", self.reported()[1])
+        self.assertIn("لا يوجد فيه شيء", self.reported("ar")[1])
+        self.assertIn("site/form.md  nothing stands in it", self.cli("documents", self.config, code=None))
+
+    def test_a_link_to_a_file_that_is_not_there(self):
+        self.write("site/en/a.html", '<p>See <a href="../files/terms.pdf#page=2">the terms</a>, <a href="../ar/a.html">Arabic</a>, <a href="b.html">more</a>, <a href="https://x.example/z.pdf">z</a>, <a href="//x.example/y.pdf">y</a>, <a href="/z.pdf">z</a>, <a href="#top">up</a>, <a href="mailto:a@x.example">mail</a>, <a href="../../out.pdf">out</a>, <a href="../plans/">plans</a>, <a href="{{ base }}/q.pdf">q</a></p>')
+        self.write("site/ar/a.html", '<p>انظر <a href="../files/terms.pdf">الشروط</a>، و<a href="%D9%82%D8%A7%D8%A6%D9%85%D8%A9.pdf">القائمة</a>، و<a href="../left/old.pdf">القديمة</a>.</p>')
+        self.write("site/ar/قائمة.pdf", b"%PDF-1.4 damaged")
+        self.write("site/en/b.md", "Read [the list](list.md), [the plans](a.md) and ![a box](box.png).\n")
+        self.write("site/left/old.pdf", b"%PDF-1.4")
+        config = (self.base / "project.toml").read_text(encoding="utf-8")
+        self.write("project.toml", config.replace('id = "site"', 'id = "site"\nexclude = ["left/**"]'))
+        found = self.states()
+        self.assertEqual({k: v[1] for k, v in found.items() if v[0] == "missing"}, {"files/terms.pdf": ["ar/a.html", "en/a.html"], "en/list.md": ["en/b.md"], "en/box.png": ["en/b.md"]})
+        self.assertIn("It is linked on ar/a.html, en/a.html, and it is not there.", self.reported()[1])
+        self.write("site/files/terms.pdf", b"%PDF-1.4 damaged")
+        self.assertEqual(self.states()["files/terms.pdf"][0], "refused")  # Although no page changed.
+
+    def test_a_document_that_decides_and_that_nobody_read(self):
+        """A page can say something else than it, and no list shows that."""
+        self.write("rules/partner.doc", b"\xd0\xcf\x11\xe0" + bytes(600))
+        self.write("site/old.doc", b"\xd0\xcf\x11\xe0" + bytes(600))
+        found = self.check()
+        self.assertEqual({k: (x["state"], x["decides"]) for k, x in found.items() if k.endswith(".doc")}, {"partner.doc": ("refused", True), "old.doc": ("refused", False)})
+        said = "It is among the documents that decide. What it says was not compared with any page"
+        for words in (("documents",), ("status",)):
+            told = self.cli(*words, self.config, code=None)
+            self.assertEqual(told.count(said), 1)
+            self.assertIn("rules/partner.doc", told[:told.index(said)].splitlines()[-1 if words == ("status",) else -3])
+        for language, words in (("en", said), ("ar", "هذا من المستندات المرجعية. لم يُقارن ما يقوله بأي صفحة")):
+            data, told = self.reported(language)
+            self.assertEqual(told.count(words), 1)
+            self.assertEqual({x["name"]: x["completeness"] for x in data["sources"]}, {"rules": "partial", "site": "partial"})  # Everything was captured, and not everything was read.
 
 
 if __name__ == "__main__":

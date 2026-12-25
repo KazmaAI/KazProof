@@ -20,7 +20,7 @@ from ..evidence.view import View
 from ..report import view as v
 from ..review import causes
 from ..storage.store import Store
-from . import comparing, extracting, findings, present, surface
+from . import comparing, extracting, findings, listing, present, surface
 from .auditing import examined, exemption, never_read, reach, standing, stands, unfound
 from .capture import UNREAD, manifest_of, read_at, too_old, unread, view_of
 
@@ -143,14 +143,15 @@ class Projection:
 
     # Rows ------------------------------------------------------------------------------------------------------
 
-    def source_rows(self, used: Iterable[str]) -> Iterator[v.Source]:
+    def source_rows(self, used: Iterable[str], unread: Collection[str] = ()) -> Iterator[v.Source]:
+        """`unread` are sources with a document that nobody could read, or not all of it. Every file of them was captured, and that is not the same."""
         chosen: Mapping[str, str | None] = self.frame.basis["snapshots"]
         for name in sorted({*chosen, *used}):
             source = self.sources[r.named_id("source", name)]
             snapshot = self.store.get(ident) if (ident := chosen.get(name)) else None
             yield v.Source(name=name, role=source.role, kind=source.connector, owner=source.owner, approval=source.approval, languages=source.languages, scope=source.scope, readers=source.readers,
                            revision=snapshot.revision if snapshot else None, snapshot=snapshot.id if snapshot else None, captured_at=read_at(self.store, snapshot) if snapshot else None,
-                           completeness=snapshot.completeness if snapshot else "missing", files=len(manifest_of(self.store, snapshot).entries) if snapshot else 0)
+                           completeness="missing" if snapshot is None else "partial" if snapshot.completeness == "complete" and name in unread else snapshot.completeness, files=len(manifest_of(self.store, snapshot).entries) if snapshot else 0)
 
     @cached_property
     def state(self) -> dict[str, Any]:
@@ -368,8 +369,21 @@ class Projection:
         for name in never_read(self.store, captured) or captured:
             yield v.Open(kind="unread", id=f"source:{name} statements", spot=v.Spot(source=name, path=""), text=name, reason="No statement of this source is known, so nothing was examined.", rests_on=(name,), detail="never_read")
 
+    def _unseen(self) -> Iterator[v.Open]:
+        """Pictures, empty documents and files that a page leads to in vain, and what is lost with a document that decides and that nobody read. The check is complete with them, and whoever reads the report has to know it."""
+        views = {name: view_of(self.store, self.store.get(ident)) for name, ident in self.frame.basis["snapshots"].items() if ident is not None}
+        deciding = {name for rule in self.frame.basis.get("rules") or () for name in rule.get("authority", ())}
+        for item in listing.unseen(self.store, views, deciding):
+            spot = v.Spot(source=item.source, path=item.path)
+            shown = ", ".join(item.pages[:3]) + (f" and {len(item.pages) - 3} more" if len(item.pages) > 3 else "")
+            told = {"picture": f"It is a picture and stands on {shown}. Nobody read what is in it." if shown else "It is a picture. Nobody read what is in it.", "missing": f"It is linked on {shown}, and it is not there.", "empty": "Nothing stands in it."}.get(item.state)
+            if told:
+                yield v.Open(kind="unseen", id=f"file:{item.source} {item.path}", spot=spot, text="", reason=told, rests_on=(item.source,), detail=item.state)
+            if lost := listing.unheard({"decides": item.decides, "state": item.state}):
+                yield v.Open(kind="unseen", id=f"file:{item.source} {item.path} decides", spot=spot, text="", reason=f"{lost}.", rests_on=(item.source,), detail="decides")
+
     def open_rows(self) -> list[v.Open]:
-        rows = [*self._reviews(), *self._answers(), *self._statements(), *self._evidence(), *self._documents(), *self._surface(), *self._captures(), *self._unexamined()]
+        rows = [*self._reviews(), *self._answers(), *self._statements(), *self._evidence(), *self._documents(), *self._surface(), *self._captures(), *self._unexamined(), *self._unseen()]
         return sorted(rows, key=lambda x: (v.OPEN_KINDS.index(x.kind), x.spot.source, x.spot.path, x.spot.start_line or 0, x.id, x.question or ""))
 
     # The whole ---------------------------------------------------------------------------------------------------
@@ -390,7 +404,7 @@ class Projection:
         before = {c.id: c.status for c in self.since.store.heads("cause")} if self.since else None
         grouped = tuple(self.cause_row(c, rests, before, shown) for c in self.store.heads("cause"))
         used = {x.spot.source for table in (places, proofs_, opened) for x in table}
-        sources = tuple(self.source_rows(used))
+        sources = tuple(self.source_rows(used, {x.spot.source for x in opened if x.kind == "unread"}))
         came = reach(self.state, "partial" if any(x.kind == "gap" for x in opened) else "complete")
         first = v.Report(project=self.store.project, engine=self.frame.engine, release=__version__, moment=self.frame.basis["moment"], complete=came != "partial", waiting=came == "waiting", baseline=self.frame.state,
                          since=self.since.state if self.since else None, selection={}, left_out={}, sources=sources,

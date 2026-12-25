@@ -212,6 +212,7 @@ class Page:
         self.base = attrs or {}
         self.blocks: list[Block] = list(tree.comments)
         self.tables = 0
+        self.pictures: list[tuple[str, str, bool]] = []
         shown = [(offset, offset), *((p.start, p.start + p.width) for p in self._pieces(self.root)), (offset + len(source),) * 2]
         self.markup = [(a[1], b[0]) for a, b in zip(shown, shown[1:]) if a[1] < b[0]]
         self._emit(self.root, {})
@@ -252,6 +253,8 @@ class Page:
         for name, form in TEXT_ATTRIBUTES.items():
             if node.attrs.get(name, "").strip() and name in node.places:
                 self._value(form, node, name, {**attrs, "attribute": name, "element": node.tag})
+        if node.tag == "img" and node.attrs.get("src") and not hidden(node):
+            self.pictures.append((node.attrs["src"], str(attrs.get("area") or ""), not node.attrs.get("alt", "x").strip()))
         if node.tag == "img" and "alt" not in node.attrs:
             self._add("alt", node, node.start, node.inner, "", {**attrs, "missing": True, "element": "img", "src": node.attrs.get("src", "")})
         elif node.tag == "input" and node.attrs.get("value", "").strip() and node.attrs.get("type") in ("button", "submit", "reset"):
@@ -402,4 +405,4 @@ def _tests(text: str) -> list[tuple[str, Any]]:
 
 def parse_html(text: Text) -> Document:
     page = Page(text.text)
-    return Document("html", text, page.blocks, problems=page.problems, markup=page.markup)
+    return Document("html", text, page.blocks, problems=page.problems, markup=page.markup, pictures=page.pictures)

@@ -4,11 +4,12 @@ import { standing as present } from "../present.js";
 
 const ROWS = 50, PARTS = 100;
 const POINTS = 5; // of one statement. The one that decides can stand against hundreds of pages
-const STATES = ["refused", "partly", "unknown", "waiting", "read", "other", "left-out"], MORE = ["changed", "open"];
-const TROUBLE = ["refused", "partly", "unknown"];
-const TONES = { refused: "error", partly: "warn", unknown: "warn", waiting: "off", read: "ok", other: "off", "left-out": "off" };
+const STATES = ["refused", "partly", "unknown", "missing", "picture", "empty", "waiting", "read", "other", "left-out"], MORE = ["changed", "open"];
+const TROUBLE = ["refused", "partly", "unknown", "missing", "picture", "empty"];
+const TONES = { refused: "error", partly: "warn", unknown: "warn", missing: "warn", picture: "warn", empty: "warn", waiting: "off", read: "ok", other: "off", "left-out": "off" };
 const GRADES = { Critical: "critical", High: "high", Medium: "medium" };
-const WHY = ["unreadable", "too_large", "link", "unavailable", "pointer", "submodule", "changed_while_reading", "malformed", "unsupported", "excluded", "not_permitted", "limit", "too_many_files", "unrecognized", "missing", "source_unavailable", "missing_revision", "left_out", "denied", "incomplete_sync", "too_old", "withheld", "unsafe_path", "unrendered", "negotiated", "query", "recognition", "connector", "language"];
+const WHY = ["unreadable", "too_large", "link", "unavailable", "pointer", "submodule", "changed_while_reading", "malformed", "unsupported", "excluded", "not_permitted", "limit", "too_many_files", "unrecognized", "missing", "source_unavailable", "missing_revision", "left_out", "denied", "incomplete_sync", "too_old", "withheld", "unsafe_path", "unrendered", "negotiated", "query", "recognition", "connector", "language", "shown", "linked"];
+const PATHS = ["left_out", "shown", "linked"]; // Their detail is a name and no sentence.
 const REASONS = ["agreeing", "unlinked", "undecided", "unfound", "undocumented"];
 const VERDICTS = ["supported", "contradicted", "partial", "conflict", "insufficient", "out_of_scope"];
 const CHECKS = ["watch", "impact", "compare", "translations", "site", "inventory", "doctor"], ALWAYS = ["watch", "impact", "doctor"], DATED = ["watch", "impact", "compare"];
@@ -33,8 +34,10 @@ const counted = (app, key, count) => app.t(key, { count: app.number(count) });
 const list = (rows, kind = "") => el("ul", { class: `results-plain ${kind && `results-${kind}`}` }, rows.map((x) => el("li", {}, x)));
 const sum = (found) => Object.values(found ?? {}).reduce((a, b) => a + b, 0);
 const misfit = (x) => x.reason === "language"; // It is written in another language than the project says, so nothing in it was understood.
-export const cause = (app, x) => [app.t(`results.why.${WHY.includes(x.reason) ? x.reason : "other"}`), x.at && x.at !== "page" ? [" ", stands(x.at)] : null, misfit(x) ? null : x.detail && x.reason !== "left_out" ? el("span", { class: "muted results-detail", ...(sentence(x.detail) === x.detail ? { lang: "en", dir: "ltr" } : {}) }, sentence(x.detail)) : x.detail ? [" ", named(x.detail)] : null];
+export const cause = (app, x) => [app.t(`results.why.${WHY.includes(x.reason) ? x.reason : "other"}`), x.at && x.at !== "page" ? [" ", stands(x.at)] : null, misfit(x) ? null : x.detail && !PATHS.includes(x.reason) ? el("span", { class: "muted results-detail", ...(sentence(x.detail) === x.detail ? { lang: "en", dir: "ltr" } : {}) }, sentence(x.detail)) : x.detail ? [" ", named(x.detail)] : null];
 const why = (app, x) => [...cause(app, x), misfit(x) ? [" ", to(app.t("results.languages"), place.languages(app))] : null];
+// What is lost with a document that decides and that nobody read.
+const unheard = (app, x) => (x.decides && ["refused", "partly", "unknown", "picture"].includes(x.state) ? el("div", {}, app.t(x.state === "partly" ? "results.unheard.part" : "results.unheard")) : null);
 const grade = (app, x) => x.kind === "finding" ? tag(app.t(`results.severity.${x.grade}`), GRADES[x.grade]) : x.kind === "comparison" ? tag(app.t(`results.relation.${x.grade}`), "info") : tag(app.t(`results.kind.${x.kind}`), "decide");
 const language = (app, tag_) => { try { return new Intl.DisplayNames(app.language, { type: "language" }).of(tag_); } catch { return tag_; } };
 
@@ -135,7 +138,7 @@ const undecided = (waits) => waits.findings - waits.correct - waits.corrected;
 function open(app, seen) {
   const { standing: found, files, waiting: waits } = seen;
   const lead = { agreeing: "agrees", unlinked: "evidence", unproven: "proof" }; // Here a person can do something about it.
-  const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], [waits.corrected, "corrected"], ...REASONS.map((x) => [found[x], x]), [weak(seen), "unproven"]].filter(([n]) => n);
+  const lines = [[["refused", "partly", "unknown"].reduce((n, k) => n + (files[k] ?? 0), 0), "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], [waits.corrected, "corrected"], ...REASONS.map((x) => [found[x], x]), [weak(seen), "unproven"]].filter(([n]) => n);
   const kinds = { findings: undecided(waits), differences: waits.kinds.comparison ?? 0 };
   kinds.questions = waits.decide - kinds.findings - kinds.differences;
   const of = Object.values(kinds).filter((n) => n > 0).length > 1 ? muted(app.t("results.incomplete.open.of", Object.fromEntries(Object.entries(kinds).map(([k, n]) => [k, app.number(Math.max(0, n))])))) : null;
@@ -195,7 +198,7 @@ function unread(app, seen) {
   if (!seen.check && !seen.unread && !gaps.length && !seen.begun) return null;
   const parts = [];
   if (gaps.length) parts.push(list(gaps.map((g) => [named(g.source), g.subject !== g.source && g.subject !== "*" ? [" ", named(g.subject)] : null, ": ", why(app, { ...g, at: "" })]), "lines"));
-  if (seen.unread) parts.push(text(counted(app, "results.missed.count", seen.unread)), list(seen.listed.map((x) => [state(TONES[x.state], app.t(`results.state.${x.state}`)), " ", to(file(x), place.file(app, x)), x.why.length ? el("div", {}, why(app, x.why[0])) : null]), "lines"),
+  if (seen.unread) parts.push(text(counted(app, "results.missed.count", seen.unread)), list(seen.listed.map((x) => [state(TONES[x.state], app.t(`results.state.${x.state}`)), " ", to(file(x), place.file(app, x)), x.why.length ? el("div", {}, why(app, x.why[0])) : null, unheard(app, x)]), "lines"),
     row(button(app.t("results.unread"), () => app.go(place.list(app, { state: TROUBLE.join(" ") })))));
   if (seen.never_read.length) parts.push(mix(app, "results.missed.never", { sources: seen.never_read.map((x, n) => [n ? " " : "", named(x)]) }));
   if (left) parts.push(row(text(counted(app, "results.missed.left", left)), to(app.t("results.show"), place.list(app, { state: "left-out" }), { "aria-label": `${app.t("results.show")}: ${app.t("results.state.left-out")}` })));
@@ -304,7 +307,7 @@ async function documents(root, app, asked) {
     const total = el("p", { role: "status" }, counted(app, "results.documents.count", found.total));
     if (!found.documents.length) return [total, asked.find || chosen || asked.source || skip ? empty(app.t("results.nofit"), app.t("results.documents.nofit"), button(app.t("app.allagain"), () => app.go(place.list(app)))) : empty(app.t("results.documents.none"), app.t("results.documents.none.about"), primary(app.t("results.overview"), () => app.go(place.overview(app))))];
     return [total, el("ul", { class: "results-plain results-files" }, found.documents.map((x) => el("li", {},
-      el("div", {}, to(file(x), place.file(app, x)), x.why.length ? el("div", {}, why(app, x.why[0])) : null, x.before ? el("div", { class: "muted" }, app.t("results.before"), " ", named(x.before)) : null),
+      el("div", {}, to(file(x), place.file(app, x)), x.why.length ? el("div", {}, why(app, x.why[0])) : null, unheard(app, x), x.before ? el("div", { class: "muted" }, app.t("results.before"), " ", named(x.before)) : null),
       el("div", {}, state(TONES[x.state], app.t(`results.state.${x.state}`)), x.change ? el("div", { class: "muted" }, app.t(`results.change.${x.change}`)) : null),
       el("div", { class: "muted" }, x.statements ? el("div", {}, counted(app, "results.statements.count", x.statements)) : null, x.open ? el("div", {}, el("strong", {}, counted(app, "results.here", x.open))) : null)))),
     pager(app, found.documents.length, skip, found.total, (to_) => go({ skip: to_ }))];
@@ -346,7 +349,7 @@ async function one(root, app, source, path, asked) {
     if (!x) return [empty(app.t("results.document.gone"), app.t("results.document.gone.about"), primary(app.t("results.documents.back"), () => app.go(place.list(app))))];
     const inside = new Set((said?.statements ?? []).flatMap((s) => s.open.map((p) => p.id))), other = x.points.filter((p) => !inside.has(p.id)).slice(0, 20);
     return [
-      card(state(TONES[x.state], app.t(`results.state.${x.state}`)), text(app.t(`results.state.${x.state}.about`)), x.why.length ? list(x.why.map((w) => why(app, w)), "lines") : null, x.more ? muted(counted(app, "results.more", x.more)) : null,
+      card(state(TONES[x.state], app.t(`results.state.${x.state}`)), text(app.t(`results.state.${x.state}.about`)), x.why.length ? list(x.why.map((w) => why(app, w)), "lines") : null, unheard(app, x), x.more ? muted(counted(app, "results.more", x.more)) : null,
         x.change ? el("p", {}, el("strong", {}, app.t(`results.change.${x.change}`)), " ", app.t("results.change.about")) : null, x.before ? el("p", { class: "muted" }, app.t("results.before"), " ", named(x.before)) : null,
         facts([[app.t("results.source"), named(x.source)], x.language ? [app.t("results.language"), language(app, x.language)] : null, x.size === null ? null : [app.t("results.size"), app.size(x.size)]]),
         x.change || ["waiting", "refused"].includes(x.state) ? ends(primary(app.t("results.overview"), () => app.go(place.overview(app)))) : null),

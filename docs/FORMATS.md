@@ -449,7 +449,7 @@ Results that rest on an earlier capture of a site have `not_read` with its sourc
 | `reach` | How far the check came, decided in one place for every command, page and report: `complete`, `waiting` if every question has an answer but there are documents that nobody has read yet, `partial` if something is open, or empty before the first check |
 | `waiting` | What waits for a person, counted by kind of work, severity and relation. `decide` counts what nobody has decided yet, `correct` the findings that somebody confirmed and that wait for their correction, `corrected` those that the last check found no more and that nobody has verified |
 | `since` | Files and points that came, changed or went between the two checks |
-| `files`, `unread`, `listed` | Files by state, how many were not read or only in part, and the first of them with the reason |
+| `files`, `unread`, `listed` | Files by state, how many nobody has read or only in part, with pictures, empty and missing files, and the first of them with the reason |
 | `never_read` | Sources from which no statement was taken |
 | `earlier` | How many findings came from an earlier audit, whatever their state is now |
 | `languages` | Whether pages in several languages are compared with each other: `declared`, `apart` for `translations = []`, and in `pairs` one row for each further language with `originals`, `pages`, `paired`, `without` and `alone`. `null` if the pages are in one language |
@@ -457,7 +457,7 @@ Results that rest on an earlier capture of a site have `not_read` with its sourc
 | `now` | With `--now`: files that differ from the last capture, and sources that were not asked |
 | `next` | The next step: `add`, `check`, `continue`, `wait`, `review`, `correct`, `documents` or `report` |
 
-`kazproof documents CONFIG --json` has one row for each file with its `state`: `refused`, `partly`, `unknown` (no reader for this ending), `waiting` (not read by a check yet), `read`, `other` (no document) or `left-out` (by a rule of the project). `why` names every part that is missing. The field `change` is `new`, `changed`, `moved` or `gone` if the file differs from the last capture, and `unsure` if it cannot be read now. It is `null` if nobody looked at the files of today. `open` counts what waits for a person there.
+`kazproof documents CONFIG --json` has one row for each file with its `state`: `refused`, `partly`, `unknown` (no reader for this ending), `missing` (a page links to it and it is not in the source), `picture` (nobody read what is in it), `empty` (nothing stands in it), `waiting` (not read by a check yet), `read`, `other` (no document) or `left-out` (by a rule of the project). `why` names every part that is missing. For a picture it names the pages that show it (`shown`), and for a missing file those that link to it (`linked`). Only relative links inside of the source count. `decides` is true if a rule names its source as what decides. Then a file that was not read may hold a rule that no page was compared with. The field `change` is `new`, `changed`, `moved` or `gone` if the file differs from the last capture, and `unsure` if it cannot be read now. It is `null` if nobody looked at the files of today. `open` counts what waits for a person there.
 
 `kazproof runs CONFIG --json` lists work that took a while in `runs`. `kazproof runs CONFIG ID --json` returns one `run`, and in `changes` what was stored between its beginning and its end, also by others. `more` counts the changes that are not listed.
 
@@ -1063,6 +1063,7 @@ The workspace keeps the content of a correction as one file, `kazproof-fix` sche
 | `place`, `evidence` | A statement or a piece of evidence cannot be located |
 | `undocumented`, `unread` | A public name without a statement, or a part of a source that could not be examined. With the `detail` `never_read` no statement of the whole source is known. This is only told if nothing was examined at all, because the report would be empty and incomplete without a reason |
 | `gap` | A source or file that was not captured, or a capture that is too old |
+| `unseen` | A picture, an empty document or a file that is linked and not there, or a document that decides and that nobody read. An audit is complete with it |
 | `duty` | An obligation that nobody compared with the product. An audit is complete with it |
 
 `report.jsonl` holds the same data, one object per line. `row` names the kind: first `report` with everything outside of the tables, then `source`, `finding`, `place`, `answer`, `proof`, `open` and `cause`, and last `end` with the number of lines before it. A file without its last line was cut.

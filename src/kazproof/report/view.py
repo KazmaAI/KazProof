@@ -21,14 +21,14 @@ NONE = "none"  # stands in totals for a value that is absent
 
 Kind = Literal["statement", "page", "version"]
 Standing = Literal["decided", "agrees", "differs", "unlinked", "unclassified", "set aside", "governs", "asserts nothing", "removed"]
-OpenKind = Literal["recheck", "undecided", "insufficient", "partial", "comparison", "agrees", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty"]
+OpenKind = Literal["recheck", "undecided", "insufficient", "partial", "comparison", "agrees", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "unseen", "duty"]
 Since = Literal["new", "reopened", "corrected", "closed", "withdrawn", "accepted", "passed"]
 SINCE = ("new", "reopened", "corrected", "closed", "withdrawn", "accepted", "passed")
-OPEN_KINDS = ("recheck", "undecided", "insufficient", "partial", "comparison", "agrees", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty")
+OPEN_KINDS = ("recheck", "undecided", "insufficient", "partial", "comparison", "agrees", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "unseen", "duty")
 DECISIONS = ("dispute", "approve", "verify", "triage")
 PARTS = ("editor", "approved_by", "verifier")  # who takes part in a correction
 LIVE = ("candidate", "confirmed", "disputed", "resolved")  # causes that were not replaced by others or given up
-HARMLESS = ("duty",)  # what is told, although an audit is complete with it
+HARMLESS = ("unseen", "duty")  # what is told, although an audit is complete with it
 WHOLE = {"statements": "statement", "pages": "page", "versions": "version"}  # tables of answers by what they are about
 
 

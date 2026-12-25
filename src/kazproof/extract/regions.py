@@ -93,6 +93,7 @@ class Document:
     markup: list[tuple[int, int]] = field(default_factory=list)  # notation without text for a reader, such as tags and list marks
     place: Callable[[int, int], str] | None = None  # names a range in a file that has no lines
     left_out: Mapping[str, int] = field(default_factory=dict)  # what the reader of such a file did not take over, by kind
+    pictures: list[tuple[str, str, bool]] = field(default_factory=list)  # of an HTML page: address, part of the page, and whether the page itself calls it decoration
 
     def where(self, start: int, end: int) -> str:
         return self.place(start, end) if self.place else f"line {self.text.line_of(min(start, max(0, len(self.text.text) - 1)))}"
