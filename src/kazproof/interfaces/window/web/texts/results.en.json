@@ -49,7 +49,7 @@
  "results.pairs.look": "Look at the pairs",
  "results.pairs.apart": "The languages are not compared with each other, as you said.",
  "results.incomplete": "These points are open:",
- "results.incomplete.unread": "Documents that were not read, or only in part: {count}",
+ "results.incomplete.unread": "Files that nobody has read, or only in part: {count}",
  "results.incomplete.waiting": "Documents that wait for the next check: {count}",
  "results.incomplete.gaps": "Sources that were not read completely: {count}",
  "results.incomplete.never": "Sources from which no statement was taken: {count}",

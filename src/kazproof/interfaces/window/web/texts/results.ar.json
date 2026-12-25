@@ -49,7 +49,7 @@
  "results.pairs.look": "عرض المستندات المتقابلة",
  "results.pairs.apart": "لا تُقارن اللغات معًا، كما ذكرت.",
  "results.incomplete": "النقاط المفتوحة:",
- "results.incomplete.unread": "المستندات التي لم تُقرأ أو قُرئت جزئيًا: {count}",
+ "results.incomplete.unread": "ملفات لم يقرأها أحد أو قُرئت جزئيًا: {count}",
  "results.incomplete.waiting": "المستندات التي تنتظر الفحص التالي: {count}",
  "results.incomplete.gaps": "المصادر التي لم تُقرأ كلها: {count}",
  "results.incomplete.never": "المصادر التي لم تؤخذ منها أي عبارة: {count}",

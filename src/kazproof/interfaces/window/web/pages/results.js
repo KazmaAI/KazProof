@@ -140,11 +140,11 @@ const weak = ({ standing: x }) => (x.verdicts.insufficient ?? 0) + (x.verdicts.p
 // Findings are listed until somebody verified their correction. These are the ones that nobody has decided yet.
 const undecided = (waits) => waits.findings - waits.correct - waits.corrected;
 
-// Why a check is not complete. Each line is a number, and none of them says that something is wrong.
+// Why a check is not complete. Each line is a number, and none of them says that something is wrong. The files are those that "What was not read" lists.
 function open(app, seen) {
   const { standing: found, files, waiting: waits } = seen;
   const lead = { agreeing: "agrees", unlinked: "evidence", unproven: "proof" }; // Here a person can do something about it.
-  const lines = [[["refused", "partly", "unknown"].reduce((n, k) => n + (files[k] ?? 0), 0), "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], [waits.corrected, "corrected"], [waits.uncompared, "uncompared"], ...REASONS.map((x) => [found[x], x]), [weak(seen), "unproven"]].filter(([n]) => n);
+  const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], [waits.corrected, "corrected"], [waits.uncompared, "uncompared"], ...REASONS.map((x) => [found[x], x]), [weak(seen), "unproven"]].filter(([n]) => n);
   const kinds = { findings: undecided(waits), differences: waits.kinds.comparison ?? 0 };
   kinds.questions = waits.decide - kinds.findings - kinds.differences;
   const of = Object.values(kinds).filter((n) => n > 0).length > 1 ? muted(app.t("results.incomplete.open.of", Object.fromEntries(Object.entries(kinds).map(([k, n]) => [k, app.number(Math.max(0, n))])))) : null;

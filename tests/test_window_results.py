@@ -781,6 +781,22 @@ class PageTests(ResultCase):
         stores.LISTENERS.insert(0, wait)
         self.addCleanup(stores.LISTENERS.remove, wait)
 
+    def test_what_was_not_read_has_one_number(self):
+        """The overview said 5 above and 7 beside it, because a linked file that is not there and a picture were only in the list."""
+        self.spoil()
+        self.write("help/en/two.html", "<p>Return a book within 44 days.</p><iframe src='a.html'></iframe><a href='gone.pdf'>All rules</a><img src='c.png'>")
+        self.check()
+        count = self.status()["unread"]
+        self.assertGreater(count, 4)
+        for language in ("en", "ar"):
+            with self.subTest(language):
+                self.home.set(language=language)
+                self.visit(anew=True)
+                own = json.loads((WEB / f"texts/results.{language}.json").read_text(encoding="utf-8"))
+                self.assertEqual(own["results.incomplete.unread"], own["results.missed.count"])
+                self.assertEqual(self.page.text(PAGE).count(own["results.missed.count"].format(count=count)), 2)
+        self.fine()
+
     def test_languages_that_nobody_paired_lead_to_the_form(self):
         self.write("project.toml", self.config.read_text(encoding="utf-8").partition("[[translations]]")[0])
         self.check()
