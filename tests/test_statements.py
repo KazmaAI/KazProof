@@ -204,6 +204,38 @@ class MeaningTests(unittest.TestCase):
             self.assertEqual(analyse(text, "ar").conditions, (condition,))
         self.assertEqual(analyse("عند الدفع في فرع المدينة يُطلب فحص البطاقة.", "ar").conditions, ("عند الدفع في فرع المدينة يُطلب فحص البطاقة",))
 
+    def test_what_was_is_planned_or_only_an_example(self):
+        """`Until September 2026 the free trial lasted 14 days` was compared with the rule of today."""
+        for tag, table in {
+                "en": {"tells how it was": ("Until September 2026 the free trial lasted 14 days.", "It used to be once a day.", "Before, they ended after 24 hours.", "In those days routine blood results took five working days.", "For passwords from before this change 8 were enough.", "A password with 6 characters was enough at that time.",
+                                            "Until the end of 2022 another rule applied: “A large locker costs 3 dinars for each day.”", "Previously, exports were kept for 14 days.", "The building dates from 1891 and used to be a market.", "Back then it cost 5 dinars."),
+                       "an example": ("Example: Karim packs a suitcase of 11 kilograms for the coach.", "Example – your appointment is on Tuesday at 10:00.", "SAMPLE – Approval no. 0000-0000, valid until 14 May."),
+                       "a plan": ("We are considering keeping the clinic open until 17:00 on Saturdays.", "We are planning to open at 7:00.", "The clinic is thinking about closing at 18:00."),
+                       "quotes others": ("Older leaflets from 2022 still say: “Refunds are paid within 15 working days.”", "An old page says “Exports are kept for 14 days”."),
+                       "": ("After your trial has ended, we keep the data for 60 days.", "Example pages are deleted after 30 days.", "We consider a request within 5 days.", "The price was raised and is now $24.", "Before the appointment, adults do not eat for 10 hours.", "Until September 2026 the free trial lasts 14 days.", "The tool used to delete files needs 5 minutes.",
+                            "Customers are used to 14 days.", "If you are considering a change, tell us 5 days before.", "Exports that were kept for 14 days are deleted.", "Last year we reached 99.9%.", "Measured in May 2027, an export took 9 seconds.", "For example, exports are kept for 30 days.", "Older versions are deleted after 30 days.", "The page says “Saved” after 5 seconds.",
+                            "Until 2030 we keep the records.")},
+                "ar": {"tells how it was": ("كانت مدة التجربة المجانية 14 يومًا حتى سبتمبر 2026، وقد زادت الآن أسبوعًا.", "حتى نهاية عام 2019 كانت القاعدة مختلفة: «تُحذف تسجيلات الكاميرات بعد 48 ساعة.»", "وكانت نتائج تحاليل الدم المعتادة تستغرق آنذاك خمسة أيام عمل.", "كانت أجرة الاستشارة 18 دينارًا.", "وكان في السابق سوقًا للتمر."),
+                       "an example": ("مثال: وصلت حافلة لينا متأخرة 75 دقيقة، فاستردت نصف الثمن.", "نموذج – الموافقة رقم 0000 سارية حتى 14 مايو."), "a plan": ("ونحن ندرس إبقاء العيادة مفتوحة حتى الساعة ١٧:٠٠.", "نخطط لفتح فرع خلال 6 أشهر."),
+                       "quotes others": ("لا تزال منشورات قديمة من عام 2020 تقول: «تسدد الشركات فواتيرنا خلال 14 يومًا.»",),
+                       "": ("إذا كانت الرسوم 5 دنانير فادفعها نقدًا.", "بعد انتهاء التجربة نحفظ البيانات 60 يومًا.", "كان السعر 20 دولارًا وأصبح الآن 24 دولارًا.", "ندرس كل طلب خلال 5 أيام.", "تُحذف الأمثلة بعد 30 يومًا.")}}.items():
+            for why, texts in table.items():
+                for text in texts:
+                    with self.subTest(text):
+                        item = analyse(text, tag)
+                        self.assertEqual((item.why if item.why in ("tells how it was", "an example", "a plan", "quotes others") else "", item.disposition in ("checkable", "procedure")), (why, not why))
+
+    def test_an_example_goes_on_to_the_end_of_its_paragraph(self):
+        found = {s.text: s.disposition for s in page("Example: Mrs. Aziz has an invoice of 120 dinars. She pays 40 dinars each month.\n\nInvoices are due within 30 days.\n").statements}
+        self.assertEqual([*found.values()], ["example", "example", "checkable"])
+
+    def test_an_end_without_a_year_leaves_a_doubt(self):
+        doubt = lambda text, tag="en": [f.ambiguous for f in facts(text, tag) if f.kind == "number"]  # noqa: E731
+        self.assertEqual(doubt("Until the end of September, Start costs $7 and Team $20 a month."), [True, True])
+        self.assertEqual((doubt("The price is $7 until the end of May."), doubt("حتى نهاية سبتمبر تبلغ التكلفة 7 دولارات.", "ar")), ([True], [True]))
+        for text in ("Until 30 September 2026, Start costs $7.", "Until the end of September 2026, Start costs $7.", "Start costs $7 in September.", "Wait until 5 pm for 3 days."):
+            self.assertEqual({*doubt(text)}, {False}, text)
+
     def test_what_costs_nothing_is_no_denial(self):
         for text, tag, polarity in (("Each passenger can bring 2 suitcases at no cost.", "en", "positive"), ("We charge nothing for children.", "en", "positive"), ("It is included without charge.", "en", "positive"), ("There is no charge for returns.", "en", "positive"),
                                     ("لا تدفعون شيئًا عن أول ساعتين.", "ar", "positive"), ("التوصيل بدون رسوم.", "ar", "positive"), ("Parking is not free of charge.", "en", "negative"), ("Travel at no cost is not possible.", "en", "negative"),

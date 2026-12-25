@@ -203,6 +203,12 @@ class Language:
     document: str = r"(?!)"  # a sentence about the document itself, such as `This policy applies from`
     prohibition: str = r"(?!)"  # an instruction not to do something
     narrative: str = r"(?!)"  # greetings, references and descriptions of the page itself
+    former: tuple[str, str, str] = (r"(?!)", r"(?!)", r"(?!)")  # words that put a sentence into the past if it also has a verb in the past, sentences that are in the past on their own, and what is true now
+    was: str = r"(?!)"  # such a verb
+    shows: str = r"(?!)"  # starts an example
+    plans: str = r"(?!)"  # somebody thinks about it
+    repeats: str = r"(?!)"  # ends right before the words of somebody else or of an old document
+    ending_soon: str = r"(?!)"  # an end without a year, as in `until the end of September`, which nobody can calculate
     neutral: str = r"(?!)"  # phrases with a negative word that state something positive
     relatives: Callable[[str], Iterable[tuple[int, int]]] | None = None  # parts of a folded sentence whose denial belongs to a clause that describes a thing, as in `a device that nobody uses is signed out`
     notices: str = r"(?!)"  # titles that a site puts above a notice

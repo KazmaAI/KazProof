@@ -416,6 +416,23 @@ def window(text: str, tag: str) -> tuple[str | None, str | None]:
     return (since, until) if not (since and until and since >= until) else (None, None)
 
 
+def _standing(clause: _Clause) -> tuple[str, str] | None:
+    """What a sentence tells instead of a rule of today: how something was, a plan, an example or the words of others."""
+    pack, plain, masked = clause.pack, clause.plain.strip(), clause.masked.strip()
+    if re.search(pack.shows, plain):
+        return "example", "an example"
+    if (quoted := re.search("[\"\u201c\u00ab]", plain)) and re.search(pack.repeats, plain[:quoted.start()]):
+        return "narrative", "quotes others"
+    if re.search(pack.plans, masked):
+        return "narrative", "a plan"
+    marks, alone, now = pack.former
+    if (past := re.search(alone, masked)) or re.search(marks, masked) and re.search(pack.was, masked):
+        present = re.search(now, masked)
+        if present is None or past and not any(present.start() <= bisect_left(clause.places, f.start) for f in facts(clause.text, pack.tag)):  # `The price was $20 and is now $24` still tells the price.
+            return "narrative", "tells how it was"
+    return None
+
+
 def _classify(clause: _Clause, form: str, *, ordered: bool, verb: int | None, signals: tuple[str, str, str | None], qualified: bool,
               values: bool, codes: bool, lead: str) -> tuple[str, str]:
     pack, text = clause.pack, clause.text
@@ -468,11 +485,11 @@ def analyse(text: str, tag: str, *, form: str = "paragraph", protected: Iterable
     signals, verb = _signals(main), _verbal(main)
     if verb is None and not signals[2] and phrases and not start:  # A fragment such as "Except on Sundays."
         verb = _verbal(clause)
-    disposition, why = _classify(clause if not start else main, form, ordered=ordered, verb=verb, signals=signals, qualified=bool(phrases),
+    disposition, why = _standing(clause) or _classify(clause if not start else main, form, ordered=ordered, verb=verb, signals=signals, qualified=bool(phrases),
                                  values=any(f.kind != "version" for f in facts(text, tag)) or form not in INTERFACE and bool(rhythms(text, tag)), codes=bool(codes), lead=lead)
     conditions = tuple(squash(text[a:b]) for a, b, kind in phrases if kind == "condition")
     exceptions = tuple(squash(text[a:b]) for a, b, kind in phrases if kind == "exception")
-    if disposition == "narrative":
+    if disposition in ("narrative", "example"):
         return replace(base, disposition=disposition, why=why)
     since, until = window(text, tag)
     whole = replace(base, disposition=disposition, why=why, modality=signals[0], polarity=signals[1], quantifier=signals[2],
@@ -580,11 +597,14 @@ def extract(document: Document, tag: str) -> Reading:
         if not found_here:
             reading.regions.append(Region(form, block.start, block.end, "excluded", "has no words"))
         codes = _within(block.codes)
+        illustrated = False
         for a, b in found_here:
             sentence = block.text[a:b]
             extra = [question] if question and folded(re.match(r"\W*(\w*)", sentence)[1])[0] in _YES and question not in context else []
             found = analyse(sentence, here, form=form, protected=codes(a, b),
                             ordered=bool(attrs.get("ordered")), lead=lead)
+            if illustrated or found.disposition == "example":  # An example goes on until its paragraph ends.
+                illustrated, found = True, replace(found, disposition="example", why="an example", parts=())
             if attrs.get("area") == "navigation" or attrs.get("area") == "footer" and found.why in ("a statement of fact", "no rule recognizes a statement"):
                 found = replace(found, disposition="narrative", why=f"page {attrs['area']}", parts=())
             common = dict(context=tuple([*context, *extra]), headings=headings, order=attrs.get("ordinal"), group=attrs.get("list", attrs.get("table")))

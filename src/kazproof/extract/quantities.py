@@ -487,6 +487,8 @@ def _facts(text: str, pack: Language) -> tuple[Fact, ...]:
     found += [Fact("unlimited", "unlimited", None, places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.unlimited, plain)]
     found += [replace(f, operator=_comparator(text, f, pack)) for f in (Fact("number", Decimal(pack.often[m[0]]), "time", places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.tally, plain))]
     found += [f for f in _ones(text, plain, places, pack) if not any(x.start < f.end and f.start < x.end for x in found)]
+    if re.search(pack.ending_soon, plain):  # Nobody can calculate when this ends, so its amounts may hold no more.
+        found = [replace(f, ambiguous=True) if f.kind == "number" else f for f in found]
     return tuple(sorted((replace(f, side=side) if (side := _side(text, f, pack)) != ("", "") else f for f in found), key=lambda f: f.start))
 
 

@@ -133,6 +133,13 @@ _SPEAKS = ((rf"^{_OVER}{_TAIL}|^replaced (?:on|since|in) \d|^(?:replaced|superse
 _STATUS = {"draft": "draft", "proposed": "draft", "proposal": "draft", "not approved": "draft", "not decided": "draft", "in preparation": "draft", "work in progress": "draft",
            **dict.fromkeys(("archived", "archive", "deprecated", "superseded", "obsolete", "retired", "withdrawn", "replaced", "expired", "revoked", "repealed", "outdated", "out of date", "no longer valid", "no longer in force", "not in force", "history"), "archived")}
 
+_MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+_FORMER = (rf"^(?:until|till|up to|before) (?:the (?:end|beginning|middle) of |early |late )?(?:\d{{1,2}} )?(?:{_MONTH} )?(?:19|20)\d\d\b|^(?:before|previously|formerly|originally|earlier),|^(?:previously|formerly|originally|in the past|back then)\b"
+           r"|\b(?:in those days|back then|at that time|at the time|in the old days)\b|\bbefore (?:this|that|the) change\b",
+           rf"^(?:it|they|we|you|he|she|there|this|that) used to \w+|(?<!\bis )(?<!\bare )(?<!\bbe )(?<!\bget )\bused to (?:be|have|cost|last|take|apply|open|close|end|expire|need|require|hold)\b(?!.*\b{_AUXILIARY}\b)",
+           r"\b(?:is|are|has|have|does|do|can|will|must|may|should|shall|now|today|currently|applies|costs|lasts|keeps|holds|takes)\b")
+_WAS = rf"\b(?:was|were|had|did|took|cost|came|went|began|gave|kept|paid|held|ran|got|let|sold|bought|{'|'.join(_PAST)})\b|(?<!\bis )(?<!\bare )(?<!\bbe )(?<!\bbeen )(?<!\bbeing )\b\w{{2,}}ed\b"
+
 EN = register(Language(
     tag="en", name="English", letters=r"[A-Za-z]",
     units={**{w: u for u, words in {
@@ -194,6 +201,9 @@ EN = register(Language(
               (rf"{_MAY}|\b(?:optional|optionally|voluntary|voluntarily|might|(?:is|are) (?:allowed|permitted) to)\b", "may"),
               (r"\b(?:can|able to|lets you|allows you)\b", "can"), (r"\b(?:will|won't|going to)\b", "will")),
     negation=r"\b(?:not|no|never|none|nobody|nothing(?! but\b)|neither|nor|cannot|nowhere|unavailable|unsupported)\b|n't\b|\b(?:go|goes|going|gone|went|do|stay|stays|remain|remains) without\b|\b(?:refrain|abstain)(?:s|ed|ing)? from\b|\bfasts?(?= (?:for|before|at least|from)\b)", relatives=_relatives,
+    former=_FORMER, was=_WAS, shows=r"^\W*(?:an? )?(?:example|sample|for example|for instance)\s?(?:[:\u2013\u2014]| - )", plans=r"^(?:(?:at the moment|currently|now|still),? )?(?:we|the (?:\w+ )?[a-z]+) (?:(?:is|are) (?:(?:currently|also|now|still) )?(?:considering|planning|thinking (?:about|of)|discussing)|(?:is|are)? ?plann?(?:s|ing)? to)\b",
+    repeats=r"\b(?:old|older|earlier|former|outdated|previous) (?:\w+ ){0,2}?(?:leaflets?|pages?|versions?|brochures?|posters?|signs?|editions?|flyers?|documents?|guides?|notices?|copies|copy|lists?)\b[^.]{0,40}? (?:say|says|said|state|states|stated|show|shows|read|reads|claim|claims|promise|promises)\s?:?\s*$",
+    ending_soon=rf"(?:^|(?<=[ (]))(?:until|till|through) (?:(?:the )?(?:end|middle|beginning|last day) of |\d{{1,2}} |mid-)?{_MONTH}\b(?!\.?,? \d)",
     neutral=r"\bnot (?:only|just|merely|simply)\b|\bbut also\b|\bno matter\b|\bwhether or not\b|\bno later than\b|\bno more than\b|\bnot more than\b|\bno less than\b|\bnot less than\b|\bno fewer than\b|\bno limits?\b|^\s*no(?=,)|\bnot (?:prohibited|forbidden|banned|disallowed)\b|\bno\.(?=\s*(?:\d|[a-z]{1,5}-?\d))|\b[a-z]{3,} (?<!\bare )(?<!\bwas )(?<!\bhas )(?<!\bwith )(?<!\bwere )(?<!\bhave )(?<!there )no(?= (?:\d{3,}|0\d*)\b(?!-?[a-z]))",
     quantifiers=((r"(?<!-)\bonly\b|\bexclusively\b|\bsolely\b", "only"), (r"\b(?:all|every|each|any|always|everyone|anyone|everybody)\b", "all"),
                  (r"\b(?:some|several|certain|sometimes|many|most|multiple|various|occasionally)\b", "some"), (r"\b(?:none|nobody|no one)\b", "none")),
