@@ -509,12 +509,12 @@ class AccessTests(ViewCase):
         self.begin()
         seen = {}
 
-        def serve(run, *, limited: bool = False) -> None:
-            seen[limited] = (sorted(agent.Server(run, lambda data: None, limited=limited).tools), json.dumps(run(["next", "--limit", "10"]).envelope()), json.dumps(run(["uses", "product/limits.json"]).envelope()))
+        def serve(run, *, limited: bool = False, judge: bool = False) -> None:
+            seen[limited] = (sorted(agent.Server(run, lambda data: None, limited=limited, judge=judge).tools), json.dumps(run(["next", "--limit", "10"]).envelope()), json.dumps(run(["uses", "product/limits.json"]).envelope()))
         with mock.patch.object(agent, "serve", serve):
             self.cli("agent", "serve", self.config)
             self.cli("agent", "serve", self.config, "--as", "support")
-        self.assertEqual({k: v[0] for k, v in seen.items()}, {False: ["explain", "impact", "next", "uses"], True: ["explain", "next", "uses"]})  # impact reads the sources themselves.
+        self.assertEqual({k: v[0] for k, v in seen.items()}, {False: ["explain", "impact", "judge_next", "judge_record", "next", "uses"], True: ["explain", "next", "uses"]})  # impact reads the sources themselves, and whoever may not see everything cannot judge it.
         self.assertEqual({k: [telling(x) for x in v[1:]] for k, v in seen.items()}, {False: [True, True], True: [False, False]})
 
     def test_which_commands_can_show_what_others_may_read(self):

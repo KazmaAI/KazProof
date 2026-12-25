@@ -161,7 +161,7 @@ def work(project: Path | None = None, *, task: str = "first", documents: Sequenc
         if task in ("explain", "judge"):
             _checked(known)
             if task == "judge" and not known.judge:
-                raise Conflict("the judge is off in this project. kazproof judge on switches it on")
+                raise Conflict("the judge is off in this project, so rules and people decide. Switch it on first")
             permissions = permissions if outside and task == "explain" else None  # Only to see whether files outside of the project changed.
         more = [x for x in WIDER if permissions and getattr(known.permissions, x)]
         if outside and permissions is None and task not in ("explain", "judge"):
@@ -198,7 +198,7 @@ def _checked(project: Project) -> None:
 def _new(task: str, documents: Sequence[Path], deciding: Sequence[Path], languages: Sequence[str], place: Path | None, permissions: Path | None) -> tuple[Path, list[str]]:
     """The program itself says whether it would make this project. Nothing is written."""
     if task in ("explain", "judge"):
-        raise InvalidInput(f"only a project that was checked can be {'explained' if task == 'explain' else 'judged'}. Name its project file")
+        raise InvalidInput("only a project that was checked can be explained. Name its project file" if task == "explain" else "only a project that was checked can be judged. Name its project file")
     if place is None or permissions is None:
         raise InvalidInput("name the new folder for the check with --place" if place is None else "name a new permission file with --permissions")
     place, permissions = place.absolute(), permissions.absolute()

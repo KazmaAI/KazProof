@@ -109,7 +109,7 @@ def find(store: Store, base: Mapping[str, Any] | None, now: Mapping[str, Any], *
     elif now["moment"] < base["moment"]:
         result.full = "the evaluation time moved back"
     elif base.get("judge", True) != now.get("judge", True):
-        result.full = f"the judge was switched {'on' if now.get('judge', True) else 'off'}"
+        result.full = "the judge was switched on" if now.get("judge", True) else "the judge was switched off"
     graph = Graph(store)
     starts: dict[str, tuple[Edge, ...]] = {}
     unsettled: dict[str, list[str]] = {}

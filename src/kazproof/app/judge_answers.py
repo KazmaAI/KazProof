@@ -223,7 +223,7 @@ def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mappin
     if strange := next((k for k in row if k not in KNOWN), None):
         raise Refusal(f"there is no field {ascii(strange)[1:-1][:40]}. The fields are {', '.join(KNOWN)}")
     if _text(row, "revision", 80) != maker.revised(wait):
-        raise Refusal("the sentence or the lines beside it are not those of the package. Take the item again with kazproof judge next")
+        raise Refusal("the sentence or the lines beside it are not those of the package. Take the item again")
     verdict, reason = _verdict(wait, row), _text(row, "reason")
     if not reason:
         raise Refusal("a verdict needs a reason")

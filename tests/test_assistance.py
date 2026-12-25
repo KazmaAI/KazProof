@@ -231,7 +231,7 @@ class OfflineTests(SameAuditCase):
     def test_which_commands_can_do_more_than_read_local_files(self):
         """A new one has to be added here on purpose, with a permission, limits and a record of what it did."""
         capture = {"snapshot", "watch", "audit", "compare", "site", "translations", "inventory", "impact", "fix applied", "fix verify"}  # a permitted site
-        ask = {"assist check", "assist show", "assist run", "assist usage", "trial run"}  # a permitted model, or tell about it
+        ask = {"assist check", "assist show", "assist run", "assist usage", "trial run", "judge run"}  # a permitted model, or tell about it
         execute = {"example show", "example run"}
         look = {"status", "documents", "settings show", "settings pairs", "agent prompt work"}  # read what is stored and the files of the person, and need the file to know which folders outside of the project they may look at. The prompt names the file and tells nothing that stands in it
         spare = {"export", "workspace backup"}  # only refuse more with it: a place among the documents of a folder outside of the project, which this file alone names
@@ -240,7 +240,7 @@ class OfflineTests(SameAuditCase):
         self.assertEqual(found, capture | ask | execute | look | spare | write | {"report", "change check", "connector check", "doctor"})  # the first two for others, the check stores nothing, and `doctor` reads the file only
 
     def test_who_can_ask_a_model_and_who_can_execute(self):
-        for module, expected in (("asking", {"assisting.py", "trialing.py"}), ("place", {"executing.py", "examples.py"}), ("executing", {"commands.py"}), ("trialing", {"commands.py"}), ("assisting", {"commands.py", "trialing.py"})):
+        for module, expected in (("asking", {"assisting.py", "judge_run.py", "trialing.py"}), ("place", {"executing.py", "examples.py"}), ("executing", {"commands.py"}), ("trialing", {"commands.py"}), ("assisting", {"commands.py", "judge_run.py", "trialing.py"})):
             found = {path.name for path in (ROOT / "src").rglob("*.py") for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
                      if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[-1] == module or isinstance(node, ast.ImportFrom) and any(x.name == module for x in node.names)}
             with self.subTest(module):

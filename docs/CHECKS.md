@@ -49,8 +49,8 @@ The product shall keep more files. Somebody changes the product and the English 
 $ git commit -q -a -m "Keep more files"
 
 $ kazproof change check project.toml --base main
-Compared 960d6b979fe2 (main) with a7691ec99612 (HEAD)
-The rules are those of project.toml in 960d6b979fe2
+Compared 94a9146b2a09 (main) with 862401c14245 (HEAD)
+The rules are those of project.toml in 94a9146b2a09
 
 New problems: 2
   High  for translation  The passage “You can keep 50 files.” says 50 files, the Arabic version says 30 files
@@ -80,8 +80,8 @@ The project file and the files with claims come from the branch that the change 
 $ git commit -q -a -m "Do not look at Arabic"
 
 $ kazproof change check project.toml --base main --limit 1
-Compared 960d6b979fe2 (main) with 20d20f54f668 (HEAD)
-The rules are those of project.toml in 960d6b979fe2
+Compared 94a9146b2a09 (main) with 20d20f54f668 (HEAD)
+The rules are those of project.toml in 94a9146b2a09
 The change also edits project.toml. That did not count for this check
 
 New problems: 2
@@ -116,8 +116,8 @@ What else is taken from the change? Only its content. Git delivers it from its o
 $ git add guide
 
 $ kazproof change check project.toml --staged
-Compared a7691ec99612 (HEAD) with what is staged
-The rules are those of project.toml in a7691ec99612
+Compared 862401c14245 (HEAD) with what is staged
+The rules are those of project.toml in 862401c14245
 
 New problems: 0
 No longer wrong: 2
@@ -147,8 +147,8 @@ With `--output FOLDER` a check writes its result as `change.json`, a short note 
 $ git commit -q -m "Arabic follows"
 
 $ kazproof change check project.toml --base main --output ../check --in en --in ar --format sarif --limit 1
-Compared 960d6b979fe2 (main) with d014997c7743 (HEAD)
-The rules are those of project.toml in 960d6b979fe2
+Compared 94a9146b2a09 (main) with d014997c7743 (HEAD)
+The rules are those of project.toml in 94a9146b2a09
 
 New problems: 0
 No longer wrong: 0

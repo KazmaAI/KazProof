@@ -39,7 +39,7 @@ class FormatTests(unittest.TestCase):
                 self.assertIn((Path(name).parent / link).as_posix(), GIVEN)
 
     def test_every_command_exists_and_only_reads(self):
-        self.assertEqual({x.split()[1] for x in COMMANDS}, {t.name for t in agent.TOOLS})
+        self.assertEqual({"_".join(x.split()[1:3]) if x.split()[1] == "judge" else x.split()[1] for x in COMMANDS}, {t.name for t in agent.TOOLS})
         for command in COMMANDS:
             args = parse(parser(), shlex.split(command)[1:])
             self.assertTrue(args.json, command)

@@ -70,6 +70,6 @@ def follow(store: Store, project: Project, *, actor: str) -> None:
         return
     found = [*_links(store, project.judge), *_pairs(store, project.judge), *_differences(store, project.judge)]
     if found:
-        with store.change(OPERATION, actor=actor, reason=f"The judge was switched {'on' if project.judge else 'off'}") as change:
+        with store.change(OPERATION, actor=actor, reason="The judge was switched on" if project.judge else "The judge was switched off") as change:
             for item in found:
                 change.save(item)
