@@ -322,6 +322,36 @@ class SeenTests(DeskCase):
                 self.assertIn("Nothing was recorded", told)
         self.say("dismiss", self.of("comparison", "--state", "answered"))  # Without it, the console works as before.
 
+    def test_evidence_that_somebody_else_named_meanwhile(self):
+        """Both read the same state and name different evidence. The second one is told, and no link stays that nobody looked at beside the first."""
+        words = {"settings": ("--source", "product", "--path", "settings.toml", "--key", "retention.days"), "notes": ("--source", "product", "--path", "notes.md", "--quote", "Letters lie in a box.")}
+        for kind in ("unclassified", "finding", "conflict", "undecided"):
+            with self.subTest(kind):
+                self.cli("watch", self.config, "--no-snapshot", code=None)
+                ident = self.of(kind)
+                shown = self.show(ident)
+                seen, place = [w for x in shown["seen"] for w in ("--seen", x)], shown["place"]
+                self.say("link", place, *words["settings"], *seen, reason="Looked first", actor="kim")
+                for answer in (("link", place, *words["notes"]), ("unlink", place)):
+                    told = self.refused(*answer, *seen)
+                    self.assertIn("since you looked at it, by kim", told)
+                    self.assertIn("Looked first", told)
+                    self.assertIn("Nothing was recorded", told)
+                links = self.show(place)["links"] if kind == "unclassified" else []
+                self.assertEqual([x["place"] for x in links], ["product/settings.toml retention.days"] if links else [])
+                again = [w for x in self.show(ident)["seen"] for w in ("--seen", x)]
+                self.say("link", place, *words["notes"], *again)  # Whoever has seen the first link can add another one.
+                self.say("unlink", place)
+
+    def test_evidence_that_is_known_stops_nobody(self):
+        ident = self.of("unclassified")
+        self.say("link", ident, "--source", "product", "--path", "settings.toml", "--key", "retention.days")
+        seen = self.show(ident)["seen"]
+        self.assertTrue(any(x.startswith("binding:") for x in seen), seen)
+        with_all, without = ([w for x in seen if every or not x.startswith("binding:") for w in ("--seen", x)] for every in (True, False))
+        self.assertIn("evidence was named for claim:", self.refused("classify", ident, "--as", "procedure", *without))
+        self.say("classify", ident, "--as", "procedure", *with_all)
+
     def test_the_same_answer_twice_is_one_answer(self):
         ident = self.of("conflict")
         seen = [w for x in self.show(ident)["seen"] for w in ("--seen", x)]

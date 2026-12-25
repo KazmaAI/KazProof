@@ -122,6 +122,7 @@ REFUSALS = {
     "name a finding, comparison, decision, statement or recheck, {id} is a {kind}": "تعذّر عرض هذا هنا، لأنه {1}.",
     "{id} stands in no document any more": "لم تعد {0} موجودة في أي مستند.",
     "{id} changed since you looked at it, by {x} on {when} UTC{told}. Nothing was recorded, look at it again": "غيّر «{1}» {0} بعد أن فتحتَ هذه الصفحة، بتاريخ {2}{3}. لم يُسجَّل شيء. افتح الصفحة من جديد.",
+    "evidence was named for {id} since you looked at it, by {x} on {when} UTC{told}. Nothing was recorded, look at it again": "حدّد «{1}» دليلًا آخر بعد أن فتحتَ هذه الصفحة، بتاريخ {2}{3}. لم يُسجَّل شيء. افتح الصفحة من جديد.",
     "a conflict needs at least two evidence revisions": "لا تتعارض الأدلة إلا إذا كان لها موضعان على الأقل.", "a {name} verdict needs positive evidence": "لا يمكن اختيار هذه الإجابة دون دليل.",
     # Differences between documents
     "{id} has no pair of statements to link. Correct a document, or dismiss it": "لا توجد هنا عبارتان يمكن ربطهما. صحّح أحد المستندات أو استبعد الاختلاف.", "{id} is no comparison": "هذا ليس اختلافًا بين المستندات.",

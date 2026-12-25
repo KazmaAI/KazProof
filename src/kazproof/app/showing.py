@@ -24,6 +24,7 @@ from . import comparing, reviewing, searching, suggesting, upcoming
 from .auditing import assessor, evaluated
 from .capture import current_view, latest_snapshot, read_at
 from .findings import SILENT, WRONG
+from .meanwhile import PEOPLE, links_of, looked_at
 from .outcome import Outcome, count
 from .policy import moment_of
 from .tracing import title
@@ -32,7 +33,6 @@ from .workspace import open_store
 VERDICTS = ("supported", "contradicted", "insufficient", "conflict")
 SORTS = ("checkable", "procedure", "narrative", "example")
 TRIAGE = {"confirm": "triaged", "defer": "deferred", "except": "accepted", "reopen": "open"}
-PEOPLE = ("review", "accept", "dismiss", "classify", "triage", "withdraw", "remove", "assist", "group", "evidence", "fix", "verify", "claims", "import")  # operations in which somebody says something. The others are runs of the program.
 FOLLOWED = {"finding": ("status", "severity", "owner", "impact"), "decision": ("verdict",), "comparison": ("status",), "claim": ("disposition",), "packet": ("status",), "binding": ("role",)}
 PLACES, STEPS, DIFFERENCES = 50, 100, 200  # that are shown of one piece
 AROUND = 2  # passages before and after a statement
@@ -240,7 +240,7 @@ class Desk:
             outlook.append({"question": one.question, "decision": one.decision.id if self.store.find(one.decision.id) else None, "verdict": one.decision.verdict, "waits": waits, "reason": one.decision.reason, "set_aside": [{"place": c.name, "why": why} for c, why in one.ruling.set_aside]})
         places = [o for o in self.store.referrers(claim.id, kind="occurrence", role="claim") if o.state != "removed"]
         piece.more |= {"links": links, "outlook": outlook, "equal": len(places)}
-        piece.records += [b for b in self.store.referrers(claim.id, kind="binding") if b.role != "none" or any(self.store.event_of(x.ref)[2] in PEOPLE for x in self.store.history(b.id))]
+        piece.records += links_of(self.store, claim.id)
 
     def piece(self, ident: str) -> Piece:
         item = self.store.get(r.split_ref(ident)[0])
@@ -351,7 +351,7 @@ def show(config: Path, ident: str, *, actor: str = "operator", state_dir: Path |
                   "method": piece.decision.method if piece.decision else None, "verdict": piece.decision.verdict if piece.decision else None, "decided": {"by": piece.decision.actor, "at": piece.decision.decided_at, "reason": piece.decision.reason, "until": piece.decision.expires_at} if piece.decision and piece.decision.basis != "verified" else None,
                   "decision": piece.decision.id if piece.decision else None, "place": piece.place.id, "claim": claim.id, "stated": {"modality": claim.modality, "disposition": claim.disposition, "polarity": claim.polarity, "conditions": list(claim.conditions), "exceptions": list(claim.exceptions)},
                   "relation": None, "sides": piece.sides, "differences": [], "points": [], "newer": [], "together": 1, **piece.more, **_suggested(desk, piece),
-                  "answers": allowed, "refused": refused, "history": desk.history(piece), "seen": list(dict.fromkeys(x.ref for x in piece.records)), "evaluated": basis["moment"] if basis else None, "until_after": after.date().isoformat()}
+                  "answers": allowed, "refused": refused, "history": desk.history(piece), "seen": looked_at(store, piece.records), "evaluated": basis["moment"] if basis else None, "until_after": after.date().isoformat()}
     return Outcome("review show", result, _lines(result, changed), completeness="partial" if changed else "complete", diagnostics=changed)
 
 

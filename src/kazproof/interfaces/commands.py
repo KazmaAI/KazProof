@@ -57,7 +57,7 @@ def _decided(cmd: argparse.ArgumentParser) -> None:
 
 
 def _seen(cmd: argparse.ArgumentParser) -> None:
-    cmd.add_argument("--seen", action="append", default=[], metavar="ID@REVISION", help="what you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded")
+    cmd.add_argument("--seen", action="append", default=[], metavar="ID@REVISION", help="what you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded")
 
 
 def _read(cmd: argparse.ArgumentParser) -> None:

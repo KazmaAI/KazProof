@@ -628,7 +628,7 @@ kazproof review decide CONFIG ID --verdict VALUE --reason TEXT --actor NAME [--s
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Claim, occurrence or decision | required |
 | `--verdict` | What the evidence says about the statement. Allowed: `supported`, `contradicted`, `insufficient`, `conflict` | required |
 | `--reason` | Why, for the history | required |
@@ -647,7 +647,7 @@ kazproof review accept CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PA
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Comparison | none |
 | `--relation` | All open comparisons of this kind, repeatable. Allowed: `same`, `agrees`, `conflict`, `outdated`, `upcoming`, `unclear`, `qualifier` | none |
 | `--rule` | With `--relation`, only comparisons under this rule | none |
@@ -665,7 +665,7 @@ kazproof review dismiss CONFIG [ID…] --reason TEXT --actor NAME [--state-dir P
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Comparison | none |
 | `--relation` | All open comparisons of this kind, repeatable. Allowed: `conflict`, `outdated`, `disagreement`, `stale`, `upcoming`, `unclear`, `qualifier`, `basis`, `missing`, `extra`, `order`, `agrees`, `same` | none |
 | `--rule` | With `--relation`, only comparisons under this rule | none |
@@ -683,7 +683,7 @@ kazproof review classify CONFIG ID… --as VALUE --reason TEXT --actor NAME [--s
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Claim or occurrence | required |
 | `--as` | Checkable statements need evidence, the others do not. Allowed: `checkable`, `procedure`, `narrative`, `example` | required |
 | `--reason` | Why, for the history | required |
@@ -700,7 +700,7 @@ kazproof review link CONFIG ID… --source ID --reason TEXT --actor NAME [--stat
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Claim or occurrence, or a finding or cause for all of its statements | required |
 | `--source` | Source that holds the evidence | required |
 | `--path` | File in that source | none |
@@ -727,7 +727,7 @@ kazproof review unlink CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Claim or occurrence | required |
 | `--question` | Only the evidence for this question. Allowed: `behavior`, `obligation`, `publication`, `measurement` | none |
 | `--selector` | Only this piece of evidence, as shown by kazproof explain | none |
@@ -745,7 +745,7 @@ kazproof review remove CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Claim or occurrence | required |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who confirms it | required |
@@ -761,7 +761,7 @@ kazproof review triage CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Finding, or a cause for all of its findings | required |
 | `--status` | Deferred work stays open, an accepted finding is an exception. Allowed: `open`, `triaged`, `deferred`, `accepted` | none |
 | `--owner` | Who has to act. Allowed: `docs`, `product`, `publication`, `translation`, `policy`, `unassigned` | none |
@@ -782,7 +782,7 @@ kazproof review withdraw CONFIG ID… --reason TEXT --actor NAME [--state-dir PA
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, nothing is recorded | none |
+| `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Finding, or a cause for all of its findings | required |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
