@@ -135,7 +135,7 @@ not linked                       3
 agree, not confirmed             2
 statements waiting for a person  0
 points to review in documents    2  (qualifier 1, unclear 1)
-Statements that agree with a document that decides wait for somebody who confirms it. Use kazproof review accept with --relation same --relation agrees
+Statements that agree with a document that decides wait for somebody who confirms it. kazproof statements --lacking agrees shows both sentences. Confirm them with kazproof review accept and their IDs, or with --relation same if the words are equal
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
 
@@ -168,6 +168,8 @@ cause:bca118cd6b8b512bdf28e8ca  correct  Medium  for docs
   kazproof fix propose project.toml cause:bca118cd6b8b512bdf28e8ca --actor NAME
 
 Go on with --after cause:bca118cd6b8b512bdf28e8ca
+Waiting for somebody who confirms it: 2 statements in agreement with a document that decides. kazproof statements --lacking agrees lists them with both sentences
+Without evidence, but with a value, a denial or a duty: 3 statements. kazproof statements --lacking evidence shows them first, with the nearest one that decides
 Standing: 1 contradicted, 1 supported, 1 translation different, 1 translation as the original, 3 without evidence, 2 agreeing with a document that decides, 0 statements waiting for a person, 2 open findings (docs 1, translation 1), 2 points to review in documents
 ```
 
@@ -273,7 +275,7 @@ open findings                    0
 not linked                       5
 agree, not confirmed             2
 statements waiting for a person  0
-Statements that agree with a document that decides wait for somebody who confirms it. Use kazproof review accept with --relation same --relation agrees
+Statements that agree with a document that decides wait for somebody who confirms it. kazproof statements --lacking agrees shows both sentences. Confirm them with kazproof review accept and their IDs, or with --relation same if the words are equal
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 
 $ kazproof baseline freeze project.toml --actor kim

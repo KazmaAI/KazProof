@@ -432,6 +432,12 @@ class AgreementTests(unittest.TestCase):
         found = relate(one("Your account is locked for 15 minutes after 6 wrong passwords."), one("Your account is locked after wrong passwords.", source="help"), 0.9)
         self.assertEqual((found.kind, {d.governing for d in found.differences} >= {"15 minutes"}), ("qualifier", True))
 
+    def test_a_sentence_that_only_hands_on_what_is_true(self):
+        rule = "Customers can return a product within 30 days."
+        for text, expected in (("Tell customers that they can return a product within 30 days.", "agrees"), ("Tell customers that they can return a product within 14 days.", "conflict"), ("We tell customers how to return a product within 30 days.", "unclear")):
+            with self.subTest(text):
+                self.assertEqual(relate(one(rule), one(text, source="help"), 0.9).kind, expected)
+
     def test_nobody_and_nothing_deny(self):
         rule = "A device that has not been used for 14 days is signed out."
         self.assertEqual(relate(one(rule), one("A device that nobody uses for 14 days is signed out.", source="help"), 0.9).kind, "agrees")
@@ -497,6 +503,7 @@ class SameThingTests(unittest.TestCase):
         for text, expected in (("We remove bicycles that were left in our racks for more than 21 days.", "agrees"), ("We remove bicycles that were left in our racks for more than 14 days.", "conflict"), ("A bicycle may stay in our racks for more than 21 days.", "conflict")):
             with self.subTest(text):
                 self.assertEqual(self.kind(stay, text), expected)
+        self.assertEqual(self.kind("More than 5 absences end the contract.", "Fewer than 5 absences end the contract."), "conflict")
         self.assertEqual(self.kind("Children under 12 travel free.", "Children over 12 travel free."), "conflict")
 
     def test_a_span_with_and_without_within(self):

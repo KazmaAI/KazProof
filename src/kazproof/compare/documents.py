@@ -7,7 +7,6 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from itertools import groupby
-from os.path import commonprefix
 import re
 
 from ..domain.scope import ANY, Scope
@@ -520,7 +519,7 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
     if governing.form != "cell" and not (mine & governing.named) - GENERAL:  # `Exports` and `exported files`, `items` and `products`.
         theirs -= GENERAL
     if governing.tag == other.tag:  # `North` and `northern`.
-        kin = {(a, b) for a in mine for b in theirs if (same := len(commonprefix((a, b)))) >= 5 and same * 5 >= max(len(a), len(b)) * 3}
+        kin = {(a, b) for a in mine for b in theirs if (same := _same_start(a, b)) >= 5 and same * 5 >= max(len(a), len(b)) * 3}
         mine, theirs = mine - {a for a, _ in kin}, theirs - {b for _, b in kin}
     if ends and other.values:
         mine, theirs = mine - ENDING - LASTING, theirs - ENDING - LASTING
@@ -555,6 +554,10 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
         if not found and not complement and (left_out := _omitted(governing, other)):
             kind, found = "qualifier", [("qualifier", Difference(aspect, x, "")) for aspect, x in left_out]
     return Relation(kind, governing, other, tuple(d for _, d in found), score)
+
+
+def _same_start(one: str, other: str) -> int:
+    return next((n for n, (a, b) in enumerate(zip(one, other)) if a != b), min(len(one), len(other)))
 
 
 def _left(one: Passage, other: Passage) -> set[str]:
@@ -740,7 +743,7 @@ def match(governing: Iterable[Passage], others: Iterable[Passage], moment: str, 
             fresh = best or old
             since = fresh.governing.scope.effective_from if best else old.governing.scope.effective_to
             best = replace(fresh, kind="outdated", since=since, differences=(*fresh.differences, Difference("edition", old.governing.path, "repeats an earlier edition")), page=(old.governing.source, old.governing.path))
-        elif soon is not None and (best is None or best.kind in ("same", "agrees", "qualifier")) and (soon.kind == "conflict" or best is None):
+        elif soon is not None and (best is None or best.kind in ("same", "agrees", "qualifier") or best.kind == "unclear" and _fits(best)) and (soon.kind == "conflict" or best is None):
             best = replace(soon, kind="upcoming", also=best.governing if best else None, since=soon.governing.scope.effective_from,
                            differences=soon.differences or (Difference("start", soon.governing.scope.effective_from or "", "is stated as current"),))
         if best is None:

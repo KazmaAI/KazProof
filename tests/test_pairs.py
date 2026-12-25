@@ -39,7 +39,7 @@ class PairTests(unittest.TestCase):
     def test_pairs_the_rules_were_written_for(self):
         counts, wrong = judged("pairs.txt")
         self.assertEqual(wrong, [])
-        self.assertEqual(counts, {"exact": 135, "vague": 9})
+        self.assertEqual(counts, {"exact": 136, "vague": 8})
 
     def test_pairs_written_before_the_rules(self):
         counts, wrong = judged("pairs-unseen.txt")

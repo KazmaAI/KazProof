@@ -203,7 +203,7 @@ class ProposalTests(ComparingCase):
         told = self.cli("audit", self.config, code=None)
         self.assertIn("kazproof statements --lacking agrees shows both sentences", told)
         self.assertNotIn("--relation agrees", told)
-        self.assertIn("3 statements more agree with a document that decides and wait for somebody who confirms it", self.cli("next", self.config, code=None))
+        self.assertIn("Waiting for somebody who confirms it: 3 statements in agreement with a document that decides", self.cli("next", self.config, code=None))
 
     def test_an_answered_comparison_waits_no_longer(self):
         found = self.every()

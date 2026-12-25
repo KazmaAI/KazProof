@@ -391,7 +391,7 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
         lines.append(f"  {row['line'] or row['at'] or '-'}  {row['disposition']}  {row['text'][:160]}")
         lines += [f"      {x}" for x in (present.told(row["today"]) if "today" in row else ())]
         if other := row.get("agrees_with"):
-            lines.append(f"      agrees with {comparing.at(other)}  {other['text'][:160]}")
+            lines.append(f"      agrees with {comparing.at(other)}  {other['text'][:160]}  {other['comparison']}")
         if other := row.get("closest"):
             lines.append(f"      nearest that decides {comparing.at(other)}  {other['text'][:160]}. KazProof could not tell whether both speak of the same thing")
         other = row.get("agrees_with")

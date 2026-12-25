@@ -46,6 +46,8 @@ _NOBODY = re.compile(r"\b(?:nobody|nothing|no one)\b")
 _FREE = {"en": re.compile(r"(?<!feel )\bfree(?: of (?:any )?charge)?\b(?! (?:of|from|to|spaces?|seats?|rooms?|places?|time|plans?|tiers?|editions?|versions?|accounts?)\b)|\b(?:at|for) no (?:extra |additional )?(?:cost|charge)\b|\bwithout (?:any |a |an )?(?:extra |additional )?(?:charge|costs?|fee)\b"
                           r"|\b(?:pays?|costs?|charges?) nothing\b|\bnothing is charged\b|\bno (?:fee|charge|costs?)\b"),
          "ar": re.compile(r"(?<!\w)(?:[وبف]?(?:ال)?مجان\w*|[وف]?(?:بلا|بدون|من دون|دون) (?:اي )?(?:مقابل|رسوم?|تكلف[هة])|[وف]?لا (?:[تين]دفع\w*|[ين]كلف\w*) (?:اي )?شي\w*)(?!\w)")}
+# `Tell customers that they can…` says what follows.
+_FRAMED = {"en": re.compile(r"^(?:please )?(?P<word>tell|inform|remind|remember|note|explain)\b(?: [\w'-]+){0,4}? that\b"), "ar": re.compile(r"^(?P<word>اخبر\w*|ابلغ\w*|ذكر\w*|تذكر\w*|لاحظ\w*|اعلم\w*)(?: \w+){0,3}? (?:ب?ان|ب?انه|ب?انها|ب?انهم)(?!\w)")}
 # A denial that belongs to a thing, as in `a booking that was not paid is kept`, and none of what is said about it.
 _PART = {"en": re.compile(r"(?P<noun>[\w'-]+),? (?:that|which|who|whom|whose)(?: (?:is|are|was|were|be|been|has|have|had|do|does|did|can|could|will|would|may|must|should|i|you|we|they|he|she|it|nobody))*? (?:not|never|cannot|nobody|[\w]+n't)\b"),
          "ar": re.compile(r"(?<!\w)(?:الذي|التي|الذين|اللذان|اللتان|ممن)(?: \w+){0,2}? (?:لا|لم|لن|ليست?)(?!\w)|(?<!\w)غير (?=ال\w)")}
@@ -379,12 +381,14 @@ class Passage:
         marks = [m.span() for pattern in (pack.negation, *(p for p, _ in (*pack.modality, *pack.quantifiers))) for m in re.finditer(pattern, plain) if m[0]]
         found = {(places[a], places[b - 1] + 1) for a, b in (*marks, *(m.span() for m in _linking(self.tag).finditer(plain) if m[0]))}
         words = [*_TOKEN.finditer(self.main)]
+        if (framed := _FRAMED.get(self._short)) and (m := framed.match(plain)):
+            found.add((places[m.start("word")], places[m.end("word") - 1] + 1))
         for fact in self.values:
             if fact.kind == "version" and (before := [w.span() for w in words if w.end() <= fact.start]):
                 found.add(before[-1])  # What stands before its number.
             if fact.operator != "eq" and fact.start:
                 near, at = folded(self.main[:fact.start])
-                found |= {(at[m.start()], fact.start) for pattern, _ in pack.bounds if (m := re.search(rf"(?:{pattern})\s*\Z", near))}
+                found |= {(at[m.start()], fact.start) for pattern in (*(p for p, _ in pack.bounds), *(re.escape(p) for p, _ in pack.comparators)) if (m := re.search(rf"(?:{pattern})\s*\Z", near))}
         often, seldom = Counter(), Counter()
         for word in words:
             plain = key(word[0])

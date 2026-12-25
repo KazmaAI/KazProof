@@ -142,6 +142,7 @@ cause:52614d54ad96c3086d0c0b76  correct  Medium  for docs
   The evidence speaks against these places. Somebody writes a correction.
   kazproof group confirm project.toml cause:52614d54ad96c3086d0c0b76 --reason REASON --actor NAME
   kazproof fix propose project.toml cause:52614d54ad96c3086d0c0b76 --actor NAME
+Without evidence, but with a value, a denial or a duty: 4 statements. kazproof statements --lacking evidence shows them first, with the nearest one that decides
 Standing: 1 contradicted, 4 without evidence, 0 statements waiting for a person, 1 open finding (docs 1), 4 points to review in documents, 1 page read in part
 ```
 
@@ -204,7 +205,7 @@ statements waiting for a person       1
 statements that were not found again  1
 statements that nobody classified     1
 pages read in part                    1
-Statements that agree with a document that decides wait for somebody who confirms it. Use kazproof review accept with --relation same --relation agrees
+Statements that agree with a document that decides wait for somebody who confirms it. kazproof statements --lacking agrees shows both sentences. Confirm them with kazproof review accept and their IDs, or with --relation same if the words are equal
 Incomplete: help handbook.pdf (unrecognized) 1 picture of text in it was not recognized
 Incomplete: help (recognition) recognizing text in pictures needs a permission file with a table [[recognition]], name it with --permissions
 Incomplete: help handbook.pdf page 3 box 60 82 460 142 (unsupported) the text of this picture was not recognized
@@ -238,6 +239,8 @@ occ:e2aa004be56da8dd97ce68e3  unclassified  api/openapi.yaml:9
   no rule recognizes a statement
   Nobody knows yet whether this sentence needs evidence. A person says what it is.
   kazproof review classify project.toml claim:950abb9039749e336ab4d675 --as KIND --reason REASON --actor NAME
+Waiting for somebody who confirms it: 3 statements in agreement with a document that decides. kazproof statements --lacking agrees lists them with both sentences
+Without evidence, but with a value, a denial or a duty: 6 statements. kazproof statements --lacking evidence shows them first, with the nearest one that decides
 Standing: 1 contradicted, 6 without evidence, 3 agreeing with a document that decides, 1 statement waiting for a person, 1 open finding (docs 1, 1 to verify), 1 page read in part
 ```
 
