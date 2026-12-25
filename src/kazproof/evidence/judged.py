@@ -104,8 +104,20 @@ def summed(store: Store, now: Any, old: r.Decision, said: Mapping[str, Mapping[s
     wrong = [why for bad, why in told if bad]
     before_ = {"says": old.verdict, "by": who(old)} if old.basis != BASIS else plain((old.extra or {}).get("rules"))
     return replace(old, rev=old.rev + 1, occurrence=now.occurrence.ref, verdict="contradicted" if wrong else "supported", reason=". ".join(dict.fromkeys(x.rstrip(".") for x in wrong or [why for _, why in told]))[:2000] + ".", method=METHOD, basis=BASIS, role=ROLE, actor=actor or old.actor,
-                   decided_at=at, dependency_key=now.key, breakdown=(), evidence=tuple(e.ref for e in now.records if e.kind == "evidence"), citations=tuple(dict.fromkeys(x for m, p in zip(marks, people) if m and not p for x in m["proof"])),
+                   decided_at=at, dependency_key=now.read, breakdown=(), evidence=tuple(e.ref for e in now.records if e.kind == "evidence"), citations=tuple(dict.fromkeys(x for m, p in zip(marks, people) if m and not p for x in m["proof"])),
                    extra={"rules": before_, "change": "none", "differences": [f.id for f in found], **({ANSWERS: plain(said)} if said else {})}, decision_owner=None)
+
+
+def asks(store: Store, packet: r.Packet, on: bool) -> bool:
+    """Whether a verdict that does not hold any more waits for the judge and not for a person. A judge that is off answers nothing, and whether a sentence that is gone was meant to go only a person knows."""
+    if not on or packet.purpose != "recheck" or packet.status not in ("open", "claimed"):
+        return False
+    idents = [r.split_ref(i)[0] for i in packet.items]
+    answer = next((store.find(i) for i in idents if i.startswith("decision:")), None)
+    if answer is None or answer.basis != BASIS:
+        return False
+    place = store.get(r.split_ref(answer.occurrence)[0])
+    return place.state != "removed" and (place.status == "resolved" or place.method in PAIRED)
 
 
 def among(store: Store, answers: Iterable[r.Decision]) -> list[r.Decision]:
@@ -118,6 +130,6 @@ def here(bindings: Iterable[r.Binding], occurrence: str) -> list[r.Binding]:
     return [b for b in bindings if b.place in (None, occurrence)]
 
 
-def restored(said: r.Decision, head: r.Decision, occurrence: str) -> r.Decision:
-    """The same verdict again, after the judge was off or the documents are as they were."""
-    return replace(said, rev=head.rev + 1, occurrence=occurrence)
+def restored(said: r.Decision, head: r.Decision, occurrence: str, key: str) -> r.Decision:
+    """The same verdict again, after the judge was off or the documents are as they were. `key` stands for what is there now."""
+    return replace(said, rev=head.rev + 1, occurrence=occurrence, dependency_key=key)

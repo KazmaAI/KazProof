@@ -138,7 +138,7 @@ It tells how many are judged and by which agent, what waits, which answers were 
 
 A verdict counts everywhere: in the overview, the review, the corrections, the search and all reports, marked **judged by AI**, with what the rules had said beside it. A finding of a rule that the judge calls no mistake is withdrawn. A mistake that it confirms waits for a correction like any other.
 
-You overrule it with `kazproof review decide`. From then on your answer counts, and the judge is not asked about it again. If the documents or the proof change, a verdict of the judge waits for the judge again, and an answer of yours waits for you.
+You overrule it with `kazproof review decide`. From then on your answer counts, and the judge is not asked about it again. If the documents or the proof change, a verdict of the judge waits for the judge again, and an answer of yours waits for you. A new version of KazProof alone changes nothing in either of them.
 
 ## Switch it off
 

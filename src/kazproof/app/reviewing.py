@@ -80,10 +80,10 @@ class Question:
         return {**self.make(store), "suggestions": self.suggestions, "disputed": self.disputed}
 
 
-def waiting_rows(store: Store, worker: Callable[[], Assessor]) -> list[dict[str, Any]]:
+def waiting_rows(store: Store, worker: Callable[[], Assessor], judge: bool) -> list[dict[str, Any]]:
     """Everything that waits for a person, in the order in which it is shown."""
     store = quick(store)
-    return [x.row(store) for x in questions(store, worker)]
+    return [x.row(store) for x in questions(store, worker, judge)]
 
 
 def _pair(store: Store, item: r.Comparison) -> dict[str, Any]:
@@ -98,11 +98,13 @@ def row_of(store: Any, ident: str) -> dict[str, Any]:
     return {**_pair(store, store.get(ident)), "suggestions": [], "disputed": False}
 
 
-def questions(store: Store, worker: Callable[[], Assessor]) -> list[Question]:
-    """The same with only what is needed to count and to sort it. `worker` is only needed if models suggested something."""
+def questions(store: Store, worker: Callable[[], Assessor], judge: bool) -> list[Question]:
+    """The same with only what is needed to count and to sort it. `worker` is only needed if models suggested something. With the `judge` on, its own verdicts wait for the judge if they do not hold any more."""
     store, rows = quick(store), []
     for packets in waiting(store).values():
         for packet in packets:
+            if judged.asks(store, packet, judge):
+                continue
             items = dict.fromkeys(packet.items)
             occurrence = store.get(next(r.split_ref(i)[0] for i in items if i.startswith("occ:")))
             decision = next((store.get(i) for i in items if i.startswith("decision:")), None)
@@ -144,7 +146,7 @@ def questions(store: Store, worker: Callable[[], Assessor]) -> list[Question]:
 def queue(config: Path, *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     with open_store(project) as store:
-        rows = waiting_rows(store, lambda: assessor(store, project, moment_of(project, None, clock)))
+        rows = waiting_rows(store, lambda: assessor(store, project, moment_of(project, None, clock)), project.judge)
     kinds = {k: [x for x in rows if x["kind"] == k] for k in KINDS}
     lines = [f"{count(len(kinds['recheck']) + len(kinds['undecided']), 'statement')} waiting for a person"]
     hidden = 0
@@ -200,10 +202,10 @@ def answered(store: Store, item: Assessment, verdict: str, reason: str, actor: s
         raise Conflict(f"{item.occurrence.id} has no answer with parts that somebody could confirm. Say supported, contradicted or insufficient")
     rule = item.ruling.verdict if item.ruling and item.claim.predicate else None
     superseded = item.decision.supersedes if item.decision else None
-    extra = {**({"rule": rule} if rule and rule != verdict else {}), **({"suggested": proposal.ref, "model": proposal.served_as, "simulated": proposal.simulated} if proposal else {}), **({ANSWERS: said} if verdict == "supported" and (said := said_of(prior)) else {})}
+    extra = {**({"rule": rule} if rule and rule != verdict else {}), **({"suggested": proposal.ref, "model": proposal.served_as, "simulated": proposal.simulated} if proposal else {}), **({ANSWERS: said} if (said := said_of(prior)) else {})}
     return r.Decision(id=ident, rev=prior.rev + 1 if prior else 1, project=store.project, occurrence=item.occurrence.ref, question=item.question,
                       verdict=verdict, reason=reason, method="review", actor=actor, role="reviewer", decided_at=now, evidence=evidence, basis="reviewed", breakdown=parts,
-                      supersedes=superseded, dependency_key=item.key, expires_at=item.ruling.expires_at if item.ruling else None,
+                      supersedes=superseded, dependency_key=item.read, expires_at=item.ruling.expires_at if item.ruling else None,
                       decision_owner=item.ruling.owner if item.ruling else None, extra=extra or None)
 
 
@@ -225,7 +227,7 @@ def pointed(store: Store, worker: Assessor, item: Assessment, keys: Iterable[str
     if (left := again.ruling.verdict) != "supported" and (summed := judged.summed(store, again, prior, said, now)) is not None:
         return again, summed
     if left != "supported":  # What a rule still finds decides about the pages, and not the word of this person.
-        decision = replace(decision, verdict=left, reason=again.ruling.reason, method="structured", actor="kazproof", role="rule", basis="verified", breakdown=again.ruling.breakdown)
+        decision = replace(decision, verdict=left, reason=again.ruling.reason, method="structured", actor="kazproof", role="rule", basis="verified", breakdown=again.ruling.breakdown, dependency_key=again.key)
     return again, replace(decision, extra={**{k: v for k, v in (plain(decision.extra) or {}).items() if k != "rule"}, ANSWERS: said})
 
 

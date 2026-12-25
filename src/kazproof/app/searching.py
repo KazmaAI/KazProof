@@ -209,14 +209,15 @@ def entries(store: Any, worker: Any, judge: bool = True) -> list[Entry]:
             known[ident] = store.traced(lambda: _sort(store, _finding(store, store.get(ident), today, judge), judge))
     found = [known[ident][1] for ident in every]
     found.sort(key=lambda x: (x["doubted"], r.SEVERITIES.index(x["severity"]), r.OWNERS.index(x["owner"]), x["place"], x["id"]))
-    questions = [(ident, item) for ident, item in upcoming.queue(store, worker)]
+    questions = [(ident, item) for ident, item in upcoming.queue(store, worker, judge)]
     waiting = {ident for ident, _ in questions} | {reviewing.decision_id(x.occurrence, x.question) for _, x in questions if x.kind == "recheck" and x.question}
     pairs = store.memory(f"pairs {judge}")
     for ident, x in questions:
         if x.kind == "comparison" and ident not in pairs:
             pairs[ident] = _apart(store, ident, x, judge)
     asked = [pairs[ident][1] if x.kind == "comparison" else _whole(_sort(store, _question(store, ident, x.row(store), today), judge)) for ident, x in questions]
-    said = sorted(_answered(store, waiting, today), key=lambda x: (_moment(store, x["id"]), x["at"], x["id"]), reverse=True)  # Times are whole seconds, and two people can answer in one of them.
+    again = {r.split_ref(i)[0]: p.reason for status in ("open", "claimed") for p in store.heads("packet", status=status) if judged.asks(store, p, judge) for i in p.items if i.startswith("decision:")}
+    said = sorted(({**x, "again": again.get(x["id"], "")} for x in _answered(store, waiting, today)), key=lambda x: (_moment(store, x["id"]), x["at"], x["id"]), reverse=True)  # Times are whole seconds, and two people can answer in one of them.
     return [*sorted((*map(_whole, found), *asked), key=lambda x: (STATES.index(x.state), upcoming.STAGES.index(x.stage))), *(_whole(_sort(store, x, judge)) for x in said)]
 
 
@@ -226,7 +227,7 @@ def _values(item: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
             "source": tuple(dict.fromkeys(x.partition("/")[0] for x in item["documents"])), "document": tuple(item["documents"]), "language": (item["language"],), "judged": item["marks"]}
 
 
-def _marks(store: Any, ident: str, kind: str, last: str | None, doubted: bool, state: str, judge: bool, relation: str | None) -> tuple[str | None, tuple[str, ...]]:
+def _marks(store: Any, ident: str, kind: str, last: str | None, doubted: bool, state: str, judge: bool, relation: str | None, again: bool = False) -> tuple[str | None, tuple[str, ...]]:
     """Who said this last: `ai`, `person`, or `rules` as long as the judge or a person still has to look. Nothing if the judge is off and only a rule spoke. Then the values of the filter."""
     who, marks = last if last in (judged.AI, judged.PERSON) else judged.AI if kind == "comparison" and store.get(ident).role == judged.ROLE else None, []
     if who is None and judge and state == STATES[0] and (doubted or kind in ASKED):
@@ -237,12 +238,12 @@ def _marks(store: Any, ident: str, kind: str, last: str | None, doubted: bool, s
         if kind == "finding" and not (said.extra or {}).get(judged.MARKED):
             answer = next((d for d in map(store.get, said.decisions) if d.basis == judged.BASIS), None)
             before = judged.before(store, answer)["says"] if answer else ""
-        marks = [*(["disagree"] if judged.opposed(before, verdict) else []), *(["nothing"] if verdict == "insufficient" else [])]
+        marks = [*(["waiting"] if again else []), *(["disagree"] if judged.opposed(before, verdict) else []), *(["nothing"] if verdict == "insufficient" else [])]
     return who, ({judged.RULES: "waiting"}.get(who, who), *marks) if who else ()
 
 
 def _sort(store: Any, item: dict[str, Any], judge: bool) -> dict[str, Any]:
-    who, marks = _marks(store, item["id"], item["kind"], item["judged"], item["doubted"], item["state"], judge, item.get("relation"))
+    who, marks = _marks(store, item["id"], item["kind"], item["judged"], item["doubted"], item["state"], judge, item.get("relation"), bool(item.get("again")))
     return {**item, "who": who, "marks": marks}
 
 
@@ -315,4 +316,4 @@ def search(config: Path, *, kinds: Iterable[str] = (), severities: Iterable[str]
 def _told(item: Mapping[str, Any]) -> list[str]:
     short = lambda x: " ".join(x.split())[:160]  # noqa: E731
     grave, more = f"  {item['severity']}" if item["severity"] else "", f" and {count(item['places'] - 1, 'more place')}" if item["places"] > 1 else ""
-    return ["", f"{item['id']}  {item['relation'] or item['kind']}{grave}  {item['status']}{'  judged by AI' if item['judged'] == judged.AI else '  found by rules, not judged yet' if item['doubted'] else ''}", f"  {short(item['text'])}", f"  {item['place']}{more}", *([f"  {item['number']} of the earlier audit. {TOLD[item['became']]}"] if item["number"] else [f"  {TOLD[item['became']]}"] if item["became"] else []), *([f"  against {item['against']['place']}" + (f"  “{short(item['against']['text'])}”" if item["against"]["text"] else "")] if item["against"] else [])]
+    return ["", f"{item['id']}  {item['relation'] or item['kind']}{grave}  {item['status']}{('  judged by AI' + (', and the judge has to look again' if item.get('again') else '')) if item['judged'] == judged.AI else '  found by rules, not judged yet' if item['doubted'] else ''}", f"  {short(item['text'])}", f"  {item['place']}{more}", *([f"  {item['number']} of the earlier audit. {TOLD[item['became']]}"] if item["number"] else [f"  {TOLD[item['became']]}"] if item["became"] else []), *([f"  against {item['against']['place']}" + (f"  “{short(item['against']['text'])}”" if item["against"]["text"] else "")] if item["against"] else [])]

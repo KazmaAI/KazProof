@@ -237,19 +237,19 @@ def row_commands(row: dict[str, Any], ident: str, config: str) -> list[str]:
     return commands_for(_told_as(row), config, id=ident, occurrence=row["occurrence"], claim=row["claim"], question=row["question"] or "")
 
 
-def queue(store: Store, worker: Assessor) -> Iterator[tuple[str, reviewing.Question]]:
+def queue(store: Store, worker: Assessor | None, judge: bool) -> Iterator[tuple[str, reviewing.Question]]:
     """Each question for a person with its ID, in the order of `STAGES`."""
-    for item in _grouped(store, reviewing.questions(store, lambda: worker)):
+    for item in _grouped(store, reviewing.questions(store, lambda: worker, judge)):
         yield item.packet or item.comparison or (reviewing.decision_id(item.occurrence, item.question) if item.question else item.occurrence), item
 
 
-def queue_rows(store: Store, worker: Assessor) -> Iterator[tuple[str, dict[str, Any]]]:
+def queue_rows(store: Store, worker: Assessor | None, judge: bool) -> Iterator[tuple[str, dict[str, Any]]]:
     store = quick(store)
-    return ((ident, item.row(store)) for ident, item in queue(store, worker))
+    return ((ident, item.row(store)) for ident, item in queue(store, worker, judge))
 
 
 def _queue(store: Store, worker: Assessor, config: str) -> list[Piece]:
-    return [Piece(ident, item.kind, item.stage, lambda item=item, ident=ident: _waiting(store, worker, item.row(store), ident, config)) for ident, item in queue(store, worker)]
+    return [Piece(ident, item.kind, item.stage, lambda item=item, ident=ident: _waiting(store, worker, item.row(store), ident, config)) for ident, item in queue(store, worker, worker.judge)]
 
 
 def stale(store: Store, project: Project, basis: Mapping[str, Any]) -> list[str]:

@@ -163,6 +163,7 @@
  "approve.standing.superseded": "Replaced by a later one",
  "approve.standing.revoked": "Taken back",
  "approve.question.recheck": "Answers to confirm again",
+ "approve.question.rejudge": "Answers of the AI to judge again",
  "approve.question.undecided": "No rule can decide",
  "approve.question.insufficient": "Not proven",
  "approve.question.partial": "Compared only in part",

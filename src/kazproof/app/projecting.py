@@ -288,7 +288,7 @@ class Projection:
             if place is None:
                 yield v.Open(kind="recheck", id=packet.id, spot=v.Spot(source=sorted(self.frame.basis["snapshots"])[0], path=""), text="", reason=packet.reason, rests_on=tuple(sorted(s.name for s in self.sources.values())))
             else:
-                yield self._about("recheck", place, packet.id, packet.reason, answer, more=more)
+                yield self._about("rejudge" if judged.asks(self.store, packet, bool(self.frame.basis.get("judge"))) else "recheck", place, packet.id, packet.reason, answer, more=more)
 
     def _answers(self) -> Iterator[v.Open]:
         for ident in sorted(self.current):

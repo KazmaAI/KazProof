@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
@@ -111,11 +111,47 @@ def _contrast(item: Difference) -> r.Contrast:
     return r.Contrast(aspect=item.aspect, governing=item.governing[:400], other=item.other[:400])
 
 
-def _record(project: Project, rule: Rule | None, relation: Relation, claims: dict[str, r.Claim], known: r.Comparison | None) -> r.Comparison:
-    """An answer holds until one of the statements says something else or the relation changes. An accepted pair is judged by the evaluation from then on."""
-    governing, other, also = (p.id if p else None for p in (relation.governing, relation.other, relation.also))
+def _said(claim: r.Claim) -> list[Any]:
     # The dates of an edition are left out, so that an answer also holds for the next edition with the same sentence.
-    said = [[c.text, *(plain(getattr(c, n)) for n in r.MATERIAL if n != "scope"), plain(c.scope.dims)] if (c := claims.get(i)) else None for i in (governing, other, also)]
+    return [claim.text, *(plain(getattr(claim, n)) for n in r.MATERIAL if n != "scope"), plain(claim.scope.dims)]
+
+
+def _same_words(store: Store, seen: Captures, known: r.Comparison, claims: Mapping[str, r.Claim]) -> bool:
+    """Whether nobody changed the statements of an answered pair, although another version of kazproof reads something else in them."""
+    event = store.order(known.ref)
+    for ident in filter(None, (known.governing, known.other, known.also)):
+        then, now = store.until(ident, event), claims.get(ident)
+        if then is None or now is None or (claim := store.get(then.claim)).text != now.text or plain(claim.scope.dims) != plain(now.scope.dims):
+            return False
+        if claim.context != now.context and not _same_file(seen, then):
+            return False
+    return True
+
+
+def _same_file(seen: Captures, then: r.Occurrence) -> bool:
+    path = then.locator.path or then.path
+    before, after = (view.entry(path) if view is not None else None for view in (seen.then(then), seen.now(then.source)))
+    return before is not None and after is not None and before.blob == after.blob
+
+
+def _answer(known: r.Comparison, new: r.Comparison, updated: bool) -> str:
+    """What the answer about the relation of then says about the one of now, or nothing. `updated` allows another word of kazproof for how two sentences agree or differ. The same version changes it only if a date or an edition did.
+
+    The judge says whether the sentences agree. If kazproof held them for equal then and does not any more, the same answer accepts what it dismissed, and the other way round."""
+    if updated and known.relation in PAIRED and new.relation in PAIRED and "upcoming" not in (known.relation, new.relation):
+        if (known.relation in AGREES) == (new.relation in AGREES):
+            return known.status
+        if known.role is None or known.status == "open":
+            return ""  # Whether a person meant that they agree, only that person knows.
+        return "accepted" if known.status == "dismissed" and known.reason.partition(": ")[0] in ("supported", "contradicted", "conflict") else "dismissed"
+    same = known.relation == new.relation and known.also == new.also and known.since == new.since and (known.relation not in FIGURES or known.differences == new.differences)
+    return known.status if same else ""
+
+
+def _record(project: Project, rule: Rule | None, relation: Relation, claims: dict[str, r.Claim], known: r.Comparison | None, same: Callable[[r.Comparison, r.Comparison], str] = lambda known, new: "") -> r.Comparison:
+    """An answer holds until one of the statements says something else or the relation changes. An accepted pair is judged by the evaluation from then on. `same` gives the answer again if only kazproof reads something else."""
+    governing, other, also = (p.id if p else None for p in (relation.governing, relation.other, relation.also))
+    said = [_said(c) if (c := claims.get(i)) else None for i in (governing, other, also)]
     since = relation.since if relation.kind == "upcoming" else None
     detail = relation.differences[0].other if relation.kind == "missing" else [plain(d) for d in map(_contrast, relation.differences)] if relation.kind in FIGURES else None
     question = rule.question if rule else "measurement" if relation.kind == "basis" or detail and relation.differences[0].aspect == "age" else "publication"
@@ -126,11 +162,19 @@ def _record(project: Project, rule: Rule | None, relation: Relation, claims: dic
         return new
     if known.status == "accepted" and known.role is None or known.key == new.key:
         return replace(new, status=known.status, actor=known.actor, reason=known.reason, role=known.role)
+    if (known.role is not None or known.status == "dismissed") and (known.governing, known.other) == (governing, other) and (status := same(known, new)):
+        return replace(new, status=status, actor=known.actor, reason=known.reason, role=known.role)
     if known.role is not None:  # The judge saw other words.
         return new
     if known.status == "dismissed":
         return replace(new, reason=f"{known.actor} dismissed an earlier version: {known.reason}")
     return new
+
+
+def _elsewhere(store: Store, versions: list[tuple[int, str]], item: r.Comparison, engine: str) -> bool:
+    """Whether another version of the comparison had found what this answer is about."""
+    event = store.order(item.ref)
+    return next((name for at, name in reversed(versions) if at <= event), engine) != engine
 
 
 def _removed(store: Store, item: r.Comparison) -> bool:
@@ -299,6 +343,7 @@ def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compa
     known = {c.id: c for c in store.heads("comparison")}
     answered = {(c.rule, c.other, c.key): c for c in known.values() if c.status in ("accepted", "dismissed") and c.role is None}
     pending: dict[str, r.Comparison] = {}
+    seen, versions = Captures(store), [(x.stats.get("event") or store.event_at(x.finished_at), x.stats["engine"]) for x in store.runs("compare") if x.status == "completed" and x.stats and "engine" in x.stats]
     carried: list[r.Comparison] = []
     applied = [(rule, *_apply(rule, pages, result, moment)) for rule in governed(store, project)]
     paired = {frozenset(p.id for p in (x.governing, x.other) if p) for _, found, _ in applied for x in found}
@@ -306,7 +351,7 @@ def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compa
     for rule, found in (*((rule, found) for rule, found, _ in applied), (None, alone)):
         for relation in each(found, "Noting the differences"):
             name = _name(rule, relation)
-            item = _record(project, rule, relation, pages.claims, known.get(name))
+            item = _record(project, rule, relation, pages.claims, known.get(name), lambda x, new: _answer(x, new, _elsewhere(store, versions, x, str(basis["engine"]))) if _same_words(store, seen, x, pages.claims) else "")
             if item.status == "open" and (before := answered.get((item.rule, item.other, item.key))):
                 item = replace(item, status=before.status, role=None, actor=before.actor, reason=before.reason)
                 carried += [item] if item.status == "accepted" else []
@@ -314,6 +359,8 @@ def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compa
     result.aside = _aside(store, project, moment)
     result.duplicates = [[p.id for p in group] for group in duplicates(p for name in sorted(pages.known) for p in pages.known[name])]
     for item in known.values():  # An answer outlives a pair that is only out of sight, such as while a page is a draft.
+        if item.id not in pending and item.status == "open" and item.role is not None and not _removed(store, item) and _elsewhere(store, versions, item, str(basis["engine"])) and _same_words(store, seen, item, pages.claims):
+            continue  # The judge confirmed it. That another version does not see it any more is no reason to forget that.
         if item.id not in pending and item.status != "closed" and (item.status == "open" or _removed(store, item)):
             pending[item.id] = replace(item, status="closed")
     records = [pending[i] for i in sorted(pending)]
@@ -325,7 +372,7 @@ def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compa
                     result.changed.append(saved)
     _linked(store, carried, actor)
     until = min(filter(None, (next_boundary((p.scope for passages in pages.known.values() for p in passages), moment), passing)), default=None)
-    run.finish("completed", {**basis, "captures": _captures(store, pages.followed), "moment": moment, "until": until, **{n: getattr(result, n) for n in SAVED}})
+    run.finish("completed", {**basis, "captures": _captures(store, pages.followed), "moment": moment, "until": until, "event": store.last_event()[0], **{n: getattr(result, n) for n in SAVED}})
     return result
 
 

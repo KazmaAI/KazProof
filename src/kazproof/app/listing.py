@@ -205,7 +205,7 @@ def _waiting(store: Store, project: Project) -> Open:
     known = store.memory(f"points {project.judge}")
     kinds = Counter(kind for _, kind, _ in upcoming.cause_rows(store))
     points = [replace(point(store, f, project.judge), stage=upcoming.finding_stage(store, store.today, f), decides=_decides(store, f)) for status in r.STATUSES if status not in (*r.IDLE, "deferred") for f in map(store.get, store.lookup("status", status, kind="finding"))]
-    for ident, item in upcoming.queue(store, assessor(store, project, moment_of(store) or utc_text(project.as_of))):
+    for ident, item in upcoming.queue(store, assessor(store, project, moment_of(store) or utc_text(project.as_of)), project.judge):
         kinds[item.kind] += 1
         if item.kind == "comparison":
             if ident not in known:

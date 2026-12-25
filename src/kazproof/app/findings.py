@@ -123,7 +123,7 @@ def _owner(store: Store, item: Assessment, found: r.Finding | None) -> tuple[str
 def beside(store: Store, item: Assessment) -> Iterator[Assessment]:
     """What else was decided about a statement. A new answer about the policy can change who has to act on it."""
     for question in ("behavior", "measurement"):
-        if (decision := store.find(decision_id(item.occurrence.id, question))) is not None:
+        if question != item.question and (decision := store.find(decision_id(item.occurrence.id, question))) is not None:
             yield Assessment(item.occurrence, item.claim, question, decision, "fresh", records=[store.get(e) for e in decision.evidence])
 
 
@@ -158,8 +158,11 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
         if owner != (chosen := _said(found).get("owner", owner)):
             owner, remark, duty = chosen, "", False
         actual = decision.reason + remark
-        if found is not None and (found.extra or {}).get("key") == decision.dependency_key and found.status == "accepted":
-            return None  # Nothing is new.
+        if found is not None and found.status == "accepted":
+            if (known := (found.extra or {}).get("key")) == decision.dependency_key:
+                return None  # Nothing is new.
+            if item.unchanged(known):  # Only kazproof is new. What a person accepted stays accepted.
+                return replace(found, extra={**plain(found.extra), "key": decision.dependency_key})
         kind = "conflict" if decision.verdict == "conflict" else "contradiction"
         severity = extra.get("severity") if extra.get("severity") in SEVERITIES else "Medium"
         rated = (decision.extra or {}).get("severity") if decision.basis == judged.BASIS else None  # The judge read the page, so its word counts more than what a rule had taken.
@@ -240,7 +243,7 @@ def _taken_over(store: Store, item: Assessment, found: r.Finding, now: Mapping[s
     if item.state != "gone" and decision.verdict in WRONG:
         if decision.method == "carried" and found.status in WAITS:
             return found  # The earlier audit said it already.
-        said, opens = extra.get("actual"), found.status not in WAITS and (found.status != "accepted" or extra.get("key", decision.dependency_key) != decision.dependency_key)
+        said, opens = extra.get("actual"), found.status not in WAITS and (found.status != "accepted" or (known := extra.get("key", decision.dependency_key)) != decision.dependency_key and not item.unchanged(known))
         words = decision.reason + (f" The earlier audit said: {said}" if said and said != decision.reason else "")
         return replace(found, status="open" if opens else found.status, reason="The evidence contradicts the statement again." if opens else found.reason, actual=words,
                        suggested_fix="" if _outdated(item, found.suggested_fix) else found.suggested_fix, extra={**extra, "key": decision.dependency_key})
@@ -279,7 +282,7 @@ def findings_for(store: Store, items: Iterable[Assessment]) -> list[r.Finding]:
             result[ident] = _joined(store, result.get(ident) or store.find(ident), item, name, members)
         for found in store.referrers(item.decision.id, kind="finding", role="decisions"):
             listed = result.get(found.id, found)
-            if found.id not in groups and _members(listed) is not None and item.decision.id in listed.decisions and not _blind(item, listed):
+            if found.id not in groups and _members(listed) is not None and item.decision.id in listed.decisions and not _blind(item, listed) and not _confirmed(store, listed, item):
                 result[found.id] = _left(store, listed, item)
     return [timed(f) for f in result.values()]
 
@@ -352,7 +355,7 @@ def _stands(mark: Mapping[str, Any], item: Assessment, members: Mapping[str, lis
     if any(set(keys) - set(mark["members"].get(ident, ())) for ident, keys in members.items()):
         return False
     now = {e.id: e.content_digest or e.status for e in item.records if e.kind == "evidence"}
-    return mark["decision"] != item.decision.id or all(now.get(i) == x for i, x in mark["evidence"].items())
+    return mark["decision"] != item.decision.id or all(now.get(i) == x or item.says(i, x) for i, x in mark["evidence"].items())
 
 
 def unmarked(found: r.Finding, mark: Mapping[str, Any]) -> dict[str, Any]:
@@ -388,6 +391,19 @@ def _left(store: Store, found: r.Finding, item: Assessment) -> r.Finding:
     right = granted(said, keys)
     reason = item.decision.reason if item.decision.method == WITHDRAWN else "A person decided that the page is right." if item.decision.method == "review" or right else f"Judged by AI: the page is right. {item.decision.reason}" if item.decision.method == judged.METHOD else "The page no longer has this difference."
     return replace(found, status=_without(item.decision) if item.decision.method == WITHDRAWN else "awaiting_verification", reason=reason)
+
+
+def _confirmed(store: Store, found: r.Finding, item: Assessment) -> bool:
+    """Whether the judge or a person said that the difference is there, and only another version of kazproof does not see it."""
+    extra = found.extra or {}
+    if found.status in (*r.IDLE, "awaiting_verification", "open") and not (found.status == "open" and judged.MARKED in extra) or item.decision.method == WITHDRAWN or item.decision.method in judged.SPOKEN and item.decision.verdict not in WRONG:
+        return False
+    first, mark = found, extra.get(judged.MARKED)
+    for before in reversed(store.history(found.id)):  # A later evaluation can have written it again.
+        if (before.status, (before.extra or {}).get(judged.MARKED)) != (found.status, mark):
+            break
+        first = before
+    return item.reread(store.order(first.ref))
 
 
 def _blind(item: Assessment, found: r.Finding) -> bool:

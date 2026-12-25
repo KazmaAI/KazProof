@@ -646,7 +646,7 @@ A claim is identified by its text, context and scope. The same sentence under an
 
 A page with a `document_id`, `doc_id` or `policy_id` is a controlled document. So is one with an `id` and a date or `supersedes`. Its `version` then counts its editions and says nothing about a version of the product. A later edition in the same source ends the earlier one on its effective date, or at once if neither names a date. Statements of the earlier edition carry that date in `ended`.
 
-Statements of a source with the role `obligation` are evidence for others. They are listed and compared. Those that name a command or option are also checked against the product, as [duties](AUDIT.md#duties-of-the-product). The others need no evidence. Neither do statements on archived pages, drafts and earlier editions. `standing.set_aside` counts those.
+Statements of a source with the role `obligation` are evidence for others. They are listed and compared. Those that name a command or option are also checked against the product, as [duties](AUDIT.md#duties-of-the-product). The others need no evidence. Neither do statements on archived pages, drafts and earlier editions. `standing.set_aside` counts those. `standing.review` counts the answers that a person has to confirm again, and `standing.again` the verdicts that the judge has to give again.
 
 The others without an answer are counted by what is known of them. `standing.unlinked` counts statements that nobody named evidence for and that no document that decides was found to speak of. `stated` counts those of them that give a value, deny something or name a duty or a limit. `agreeing` counts those that say the same as a document that decides. KazProof can be wrong about that, so they wait for somebody who compares both sentences: `kazproof review accept` confirms the pairs whose IDs are named, and with `--relation same` all pairs with exactly the same words. `differing` counts those that differ from it, and each of them is one of the `comparisons` too. All three keep a check incomplete. `kazproof statements --lacking evidence` and `--lacking agrees` list the first two, the second one with the statement that decides in `agrees_with`. Its `comparison` is the ID to confirm, `seen` the same with its revision for `--seen`, and its `relation` is `same` if both have exactly the same words. `pieces` holds each sentence in parts with its numbers marked. If somebody confirmed the pair after the last check, `agrees_with.confirmed` is true, and `confirmed` counts those in the whole list. `same` counts the pairs with the same words that nobody confirmed yet. One answer for many leaves out a statement from which another document that decides differs.
 
@@ -800,7 +800,7 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 
 Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lost answers, exceptions that are over while the page is still wrong and new entries about documents, 3 for incomplete input, which outweighs 1. An interrupted run is continued with `kazproof resume CONFIG`, which uses the same snapshots and time.
 
-`kazproof review list` shows what waits for a person: `recheck` (evidence of a reviewed or imported answer changed), `undecided` (no rule can decide it), `comparison`, `uncertain` (rules could not compare a version or page completely) and `unclassified`. `review decide` records an answer with its reason and the person who gave it.
+`kazproof review list` shows what waits for a person: `recheck` (evidence of a reviewed or imported answer changed, or of a verdict of the judge while it is off), `undecided` (no rule can decide it), `comparison`, `uncertain` (rules could not compare a version or page completely) and `unclassified`. `review decide` records an answer with its reason and the person who gave it.
 
 `review triage` and `review withdraw` return the changed `findings` or the IDs in `withdrawn`. Values that a person decided are kept in `extra.decided`, the end of an exception in `extra.until`. The effects are explained under [findings](AUDIT.md#findings).
 
@@ -1172,6 +1172,7 @@ The workspace keeps the content of a correction as one file, `kazproof-fix` sche
 | `kind` in `open` | Meaning |
 | --- | --- |
 | `recheck` | Evidence of a reviewed or imported answer changed |
+| `rejudge` | Evidence of a verdict by an AI changed, and the judge is on. The judge looks again |
 | `undecided`, `insufficient`, `partial` | No rule can decide it, evidence is missing, or only a part was compared |
 | `comparison` | A difference between documents waits for an answer |
 | `agrees` | A document that decides says the same as a statement, and nobody confirmed that both speak of the same thing |

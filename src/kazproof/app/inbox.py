@@ -77,7 +77,7 @@ def _began(store: Store, ident: str, row: dict[str, Any]) -> str:
 
 
 def _questions(store: Store, worker: Assessor, config: str) -> Iterator[Task]:
-    for ident, row in upcoming.queue_rows(store, worker):
+    for ident, row in upcoming.queue_rows(store, worker, worker.judge):
         occurrence = store.get(row["occurrence"])
         yield Task(ident, row["kind"], REVIEW, _owners(store, (occurrence.source,), REVIEW), None, row["text"], occurrence.language, row["place"], 1, row["question"], None, None, _began(store, ident, row), tuple(upcoming.row_commands(row, ident, config)), upcoming.row_stage(row))
 
