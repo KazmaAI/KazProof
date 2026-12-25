@@ -595,6 +595,19 @@ class FreshSentenceTests(unittest.TestCase):
         self.assertEqual([x.kind for x in match(page("# Prices of the sauna\n\nIt costs $5."), page("# Sauna\n\nIt costs $5.", source="help")[-1:], NOW).relations if x.other], ["same"])
         self.assertEqual([x.kind for x in match(page("# House rules\n\nDogs are not allowed."), page("# Your room\n\nDogs are not allowed.", source="help")[-1:], NOW).relations if x.other], ["same"])
 
+    def test_a_noun_inside_of_a_bound_names_its_thing(self):
+        """`يجب ألا يزيد وزن الحقيبة على` holds what is weighed."""
+        rule = "يجب ألا يزيد وزن الحقيبة في الحافلة على 20 كيلوغرامًا."
+        for text, kinds in ((rule.replace("الحقيبة", "الدراجة"), ("unclear", "similar")), (rule.replace("الحافلة", "العبّارة").replace("20", "30"), ("unclear",)), (rule.replace("20", "30"), ("conflict",)), ("في الحافلة يجب ألا يزيد وزن الحقيبة على 20 كيلوغرامًا.", ("agrees",))):
+            with self.subTest(text):
+                self.assertIn(relate(one(rule, tag="ar"), one(text, source="help", tag="ar"), 0.8).kind, kinds)
+        self.assertEqual(peers([one(rule, tag="ar", path="a.md"), one(rule.replace("الحافلة", "العبّارة").replace("20", "30"), tag="ar", path="b.md")], NOW), [])
+
+    def test_a_list_and_what_introduces_it(self):
+        for text, tag in (("هناك علاجات لا تُدفع تكاليفها إلا إذا وافقت الشركة عليها، وأكثرها شيوعًا:\n\n- العلاج الطبيعي\n- التصوير في المستشفى\n", "ar"), ("Not every treatment is paid for. The most usual ones are not allowed:\n\n- a massage\n- a cure\n", "en")):
+            with self.subTest(text):
+                self.assertEqual(peers(page(text, tag=tag), NOW), [])
+
     def test_a_day_of_its_own_is_an_exception(self):
         """The hours of Sunday beside those of the shop. A rule for every day names Sunday as well."""
         for rule, text, kind in (("The shop is open from 8:00 to 20:00.", "On Sunday the shop is open from 10:00 to 14:00.", "unclear"), ("The shop is open every day from 8:00 to 20:00.", "On Sunday the shop is open from 10:00 to 14:00.", "conflict"), ("The shop is open from 8:00 to 20:00.", "The shop is open from 10:00 to 14:00.", "conflict"),

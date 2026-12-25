@@ -391,7 +391,10 @@ class Passage:
                 found.add(before[-1])  # What stands before its number.
             if fact.operator != "eq" and fact.start:
                 near, at = folded(self.main[:fact.start])
-                found |= {(at[m.start()], fact.start) for pattern in (*(p for p, _ in pack.bounds), *(re.escape(p) for p, _ in pack.comparators)) if (m := re.search(rf"(?:{pattern})\s*\Z", near))}
+                for pattern in (*(p for p, _ in pack.bounds), *(re.escape(p) for p, _ in pack.comparators)):
+                    if m := re.search(rf"(?:{pattern})\s*\Z", near):  # `ألا يزيد وزن الحقيبة على` holds a noun. A word that the bound does without says something of its own.
+                        parts = [*re.finditer(r"\S+", m[0])]
+                        found |= {(at[m.start() + x.start()], at[m.start() + x.end() - 1] + 1) for x in parts if len(parts) == 1 or not re.fullmatch(rf"(?:{pattern})\s*", squash(m[0][:x.start()] + m[0][x.end():]))}
         often, seldom = Counter(), Counter()
         for word in words:
             plain = key(word[0])

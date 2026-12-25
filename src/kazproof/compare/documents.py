@@ -988,6 +988,8 @@ def _disagree(first: Passage, second: Passage, score: float, series: Series) -> 
     """Two statements of equal standing that cannot both be right. Fewer words in common need more signs that both measure the same thing, and what each of them names alone is told."""
     if _bare(first) or _bare(second) or _past(first) != _past(second):  # What was so once can differ from what is so now.
         return None
+    if first.at[:2] == second.at[:2] and (first.text.startswith(second.text) or second.text.startswith(first.text)):
+        return None  # What introduces a list, and its first item.
     if first.values and second.values and (days := _days(first)) and (others := _days(second)) and days.isdisjoint(others):
         return None  # The hours of Saturday and those of the week.
     if first.values and second.values and (_day_apart(first, second) or _day_apart(second, first)):
