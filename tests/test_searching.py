@@ -410,7 +410,7 @@ class NamedTests(DeskCase):
 
     def setUp(self):
         super().setUp()
-        self.place = self.show(self.of("unclassified"))["place"]
+        self.place = next(x["occurrence"] for x in self.result("statements", self.config, "--limit", "50")["statements"] if x["text"] == EN)
         self.word = lambda *texts: docx("".join(par(run(x)) for x in texts))
         self.summer = ("Summer", self.SAID, "The desk is open.", "Winter", self.SAID)
 
@@ -435,11 +435,15 @@ class NamedTests(DeskCase):
         self.link("rules.docx", "--quote", self.SAID, "--at", "word/document.xml /body/p[2]")
         self.read("rules.docx", self.word("News", *self.summer))
         self.assertEqual(self.named(), [(self.SAID, "p[3]")])
+        shown = self.show(self.place)
+        self.assertEqual([x["place"] for x in shown["links"]], ["product/rules.docx word/document.xml /body/p[3]"])  # Its name of today, or a reader opens another place.
+        self.assertIn("/body/p[3]", shown["outlook"][0]["reason"])
         self.say("unlink", self.place)
         self.read("list.md", "# List\n\nKeep 48 hours.\n\nPay 10 hours.\n")
         self.link("list.md", "--lines", "5-5")
         self.read("list.md", "# List\n\nNew.\n\nKeep 48 hours.\n\nPay 10 hours.\n")
         self.assertEqual(self.named(), [("Pay 10 hours.", ":7")])
+        self.assertEqual([x["place"] for x in self.show(self.place)["links"]], ["product/list.md:7"])
 
     def test_two_sections_that_changed_places(self):
         """Both hold the same words. A person has to look then, and no rule guesses."""

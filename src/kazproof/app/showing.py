@@ -223,7 +223,12 @@ class Desk:
         self._linked(piece, claim)
         return piece
 
-    def _named(self, selector: r.Selector) -> str:
+    def _named(self, selector: r.Selector, found: r.Evidence | None = None) -> str:
+        """The place as it is called now. If it is gone, as it was called when somebody named it."""
+        at = found.locator if found is not None and (selector.at or selector.form == "lines") else None
+        if at is not None and at.path and at.start_line:
+            source = selector.source.partition(":")[2]
+            return f"{source}/{at.label()}" if selector.at else f"{source}/{at.path}:{'-'.join(map(str, dict.fromkeys((at.start_line, at.end_line or at.start_line))))}"
         return title(self.store, selector.id) + (f":{'-'.join(map(str, dict.fromkeys(selector.lines)))}" if selector.form == "lines" else "")
 
     def _linked(self, piece: Piece, claim: r.Claim) -> None:
@@ -231,7 +236,7 @@ class Desk:
         links = []
         for binding in sorted(linked(self.store, claim.id), key=lambda b: (b.question, b.role != "decisive", b.selector)):
             selector, found, why = self.worker.evidence(binding.selector)
-            links.append({"selector": selector.id, "question": binding.question, "role": binding.role, "by": "rule" if binding.method == DERIVED else "person", "limit": selector.limit, "unsaid": selector.limit is None and selector.form in r.VALUES and open_bound(claim.predicate, selector.key), "place": self._named(selector), "side": self.evidence(found, "evidence") if found else None, "why": why})
+            links.append({"selector": selector.id, "question": binding.question, "role": binding.role, "by": "rule" if binding.method == DERIVED else "person", "limit": selector.limit, "unsaid": selector.limit is None and selector.form in r.VALUES and open_bound(claim.predicate, selector.key), "place": self._named(selector, found), "side": self.evidence(found, "evidence") if found else None, "why": why})
         outlook = []
         for one in self.worker.assess(piece.place.id):
             if one.ruling is None or one.decision is None:

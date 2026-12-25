@@ -394,14 +394,20 @@ def _beside(text: Text, first: int, last: int) -> tuple[str, str]:
     return next(filter(None, map(line, range(first - 1, 0, -1))), ""), next(filter(None, map(line, range(last + 1, text.line_count + 1))), "")
 
 
-def _same_place(hit: Hit, hits: list[Hit], prior: Prior, text: Text) -> bool:
-    """Whether these words still stand where somebody named them. A comparison of lines alone also pairs equal words of two sections that changed places, so what stands before or after them has to be the same."""
-    around = lambda h: _beside(text, text.line_of(h.start), text.line_of(max(h.start, h.end - 1)))  # noqa: E731
+def _around(hit: Hit, text: Text) -> tuple[str, str]:
+    return _beside(text, text.line_of(hit.start), text.line_of(max(hit.start, hit.end - 1)))
+
+
+def _same_place(near: list[Hit], hits: list[Hit], prior: Prior, text: Text, quote: str) -> list[Hit]:
+    """These words where they still stand as somebody named them. A comparison of lines alone also pairs equal words of two sections that changed places, so what stands before or after them has to be the same. `near` is what that comparison says."""
     at = prior.locator
-    was, now = _beside(prior.view.text(at.path), at.start_line, at.end_line or at.start_line), around(hit)
-    if was == now or was[0] and was[0] == now[0]:
-        return True
-    return bool(was[1]) and was[1] == now[1] and not any(was[0] and was[0] == around(h)[0] for h in hits if h is not hit)
+    was = _beside(prior.view.text(at.path), at.start_line, at.end_line or at.start_line)
+    led = [h for h in hits if was[0] and _around(h, text)[0] == was[0]]  # below the same heading, or beside the same cell
+    same = [h for h in near if h in led or _around(h, text) == was or was[1] and _around(h, text)[1] == was[1] and not led]
+    if same or len(led) != 1:
+        return same
+    before = [h for h in quotes(prior.view, at.path, quote) if _around(h, prior.view.text(at.path))[0] == was[0]]
+    return led if len(before) == 1 else []
 
 
 def _narrow(hits: list[Hit], selector: Selector, view: View, path: str, prior: Prior | None) -> list[Hit]:
@@ -419,12 +425,12 @@ def _narrow(hits: list[Hit], selector: Selector, view: View, path: str, prior: P
         if place:
             text = view.text(path)
             near = [h for h in hits if text.line_of(h.start) <= place[1] and text.line_of(max(h.start, h.end - 1)) >= place[0]]
-            if selector.at is not None:
-                near = [h for h in near if _same_place(h, hits, prior, text)]
-            if len(near) == 1 or selector.at is not None:
-                return near  # If the words are gone from a place that somebody named, the same words elsewhere are not what they meant.
+            if selector.at is not None:  # If the words are gone from a place that somebody named, the same words elsewhere are not what they meant.
+                return _same_place(near, hits, prior, text, selector.quote or "")
+            if len(near) == 1:
+                return near
         elif selector.at is not None:
-            return []
+            return _same_place([], hits, prior, view.text(path), selector.quote or "")
     return hits if selector.at is None else _standing(hits, selector, view, path)
 
 

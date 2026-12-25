@@ -441,6 +441,8 @@ class Assessor:
                 judgment = values.Judgment("unknown", why_not)
             name = selector.origin.id if selector.origin else f"{source.name}: {selector.key}" if selector.form in PROGRAM else f"{source.name}/{selector.path}" if selector.form == "counterpart" else \
                 f"{source.name}/{selector.path}" + (f" {selector.at or selector.key or selector.quote or ''}".rstrip()[:80] if selector.form != "lines" else f":{selector.lines[0]}")
+            if evidence is not None and evidence.locator is not None and evidence.locator.path and not selector.origin and (selector.at or selector.form == "lines"):  # Where it stands now.
+                name = f"{source.name}/{evidence.locator.label()}"
             if selector.form == "statement":
                 place = self._governing(selector)[0]
                 name = f"{source.name}/{place.locator.label() if place.locator.path else place.path}"

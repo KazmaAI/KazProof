@@ -46,8 +46,9 @@ class PlaceTests(unittest.TestCase):
         said, text = "Keep 30 days.", lambda parts: "\n\n".join(parts) + "\n"
         cases = (  # what stood there, which one was named, what stands there now, and where it is
             (["News", "Summer", said, "Desk", "Winter", said], 5, ["Winter", "Keep 14 days.", "Summer", said], None),
-            (["Single", said, "Double", said, "Suite"], 3, ["Double", said, "Single", said, "Suite"], None),
-            ([said, "Desk", "Summer", said, said], 3, ["Summer", said, "Desk", said, said], None),
+            (["Single", said, "Double", said, "Suite"], 3, ["Double", said, "Single", said, "Suite"], 1),
+            ([said, "Desk", "Summer", said, said], 3, ["Summer", said, "Desk", said, said], 1),
+            (["Room", said, "Room", "Room", said], 1, ["Room", "Room", "Room", said], None),
             (["Summer", said, "Desk", "Winter", said], 4, ["Summer", said, "Desk", "Winter", "More.", said, "End."], None),
             (["Summer", said, "Desk", "Winter", said, "End."], 4, ["Summer", said, "Desk", "Winter", "More.", said, "End."], 5),
             (["Summer", said, "Desk", "Winter", said, "End."], 4, ["News", "Winter", said, "Other.", "Summer", said], 2),
