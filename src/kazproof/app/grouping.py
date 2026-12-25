@@ -12,6 +12,7 @@ from ..domain.errors import Conflict, InvalidInput, NotFound
 from ..domain.people import person, same_person
 from ..domain.scope import Scope
 from ..domain.wire import utc_text
+from ..evidence import judged
 from ..evidence.links import PAIRED
 from ..project import load_project
 from ..review import causes
@@ -190,7 +191,7 @@ def listing(config: Path, *, old: bool = False, state_dir: Path | None = None) -
 def _member(store: Store, today: present.Today, found: r.Finding) -> dict[str, Any]:
     """A finding with what is said at each of its places."""
     placed = [store.get(r.split_ref(store.get(d).occurrence)[0]) for d in found.decisions]
-    return {"id": found.id, "title": found.title, "type": found.type, "severity": found.severity, "status": found.status, "owner": found.owner, "actual": found.actual, "impact": found.impact, "reason": found.reason, "until": str((found.extra or {}).get("until", "")),
+    return {"id": found.id, "title": found.title, "type": found.type, "severity": found.severity, "status": found.status, "owner": found.owner, "actual": found.actual, "impact": found.impact, "reason": found.reason, "judged": judged.by(found, [store.get(d) for d in found.decisions]), "until": str((found.extra or {}).get("until", "")),
             "places": [{"occurrence": o.id, "place": title(store, o.id), "language": o.language, "text": "" if o.method in PAIRED else store.get(o.claim).text, **today.beside(o)} for o in placed]}
 
 

@@ -312,7 +312,7 @@ def register(commands) -> None:
                                 description="Decide what no rule can decide.").add_subparsers(dest="action", required=True)
     cmd = _add(group, "list", "show statements that wait for a person", lambda a: reviewing.queue(a.config, state_dir=a.state_dir), shared=True)
     cmd = _add(group, "search", "find review work by its kind, state, document, language or words",
-               lambda a: searching.search(a.config, kinds=a.kind, severities=a.severity, states=searching.STATES if "all" in a.state else a.state, owners=a.owner, sources=a.source, documents=a.document, languages=a.language, text=a.text,
+               lambda a: searching.search(a.config, kinds=a.kind, severities=a.severity, states=searching.STATES if "all" in a.state else a.state, owners=a.owner, sources=a.source, documents=a.document, languages=a.language, judged_by=a.judged, text=a.text,
                                           skip=a.skip, limit=a.limit, around=a.around, state_dir=a.state_dir), shared=True)
     cmd.add_argument("--kind", action="append", default=[], choices=(*searching.KINDS, *comparing.WORK), help="only this kind, repeatable. A finding is a statement that its evidence contradicts")
     cmd.add_argument("--state", action="append", default=[], choices=(*searching.STATES, "all"), help="only what is in this state, repeatable. Default is what waits")
@@ -321,6 +321,7 @@ def register(commands) -> None:
     cmd.add_argument("--source", action="append", default=[], metavar="ID", help="only what concerns this source, repeatable")
     cmd.add_argument("--document", action="append", default=[], metavar="SOURCE/PATH", help="only what concerns this document, on either side, repeatable")
     cmd.add_argument("--language", action="append", default=[], metavar="TAG", help="only statements in this language, repeatable")
+    cmd.add_argument("--judged", action="append", default=[], choices=searching.JUDGED, help="only this, repeatable, in every state. waiting: only rules have looked. ai: the AI judge said it. disagree: it said the opposite of the rules. nothing: it found nothing that decides it. person: a person said it")
     cmd.add_argument("--text", default="", metavar="WORDS", help="only what holds all of these words, in the statements, the places or the reasons")
     cmd.add_argument("--skip", type=_number, default=0, metavar="N", help="leave out the first ones")
     cmd.add_argument("--limit", type=_number, default=searching.SHOWN, metavar="N", help=f"how many to show, at most {searching.MOST}")

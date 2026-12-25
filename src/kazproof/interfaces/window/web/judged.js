@@ -20,11 +20,11 @@ const said = (app, rules) => app.t("judge.rules", { said: rules?.says === "confl
 // The filter of a list, in the order of the choices.
 export const CHOICES = ["waiting", "ai", "disagree", "nothing", "person"];
 // Above a list in which rules alone found something: what that means, and who can judge it.
-export const waiting = (app, seen) => (seen?.on && seen.left ? [card(state("warn", app.t("judge.found", { count: app.number(seen.left) })), text(app.t("judge.maybe.all")), row(button(app.t("judge.next.go"), () => app.go(place(app)))))] : []);
+export const waiting = (app, seen) => (seen ? [card(state("warn", app.t("judge.by.rules")), text(app.t("judge.maybe.all")), row(button(app.t("judge.next.go"), () => app.go(place(app)))))] : []);
 // After a check the AI looks first. What nobody read and a wrong language come before it, because the AI cannot judge that.
-export const first = (seen, next) => Boolean(seen.judge?.on && seen.judge.left && ["review", "report", "correct"].includes(next));
+export const first = (seen, next) => next === "judge" && Boolean(seen.judge?.waiting.total);
 // How many answers came from whom. Without the AI there is nothing to tell apart.
-export const counts = (app, seen) => (seen?.on && seen.judged ? el("p", { class: "muted" }, ["rules", "ai", "person"].filter((x) => seen.who[x]).map((x, n) => [n ? " · " : "", app.t(`judge.counts.${x}`, { count: app.number(seen.who[x]) })])) : seen?.on && seen.left ? el("p", { class: "muted" }, app.t("judge.maybe.all")) : null);
+export const counts = (app, seen) => (seen?.on && (seen.rules || seen.ai || seen.person) ? el("p", { class: "muted" }, ["rules", "ai", "person"].filter((x) => seen[x]).map((x, n) => [n ? " · " : "", app.t(`judge.counts.${x}`, { count: app.number(seen[x]) })])) : null);
 export const beside = (app, who) => (who === "ai" || who === "rules" ? ` · ${app.t(`judge.by.${who}`)}` : null);
 // The same for one place.
 export const guess = (app, one) => (one.who === "rules" ? el("p", { class: "judge-guess" }, app.t("judge.maybe.why"), " ", to(app.t("judge.maybe.go"), place(app))) : null);
@@ -56,6 +56,7 @@ async function named(app) {
   if (told) Object.assign(app, await app.ask("person.set", told));
   return Boolean(told);
 }
+const VERDICTS = ["supported", "contradicted", "insufficient", "conflict"];
 // What a person can say against the AI, by what the answer is about.
 function others(one) {
   if (one.id.startsWith("comparison:")) return [WRONG.includes(one.verdict) ? "dismiss" : "accept"];

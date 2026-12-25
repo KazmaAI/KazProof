@@ -121,7 +121,7 @@ function answer(app, seen, act) {
     last && !busy && !halted && (!whole || seen.files.waiting) ? open(app, seen) : null,
     busy ? null : pairs(app, seen.languages),
     seen.outdated.includes("statements") && !changed ? muted(app.t("results.outdated.statements")) : null,
-    step === "judge" ? [text(app.t("judge.found", { count: app.number(seen.judge.left) })), muted(app.t("judge.next"))] : muted(app.t(`results.step.${step}`)),
+    step === "judge" ? [text(app.t("judge.found", { count: app.number(seen.judge.waiting.total) })), muted(app.t("judge.next"))] : muted(app.t(`results.step.${step}`)),
     ends(go[step](), step === "judge" ? to(app.t("judge.next.self"), place.review(app)) : null, ["check", "wait", "add"].includes(step) ? null : button(app.t("results.check"), act.check)),
     seen.as_of.slice(0, 10) !== seen.seen_at.slice(0, 10) && !["wait", "add"].includes(step) ? dated(app, seen) : null);
 }
@@ -161,8 +161,8 @@ function waiting(app, seen) {
   if (!found.total && !found.findings) return checked || old ? card(head(app.t("results.waits")), checked ? [text(app.t("results.waits.none")), muted(app.t("results.waits.scope"))] : null, old ? row(old) : null) : null;
   const part = (key, count, rows, more) => el("div", { class: "results-part" }, el("h3", {}, counted(app, key, count)), rows, more);
   const numbers = (group, entries) => el("dl", { class: "results-numbers" }, entries.map(([k, n]) => el("div", {}, el("dt", {}, group === "relation" ? maybe(k) : app.t(`results.${group}.${k}`)), el("dd", {}, app.number(n)))));
-  const maybe = (k) => judged.maybe(app, { who: seen.judge?.on && !seen.judge.judged ? "rules" : "" }, k, app.t(`results.relation.${k}`));
-  return card(head(app.t("results.waits")), judged.counts(app, seen.judge),
+  const maybe = (k) => judged.maybe(app, { who: seen.judge?.on && seen.judge.waiting.total ? "rules" : "" }, k, app.t(`results.relation.${k}`));
+  return card(head(app.t("results.waits")), judged.counts(app, seen.judge && { on: seen.judge.on, rules: seen.judge.waiting.total, ai: seen.judge.judged }),
     found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), [found.correct || found.corrected ? text(counted(app, "results.findings.open", undecided(found))) : null, found.correct ? text(counted(app, "results.incomplete.correct", found.correct)) : null, found.corrected ? text(counted(app, "results.incomplete.corrected", found.corrected)) : null, causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null]) : null,
     found.kinds.comparison ? part("results.differences", found.kinds.comparison, numbers("relation", Object.entries(found.relations))) : null,
     asked.length ? part("results.questions", asked.reduce((a, [, n]) => a + n, 0), numbers("kind", asked)) : null,

@@ -47,6 +47,15 @@ def verdicts(store: Store) -> int:
     return sum("differences" not in (d.extra or {}) for d in whole) + sum(MARKED in (f.extra or {}) for f in store.heads("finding")) + sum(c.role == ROLE and c.id not in told for c in store.heads("comparison"))
 
 
+CLAIMED, FINE = ("contradicted", "conflict", "outdated", "disagreement", "different"), ("supported", "same", "agrees")  # what rules say if something is wrong in their eyes, and if nothing is
+
+
+def opposed(before: str, verdict: str) -> bool:
+    """Whether the judge says the opposite of what rules had said."""
+    wrong = verdict in ("contradicted", "conflict", "different")
+    return before in CLAIMED and not wrong or before in FINE and wrong
+
+
 def before(store: Store, decision: r.Decision) -> dict[str, str]:
     """What rules or an earlier audit had said until the judge answered. The words are read from the history, so they are hidden with what they rest on."""
     said = (decision.extra or {}).get("rules") or {}

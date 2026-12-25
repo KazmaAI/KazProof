@@ -45,8 +45,8 @@ def _status(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     told, seen = context.run("judge", "status", PROJECT).result, context.run("judge", "answers", PROJECT, "--limit", "0").result
     basis, left = told["evaluated"] is not None, told["waiting"]
     refused = [x["reason"] for x in told["refused"]]
-    return {"on": told["on"], "checked": basis, "judged": told["judged"], "left": left["total"], "kinds": {k: n for k, n in left.items() if k != "total"}, "changed": told.get("again", 0), "refused": {"count": len(refused), "reasons": list(dict.fromkeys(refused))[:REASONS]},
-            "agents": seen["agents"], "last": seen["last"], "at": utc_text(system_clock()), "answers": seen["counts"], "outdated": bool(told.get("outdated")), "models": _models(context) if told["on"] and basis else []}
+    return {"on": told["on"], "checked": basis, "judged": told["judged"], "left": left["total"], "kinds": {k: n for k, n in left.items() if k != "total"}, "changed": seen["again"], "refused": {"count": len(refused), "reasons": list(dict.fromkeys(refused))[:REASONS]},
+            "agents": seen["agents"], "last": seen["last"], "at": utc_text(system_clock()), "answers": seen["counts"], "outdated": seen["outdated"], "models": _models(context) if told["on"] and basis else []}
 
 
 def _text(context: Context, given: Mapping[str, Any]) -> Outcome:

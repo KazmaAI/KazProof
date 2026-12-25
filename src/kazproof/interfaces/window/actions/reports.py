@@ -88,7 +88,8 @@ def _shown(context: Context) -> dict[str, Any]:
     shown = context.run("report", PROJECT).result["report"]
     frozen = context.run("baseline", "list", PROJECT).result["baselines"]
     outstanding = next((t["total"] for t in shown["totals"] if t["table"] == "outstanding"), 0)
-    return {"ready": True, "moment": shown["moment"], "complete": shown["complete"], "waiting": shown["waiting"], "outstanding": outstanding, "open": len(shown["open"]), "since": shown["since"] and {k: shown["since"][k] for k in ("id", "created_at")},
+    who = Counter(x["judged"] for x in shown["findings"])
+    return {"ready": True, "judge": {"on": bool(shown.get("judge")), "rules": who["rules"], "ai": who["ai"], "person": who["person"]}, "moment": shown["moment"], "complete": shown["complete"], "waiting": shown["waiting"], "outstanding": outstanding, "open": len(shown["open"]), "since": shown["since"] and {k: shown["since"][k] for k in ("id", "created_at")},
             "not_read": Counter(x["detail"] or x["kind"] for x in shown["open"] if x["kind"] in ("gap", "unread")), "sources": [{k: x[k] for k in ("name", "role", "readers")} for x in shown["sources"]],
             "languages": sorted({x["language"] for x in shown["places"]}), "readers": sorted({x for s in shown["sources"] for x in s["readers"]}), "states": [{k: b.get(k) for k in ("id", "label", "created_at", "withheld")} for b in reversed(frozen)]}
 

@@ -21,7 +21,7 @@ from ..extract.regions import PROSE
 from ..extract.text import squash
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, present, reviewing, searching, settling, suggesting, upcoming
+from . import comparing, judge_seen, present, reviewing, searching, settling, suggesting, upcoming
 from .auditing import assessor, evaluated
 from .capture import current_view, latest_snapshot, read_at
 from .findings import SILENT, WRONG
@@ -372,6 +372,19 @@ def _sure(piece: Piece) -> str:
     return {"reviewed": "person", "imported": "earlier", "judged": "ai"}.get(piece.decision.basis, "rule")
 
 
+def _who(store: Store, piece: Piece, judge: bool) -> str | None:
+    """Who said this last, as `searching` tells it for the list."""
+    if piece.kind == "finding":
+        answers = [store.get(d) for d in piece.record.decisions]
+        last = judged.by(piece.record, answers)
+        return last if last in (judged.AI, judged.PERSON) else judged.RULES if judged.doubted(piece.record, answers, judge) else None
+    if piece.kind == "comparison":
+        return judged.AI if piece.record.role == judged.ROLE else judged.PERSON if piece.state == "answered" else judged.RULES if judge and piece.state == "waiting" else None
+    if piece.state == "waiting":
+        return judged.RULES if judge and piece.kind in searching.ASKED else None
+    return judged.who(piece.decision) if piece.decision and piece.decision.basis in ("reviewed", judged.BASIS) else None
+
+
 def _verdict(store: Store, piece: Piece) -> dict[str, Any] | None:
     """What the AI judge said about this piece, with its proof and with what the rules had said."""
     mark = (getattr(piece.record, "extra", None) or {}).get(judged.MARKED)
@@ -411,7 +424,7 @@ def show(config: Path, ident: str, *, actor: str = "operator", state_dir: Path |
         after = max(datetime.fromisoformat(x) for x in (utc_text(clock()), basis["moment"] if basis else moment)) + timedelta(days=1)
         result = {"id": piece.place.id if piece.record.kind == "claim" else piece.record.id, "kind": piece.kind, "state": piece.state, "status": piece.status, "question": piece.question, "reason": piece.reason, "sure": _sure(piece),
                   "method": piece.decision.method if piece.decision else None, "verdict": piece.decision.verdict if piece.decision else None, "decided": {"by": piece.decision.actor, "at": piece.decision.decided_at, "reason": piece.decision.reason, "until": piece.decision.expires_at} if piece.decision and piece.decision.basis != "verified" else None,
-                  "judge": _verdict(store, piece), "doubted": piece.kind == "finding" and judged.doubted(piece.record, [store.get(d) for d in piece.record.decisions], project.judge), "decision": piece.decision.id if piece.decision else None, "place": piece.place.id, "claim": claim.id, "stated": {"modality": claim.modality, "disposition": claim.disposition, "polarity": claim.polarity, "conditions": list(claim.conditions), "exceptions": list(claim.exceptions)},
+                  "who": _who(store, piece, project.judge), "judged": judge_seen.Reader(store).about(piece.record, piece.decision), "judge": _verdict(store, piece), "doubted": piece.kind == "finding" and judged.doubted(piece.record, [store.get(d) for d in piece.record.decisions], project.judge), "decision": piece.decision.id if piece.decision else None, "place": piece.place.id, "claim": claim.id, "stated": {"modality": claim.modality, "disposition": claim.disposition, "polarity": claim.polarity, "conditions": list(claim.conditions), "exceptions": list(claim.exceptions)},
                   "relation": None, "sides": piece.sides, "differences": [], "points": [], "newer": [], "together": 1, **piece.more, **_suggested(desk, piece),
                   "answers": allowed, "refused": refused, "history": desk.history(piece), "seen": looked_at(store, piece.records), "evaluated": basis["moment"] if basis else None, "until_after": after.date().isoformat()}
     return Outcome("review show", result, _lines(result, changed), completeness="partial" if changed else "complete", diagnostics=changed)

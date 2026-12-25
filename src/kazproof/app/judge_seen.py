@@ -16,6 +16,7 @@ from ..evidence.links import PAIRED, decisions
 from ..extract.text import squash
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
+from . import judge_queue, upcoming
 from .auditing import evaluated, waiting
 from .outcome import Outcome, count
 from .tracing import title
@@ -25,8 +26,6 @@ WHICH = {"wrong": ("contradicted", "conflict", "different"), "true": ("supported
 MORE = ("disagree", "overruled")
 KINDS = (*WHICH, *MORE)
 WRONG = WHICH["wrong"]
-CLAIMED = ("conflict", "contradicted", "outdated", "disagreement", "different")  # what rules say if they think that something is wrong
-FINE = ("supported", "agrees", "same")
 PLACES, SHOWN, MOST = 25, 20, 100  # places of one cause that are listed, causes of one part
 _CITED = re.compile(r"(?s)(?P<file>.+?)(?::(?P<line>\d+)| (?P<at>[^“]+))?: “(?P<quote>.*)”")
 
@@ -64,12 +63,18 @@ class Reader:
         said = {"text": text or self.store.get(place.claim).text, "place": where, "file": f"{place.source.partition(':')[2]}/{place.locator.path or place.path}", "line": place.locator.line, "language": place.language}
         proofs = [_proof(x) for x in proof]
         _marked(said, proofs, verdict in WRONG)
-        return {"id": ident, "piece": piece, "verdict": verdict, "severity": extra.get("severity") or "", "change": extra.get("change") or "none", "cause": extra.get("cause") or "", "reason": reason, "agent": agent, "at": at, **said, "proof": proofs, "looked": list(extra.get("looked") or ()), "notes": list(extra.get("notes") or ()),
+        return {"id": ident, "decision": ident, "piece": piece, "verdict": verdict, "severity": extra.get("severity") or "", "change": extra.get("change") or "none", "cause": extra.get("cause") or "", "reason": reason, "agent": agent, "at": at, **said, "proof": proofs, "looked": list(extra.get("looked") or ()), "notes": list(extra.get("notes") or ()),
                 "parts": [{"text": p.subject, "verdict": p.verdict, "reason": p.reason} for p in parts], "rules": dict(rules), "person": person, "agree": ok}
+
+    def said(self, head: r.Decision) -> r.Decision | None:
+        """What the judge said about it, also if a person answered since."""
+        if head.basis == judged.BASIS:
+            return head
+        return next((x for x in reversed(self.store.history(head.id)) if x.basis == judged.BASIS), None) if head.basis == "reviewed" and head.rev > 1 else None
 
     def decision(self, head: r.Decision) -> dict[str, Any] | None:
         """The verdict about a statement, also if a person has decided after it."""
-        said = head if head.basis == judged.BASIS else next((x for x in reversed(self.store.history(head.id)) if x.basis == judged.BASIS), None) if head.basis == "reviewed" and head.rev > 1 else None
+        said = self.said(head)
         if said is None:
             return None
         place, extra = self.store.get(r.split_ref(head.occurrence)[0]), plain(said.extra) or {}
@@ -78,7 +83,7 @@ class Reader:
         found = self.store.find(r.make_id("finding", head.id))
         waits = found is not None and found.status == "open"
         person = {"by": head.actor, "verdict": head.verdict, "reason": head.reason, "at": head.decided_at} if head.basis == "reviewed" else self._confirmed(found)
-        return self._row(head.id, found.id if found is not None and found.status not in r.CLOSED else head.id, place, verdict=said.verdict, reason=said.reason, agent=said.actor, at=said.decided_at, extra=extra, proof=said.citations, parts=said.breakdown or (), rules=extra.get("rules") or {}, person=person, ok="" if person else "confirm" if waits else said.verdict)
+        return self._row(head.id, found.id if found is not None and found.status not in r.CLOSED else head.id, place, verdict=said.verdict, reason=said.reason, agent=said.actor, at=said.decided_at, extra=extra, proof=said.citations, parts=said.breakdown or (), rules=judged.before(self.store, said), person=person, ok="" if person else "confirm" if waits else said.verdict)
 
     def _confirmed(self, found: r.Finding | None) -> dict[str, Any] | None:
         """Whoever confirmed the finding agreed with the judge."""
@@ -110,18 +115,25 @@ class Reader:
         proof = [f"{title(self.store, other.id)}: “{squash(self.store.get(other.claim).text)}”"] if other is not None else []
         return self._row(head.id, head.id, place, verdict={"supported": "same", "contradicted": "different"}.get(verdict, verdict), reason=reason, agent=said.actor or actor, at=at, extra={"change": "none"}, proof=proof, rules={"says": said.relation, "why": ""}, person=person, ok="" if person else "accept" if said.status in ("open", "accepted") and verdict in ("different", "contradicted", "conflict") else "dismiss")
 
+    def about(self, item: r.Record, decision: r.Decision | None) -> dict[str, Any] | None:
+        """What the judge said about one piece of review work, whatever it is."""
+        if item.kind == "comparison":
+            return self.comparison(item)
+        if item.kind == "finding" and judged.MARKED in (item.extra or {}):
+            return self.difference(item)
+        return self.decision(decision) if decision is not None and self.store.find(decision.id) else None
+
     def rows(self) -> list[dict[str, Any]]:
         open_ = {i.partition("@")[0] for found in waiting(self.store).values() for p in found for i in p.items}
         heads = [d for d in decisions(self.store) if d.id not in open_]  # What waits again does not count now.
-        told = {c for d in heads for c in ((d.extra or {}).get("comparisons") or ())}
+        told = {c for d in heads if (said := self.said(d)) for c in ((said.extra or {}).get("comparisons") or ())}
         found = [*(self.decision(d) for d in heads if d.basis in ("reviewed", judged.BASIS)), *(self.difference(f) for f in self.store.heads("finding")), *(self.comparison(c) for c in self.store.heads("comparison") if c.id not in told)]
         return [x for x in found if x is not None]
 
 
 def disagrees(row: Mapping[str, Any]) -> bool:
     """Whether the rules had thought the opposite."""
-    says = row["rules"].get("says", "")
-    return says in CLAIMED and row["verdict"] not in WRONG or says in FINE and row["verdict"] in WRONG
+    return judged.opposed(row["rules"].get("says", ""), row["verdict"])
 
 
 def overruled(row: Mapping[str, Any]) -> bool:
@@ -161,16 +173,19 @@ def answers(config: Path, *, which: str = "wrong", skip: int = 0, limit: int = S
     if not 0 <= limit <= MOST or skip < 0:
         raise InvalidInput(f"--limit expects a number from 0 to {MOST}")
     project = load_project(config, state_dir=state_dir)
-    empty: dict[str, Any] = {"on": project.judge, "which": which, "counts": dict.fromkeys(KINDS, 0), "causes": 0, "places": 0, "groups": [], "agents": [], "last": None}
+    empty: dict[str, Any] = {"on": project.judge, "which": which, "counts": dict.fromkeys(KINDS, 0), "causes": 0, "places": 0, "groups": [], "agents": [], "last": None, "again": 0, "outdated": False}
     if not made(project):
         return Outcome("judge answers", empty, ["Nothing was checked yet"])
     with open_store(project, clock=clock) as store:
-        rows = Reader(store).rows() if project.judge and evaluated(store) else []
+        basis = evaluated(store)
+        rows = Reader(store).rows() if project.judge and basis else []
         known = agents(store)
+        again = sum(bool(w.again) for w in judge_queue.queue(store)) if project.judge and basis else 0
+        changed = basis is not None and bool(set(upcoming.stale(store, project, basis)) - {"statements"})
     chosen = groups(x for x in rows if belongs(x, which))
     shown = chosen[skip:skip + limit]
     counts = {k: sum(belongs(x, k) for x in rows) for k in KINDS}
-    result = empty | {"counts": counts, "causes": len(chosen), "places": sum(x["places"] for x in chosen), "groups": shown, "agents": known, "last": known[0]["last"] if known else None}
+    result = empty | {"counts": counts, "causes": len(chosen), "places": sum(x["places"] for x in chosen), "groups": shown, "agents": known, "last": known[0]["last"] if known else None, "again": again, "outdated": changed}
     lines = [", ".join(f"{n} {k}" for k, n in counts.items() if n) or "The judge answered nothing yet", *(y for x in shown for y in _lines(x))]
     left = len(chosen) - skip - len(shown)
     return Outcome("judge answers", result, [*lines, *([f"{left} more, go on with --skip {skip + len(shown)}"] if shown and left > 0 else [])], suppressed=max(0, left) if shown else 0)
