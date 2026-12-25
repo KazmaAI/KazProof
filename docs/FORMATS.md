@@ -688,7 +688,7 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 | `related` | Groups of statements that share a text, translation, cause, parent or subject with a direct effect. They were not rechecked |
 | `undocumented` | Public names that are in no document since this run, with `mentioned`, the lines that contain the name without a statement about it |
 | `never_read` | Captured sources of which no statement is known, because nobody used `kazproof extract` or named one in a claims file. If this holds for all of them, nothing was examined, and the command ends with 3 instead of 0 |
-| `standing` | Totals of the current state. `undocumented`, `unread` and `duties` count public names without a statement, incomplete inventories and duties that nobody compared. `unread_pages` counts pages that could not be read. As long as there is one, the command ends with 3 instead of 0. `partial_pages` counts pages with a part that could not be read, such as an embedded video. `audit` is incomplete then, `watch` only tells their number |
+| `standing` | Totals of the current state. `undocumented`, `unread` and `duties` count public names without a statement, incomplete inventories and duties that nobody compared. `unread_pages` counts pages that could not be read. As long as there is one, the command ends with 3 instead of 0. `waiting_pages` counts captured documents that nobody has read yet: no command read their statements, no person reviewed the whole page, and no comparison of whole pages looked at them. A report and `status` are not `complete` then, and the exit code of `audit` does not change, because it speaks of the statements that somebody named. `partial_pages` counts pages with a part that could not be read, such as an embedded video. `audit` is incomplete then, `watch` only tells their number |
 
 `unexplained` is true for an answer that a full recheck changed although the incremental comparison saw no reason. The run is then reported as incomplete, corrects the answer and names the problem under `diagnostics`.
 
@@ -979,7 +979,8 @@ The workspace keeps the content of a correction as one file, `kazproof-fix` sche
 | `project`, `moment` | The project, and the time at which statements were judged |
 | `name` | What the folder of the project is called, only there if the project got its ID from a folder with letters that an ID cannot hold: «عملاء 2026» gives `2026`, and a folder without Latin letters or digits gives `check`. Titles show it in place of `project` |
 | `engine`, `release` | The rules that decided, and the release that wrote the report |
-| `complete` | Whether the audit examined everything that it had to. It speaks of the whole audit, also in a narrowed report |
+| `complete` | Whether the audit examined everything that it had to. It speaks of the whole audit, also in a narrowed report. `status` and the window say the same |
+| `waiting` | True if the audit is not complete only because there are documents that nobody has read yet. `kazproof compare` or **Check now** in the window reads them. The manifest has it only then |
 | `baseline`, `since` | The frozen state that is shown, and the one that it is compared with. Null for the newest evaluation and for no comparison. `created_at` is the time when it was frozen. `approval` has `at`, `until`, `by`, `reason`, `revoked_at` and `standing`, which is `current`, `superseded` or `revoked`. It does not say `expired`, so that the same state always gives the same report |
 | `selection`, `left_out` | What the reader asked for, and how many rows of each table are missing because of it |
 | `sources` | Role, approval, scope, revision, capture time and completeness of each source |

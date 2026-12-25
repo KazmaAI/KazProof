@@ -16,6 +16,8 @@ from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs, unclassified
 from ..evidence.view import View
 from ..observe import affected
 from ..project import Project, load_project
+from ..sources.manifest import READ
+from ..sources.select import first
 from ..storage.store import Change, Clock, Store, system_clock
 from . import comparing, extracting, linking, pairing, surface
 from .capture import completeness, current_view, dated, latest_snapshot, source_record, take, view_of
@@ -208,8 +210,22 @@ def anchor(store: Store, project: Project, *, actor: str) -> list[str]:
     return notes
 
 
-def standing(store: Store, moment: str | None = None) -> dict[str, Any]:
-    """Totals of the current state, computed from the records alone. A frozen state has no runs, so its time is given."""
+def unopened(store: Store, described: Iterable[Mapping[str, Any]] = ()) -> Iterator[tuple[str, str]]:
+    """Captured documents that nobody has read yet, by source and path, so nobody knows what they say. A plain `audit` does not read the statements of a source before `extract` or `compare` did it once.
+    As for an approval, a page counts as read if a person reviewed all of it, or if it was compared as a whole with the page that it comes from. A document that decides also does if somebody named evidence in it. `described` are the sites and translations of the evaluation."""
+    own = {r.named_id("source", x["rendered"]): x["own"] for x in described if "own" in x}
+    cited, seen = {(source, path) for _, source, path in store.values("selector", "source", "path")}, pairing.examined(store)
+    seen |= {(source, path) for _, source, path, status, name in store.values("coverage", "source", "path", "status", "method") if status == "checked" or name == extracting.METHOD_COVERAGE and status != "not_inspected"}
+    for source in store.heads("source"):
+        if source.role in extracting.ROLES and (view := current_view(store, source.id)) is not None:
+            for path, entry in view.entries.items():
+                if entry.status in READ and (view.is_document(path) or view.is_foreign(path)) and (source.id, path) not in seen and not (source.role == "obligation" and (source.id, path) in cited) and not (source.id in own and first(tuple(own[source.id]), path)):
+                    yield source.id, path
+
+
+def standing(store: Store, basis: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Totals of the current state, computed from the records alone. A frozen state has no runs, so its `basis` is given."""
+    basis = basis or evaluated(store) or {}
     verdicts: Counter[str] = Counter()
     basis: Counter[str] = Counter()
     whole: dict[str, Counter[str]] = {name: Counter() for name in WHOLE}
@@ -223,7 +239,7 @@ def standing(store: Store, moment: str | None = None) -> dict[str, Any]:
         current.append(decision)
         verdicts[decision.verdict] += 1
         basis[decision.basis] += 1
-    needless = exemption(store, moment or (evaluated(store) or {}).get("moment"))
+    needless = exemption(store, basis.get("moment"))
     places: Counter[str] = Counter()
     linked: Counter[str] = Counter()
     ruling = {s.id for s in store.heads("source") if s.role == "obligation"}
@@ -248,7 +264,7 @@ def standing(store: Store, moment: str | None = None) -> dict[str, Any]:
             "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
             "undecided": undecided, "unclassified": len(unclassified(store, decided)), "duties": duties,
             "undocumented": sum(len((c.extra or {}).get(surface.GAP, ())) for c in shown), "unread": sum(bool(c.inaccessible) for c in shown),
-            **{name: len(store.ids("coverage", method=extracting.METHOD_COVERAGE, status=status)) for name, status in (("unread_pages", "inaccessible"), ("partial_pages", "partial"))}}
+            **{name: len(store.ids("coverage", method=extracting.METHOD_COVERAGE, status=status)) for name, status in (("unread_pages", "inaccessible"), ("partial_pages", "partial"))}, "waiting_pages": sum(1 for _ in unopened(store, basis.get("pairs", ())))}
 
 
 def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]:
@@ -278,11 +294,14 @@ def lacks(store: Store, what: str) -> set[str]:
     return {o.id for o in store.heads("occurrence") if o.state != "removed" and o.method not in PAIRED and o.id not in decided and not needless(o)}
 
 
-def incomplete(state: dict[str, Any]) -> bool:
-    """True while something required is unknown, unresolved or waiting for a reviewer, and if there is nothing that could have been examined."""
-    return bool(not examined(state) or any(state[k].get(v) for k in ("verdicts", *WHOLE) for v in ("insufficient", "partial")) or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"] or state["unread_pages"] or state["partial_pages"]
+def reach(state: dict[str, Any], captures: str) -> Literal["complete", "waiting", "partial"]:
+    """How far a check came. This is the only place that decides it, for every command, page, report and format. `captures` is what `completeness` says about the sources.
+    `partial`: something required is unknown, unresolved or waits for a reviewer, or there was nothing that could have been examined. `waiting`: every question in the scope has an answer, but there are documents that nobody has read, so nobody may call it complete.
+    A command ends without a gap then, because only the statements that somebody named and the documents that were read are its scope. `watch` and the check of a change ask something else in `Seen`: whether what they compare was there."""
+    open_ = bool(not examined(state) or any(state[k].get(v) for k in ("verdicts", *WHOLE) for v in ("insufficient", "partial")) or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"] or state["unread_pages"] or state["partial_pages"]
                 or any(n for k, n in state["occurrences"].items() if k != "resolved")
                 or any(n for k, n in state["evidence"].items() if k not in ("resolved", "moved")))
+    return "partial" if open_ or captures != "complete" else "waiting" if state["waiting_pages"] else "complete"
 
 
 def examined(state: dict[str, Any]) -> bool:
@@ -350,7 +369,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         state, never = standing(store), never_read(store, [s.id for s in project.sources])
         silent = extracting.unread(store, read, extracting.extracted(store))
     gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + silent + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
-    partial = incomplete(state) or completeness(reports) != "complete"
+    partial = reach(state, completeness(reports)) == "partial"
     opened = open_findings(state)
     lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" if opened else 0), ("not linked", state["unlinked"]),
                                                ("statements waiting for a person", state["review"] + state["undecided"]),

@@ -20,7 +20,7 @@ from ..report import view as v
 from ..review import causes
 from ..storage.store import Store
 from . import comparing, extracting, findings, surface
-from .auditing import examined, exemption, incomplete, never_read, standing
+from .auditing import examined, exemption, never_read, reach, standing
 from .capture import UNREAD, manifest_of, read_at, too_old, unread
 
 
@@ -133,6 +133,10 @@ class Projection:
             yield v.Source(name=name, role=source.role, kind=source.connector, owner=source.owner, approval=source.approval, languages=source.languages, scope=source.scope, readers=source.readers,
                            revision=snapshot.revision if snapshot else None, snapshot=snapshot.id if snapshot else None, captured_at=read_at(self.store, snapshot) if snapshot else None,
                            completeness=snapshot.completeness if snapshot else "missing", files=len(manifest_of(self.store, snapshot).entries) if snapshot else 0)
+
+    @cached_property
+    def state(self) -> dict[str, Any]:
+        return standing(self.store, self.frame.basis)
 
     @cached_property
     def standings(self) -> dict[str, str]:
@@ -327,7 +331,7 @@ class Projection:
 
     def _unexamined(self) -> Iterator[v.Open]:
         """Why a report is incomplete although it has nothing else to ask."""
-        if examined(standing(self.store, self.frame.basis["moment"])):
+        if examined(self.state):
             return
         captured = sorted(name for name, ident in self.frame.basis["snapshots"].items() if ident is not None)
         for name in never_read(self.store, captured) or captured:
@@ -356,8 +360,8 @@ class Projection:
         grouped = tuple(self.cause_row(c, rests, before, shown) for c in self.store.heads("cause"))
         used = {x.spot.source for table in (places, proofs_, opened) for x in table}
         sources = tuple(self.source_rows(used))
-        complete = not incomplete(standing(self.store, self.frame.basis["moment"])) and not any(x.kind == "gap" for x in opened)
-        first = v.Report(project=self.store.project, engine=self.frame.engine, release=__version__, moment=self.frame.basis["moment"], complete=complete, baseline=self.frame.state,
+        came = reach(self.state, "partial" if any(x.kind == "gap" for x in opened) else "complete")
+        first = v.Report(project=self.store.project, engine=self.frame.engine, release=__version__, moment=self.frame.basis["moment"], complete=came == "complete", waiting=came == "waiting", baseline=self.frame.state,
                          since=self.since.state if self.since else None, selection={}, left_out={}, sources=sources,
                          findings=tuple(sorted(findings, key=lambda f: (not f.outstanding, r.SEVERITIES.index(f.severity), f.owner, f.title, f.id))),
                          places=tuple(places), answers=tuple(answers), proofs=tuple(proofs_), open=tuple(opened), causes=grouped)

@@ -29,6 +29,8 @@ TEXTS = {
     "taken back": ("The approval was taken back on {date}.", "سُحب الاعتماد بتاريخ {date}."),
     "reason given": ("Reason given: {reason}", "السبب المذكور: {reason}"),
     "complete": ("The audit is complete. Every question in its scope has an answer.", "التدقيق مكتمل. لكل سؤال ضمن نطاقه إجابة."),
+    "waiting": ("The audit is incomplete. Every question so far has an answer, but there are documents that nobody has read yet. They can hold more that is wrong.",
+                "التدقيق غير مكتمل. لكل سؤال حتى الآن إجابة، ولكن توجد مستندات لم يقرأها أحد بعد. وقد تكون فيها أخطاء أخرى."),
     "incomplete": ("The audit is incomplete. Some questions have no answer yet, so more may be wrong than this report shows.",
                    "التدقيق غير مكتمل. ما زالت بعض الأسئلة بلا إجابة، وقد تكون هناك أخطاء لا يظهرها هذا التقرير."),
     "for": ("Prepared for: {audience}", "أُعدّ لصالح: {audience}"),

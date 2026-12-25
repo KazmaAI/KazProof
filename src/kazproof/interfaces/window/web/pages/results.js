@@ -98,25 +98,22 @@ async function work(app, action, given) {
 
 // Overview ----------------------------------------------------------------------------------------------------------
 
-// A check on the console can leave documents for later, and has an answer to everything that it looked at. Then the page may not say that every document was read.
-const whole = (seen) => seen.complete && !seen.files.waiting;
-
 function answer(app, seen, act) {
   const { check: last, interrupted: halted, next } = seen, changed = sum(seen.now?.files), busy = running === app.project || halted?.under_way;
   const [tone, key] = busy ? ["busy", "running"] : halted ? ["warn", "stopped"] : !last ? seen.begun ? ["warn", "begun"] : ["off", next === "add" ? "empty" : "never"]
-    : changed || seen.outdated.length ? ["warn", "changed"] : whole(seen) ? ["ok", "complete"] : ["warn", "incomplete"];
+    : changed || seen.outdated.length ? ["warn", "changed"] : seen.complete ? ["ok", "complete"] : ["warn", "incomplete"];
   const go = {
     add: () => primary(app.t("results.look"), act.again), wait: () => primary(app.t("results.look"), act.again), check: () => primary(app.t("results.check"), act.check), continue: () => primary(app.t("results.continue"), act.resume),
     review: () => primary(app.t("results.review"), () => app.go(place.review(app))), correct: () => primary(app.t("results.correct"), () => app.go(place.correct(app))), languages: () => primary(app.t("results.languages"), () => app.go(place.languages(app))), documents: () => primary(app.t("results.unread"), () => app.go(place.list(app, { state: TROUBLE.join(" ") }))), report: () => primary(app.t("results.report"), () => app.go(place.report(app))),
     evidence: () => primary(app.t("results.evidence"), () => app.go(place.lacking(app, seen.standing.unlinked ? "evidence" : "proof"))),
   };
   const step = busy ? "wait" : ["review", "documents"].includes(next) && seen.listed.some((x) => x.why.some(misfit)) ? "languages" : next === "report" && !seen.complete && (seen.standing.unlinked || weak(seen)) ? "evidence" : next; // A report settles nothing that is still open.
-  const about = busy && !last ? "running.first" : key === "complete" && (seen.waiting.total || seen.waiting.findings) ? "complete.findings" : `${key}.about`;
+  const about = busy && !last ? "running.first" : key === "complete" && seen.files.waiting ? "complete.waiting" : key === "complete" && (seen.waiting.total || seen.waiting.findings) ? "complete.findings" : `${key}.about`;
   return card(
     el("h2", { class: "results-standing" }, state(tone, app.t(`results.now.${key}`))),
     last ? mix(app, "results.last", { time: app.time(last.finished), day: day(last.moment) }) : null,
     text(app.t(`results.now.${about}`)),
-    last && !busy && !halted && !whole(seen) ? open(app, seen) : null,
+    last && !busy && !halted && (!seen.complete || seen.files.waiting) ? open(app, seen) : null,
     seen.outdated.includes("statements") && !changed ? muted(app.t("results.outdated.statements")) : null,
     muted(app.t(`results.step.${step}`)),
     ends(go[step](), ["check", "wait", "add"].includes(step) ? null : button(app.t("results.check"), act.check)),

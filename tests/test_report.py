@@ -226,6 +226,35 @@ class UnknownTests(ProjectCase):
         self.cli("audit", self.config, code=None)
         self.assertEqual([o.detail for o in reported.reconcile(self, self.config).open if o.detail == "never_read"], [])
 
+    def test_documents_that_nobody_read_keep_every_format_from_saying_complete(self):
+        """A plain `audit` compares the versions of a page and reads no statement. The window called this incomplete, and each report called it complete."""
+        shutil.copytree(ROOT / "examples/journey", self.base, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".kazproof", "project.toml"))
+        self.config.write_bytes((ROOT / "examples/journey/project.toml").read_bytes())
+        self.cli("init", self.config)
+        self.assertEqual(self.result("audit", self.config, code=1)["state"]["waiting_pages"], 3)
+
+        def said() -> dict[str, object]:
+            """What each command, page, report and format says about the same check."""
+            status, shown = self.result("status", self.config, code=None), self.result("report", self.config, code=None)["report"]
+            lines = {x: "The audit is incomplete." not in self.cli(x, self.config, code=None) for x in ("report", "dashboard")}
+            self.cli("report", self.config, *(y for x in ("html", "markdown", "sarif") for y in ("--format", x)), "--in", "en", "--in", "ar", code=None)
+            texts = {p.name: p.read_text(encoding="utf-8").replace("<wbr>", "") for p in (self.base / "reports").rglob("*.*")}
+            for tag, words in (("en", "The audit is complete."), ("ar", "التدقيق مكتمل.")):
+                lines |= {name: words in text for name, text in texts.items() if f".{tag}." in name and name.startswith(("report", "dashboard"))}
+            self.assertGreater(len(lines), 5, sorted(texts))
+            notes = json.loads(texts["report.sarif"])["runs"][0]["invocations"][0]
+            return {**lines, "sarif": "toolExecutionNotifications" not in notes, "status": status["complete"], "view": view.from_wire(shown).complete}
+        self.assertEqual({k: v for k, v in said().items() if v}, {})
+        self.cli("compare", self.config, code=None)
+        for item in self.result("next", self.config, "--limit", "10", code=None)["items"]:
+            if item["id"].startswith("comparison:"):
+                self.cli("review", "dismiss", self.config, item["id"], "--reason", "Settled elsewhere", "--actor", "rana")
+        self.cli("audit", self.config, code=None)
+        state = self.result("audit", self.config, code=None)["state"]
+        self.assertEqual(state["waiting_pages"], 0)
+        told = said()
+        self.assertEqual(len(set(told.values())), 1, told)  # Whatever is still open then, all of them say the same.
+
     def test_an_empty_source_was_not_examined_either(self):
         """A source without a capture has its own reason and is not told twice."""
         for name in ("docs", "more"):

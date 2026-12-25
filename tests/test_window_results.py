@@ -920,7 +920,7 @@ class PageTests(ResultCase):
         self.assertNotIn("تنتظر الملاحظات أدناه المتابعة.", words())
 
     def test_documents_that_wait_for_the_next_check_were_not_read(self):
-        """`kazproof audit` alone reads no statement out of them. The program calls that complete, and the page said that every document was read."""
+        """`kazproof audit` alone reads no statement out of them, so neither the overview nor a report may call that complete."""
         for name in ("policy", "product", "help"):
             shutil.rmtree(self.base / name)
         shutil.copytree(ROOT / "examples/journey", self.base, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".kazproof"))
@@ -928,7 +928,7 @@ class PageTests(ResultCase):
         self.cli("init", self.config)
         self.cli("audit", self.config, code=None)
         told = self.status()
-        self.assertEqual((told["complete"], told["files"]["waiting"]), (True, 5))
+        self.assertEqual((told["complete"], told["files"]["waiting"], told["standing"]["waiting_pages"]), (False, 5, 3))
         for language in ("en", "ar"):
             self.home.set(language=language)
             self.visit(anew=True)
@@ -937,6 +937,10 @@ class PageTests(ResultCase):
                 self.assertNotIn(own[f"results.{key}"], said)
             self.assertIn(own["results.now.incomplete"], said)
             self.assertIn(own["results.incomplete.waiting"].format(count=5), said)
+            reports = json.loads((WEB / f"texts/reports.{language}.json").read_text(encoding="utf-8"))
+            self.page.js(f"location.hash = '/project/{self.id}/reports'")
+            self.page.wait(f"document.querySelector('#page').innerText.includes({json.dumps(reports['reports.waiting'])})")
+            self.assertNotIn(reports["reports.complete"], self.page.text(PAGE))
 
     def hurt(self) -> None:
         self.write("help/en/evil.md", f"# {HOSTILE}\n\nReturn a <b>book</b> within 45 days.\n\nThe {LONG} is \u202egnol\u202c for 3 days.\n")

@@ -13,7 +13,7 @@ from ..project import Project, load_project
 from ..sources.manifest import Manifest
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, linking, listing, observing, upcoming
-from .auditing import incomplete, never_read, standing
+from .auditing import never_read, reach, standing
 from .capture import completeness, manifest_of, take
 from .following import last_evaluation
 from .listing import CHANGES, CHECKS, NOT_ASKED, SHOWN, STATES, TOLD, File, Open, counts_line
@@ -107,7 +107,7 @@ def _checked(store: Store, project: Project) -> tuple[dict[str, Any], Open]:
     return {"begun": store.count("snapshot") > 0, "compared": store.ran("compare"), "check": _run(done[-1]) if done else None, "before": _run(done[-2]) if len(done) > 1 else None, "runs": [_run(x) for x in reversed(done[-RUNS:])],
             "interrupted": {**_run(halted), "under_way": store.under_way(halted.operation)} if halted else None, "outdated": upcoming.stale(store, project, last_evaluation(store)) if done else [],
             "since": _since(store, done[-2], done[-1]) if len(done) > 1 else None, "standing": state, "never_read": never_read(store, [s.id for s in project.sources]),
-            "complete": bool(done) and not incomplete(state) and completeness(reports) == "complete",
+            "complete": bool(done) and reach(state, completeness(reports)) == "complete",
             "waiting": {"total": sum(waits.kinds.values()), "decide": waits.decide, "correct": len(waits.points) - waits.decide - corrected, "kinds": waits.kinds, "findings": sum(severity.values()), "severity": severity, "relations": relations,
                         "corrected": corrected}}, waits
 
