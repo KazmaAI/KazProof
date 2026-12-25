@@ -306,6 +306,7 @@
  "results.verdict.conflict": "الأدلة متعارضة",
  "results.verdict.insufficient": "غير مثبتة",
  "results.verdict.out_of_scope": "خارج النطاق",
+ "results.verdict.no_claim": "لا شيء فيها يُفحص",
  "results.verdict.none": "بلا إجابة",
  "results.read": "كل ما قُرئ",
  "results.read.about": "نص المستند في أجزاء، ولكل جزء موضعه.",

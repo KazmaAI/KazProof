@@ -685,6 +685,7 @@ class EarlierTests(PageCase):
 
 
 TEXTS = {k: json.loads((server.WEB / f"texts/start.{k}.json").read_text(encoding="utf-8")) for k in ("en", "ar")}
+JUDGE = {k: json.loads((server.WEB / f"texts/judge.{k}.json").read_text(encoding="utf-8")) for k in ("en", "ar")}
 OVERVIEW = {k: json.loads((server.WEB / f"texts/results.{k}.json").read_text(encoding="utf-8")) for k in ("en", "ar")}
 OVER = """[...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && !e.closest('ul, .skip, #skip') && (r.left < -1 || r.right > innerWidth + 1); }).map((e) => `${e.tagName} ${e.className} ${e.innerText}`)"""
 
@@ -722,6 +723,10 @@ class BrowserTests(PageCase):
 
     def press(self, name: str, where: str = "#page button") -> None:
         self.page.click(where, self.text(name))
+
+    def judge_is_next(self) -> None:
+        """Rules found something, and an AI can say what it is worth."""
+        self.page.wait("document.querySelector('#page .foot .primary')?.innerText === " + json.dumps(JUDGE[self.page.js("document.documentElement.lang")]["judge.next.go"]))
 
     def says(self, name: str, where: str = "#page", **values: object) -> None:
         self.page.wait(f"document.querySelector({json.dumps(where)})?.innerText.includes({json.dumps(self.text(name, **values))})")
@@ -776,7 +781,7 @@ class BrowserTests(PageCase):
         self.assertEqual((list(self.mine.iterdir()), (self.home.place / home.PERMISSIONS).exists()), ([], False))  # Until now it only asked.
         self.press("summary.go")
         self.at("/new/done")
-        self.says("done.look")
+        self.judge_is_next()
         self.assertEqual(self.page.js("[...document.querySelectorAll('.numbers dd')].map((x) => x.innerText)"), ["2", "1", "0"])
         config = self.mine / "My check/project.toml"
         self.assertEqual({x.id: x.role for x in load_project(config).sources}, {"documents": "publication", "governing": "obligation"})
@@ -1166,7 +1171,7 @@ class BrowserTests(PageCase):
                 self.says("done.kept" if name == "failed" else "done.halted")
             self.assertEqual("no <b>room</b>" in self.page.text("#page"), name == "failed")
         self.press("done.again")
-        self.says("done.look")
+        self.judge_is_next()
         self.fine()
 
     def test_the_result_says_what_each_number_counts(self):
@@ -1255,10 +1260,10 @@ class BrowserTests(PageCase):
         self.page.fill(".path input", str(self.mine))
         self.press("example.go")
         self.at("/new/done")
-        self.says("done.look")
+        self.judge_is_next()
         self.assertEqual({x.id for x in load_project(self.mine / self.text("example.name") / "project.toml").sources}, {"policy", "product", "help"})
         self.press("done.again")
-        self.says("done.look")
+        self.judge_is_next()
         self.fine()
 
     def test_every_page_in_both_languages_and_narrow(self):

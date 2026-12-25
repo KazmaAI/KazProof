@@ -262,7 +262,7 @@ class VerdictTests(JudgeCase):
         for name in ("report.en.html", "report.en.md", "brief.en.md"):
             self.assertIn("judged by AI", read(name), name)
         for name in ("report.ar.html", "report.ar.md"):
-            self.assertIn("بحكم الذكاء الاصطناعي", read(name), name)
+            self.assertIn("قُيّمت بالذكاء الاصطناعي", read(name), name)
         self.assertIn(",ai\r\n", (folder / "findings.csv").read_bytes().decode("utf-8-sig"))
         self.assertIn("Judged by AI", read("report.sarif"))
         self.assertIn('"judged": "ai"', read("report.json"))
@@ -283,7 +283,7 @@ class VerdictTests(JudgeCase):
         self.assertIn("found by rules, not judged yet", self.cli("review", "search", self.config, code=None))
         self.cli("report", self.config, "--format", "html", "--format", "csv", "--format", "sarif", "--in", "en", "--in", "ar", code=None)
         self.assertIn("found by rules, not judged yet", (self.base / "reports/report.en.html").read_text(encoding="utf-8"))
-        self.assertIn("وجدتها القواعد، ولم يُحكم فيها بعد", (self.base / "reports/report.ar.html").read_text(encoding="utf-8"))
+        self.assertIn("وجدتها القواعد ولم تُقيَّم بعد", (self.base / "reports/report.ar.html").read_text(encoding="utf-8"))
         self.assertIn("not judged yet", (self.base / "reports/report.sarif").read_text(encoding="utf-8"))
         self.cli("judge", "off", self.config)
         for words in (("audit",), ("status",), ("next",), ("review", "search"), ("explain", item["id"])):

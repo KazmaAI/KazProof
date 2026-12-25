@@ -132,7 +132,7 @@
  "judge.verdict.same": "Both say the same",
  "judge.verdict.different": "They do not say the same",
  "judge.verdict.unrelated": "They speak about different things",
- "judge.verdict.no_claim": "Nothing to check in it",
+ "judge.verdict.no_claim": "Nothing to check",
  "judge.severity.Critical": "Critical",
  "judge.severity.High": "High",
  "judge.severity.Medium": "Medium",
@@ -157,7 +157,7 @@
  "judge.how.insufficient": "The evidence does not decide it",
  "judge.how.conflict": "The pieces of evidence disagree",
  "judge.how.accept": "The difference is real",
- "judge.how.dismiss": "There is no real difference",
+ "judge.how.dismiss": "The difference does not count",
  "judge.overrule.do": "Save the decision",
  "judge.saving": "The decision is being saved",
  "judge.unsaved": "The decision was not saved. Nothing was changed. Open the page again, because somebody may have been faster.",
@@ -209,6 +209,5 @@
  "judge.set.off": "Off: the rules decide what they can, and the rest waits for a person.",
  "judge.set.label": "An AI agent judges in this project",
  "judge.set.go": "Open the AI judge",
- "judge.set.nothing": "KazProof still sends nothing by itself.",
- "judge.filter": "Who judged"
+ "judge.set.nothing": "KazProof still sends nothing by itself."
 }

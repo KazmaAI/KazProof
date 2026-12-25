@@ -57,7 +57,7 @@ class ActionTests(AgentsCase):
                 more, asked = ({"earlier": str(self.base / "old/audit")}, ["--earlier", self.base / "old/audit"]) if task == "earlier" else ({}, [])
                 with self.subTest(language=language, task=task):
                     self.assertEqual(self.ask("agents.work", project=project, task=task, language=language, **more)["result"]["text"], self.console("work", self.config, "--task", task, *asked, language=language))
-                    if task != "explain":
+                    if task not in ("explain", "judge"):
                         self.assertEqual(self.ask("agents.work", **self.folders(task=task, language=language, **more))["result"]["text"], self.console(*folders, "--task", task, *asked, language=language))
 
     def test_the_key_of_the_window_is_in_no_text(self):
@@ -93,7 +93,7 @@ class ActionTests(AgentsCase):
     def test_the_page_names_every_task_in_both_languages(self):
         self.assertEqual(set(TEXTS["en"]), set(TEXTS["ar"]))
         for language in prompting.LANGUAGES:
-            for task in prompting.TASKS:
+            for task in set(prompting.TASKS) - {"judge"}:  # That one has a page of its own, see `test_window_judge`.
                 self.assertIn(f"agents.task.{task}.about", TEXTS[language])
             self.assertIn(TEXTS[language]["agents.title"], self.console("install", language=language))  # The prompt sends the person to this page.
 
@@ -277,8 +277,11 @@ class PageTests(AgentsCase):
     def test_ways_to_the_page(self):
         for language in prompting.LANGUAGES:
             texts = self.show(language, "/")
-            self.assertEqual(self.page.js(f"[...document.querySelectorAll('nav a')].filter((x) => x.innerText.trim() === {json.dumps(texts['agents.title'])}).length"), 1)
+            self.assertEqual(self.page.js(f"[...document.querySelectorAll('nav a')].filter((x) => x.innerText.trim() === {json.dumps(texts['agents.title'])}).length"), 0)  # The page of the AI judge has this place, and it leads here.
             self.page.click("#page button", texts["agents.title"])
+            self.page.wait("location.hash === '#/agents' && !!document.querySelector('.agents .told')")
+            self.show(language, f"/project/{self.known(self.config)}/judge")
+            self.page.click("#page .judge-texts a")
             self.page.wait("location.hash === '#/agents' && !!document.querySelector('.agents .told')")
 
 

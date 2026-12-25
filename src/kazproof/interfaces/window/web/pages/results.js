@@ -11,7 +11,7 @@ const TONES = { refused: "error", partly: "warn", unknown: "warn", waiting: "off
 const GRADES = { Critical: "critical", High: "high", Medium: "medium" };
 const WHY = ["unreadable", "too_large", "link", "unavailable", "pointer", "submodule", "changed_while_reading", "malformed", "unsupported", "excluded", "not_permitted", "limit", "too_many_files", "unrecognized", "missing", "source_unavailable", "missing_revision", "left_out", "denied", "incomplete_sync", "too_old", "withheld", "unsafe_path", "unrendered", "negotiated", "query", "recognition", "connector", "language"];
 const REASONS = ["agreeing", "unlinked", "undecided", "unfound", "undocumented"];
-const VERDICTS = ["supported", "contradicted", "partial", "conflict", "insufficient", "out_of_scope"];
+const VERDICTS = ["supported", "contradicted", "partial", "conflict", "insufficient", "out_of_scope", "no_claim"];
 const CHECKS = ["watch", "impact", "compare", "translations", "site", "inventory", "doctor"], ALWAYS = ["watch", "impact", "doctor"], DATED = ["watch", "impact", "compare"];
 let note = null;  // what the last piece of work left to say, shown once on the overview
 let running = "";  // the project of a check that was begun here and has not ended
@@ -112,7 +112,7 @@ function answer(app, seen, act) {
     review: () => primary(app.t("results.review"), () => app.go(place.review(app))), correct: () => primary(app.t("results.correct"), () => app.go(place.correct(app))), languages: () => primary(app.t("results.languages"), () => app.go(place.languages(app))), documents: () => primary(app.t("results.unread"), () => app.go(place.list(app, { state: TROUBLE.join(" ") }))), report: () => primary(app.t("results.report"), () => app.go(place.report(app))),
     evidence: () => primary(app.t("results.evidence"), () => app.go(place.lacking(app, seen.standing.agreeing ? "agrees" : seen.standing.unlinked ? "evidence" : "proof"))),
   };
-  const step = busy ? "wait" : judged.first(seen, next) ? "judge" : ["review", "documents"].includes(next) && seen.listed.some((x) => x.why.some(misfit)) ? "languages" : next === "report" && !seen.complete && (seen.standing.agreeing || seen.standing.unlinked || weak(seen)) ? "evidence" : next; // A report settles nothing that is still open.
+  const step = busy ? "wait" : ["judge", "review", "documents"].includes(next) && seen.listed.some((x) => x.why.some(misfit)) ? "languages" : judged.first(seen, next) ? "judge" : next === "report" && !seen.complete && (seen.standing.agreeing || seen.standing.unlinked || weak(seen)) ? "evidence" : next; // A report settles nothing that is still open.
   const about = busy && !last ? "running.first" : key === "complete" && seen.files.waiting ? "complete.waiting" : key === "complete" && (seen.waiting.total || seen.waiting.findings) ? "complete.findings" : key === "incomplete" && seen.reach === "waiting" ? "incomplete.waiting" : `${key}.about`;
   return card(
     el("h2", { class: "results-standing" }, state(tone, app.t(`results.now.${key}`))),

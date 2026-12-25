@@ -58,7 +58,7 @@ const open = (app, one) => to(app.t("judge.piece"), `${review(app)}/${one.piece}
 // One cause with its gravest place. The other places stand behind a fold, because the same thing thirty times is one thing.
 function cause(app, group, done) {
   const t = app.t, [first, ...rest] = group.shown, short = (x) => el("li", {}, row(at(app, x), open(app, x)), quote(x.text, x.language ? { lang: x.language } : {}));
-  return el("article", { class: "card judge-cause" }, headed(app, first), group.cause ? el("h3", { dir: "auto" }, group.cause) : null, group.places > 1 ? el("p", { class: "muted" }, t("judge.places", { count: app.number(group.places) })) : null, sides(app, first), told(app, first),
+  return el("article", { class: "card judge-cause" }, headed(app, first), group.cause ? el("h3", {}, el("bdi", {}, group.cause)) : null, group.places > 1 ? el("p", { class: "muted" }, t("judge.places", { count: app.number(group.places) })) : null, sides(app, first), told(app, first),
     rest.length ? details(t("judge.places.more", { count: app.number(group.places - 1) }), el("ul", { class: "rows" }, rest.map(short)), group.places > group.shown.length ? muted(t("judge.places.rest", { count: app.number(group.places - group.shown.length) })) : null) : null,
     first.person ? row(open(app, first)) : deciding(app, first, done, open(app, first)));
 }

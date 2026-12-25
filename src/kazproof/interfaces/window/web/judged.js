@@ -48,7 +48,7 @@ export function told(app, one) {
     el("p", { class: "muted judge-rules" }, said(app, one.rules))];
 }
 // Everything that the AI said about one place, and what a person can do with it. `done` is called after a decision.
-export const box = (app, one, done) => el("section", { class: "card judge-box", "aria-label": app.t("judge.by.ai") }, headed(app, one), one.cause ? el("h3", { dir: "auto" }, one.cause) : null, sides(app, one), told(app, one), one.person ? null : deciding(app, one, done));
+export const box = (app, one, done) => el("section", { class: "card judge-box", "aria-label": app.t("judge.by.ai") }, headed(app, one), one.cause ? el("h3", {}, el("bdi", {}, one.cause)) : null, sides(app, one), told(app, one), one.person ? null : deciding(app, one, done));
 
 async function named(app) {
   if (app.person) return true;

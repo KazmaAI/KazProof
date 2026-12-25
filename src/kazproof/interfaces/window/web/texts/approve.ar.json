@@ -458,6 +458,7 @@
  "approve.did.control": "جُرّب خطأ مزروع",
  "approve.did.example": "جُرّب مثال",
  "approve.did.assist": "اقتراح من المساعد",
+ "approve.did.judge": "تقييم بالذكاء الاصطناعي",
  "approve.did.trial": "جُرّب المساعد",
  "approve.did.import": "استُورد تدقيق سابق",
  "approve.did.baseline": "جُمّدت حالة",

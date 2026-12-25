@@ -533,7 +533,7 @@ class PageTests(ReviewCase):
         self.assertLess(one[1], other[1])
         self.assertLessEqual(self.page.js("document.documentElement.scrollWidth"), 400)
         self.open(f"/comparison/{self.of('conflict')}", "ar")
-        self.assertEqual((self.heading(), self.page.js("getComputedStyle(document.querySelector('.review-said')).direction")), (say("relation.conflict", "ar"), "ltr"))
+        self.assertEqual((self.heading(), self.page.js("getComputedStyle(document.querySelector('.review-said')).direction")), ("تعارض محتمل", "ltr"))  # Only rules have looked, so it is no fact.
         self.assertLessEqual(self.page.js("document.documentElement.scrollWidth"), 400)
 
     def test_words_of_a_document_are_only_text(self):
@@ -924,7 +924,7 @@ class WholeWayTests(WindowCase, ProjectCase):
                 t = text[language]
                 self.write("help/guide.md", "# Records\n\nRecords are kept for at most 14 days.\n\nYou can export 400 rows.\n")
                 self.write("product/settings.toml", "[retention]\ndays = 14\n[export]\nrows = 400\n")
-                self.configure(source_toml("help"), source_toml("product", role="behavior"))
+                self.configure(source_toml("help"), source_toml("product", role="behavior"), rules="\n[judge]\nenabled = false\n")  # A person does everything here, and no AI.
                 self.cli("init", self.config)
                 self.home.set(person="Rana", language=language)
                 project = self.known()
@@ -979,7 +979,7 @@ class WholeWayTests(WindowCase, ProjectCase):
         """Nothing waits in Review then, and the check stays incomplete. Each page has to name the reason and lead to it."""
         self.write("help/guide.md", "# Records\n\nYou can export 400 rows.\n")
         self.write("product/notes.md", "# Notes\n\nThe archive is old.\n")
-        self.configure(source_toml("help"), source_toml("product", role="behavior"))
+        self.configure(source_toml("help"), source_toml("product", role="behavior"), rules="\n[judge]\nenabled = false\n")  # With an AI, that comes first.
         self.cli("init", self.config)
         self.home.set(person="Rana")
         project = self.known()

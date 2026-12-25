@@ -179,6 +179,8 @@ class ActionTests(JudgedCase):
         after, = self.answers("overruled")
         self.assertEqual((after["person"]["by"], after["person"]["reason"], after["verdict"]), ("Rana", "The rule is about new books", "contradicted"))
         self.assertEqual(self.status()["answers"]["overruled"], 1)
+        found = self.ask("review.show", project=self.project, id=one["piece"])["result"]
+        self.assertEqual((found["status"], found["note"]), ("withdrawn", "A person overruled the AI. The rule is about new books"))  # Nothing was corrected, so nobody has to verify anything.
         self.assertRaises(AssertionError, self.item, EN)  # The judge does not get it again.
 
     def test_nobody_decides_without_a_name(self):

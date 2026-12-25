@@ -253,8 +253,7 @@ def choose(found: Iterable[tuple[dict[str, Any], dict[str, tuple[str, ...]], str
         if not missed:
             items.append(item)
         if usual and "state" in missed:  # Nobody chose this state. What somebody judged has left it, and the filter for that still has to tell how much there is.
-            counts["judged"].update(values["judged"] if set(missed) <= {"state", "judged"} else ())
-            continue
+            counts["judged"].update(values["judged"] if missed == ["state"] else ())
         for name in missed if len(missed) == 1 else () if missed else FACETS:
             counts[name].update(values[name])
     return items, {name: dict(sorted(c.items(), key=lambda x: (-x[1], x[0]))) for name, c in counts.items()}

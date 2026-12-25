@@ -138,7 +138,7 @@ class OverviewTests(ResultCase):
     def test_the_first_check_and_what_it_found(self):
         self.assertEqual(self.check()["outcome"]["command"], "audit")
         told = self.status(now=True)
-        self.assertEqual((told["next"], told["interrupted"], told["outdated"], told["unread"], told["now"]["files"]), ("review", None, [], 0, {}))
+        self.assertEqual((told["next"], told["interrupted"], told["outdated"], told["unread"], told["now"]["files"]), ("judge", None, [], 0, {}))  # Nobody but the rules has looked.
         self.assertTrue(told["waiting"]["relations"]["conflict"])
         self.assertTrue(told["waiting"]["findings"])
         # The numbers are those of the commands that hand out the work.
@@ -268,7 +268,7 @@ class OverviewTests(ResultCase):
     def test_nothing_waits_and_all_was_read(self):
         shutil.rmtree(self.base / "help")
         self.write("help/en/loans.md", "# Borrow a book\n\nA book is returned within 21 days.\n")
-        self.write("project.toml", self.config.read_text(encoding="utf-8").partition("[[translations]]")[0])
+        self.write("project.toml", self.config.read_text(encoding="utf-8").partition("[[translations]]")[0] + "\n[judge]\nenabled = false\n")  # Statements without evidence wait for the judge, if there is one.
         self.check()
         told = self.status(now=True)
         self.assertEqual((told["waiting"]["total"], told["unread"], told["next"]), (0, 0, "report"))
@@ -325,6 +325,7 @@ class ElsewhereTests(WindowCase):
 
     def test_a_decision_asks_for_a_check(self):
         """Only the next check tells what follows from it, and until then nobody hears that nothing is left."""
+        self.config.write_text(self.config.read_text(encoding="utf-8") + "\n[judge]\nenabled = false\n", encoding="utf-8")  # With an AI, what it can judge comes first.
         self.allow()
         self.job("results.check", project=self.id)
         self.assertEqual(self.ask("results.status", project=self.id)["result"]["next"], "review")
@@ -346,7 +347,7 @@ class ElsewhereTests(WindowCase):
         self.assertEqual(split(status()), (listed(), 0))
         self.cli("review", "accept", self.config, "--relation", "conflict", "--reason", "The same records", "--actor", "rana", code=None)
         self.job("results.check", project=self.id)
-        self.assertEqual((split(status()), listed(), status()["next"]), ((1, 0), 1, "review"))
+        self.assertEqual((split(status()), listed(), status()["next"]), ((1, 0), 1, "judge"))
         finding = next(x for x in self.ask("review.list", project=self.id, limit=200)["result"]["items"] if x["kind"] == "finding")
         self.cli("review", "triage", self.config, finding["id"], "--status", "triaged", "--reason", "Seen", "--actor", "rana")
         self.assertEqual((split(status()), listed(), status()["next"]), ((0, 1), 0, "correct"))
@@ -362,7 +363,7 @@ class StopTests(ResultCase):
         self.assertEqual(self.ask_("status")["completeness"], "unknown")
         self.check("continue")
         told = self.status()
-        self.assertEqual((told["interrupted"], told["next"]), (None, "review"))
+        self.assertEqual((told["interrupted"], told["next"]), (None, "judge"))
         self.assertTrue(told["check"])
 
     def test_a_check_that_was_stopped_while_it_read(self):
@@ -375,7 +376,7 @@ class StopTests(ResultCase):
                 self.assertIsNone(told["check"])
                 self.assertIn(told["next"], ("check", "continue"))
                 self.check("continue" if told["next"] == "continue" else "check")
-                self.assertEqual(self.status()["next"], "review")
+                self.assertEqual(self.status()["next"], "judge")
 
     def test_a_later_check_makes_a_stopped_one_history(self):
         self.check()
@@ -778,12 +779,16 @@ class PageTests(ResultCase):
         page.click("button.primary", "Check now")
         self.standing("last check is incomplete", 60)
         self.assertIn("The check has ended", page.text("main"))
-        self.assertEqual(self.primaries(), ["Show what waits"])
+        self.assertEqual(self.primaries(), ["Let the AI judge"])
         told = self.status()
         self.assertIn(f"Findings: {told['waiting']['findings']}", page.text("main"))
         self.assertIn(f"Waiting for a decision: {told['waiting']['decide']}", page.text("main"))
-        page.click("button.primary")
+        page.click(".foot a", "Look at the places by yourself")
         page.wait(f"location.hash === '#/project/{self.id}/review'")
+        page.js("history.back()")
+        self.standing("last check is incomplete")
+        page.click("button.primary")
+        page.wait(f"location.hash === '#/project/{self.id}/judge'")
 
     def test_stop_in_the_middle_and_continue(self):
         page = self.page

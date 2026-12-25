@@ -55,14 +55,14 @@ async function list(root, app, query) {
   const one = (name) => {
     const node = select([["", ""]], "", { on: { change: () => changed(name, node.value) } });
     selects.set(name, node);
-    return el("label", {}, el("span", {}, t(name === "judged" ? "judge.filter" : `review.filter.${name}`)), node);
+    return el("label", {}, el("span", {}, t(`review.filter.${name}`)), node);
   };
   const more = details(t("review.filter.more"), el("div", { class: "filters" }, MORE.map(one)));
   more.open = MORE.some((x) => chosen[x]);
   const oldest = row(to(t("review.oldlist"), `/project/${app.project}/earlier`));
   oldest.hidden = true;
   root.append(title(t("review.title")), muted(t("review.about")), oldest, notes,
-    el("div", { role: "search", "aria-label": t("review.filters") }, el("div", { class: "filters" }, el("label", {}, el("span", {}, t("review.filter.text")), search), ["judged", "kind", "state", "severity"].map(one), clear), more), told, lines, pages, end);
+    el("div", { role: "search", "aria-label": t("review.filters") }, el("div", { class: "filters" }, el("label", {}, el("span", {}, t("review.filter.text")), search), ["kind", "state", "severity", "judged"].map(one), clear), more), told, lines, pages, end);
   await load();
 
   function choices(name, counts) {
