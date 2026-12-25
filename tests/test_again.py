@@ -539,14 +539,15 @@ class StoppedTests(AgainCase):
             with self.subTest(stop), self.assertRaises(Cancelled), self.heard(stop):
                 reporting.report(self.config, formats=["html", "json"])
             self.assertFalse((self.base / "reports").exists())
-        said, asked = [], []
+        for form in ("html", "json"):
+            said, asked = [], []
 
-        def stop() -> bool:
-            asked.extend(said[-1:])
-            return asked.count("Writing the report") > 3  # in the middle of a table
-        with self.assertRaises(Cancelled), telling(lambda text, done, whole: said.append(text)), stoppable(stop):
-            reporting.report(self.config, formats=["html"])
-        self.assertEqual(asked.count("Writing the report"), 4)
+            def stop() -> bool:
+                asked.extend(said[-1:])
+                return asked.count("Writing the report") > 3  # in the middle of a table
+            with self.subTest(form), self.assertRaises(Cancelled), telling(lambda text, done, whole: said.append(text)), stoppable(stop):
+                reporting.report(self.config, formats=[form])
+            self.assertEqual(asked.count("Writing the report"), 4)
 
 
 if __name__ == "__main__":

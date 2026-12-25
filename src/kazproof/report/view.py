@@ -14,6 +14,7 @@ import re
 from typing import Any, Literal
 
 from ..domain.errors import IntegrityError, UnsupportedSchema
+from ..domain.pace import go_on
 from ..domain.records import CLOSED, FindingStatus, Operator, Owner, Question, Severity, Verdict
 from ..domain.scope import Scope
 from ..domain.wire import Count, Positive, Structure, Text, Time, build, canonical, loads, plain
@@ -537,6 +538,7 @@ def checksum(report: Report) -> str:
             continue
         found.update(b"[")
         for place, row in enumerate(rest[name]):
+            go_on()
             found.update((("," if place else "") + canonical(row)).encode("utf-8"))
         found.update(b"]")
     found.update(b"}")
@@ -567,6 +569,7 @@ def encoded(report: Report) -> bytes:
             out.write(written(value, 1))
             continue
         for place, row in enumerate(rows[name]):
+            go_on()
             out.write(b",\n  " if place else b"[\n  ")
             out.write(written(row, 2))
         out.write(b"\n ]")
