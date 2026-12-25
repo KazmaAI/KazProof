@@ -233,7 +233,7 @@ class OfflineTests(SameAuditCase):
         capture = {"snapshot", "watch", "audit", "compare", "site", "translations", "inventory", "impact", "fix applied", "fix verify"}  # a permitted site
         ask = {"assist check", "assist show", "assist run", "assist usage", "trial run"}  # a permitted model, or tell about it
         execute = {"example show", "example run"}
-        look = {"status", "documents", "settings show", "settings pairs", "agent prompt work"}  # read what is stored and the files of the person, and need the file to know which folders outside of the project they may look at. The prompt names the file and tells nothing that stands in it
+        look = {"status", "documents", "settings show", "settings pairs", "settings languages", "agent prompt work"}  # read what is stored and the files of the person, and need the file to know which folders outside of the project they may look at. The prompt names the file and tells nothing that stands in it
         spare = {"export", "workspace backup"}  # only refuse more with it: a place among the documents of a folder outside of the project, which this file alone names
         write = {"new", "permit"}  # write this file themselves, only where the person says and only outside of the project
         found = {name for name, parser in self.commands(whole()) if any("--permissions" in a.option_strings for a in parser._actions)}

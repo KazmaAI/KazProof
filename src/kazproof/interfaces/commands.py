@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tongues, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
 from ..domain import records as r
 from ..domain.errors import InvalidInput, NotPermitted
@@ -71,6 +71,15 @@ def _described(cmd: argparse.ArgumentParser) -> None:
     cmd.add_argument("--remedy", metavar="TEXT", help="what settles all of them")
     cmd.add_argument("--owner", choices=r.OWNERS, help="who has to act. Default is taken from the findings or causes")
     _decided(cmd)
+
+
+def _spoken(value: str) -> tuple[str, str, str]:
+    """A document with its language. A path can hold an equals sign, a language cannot."""
+    document, _, tag = value.rpartition("=")
+    source, _, path = document.partition("/")
+    if not (source and path and tag):
+        raise argparse.ArgumentTypeError(f"expected SOURCE/PATH=LANGUAGE, not {value}")
+    return source, path, tag
 
 
 def _lines(value: str) -> tuple[int, ...]:
@@ -175,11 +184,12 @@ def workspace_compare(args: argparse.Namespace) -> Outcome:
 
 def register(commands) -> None:
     cmd = _add(commands, "new", "make a folder with a project file for a first check",
-               lambda a: starting.prepare(a.folder, name=a.name, languages=tuple(a.language), governing=a.governing, documents=a.documents, deciding=a.decided_by, permissions=a.permissions, pair=None if a.pairs is None else a.pairs == "yes", example=a.example, dry_run=a.dry_run, actor=a.actor), config=False)
+               lambda a: starting.prepare(a.folder, name=a.name, languages=tuple(a.language), governing=a.governing, documents=a.documents, deciding=a.decided_by, permissions=a.permissions, pair=None if a.pairs is None else a.pairs == "yes", without=a.exclude, example=a.example, dry_run=a.dry_run, actor=a.actor), config=False)
     cmd.add_argument("folder", type=Path, help="a folder that does not exist yet")
     cmd.add_argument("--governing", action="store_true", help="also a folder for documents that decide what is right, such as a policy")
     cmd.add_argument("--documents", action="append", default=[], type=starting.placed, metavar="PATH", help="a folder with documents to check that stays where it is, repeatable. Write ar=PATH if everything in it is in this language")
     cmd.add_argument("--decided-by", action="append", default=[], type=starting.placed, metavar="PATH", help="the same for a folder with documents that decide what is right, such as a policy, repeatable")
+    cmd.add_argument("--exclude", action="append", default=[], type=Path, metavar="PATH", help="leave out this folder in one of them, such as an archive or drafts, repeatable")
     cmd.add_argument("--permissions", type=Path, metavar="FILE", help="a new permission file outside of the project, which says where --documents and --decided-by lie. Later commands need it")
     cmd.add_argument("--language", action="append", default=[], metavar="TAG", help="language of the documents such as en or ar, the main one first, repeatable")
     cmd.add_argument("--pairs", choices=("yes", "no"), help="yes compares pages in two languages that belong together by their names, no says that none do. Without it --dry-run shows which ones they are, and nothing pairs them")
@@ -685,6 +695,13 @@ def register(commands) -> None:
     cmd.add_argument("--edit", metavar="JSON", help="show what a change would cover, without writing. The form is the one of settings change")
     cmd.add_argument("--was", metavar="DIGEST", help="only if the project file still has this digest")
     cmd.add_argument("--dry-run", action="store_true", help="with --take or --none, check everything without writing")
+    cmd = _add(group, "languages", "show documents that KazProof took for another language than theirs, and with which main language most pages find their counterpart", lambda a: tongues.languages(a.config, permissions=a.permissions, state_dir=a.state_dir, read=a.read, main=a.main, order=a.order, was=a.was, dry_run=a.dry_run))
+    _permissions(cmd, "says where the folders outside of the project lie")
+    cmd.add_argument("--read", action="append", default=[], type=_spoken, metavar="SOURCE/PATH=TAG", help="read this document in this language from now on, repeatable. This changes the project file")
+    cmd.add_argument("--main", metavar="TAG", help="make this the main language, in which every document without a sign is read. The former one keeps the documents whose names tell it. This changes the project file too")
+    cmd.add_argument("--order", action="append", default=[], metavar="TAG", help="with --main: all languages of the project, if some are new or leave, repeatable")
+    cmd.add_argument("--was", metavar="DIGEST", help="only if the project file still has this digest")
+    cmd.add_argument("--dry-run", action="store_true", help="with --read or --main: only say what would change")
 
     group = commands.add_parser("agent", help="let an agent read the same results, without any right to change something",
                                 description="Connect agents that work beside this workspace.").add_subparsers(dest="action", required=True)

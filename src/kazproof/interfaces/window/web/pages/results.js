@@ -2,7 +2,7 @@
 import { back, button, card, check, details, el, empty, facts, field, head, input, link, muted, primary, program, quote, row, select, sentence, spot as stands, state, tabs, tag, text, to } from "../parts.js";
 import { standing as present } from "../present.js";
 
-const ROWS = 50, PARTS = 100;
+const ROWS = 50, PARTS = 100, SHOWN = 10;
 const POINTS = 5; // of one statement. The one that decides can stand against hundreds of pages
 const STATES = ["refused", "partly", "unknown", "waiting", "read", "other", "left-out"], MORE = ["changed", "open"];
 const TROUBLE = ["refused", "partly", "unknown"];
@@ -47,8 +47,9 @@ const place = {
   review: (app) => `/project/${app.project}/review`,
   lacking: (app, what) => `/project/${app.project}/review/evidence/${what}`,
   correct: (app) => `/project/${app.project}/correct`,
-  languages: (app) => `/project/${app.project}/settings/limits`,
+  languages: (app) => `/project/${app.project}/settings/languages`,
   pairs: (app) => `/project/${app.project}/settings/pairs`,
+  sources: (app) => `/project/${app.project}/settings/sources`,
   runs: (app) => `/project/${app.project}/care`,
   report: (app) => `/project/${app.project}/reports`,
 };
@@ -205,6 +206,14 @@ function unread(app, seen) {
   return card(head(app.t("results.missed")), ...parts);
 }
 
+// Documents in a folder that decides which say themselves that they are replaced or a draft. The program names them if it knows any.
+function aside(app, seen) {
+  const all = Array.isArray(seen.aside) ? seen.aside : [];
+  if (!all.length) return null;
+  return card(head(app.t("results.aside")), text(app.t("results.aside.about")), list(all.slice(0, SHOWN).map((x) => to(file(x), place.file(app, x))), "lines"),
+    all.length > SHOWN ? details(counted(app, "results.more", all.length - SHOWN), list(all.slice(SHOWN).map((x) => to(file(x), place.file(app, x))), "lines")) : null, muted(app.t("results.aside.change")), row(to(app.t("results.aside.sources"), place.sources(app))));
+}
+
 function sources(app, seen) {
   const states = (found) => Object.entries(found).filter(([k]) => k !== "left-out").map(([k, n]) => el("div", {}, `${app.t(`results.state.${k}`)}: ${app.number(n)}`));
   return card(head(app.t("results.sources")), el("ul", { class: "results-plain results-sources" }, seen.sources.map((x) => el("li", {},
@@ -262,7 +271,7 @@ async function overview(root, app) {
   const draw = (found) => {
     seen = found;
     upper = el("div", {}, answer(app, seen, act));
-    return [upper, el("div", { class: "results-pair" }, [waiting, fresh, unread, sources, earlier].map((x) => x(app, seen)))];
+    return [upper, el("div", { class: "results-pair" }, [waiting, fresh, unread, aside, sources, earlier].map((x) => x(app, seen)))];
   };
   const above = left ? card(state(left.tone, app.t(left.key)), text(app.t(`${left.key}.about`)), left.detail ? told(left.detail) : null) : null;
   root.append(el("h1", {}, app.t("results.title")), above ?? "");

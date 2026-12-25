@@ -74,6 +74,8 @@ path = {path}
 LONGEST = 500  # characters of a path in a permission file
 _TAG = re.compile(r"([A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*)=(.+)", re.DOTALL)
 _DEVICE = re.compile(r"(?i)(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)")
+EARLIER = ("application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint")  # The readers of Office only say of these older files that they have to be saved anew.
+NAMED = 5  # files of a folder that nobody can read, by their names
 UNNAMED = "check"  # the project in a folder whose name has no letters or figures that an ID can have
 OBSTACLES = {
     "written": "{path} holds a sign that cannot stand in a project, such as a line break, or it is too long. Rename the folder or name another one",
@@ -94,10 +96,11 @@ OBSTACLES = {
 
 @dataclass(frozen=True)
 class Place:
-    """A folder with documents that stays where it is. Without a language, the names of folders and files in it tell the language."""
+    """A folder with documents that stays where it is. Without a language, the names of folders and files in it tell the language. `without` holds folders in it that are left out, such as an archive."""
 
     path: Path
     language: str | None = None
+    without: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -194,10 +197,13 @@ def obstacles(folders: Sequence[Path], place: Path | None = None, permissions: P
 
 
 def counted(path: Path, most: int = 20_000, seconds: float = 2.0) -> dict[str, Any]:
-    """How many files of a folder can be read as documents, by their names alone, and which languages these names tell. `more` tells that not everything was looked at."""
+    """How many files of a folder can be read as documents, by their names alone, which ones nobody can read, and which languages these names tell. `old` lists folders whose names say that their documents are old or unfinished, with how many there are. `more` tells that not everything was looked at."""
     told, until, pending = {"documents": 0, "foreign": 0, "other": 0}, time.monotonic() + seconds, [path]
     found: set[str] = set()
-    result = lambda more: {**told, "languages": sorted(found), "more": more}  # noqa: E731
+    old: dict[Path, int] = {}
+    above: dict[Path, Path] = {}  # the folder in `old` that holds this one
+    refused: list[str] = []
+    result = lambda more: {**told, "unreadable": sorted(refused)[:NAMED], "languages": sorted(found), "old": [{"path": k.relative_to(path).as_posix(), "documents": n} for k, n in sorted(old.items()) if n], "more": more}  # noqa: E731
     while pending:
         try:
             with os.scandir(folder := pending.pop()) as listing:
@@ -205,11 +211,19 @@ def counted(path: Path, most: int = 20_000, seconds: float = 2.0) -> dict[str, A
                 for item in listing:
                     info = item.stat(follow_symlinks=False)
                     if stat.S_ISDIR(info.st_mode) and not is_link(info) and not select.ignored_directory(item.name, ()):
-                        pending.append(Path(item.path))
+                        pending.append(inner := Path(item.path))
+                        if (stem := above.get(folder)) or naming.set_aside(item.name):
+                            above[inner] = stem or inner
+                            old.setdefault(above[inner], 0)
                     elif stat.S_ISREG(info.st_mode) and not is_link(info):
                         kind = media_type(item.name)
-                        told["documents" if kind in PAGES or kind in TRANSCRIBERS else "foreign" if kind in FOREIGN else "other"] += 1
-                        if kind in PAGES or kind in TRANSCRIBERS:
+                        own = "foreign" if kind in FOREIGN or kind in EARLIER else "documents" if kind in PAGES or kind in TRANSCRIBERS else "other"
+                        told[own] += 1
+                        if own == "foreign":
+                            refused.append(f"{within}/{item.name}".removeprefix("./"))
+                        if folder in above and own != "other":
+                            old[above[folder]] += 1
+                        if own == "documents":
                             found |= {x for x in SAMPLES if x not in found and any(s.sure for s in naming.slots(f"{within}/{item.name}".removeprefix("./"), x))}  # As the patterns of a new project are made.
                     if sum(told.values()) >= most or time.monotonic() > until:
                         return result(True)
@@ -242,10 +256,12 @@ def _new(place: Path) -> Obstacle | None:
 
 
 def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...] = (), governing: bool = False, documents: Sequence[Place] = (), deciding: Sequence[Place] = (), permissions: Path | None = None,
-            pair: bool | None = None, example: bool = False, dry_run: bool = False, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
+            pair: bool | None = None, without: Sequence[Path] = (), example: bool = False, dry_run: bool = False, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
     """Make the folder with its project file, a place for the documents and an empty workspace. Folders in `documents` and `deciding` stay where they are, and a permission file says where.
 
     `pair` is the answer of a person: the pages that belong together by their names are compared with each other, or none are. Without an answer they are only named."""
+    if without:
+        documents, deciding = _without_folders(documents, deciding, without)
     place, named = _straight(folder), [*documents, *deciding]
     if pair and not (documents and len(languages) > 1):
         raise InvalidInput("--pairs yes belongs to folders that are named with --documents, and to two languages. For a folder of the project use kazproof settings pairs when its documents are there")
@@ -281,7 +297,8 @@ def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...]
         text = _project(name, tuple(languages) or ("en",), moment, sources, apart=True)
         project = parse_project(text.encode("utf-8"), place)
     told = {"project": project.project, "folder": folder.name, "sources": [s.id for s in project.sources], "outside": [ident for ident, x in sources if x], "dry_run": dry_run, "pairs": {**seen, "found": bool(found.rows), "taken": bool(pair)}}
-    about = [*_tongues(sources, languages), *_paired(told["pairs"], pair, languages, f"{_command('settings pairs', folder)}{_allowed(permissions)}", bool(named))]
+    told["old"] = [{"source": ident, "folder": y["path"], "documents": y["documents"]} for ident, x in sources if x and isinstance(at := reached(x.path), Path) for y in counted(at)["old"] if y["path"] not in x.without]
+    about = [*_tongues(sources, languages), *_old(told["old"], sources), *_paired(told["pairs"], pair, languages, f"{_command('settings pairs', folder)}{_allowed(permissions)}", bool(named))]
     if dry_run:
         return Outcome("new", told, [f"Would make {folder.name} with a project file and an empty workspace. Nothing was written.", *_reading(sources), *about])
     if permissions is not None:
@@ -310,7 +327,7 @@ def _matched(name: str, languages: Sequence[str], moment: str, sources: Sequence
     """The pages of the named folders by their names, what belongs together, and how many pages that covers."""
     names = pairs.Names()
     if len(languages) < 2 or not any(x for _, x in sources):
-        return naming.Found(), {"declared": False, "languages": [], "rows": [], "more": [], "unknown": [], "first": ""}
+        return naming.Found(), {"declared": False, "languages": [], "rows": [], "more": [], "unknown": [], "first": "", "orders": {}}
     project = parse_project(_project(name, tuple(languages), moment, sources).encode("utf-8"), base)
     places = {ident: found for ident, x in sources if x and isinstance(found := reached(x.path), Path)}
     for source in project.sources:
@@ -319,7 +336,8 @@ def _matched(name: str, languages: Sequence[str], moment: str, sources: Sequence
             names.more += [] if whole else [source.id]
     found = pairs.proposed(project, names)
     seen = pairs.told(parse_project(_project(name, tuple(languages), moment, sources, found.locales, found.rows).encode("utf-8"), base), names)
-    return found, {**seen, "first": "" if found.rows else pairs.better_first(project, names)}
+    orders = pairs.orders(project, names)
+    return found, {**seen, "first": pairs.better(orders, project.languages[0]), "orders": orders}
 
 
 def paired(documents: Sequence[Place], deciding: Sequence[Place], languages: Sequence[str]) -> dict[str, Any]:
@@ -350,6 +368,29 @@ def _allowed(permissions: Path | None) -> str:
     return f" --permissions {quoted(permissions)}" if permissions else ""
 
 
+def _without_folders(documents: Sequence[Place], deciding: Sequence[Place], without: Sequence[Path]) -> tuple[list[Place], list[Place]]:
+    """Each of the folders to leave out, at the named folder in which it lies."""
+    places = [*documents, *deciding]
+    roots = [found.resolve() if isinstance(found := reached(x.path), Path) else None for x in places]
+    for given in without:
+        inner = reached(given)
+        if isinstance(inner, Obstacle):
+            raise InvalidInput(str(inner))
+        inner = inner.resolve()
+        at = next((n for n, root in enumerate(roots) if root and root != inner and inner.is_relative_to(root)), None)
+        if at is None:
+            raise InvalidInput(f"{given} lies in none of the folders with documents, so there is nothing to leave out")
+        places[at] = replace(places[at], without=tuple(dict.fromkeys([*places[at].without, inner.relative_to(roots[at]).as_posix()])))
+    return places[:len(documents)], places[len(documents):]
+
+
+def _old(found: Sequence[Mapping[str, Any]], sources: Iterable[tuple[str, Place | None]]) -> list[str]:
+    """A name is only a hint, so the documents are read, and the person is asked."""
+    places = {ident: x.path for ident, x in sources if x}
+    lines = [f"{places[x['source']] / x['folder']} looks old or unfinished by its name and holds {count(x['documents'], 'document')}. {'They decide' if x['source'].startswith('governing') else 'They are checked'} like all others. If they do not count, add --exclude {quoted(places[x['source']] / x['folder'])}" for x in found]
+    return ["", *lines] if lines else []
+
+
 def _tongues(sources: Iterable[tuple[str, Place | None]], languages: Sequence[str]) -> list[str]:
     """A folder can say by its own name in which language everything in it is. That is a hint for the person who names it."""
     return [f"{x.path.name} looks like a folder in {tag}. If everything in it is, write {tag}={x.path}" for _, x in sources if x and not x.language and len(languages) > 1 and (tag := naming.language_of_folder(x.path.absolute().parts, languages)) in languages[1:]]
@@ -364,6 +405,8 @@ def _paired(seen: Mapping[str, Any], pair: bool | None, languages: Sequence[str]
     lines = ["", *(pairs.lines_of(seen["languages"], seen["rows"]) or [f"By their names all pages are in {languages[0]}"])]
     if seen["more"]:
         lines.append(f"Not every name was read in {', '.join(seen['more'])}, so there can be more")
+    if seen["found"] and seen["first"]:
+        lines.append(f"{pairs.better_line(seen['orders'], languages[0], seen['first'])}. If that is right, name --language {seen['first']} first")
     if pair:
         return [*lines, "Each of these pairs is compared, sentence by sentence"]
     if seen["found"]:
@@ -388,6 +431,7 @@ def _project(name: str, languages: tuple[str, ...], moment: str, sources: Sequen
         text += ("\n" + about if about != told else "") + f'\n[[sources]]\nid = "{ident}"\nkind = "files"\n' + ("elsewhere = true" if place else f'root = "{ident}"') + "\n"
         text += 'role = "obligation"\napproval = "approved"\n' if decides else 'role = "publication"\n'
         text += f"language = {canonical(place.language)}\n" if place and place.language else places
+        text += f"exclude = {written([f'{x}/**' for x in place.without])}\n" if place and place.without else ""
         told = about
     if authority := [x for x, _ in sources if x.startswith("governing")]:
         text += RULE.format(authority=canonical(authority), targets=canonical([x for x, _ in sources if x not in authority]))
@@ -409,7 +453,7 @@ def _readable(project: Project, clock: Clock) -> None:
 
 
 def _reading(sources: Iterable[tuple[str, Place | None]]) -> list[str]:
-    return [f"{ident} is read in {x.path} and never changed" for ident, x in sources if x]
+    return [f"{ident} is read in {x.path} and never changed" + (f", without {', '.join(x.without)}" if x.without else "") for ident, x in sources if x]
 
 
 def _next(folder: Path, sources: Sequence[tuple[str, Place | None]], languages: tuple[str, ...], governing: bool, permissions: Path | None, example: bool) -> list[str]:

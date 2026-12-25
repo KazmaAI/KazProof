@@ -13,6 +13,10 @@ from .refused import REFUSED
 # What was refused, and why -------------------------------------------------------------------------------------------
 REFUSALS = {
     # Documents in two languages
+    "choose --read or --main, one after the other": "غيّر لغة المستندات أو اللغة الرئيسية، لا كليهما في مرة واحدة.",
+    "{path} lies in none of the folders with documents, so there is nothing to leave out": "لا يقع «{0}» في أي من مجلدات المستندات، فلا شيء يُستثنى.",
+    "there is no source {x} in this project": "لا يوجد في هذا المشروع مصدر باسم «{0}».",
+    "expected SOURCE/PATH=LANGUAGE, not {x}": "يلزم هنا مستند ولغته، هكذا: \u2066help/page.md=ar\u2069",
     "by their names no further page belongs to a page in another language. Nothing was written": "لا تدل الأسماء على مستندات متقابلة أخرى بلغتين. لم يُكتب شيء.",
     "name each folder with its whole path": "اختر كل مجلد بمساره الكامل.",
     # Causes and corrections

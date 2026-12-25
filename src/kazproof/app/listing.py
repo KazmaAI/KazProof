@@ -387,7 +387,8 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
         lines += [f"      {x}" for x in (present.told(row["today"]) if "today" in row else ())]
         if other := row.get("agrees_with"):
             lines.append(f"      {'has the same words as' if other['relation'] == 'same' else 'agrees with'} {comparing.at(other)}  {other['text']}")
-        lines.append(f"      {row['claim']}  {('confirmed, the next check takes it into account' if other['confirmed'] else f"{other['comparison']}, waits for somebody who compares both sentences") if other else count(row['evidence'], 'piece') + ' of evidence' if row['evidence'] else 'no evidence' if row['disposition'] in NEEDS_EVIDENCE else row['why']}")
+        waits_ = "" if not other else "confirmed, the next check takes it into account" if other["confirmed"] else f"{other['comparison']}, waits for somebody who compares both sentences"
+        lines.append(f"      {row['claim']}  {waits_ or (count(row['evidence'], 'piece') + ' of evidence' if row['evidence'] else 'no evidence' if row['disposition'] in NEEDS_EVIDENCE else row['why'])}")
     left = max(0, len(keys) - skip - len(rows))
     if left:
         lines += ["", f"{left} more, go on with --skip {skip + len(rows)}"]

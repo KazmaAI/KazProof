@@ -1,7 +1,7 @@
 """Validate local workspace declarations without acquiring sources."""
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
@@ -696,6 +696,11 @@ def _exceptions(rows, loc, languages):
             raise InvalidInput(f"{where}.kinds has no kind {min(unknown)}, expected one of {', '.join(DIFFERENCES)}")
         yield Exemption(row["id"], " ".join(row["reason"].split()), _patterns(row["pages"], f"{where}.pages") if "pages" in row else ("**",),
                         *(_texts(row[k], f"{where}.{k}") if k in row else () for k in ("headings", "texts")), _names(row["languages"], f"{where}.languages", languages, "language") if "languages" in row else (), kinds)
+
+
+def with_translations(project: Project, rows: Sequence[Mapping[str, Any]]) -> Project:
+    """The project as if these descriptions of versions stood in its file."""
+    return replace(project, translations=tuple(_translations({"translations": [dict(x) for x in rows]}, project.sources, project.languages, project.terms)))
 
 
 def _translations(data, sources, languages, terms):

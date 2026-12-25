@@ -21,8 +21,17 @@ SPELLED = {
 SCRIPTS = "Arab|Cyrl|Deva|Grek|Hans|Hant|Hebr|Latn"  # `ar-Arab` names a language, `AR-Rent` does not
 ABOVE = ("one", "two", "three", "four", "five", "six")  # fields for the folders above the one that names the language
 NAME = "name"  # one name without folders
+# Words in the name of a folder that often mean: what lies here does not count any more, or not yet. `Archive policy` has one of them as well, so a name is only a reason to ask.
+PAST = frozenset("old older archive archives archived obsolete superseded outdated withdrawn deprecated expired former previous أرشيف ارشيف أرشفة ارشفة مؤرشف مؤرشفة قديم قديمة قديمه سابق سابقة سابقه ملغى ملغاة ملغي ملغية منتهية".split())
+UNFINISHED = frozenset("draft drafts unfinished wip مسودة مسوده مسودات".split())
 FOLDER, WHOLE, START, END = "folder", "whole", "start", "end"
 MOST = 256  # ways of one pair of folders. A collection that needs more has no common names
+
+
+def set_aside(name: str) -> bool:
+    """Whether the name of a folder says that its documents are old or unfinished."""
+    words = [x.removeprefix("و").removeprefix("ال") if x[0] in "وا" else x for x in re.findall(r"[^\W\d_]+", re.sub("[\u064b-\u0652\u0640]", "", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name)).casefold())]
+    return any(x in PAST or x in UNFINISHED for x in words)
 
 
 @dataclass(frozen=True)

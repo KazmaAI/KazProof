@@ -23,7 +23,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 - `fix`: [list](#kazproof-fix-list), [show](#kazproof-fix-show), [propose](#kazproof-fix-propose), [approve](#kazproof-fix-approve), [reject](#kazproof-fix-reject), [applied](#kazproof-fix-applied), [verify](#kazproof-fix-verify)
 - `baseline`: [freeze](#kazproof-baseline-freeze), [verify](#kazproof-baseline-verify), [compare](#kazproof-baseline-compare), [list](#kazproof-baseline-list), [promote](#kazproof-baseline-promote), [rollback](#kazproof-baseline-rollback)
 - `change`: [check](#kazproof-change-check), [comment](#kazproof-change-comment)
-- `settings`: [show](#kazproof-settings-show), [change](#kazproof-settings-change), [pairs](#kazproof-settings-pairs)
+- `settings`: [show](#kazproof-settings-show), [change](#kazproof-settings-change), [pairs](#kazproof-settings-pairs), [languages](#kazproof-settings-languages)
 - `agent`: [serve](#kazproof-agent-serve), [skill](#kazproof-agent-skill), [prompt install](#kazproof-agent-prompt-install), [prompt work](#kazproof-agent-prompt-work)
 - `setup`: [show](#kazproof-setup-show), [add](#kazproof-setup-add), [remove](#kazproof-setup-remove)
 
@@ -135,7 +135,7 @@ kazproof compare LEFT [RIGHT] [--json] [--rule RULE] [--relation VALUE…] [--no
 Make a folder with a project file for a first check
 
 ```sh
-kazproof new FOLDER [--json] [--governing] [--documents PATH…] [--decided-by PATH…] [--permissions FILE] [--language TAG…] [--pairs VALUE] [--name NAME] [--example] [--dry-run] [--actor NAME]
+kazproof new FOLDER [--json] [--governing] [--documents PATH…] [--decided-by PATH…] [--exclude PATH…] [--permissions FILE] [--language TAG…] [--pairs VALUE] [--name NAME] [--example] [--dry-run] [--actor NAME]
 ```
 
 | Argument or option | Meaning | Default |
@@ -144,6 +144,7 @@ kazproof new FOLDER [--json] [--governing] [--documents PATH…] [--decided-by P
 | `--governing` | Also a folder for documents that decide what is right, such as a policy | off |
 | `--documents` | A folder with documents to check that stays where it is, repeatable. Write ar=PATH if everything in it is in this language | none |
 | `--decided-by` | The same for a folder with documents that decide what is right, such as a policy, repeatable | none |
+| `--exclude` | Leave out this folder in one of them, such as an archive or drafts, repeatable | none |
 | `--permissions` | A new permission file outside of the project, which says where `--documents` and `--decided-by` lie. Later commands need it | none |
 | `--language` | Language of the documents such as en or ar, the main one first, repeatable | none |
 | `--pairs` | Yes compares pages in two languages that belong together by their names, no says that none do. Without it `--dry-run` shows which ones they are, and nothing pairs them. Allowed: `yes`, `no` | none |
@@ -1605,6 +1606,24 @@ kazproof settings pairs CONFIG [--state-dir PATH] [--json] [--permissions FILE] 
 | `--edit` | Show what a change would cover, without writing. The form is the one of settings change | none |
 | `--was` | Only if the project file still has this digest | none |
 | `--dry-run` | With `--take` or `--none`, check everything without writing | off |
+
+## kazproof settings languages
+
+Show documents that KazProof took for another language than theirs, and with which main language most pages find their counterpart
+
+```sh
+kazproof settings languages CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--read SOURCE/PATH=TAG…] [--main TAG] [--order TAG…] [--was DIGEST] [--dry-run]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--permissions` | Says where the folders outside of the project lie. The file lies outside of the project | none |
+| `--read` | Read this document in this language from now on, repeatable. This changes the project file | none |
+| `--main` | Make this the main language, in which every document without a sign is read. The former one keeps the documents whose names tell it. This changes the project file too | none |
+| `--order` | With `--main`: all languages of the project, if some are new or leave, repeatable | none |
+| `--was` | Only if the project file still has this digest | none |
+| `--dry-run` | With `--read` or `--main`: only say what would change | off |
 
 ## kazproof agent serve
 

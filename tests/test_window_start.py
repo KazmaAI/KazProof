@@ -322,6 +322,28 @@ class ActionTests(PageCase):
         self.assertEqual(text(self.mine / "My check/project.toml"), text(same / "project.toml"))
         self.assertEqual(Path(plan["permissions"]).read_text(encoding="utf-8"), (self.base / "allowed.toml").read_text(encoding="utf-8"))
 
+    def test_folders_that_are_left_out_are_those_of_the_console(self):
+        """What a person leaves out stands in the project, and what nobody said is told and read."""
+        for path in ("Help/archive/a.md", "Help/drafts/b.md", "Policy/Old rules/c.md"):
+            self.write(f"Company/{path}", RULES)
+        words = ["--documents", self.docs, "--decided-by", self.rules, "--language", "en", "--permissions"]
+        told = self.cli("new", self.base / "a", *words, self.base / "own/a.toml", "--dry-run")
+        self.assertIn(f"--exclude \"{self.rules / 'Old rules'}\"", told)
+        self.assertIn("They decide like all others", told)
+        self.assertEqual(told.count("looks old or unfinished"), 3)
+        made = self.result("new", self.base / "a", *words, self.base / "own/a.toml", "--exclude", self.docs / "archive", "--exclude", self.rules / "Old rules")
+        self.assertEqual(made["old"], [{"source": "documents", "folder": "drafts", "documents": 1}])
+        sources = {x.id: x.exclude for x in load_project(self.base / "a/project.toml").sources}
+        self.assertEqual(sources, {"documents": ("archive/**",), "governing": ("Old rules/**",)})
+        there = self.job("projects.new", **self.given(documents=[{"path": str(self.docs), "without": ["archive"]}], deciding=[{"path": str(self.rules), "without": ["Old rules"]}]))["result"]
+        self.assertEqual({x.id: x.exclude for x in load_project(Path(there["path"])).sources}, sources)
+        self.job("projects.first", project=there["id"])
+        found = self.ask("results.documents", project=there["id"], states=["read", "left-out"])["result"]["documents"]
+        self.assertEqual({(x["path"].removesuffix("/**").rstrip("/"), x["state"]) for x in found}, {("returns.md", "read"), ("drafts/b.md", "read"), ("terms.md", "read"), ("archive", "left-out"), ("Old rules", "left-out")})
+        for wrong in (self.docs, self.mine, self.docs / "nothing", self.docs / "returns.md"):
+            self.cli("new", self.base / "b", *words, self.base / "own/b.toml", "--exclude", wrong, code=2)
+        self.assertFalse((self.base / "b").exists())
+
     def test_documents_in_two_languages_are_those_of_the_console(self):
         self.write("Company/Help/ar/returns.md", "# الإرجاع\n\nيمكنك إرجاع المنتج خلال 9 أيام.\n")
         self.write("Company/Help/other.md", PAGE)
@@ -563,6 +585,15 @@ class FolderTests(PageCase):
         found = self.ask("folders.look", path=str(self.docs))
         self.assertEqual({k: found[k] for k in ("documents", "foreign", "other", "more")}, {"documents": 3, "foreign": 1, "other": 1, "more": False})
         self.assertTrue(starting.counted(self.docs, most=2)["more"])
+
+    def test_folders_and_files_that_somebody_has_to_know_about(self):
+        """Names only make the program ask. An old Word file counts with those that nobody can read, before the check refuses it."""
+        for name in ("Old versions/a.md", "Old versions/deep/b.md", "x/archive-2019/c.docx", "مسودات/d.md", "الأرشيف/e.md", "نسخ قديمة/f.pdf", "Archive policy/g.md", "ReturnsDrafts/h.md",
+                     "gold/i.md", "folder/j.md", "scaffold/k.md", "القاعدة/l.md", "archive.md", "Drafts/photo.png", "terms.doc", "x/list.xls", "note.rtf"):
+            self.write(f"Company/Help/{name}", "x")
+        found = self.ask("folders.look", path=str(self.docs))
+        self.assertEqual({x["path"]: x["documents"] for x in found["old"]}, {"Old versions": 2, "x/archive-2019": 1, "مسودات": 1, "الأرشيف": 1, "نسخ قديمة": 1, "Archive policy": 1, "ReturnsDrafts": 1})
+        self.assertEqual((found["foreign"], found["unreadable"], found["documents"]), (3, ["note.rtf", "terms.doc", "x/list.xls"], 14))
 
     def test_which_languages_the_names_tell(self):
         """The same names that a new project reads by. A folder that only looks like one, or holds no document, tells nothing."""
@@ -834,7 +865,12 @@ class BrowserTests(PageCase):
         self.assertNotIn(self.text("done.fix"), self.page.text("#page"))
         self.assertNotIn("locales", self.page.text("#page"))
         self.press("done.languages", "#page .foot .primary")
-        self.page.wait("location.hash.endsWith('/settings/limits') && document.body.innerText.includes('set it in the settings of its source')")
+        self.page.wait("location.hash.endsWith('/settings/languages') && document.querySelector('#page').innerText.includes('returns.md')")
+        self.page.click("#page button", "Read in Arabic")
+        self.page.wait("document.querySelector('#page .tag')?.innerText === 'The next check reads it in Arabic'")
+        self.assertIn("read again", self.page.text("#page .done"))
+        self.page.click("#page .done button.primary", "Check now")
+        self.page.wait("location.hash.endsWith('/settings/languages') === false && document.querySelector('.results-standing')?.innerText.includes('checked') || !!document.querySelector('.results-standing') && !document.querySelector('#page[aria-busy=true]') && !document.body.innerText.includes('Set the languages')")
         self.assertEqual(self.page.errors, [])
 
     def test_next_waits_for_a_folder_that_is_still_looked_at(self):
@@ -971,9 +1007,6 @@ class BrowserTests(PageCase):
     def test_documents_in_two_languages_are_shown_and_a_person_answers(self):
         for language in ("en", "ar"):
             self.two(language)
-            if language == "ar":  # The window is in Arabic, and what has no sign is in English.
-                self.page.click("#page button", self.text("pairs.first.do", first="الإنجليزية"))
-                self.page.wait("!!document.querySelector('#page table')")
             for path in ("Help/returns.md", "Help/ar/returns.md"):
                 self.assertIn(path, self.page.text("#page table"))
             self.press("next")
@@ -990,6 +1023,71 @@ class BrowserTests(PageCase):
             self.at("/new/done")
             spec, = load_project(self.mine / f"check {language}/project.toml").translations
             self.assertEqual(spec.original, "en")
+            self.fine()
+
+    def test_the_main_language_with_which_most_documents_find_their_counterpart(self):
+        """An Arabic window begins with Arabic. The documents without a sign are in English here, so the step proposes English and says why, and another choice is told what it costs."""
+        for n in range(2):
+            for path, text in ((f"a{n}.md", "# Orders\n"), (f"ar/a{n}.md", "# الطلبات\n"), (f"tips/en/{n}.md", "# Tips\n"), (f"tips/ar/{n}.md", "# نصائح\n")):
+                self.write(f"Company/Help/{path}", text)
+        for language, (en, ar) in (("ar", ("الإنجليزية", "العربية")), ("en", ("English", "Arabic"))):
+            self.open("/", language=language)
+            self.begin()
+            self.page.js("document.querySelectorAll('.choice input')[1].click()")
+            self.press("next")
+            self.at("/new/languages")
+            main = "document.querySelector('input[name=main]:checked')?.value"
+            self.page.wait(f"{main} === 'en'")
+            most, least = 4, 2
+            self.says("languages.most", language=en, count=most)
+            self.page.js("document.querySelector('input[name=main][value=ar]').click()")
+            told = {"first": en, "more": most, "main": ar, "count": least}
+            self.says("languages.better", **told)
+            self.press("next")
+            self.at("/new/pairs")
+            self.says("languages.better", **told)  # Some documents belong together with this one too, and that must not hide the others.
+            self.press("back")
+            self.at("/new/languages")
+            self.assertEqual(self.page.js(main), "ar", "what a person chose stays")
+            self.press("next")
+            self.at("/new/pairs")
+            self.page.click("#page button", self.text("pairs.first.do", first=en))
+            self.page.wait(f"!document.querySelector('#page').innerText.includes({json.dumps(self.text('languages.better', **told))}) && document.querySelector('#page table')?.innerText.includes('Help/a0.md')")
+            self.press("back")
+            self.at("/new/languages")
+            self.assertEqual(self.page.js(main), "en")
+            self.fine()
+
+    def test_folders_with_old_documents_need_an_answer(self):
+        """Nothing is left out in silence, and nothing is read in silence."""
+        self.write("Company/Policy/archive/terms-2019.md", RULES)
+        self.write("Company/Help/مسودات/new.md", PAGE)
+        for language in ("en", "ar"):
+            self.open("/", language=language)
+            self.begin()
+            self.page.js("document.querySelectorAll('.choice input[type=checkbox]')[1].click()")
+            self.says("old.text")
+            self.assertEqual(self.page.js("[...document.querySelectorAll('[data-old]')].map(x => x.dataset.old)"), ["مسودات", "archive"])
+            self.assertEqual(self.page.js("document.querySelectorAll('#page input[type=radio]:checked').length"), 0)
+            self.press("next")
+            self.says("old.missing")
+            self.page.js("document.querySelector('[data-old=archive] input[value=out]').click()")
+            self.press("next")
+            self.says("old.missing")
+            self.page.js("document.querySelector('[data-old=مسودات] input[value=in]').click()")
+            self.press("next")
+            self.at("/new/languages")
+            self.press("next")
+            self.at("/new/place")
+            self.page.fill(".path input", str(self.mine))
+            self.page.fill("#page .field input", f"check {language}")
+            self.press("next")
+            self.at("/new/summary")
+            for name in ("summary.old.out", "summary.old.in"):
+                self.says(name)
+            self.press("summary.go")
+            self.at("/new/done")
+            self.assertEqual({x.id: x.exclude for x in load_project(self.mine / f"check {language}/project.toml").sources}, {"documents": (), "governing": ("archive/**",)})
             self.fine()
 
     def test_an_answer_counts_only_for_what_was_shown(self):
@@ -1194,7 +1292,7 @@ class BrowserTests(PageCase):
         self.assertNotIn(self.text("done.fix"), self.page.text("#page"))
         self.assertEqual(self.page.js("document.querySelectorAll('.foot .primary').length"), 1)
         self.press("done.languages", "#page .foot .primary")
-        self.page.wait(f"location.hash === '#/project/{ident}/settings/limits' && !!document.querySelector('#page textarea')")
+        self.page.wait(f"location.hash === '#/project/{ident}/settings/languages' && document.querySelectorAll('#page .paged li').length > 0")
         self.open(f"/project/{ident}", language="ar")
         self.page.wait("document.querySelector('#page .foot .primary')?.innerText === " + json.dumps(OVERVIEW["ar"]["results.languages"]))
         self.fine()

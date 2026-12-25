@@ -169,6 +169,12 @@ def _pairs(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     return context.run("settings", "pairs", PROJECT, *([option("--edit", given["edits"])] if given.get("edits") else [])).result
 
 
+def _languages(context: Context, given: Mapping[str, Any], *more: str) -> Outcome:
+    """Documents that were read in the wrong language, and the main language with which most of them find their counterpart. An answer changes the project file."""
+    chosen = [option("--read", f"{x['source']}/{x['path']}={x['language']}") for x in given.get("read", ())] + ([option("--main", given["main"])] if given.get("main") else [])
+    return context.run("settings", "languages", PROJECT, *chosen, *(option("--order", x) for x in given.get("languages", ())), *([option("--was", given["was"])] if given.get("was") else []), *more)
+
+
 def _apart(context: Context, given: Mapping[str, Any]) -> Outcome:
     return context.run("settings", "pairs", PROJECT, "--none", option("--was", given["was"]))
 
@@ -189,6 +195,9 @@ ACTIONS: tuple[Action, ...] = (
     Action("settings.earlier", "The text of an earlier version", {**IDENT, "name": words("its name")}, _earlier, ("project", "name")),
     Action("settings.try", "Check a change of the project file without writing it", CHANGED, _try, ("project", "was")),
     Action("settings.pairs", "Which documents are compared with each other in two languages, and which ones belong together by their names", {**IDENT, "edits": CHANGED["edits"]}, _pairs, ("project",)),
+    Action("settings.languages", "Which documents were read in the wrong language, and what the change to another main language needs. Nothing is written", {**IDENT, "main": words("the main language to try"), "languages": _some(None, "all languages, if some are new or leave")}, lambda c, g: _languages(c, g, "--dry-run"), ("project",)),
+    Action("settings.read", "Say in which language documents are read from now on, or which language is the main one", {**IDENT, "was": CHANGED["was"], "main": words("the new main language"), "read": {"type": "array", "description": "documents with their language", "items": {
+        "type": "object", "properties": {"source": words("its source"), "path": words("its path in the source"), "language": words("tag such as en")}, "additionalProperties": False, "required": ["source", "path", "language"]}}}, _languages, ("project", "was"), long=True),
     Action("settings.apart", "Say that no document is the version of another one", {**IDENT, "was": CHANGED["was"]}, _apart, ("project", "was"), long=True),
     Action("settings.save", "Change the project file and keep the version before", CHANGED, _change, ("project", "was"), long=True),
 )

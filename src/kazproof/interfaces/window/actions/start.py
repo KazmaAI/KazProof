@@ -214,14 +214,15 @@ def _look(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def _pairs(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     """Which documents belong together in two languages by their names. The person answers on the page, and the answer goes into the command that makes the project."""
-    folders = [[starting.Place(Path(x["path"]), x.get("language") or None) for x in given.get(part, ())] for part in ("documents", "deciding")]
+    folders = [[starting.Place(Path(x["path"]), x.get("language") or None, tuple(x.get("without", ()))) for x in given.get(part, ())] for part in ("documents", "deciding")]
     if any(not x.path.is_absolute() for part in folders for x in part):
         raise InvalidInput("name each folder with its whole path")
     return starting.paired(*folders, given["languages"])
 
 
 FOLDERS = {"type": "array", "description": "folders that are only read, in the order in which they were chosen", "items": {
-    "type": "object", "properties": {"path": words("whole path"), "language": words("language of everything in it, or empty if names of folders and files tell it")}, "additionalProperties": False, "required": ["path"]}}
+    "type": "object", "properties": {"path": words("whole path"), "language": words("language of everything in it, or empty if names of folders and files tell it"),
+                                     "without": {"type": "array", "description": "folders in it that are left out, such as an archive", "items": words("path in this folder")}}, "additionalProperties": False, "required": ["path"]}}
 NEW = {"place": words("whole path of the folder in which the new one is made"), "name": words("name of the new folder"), "documents": FOLDERS, "deciding": FOLDERS,
        "languages": {"type": "array", "description": "languages of the documents, the main one first", "items": words("tag such as en")}, "pairs": {"type": "string", "enum": ["yes", "no"], "description": "whether documents in two languages that belong together by their names are compared"}, "example": {"type": "boolean", "description": "fill it with the invented library"}}
 
@@ -251,6 +252,7 @@ def _command(context: Context, given: Mapping[str, Any], folder: Path, permissio
         return [*told, "--example"]
     for flag, part in (("--documents", "documents"), ("--decided-by", "deciding")):
         told += [option(flag, f"{x['language']}={x['path']}" if x.get("language") else x["path"]) for x in given.get(part, ())]
+    told += [option("--exclude", Path(x["path"]) / y) for part in ("documents", "deciding") for x in given.get(part, ()) for y in x.get("without", ())]
     return [*told, *(option("--language", x) for x in given.get("languages", ())), *([option("--pairs", given["pairs"])] if given.get("pairs") else []), *([option("--permissions", permissions)] if _folders(given) else [])]
 
 
