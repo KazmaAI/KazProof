@@ -86,6 +86,22 @@ class LeftoverTests(ProjectCase):
                 self.assertGreater(self.home.clear_up(), 0)
                 self.assertEqual({x for x in self.everything() if not x.endswith("blobs/" + x[-2:])}, {x for x in before if not x.endswith("blobs/" + x[-2:])})
 
+    def test_a_place_that_nobody_noted_before(self):
+        """The first backup into a folder can be the one that is killed. A copy of the documents would lie there for ever."""
+        (self.place / "elsewhere").mkdir()
+        mine = self.write("work/elsewhere/.kazproof-backup-of-anna/letter.txt", "mine")
+        for clean in (self.home.clear_up, leftover.clear_temporary):
+            program = self.half(HALF["a backup"].replace("saves/copy", "elsewhere/قرص copy"))
+            half = [x for x in self.everything() if x.startswith("work/elsewhere/.kazproof-backup-") and "anna" not in x]
+            self.assertTrue(half)
+            clean()
+            self.assertTrue(all((self.base / x).exists() for x in half), "it is still at work")
+            program.kill()
+            program.wait()
+            clean()
+            self.assertEqual([x for x in half if (self.base / x).exists()], [])
+        self.assertTrue(mine.is_file())
+
     def test_the_console_cleans_as_well(self):
         """Whoever makes a backup in a place, writes there, or begins to work with a state cleans up after somebody who could not."""
         for name, act in (("a backup", lambda: recovery.backup(store, self.place / "saves/second")), ("a file", lambda: write_atomic(self.place / "other.txt", b"whole")), ("a folder of the window", lambda: leftover.begins("change")),
