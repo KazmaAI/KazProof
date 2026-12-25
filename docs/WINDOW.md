@@ -2,7 +2,7 @@
 
 [هذا الدليل بالعربية](WINDOW.ar.md)
 
-KazProof reads your documents and shows where they say different things. You decide what is right, and you correct your documents. This guide shows how to do that with a window and a mouse. You type no commands.
+KazProof reads your documents and shows where they may say different things. An AI agent of your choice can judge these places. You have the last word on what is right, and you correct your documents. This guide shows how to do that with a window and a mouse. You type no commands.
 
 Names in **bold** stand on the screen exactly as they stand here. Everything in the example is invented.
 
@@ -116,7 +116,7 @@ Now you have a state on which two people agreed. When a document has changed, ch
 
 ## 4. The places of the window
 
-The first three are always there. The next eight belong to the open project.
+The first two are always there. The next nine belong to the open project.
 
 ### Projects
 
@@ -144,10 +144,6 @@ You find this list again on the page **Overview** and through **Old findings by 
 
 **New check** leads through the steps of [the first check](#choose-the-documents). With two languages there is one more. It writes a new folder for the results and a permission to read your folders. Your documents stay as they are.
 
-### Work with an agent
-
-**Work with an agent** holds two texts for an agent, a program such as a chat with an AI that can work on this computer. One text asks it to install KazProof on another computer or in another account. The other one asks it to check documents: the project that is open is chosen already, or choose others under **Documents**. Choose the **Task**, then **Copy the text for the work** and paste it into an agent that you trust. KazProof starts no agent and sends the text nowhere. The text asks the agent to read, to check and to explain, and to leave every decision to you. [Begin with an agent](AGENT-START.md) says more.
-
 ### Overview
 
 **Overview** says what the last check found, what is new since the one before, and under **What was not read** what nobody knows. **Check now** reads all documents again. You can stop a check. What it stored is kept, and **Continue** goes on with it. A check changes no document. [How an answer is reached](AUDIT.md) explains the rules.
@@ -156,9 +152,29 @@ You find this list again on the page **Overview** and through **Old findings by 
 
 **Documents** lists every file that KazProof found, and whether it could be read. Open one to see the statements that were taken from it. **Statements** shows those of all documents, with a search. Here you only look.
 
+### AI judge
+
+The rules of KazProof compare words and numbers, and they do not understand a text. Much of what they find is no mistake. So after a check, **AI judge** is the next step: an AI agent reads each place, says what is true there, and quotes what shows it. KazProof refuses an answer whose quotation does not stand in the document. This is on in every project, and nothing is sent or started by itself.
+
+There are two ways, and you can use either.
+
+- **With your own agent**. An agent is a program such as Claude or Codex that can work on this computer. Choose **Copy the text** and paste it as a message. The agent takes one package after the other. The page counts the answers by itself, and you can close it meanwhile. If the agent stops halfway, tell it to go on. Every answer until then is kept.
+- **With a permitted model**. KazProof asks a model itself. The page shows who gets the text, what is sent, what it may cost, and the first text word for word. Only after you tick the box and choose **Let the model judge** something is sent. The first time, **How to permit a model** shows the lines for the permission file.
+
+Under **What the AI found** you see first what needs a correction, the gravest causes at the top. What is supported, does not belong together or cannot be checked is one line with a number. Each answer shows the sentence, its evidence, the reason, and what the rules had said before. Choose **Agree**, or **Overrule…** with a reason. Your decision counts more than the AI, and the AI never replaces it.
+
+| You read | It means | What you do |
+| --- | --- | --- |
+| **Found by rules, not judged yet** | Only fixed rules saw this place | Let the AI judge it, or decide yourself |
+| **The agent stopped before the end** | For ten minutes no answer came | Tell the agent to go on, or copy the text again |
+| **Answers that KazProof refused: 2** | Most often a quotation did not stand in the document | Nothing. The agent was told why, and the place still waits |
+| **Wait again, because a document changed: 10** | The AI read other words than those of today | Let the agent go on |
+
+You want no AI? Choose **Judge by yourself**, or **Switch the AI judge off** for this project. **Switch the AI judge on** takes that back, and **Settings** has the same switch. **Other texts for an agent** leads to two more texts: one installs KazProof on another computer, and one lets an agent begin a check of documents. [Begin with an agent](AGENT-START.md) says more.
+
 ### Review
 
-**Review** shows what waits for a decision, one piece after the other. You confirm a finding, choose **Postpone** or choose **Accept for a time**. If two languages of one document differ, neither of them is wrong by itself. If a document that decides speaks of it, the page names that document and the page to correct. **Other decisions** and **Not possible now** show the rest, with the reasons. Each decision needs a reason and stays in the history. After the last one, **Check and show corrections** begins the check that takes your decisions into account, and leads to what has to change. Under **Show or change the evidence** you see what a statement rests on, name more or remove it. Your documents stay as they are.
+**Review** shows what waits for a decision, one piece after the other. **Who judged** chooses between what only the rules found, what the AI judged and what a person decided. If the AI judged a piece, its answer stands above both sides. You confirm a finding, choose **Postpone** or choose **Accept for a time**. If two languages of one document differ, neither of them is wrong by itself. If a document that decides speaks of it, the page names that document and the page to correct. **Other decisions** and **Not possible now** show the rest, with the reasons. Each decision needs a reason and stays in the history. After the last one, **Check and show corrections** begins the check that takes your decisions into account, and leads to what has to change. Under **Show or change the evidence** you see what a statement rests on, name more or remove it. Your documents stay as they are.
 
 ### Corrections
 
@@ -213,10 +229,10 @@ Some steps need a second person. Whoever wrote a correction can neither approve 
 
 ## 7. What the window never does
 
-- It sends nothing. The page comes from your own computer and answers only there. It loads nothing from the internet, and nobody counts what you do. KazProof uses the internet only for what you allowed: a site that a permission names, or a program that you install with a click. The window never asks an AI model. Only [a command](ASSISTANCE.md) does, and only if your permission file names the model. A cloud service that copies a folder of yours is another program, and KazProof cannot stop it.
+- It sends nothing. The page comes from your own computer and answers only there. It loads nothing from the internet, and nobody counts what you do. KazProof uses the internet only for what you allowed: a site that a permission names, or a program that you install with a click. It asks an AI model only if your permission file names it and you agreed on the page **AI judge**. An agent that you gave the text to is another program. What it reads can reach the company that runs it. A cloud service that copies a folder of yours is another program, and KazProof cannot stop it.
 - It changes no document. It reads your folders. You make each correction yourself.
 - It gives itself no permission. What a project may do stands in a file outside of the project. The window writes into it only when you choose a button that says so, and only for folders.
-- It decides nothing. It proposes, and a person answers with a name and a reason.
+- It hides nobody behind a result. Every answer says whether the rules, an AI or a person gave it. An AI can approve nothing, verify no correction and publish nothing. That takes a person with a name and a reason.
 - It promises nothing. An empty list means that nothing is open in what was checked. There can be mistakes that no document contradicts.
 
 ## 8. If something does not work
@@ -267,6 +283,8 @@ The buttons run the commands of the console, so both give the same answers and f
 | **Confirm the difference** | `kazproof review accept` |
 | **Save the evidence** | `kazproof review link` |
 | **Propose a correction** | `kazproof fix propose` |
+| **Switch the AI judge off** | `kazproof judge off` |
+| **Let the model judge** | `kazproof judge run` |
 | **Freeze this state** | `kazproof baseline freeze` |
 | **Make the report** | `kazproof report` |
 | **Make a backup** | `kazproof workspace backup` |
