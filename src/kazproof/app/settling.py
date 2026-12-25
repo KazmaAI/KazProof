@@ -98,7 +98,7 @@ def _one(store: Store, point: Point, mine: tuple[str, str], theirs: tuple[str, s
 def weigh(store: Store, original: tuple[str, str], version: tuple[str, str], points: Iterable[Point]) -> Settled | None:
     """`original` and `version` are the source and the path of both pages. Nothing if no document that decides speaks of what differs."""
     states: dict[str, set[str]] = {"original": set(), "version": set()}
-    governing: list[str] = []
+    governing: dict[str, list[str]] = {"original": [], "version": []}
     for point in (p for p in points if p.kind in KINDS):
         sides = [_statements(store, *original, point.text, point.line), _statements(store, *version, point.shown, point.shown_line)]
         if not (pairs := [_pairs(store, x) for x in sides]) or not any(pairs):
@@ -110,11 +110,14 @@ def weigh(store: Store, original: tuple[str, str], version: tuple[str, str], poi
         for n, name in enumerate(states):
             state, by = _one(store, point, texts[n], texts[1 - n], pairs[n], pairs[1 - n])
             states[name].add(state)
-            governing += by
+            governing[name] += by
     one = {k: "differs" if "differs" in x else "fits" if x == {"fits"} else "" for k, x in states.items()}
     if not any(one.values()):
         return None
-    named_ = [store.get(i) for i in dict.fromkeys(governing)]
+    if set(one.values()) == {"differs"} and not (both := [x for x in governing["original"] if x in governing["version"]]):
+        one["version"] = ""  # Two documents decide here, and each of them speaks of one page only.
+    first = "version" if one["original"] != "fits" and one["version"] == "fits" else "original"  # The sentence names the document that shows it.
+    named_ = [store.get(i) for i in dict.fromkeys([*(both if set(one.values()) == {"differs"} else ()), *governing[first], *governing["original"], *governing["version"]])]
     return Settled(one["original"], one["version"], tuple(f"{o.source.partition(':')[2]}/{o.locator.label()}" for o in named_), tuple(dict.fromkeys(o.source.partition(":")[2] for o in named_)))
 
 

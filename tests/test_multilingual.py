@@ -305,6 +305,25 @@ class SettledTests(ProjectCase):
                 self.assertEqual([f.suggested_fix for f in found], [told], [f.title for f in found])
                 self.assertEqual("which decides" in self.cli("translations", self.config, "--no-snapshot", code=1), bool(told))
 
+    def test_the_document_that_is_named_is_the_one_that_shows_it(self):
+        """Two rules, two documents that decide."""
+        self.write("contract/c.md", "# Contract\n\nRecords are kept for 14 days.\n")
+        self.config.write_text(self.config.read_text(encoding="utf-8").replace("[[sources]]", source_toml("contract", role="obligation", extra='approval = "approved"').strip() + "\n\n[[sources]]", 1)
+                               + '\n[[rules]]\nid = "c"\nquestion = "obligation"\nwithin = "all"\nauthority = ["contract"]\ntargets = ["docs"]\nrequire_approval = true\n', encoding="utf-8")
+        self.say(30, 14, 60)
+        self.found()
+        from kazproof.app import settling
+        from kazproof.compare.published import Point
+        point = Point("value", "High", "Records are kept for 30 days.", "x", shown="تُحفظ السجلات لمدة 14 يومًا.")
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            pairs = {(c.rule, store.get(c.other).path): c.id for c in store.heads("comparison") if c.other}
+            real = settling._pairs
+            for kept, told in (({("r", "en/a.md"), ("c", "en/a.md"), ("c", "ar/a.md")}, "Correct docs/en/a.md. docs/ar/a.md says the same as contract/c.md:3, which decides."), ({("c", "en/a.md"), ("r", "ar/a.md")}, "docs/en/a.md does not say the same as contract/c.md:3, which decides. Look at both pages.")):
+                ids = {pairs[k] for k in kept}
+                with patch.object(settling, "_pairs", lambda s, items: [c for c in real(s, items) if c.id in ids]):
+                    found = settling.weigh(store, ("source:docs", "en/a.md"), ("source:docs", "ar/a.md"), [point])
+                self.assertEqual(settling.sentence(found, "docs/en/a.md", "docs/ar/a.md"), told)
+
     def test_a_cell_belongs_to_its_row(self):
         """The same words can stand in two rows, and only one of them was compared with what governs."""
         self.write("docs/en/a.md", "# Times\n\n| Thing | Time |\n| --- | --- |\n| Records are kept for | 30 days |\n| Parcels wait for | 30 days |\n")
