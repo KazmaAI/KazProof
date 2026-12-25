@@ -272,10 +272,17 @@ def _dual(passage: Passage, other: Passage) -> bool:
     return any(re.fullmatch(pack.dual, folded(w)[0]) and concepts(w, passage.tag)[0] & other.words.keys() for w in re.findall(r"[^\W\d_][\w\u064b-\u0652]*", passage.text))
 
 
+def _alone(passage: Passage) -> list[tuple[Decimal, str]]:
+    """Numbers in words that count nothing beside them, as in `if there are fewer than four`, with the word. `One` can stand for anybody."""
+    pack, stated = language(passage.tag), _everything(passage)
+    found = [(pack.word(pack.numbers, w[0]), w) for w in re.finditer(r"[^\W\d_]+", passage.text)]
+    return [(Decimal(str(n)), w[0]) for n, w in found if n is not None and Decimal(str(n)) > 1 and not any(f.start < w.end() and w.start() < f.end for f in stated)]
+
+
 def _more(one: Passage, far: Passage) -> list[tuple[str, str]]:
     """Amounts, dates, days, rhythms and places in an order that one side states and the other one does not, with their aspect. As long as there is one, nobody knows that both say the same."""
-    known = _everything(far)
-    result = [("value", _tell(f)) for f in _everything(one) if f.kind != "version" and not any(_answered(f, x) for x in known) and not (f.value == 2 and _dual(far, one))]
+    known, words = _everything(far), {n for n, _ in _alone(far)}
+    result = [("value", _tell(f)) for f in _everything(one) if not (f.kind == "number" and f.unit is None and f.value in words) and f.kind != "version" and not any(_answered(f, x) for x in known) and not (f.value == 2 and _dual(far, one))]
     pack, paces = language(far.tag), {x.pace for x in rhythms(far.text, far.tag)}
     units = {u for f in known for u in f.per} | {str(u) for w in re.findall(r"[^\W\d_]+", far.text) if (u := pack.word(pack.units, w))}  # `Per month` in a table, and `a monthly price`.
     result += [("rate", str(x)) for x in rhythms(one.text, one.tag) if x.pace not in paces and not (x.times == x.span == 1 and x.unit in units) and not any(x.stated and _answered(x.stated, f) for f in known)]
@@ -285,6 +292,8 @@ def _more(one: Passage, far: Passage) -> list[tuple[str, str]]:
     halves, theirs_ = (Counter(folded(w)[0] for w in re.findall(r"[^\W\d_]+", p.text) if folded(w)[0] in language(p.tag).parts) for p in (one, far))
     if one.tag == far.tag and any(f.kind == "number" for f in known):  # `An hour and a half` beside `an hour`.
         result += [("value", x) for x in sorted((halves - theirs_).keys())]
+    numbers = {f.value for f in known if f.kind == "number"} | words
+    result += [("value", word) for n, word in _alone(one) if n not in numbers]
     months = {x.name for x in named(far.text, far.tag)}
     result += [("value", x.name) for x in named(one.text, one.tag) if x.kind == "month" and x.name not in months]
     places = {number for _, number in ordinals(far.text, far.tag)}

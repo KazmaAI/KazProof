@@ -622,6 +622,12 @@ class FreshSentenceTests(unittest.TestCase):
                 if right:
                     self.assertIn(relate(one(rule, tag=script(rule)), one(right, source="help", tag=script(right)), 0.85).kind, ("agrees", "qualifier") if "night" in right and "$" in right else ("agrees",))
 
+    def test_a_number_word_that_stands_alone(self):
+        for rule, text, kind in (("يُلغى الدرس إذا قل عدد المشاركين عن أربعة.", "يُلغى الدرس إذا قل عدد المشاركين عن ستة.", "unclear"), ("يُلغى الدرس إذا قل عدد المشاركين عن أربعة.", "إذا قل عدد المشاركين عن أربعة يُلغى الدرس.", "agrees"), ("يُلغى الدرس إذا قل عدد المشاركين عن أربعة.", "يُلغى الدرس إذا قل عدد المشاركين عن 4.", "agrees"),
+                                 ("A course is moved if fewer than four take part.", "We move a course if fewer than six take part.", "unclear"), ("A course is moved if fewer than four take part.", "We move a course if fewer than four take part.", "agrees")):
+            with self.subTest(text):
+                self.assertEqual(relate(one(rule, tag=script(rule)), one(text, source="help", tag=script(text)), 0.85).kind, kind)
+
     def test_unless_and_if_not(self):
         for rule, text in (("The office is open unless it snows.", "The office is open if it does not snow."), ("The office is open if it does not snow.", "The office is open unless it snows."), ("يتجدد الاشتراك ما لم يلغه العميل.", "يتجدد الاشتراك إذا لم يلغه العميل.")):
             with self.subTest(text):
