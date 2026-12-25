@@ -108,6 +108,8 @@ class SeveralTests(FitCase):
 
     def test_the_longest_beginning_counts(self):
         self.assertEqual(self.fit("--map", "Docs/=policy", *self.WHOLE)["found"]["found"], 3)
+        self.bring("--map", "Docs/=policy", *self.WHOLE)  # The import itself follows the same rule as its preview.
+        self.assertEqual([x["places"][0]["place"] for x in self.earlier()["findings"]][-2:], ["help/en/delivery.md:5", "site/en/index.md:3"])
 
     def test_a_folder_inside_of_the_source(self):
         claims, findings = rows()

@@ -304,6 +304,23 @@ class LongerTests(OldCase):
         self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
         self.assertEqual(self.earlier()["findings"][0]["status"], "closed")
 
+    def test_another_number_that_begins_alike_can_be_closed(self):
+        """Neither the first look nor the look at the corrected page takes the 30 in 300 for the old number."""
+        self.write("help/en/desk.md", "# Desk\n\nA desk costs 300 EUR.\n")
+        claims, findings = rows()
+        self.archive = write(self.base / "desk", [{**claims[1], "doc": "en/desk.md", "line": 3, "claim": "A desk costs 30"}], findings[1:2], name="desk")
+        self.check()
+        self.bring()
+        self.check()
+        found = next(x for x in self.earlier("--audit", "desk")["findings"])
+        self.assertEqual(found["became"], "changed")
+        cause = self.result("group", "confirm", self.config, found["id"], "--title", "One", "--mechanism", "Old", "--remedy", "Say it", "--reason", "Real", "--actor", "Rana")["causes"][0]["id"]
+        self.cli("fix", "applied", self.config, cause, "--actor", "Rana", code=None)
+        decision = self.result("review", "show", self.config, found["id"], code=None)["decision"]
+        self.cli("review", "decide", self.config, decision, "--verdict", "supported", "--reason", "The rules say so", "--actor", "Kim", code=None)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertEqual(self.earlier("--audit", "desk")["findings"][0]["status"], "closed")
+
     def test_the_report_says_that_nobody_knows(self):
         for language, words in (("en", "The page has the words only in a longer sentence"), ("ar", "الكلمات موجودة في الصفحة ضمن عبارة أطول فقط")):
             target = self.base / f"out-{language}"
