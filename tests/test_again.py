@@ -366,7 +366,8 @@ class RememberedTests(AgainCase):
 class StoppedTests(AgainCase):
     """Long work says what it does and how much of it is done. It ends soon wherever it is, and goes on there."""
 
-    CHECK = {"Reading the pages of docs": 2 * PAGES, "Reading the pages of rules": 1, "Collecting the statements of docs": 0, "Collecting the statements of rules": 0, "Comparing the documents with those that decide": 0, "Comparing the documents with each other": 0,
+    CHECK = {"Reading the pages of docs": 2 * PAGES, "Reading the pages of rules": 1, "Collecting the statements of docs": 0, "Collecting the statements of rules": 0, "Looking at the words of every statement": 0, "Comparing the documents with those that decide": 0, "Noting the differences": 0,
+             "Comparing the documents with each other": 0,
              "Looking for the pages that belong together": PAGES, "Checking every statement and every pair of pages": 0}
 
     def setUp(self):

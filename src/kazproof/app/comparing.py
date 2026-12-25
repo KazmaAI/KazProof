@@ -262,7 +262,7 @@ def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compa
     paired = {frozenset(p.id for p in (x.governing, x.other) if p) for _, found, _ in applied for x in found}
     alone, passing = _alone(pages, result, moment, [(rule, open_) for rule, _, open_ in applied], paired)
     for rule, found in (*((rule, found) for rule, found, _ in applied), (None, alone)):
-        for relation in found:
+        for relation in each(found, "Noting the differences"):
             name = _name(rule, relation)
             item = _record(project, rule, relation, pages.claims, known.get(name))
             if item.status == "open" and (before := answered.get((item.rule, item.other, item.key))):

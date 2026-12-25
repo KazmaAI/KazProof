@@ -298,6 +298,7 @@ REASONS = {
     # What long work does now
     "Reading the pages of {name}": "تُقرأ صفحات المصدر «{0}»", "Collecting the statements of {name}": "تُجمع عبارات المصدر «{0}»", "Comparing the documents with those that decide": "تُقارن المستندات بالمستندات المرجعية",
     "Comparing the documents with each other": "تُقارن المستندات بعضها ببعض", "Looking for the pages that belong together": "يُبحث عن الصفحات المتقابلة", "Checking every statement and every pair of pages": "تُفحص كل العبارات وكل الصفحات المتقابلة",
+    "Looking at the words of every statement": "تُفحص كلمات كل عبارة", "Noting the differences": "تُسجَّل الاختلافات",
     "Putting the report together": "يُعدّ التقرير", "Writing the report": "يُكتب التقرير",
     # What was stored
     "Evaluated at {day}": "قُيّمت المستندات على أساس {0}", "Compared at {day}": "قورنت المستندات على أساس {0}", "Configured sources": "مصادر المشروع",

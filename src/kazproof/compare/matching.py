@@ -11,6 +11,7 @@ from itertools import count
 from math import log
 import re
 
+from ..domain.pace import each
 from ..domain.scope import Scope
 from ..extract.languages import folded, key, language
 from ..extract.quantities import Fact, counted, facts, label_unit, named, numbered, rhythms
@@ -352,7 +353,7 @@ class Index:
     def __init__(self, governing: Iterable[Passage], others: Iterable[Passage] = ()):
         self.passages = sorted(governing, key=lambda p: p.at)
         everything = [*self.passages, *others]
-        seen = Counter(w for p in everything for w in p.words)
+        seen = Counter(w for p in each(everything, "Looking at the words of every statement") for w in p.words)
         size = max(2, len(everything))
         self._common = {w: 1 + log(size / n) / log(size) for w, n in seen.items()}
         self._postings: dict[str, list[int]] = defaultdict(list)
