@@ -61,9 +61,10 @@ PAGE = ".content:not(.coming)"  # the page that is shown. The next one is built 
 # What a keyboard can reach without having a name.
 NAMELESS = "[...document.querySelectorAll('main :is(a, button, input, select, summary)')].filter(x => !(x.innerText?.trim() || x.getAttribute('aria-label') || x.labels?.length)).map(x => x.outerHTML)"
 # English words that stand in the Arabic page outside of what a document or the program said itself.
+# What stands between the signs of an isolated piece is a name or a quotation in an Arabic sentence of the program.
 FOREIGN = """(() => {
   const found = [], walk = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
-  while (walk.nextNode()) { const x = walk.currentNode; if (/[A-Za-z]{2}/.test(x.data.replaceAll('KazProof', '').replaceAll('Git', '')) && !x.parentElement.closest('bdi, blockquote, time, code, [dir=auto], [lang=en]')) found.push(x.data); }
+  while (walk.nextNode()) { const x = walk.currentNode; if (/[A-Za-z]{2}/.test(x.data.replaceAll(/[\\u2066\\u2068][^\\u2069]*\\u2069/g, '').replaceAll('KazProof', '').replaceAll('Git', '')) && !x.parentElement.closest('bdi, blockquote, time, code, [dir=auto], [lang=en]')) found.push(x.data); }
   return found;
 })()"""
 

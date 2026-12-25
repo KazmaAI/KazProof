@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Iterator
 from decimal import Decimal
 from pathlib import Path
 import re
@@ -9,11 +10,14 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "src/kazproof"
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.compare.values import _SIGN, show
 from kazproof.interfaces.window.plain import words
 from kazproof.report.arabic import BLANKS, KINDS, RECORDS, loses, pieces, sentence, value
+from kazproof.report.explained import EXPLAINED
+from kazproof.report.refused import FIELDS, PROBLEMS
 from kazproof.report.sentences import ALL, NOTES, REASONS
 from kazproof.report.texts import ARABIC_TWO, ARABIC_UNITS, Words
 from kazproof.report.view import Value
@@ -43,11 +47,14 @@ class ValueTests(unittest.TestCase):
         self.assertEqual("".join(str(getattr(x, "text", x)) for x in Words("en").value(item)), "at most 2 days")
 
     def test_words_that_nobody_knows_stay_english(self):
-        for text in ("3 widgets", "at most 3 widgets", "Friday and parcels", "see below", "", "The passage “A” says 3 widgets, the Arabic version says 4 widgets"):
+        for text in ("3 widgets", "at most 3 widgets", "Friday and parcels", "see below", ""):
             self.assertIsNone(sentence(text), text)
 
 
 class SentenceTests(unittest.TestCase):
+    def test_a_word_that_is_not_known_stays_in_its_place(self):
+        self.assertEqual(sentence("The passage “A” says 3 widgets, the Arabic version says 4 widgets"), "في الأصل، المقطع «\u2068A\u2069»: \u20683 widgets\u2069. وفي النسخة العربية: \u20684 widgets\u2069.")
+
     def test_what_a_document_says_stays_as_it_is(self):
         self.assertEqual(bare(sentence("The passage “Refunds take 2 days” says at most 2 days, the Arabic version says at most 8 days")), "في الأصل «Refunds take 2 days»: يومان كحد أقصى. وفي النسخة العربية: 8 أيام كحد أقصى")
         self.assertEqual(bare(sentence("“Keep {it}” differs in value: 30 days instead of at most 14 days")), "تختلف هذه العبارة عن «Keep {it}» في القيمة: 30 يومًا بدل 14 يومًا كحد أقصى")
@@ -56,8 +63,13 @@ class SentenceTests(unittest.TestCase):
     def test_what_was_stated_and_what_was_observed(self):
         """The explanation that stands beside most findings."""
         self.assertEqual(bare(sentence("product/settings.toml retention.days: stated 30 days, observed at most 14 days.")), "product/settings.toml retention.days: تذكر العبارة 30 يومًا، والموجود فعلًا 14 يومًا كحد أقصى.")
-        for text in ("days: stated 30 widgets, observed 14 days.", "days: stated 1 month, observed 14 days, a unit without an exact conversion.", "days: stated 30 days, observed nobody in the office"):
-            self.assertIsNone(sentence(text), text)
+        for text in ("days: stated 30 days, observed nobody in the office", "Kim: approval is required", "Kim: the lawyer needs approval", "Kim: it is required and has no default", "It can be repeated", "Approval is required", "The lawyer needs a reason", "The page is wrong; the file is old", "Kim says no.", "It is a draft", "There is no evidence", "It is damaged"):
+            self.assertIsNone(sentence(text, True), text)
+        for text, said in (("days: stated 30 widgets, observed 14 days.", "days: تذكر العبارة 30 widgets، والموجود فعلًا 14 يومًا."), ("days: stated 1 month, observed 14 days, a unit without an exact conversion.", "days: تذكر العبارة شهر واحد، والموجود فعلًا 14 يومًا، ولا يمكن تحويل الوحدة بدقة."),
+                           ("policy/rules.md:5: “We keep them. Records are kept for 1 month” differs in unit: 30 days instead of 1 month. A reviewer has to decide.", "policy/rules.md:5: «We keep them. Records are kept for 1 month». تختلف عنها هذه العبارة في الوحدة: 30 يومًا بدل شهر واحد. يجب أن يقرر شخص."),
+                           ("“Refunds” differs in value: 2 days after instead of every 2 weeks", "تختلف هذه العبارة عن «Refunds» في القيمة: يومان بعد الموعد بدل كل أسبوعين"),
+                           ("“Titles have at most 80 characters” differs in value: at most 90 characters instead of at most 80 characters", "تختلف هذه العبارة عن «Titles have at most 80 characters» في القيمة: 90 حرفًا كحد أقصى بدل 80 حرفًا كحد أقصى")):
+            self.assertEqual(bare(sentence(text, True)), said)
 
     def test_a_remedy_can_quote_the_statement_that_decides(self):
         self.assertEqual(bare(sentence("State “Refunds take 8 days.” in every place, or show why the statement is right.")), "اذكر «Refunds take 8 days.» في كل المواضع، أو بيّن لماذا العبارة هنا صحيحة.")
@@ -67,15 +79,68 @@ class SentenceTests(unittest.TestCase):
             self.assertRegex(sentence(text) or "", "[\u0600-\u06ff]", text)
 
 
-# Code whose sentences reach somebody in the window or a report: what is refused there, what is stored as a reason, and what is told about files that could not be read.
-REFUSING = [f"app/{x}.py" for x in "answering approving auditing baselines fixing grouping keeping linking listing meanwhile prompting proving reading reporting reviewing searching settings showing starting verifying workspace".split()] + ["storage/recovery.py", "storage/database.py", "extract/html.py", "extract/markdown.py", "review/edits.py", "review/recorded.py", "review/rewrite.py", "interfaces/cli.py"] \
-    + [f"interfaces/window/{x}.py" for x in ("home", "jobs", "needs", "server", *(f"actions/{y}" for y in "__init__ agents approve correct needs reports results review start".split()))]
-STORING = [f"app/{x}.py" for x in "auditing authoring capture comparing extracting findings fixing grouping importing linking observing pairing projecting proving rehearsing reviewing surface verifying".split()] + ["evidence/assess.py", "evidence/authority.py", "storage/store.py"]
-READING = [f"extract/{x}.py" for x in "documents drawing layout markdown office pdf scans sheets slides transcript word".split()] + [f"sources/{x}.py" for x in "files live manifest transcripts".split()] + ["evidence/stated.py", "extract/statements.py"]
-TOLD = ("problem", "Note", "Malformed", "Gap", "_Gap", "Entry", "Unwritable", "Problem", "_tell", "Region", "Statement", "replace")
-# Not for people in the window: requests that a page never sends, defects, and words that are no sentence.
-ELSEWHERE = {"related limit must be non-negative", "there is no action {}", "{} takes long and has to be started", "the request is no JSON", "a name stands twice", "{} is no number", "two actions are called {}", "another form", "too slow", "this is no second start of KazProof", "looking never starts {} {}",
-             "explain expects a claim, occurrence, decision or finding ID", "explain expects a claim, occurrence, decision or finding ID. For a comparison or a cause, kazproof next shows both sides and the evidence", "unknown task, there are {}", "a prompt is written in {}", "remaining work", "commit {}", "{} {}", "{}: {}", "{}{}. {}", "page {}", "{}. {}", "{}/{}: {}", "{}{}", "a layout", "the file", "the request", "described for {}", "the example brings its own documents and languages, name nothing else for it"}
+# Every module is read. These are the only ones whose refusals nobody gets in the window or a report, each with the reason.
+CONSOLE = {
+    **dict.fromkeys(("app/__init__.py", "domain/ledger.py", "observe/impact.py", "review/pages.py", "sources/bundle.py"), "reads a ledger of the first release, which only the commands summary, find, focus and impact do"),
+    **dict.fromkeys(("app/changing.py", "app/commenting.py"), "checks a change in a repository, for a job that nobody watches"),
+    **dict.fromkeys(("app/connectors.py", "sources/conformance.py"), "tries a connector for whoever writes one"),
+    **dict.fromkeys(("app/executing.py", "execute/bundle.py", "execute/examples.py", "execute/place.py"), "executes examples, which the window never does. What it stores is a result without a sentence"),
+    **dict.fromkeys(("app/trialing.py", "assist/trial.py"), "measures a model for whoever chooses one"),
+    "app/skills.py": "writes a guide for an agent", "interfaces/agent.py": "answers a program and not a person", "assist/tasks.py": "speaks to a model", "app/prompt_texts.py": "speaks to an agent, and its Arabic form stands beside it",
+    "interfaces/window/setup.py": "has its own words for the setup, in both languages", "interfaces/window/setup_window.py": "has its own words for the setup, in both languages", "extract/languages/__init__.py": "stops a language pack that a programmer wrote",
+}
+TOLD = ("problem", "Note", "Malformed", "Gap", "_Gap", "Entry", "Unwritable", "Problem", "_tell", "Region", "Statement", "replace", "Point", "Judgment", "Part", "Ruling", "Resolution", "Found", "Edge", "Scan", "_fail", "_failed")
+STORED = ("reason", "reasons", "note", "notes", "detail", "why", "told", "limitations", "impact", "remark")
+EXPLAINING = [f"compare/{x}.py" for x in "catalogs figures published translated usage values".split()] + [f"evidence/{x}.py" for x in "assess authority interface points resolve site translation".split()] + [f"observe/{x}.py" for x in ("affected", "graph")] + ["app/proving.py", "assist/checks.py", "assist/prose.py", "domain/scope.py", "extract/commands.py"]
+# Not for people in the window, by the reason.
+ELSEWHERE = {x: why for why, found in {
+    "a page never sends it": ("related limit must be non-negative", "there is no action {}", "{} takes long and has to be started", "the request is no JSON", "a name stands twice", "{} is no number", "explain expects a claim, occurrence, decision or finding ID", "explain expects a claim, occurrence, decision or finding ID. For a comparison or a cause, kazproof next shows both sides and the evidence",
+                              "unknown task, there are {}", "a prompt is written in {}", "the example brings its own documents and languages, name nothing else for it"),
+    "tells a programmer of a mistake in the program": ("two actions are called {}", "looking never starts {} {}", "this is no second start of KazProof", "unsupported annotation {}", "unsupported union {}", "{} is no field", "every question needs its words", "unsupported schema keyword {}", "the workspace was opened read-only"),
+    "is caught where it is raised": ("another form", "too slow"),
+    "is no sentence": ("remaining work", "commit {}", "page {}", "a layout", "the file", "the request", "described for {}"),
+    "belongs to a check of a change in a repository, for a job that nobody watches": ("base and head change the same lines, so there is no result to check until somebody merges them: {}", "base and head could not be merged for the check, which needs git 2.38 and the whole history. {}", "nothing is staged in this repository yet", "what is staged cannot be read, for example because of an unfinished merge. {}",
+                              "the history between base and head is not complete here, fetch all of it first", "the path of the repository has signs that git cannot borrow objects through", "the path of the repository is not UTF-8"),
+    "belongs to questions for a model, which only the console sends": ("no model is asked without a permission. Name a permission file with --permissions, it lies outside of the project", "stopped after {}, the answers so far are kept", "the environment variable {} holds no usable key", "the environment variable {}, which the permission file names for the key, is not set"),
+    "tells of an option of the console, which the window sets by itself or asks for with its own words": (
+        "--full only applies to sources of the kind feed", "--retry only applies to sources of the kind live", "{} has no recent capture with the same settings that could be completed, capture it without --retry", "name comparisons, or choose them with --relation", "name the folder for a dashboard for others with --output, so that it never mixes with your own",
+        "name the folder for a report for others with --output, so that it never mixes with your own", "no source has the role publication, translation or obligation, name one with --source", "--limit expects a number from 1 to {}, and --skip one from 0", "--limit expected a number from 1, and --skip one from 0", "--limit expects a number from 1 to {}",
+        "--limit expects a number from 1 to 100", "--limit expects a number from 0 to {}", "--limit expects a positive number", "--seen expects a record with its revision, such as {}@1", "--as-of expects a UTC time such as 2027-07-01T00:00:00Z, or now", "--decided-by, --language and --place belong to folders with --documents. This project has its own",
+        "--earlier belongs to --task earlier", "name a new permission file with --permissions", "name a project file, or folders with --documents", "name the earlier audit with --earlier", "name the new folder for the check with --place", "a report needs no permission file, except with --for", "name the folder for the files with --output",
+        "--until belongs to --status accepted or deferred and expects a UTC time such as 2027-07-01T00:00:00Z", "--edit expects a list of changes as JSON", "name a complete new file with --with, or single changes with --edit", "--permissions belongs to folders that stay where they are, name them with --documents or --decided-by",
+        "name a new file with --permissions, outside of the project. It says where the folders lie, because a project may not say it", "name at least one folder with --folder SOURCE=PATH", "{} does not wait any more, or not in this selection. Start again without --after", "supply --change or --lines", "expected a number", "expected a number from 1 to 100000",
+        "--change and --lines describe a ledger directory, a project configuration is compared with its sources", "expected one line or FIRST-LAST, not {}", "{} expects unique NAME=VALUE pairs", "--for and --permissions belong together, the permission file says what the audience may see"),
+    "is an example of the program for its own check of the records": ("Readers expect data that is already deleted.", "Retention is 30 days.", "The settings keep data for 14 days.", "login required"),
+}.items() for x in found}
+# Pieces that are only known together with what stands beside them, each with a whole sentence.
+WHOLE = {
+    "{} It said {}.": "The answer cites E7, which it was not shown. It said contradicted.", "{} of {}, and max_age_days is {}": "the last capture is of 2027-01-01, and max_age_days is 30", "{} {}. Approve a state again, or name one with --with, such as {}": "baseline:a1 ended on 2027-01-01T00:00:00Z. Approve a state again, or name one with --with, such as baseline:a2",
+    "nothing was evaluated {}, run kazproof audit first": "nothing was evaluated yet, run kazproof audit first", "The verifier read {}, because no rule could judge {}": "The verifier read 2 places, because no rule could judge them", "an earlier audit": "an earlier audit found the mistake at 2 places, and no rule repeated that",
+    "{} invalid relative directory, expected a folder below the project file such as docs/help{}": "sources[0].root invalid relative directory, expected a folder below the project file such as docs/help", "the permission file allows no execution{}": "the permission file allows no execution in local", "the permission file allows no model{}": "the permission file allows no model helper",
+    "the permission file allows several models{}, name one of {}": "the permission file allows several models for judge, name one of a, b",
+    **{x: f"1 place {x}." for x in ("has no proof that the check finds the mistake", "has to be read by the verifier", "has to follow in the file of claims", "is no longer read", "is not proven", "is right now", "no longer says it", "rests on somebody who made the correction", "still has the former state", "was changed and is still wrong", "was not changed")},
+    # Texts of a program
+    "the {} text uses {}{}": "the Arabic text uses “a”, the original has “b”", ", the original has none": "the Arabic text uses “a”, the original has none", ", the original has {}": "the Arabic text uses “a”, the original has “b”", "the {} text {}": "the Arabic text leaves out <b> and adds <i>", "leaves out {}": "the Arabic text leaves out <b>",
+    "given twice, and programs use only one of them": "2 Arabic texts are given twice, and programs use only one of them: a, b", "marked as unfinished, so programs show the original": "1 of 3 Arabic text is marked as unfinished, so programs show the original: a", "without an original": "1 Arabic text is without an original: a",
+    "still in {}": "2 of 3 Arabic texts are still in English: a, b", "text is": "1 of 3 Arabic text is missing: a", "texts are": "2 of 3 Arabic texts are missing: a, b", "{}: the {} text was translated from {}, the original says {} now": "Save the file: the Arabic text was translated from “a”, the original says “b” now", "{}: the text": "files: the text “A” differs: the denial is missing", "The catalog": "The catalog says that its texts are in fr, they should be in ar",
+    # Pages of a site and of a translation
+    "The section {} with {} passage{} {}": "The section “A” with 2 passages is not shown", "The passage": "The passage “A” is not shown", "The example": "The example “A” is not shown", "The heading": "The heading “A” has no original", "The cell": "The cell “A” says 3 days, the Arabic version says 4 days", " and {} more changes": "The passage “A” differs: “b” became “c” and 2 more changes", "in print": "“A” is not shown in print, a.css:3 hides it",
+    "The cell {}{} says {} in the {} version": "The cell “yes” of “Offline” in “Basic” says “لا” in the Arabic version", "The program {} {}, which this passage does not name": "The program calls “Save” “حفظ”, which this passage does not name", "The section {} with {} passage{} is": "The section “A” with 2 passages is still in English", "{} still in {}": "“A” is still in English",
+    "The {} {} has no original": "The row “A” has no original", "The {} {} is still in {}": "The title “A” is still in English", "The {} {} is {} in the {} version": "The warning “A” is only a tip in the Arabic version", "ordinary text": "The warning “A” is ordinary text in the Arabic version", "is missing in the {} version": "The passage “A” is missing in the Arabic version",
+    **{x: f"The passage “A” says {x} 3 days, the Arabic version says 4 days" for x in ("at least", "at most", "less than", "more than")}, "the condition “{}” {}": "The passage “A” differs: the condition “if b” is missing",
+    "version leaves out": "The passage “A” says 3 days, which the Arabic version leaves out", "which the": "The passage “A” says 3 days, which the Arabic version leaves out", "version says it in {}": "The passage “A” says 3 days, the Arabic version says it in “B”", "{} applies to {}, which the {} version does not say": "The passage “A” applies to basic, which the Arabic version does not say",
+    "{} is not the agreed name{}": "“A” is not the agreed name, use “B”", "{} may differ: {}": "The passage “A” may differ: no word says that this is a duty", "{} mentions {}, the {} version does not": "The passage “A” mentions “b.py”, the Arabic version does not", "{} says {}, the {} version says {}": "The passage “A” says 3 days, the Arabic version says 4 days",
+    "{} says {}, which the {} version leaves out": "The passage “A” says 3 days, which the Arabic version leaves out", "names the pages of the site": "site/sitemap.xml names the pages of the site", "stands for a written page": "site/a.html stands for a written page", "{}, the page says “{}”: {}": "description is “A”, the page says “B”: “A” became “B”",
+    "{}, which the page {}": "description is “A”, which the page does not say", "{}. The site shows the text of {}": "The passage “A” differs: “b” became “c”. The site shows the text of revision 0123abc", "says the same in {} as {}": "a.md says the same in Arabic as b.md", "holds every text of {} in {}": "a.json holds every text of b.json in Arabic", "is the {} version of a page": "a.md is the Arabic version of a page",
+    "replaced or archived": "The original is replaced or archived, the Arabic version does not say so", **{x: "2 Arabic texts have not changed since the original did: a from “b” to “c”, d" for x in ("text has", "texts have", "{} {} {} not changed since the original did: {} from {} to {}{}")},
+    # Values, options, scopes, places
+    "“{}” differs in {}": "a.md: “A” differs in value: 3 days instead of at most 4 widgets", "{}: {} instead of {}": "a.md: “A” differs in value: 3 days instead of at most 4 widgets", "not stated": "a.md: “A” differs in value: not stated instead of 4 days",
+    "how many were counted": "", "what it is compared with": "", "when it was measured": "", "which version or environment was measured": "",
+    "it depends on the command: ": "it depends on the command: a: --b is required; c: --b is optional", "{}; the rest has to be read, the program says {}": "--a is required; the rest has to be read, the program says “b”", " (taken as {})": "stated 3 days, observed 4 (taken as day)", " at revision {}": "stated 3 days, observed 4 days at revision abc", "business day": "stated 3 business days, observed 4 days",
+    "{}{} without evidence": "new page, 3 statements without evidence", "the command": "helps to define the command records export", "helps to define {} {}": "helps to define the command records export", "the evidence states several values: ": "the evidence states several values: 3 days, 4 days", "new: {}": "new: The passage “A” is not shown", "no longer: {}": "no longer: The passage “A” is not shown",
+    **{f"{x} ": f"stated {x} 3 days, observed 4 days" for x in ("at least", "at most", "less than", "more than")}, ", the file is gone": "the statement is no longer in a.md, the file is gone", "it applies to another scope: ": "it applies to another scope: plan basic excludes team", "its scope is not settled: ": "its scope is not settled: evidence does not state its plan",
+    "{} expects {}, not {}": "--days expects a whole number, not seven", "a whole number": "--days expects a whole number, not seven", "depends on {}{} in {}": "depends on the list of files in a.md", "the list of ": "depends on the list of files in a.md", "the absence of ": "depends on the absence of a in a.md", "is {} for the question of {}": "is decisive for the question of behavior",
+}
 
 
 def shapes(node: ast.AST) -> list[str]:
@@ -88,59 +153,107 @@ def shapes(node: ast.AST) -> list[str]:
         return shapes(node.body) + shapes(node.orelse)
     if isinstance(node, ast.BoolOp):
         return [y for x in node.values for y in shapes(x)]
+    if isinstance(node, (ast.Tuple, ast.List)):
+        return [y for x in node.elts for y in shapes(x)]
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        return [f"{x}{y}" for x in shapes(node.left)[:1] or ["{}"] for y in ["{}"] if x != "{}"]
+        return [f"{x}{y}" for x in shapes(node.left)[:4] or ["{}"] for y in shapes(node.right)[:4] or ["{}"]]
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "strip":
         return shapes(node.func.value)
     return []
 
 
+def spoken(node: ast.AST) -> Iterator[ast.AST]:
+    """Every text in the code of the rules, without the descriptions of the code and the patterns that read a document."""
+    for child in ast.iter_child_nodes(node):
+        first = getattr(child, "body", None)
+        if isinstance(child, ast.Expr) and isinstance(child.value, ast.Constant) or isinstance(child, ast.Call) and getattr(child.func, "attr", "") in ("compile", "sub", "match", "fullmatch", "search", "split", "findall", "finditer", "encode", "get", "partition"):
+            continue
+        if isinstance(child, (ast.Constant, ast.JoinedStr)):
+            yield child
+        if not isinstance(child, ast.JoinedStr) or first:
+            yield from spoken(child)
+        else:
+            yield from (y for x in child.values if isinstance(x, ast.FormattedValue) for y in spoken(x))
+
+
 def written(path: str, code: str | None = None) -> set[str]:
     found: set[str] = set()
-    tree = ast.parse(code if code is not None else (ROOT / "src/kazproof" / path).read_text(encoding="utf-8"))
+    tree = ast.parse(code if code is not None else (SOURCE / path).read_text(encoding="utf-8"))
     named = {x.targets[0].id: x.value for x in tree.body if isinstance(x, ast.Assign) and isinstance(x.targets[0], ast.Name)}  # A sentence can have a name, because it is said in several places.
     for node in ast.walk(tree):
         given: list[ast.AST] = []
-        if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and path in REFUSING:
-            given = [named.get(x.id, x) if isinstance(x, ast.Name) else x for x in node.exc.args[:1]]
+        if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
+            given = [named.get(x.id, x) if isinstance(x, ast.Name) else x for x in node.exc.args]
         elif isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "GAPS" and isinstance(node.value, ast.Dict):
             given = node.value.values
         elif isinstance(node, ast.Return) and isinstance(node.value, (ast.Tuple, ast.IfExp)) and path == "extract/statements.py":
             given = [z for x in ast.walk(node.value) if isinstance(x, ast.Tuple) for z in x.elts[1:]]
+        elif isinstance(node, ast.Dict):
+            given = [v for k, v in zip(node.keys, node.values, strict=True) if isinstance(k, ast.Constant) and k.value in STORED]
         elif isinstance(node, ast.Call):
             name = getattr(node.func, "id", getattr(node.func, "attr", ""))
-            if name in TOLD and (name != "replace" or path == "extract/statements.py") and path not in STORING or name == "Unwritable":
+            if name in TOLD and (name != "replace" or path == "extract/statements.py"):
                 given = [*node.args, *(k.value for k in node.keywords)]
-            elif path in STORING:
-                given = [k.value for k in node.keywords if k.arg in ("reason", "note")]
+            else:
+                given = [k.value for k in node.keywords if k.arg in STORED]
         found.update(x for y in given for x in shapes(y))
-    return {x for x in (re.sub(r"\{\w+\}", "{}", y) for y in found) if " " in x.strip() and "--" not in x and x not in ELSEWHERE}
+    if path in EXPLAINING:
+        found.update(x for y in spoken(tree) for x in shapes(y))
+    return {x for x in (re.sub(r"\{\w+\}", "{}", y) for y in found) if " " in x.strip() and len(re.findall("[A-Za-z]{2,}", x)) > 1 and x not in ELSEWHERE}
 
 
-KNOWN = {re.sub(r"\{\w+\}", "{}", x) for x in ALL}
+KNOWN = {re.sub(r"\{\w+\}", "{}", x) for x in (*ALL, *FIELDS, *PROBLEMS)}
+SAMPLES = ("{}", "7", "a.b", "“a”")  # what can stand in a blank
+
+
+def swallowed(text: str, said: str) -> bool:
+    """Whether words of the program stand in a piece that stays English, because a shorter sentence took the whole."""
+    own = set(re.findall("[a-z]{2,}", text))
+    return any(len(own.intersection(re.findall("[a-z]{2,}", x))) > 2 for x in re.findall("\u2068([^\u2069]*)\u2069", said))
+
+
+def has_words(text: str) -> bool:
+    if text in WHOLE:
+        return not WHOLE[text] or (said := sentence(WHOLE[text], True)) is not None and not swallowed(text, said)
+    ways = {text, text.strip(), text.strip(" .,;:"), text[:1].lower() + text[1:]}
+    return bool(ways & KNOWN) or any((said := sentence(re.sub(r"\{\}", x, y))) is not None and not swallowed(text, said) for y in ways for x in SAMPLES)
 
 
 class FixedTests(unittest.TestCase):
     def test_every_fixed_sentence_of_the_program_has_words(self):
-        lacking = {path: sorted(x for x in written(path) if x not in KNOWN and x.rstrip(".") not in KNOWN and x[:1].lower() + x[1:] not in KNOWN and sentence(x) is None) for path in dict.fromkeys((*REFUSING, *STORING, *READING))}
+        paths = [x.relative_to(SOURCE).as_posix() for x in sorted(SOURCE.rglob("*.py"))]
+        self.assertLessEqual({*CONSOLE, *EXPLAINING}, set(paths))
+        lacking = {path: sorted(x for x in written(path) if not has_words(x)) for path in paths if path not in CONSOLE}
         self.assertEqual({k: v for k, v in lacking.items() if v}, {})
 
     def test_a_sentence_without_words_is_found(self):
-        self.assertEqual(written("app/fixing.py", 'raise Conflict(f"{a} is blue")\nraise Conflict("nobody knows this" if a else f"{b} was lost")\nraise Conflict("--limit is wrong")'), {"{} is blue", "nobody knows this", "{} was lost"})
+        self.assertEqual(written("app/fixing.py", 'raise Conflict(f"{a} is blue")\nraise Conflict("nobody knows this" if a else f"{b} was lost")\nraise Conflict("--limit is wrong")'), {"{} is blue", "nobody knows this", "{} was lost", "--limit is wrong"})
         self.assertEqual(written("app/fixing.py", 'LOST = "all of it was lost"\nraise Conflict(LOST)'), {"all of it was lost"})
-        self.assertGreater(sum(len(written(x)) for x in REFUSING), 100)
+        self.assertGreater(len(written("project.py")), 100)
+        self.assertIn("{} counts in {}s", written("compare/usage.py"))
         self.assertNotIn("{} is blue", KNOWN)
+        self.assertFalse(has_words("there is no earlier house to live in, {} was sold"))  # `there is no {x}` is known.
 
     def test_each_pair_fits_together(self):
-        for english, arabic in ALL.items():
+        for english, arabic in [*ALL.items(), *FIELDS.items(), *PROBLEMS.items()]:
             with self.subTest(english):
                 blanks = re.findall(r"\{(\w+)\}", english)
                 self.assertLessEqual(set(blanks), set(BLANKS))
                 self.assertRegex(arabic, "[\u0600-\u06ff]")
                 self.assertLessEqual({int(x) for x in re.findall(r"\{(\d+)\}", arabic)}, set(range(len(blanks))))
-                self.assertNotRegex(arabic, r"kazproof \w|[,;]|\?(?!\{)")
-                if set(blanks) & {"x", "said"} and not set(blanks) & {"id", "day", "n"}:  # Otherwise it would take what a person wrote for its own.
+                self.assertNotRegex(re.sub("\u2066[^\u2069]*\u2069", "", arabic), r"kazproof \w|[,;]|\?(?!\{)")
+                if set(blanks) & {"x", "said"} and not set(blanks) & {"id", "day", "n", "word"}:  # Otherwise it would take what a person wrote for its own.
                     self.assertGreaterEqual(len(re.sub(r"\{\w+\}|[^A-Za-z]", "", english)), 5)
+
+    def test_several_sentences_about_several_places(self):
+        """Each piece gets its words, and none of them takes the next one for a part of its own."""
+        text = "docs/en/delete.md: The passage “Only administrators can delete records.” differs: “Only administrators” became “All users”, the restriction is missing. The passage “We keep them. For 9 days.” says 9, the Arabic version says 5. 2 more could not be checked."
+        self.assertEqual(bare(sentence(text, True)), "docs/en/delete.md: يوجد اختلاف في المقطع «Only administrators can delete records.»: «Only administrators» أصبح «All users»، الحصر غير موجود. في الأصل «We keep them. For 9 days.»: 9. وفي النسخة العربية: 5. تعذّر فحص غيرها، وعددها: 2.")
+        text = "No applicable evidence. draft: draft is a draft. now: its scope is not settled: statement does not name a version, evidence covers 1, 2."
+        self.assertEqual(bare(sentence(text, True)), "لا يوجد دليل ينطبق على هذه العبارة. draft: «draft» مسودة. now: نطاقه غير واضح: لا تذكر العبارة الإصدار، ويشمل الدليل: 1، 2.")
+        text = "the archive was not imported, 2 problem(s):\n  pass-1/claims.jsonl:3 needs doc and lang\n  pass-1/claims.jsonl:4 repeats claim C-1, first seen at pass-1/claims.jsonl:2"
+        self.assertEqual(bare(sentence(text)), "لم يُستورد التدقيق السابق، وعدد المشكلات فيه: 2. pass-1/claims.jsonl:3: يلزم doc وlang؛ pass-1/claims.jsonl:4: يتكرر claim «C-1»، وورد أول مرة في «pass-1/claims.jsonl:2».")
+        self.assertEqual(bare(sentence("sources[0].root expected local path")), "sources[0].root: يلزم هنا مسار على هذا الجهاز")
 
     def test_records_have_no_numbers(self):
         self.assertEqual(sentence("fix:0a1b2c3d4e5f60718293a4b5 is proposed, only a proposal can be approved"), "حالة هذا التصحيح: مقترح. لا يمكن الموافقة إلا على تصحيح مقترح.")
@@ -172,7 +285,7 @@ class FixedTests(unittest.TestCase):
             self.assertEqual((words({"reason": text}), pieces(text)), ({}, None))
 
     def test_reasons_and_notes_leave_nothing_out(self):
-        self.assertEqual([x for x, said in {**REASONS, **NOTES}.items() if loses(x, said)], [])
+        self.assertEqual([x for x, said in {**REASONS, **NOTES, **EXPLAINED}.items() if loses(x, said)], [])
         self.assertTrue(loses("The evidence is {x}.", "لا يكفي الدليل للإجابة."))
 
     def test_words_that_the_program_chooses(self):

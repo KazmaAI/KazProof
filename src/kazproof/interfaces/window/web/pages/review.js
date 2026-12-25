@@ -243,7 +243,7 @@ function places(app, now, chosen) {
 function suggestions(app, now) {
   const t = app.t;
   if (!now.suggestions.length) return [];
-  return [el("section", { class: "card review-suggested" }, head(t("review.suggestion")), text(t("review.suggestion.about")), now.disputed ? state("warn", t("review.disputed")) : null, now.suggestions.map((x) => el("div", {}, row(tag(t(!x.answer ? "review.noanswer" : VERDICTS.includes(x.answer) ? `review.verdict.${x.answer}` : `review.sort.${x.answer}`), "info"), el("span", { class: "muted" }, words(`${x.provider} ${x.model ?? ""}`))), x.reason ? quote(x.reason) : null)))];
+  return [el("section", { class: "card review-suggested" }, head(t("review.suggestion")), text(t("review.suggestion.about")), now.disputed ? state("warn", t("review.disputed")) : null, now.suggestions.map((x) => el("div", {}, row(tag(t(!x.answer ? "review.noanswer" : VERDICTS.includes(x.answer) ? `review.verdict.${x.answer}` : `review.sort.${x.answer}`), "info"), el("span", { class: "muted" }, words(`${x.provider} ${x.model ?? ""}`))), x.reason ? (sentence(x.reason) === x.reason ? quote(x.reason) : text(sentence(x.reason))) : null)))];
 }
 
 // The decision -------------------------------------------------------------------------------------------

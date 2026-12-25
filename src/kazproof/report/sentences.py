@@ -2,9 +2,13 @@
 
 A blank is written with its kind, `{id}` for a record, `{state}` for its state, `{kind}` for a kind of record, `{n}` for a number, `{day}` for a day or moment, `{name}` for a name without a space, `{s}` for the end of an English word that Arabic does not need, `{said}` for another sentence of the program, and `{x}` for
 anything else. The others, such as `{lost}`, take only the words that `BLANKS` in `arabic.py` names. A person can write a reason that begins like one of the program ("The evidence is clear, …"), so a reason or note never leaves out what stood in `{x}`, `{said}` or `{name}`. The Arabic text names the blanks by their number. Commands of the console become the words of the window, because nobody types them there.
+What the rules say about a difference stands in `explained.py`, and what was refused in a settings file, an earlier audit, a source or a document in `refused.py`.
 `tests/test_arabic_words.py` reads the code and finds a sentence that is missing here. Sentences about options such as `--limit` are only for the console, and nobody gets them in the window.
 """
 from __future__ import annotations
+
+from .explained import EXPLAINED
+from .refused import REFUSED
 
 # What was refused, and why -------------------------------------------------------------------------------------------
 REFUSALS = {
@@ -360,4 +364,4 @@ NOTES = {
     "shows no text without its scripts, which are never run": "لا تعرض الصفحة نصًا دون برامجها، وKazProof لا يشغّلها.", "the list of pages could not be read: {said}": "تعذّرت قراءة قائمة الصفحات: {0}", "addresses with ?{x} show something else and were not captured": "تعرض العناوين التي فيها «\u2066?{0}\u2069» شيئًا آخر، ولم تُقرأ.",
     "the page showed another text at the end of the capture": "عرضت الصفحة نصًا آخر في نهاية القراءة.", "the source could not be read when it was last asked for": "تعذّرت قراءة المصدر في المرة الأخيرة.",
 }
-ALL = {**REFUSALS, **REASONS, **NOTES}
+ALL = {**EXPLAINED, **REFUSED, **REFUSALS, **REASONS, **NOTES}
