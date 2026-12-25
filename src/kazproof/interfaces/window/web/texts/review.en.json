@@ -36,6 +36,8 @@
  "review.nofit": "Nothing fits these filters",
  "review.nofit.about": "Other work can still wait for you. Remove the filters to see it.",
  "review.none": "Nothing is waiting for your decision",
+ "review.none.next": "Every question has a decision, and the next check takes them into account. Then the corrections show what has to change.",
+ "review.none.go": "Check and show corrections",
  "review.none.about": "Every question that the last check raised has a decision. This does not mean that your documents are right. It only covers what was checked.",
  "review.open": "What is still open",
  "review.open.unlinked": "Statements without evidence",

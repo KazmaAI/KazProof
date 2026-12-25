@@ -753,6 +753,31 @@ class PageTests(ReviewCase):
 class WholeWayTests(WindowCase, ProjectCase):
     """From statements without evidence to an approval that is not provisional, with the mouse alone."""
 
+    def test_a_confirmed_difference_leads_to_its_correction(self):
+        """It is a finding only after a check. The list of the review was empty then, and the corrections too, until somebody found the way there."""
+        rule = '[[rules]]\nid = "loans"\nquestion = "obligation"\nwithin = "all"\nauthority = ["policy"]\ntargets = ["help"]\nrequire_approval = false\n'
+        for language in ("en", "ar"):
+            with self.subTest(language), Browser() as page:
+                shutil.rmtree(self.base / ".kazproof", ignore_errors=True)
+                self.configure(source_toml("policy", role="obligation"), source_toml("help"), rule)
+                self.write("policy/loans.md", "# Loans\n\nReturn a book within 21 days.\n")
+                self.write("help/loans.md", "# Loans\n\nReturn a book within 30 days.\n")
+                self.home.set(person="Rana", language=language)
+                project, t = self.known(), json.loads((server.WEB / f"texts/review.{language}.json").read_text(encoding="utf-8"))
+                self.job("results.check", project=project)
+                item, = self.ask("review.list", project=project)["result"]["items"]
+                page.open(self.address(f"/project/{project}/review/comparison/{item['id']}"))
+                page.wait("!!document.querySelector('.review-answers button')")
+                page.js("document.querySelector('.review-answers button').click()")
+                page.fill(".review-decide textarea", "Both are about the same books")
+                page.click("button", t["review.save.next"])
+                page.wait(f"document.querySelector('#page').innerText.includes({json.dumps(t['review.none.next'])})")
+                self.assertEqual(self.ask("correct.list", project=project)["proposals"], [])
+                page.click("#page button.primary", t["review.none.go"])
+                page.wait(f"location.hash === '#/project/{project}/correct' && document.querySelector('#page').innerText.includes('Return a book within 30 days.')", 60)
+                self.assertEqual(len(self.ask("correct.list", project=project)["proposals"]), 1)
+                self.assertEqual(page.errors, [])
+
     def test_a_check_becomes_complete_in_the_window(self):
         text = {x: {y: json.loads((server.WEB / "texts" / f"{y}.{x}.json").read_text(encoding="utf-8")) for y in ("results", "approve", "review")} for x in ("en", "ar")}
         for language in ("en", "ar"):

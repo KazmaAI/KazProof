@@ -138,7 +138,7 @@ The first three are always there. The next eight belong to the open project.
 
 ### Review
 
-**Review** shows what waits for a decision, one piece after the other. You confirm a finding, choose **Postpone** or choose **Accept for a time**. **Other decisions** and **Not possible now** show the rest, with the reasons. Each decision needs a reason and stays in the history. Under **Show or change the evidence** you see what a statement rests on, name more or remove it. Your documents stay as they are.
+**Review** shows what waits for a decision, one piece after the other. You confirm a finding, choose **Postpone** or choose **Accept for a time**. **Other decisions** and **Not possible now** show the rest, with the reasons. Each decision needs a reason and stays in the history. After the last one, **Check and show corrections** begins the check that takes your decisions into account, and leads to what has to change. Under **Show or change the evidence** you see what a statement rests on, name more or remove it. Your documents stay as they are.
 
 ### Corrections
 
