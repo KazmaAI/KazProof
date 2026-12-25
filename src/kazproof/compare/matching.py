@@ -43,9 +43,9 @@ GENERAL = frozenset(language(tag).concept(w) for tag, words in (("en", "thing it
                     for w in words.split())  # They stand for nearly every other noun.
 _NOBODY = re.compile(r"\b(?:nobody|nothing|no one)\b")
 # Without a price. `Pay nothing` denies no more than `free of charge` does.
-_FREE = {"en": re.compile(r"(?<!feel )\bfree(?: of (?:any )?charge)?\b(?! (?:of|from|to|spaces?|seats?|rooms?|places?|time|plans?|tiers?|editions?|versions?|accounts?)\b)|\b(?:at|for) no (?:extra |additional )?(?:cost|charge)\b|\bwithout (?:any |a |an )?(?:extra |additional )?(?:charge|costs?|fee)\b"
+_FREE = {"en": re.compile(r"(?<!feel )(?<!not )(?<!never )(?<!n't )\bfree(?: of (?:any )?charge)?\b(?! (?:of|from|to|spaces?|seats?|rooms?|places?|time|plans?|tiers?|editions?|versions?|accounts?)\b)|\b(?:at|for) no (?:extra |additional )?(?:cost|charge)\b|\bwithout (?:any |a |an )?(?:extra |additional )?(?:charge|costs?|fee)\b"
                           r"|\b(?:pays?|costs?|charges?) nothing\b|\bnothing is charged\b|\bno (?:fee|charge|costs?)\b"),
-         "ar": re.compile(r"(?<!\w)(?:[وبف]?(?:ال)?مجان\w*|[وف]?(?:بلا|بدون|من دون|دون) (?:اي )?(?:مقابل|رسوم?|تكلف[هة])|[وف]?لا (?:[تين]دفع\w*|[ين]كلف\w*) (?:اي )?شي\w*)(?!\w)")}
+         "ar": re.compile(r"(?<!غير )(?<!ليس )(?<!ليست )(?<!\w)(?:[وبف]?(?:ال)?مجان\w*|[وف]?(?:بلا|بدون|من دون|دون) (?:اي )?(?:مقابل|رسوم?|تكلف[هة])|[وف]?لا (?:[تين]دفع\w*|[ين]كلف\w*) (?:اي )?شي\w*)(?!\w)")}
 # `Tell customers that they can…` says what follows.
 _FRAMED = {"en": re.compile(r"^(?:please )?(?P<word>tell|inform|remind|remember|note|explain)\b(?: [\w'-]+){0,4}? that\b"), "ar": re.compile(r"^(?P<word>اخبر\w*|ابلغ\w*|ذكر\w*|تذكر\w*|لاحظ\w*|اعلم\w*)(?: \w+){0,3}? (?:ب?ان|ب?انه|ب?انها|ب?انهم)(?!\w)")}
 # A denial that belongs to a thing, as in `a booking that was not paid is kept`, and none of what is said about it.

@@ -631,6 +631,37 @@ class FreshSentenceTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertNotIn(getattr(self.found(rules, text), "kind", "none"), ("conflict", "agrees"))
 
+    def test_not_free_is_no_price_of_nothing(self):
+        for rule, text in (("The tour costs $20.", "The tour is not free of charge."), ("The tour costs $20.", "The tour isn't free."), ("تكلفة الجولة 20 دولارًا.", "الجولة ليست مجانية."), ("تكلفة الجولة 20 دولارًا.", "الجولة غير مجانية.")):
+            with self.subTest(text):
+                self.assertNotIn(relate(one(rule, tag=script(rule)), one(text, source="help", tag=script(text)), 0.8).kind, ("conflict", "agrees"))
+                free = text.replace("not ", "").replace("isn't", "is").replace("ليست ", "").replace("غير ", "")
+                self.assertEqual(relate(one(rule, tag=script(rule)), one(free, source="help", tag=script(text)), 0.8).kind, "conflict")
+
+    def test_for_what_a_short_sentence_gives_no_answer(self):
+        rule = one("Children pay $3 for a blood test in the laboratory.")
+        for text, kinds in (("Children pay $2.", ("unclear",)), ("Children pay $2 for a blood test.", ("conflict",)), ("Children pay $2 for a blood test in the laboratory.", ("conflict",))):
+            with self.subTest(text):
+                self.assertIn(relate(rule, one(text, source="help"), 0.7).kind, kinds)
+
+    def test_the_prices_of_two_days(self):
+        """What a day costs is told for each day."""
+        pair = [one("On Monday a ticket costs $5.", path="a.md"), one("On Saturday a ticket costs $8.", path="b.md")]
+        self.assertEqual(peers(pair, NOW), [])
+        self.assertEqual(len(peers([pair[0], one("On Monday a ticket costs $8.", path="c.md")], NOW)), 1)
+
+    def test_a_heading_with_a_value_supports_nothing(self):
+        for rule, text in (("# Refunds within 14 days", "We pay refunds within 14 days."), ("# Refunds are paid within 14 days", "We pay refunds within 14 days."), ("# رد المبالغ خلال 14 يومًا", "نرد المبالغ خلال 14 يومًا.")):
+            with self.subTest(text, rule=rule):
+                self.assertNotIn("agrees", [x.kind for x in match(page(rule + "\n", tag=script(rule)), [one(text, source="help", tag=script(text))], NOW).relations])
+
+    def test_the_column_that_the_page_names(self):
+        """Both columns are equally close, and the first one of the table would win."""
+        rules = page("| Ticket | Per visit | Ten visits |\n| --- | --- | --- |\n| Basic | $6 | $54 |\n")
+        for text, column in (("Ten visits with the Basic ticket cost $60.", "Ten visits"), ("One visit with the Basic ticket costs $9.", "Per visit"), ("تكلفة عشر زيارات بالتذكرة Basic هي 60 دولارًا.", "Ten visits")):
+            with self.subTest(text):
+                self.assertEqual(self.found(rules, text).governing.context[-1], column)
+
     def test_a_bound_beside_an_act_that_nobody_knows(self):
         """`Given away after more than 28 days` may well be what comes after `kept for at most 28 days`."""
         for rule, text, kind in (("Things that were left behind are kept for at most 28 days.", "Things that were left behind are given away after more than 28 days.", "unclear"), ("Things that were left behind are kept for at most 28 days.", "Things that were left behind are given away after more than 14 days.", "conflict"),
