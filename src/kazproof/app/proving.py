@@ -22,7 +22,7 @@ from ..extract.text import squash
 from ..project import Project
 from ..review import causes
 from ..storage.store import Change, Store
-from . import comparing
+from . import comparing, present
 from .auditing import assessor
 from .capture import current_view, latest_snapshot, view_of
 from .findings import WAITS, WRONG, unseen
@@ -255,11 +255,19 @@ def _reworded(seen: Captures, before: r.Occurrence, item: Assessment, path: str)
     """Whether the words of the page changed, and not only the record of them. A heading or a condition around a sentence counts too."""
     old, now = seen.store.get(before.claim), item.claim
     if old.text != now.text:
-        return fewer(seen, before, path)
+        return fewer(seen, before, path) or _longer(seen, before, now, path)
     if [plain(getattr(old, n)) for n in r.MATERIAL] == [plain(getattr(now, n)) for n in r.MATERIAL]:
         return False
     then, view = seen.then(before), seen.now(before.source)
     return then is not None and (view is None or path not in view.entries or then.entries[path].blob != view.entries[path].blob)
+
+
+def _longer(seen: Captures, before: r.Occurrence, now: r.Claim, path: str) -> bool:
+    """Whether the words of an earlier audit only stand in a longer sentence, and somebody recorded that sentence as the new words. A correction often adds a condition."""
+    said, view = seen.store.get(before.claim).text, seen.now(before.source)
+    if before.method != "import" or view is None or path not in view.entries or squash(said) not in squash(now.text):
+        return False
+    return any(present.same(p.text, now.text) for p in present.Today(seen.store, seen.now).longer(view, path, said, before.language) or ())
 
 
 def _shown(store: Store, spot: Spot, item: Assessment | None = None) -> dict[str, dict[str, Any]]:

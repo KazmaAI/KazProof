@@ -303,8 +303,8 @@ class Desk:
             for kind in SORTS:
                 if kind != record.disposition:
                     yield kind, lambda kind=kind: (reviewing.own(store, record), reviewing.sortable(store, record, kind))
-        if piece.place.status == "missing":
-            yield "remove", lambda: reviewing.lost([piece.place])
+        if piece.place.state != "removed" and (piece.place.status == "missing" or piece.place.status == "unresolved" and self.today.of(piece.place).became == present.CHANGED):
+            yield "remove", lambda: reviewing.lost(store, [piece.place])
 
     def _decidable(self, piece: Piece, verdict: str) -> None:
         reviewing.current(self.store, self.project, self.moment)

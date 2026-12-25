@@ -99,7 +99,7 @@ def _restated(store: Store, project: Project, found: Iterable[Spot], edits: Mapp
             if before.method in (METHOD, *PAIRED) or before.snapshot is None or now.state == "removed" or store.get(now.claim).text != claim.text or claim.origin is not None and claim.origin.namespace.startswith("authored:"):
                 continue
             old, view = seen.then(before), seen.now(before.source)
-            if claim.origin is not None and view is not None and (there := today.of(now)).became == present.CHANGED and there.near and before.status == "unresolved":  # Corrected between that audit and the first look of KazProof, so no two captures differ.
+            if claim.origin is not None and view is not None and (there := today.of(now)).near and (there.became == present.CHANGED and before.status == "unresolved" or there.became == present.UNREAD):  # Corrected between that audit and the first look of KazProof, so no two captures differ.
                 restate(store, change, Place(replace(now, locator=there.at), spot.finding, r.Edit(occurrence=before.id, decision=spot.old.ref, way="text", before=claim.text, after=there.text)), view)
                 continue
             if view is None or path not in view.entries or view.entries[path].blob == old.entries[path].blob:

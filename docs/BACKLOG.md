@@ -63,7 +63,7 @@ withdrawn  0
 documents  4
 groups     0
 winter  full  6 claims, 6 findings, 0 withdrawn
-Of 6 old sentences, 0 still stand in the chosen sources
+Of 6 old sentences, the words of 0 are in the chosen sources
   6 are on pages that the chosen source does not have
 Of 2 places of evidence, 2 are there
 Warning: most of the old sentences were not found. The chosen source does not have these pages, so it is probably another one

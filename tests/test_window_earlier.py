@@ -40,7 +40,7 @@ class ActionTests(OldWindowCase):
         for language, texts in TEXTS.items():
             for kind in BECAME:
                 self.assertIn(f"earlier.became.{kind}", texts, language)
-            for kind in ("near", "line", "changed", "gone", "unread", "unmapped"):
+            for kind in ("near", "line", "changed", "gone", "unread", "unmapped", "longer"):
                 self.assertIn(f"earlier.today.{kind}", texts, language)
 
 
@@ -113,8 +113,26 @@ class PageTests(OldWindowCase):
         self.bring()
         self.check()
         for language in TEXTS:
-            shown = {number: [k for k in ("changed", "gone") if TEXTS[language][f"review.settle.{k}"] in self.open(f"review/finding/{self.of(number)}", language)] for number in ("F-1", "F-2", "F-4")}
-            self.assertEqual(shown, {"F-1": [], "F-2": ["changed"], "F-4": ["gone"]})
+            shown = {number: [k for k in ("changed", "gone", "other", "longer") if TEXTS[language][f"review.settle.{k}"] in self.open(f"review/finding/{self.of(number)}", language)] for number in ("F-1", "F-2", "F-4", "F-5")}
+            self.assertEqual(shown, {"F-1": [], "F-2": ["changed"], "F-4": ["gone"], "F-5": ["other"]})
+
+    def test_old_words_in_a_longer_sentence(self):
+        """Neither side claims that the sentence still stands there, and what was added is marked."""
+        now = SAID["F-1"][3].rstrip(".") + " with its box."
+        self.write("help/en/returns.md", f"# Returns\n\n{now}\n")
+        claims, findings = rows()
+        self.archive = write(self.base / "short", [{**claims[0], "claim": SAID["F-1"][3].rstrip(".")}], findings[:1])
+        self.check()
+        self.bring()
+        self.check()
+        for language, texts in TEXTS.items():
+            with self.subTest(language):
+                told = self.open(f"review/finding/{self.of('F-1')}", language)
+                for key in ("earlier.today.longer", "review.settle.longer", "review.why.earlier.unread", "earlier.became.unread"):
+                    self.assertIn(texts[key], told)
+                self.assertIn(now, self.page.text(".review-side[data-role=statement]"))
+                self.assertIn("with its box", self.page.js("[...document.querySelectorAll('.review-side[data-role=statement] mark')].map(x => x.innerText).join(' ')"))
+                self.assertNotIn(texts["review.why.earlier"], told)
 
     def test_both_sides_word_for_word_the_same(self):
         self.bring()

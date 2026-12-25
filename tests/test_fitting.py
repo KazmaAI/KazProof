@@ -48,7 +48,7 @@ class PreviewTests(FitCase):
                 self.assertEqual(found["proposal"]["all"], {"documents": "help", "evidence": "policy"})
                 self.assertEqual((found["proposal"]["found"]["found"], found["proposal"]["evidence"]["found"]), (2, 3))
                 told = self.cli("import", self.config, self.archive, "--dry-run", *words)
-                self.assertIn("Of 6 old sentences, 0 still stand in the chosen sources", told)
+                self.assertIn("Of 6 old sentences, the words of 0 are in the chosen sources", told)
                 self.assertIn("Warning: most of the old sentences were not found.", told)
                 self.assertIn("--map documents=help --map evidence=policy", told)
                 self.assertEqual(self.fit(*self.maps(found))["proposal"], None)

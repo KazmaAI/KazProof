@@ -155,7 +155,7 @@
  "start.fit.few": "Most of the old sentences were not found",
  "start.fit.most": "The earlier audit fits the chosen sources",
  "start.fit.share": "{part} of {whole}",
- "start.fit.found": "Old sentences that still stand there",
+ "start.fit.found": "Old sentences whose words are there",
  "start.fit.changed": "Not on their page now",
  "start.fit.absent": "Their page is not in the source",
  "start.fit.unmapped": "No source was chosen for them",

@@ -192,7 +192,12 @@ const beside = (app, now) => (now.kind === "comparison" || now.sides[0]?.form ==
 
 const FIXED = new Set(["value", "currency", "unit", "polarity", "quantifier", "strength", "date", "period", "clock", "rate"]); // The program puts these into words. Everything else is taken from the documents.
 // An old finding whose sentence is gone can be brought to its end, and the way there is not obvious.
-const settled = (app, now) => (old(now) && now.state === "waiting" && (now.earlier.became === "changed" || now.earlier.became === "gone" && now.answers.includes("remove")) ? muted(app.t(`review.settle.${now.earlier.became}`)) : null);
+const settled = (app, now) => {
+  if (!old(now) || now.state !== "waiting") return null;
+  const { became: state_, today: here } = now.earlier, gone = now.answers.includes("remove");
+  const way = state_ === "changed" ? (here.near ? "changed" : gone ? "other" : null) : state_ === "gone" ? (gone ? "gone" : null) : state_ === "unread" && here.near ? "longer" : null;
+  return way ? muted(app.t(`review.settle.${way}`)) : null;
+};
 // Only an earlier audit said that this is wrong. No rule and no person here has judged it since, so it is no verdict of today.
 const old = (now) => Boolean(now.earlier) && !now.earlier.judged;
 const marked = (all) => all.map((x) => (x.marked ? el("mark", {}, gaps(x.text)) : gaps(x.text)));
@@ -231,7 +236,7 @@ function elsewhere(app, now, one) {
   return el("figure", { class: "review-side", data: { role: one.role } }, el("figcaption", {}, el("strong", {}, t("review.side.today")), " ", path(here.place)),
     el("p", {}, state("warn", about(app, here))), here.text ? el("blockquote", one.language ? { lang: one.language } : {}, around(here.before), el("p", { class: "review-said", dir: "auto" }, changed ? marked(changed) : gaps(here.text)), around(here.after)) : null,
     now.earlier && one.role === "statement" ? null : [muted(t("review.recorded")), quote(gaps(one.text), one.language ? { lang: one.language } : {})],
-    facts([one.language ? [t("review.language"), tongue(app, one.language)] : null, one.strength.captured && here.became !== "unread" ? [t("review.read"), app.time(one.strength.captured)] : null]));
+    facts([one.language ? [t("review.language"), tongue(app, one.language)] : null, one.strength.captured && (here.text || here.became !== "unread") ? [t("review.read"), app.time(one.strength.captured)] : null]));
 }
 
 // What differs, in a table for two statements and one after the other for two pages.

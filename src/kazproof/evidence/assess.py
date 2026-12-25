@@ -25,7 +25,7 @@ from .authority import Authority, Candidate, Ruling, scope_key, statement_time, 
 from .links import PAIRED, WITHDRAWN
 from .past import Past, past_of
 from .points import Comparison, judge, news, points_of
-from .resolve import Prior, Resolution, quotes, resolve, wording
+from .resolve import Prior, Resolution, cut, quotes, resolve, wording
 from .stated import Glossary, passage_of
 from .view import Unreadable, View
 
@@ -355,6 +355,7 @@ class Assessor:
             return Resolution("inaccessible" if hidden else "missing", hidden or f"{occurrence.path} is not in the snapshot")
         try:
             text, hits = view.text(occurrence.path), quotes(view, occurrence.path, claim.text)
+            hits = [h for h in hits if not cut(text.text, h.start, h.end)]
             if line is not None and len(hits) != 1:
                 hits = [h for h in hits if text.line_of(h.start) <= line <= text.line_of(h.end - 1)]
             if len(hits) == 1:

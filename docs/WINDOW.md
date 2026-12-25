@@ -123,7 +123,7 @@ The first three are always there. The next eight belong to the open project.
 An import takes over what another tool or person found in your documents earlier. Check the project once before it.
 
 1. Choose the folder or ZIP file of the earlier audit. If a folder is the right one, the dialog says **This folder holds an earlier audit. Take it with “Choose this folder”.**
-2. Choose **Preview the import**. Nothing is written yet. The page counts how many old sentences still stand in your documents, how many are **Not on their page now**, and how many places of the evidence are there.
+2. Choose **Preview the import**. Nothing is written yet. The page counts the old sentences whose words are in your documents, how many are **Not on their page now**, and how many places of the evidence are there.
 3. If you read **Most of the old sentences were not found**, look at the reason. If KazProof finds sources that suit the audit better, you see **These sources fit better**. Choose **Use these sources**. An audit of a whole product often has several folders, such as `Help/` and `Website/`. Then each of them can have its own source. You can also choose them yourself under **More choices**.
 4. Choose **Import**, and then **Show the old findings**.
 
@@ -134,7 +134,7 @@ An import takes over what another tool or person found in your documents earlier
 | **Still there** | The page still has the old sentence |
 | **Not on the page now** | The page has other words now. You see the most similar sentence of today. Whether that is a correction is for you to say, because KazProof only compares the words |
 | **The page is not there now** | The page was removed or has another name. If the same sentence stands in another document, you see where |
-| **Not known** | The page could not be read, or the import did not say which source holds it |
+| **Not known** | The page has the old words only in a longer sentence, for example with a new condition. You see that sentence. Or the page could not be read, or the import did not say which source holds it |
 
 You find this list again on the page **Overview** and through **Old findings by their number** on the page **Review**. If you imported with the wrong sources, import the same audit again with the right ones. What you decided stays. [From an old audit to a release](BACKLOG.md) says more.
 

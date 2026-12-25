@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
+import re
 from typing import Any
 
 from ..domain.errors import InvalidInput
@@ -20,6 +21,7 @@ from .view import Unreadable, View
 
 EXCERPT = 800
 _WILD = ("*", "?")
+_WHOLE = re.compile(r"\w[\u064b-\u065f]*\|[\u064b-\u065f]*\w|\d[.,\u066b\u066c]\|\d|\d\|[.,\u066b\u066c]\d")  # the bar stands where a hit begins or ends
 
 
 @dataclass(frozen=True)
@@ -131,6 +133,11 @@ def quotes(view: View, path: str, quote: str) -> list[Hit]:
                 chain = _chain(document, a)
                 hits.append(Hit(a, b, squash(text.text[a:b]), content, chain, {"heading": digest(list(chain))}))
     return [h for h in hits if not any(o is not h and o.start <= h.start and h.end <= o.end and (o.start, o.end) != (h.start, h.end) for o in hits)]
+
+
+def cut(text: str, start: int, end: int) -> bool:
+    """Whether a hit begins or ends within a word or a number. The 30 in 300 or in 30.5 is another number."""
+    return any(0 < at < len(text) and _WHOLE.search(text[max(0, at - 3):at] + "|" + text[at:at + 3]) for at in (start, end))
 
 
 def wording(view: View, where: Locator, recorded: str | None) -> str:

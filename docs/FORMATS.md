@@ -524,7 +524,7 @@ The flat ledger from the [preview](PREVIEW.md) is accepted too. It does not say 
 | `stands` | The page has this sentence now. Signs of emphasis, quotation marks, capital letters and a missing full stop make no difference |
 | `changed` | The page is there and does not have the sentence. `today.text` is what it says now. If `today.near` is true, this is the sentence with most words in common, at least 60 percent. Otherwise it only stands at the same line and can be about something else. It is empty if there is neither |
 | `gone` | The page is not in the source |
-| `unread` | Nobody can tell. `today.why` says why, and `today.unmapped` is true if the import did not say which source holds the page |
+| `unread` | Nobody can tell. `today.why` says why. If `today.text` is not empty, the page has the old words only in this longer sentence. A “not” or a condition in it can make it another statement. Otherwise the page could not be read, and `today.unmapped` is true if the import did not say which source holds the page |
 
 A finding with several places has the state that needs somebody most, in the order `stands`, `unread`, `changed`, `gone`. All of this compares words with the last capture. None of it is a verdict: a sentence that is gone can be corrected, moved or put in another way.
 

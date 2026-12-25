@@ -286,6 +286,8 @@
  "review.why.earlier.gone": "An earlier audit called a sentence wrong on a page that is not there now.",
  "review.why.earlier.unread": "An earlier audit called this sentence wrong. Nobody can tell whether it still stands there.",
  "review.settle.changed": "If it was corrected, confirm the finding. Then choose “The documents were changed already” in Corrections.",
+ "review.settle.longer": "Read the longer sentence. If it is the corrected one, confirm the finding. Then choose “The documents were changed already” in Corrections.",
+ "review.settle.other": "If the sentence was removed or written in quite other words, choose “Confirm the removal”.",
  "review.settle.gone": "If the page was removed on purpose, choose “Confirm the removal”.",
  "review.side.today": "The page today",
  "review.recorded": "The recorded sentence:",

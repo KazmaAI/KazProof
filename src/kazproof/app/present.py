@@ -4,7 +4,7 @@ Nothing here judges. Words that are gone can have been corrected, moved or put i
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from functools import cached_property
@@ -14,12 +14,12 @@ from typing import Any
 from ..domain import records as r
 from ..domain.errors import IntegrityError, InvalidInput, NotFound
 from ..evidence.links import PAIRED
-from ..evidence.resolve import quotes, wording
+from ..evidence.resolve import cut, quotes, wording
 from ..evidence.view import View
 from ..extract.languages import language, sought
 from ..extract.regions import PROSE
 from ..extract.statements import sentences
-from ..extract.text import squash
+from ..extract.text import find, squash
 from .capture import current_view, view_of
 
 STANDS, CHANGED, GONE, UNREAD = "stands", "changed", "gone", "unread"
@@ -27,13 +27,15 @@ BECAME = (STANDS, UNREAD, CHANGED, GONE)  # what needs somebody most comes first
 ALIKE = 0.6  # share of the words that a sentence has to have in common with the old one, so that it is shown as the most similar one
 LONGEST, SHOWN, AROUND = 2000, 300, 2  # characters that are compared, characters of a passage that is only shown, passages before and after it
 UNMAPPED = "the import did not say which source of the project holds this page"
+LONGER = "the page has these words only in a longer sentence"
 _MARKS = re.compile(r"[*_`\"'\u2018-\u201f\u00ab\u00bb]")
 _WORD = re.compile(r"\w+")
 
 
 @dataclass(frozen=True)
 class Now:
-    """`became` is `stands`, `changed` for a page without these words, `gone` for a missing page or `unread` if nobody can tell. `text` is what the page says there now."""
+    """`became` is `stands`, `changed` for a page without these words, `gone` for a missing page or `unread` if nobody can tell. `text` is what the page says there now.
+    The words can also stand in a longer sentence. A "not" or a condition beside them can make it another one, so that is `unread` as well, and `text` is that sentence."""
 
     became: str
     text: str = ""
@@ -58,6 +60,8 @@ def told(now: Mapping[str, Any]) -> list[str]:
     """The same for somebody at a console, as far as the old sentence is not there any more."""
     if now["became"] == STANDS:
         return []
+    if now["became"] == UNREAD and now["text"]:
+        return [f"Nobody can tell whether it still stands there: {now['why']}: “{' '.join(now['text'].split())[:SHOWN]}” ({now['place']})"]
     if now["became"] == UNREAD:
         return [f"Nobody can tell whether it still stands there: {now['why']}"]
     if now["became"] == GONE:
@@ -73,6 +77,7 @@ class _Passage:
     start: int
     end: int
     block: int
+    at: int = 0  # where it begins in the text of its block
 
 
 @dataclass
@@ -91,47 +96,79 @@ class Today:
             unmapped = self.store.get(item.source).connector == "archive"
             return Now(UNREAD, path=path, why=UNMAPPED if unmapped else "the source has no snapshot", unmapped=unmapped)
         followed = item.status == "resolved" and said in ("", recorded)
-        if item.method in PAIRED or followed and item.snapshot == view.snapshot:
+        carried = item.method == "import" and (said or recorded) == self.said(item.id)  # Nobody here has seen the page of that time, so its first capture does not tell whether the sentence was the same.
+        if item.method in PAIRED or followed and not carried and item.snapshot == view.snapshot:
             return Now(STANDS, path=path, at=item.locator)
         if why := view.unread(path):
             return Now(UNREAD, path=path, why=why)
         if view.entry(path) is None:
             return Now(GONE, path=path)
         try:
-            if followed and item.snapshot and item.locator.start_byte is not None:  # What was read there, because a record can say it in fewer words.
+            known: Container[str] | None = () if carried else None
+            if followed and not carried and item.snapshot and item.locator.start_byte is not None:  # What was read there, because a record can say it in fewer words.
                 if (then := self._then.get(item.snapshot)) is None:
                     then = self._then[item.snapshot] = view_of(self.store, self.store.get(item.snapshot))
                 if (old := then.entry(path)) is not None and old.blob == view.entries[path].blob:
                     return Now(STANDS, path=path, at=item.locator)
                 said = wording(then, item.locator, item.quote_digest)
-            return self._look(view, path, said or recorded, item)
+                known = {_bare(p.text) for p in self.longer(then, path, said, item.language) or ()} if old is not None else None
+            return self._look(view, path, said or recorded, item, known)
         except (InvalidInput, NotFound, IntegrityError, KeyError) as error:
             return Now(UNREAD, path=path, why=str(error))
 
-    def _look(self, view: View, path: str, said: str, item: r.Occurrence) -> Now:
+    def _look(self, view: View, path: str, said: str, item: r.Occurrence, known: Container[str] | None = None) -> Now:
+        """`known` are the longer sentences in which the words stood when somebody here read them. Without them nobody looks for a longer one."""
         line, text = item.locator.start_line, view.text(path)
-        if (at := self.holds(view, path, said, item.language, line or 0)) is not None:
-            return Now(STANDS, path=path, at=at)
         passages = self.passages(view, path, item.language)
+        if (at := self.holds(view, path, said, item.language, line or 0)) is not None:
+            longer = [p for p in self.longer(view, path, said, item.language) or () if _bare(p.text) not in known] if known is not None else []
+            if not longer:
+                return Now(STANDS, path=path, at=at)
+            found = min(longer, key=lambda p: abs(text.line_of(p.start) - (line or 0)))
+            return self._beside(view, path, passages, found, UNREAD, True)
         found, near = _nearest(passages, said, lambda p: abs(text.line_of(p.start) - (line or 0))), True
         if found is None and line and view.transcript(path) is None:
             found, near = next((p for p in passages if text.line_of(p.start) <= line <= text.line_of(max(p.start, p.end - 1))), None), False
         if found is None:
             return Now(CHANGED, path=path)
+        return self._beside(view, path, passages, found, CHANGED, near)
+
+    def _beside(self, view: View, path: str, passages: Iterable[_Passage], found: _Passage, became: str, near: bool) -> Now:
+        """A passage of today with its neighbours."""
         whole = {p.block: p for p in passages if p.block != found.block}  # The last passage of a block stands for it, which is all that its neighbours need.
         beside = lambda blocks: tuple(squash(whole[b].text)[:SHOWN] for b in blocks)  # noqa: E731
-        return Now(CHANGED, squash(found.text)[:LONGEST], near, view.locate(path, found.start, found.end), path,
+        return Now(became, squash(found.text)[:LONGEST], near, view.locate(path, found.start, found.end), path, LONGER if became == UNREAD else "",
                    before=beside(sorted(b for b in whole if b < found.block)[-AROUND:]), after=beside(sorted(b for b in whole if b > found.block)[:AROUND]))
 
     def holds(self, view: View, path: str, said: str, tag: str, line: int = 0) -> r.Locator | None:
         """Where a page has these words, the place closest to the line. Another quotation mark or a missing full stop is no correction."""
         text = view.text(path)
-        if hits := quotes(view, path, said):
+        if hits := [h for h in quotes(view, path, said) if not cut(text.text, h.start, h.end)]:
             hit = min(hits, key=lambda h: abs(text.line_of(h.start) - line))
             return view.locate(path, hit.start, hit.end, heading=hit.chain)
         plain = _bare(said)
         same = next((p for p in self.passages(view, path, tag) if _bare(p.text) == plain), None)
         return view.locate(path, same.start, same.end) if same else None
+
+    def longer(self, view: View, path: str, said: str, tag: str) -> list[_Passage] | None:
+        """The sentences that hold these words and more, or nothing if a sentence has them alone. A file that is no document has no sentences."""
+        if not view.is_document(path):
+            return None
+        found, plain, first = [], _bare(said), squash(said).partition(" ")[0]
+        blocks: dict[int, list[_Passage]] = defaultdict(list)
+        for p in self.passages(view, path, tag):
+            if _bare(p.text) == plain:
+                return None
+            blocks[p.block].append(p)
+        for *parts, whole in blocks.values():
+            for a, b in find(whole.text, said) if first in whole.text else ():
+                if cut(whole.text, a, b):
+                    continue
+                around = [p for p in parts if p.at < b and a < p.at + len(p.text)] or [whole]
+                if not _WORD.search(whole.text[around[0].at:a] + " " + whole.text[b:around[-1].at + len(around[-1].text)]):
+                    return None
+                found.append(around[0] if len(around) == 1 else whole)
+        return found
 
     def beside(self, item: r.Occurrence) -> dict[str, Any]:
         """What has to stand beside the recorded words of a statement if its page does not have them now, and nothing otherwise."""
@@ -193,7 +230,7 @@ def _read(view: View, path: str, tag: str) -> Iterator[_Passage]:
         if block.status != "parsed" or block.form not in PROSE or not block.text.strip():
             continue
         ranges = sentences(block.text, language(str(block.attrs.get("language") or "") or tag), block.codes)
-        yield from (_Passage(block.text[a:b], *block.source(a, b), number) for a, b in ranges if len(ranges) > 1)
+        yield from (_Passage(block.text[a:b], *block.source(a, b), number, a) for a, b in ranges if len(ranges) > 1)
         yield _Passage(block.text, block.start, block.end, number)
 
 

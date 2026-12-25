@@ -113,6 +113,7 @@ TEXTS = {
     "audit read": ("What the earlier audit had read", "ما قرأه التدقيق السابق"),
     "today": ("What stands there now", "ما يوجد هناك الآن"),
     "most similar": ("The most similar sentence now", "أقرب عبارة إليها الآن"),
+    "in a longer one": ("The page has the words only in a longer sentence", "الكلمات موجودة في الصفحة ضمن عبارة أطول فقط"),
     "at its line": ("Line {line} says now", "يذكر السطر {line} الآن"),
     "and more": ("and more places: {number}", "ومواضع أخرى: {number}"),
     "carried": ("Of these, only an earlier audit said it: {number}", "منها ما قاله التدقيق السابق فقط: {number}"),

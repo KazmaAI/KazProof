@@ -26,6 +26,7 @@
  "earlier.today.line": "The old sentence is not on the page now. At line {line} stands something else:",
  "earlier.today.changed": "The old sentence is not on the page now, and nothing there resembles it.",
  "earlier.today.gone": "The page of the old sentence is not among the documents now.",
+ "earlier.today.longer": "The page has the old words only in a longer sentence. So nobody can tell whether it says the same:",
  "earlier.today.unread": "KazProof could not read the page. So nobody can tell whether the old sentence still stands there.",
  "earlier.today.unmapped": "The import did not say which source holds this page. So nobody can tell whether the old sentence still stands there.",
  "earlier.also": "The same sentence also stands here:"

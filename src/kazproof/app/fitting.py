@@ -220,7 +220,7 @@ def lines(found: Mapping[str, Any]) -> Iterator[str]:
         yield "No source was read yet, so nobody can tell whether the sentences of this audit stand in your documents. Read them first with kazproof snapshot"
         return
     said, proof, total = found["found"], found["evidence"], found["statements"]
-    yield f"Of {total} old sentences, {said[FOUND]} still stand in the chosen sources"
+    yield f"Of {total} old sentences, the words of {said[FOUND]} are in the chosen sources"
     yield from (f"  {n} {told}" for k, told in WHY.items() if (n := said[k]))
     if places := sum(proof.values()):
         yield f"Of {places} places of evidence, {proof[FOUND]} are there"

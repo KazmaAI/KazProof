@@ -8,7 +8,7 @@ from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import plain
 from ..evidence.assess import Assessor
-from ..evidence.resolve import quotes
+from ..evidence.resolve import cut, quotes
 from ..evidence.view import View
 from ..storage.store import Store
 from .capture import current_view, view_of
@@ -83,7 +83,8 @@ def times(view: View | None, path: str, text: str) -> int:
     if view is None or path not in view.entries:
         return 0
     try:
-        return len(quotes(view, path, text))
+        body = view.text(path).text
+        return sum(not cut(body, h.start, h.end) for h in quotes(view, path, text))
     except InvalidInput:
         return 0
 

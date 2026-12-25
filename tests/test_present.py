@@ -152,6 +152,43 @@ class WordingTests(OldCase):
     def test_one_sentence_of_a_paragraph(self):
         self.assertEqual(self.became("A desk is sent within 9 days.", "# W\n\nWe pack all day. A desk is sent within 8 days. Then we rest.\n"), ("changed", "A desk is sent within 8 days."))
 
+    def test_old_words_in_a_longer_sentence(self):
+        """A correction often adds a word. In Arabic a `لا` before the verb leaves all the old words as they were."""
+        for said, now, name in (("يمكن إعادة الطاولة بعد الشراء.", "لا يمكن إعادة الطاولة بعد الشراء.", "ar/words.md"), ("You can pay with a card", "You can pay with a card, but only in the shop.", "en/words.md"),
+                                ("customers can pay later.", "Only customers can pay later.", "en/words.md"), ("We send a desk. We take it back.", "We send a desk. We take it back within 3 days.", "en/words.md")):
+            with self.subTest(now):
+                if said == "We send a desk. We take it back.":
+                    said = said.rstrip(".")
+                self.assertEqual(self.became(said, f"# W\n\n{now}\n", name=name), ("unread", now))
+        told = self.cli("review", "earlier", self.config, "--became", "unread", code=None)
+        self.assertIn("the page has these words only in a longer sentence: “لا يمكن إعادة الطاولة بعد الشراء.”", told)
+
+    def test_the_whole_sentence_beside_others(self):
+        for said, page in (("A desk is sent within 9 days.", "We pack all day. A desk is sent within 9 days. Then we rest."), ("We pack all day. A desk is sent", "We pack all day. A desk is sent. Then we rest."), ("See the guide", "See [the guide](https://example.invalid/a).")):
+            with self.subTest(said):
+                self.assertEqual(self.became(said, f"# W\n\n{page}\n"), ("stands", ""))
+
+    def test_a_number_within_another_one(self):
+        for said, now in (("A desk costs 30", "A desk costs 300 EUR."), ("A desk costs 3", "A desk costs 3.5 EUR."), ("تكلفة الطاولة 30", "تكلفة الطاولة 300 يورو.")):
+            with self.subTest(now):
+                self.assertEqual(self.became(said, f"# W\n\n{now}\n")[0], "changed")
+
+
+    def test_a_part_that_was_read_here(self):
+        """A statement can be a part of its sentence from the start. Another line of the page changes nothing about it, and a new `not` in its own sentence does."""
+        page = "# W\n\nYou can return a desk if the box is closed, and you can return a lamp within 9 days.\n\nWe rest at night.\n"
+        self.write("help/en/words.md", page)
+        self.cli("snapshot", self.config, code=None)
+        self.cli("extract", self.config, "--source", "help", code=None)
+        parts = {x["text"] for x in self.result("statements", self.config, "--path", "en/words.md", code=None)["statements"]}
+        self.assertTrue(any(x != "We rest at night." and x not in page.splitlines() for x in parts), parts)
+        for change, lost in ((("We rest at night.", "We rest all day."), False), (("you can return a lamp", "nobody says that you can return a lamp"), True)):
+            with self.subTest(change):
+                self.write("help/en/words.md", page.replace(*change))
+                self.cli("snapshot", self.config, code=None)
+                told = {x["text"] for x in self.result("statements", self.config, "--path", "en/words.md", code=None)["statements"] if "today" in x} - {"We rest at night."}
+                self.assertEqual(bool(told), lost, told)
+
     def test_a_document_without_lines(self):
         self.write("help/en/desk.docx", docx(par("Desks") + par("A desk is sent within 8 days.") + par("Nobody works at night.")))
         page = (self.base / "help/en/desk.docx").read_bytes()
@@ -197,8 +234,56 @@ class ClosingTests(OldCase):
     def test_a_sentence_that_is_still_there_or_has_no_successor(self):
         for number in ("F-1", "F-5"):
             with self.subTest(number):
+                self.assertEqual("remove" in self.seen(number)["answers"], number == "F-5")
                 self.cli("fix", "applied", self.config, self.confirmed(number), "--actor", "Rana", code=2)
                 self.assertIn("has changed since it was found wrong", self.stderr)
+
+
+    def test_a_sentence_without_a_successor_was_removed(self):
+        place = self.seen("F-5")["place"]
+        self.cli("review", "remove", self.config, self.seen("F-1")["place"], "--reason", "It is gone", "--actor", "Rana", code=2)
+        self.assertIn("still in its document", self.stderr)
+        self.cli("review", "remove", self.config, place, "--reason", "It is gone", "--actor", "Rana")
+        self.assertNotEqual(self.status("F-5"), "closed")
+        cause = self.confirmed("F-5")
+        self.cli("fix", "applied", self.config, cause, "--actor", "Rana", code=None)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Rana", "--reason", "Read it", code=2)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertEqual(self.status("F-5"), "closed")
+
+
+class LongerTests(OldCase):
+    """The correction added a condition, so the page still has all the old words."""
+
+    def setUp(self):
+        super().setUp()
+        self.now = SAID["F-1"][3].rstrip(".") + ", if it has no scratches."
+        self.write("help/en/returns.md", PAGES["help/en/returns.md"].replace(SAID["F-1"][3], self.now))
+        claims, findings = rows()
+        self.archive = write(self.base / "short", [{**claims[0], "claim": SAID["F-1"][3].rstrip(".")}], findings[:1])
+        self.check()
+        self.bring()
+        self.check()
+
+    def test_the_longer_sentence_is_shown_and_can_be_closed(self):
+        piece = self.seen("F-1")
+        self.assertEqual((piece["earlier"]["became"], piece["sides"][0]["today"]["text"], "".join(x["text"] for x in piece["earlier"]["today"]["pieces"] if x["marked"])), ("unread", self.now, "ifithasnoscratches"))
+        cause = self.result("group", "confirm", self.config, self.of("F-1"), "--title", "One", "--mechanism", "Old", "--remedy", "Say it", "--reason", "Real", "--actor", "Rana")["causes"][0]["id"]
+        self.cli("fix", "applied", self.config, cause, "--actor", "Rana", code=None)
+        self.assertEqual(self.seen("F-1")["sides"][0]["text"], self.now)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertNotEqual(self.earlier()["findings"][0]["status"], "closed")  # Nobody has judged the longer sentence.
+        self.cli("review", "decide", self.config, self.seen("F-1")["decision"], "--verdict", "supported", "--reason", "The rules say so", "--actor", "Kim", code=None)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertEqual(self.earlier()["findings"][0]["status"], "closed")
+
+    def test_the_report_says_that_nobody_knows(self):
+        for language, words in (("en", "The page has the words only in a longer sentence"), ("ar", "الكلمات موجودة في الصفحة ضمن عبارة أطول فقط")):
+            target = self.base / f"out-{language}"
+            self.cli("report", self.config, "--format", "markdown", "--in", language, "--output", target, code=None)
+            told = (target / f"report.{language}.md").read_text(encoding="utf-8")
+            self.assertIn(words, told)
+            self.assertIn("if it has no scratches", told)
 
 
 class PlaceTests(OldCase):
