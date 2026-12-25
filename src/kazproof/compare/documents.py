@@ -17,7 +17,7 @@ from .groups import bounded, groups, limits, mentions
 from .matching import ACTIONS, APART, CONTRARY, CROWD, DENYING, ENDING, GENERAL, LASTING, NEAR, SURE, Frames, Index, Link, Passage, Series, concepts, leading, measure, ordinals, unvalued
 from .values import _SIGN, show
 
-VERSION = "11"
+VERSION = "12"
 CLOSE = 0.25  # a statement without a counterpart is shown beside the nearest rule from here on
 SIGN = 0.1  # what each equal value adds to that, and half as much again between two languages
 MARGIN = 0.1  # candidates this close to the best one are considered together
@@ -540,7 +540,7 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
     if score < SURE and kinds & {"conflict", "unclear"} and (weak or not _same_thing(governing, other, ())):
         kind = "similar"
     elif "conflict" in kinds:
-        kind = "conflict" if score >= SURE and alike and _same_thing(governing, other, beyond) and (equal or not _short_of(governing, other)) else "unclear"
+        kind = "conflict" if score >= SURE and alike and not _bare(governing) and _same_thing(governing, other, beyond) and (equal or not _short_of(governing, other)) else "unclear"
     elif "unclear" in kinds:
         kind = "unclear"
     elif kinds & {"qualifier", "omitted", "added"}:
@@ -590,7 +590,7 @@ def _short_of(governing: Passage, other: Passage) -> bool:
 
 def _bare(passage: Passage) -> bool:
     """A heading, or a few words that say nothing about their subject. Nothing can agree with them."""
-    if passage.form in ("heading", "title"):
+    if passage.form in ("heading", "title") or passage.form != "cell" and not ((passage.named - passage.light) & concepts(passage.text, passage.tag)[0] or passage.values or passage.amounts or _days(passage)):  # `Then delete it`.
         return True
     if passage.values or passage.amounts or passage.denied or rhythms(passage.text, passage.tag) or _days(passage) or passage.form != "cell" and passage.text.rstrip().endswith((".", "!", "؟")):
         return False

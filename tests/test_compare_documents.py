@@ -426,6 +426,15 @@ class AgreementTests(unittest.TestCase):
         found, = [x for x in match(rules, [one("We inform customers of a change of these terms 14 days before.", source="help")], NOW).relations if x.other]
         self.assertEqual((found.governing.form, found.kind), ("paragraph", "conflict"))
 
+    def test_words_that_only_point_back_support_nothing(self):
+        """`After that we delete it` does not say what. `On Friday it is closed` says when, and `it ends on the last day of the month` says what it means."""
+        for governing, text, expected in (("After that we delete it.", "To remove the account, close it.", False), ("After that we delete it.", "Nothing is deleted.", False), ("On Friday it is closed.", "We are closed on Friday.", True),
+                                          ("The invoice is deleted.", "We delete the invoice.", True)):
+            with self.subTest(text, governing=governing):
+                found = relate(one(governing), one(text, source="help"), 0.9).kind
+                self.assertEqual(found == "agrees", expected, found)
+                self.assertNotEqual(found, "conflict")
+
     def test_a_rule_may_say_more_than_the_page_unless_it_is_a_value(self):
         rule = "The driver opens the side door of the coach and helps every passenger."
         self.assertEqual(relate(one(rule), one("The driver opens the side door.", source="help"), 0.7).kind, "agrees")
