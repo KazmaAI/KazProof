@@ -11,6 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.domain.errors import InvalidInput
+from kazproof.domain.wire import plain
 from kazproof.project import load_project
 from kazproof.sources import files
 from kazproof.storage.store import Store
@@ -199,6 +200,25 @@ class AuditTests(TranslationCase):
         self.swap("docs/ar/start.md", "افتح القائمة", "افتح هذه القائمة")
         self.cli("watch", self.config, code=1)
         self.assertEqual(self.verdicts(), {"ar/delete.md": "supported", "ar/start.md": "insufficient", "i18n/ar.json": "supported"}, "the confirmation was for another text")
+
+    def test_a_second_pair_of_folders_joins_later(self):
+        """The first comparison kept a summary of the earlier contents of its own sources only."""
+        self.cli("audit", self.config)
+        self.write("more/en/plans.md", EN)
+        self.write("more/ar/plans.md", AR.replace("30", "14"))
+        self.configure(source_toml("docs", extra=LOCALES), source_toml("more", extra='[sources.locales]\nen = ["en/**"]\nar = ["ar/**"]'),
+                       rules=TRANSLATION + '\n[[translations]]\nid = "more"\nsource = "more"\npages = [{from = "{lang}/{page}.md", to = "{lang}/{page}.md"}]\n')
+        for command in ("watch", "audit", "translations"):
+            with self.subTest(command):
+                self.cli(command, self.config, code=1)
+        self.assertEqual((self.verdicts()["ar/plans.md"], self.verdicts()["ar/delete.md"]), ("contradicted", "supported"))
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            kept = plain(next(x for x in reversed(store.runs()) if x.operation == "pair").stats["past"])
+            self.assertEqual(set(kept), {"source:docs", "source:more"})
+            path = store.blobs.path(kept["source:more"])
+        path.write_bytes(path.read_bytes() + b" ")  # Damage is still told.
+        self.write("more/ar/plans.md", AR)
+        self.assertIn("altered on disk", self.cli("watch", self.config, code=2) + self.stderr)
 
     def test_versions_are_never_captured_before_their_originals(self):
         """Otherwise an edit between both captures would look as if the version were older."""
