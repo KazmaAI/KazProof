@@ -10,6 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.compare.published import gravity
 from kazproof.domain.records import Claim
 from kazproof.evidence.stated import Glossary, page_info, read_page
 from kazproof.extract.documents import read
@@ -244,6 +245,7 @@ class MeaningTests(unittest.TestCase):
                 item = analyse(text, tag)
                 self.assertEqual((item.polarity, any("charge" in x or "رسوم" in x for x in item.conditions)), (polarity, False))
         self.assertEqual(analyse("السبت من التاسعة صباحًا إلى الثانية بعد الظهر.", "ar").conditions, ())
+        self.assertEqual([gravity(x, "en") for x in ("It comes at no cost.", "Approval no. 0000 is valid.", "It is not free.")], ["Medium", "Medium", "High"])
 
     def test_an_exception_ends_before_the_verb(self):
         self.assertEqual(analyse("Everyone except students pays the full fee.", "en").exceptions, ("except students",))

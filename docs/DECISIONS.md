@@ -597,6 +597,23 @@ Applies to S13. Adds to D014, D019 and D046.
 
 Applies to S05-04 and S13. Changes the point about a narrower group in D052, whose reason stays.
 
+## D060 · What one sentence and one page say · initial design
+
+25 December 2026. Three invented cases with known answers showed what was read wrongly. The gravest mistakes were numbers that nobody read, because two sentences then seem to say the same.
+
+- **What costs nothing, half or all is a value.** `Free of charge`, `at no cost` and `مجانًا` have the unit `price` and the value 0, `half price` 0.5 and `the full price` 1. They deny nothing. `Free trial`, `feel free` and `until a table is free` say nothing about money, and neither does an attribute such as `the free Wi-Fi`. No setting can hold this value, so it makes no predicate.
+- **Dinar, riyal, dirham and pound are currencies without a country.** Several countries share the word, so `5 dinars` fits `KWD 5` and `BHD 5`, while `KWD 5` and `BHD 5` differ. Before, a riyal was always the Saudi one, and `QAR 5` contradicted `5 riyals`. A dollar stays the US dollar, as the sign `$` does.
+- **Hours of work are no hours.** `4 working hours` cannot be converted without the hours of the business, like business days.
+- **A number behind a name is an amount if something is counted.** Arabic says `باقة الفريق 8 أشخاص` where English needs a verb, so `Room 12 guests` stays a room. Which Arabic words can be counted comes from the plurals in the list of words and from forms that only plurals have.
+- **The number of a paragraph is its name.** With a mark behind it, always. Without one, `8.2` needs a sentence behind it: a capital letter in English, an article, a verb or a small word in Arabic. Where both are possible the number stays a value, because a value that is lost is never seen again.
+- **A denial belongs to its clause.** `A device that has not been used` says nothing about what happens to the device. Only the first verb behind `that` or `who` is certain to belong to such a clause. Behind a comma, `which is not refunded` states something of its own and still counts. If `that` could also introduce what somebody says or regrets, the denial counts.
+- **A document may say what it is, and only itself.** `No longer valid` at the beginning speaks of the document, `An old card is no longer valid` does not. The name of a file or folder decides nothing, because `drafts` can be a folder of valid rules. A person can see the words that decided.
+- **What was, what is planned and examples are no rules.** The past needs a word that says so and a verb in the past, or the Arabic `كان` at the beginning. `Last year we reached 99.9%` has no such word and still needs evidence. An example goes on to the end of its paragraph, so a rule behind it in the same paragraph is listed as an example and not compared.
+- **An end without a year leaves a doubt.** Nobody can tell whether `until the end of September` is over, so the amounts of this sentence are `unclear` and never a sure contradiction.
+- **`Newer than` is no bound.** It is less for an age and more for a version.
+
+Applies to S05-02 to S05-04 and S13. Changes D052 where it speaks of numbers and denials.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |
