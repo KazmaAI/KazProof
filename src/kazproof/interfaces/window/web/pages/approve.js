@@ -212,7 +212,7 @@ function difference(app, done) {
   const part = (name, rows) => (total(name) ? el("details", { class: "care-more", open: name === "new" }, el("summary", {}, app.t(`approve.compare.${name}`), " ", el("span", {}, app.number(total(name)))), el("ul", { class: "care-found" }, rows), done.more?.[name] ? muted(app.t("approve.more", { count: app.number(done.more[name]) })) : null) : null);
   const same = Object.values(done.existing).reduce((a, b) => a + b, 0);
   return [card(state(total("new") ? "error" : moved ? "warn" : "ok", app.t(total("new") ? "approve.compare.worse" : moved ? "approve.compare.moved" : "approve.compare.same")),
-    muted(app.t("approve.compare.range", { earlier: when(done.earlier.created_at), later: day(done.later.moment) })), done.earlier.complete ? null : text(app.t("approve.compare.gaps")),
+    muted(app.t("approve.compare.range", { earlier: when(done.earlier.created_at), later: day(done.later.moment) })), done.earlier.complete ? null : text(app.t("approve.compare.gaps")), done.earlier.unread ? text(app.t("approve.compare.unread", { count: app.number(done.earlier.unread) })) : null,
     part("new", mistakes("new")), part("changed", mistakes("changed")), part("questions", done.questions.map((x) => el("li", {}, el("strong", {}, words(app, "question", QUESTIONS, x.kind)), x.text ? quote(x.text) : null, x.file ? el("ul", { class: "muted" }, place(x)) : null))), part("settled", mistakes("settled")),
     same ? muted(app.t("approve.compare.existing", { count: app.number(same) })) : null, ["passed", "failed", "undecided"].includes(done.gate.state) ? row(state({ passed: "ok", failed: "error", undecided: "warn" }[done.gate.state], app.t(`approve.gate.${done.gate.state}`))) : null,
     muted(app.t("approve.compare.limits")), moved ? row(button(app.t("approve.review.open"), () => app.go(at(app, "review"))), button(app.t("approve.correct.open"), () => app.go(at(app, "correct")))) : null)];
@@ -328,7 +328,7 @@ function backup(root, app, about) {
   const name = input(`${about.project}-${date(new Date())}`, { dir: "ltr", spellcheck: false, maxlength: 120 });
   const make = primary(app.t("approve.backup.do"), act(app, box, async () => {
     const done = await run(app, "care.backup", { folder: folder.value(), name: name.value }, "approve.backup.busy");
-    box.replaceChildren(card(state("ok", app.t("approve.backup.done")), el("p", {}, code(done.folder)), contents(app, done.looked), text(app.t("approve.backup.next"))));
+    box.replaceChildren(card(state("ok", app.t("approve.backup.done")), el("p", {}, code(done.folder)), contents(app, done.looked), done.saved.unlooked ? [state("warn", app.t("approve.backup.unlooked")), text(app.t("approve.backup.unlooked.about"))] : null, text(app.t("approve.backup.next"))));
     make.remove();
   }));
   put(root, title(app.t("approve.backup")), text(app.t("approve.backup.lead")));

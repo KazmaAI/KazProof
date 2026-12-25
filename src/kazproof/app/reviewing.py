@@ -468,7 +468,8 @@ def withdrawable(store: Store, item: r.Finding, actor: str) -> None:
     if item.status in ("closed", "withdrawn"):
         raise Conflict(f"{item.id} is {item.status}")
     for decision in map(store.get, item.decisions):
-        if decision.verdict != "supported" or decision.method != "review":
+        said, now = (r.split_ref(store.get(x).claim)[0] for x in (decision.occurrence, r.split_ref(decision.occurrence)[0]))
+        if decision.verdict != "supported" or decision.method != "review" or said != now:  # The place can have other words since then.
             raise Conflict(f"nobody has looked at the evidence and found that {store.get(decision.occurrence).ref} is right. Use kazproof review decide first")
         if same_person(decision.actor, actor):
             raise Conflict(f"{actor} decided that the statement is right, somebody else has to withdraw the finding")

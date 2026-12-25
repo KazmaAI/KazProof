@@ -261,7 +261,7 @@
  "review.effect.accept": "Both speak about the same thing. From the next check on, KazProof holds the statement against the document that decides. If it is wrong, it becomes a finding to correct.",
  "review.effect.dismiss": "This is no real difference. It stays away until one of the statements changes.",
  "review.effect.alone.dismiss": "This difference does no harm. It stays away until the statement changes.",
- "review.effect.remove": "The statement was taken out on purpose. KazProof stops looking for it.",
+ "review.effect.remove": "The statement was taken out on purpose. If it comes back later, its finding is open again.",
  "review.effect.supported": "The evidence fits the statement. This holds until one of them changes.",
  "review.effect.contradicted": "The evidence says otherwise. KazProof records a finding.",
  "review.effect.insufficient": "The evidence does not answer the question. The report shows it as not proven.",

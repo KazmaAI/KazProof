@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import ast
+from collections import Counter
 from collections.abc import Iterator
+from dataclasses import asdict
 from decimal import Decimal
 from pathlib import Path
 import re
@@ -13,6 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src/kazproof"
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.app import comparing
+from kazproof.compare import figures
+from kazproof.compare.documents import match
 from kazproof.compare.values import _SIGN, show
 from kazproof.interfaces.window.plain import words
 from kazproof.report.advice import COMMANDS, windowed
@@ -24,6 +29,7 @@ from kazproof.report.texts import ARABIC_TWO, ARABIC_UNITS, Words
 from kazproof.report.view import Value
 from kazproof.review.causes import _RULED
 from support import wording
+from test_compare_documents import NOW, page
 
 
 def bare(text: str | None) -> str | None:
@@ -324,6 +330,31 @@ class FixedTests(unittest.TestCase):
     def test_two_documents_that_disagree(self):
         self.assertEqual(sentence("value: at most 21 days / at most 25 days"), f"القيمة: {value('at most 21 days')} / {value('at most 25 days')}")
         self.assertEqual(bare(sentence("statement: Only librarians. / not on help/en/loans.md")), "العبارة: Only librarians. / غير موجودة في help/en/loans.md")
+
+    def test_how_a_pair_was_found(self):
+        """The line under `How this was found`, for every pair of the collection and every kind of point."""
+        self.assertEqual(bare(sentence("value: at most 9 days, governing: at most 7 days")), "القيمة: 9 أيام كحد أقصى، وفي المستند المرجعي: 7 أيام كحد أقصى")
+        self.assertEqual(bare(sentence("value: 9 days, first: 7 days; condition: if it is new; and closed, first: not stated")), "القيمة: 9 أيام، وفي العبارة الأولى: 7 أيام؛ الشرط: if it is new؛ and closed، وفي العبارة الأولى: غير مذكور")
+        self.assertEqual(bare(sentence("scope: names no plan, governing: holds for plan basic, not for team")), "النطاق: لا يذكر الباقة، وفي المستند المرجعي: ينطبق على الباقة: basic، ولا ينطبق على: team")
+        self.assertIsNone(sentence("mood: good, governing: bad"))
+        seen = Counter()
+        for name in ("pairs.txt", "pairs-unseen.txt"):
+            for line in (Path(__file__).parent / "fixtures" / name).read_text(encoding="utf-8").splitlines():
+                if not line.strip() or line.startswith("#"):
+                    continue
+                _, governing, other = (x.strip() for x in line.split("|"))
+                tags = ["ar" if re.search("[\u0600-\u06ff]", x) else "en" for x in (governing, other)]
+                for found in match(page(governing, tag=tags[0]), page(other, source="help", tag=tags[1]), NOW).relations:
+                    if found.differences:
+                        told = "; ".join(comparing.told({"relation": found.kind, "differences": [asdict(d) for d in found.differences]}))
+                        said = sentence(told)
+                        self.assertIsNotNone(said, told)
+                        self.assertNotRegex(re.sub("\u2068[^\u2069]*\u2069|\u2066[^\u2069]*\u2069", "", said), "[A-Za-z]{2}", told)
+                        seen[found.kind] += 1
+        self.assertGreater(sum(seen.values()), 60, seen)
+        lines = [comparing.told({"relation": "basis", "differences": [{"aspect": x} for x in figures.LACKS]})[0], *(comparing.told({"relation": "stale", "differences": [{"aspect": x, "governing": "at most 30 days", "other": "2027-01-01"}]})[0] for x in ("age", "page", "ended"))]
+        for told in lines:
+            self.assertNotRegex(re.sub("\u2068[^\u2069]*\u2069|\u2066[^\u2069]*\u2069", "", sentence(told) or told), "[A-Za-z]", told)
 
     def test_what_a_person_wrote_stays(self):
         for text in ("The page is wrong", "It is closed", "Rana is right, because the policy says so", "We agreed on this. The evidence contradicts the statement again.", "The office is open"):

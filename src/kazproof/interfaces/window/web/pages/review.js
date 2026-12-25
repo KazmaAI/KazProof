@@ -200,7 +200,7 @@ function why(app, now, whole) {
 // An answer is only as good as its evidence, so the way to it is never far.
 const beside = (app, now) => (now.kind === "comparison" || now.sides[0]?.form === "page" || now.state === "closed" ? null : row(to(app.t("review.evidence.change"), pieceAt(app, now.place))));
 
-const FIXED = new Set(["value", "currency", "unit", "polarity", "quantifier", "strength", "date", "period", "clock", "rate"]); // The program puts these into words. Everything else is taken from the documents.
+const FIXED = new Set(["value", "currency", "unit", "polarity", "quantifier", "strength", "date", "period", "clock", "rate", "scope", "step", "edition", "start"]); // The program puts these into words. Everything else is taken from the documents.
 // An old finding whose sentence is gone can be brought to its end, and the way there is not obvious.
 const settled = (app, now) => {
   if (!old(now) || now.state !== "waiting") return null;

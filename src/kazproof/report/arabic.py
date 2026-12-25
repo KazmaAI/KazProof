@@ -94,6 +94,32 @@ def _contrasts(told: str) -> str | None:
     return "؛ ".join(parts)
 
 
+_LACKS = {"how many were counted": "عدد ما جرى إحصاؤه", "when it was measured": "تاريخ القياس", "what it is compared with": "ما يُقارن به", "which version or environment was measured": "الإصدار أو البيئة التي جرى قياسها",
+          "whether the day or the month comes first": "هل يأتي اليوم أولًا أم الشهر"}
+# What the program says about a side in its own words. Anything else are the words of a document.
+_ASIDE = re.compile(r"not on \S.*|is stated as current|repeats an earlier edition|step \d+(?:, after governing step \d+|: .+)?|not in the steps on \S.*|names no \w+|holds for .+, not for .+", re.S)
+
+
+def _side(text: str) -> str:
+    return value(text) or (sentence(text) if _ASIDE.fullmatch(text) else None) or _shown(text)
+
+
+def _sides(told: str) -> str | None:
+    """What a statement says and what the other side says, such as `value: at most 9 days, governing: at most 7 days`. The reason of a pair in the list is made this way."""
+    parts = []
+    for piece in re.split(rf"; (?=(?:{'|'.join(_ASPECTS)}): )", told):
+        found = re.fullmatch(r"(\w+): (.+), (governing|first): (.+)", piece, re.S)
+        if not found or found[1] not in _ASPECTS:
+            return None
+        parts.append(f"{_ASPECTS[found[1]]}: {_side(found[2])}، {'وفي المستند المرجعي' if found[3] == 'governing' else 'وفي العبارة الأولى'}: {_side(found[4])}")
+    return "؛ ".join(parts)
+
+
+def _lacking(told: str) -> str | None:
+    parts = [_LACKS.get(x) for x in told.split(", ")]
+    return None if None in parts else "، ".join(x for x in parts if x)
+
+
 def _same(text: str) -> str:
     """What a document says keeps its own direction."""
     return f"\u2068{visible(text)}\u2069"
@@ -189,6 +215,12 @@ _PATTERNS: tuple[tuple[str, str, tuple[Callable[[str], str | None], ...]], ...] 
     (r"“(.+)” differs in (.+?)", "تختلف هذه العبارة عن «{}» في {}", (_same, _differs)),
     (r"(\S.*?): “(.+)” differs in (.+?)", "{}: «{}». تختلف عنها هذه العبارة في {}", (_same, _same, _differs)),
     (r"([^\s:“”](?:(?![.;,] )[^:“”])*): stated ([^:;]+?), observed ([^:;]+?)", "{}: تذكر العبارة {}، والموجود فعلًا {}", (_same, value, value)),
+    (r"(\w+: .+, (?:governing|first): .+)", "{}", (_sides,)),
+    (r"does not say ((?:how|when|what|which|whether) .+)", "لا تذكر العبارة: {}", (_lacking,)),
+    (r"rests on (\d{4}-\d\d-\d\d), allowed is (.+)", "تستند العبارة إلى رقم من {}، والمسموح به: {}", (_same, value)),
+    (r"it ended on (\d{4}-\d\d-\d\d) and reads as current", "انتهت مدة العبارة في {}، وما زالت تبدو سارية", (_same,)),
+    (r"the page ended on (\d{4}-\d\d-\d\d) and reads as current", "انتهت مدة الصفحة في {}، وما زالت تبدو سارية", (_same,)),
+    (r"holds for (\w+) (.+), not for (.+)", "ينطبق على {}: {}، ولا ينطبق على: {}", (lambda x: _ASPECTS.get(x) or _same(x), _same, _same)),
     (r"the governing statement says the same: “(.+)”", "تقول عبارة المستند المرجعي الشيء نفسه: «{}»", (_same,)),
     (r"--map names (\S+), which this earlier audit does not use\.", "حُدّد مصدر للاسم {}، ولا يستخدمه هذا التدقيق السابق.", (_same,)),
     (r"(\S+) lists (\S+) in the groups (\S+) and (\S+)\. It is kept in (\S+)\.", "في الجزء {} من التدقيق، تنتمي الملاحظة {} إلى السببين المشتركين {} و{}. وتبقى لدى {}.", (_same,) * 5),

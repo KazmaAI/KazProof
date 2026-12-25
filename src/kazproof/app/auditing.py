@@ -20,7 +20,7 @@ from ..project import Project, load_project
 from ..sources.manifest import READ
 from ..sources.select import first
 from ..storage.store import Change, Clock, Store, system_clock
-from . import comparing, extracting, linking, pairing, present, settling, surface, switching
+from . import comparing, extracting, linking, pairing, present, returning, settling, surface, switching
 from .capture import completeness, current_view, dated, latest_snapshot, source_record, take, view_of
 from .findings import WAITS, findings_for, lapse, regressed
 from .following import Captures, evaluated, looked, silent
@@ -391,6 +391,7 @@ def open_findings(state: dict[str, Any]) -> int:
 def reevaluate(store: Store, project: Project, moment: str, *, actor: str) -> tuple[Any, ...]:
     """Read, link and compare what the newest captures hold, and evaluate every linked statement. Returns what each step told, and the run."""
     switching.follow(store, project, actor=actor)
+    returning.refresh(store, actor=actor)
     read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
     links = linking.refresh(store, project, actor=actor)
     public = surface.refresh(store, project, actor=actor)

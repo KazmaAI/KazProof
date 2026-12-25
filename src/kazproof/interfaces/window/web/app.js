@@ -86,6 +86,11 @@ export const app = {
     if (found === undefined) { console.error(`no text ${name}`); return name; }
     return found.replace(/\{(\w+)\}/g, (_, k) => apart(values[k] ?? `{${k}}`));
   },
+  // Every page of a project needs its project file. If that cannot be read, nothing is wrong with the stored data, and only its text helps. Nothing if the file is all right.
+  async damaged(file = null) {
+    file ??= app.project ? await app.ask("settings.look", { project: app.project }).catch(() => null) : null;
+    return file?.problem ? el("section", { class: "card" }, el("p", {}, parts.state("error", app.t("reports.set.damaged"))), parts.program(file.problem), el("p", { class: "muted" }, app.t("reports.set.damaged.next")), parts.row(parts.primary(app.t("reports.set.damaged.go"), () => app.go(`/project/${app.project}/settings/text`)))) : null;
+  },
   async ask(name, body = {}) { const told = await call("POST", `/api/ask/${name}`, body); return told.outcome ?? told.result; },
   // Sentences and values of the program itself are English. This gives the words of the window for those that have some, and nothing for the others.
   async known(values) {
@@ -385,7 +390,8 @@ async function show(stay = false, given) {
     else root.append(parts.title(app.t(unknown ? "app.noproject" : "app.nopage")), parts.text(app.t(unknown ? "app.noproject.about" : "app.nopage.about")), parts.row(parts.primary(app.t("app.home"), () => app.go("/"))));
   } catch (problem) {
     console.warn(problem);
-    if (turn === shown) root.replaceChildren(parts.title(app.t("app.failed")), parts.refusal(problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show()), app.project && path.startsWith("/project/") && path !== CARE.replace(":project", app.project) ? parts.button(app.t("app.care"), () => app.go(CARE.replace(":project", app.project))) : null));
+    const file = path.startsWith("/project/") ? await app.damaged() : null;
+    if (turn === shown) root.replaceChildren(...file ? [parts.title(app.t(found[0].title)), file] : [parts.title(app.t("app.failed")), parts.refusal(problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show()), app.project && path.startsWith("/project/") && path !== CARE.replace(":project", app.project) ? parts.button(app.t("app.care"), () => app.go(CARE.replace(":project", app.project))) : null)]);
   }
   clearTimeout(late);
   if (turn !== shown) return;

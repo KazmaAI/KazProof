@@ -53,6 +53,11 @@ def _event_digest(sequence: int, time: str, actor: str, operation: str, reason: 
     return digest([sequence, time, actor, operation, reason, subjects, content, previous])
 
 
+def diverged(names: list[str]) -> Conflict:
+    """An import would write over what was decided here."""
+    return Conflict(f"{len(names)} records changed in this workspace since the earlier import: {', '.join(names[:10])}. Review them, or repeat with --keep-local to keep the local history of these records")
+
+
 @dataclass
 class RunHandle:
     """A leased unit of work. The attempt number fences off a worker that lost its lease."""
@@ -205,16 +210,14 @@ class Change:
         if not self.open:
             raise InvalidInput("this change already ended, start a new one")
         db = self.store.db
-        diverged = db.execute(
+        apart = db.execute(
             "SELECT DISTINCT s.id, coalesce(s.origin, s.id) FROM stage s JOIN main.revision v ON v.id=s.id AND v.rev=s.rev"
             " WHERE s.run=? AND v.digest<>s.digest ORDER BY s.id", (run,)).fetchall()
-        if diverged and not keep_local:
-            names = ", ".join(name for _, name in diverged[:10])
-            raise Conflict(f"{len(diverged)} records changed in this workspace since the earlier import: {names}."
-                           " Review them, or repeat with --keep-local to keep the local history of these records")
+        if apart and not keep_local:
+            raise diverged([name for _, name in apart])
         db.execute("CREATE TEMP TABLE IF NOT EXISTS adopted(id TEXT, rev INTEGER, PRIMARY KEY(id, rev)) WITHOUT ROWID")
         db.execute("DELETE FROM adopted")
-        kept = [ident for ident, _ in diverged]
+        kept = [ident for ident, _ in apart]
         db.execute("INSERT INTO adopted SELECT s.id, s.rev FROM stage s LEFT JOIN main.head h ON h.id=s.id"
                    " WHERE s.run=?1 AND s.rev > coalesce(h.rev, 0) AND s.id NOT IN (SELECT value FROM json_each(?2))",
                    (run, json.dumps(kept)))
@@ -246,7 +249,7 @@ class Change:
         counts: dict[str, int] = {}
         for *_, kind in rows:
             counts[kind] = counts.get(kind, 0) + 1
-        return {"written": dict(sorted(counts.items())), "kept_local": [name for _, name in diverged]}
+        return {"written": dict(sorted(counts.items())), "kept_local": [name for _, name in apart]}
 
     def check(self) -> None:
         for (target, rev), owner in self._targets.items():

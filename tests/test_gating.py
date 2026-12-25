@@ -223,6 +223,25 @@ class ReleaseTests(ApprovalCase):
         self.assertIn(f"Compared the last evaluation with {self.release} (provisional, current, approved by rita", told)
         self.assertIn("\nOutstanding in both: Medium 1\nGate: passed\n  Medium 1 (at most 1)\n", told)
 
+    def test_what_nobody_had_read_may_be_old(self):
+        """A mistake can have stood there all the time. If nobody had read the document when the state was frozen, it is no news."""
+        words = "In the earlier state 1 document was not read or only in part, so something new there may be old"
+        self.assertEqual((self.compare()["result"]["earlier"]["unread"], "may be old" in self.cli("baseline", "compare", self.config)), (0, False))  # A person had read the guide.
+        self.write("help/more.md", "# More\n\nThe plan has 9 seats.\n")
+        self.cli("audit", self.config, code=None)
+        self.release = self.result("baseline", "freeze", self.config, "--actor", "finn")["baseline"]["id"]
+        self.assertEqual(self.compare("--with", self.release)["result"]["earlier"]["unread"], 1)
+        self.cli("extract", self.config, "--source", "help", code=None)
+        self.cli("audit", self.config, code=None)
+        self.assertIn(words, self.cli("baseline", "compare", self.config, "--with", self.release, code=None))  # It is about the state of that time.
+        read = self.result("baseline", "freeze", self.config, "--actor", "finn")["baseline"]["id"]
+        told = self.cli("baseline", "compare", self.config, "--with", read, code=None)
+        self.assertEqual((self.compare("--with", read, code=None)["result"]["earlier"]["unread"], "may be old" in told), (0, False))
+        self.write("help/scan.pdf", b"%PDF-1.4 damaged")
+        self.cli("audit", self.config, code=None)
+        partly = self.result("baseline", "freeze", self.config, "--actor", "finn")["baseline"]["id"]
+        self.assertEqual(self.compare("--with", partly, code=None)["result"]["earlier"]["unread"], 1)
+
     def test_nothing_is_written(self):
         self.change(14, 7)
         before = {p: p.read_bytes() for p in (self.base / ".kazproof").rglob("*") if p.is_file() and not p.name.endswith(("-shm", "-wal"))}

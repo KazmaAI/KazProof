@@ -59,6 +59,18 @@ class ApproveCase(WindowCase, ApprovalCase):
         shutil.copytree(self.base, place, ignore=shutil.ignore_patterns("home"))
         return place / "project.toml"
 
+    def apart(self) -> tuple[Path, Path, Path]:
+        """A check that somebody began in the window. Its documents lie outside of the project, and only the permission file says where."""
+        docs, rules = self.saves / "Company/Help", self.saves / "Company/Rules"
+        for folder, days in ((docs, 30), (rules, 21)):
+            folder.mkdir(parents=True)
+            (folder / "loans.md").write_text(f"# Loans\n\nReturn a book within {days} days.\n", encoding="utf-8")
+        self.job("projects.new", place=str(self.saves), name="Library check", documents=[{"path": str(docs)}], deciding=[{"path": str(rules)}], languages=["en"])
+        config = self.saves / "Library check/project.toml"
+        self.project = self.known(config)
+        self.job("projects.first", project=self.project)
+        return config, docs, rules
+
     def told(self, action: str, state: str = "done", /, **given):
         """The result of a piece of work, without its frame."""
         done = self.job(action, state=state, project=self.project, **given)
@@ -221,15 +233,7 @@ class Backups(ApproveCase):
 
     def test_nothing_is_written_among_documents_outside_of_the_project(self):
         """Every check that somebody begins in the window has such folders, and only the permission file says where they lie. The file with the text of all documents was written among them."""
-        docs, rules = self.saves / "Company/Help", self.saves / "Company/Rules"
-        for folder, days in ((docs, 30), (rules, 21)):
-            folder.mkdir(parents=True)
-            (folder / "loans.md").write_text(f"# Loans\n\nReturn a book within {days} days.\n", encoding="utf-8")
-        given = {"place": str(self.saves), "name": "Library check", "documents": [{"path": str(docs)}], "deciding": [{"path": str(rules)}], "languages": ["en"]}
-        self.job("projects.new", **given)
-        config = self.saves / "Library check/project.toml"
-        self.project = self.known(config)
-        self.job("projects.first", project=self.project)
+        config, docs, rules = self.apart()
         before = content(self.saves / "Company")
         for action, name in (("care.exchange", "x"), ("care.backup", "x")):
             for folder in (docs, rules):
@@ -240,8 +244,11 @@ class Backups(ApproveCase):
         self.cli("workspace", "backup", config, docs / "x", "--permissions", allowed, code=2)
         self.assertEqual(content(self.saves / "Company"), before)
         self.assertTrue(Path(self.told("care.exchange", folder=str(self.saves / "Company"), name="beside")["file"]).is_file())
+        self.assertEqual(self.told("care.backup", folder=str(self.saves), name="looked")["saved"]["unlooked"], "")
         allowed.write_text("damaged", encoding="utf-8")  # A backup is what somebody needs then.
-        self.assertEqual(self.told("care.backup", folder=str(self.saves), name="saved")["looked"]["problems"], [])
+        done = self.told("care.backup", folder=str(self.saves), name="saved")
+        self.assertEqual(done["looked"]["problems"], [])
+        self.assertIn("Nobody looked whether the copy lies among documents", done["saved"]["unlooked"])
         self.assertIn("Nobody looked whether the copy lies among documents", self.cli("workspace", "backup", config, self.saves / "again", "--permissions", allowed))
 
     def test_an_exchange_file_for_another_history_is_refused_before_the_import(self):
@@ -777,6 +784,14 @@ class InTheBrowser(ApproveCase):
             self.assertIn(self.t("standing.current"), page.text())
             self.go(page, "approve/compare/approved")
             page.wait(f"document.querySelector('.care-answer').innerText.includes({json.dumps(self.t('compare.same'))})")
+            self.assertNotIn(self.t("compare.unread", count=1), page.text())
+            self.fine(page)
+            self.write("help/more.md", "# More\n\nNobody has read this page.\n")
+            self.audit(code=None)
+            later = self.told("approve.freeze", reason="")["baseline"]["id"]
+            self.go(page, f"approve/compare/{later}")
+            page.wait(f"document.querySelector('.care-answer').innerText.includes({json.dumps(self.t('compare.same'))})")
+            self.assertIn(self.t("compare.unread", count=1), page.text())
             self.fine(page)
             self.go(page, "approve/back")
             page.fill(".content textarea", "Too early")
@@ -829,6 +844,24 @@ class InTheBrowser(ApproveCase):
             self.assertEqual(page.errors, [])
         ours, theirs = (self.result("review", "search", x, "--limit", "0", code=None)["counts"] for x in (self.config, there / "project.toml"))
         self.assertEqual(ours, theirs)
+
+    def test_a_backup_says_if_nobody_looked_where_it_lies(self):
+        config, *_ = self.apart()
+        with Browser(width=400) as page:
+            for number, (readable, language) in enumerate(((True, "en"), (False, "en"), (False, "ar"))):
+                with self.subTest(readable=readable, language=language):
+                    if not readable:
+                        self.home.permissions(config).write_text("damaged", encoding="utf-8")
+                    self.home.set(language=language)
+                    page.open("about:blank")
+                    self.go(page, "care/backup")
+                    page.fill(".content .field input", str(self.saves))
+                    page.js(f"(() => {{ const x = [...document.querySelectorAll('.content .field input')].at(-1); x.value = 'copy-{number}'; x.dispatchEvent(new Event('input', {{ bubbles: true }})); }})()")
+                    page.click("button.primary", texts(language)["approve.backup.do"])
+                    page.wait(f"document.body.innerText.includes({json.dumps(texts(language)['approve.backup.done'])})", 60)
+                    for key in ("approve.backup.unlooked", "approve.backup.unlooked.about"):
+                        self.assertEqual(texts(language)[key] in page.text(), not readable)
+                    self.fine(page)
 
     def test_a_backup_is_made_tried_and_used(self):
         self.audit(code=0)

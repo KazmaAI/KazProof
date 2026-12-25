@@ -131,6 +131,25 @@ class NewTests(PairCase):
         self.assertEqual({k for k, v in found.items() if v}, {f"documents/{x}" for x in ("ar/only.md", "fr/cake.md", "fr/deep/sugar.md", "fr/only.md", "fr/milk.md")})
         self.assertLessEqual({f"documents/{x}" for x in ("ar/tea.md", "cake_ar.md", "deep/sugar (Arabic).md", "fr/tea.md")}, found.keys())
 
+    def test_letters_in_a_name_that_mean_no_language(self):
+        """`bazar_ar.md` is an English page about a bazar. It gets the sign of a language with the others, and somebody has to hear of it."""
+        self.pages("tea.md", "tea_ar.md", "cake_ar.md")
+        self.write("help/bazar_ar.md", "# The bazar\n\nYou can return a carpet within 14 days.\n\nWe deliver a carpet on every weekday.\n")
+        self.write("help/ar/sugar.md", "# Sugar\n\nA folder says it for sure, so a page that nobody translated is found by the comparison.\n")
+        self.new("--pairs", "yes")
+        read = lambda: [(x["subject"], x["reason"], x["detail"][:60]) for x in self.run_json("compare", self.config, "--permissions", self.allowed, code=None)["diagnostics"]]  # noqa: E731
+        told = [("bazar_ar.md page", "language", "most of it is not written in the letters of ar, name its la")]
+        self.assertEqual([(a, b, c[:59]) for a, b, c in read()], told)
+        self.write("help/bazar.md", EN)  # Now the letters have a counterpart, and the comparison of both says what is wrong.
+        self.assertEqual(read(), [])
+        (self.base / "help/bazar.md").unlink()
+        self.assertEqual(len(read()), 1)
+        text = self.config.read_text(encoding="utf-8")
+        line = next(x for x in text.splitlines() if "**/*_ar.*" in x)
+        self.write("check/project.toml", text.replace(line, f"{line[:line.rindex(']') + 1]}, en = ['bazar_ar.md']{line[line.rindex(']') + 1:]}"))  # Behind the pattern that fits it as well.
+        self.assertEqual(read(), [])
+        self.assertEqual({x["language"] for x in self.run_json("statements", self.config, "--path", "bazar_ar.md")["result"]["statements"]}, {"en"})
+
     def test_no_is_kept(self):
         self.pages("en/a.md", "ar/a.md")
         self.new("--pairs", "no")

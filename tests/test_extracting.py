@@ -289,6 +289,54 @@ class RereadingTests(ExtractionCase):
         present = self.one("Exports are kept for 90")["occurrence"]
         self.assertIn("still in its document", self.cli("review", "remove", self.config, present, "--reason", "x", "--actor", "sam", code=2) + self.stderr)
 
+    def test_a_removed_statement_that_returns_opens_its_finding_again(self):
+        """KazProof read it itself, so it finds it itself."""
+        page = GUIDE.replace("for 30 days", "for 60 days")
+        gone = page.replace("Basic keeps exports for 60 days. ", "")
+        finding = lambda: [(f.title, f.status) for f in self.store().heads("finding")]  # noqa: E731
+        self.write("help/guide.md", page)
+        self.read()
+        self.bind("Basic keeps")
+        self.cli("audit", self.config, code=None)
+        self.assertEqual(finding(), [("Basic keeps exports for 60 days.", "open")])
+        for command in ("audit", "watch"):
+            with self.subTest(command):
+                place = self.one("Basic keeps")["occurrence"]
+                self.write("help/guide.md", gone)
+                self.cli(command, self.config, code=None)
+                self.cli("review", "remove", self.config, place, "--reason", "obsolete", "--actor", "sam")
+                self.cli(command, self.config, code=None)
+                self.assertEqual(finding(), [("Basic keeps exports for 60 days.", "awaiting_verification")])
+                self.write("help/guide.md", page)
+                self.cli(command, self.config, code=None)
+                self.assertEqual((finding(), self.one("Basic keeps")["occurrence"]), ([("Basic keeps exports for 60 days.", "open")], place))
+
+    def test_a_statement_of_a_file_of_claims_that_returns(self):
+        page, said = GUIDE.replace("for 30 days", "for 60 days"), "Basic keeps exports for 60 days."
+        claims = f'schema = 1\n[[claims]]\nid = "hand"\ntext = "{said}"\nquestion = "obligation"\nevidence = ["rule"]\n[[claims.occurrences]]\nid = "hand.1"\nsource = "help"\npath = "guide.md"\n'
+        evidence = '[[selectors]]\nid = "rule"\nsource = "policy"\npath = "rules.md"\nquote = "Basic exports are kept for 30 days."\n'
+        self.write("help/guide.md", page)
+        self.write("claims.toml", claims + evidence)
+        self.read()
+        self.cli("claims", self.config, self.base / "claims.toml")
+        self.cli("audit", self.config, code=None)
+        state = lambda: ([f.status for f in self.store().heads("finding")], self.store().get("occ:hand.1").state, self.store().get("occ:hand.1").status)  # noqa: E731
+        self.cli("review", "decide", self.config, "occ:hand.1", "--verdict", "contradicted", "--reason", "The policy says 30", "--actor", "kim", code=None)
+        self.assertEqual(state(), (["open"], "current", "resolved"))
+        self.write("help/guide.md", page.replace(said, ""))
+        self.cli("watch", self.config, code=None)
+        self.cli("review", "remove", self.config, "occ:hand.1", "--reason", "obsolete", "--actor", "sam")
+        self.cli("watch", self.config, code=None)
+        self.assertEqual(state(), (["awaiting_verification"], "removed", "missing"))
+        self.write("help/guide.md", page)
+        self.cli("watch", self.config, code=None)
+        self.assertEqual(state(), (["open"], "current", "resolved"))
+        self.write("claims.toml", claims.replace("hand", "other").replace(said, "Exports contain at most 5000 rows.") + evidence)  # Nobody has to look for it any more, which says nothing about the page.
+        self.cli("claims", self.config, self.base / "claims.toml")
+        self.write("help/guide.md", page + "\nWe answer fast.\n")
+        self.cli("watch", self.config, code=None)
+        self.assertEqual(state()[1], "removed")
+
     def test_renamed_page_keeps_its_statements(self):
         self.read()
         before = {(x["occurrence"], x["claim"]) for x in self.rows()}

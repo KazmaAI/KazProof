@@ -186,6 +186,23 @@ def _partner(path: str, tag: str, own: _Pages, other: _Pages) -> tuple[Match, tu
     return None
 
 
+class Alone:
+    """Pages of which only some letters in the name tell the language, as in `bazar_ar`, while no page is there of which they would be the version. Then nobody knows whether the letters mean a language."""
+
+    def __init__(self, paths: Iterable[str], main: str):
+        self.paths, self.main = tuple(paths), main
+        self._pages: dict[str, _Pages] = {}
+
+    def __call__(self, path: str, tag: str, pattern: str | None) -> bool:
+        """`pattern` is the one of the project file that gave the page its language. If somebody named the folder or the file, the letters do not count."""
+        found = slots(path, tag)
+        if tag == self.main or any(x.sure for x in found) or pattern not in {_locale(path, (x,)) for x in found}:
+            return False
+        if tag not in self._pages:
+            self._pages[tag] = _Pages(Folder("", self.paths), self.main, (self.main, tag))
+        return _partner(path, tag, self._pages[tag], self._pages[tag]) is None
+
+
 def propose(folders: Sequence[Folder], languages: Sequence[str]) -> Found:
     """Which pages belong together by their names. The first language is the one of the originals."""
     main, others, result = languages[0], sorted(languages[1:], key=len, reverse=True), Found()

@@ -18,7 +18,7 @@ from ..observe.affected import Affected, find
 from ..observe.graph import Graph
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, extracting, judge_queue, linking, pairing, surface
+from . import comparing, extracting, judge_queue, linking, pairing, returning, surface
 from .auditing import anchor, audit, evaluate, evaluated, examined, inputs, moment_of, never_line, never_read, packet_id, standing, summary_line
 from .capture import completeness, current_view, dated, take, view_of
 from .outcome import Outcome, count, unread_line
@@ -288,6 +288,7 @@ class Followed:
 
 def follow(store: Store, project: Project, moment: str, *, actor: str, full: bool = False) -> Followed:
     """Read changed pages again, link their statements, compare them and evaluate what the change can touch."""
+    returning.refresh(store, actor=actor)
     read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
     links = linking.refresh(store, project, actor=actor)
     public = surface.refresh(store, project, actor=actor)

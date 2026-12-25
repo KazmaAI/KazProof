@@ -141,7 +141,7 @@ def parse(raw: bytes, project: Project, name: str) -> Authored:
                 raise InvalidInput(f"{where}.question expected one of {', '.join(get_args(r.Question))}")
             for key, role in (("evidence", "decisive"), ("context_evidence", "context")):
                 for name_ in _list(row.get(key, []), f"{where}.{key}"):
-                    if name_ not in selectors:
+                    if not isinstance(name_, str) or name_ not in selectors:
                         raise InvalidInput(f"{where}.{key} names the unknown selector {name_}")
                     target = selectors[name_].id
                     result.bindings.append(r.Binding(id=r.make_id("binding", claim.id, target, question), claim=claim.id,

@@ -1024,8 +1024,8 @@ class PageTests(ResultCase):
         self.config.write_text(self.config.read_text(encoding="utf-8") + '\n[[internal]]\nid = "x"\nnames = ["y"]\n', encoding="utf-8", newline="\n")
         self.ask("person.set", language="ar", look="light")
         self.visit("/review", anew=True)
-        self.assertIn("تعذّر عرض هذه الصفحة", self.page.text("main"))
-        self.assertRegex(self.page.text("main .state, main .k-state, main [class*=state]"), "ينقص الإعداد .*internal\\[0\\]\\.reason")
+        self.assertIn("تعذّرت قراءة ملف المشروع", self.page.text("main .state, main .k-state, main [class*=state]"))
+        self.assertRegex(self.page.text("main .k-program"), "ينقص الإعداد .*internal\\[0\\]\\.reason")
         self.assertEqual(self.page.text("main [lang=en]"), "missing internal[0].reason")
         self.assertEqual(self.page.js(FOREIGN), [])
         self.ask("person.set", language="en", look="light")
@@ -1244,6 +1244,32 @@ class PageTests(ResultCase):
                 self.assertIn("Look at the stored data", text)
                 self.assertNotIn("Supported", text)
                 self.assertEqual(self.page.js(f"[...document.querySelectorAll('{PAGE} [lang=en]')].map(x => [x.dir, x.innerText.includes('database')])"), [["ltr", True]])
+
+    def test_a_damaged_project_file_is_no_damage_of_the_stored_data(self):
+        """Two pages offered an empty state for it, and a third one said that nothing was checked. Only the text of the file has to be put right."""
+        self.check()
+        whole = self.config.read_text(encoding="utf-8")
+        places = ("", "/documents", "/documents/statements/", "/documents/file/help/en%2Floans.md/", "/review", "/correct", "/reports", "/earlier", "/approve", "/settings")
+        for language, words in (("en", ("The project file cannot be read. No check is possible until it is corrected.", "The history and your documents are not affected", "Open the text")), ("ar", None)):
+            self.home.set(language=language)
+            told = words or [json.loads((ROOT / "src/kazproof/interfaces/window/web/texts/reports.ar.json").read_text(encoding="utf-8"))[f"reports.set.damaged{x}"] for x in ("", ".next", ".go")]
+            for rest in places:
+                with self.subTest(rest, language=language):
+                    self.write("project.toml", whole + "\n[[nonsense\n")
+                    self.visit(rest, anew=True)
+                    text = self.page.text(PAGE)
+                    for part in told:
+                        self.assertIn(part, text)
+                    for wrong in ("stored data", "empty state", "Nothing was checked", "البيانات المحفوظة", "بحالة فارغة"):
+                        self.assertNotIn(wrong, text)
+                    self.assertEqual(self.primaries(), [told[2]])
+                    self.write("project.toml", whole)
+                    self.visit(rest, anew=True)
+                    self.assertNotIn(told[0], self.page.text(PAGE))
+        self.write("project.toml", whole + "\n[[nonsense\n")
+        self.visit("/reports", anew=True)
+        self.page.click(f"{PAGE} button.primary", told[2])
+        self.page.wait(f"location.hash.endsWith('/settings/text') && !!document.querySelector('{PAGE} textarea')")
 
     def test_checks_of_their_own(self):
         self.check()

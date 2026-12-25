@@ -8,6 +8,8 @@ from typing import Any
 from ..domain import records as r
 from ..report import change as note, view
 from ..report.select import kept
+from . import extracting
+from .auditing import unopened
 from .outcome import count
 from .projecting import Frame, Projection
 
@@ -27,11 +29,17 @@ class Earlier:
     findings: Mapping[str, tuple[int, str]]  # revision and severity
     questions: frozenset[tuple[Any, ...]]
     complete: bool  # whether every source was read
+    unread: int = 0  # documents that nobody had read, or not all of them
+
+
+def _unread(frame: Frame) -> int:
+    partly = {(c.source, c.path) for c in frame.store.heads("coverage", method=extracting.METHOD_COVERAGE) if c.status in ("partial", "inaccessible")}
+    return len(partly.union(unopened(frame.store, frame.basis.get("pairs", ()))))
 
 
 def remembered(frame: Frame) -> Earlier:
     rows = Projection(frame).open_rows()
-    return Earlier({f.id: (f.rev, f.severity) for f in frame.store.heads("finding")}, frozenset(map(_key, rows)), not any(x.kind == "gap" for x in rows))
+    return Earlier({f.id: (f.rev, f.severity) for f in frame.store.heads("finding")}, frozenset(map(_key, rows)), not any(x.kind == "gap" for x in rows), _unread(frame))
 
 
 def different(shown: view.Report, earlier: Earlier) -> view.Report:

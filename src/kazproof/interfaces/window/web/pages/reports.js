@@ -150,6 +150,8 @@ async function show(root, app) {
   const about = await app.ask("reports.about", { project: app.project });
   root.append(title(app.t("reports.title")), muted(app.t("reports.intro")));
   if (!about.ready) {
+    const file = await app.damaged(); // Then no check is missing, and none is possible.
+    if (file) return root.append(file);
     root.append(el("section", { class: "card" }, el("p", {}, state("warn", app.t("reports.none"))), el("p", {}, app.t("reports.none.next")), el("details", { class: "more" }, el("summary", {}, app.t("reports.said")), program(app, about.reason))),
       el("div", { class: "foot" }, primary(app.t("reports.tocheck"), () => app.check())));
     return;

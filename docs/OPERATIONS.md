@@ -94,7 +94,7 @@ $ kazproof workspace backup project.toml ../saved
 Saved 12 events and 9 content files.
 ```
 
-The copy is complete and checked, or it is not written at all. It needs a new folder every time. It holds everything that the state holds, so protect it in the same way.
+The copy is complete and checked, or it is not written at all. It needs a new folder every time. It holds everything that the state holds, so protect it in the same way. If the permission file cannot be read, the copy is written all the same, but nobody can look whether it lies among documents outside of the project. The console and the window say so, and `unlooked` in `--json` has the reason.
 
 Now the disk fails. The example moves the state away for that.
 
