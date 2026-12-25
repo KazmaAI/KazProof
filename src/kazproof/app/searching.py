@@ -219,7 +219,7 @@ def entries(store: Any, worker: Any, judge: bool = True) -> list[Entry]:
             pairs[ident] = _apart(store, ident, x, judge)
     asked = [pairs[ident][1] if x.kind == "comparison" else _whole(_sort(store, _question(store, ident, x.row(store), today), judge)) for ident, x in questions]
     again = {r.split_ref(i)[0]: p.reason for status in ("open", "claimed") for p in store.heads("packet", status=status) if judged.asks(store, p, judge) for i in p.items if i.startswith("decision:")}
-    opposite = {x["piece"] for x in judge_seen.opposites(store)} if judge else set()  # The same answers as `judge status` and `judge answers` count.
+    opposite = {x["piece"] for x in judge_seen.opposites(store, short=True)} if judge else set()  # The same answers as `judge status` and `judge answers` count.
     against = lambda x: {**x, "marks": (*x["marks"], "disagree")} if x["id"] in opposite else x  # noqa: E731
     said = sorted(({**x, "again": again.get(x["id"], "")} for x in _answered(store, waiting, today)), key=lambda x: (_moment(store, x["id"]), x["at"], x["id"]), reverse=True)  # Times are whole seconds, and two people can answer in one of them.
     return [*sorted((*(_whole(against(x)) for x in found), *asked), key=lambda x: (STATES.index(x.state), upcoming.STAGES.index(x.stage))), *(_whole(against(_sort(store, x, judge))) for x in said)]

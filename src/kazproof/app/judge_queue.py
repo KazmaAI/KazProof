@@ -26,6 +26,7 @@ from .auditing import evaluated, exemption, waiting
 from .capture import current_view
 from .findings import WRONG
 from .following import CHECKS
+from .reader import Quick
 
 KINDS = ("contradiction", "pair", "open", "unlinked", "agreement", "across")  # the order in which the judge gets them
 SHOWN, MOST = 15, 50
@@ -200,7 +201,7 @@ class Line:
     def shown(self, x: r.Finding) -> str:
         """Where a difference between two languages is asked."""
         members = (x.extra or {}).get("members")
-        shown = self.store.find(x.extra.get("shows") or next(iter(members))) if members and x.origin is None else None
+        shown = self.decisions.get(r.split_ref(x.extra.get("shows") or next(iter(members)))[0]) if members and x.origin is None else None
         return r.split_ref(shown.occurrence)[0] if shown is not None else ""
 
     def naming(self, decision: str) -> set[str]:
@@ -239,7 +240,7 @@ class Line:
             return True
         order = sorted(fresh, key=lambda i: (KIND_OF[i.partition(":")[0]] != "decision", i))  # The others name decisions.
         touched = {place for i in order for place in self._touching(i)}
-        for ident in order:
+        for ident in reversed(order):
             self._drop(ident)
         for ident in order:
             if (record := fresh[ident]) is not None:
@@ -273,7 +274,10 @@ class Line:
     def pages(self, ident: str) -> tuple[tuple[str, str], tuple[str, str]] | None:
         """The two pages of a statement about whole pages."""
         if ident not in self._pages:
-            self._pages[ident] = compared(self.store, self.places[ident])
+            place, known = self.places[ident], self.store.memory("pages", named=True) if isinstance(self.store, Quick) else {}  # A new link names the claim.
+            if ident not in known:
+                known[ident] = {r.split_ref(place.claim)[0]}, compared(self.store, place)
+            self._pages[ident] = known[ident][1]
         return self._pages[ident]
 
     def versions(self) -> dict[tuple[str, str], set[tuple[str, str]]]:

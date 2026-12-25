@@ -9,7 +9,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import judge_queue, judging, prompting
+from kazproof.app import judge_queue, judge_seen, judging, prompting
+from kazproof.app.reader import quick
 from kazproof.app.workspace import open_store
 from kazproof.assist import checks
 from kazproof.project import load_project
@@ -191,6 +192,24 @@ class ToldTests(MetCase):
         self.assertEqual({len(status["disagree"]), answers["places"], answers["counts"]["disagree"], search["found"]}, {answers["places"]})
         said = self.cli("judge", "status", self.config, code=(0, 3))
         self.assertEqual("more, all with kazproof judge answers" in said, answers["places"] > 5)
+
+    def test_what_was_counted_before_is_not_told_for_another_state(self):
+        """The list remembers which answers say the opposite. A person who speaks about one takes it out."""
+        def marked(what: str) -> dict[str, str]:
+            with open_store(load_project(self.config)) as store:
+                known = {x["piece"]: x["id"] for x in judge_seen.opposites(quick(store), short=True)}
+                self.assertEqual(known, {x["piece"]: x["id"] for x in judge_seen.opposites(store)}, what)
+            return known
+        self.assertEqual(marked("before anybody judged"), {})
+        told = self.page()
+        q = self.number("Delivery takes 3 working days.", told["text"])
+        self.give({"package": told["package"]["name"], "wrong": [{"q": q, "verdict": "contradicted", "reason": "x", "proof": [{"file": "rules/rules.md", "quote": "within 14 days"}], "change": "A", "severity": "High"}]}, code=(0, 1, 3))
+        opposite = marked("after the judge")
+        with open_store(load_project(self.config)) as store:
+            wrong = [i for i in opposite.values() if i.startswith("decision:") and store.get(i).verdict == "contradicted"]
+        self.assertEqual(len(wrong), 1)
+        self.cli("review", "decide", self.config, wrong[0], "--verdict", "insufficient", "--reason", "I looked", "--actor", "rana", code=None)
+        self.assertEqual(set(marked("after a person").values()), set(opposite.values()) - {wrong[0]})
 
     def test_a_judged_difference_is_shown_as_judged(self):
         told = self.page()
