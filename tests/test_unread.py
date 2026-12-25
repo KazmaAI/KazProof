@@ -313,6 +313,31 @@ class FileTests(ProjectCase):
         self.write("site/files/terms.pdf", b"%PDF-1.4 damaged")
         self.assertEqual(self.states()["files/terms.pdf"][0], "refused")  # Although no page changed.
 
+    def test_what_only_looks_like_a_missing_file(self):
+        """An address without its protocol, a folder, and a file whose name is written in other letters. On many computers that one opens."""
+        self.write("site/a.html", '<p>See <a href="www.x.example">x</a>, <a href="desk@x.example">mail</a>, <a href="desk@x.example?subject=Hi">mail</a>, <a href="v1.2/">old</a>, <a href="Plans.PDF">plans</a>, <a href="cafe\u0301.md">coffee</a>, <a href="old/B.html">b</a> and <a href="prices@2027.pdf">prices</a>.</p>')
+        self.write("site/plans.pdf", b"%PDF-1.4 damaged")
+        self.write("site/caf\u00e9.md", "# Coffee\n\nIt is hot.\n")
+        self.write("site/old/b.md", "# B\n\nIt is old.\n")
+        self.assertEqual({k for k, v in self.states().items() if v[0] == "missing"}, {"prices@2027.pdf"})
+
+    def test_a_site_that_counts_from_its_root(self):
+        """`/img/a.png` is a picture of this site if it is there, and nothing is known if it is not."""
+        for name in ("logo.png", "back.png", "plan.png", "favicon.png"):
+            self.write(f"site/img/{name}", PNG)
+        self.write("site/look.css", "body { background: url(/img/back.png) }")
+        self.write("site/a.html", '<header><img src="/img/logo.png" alt="Shop"></header><p>Our plans.</p><img src="/img/plan.png" alt="Plans"><img src="/img/none.png" alt="None">')
+        found = self.states()
+        self.assertEqual({k: v for k, v in found.items() if k.startswith("img/")}, {"img/plan.png": ("picture", ["a.html"]), **{f"img/{x}.png": ("other", []) for x in ("logo", "back", "favicon")}})
+        self.assertNotIn("missing", {v[0] for v in found.values()})
+
+    def test_a_drawing_with_words(self):
+        for name, inside in (("plan.svg", "<text>Open 9 to 5</text>"), ("star.svg", '<path d="M0 0"/>')):
+            self.write(f"site/{name}", f'<svg xmlns="http://www.w3.org/2000/svg">{inside}</svg>')
+        self.write("site/later.html", "<!-- Somebody has to write this. -->")
+        found = self.states()
+        self.assertEqual([found[x][0] for x in ("plan.svg", "star.svg", "later.html")], ["picture", "other", "empty"])
+
     def test_a_document_that_decides_and_that_nobody_read(self):
         """A page can say something else than it, and no list shows that."""
         self.write("rules/partner.doc", b"\xd0\xcf\x11\xe0" + bytes(600))

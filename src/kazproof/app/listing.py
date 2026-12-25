@@ -225,7 +225,7 @@ def _state(view: View, path: str, entry: Entry, cover: str, reading: bool, bare:
         return {"checked": "read", "partial": "partly", "inaccessible": "refused"}[cover]
     if view.is_document(path) or view.is_foreign(path):
         return "waiting" if reading else "other"
-    if reading and leads.is_picture(entry.media_type) and path not in worn:
+    if reading and leads.is_picture(view, path) and path not in worn:
         return "picture"
     return "unknown" if entry.media_type == UNKNOWN and entry.size != 0 else "other"
 
@@ -254,10 +254,10 @@ def every(store: Store | None, project: Project, views: Mapping[str, View], now:
         changes = dict(now.changes.get(source.id, {})) if now else {}
         reads, rows = source.role in extracting.ROLES or ident in reading, []
         decides, mine = any(source.id in rule.authority for rule in project.rules), led.get(ident, leads.Leads())
-        worn = leads.worn(view, mine) if view and reads and any(leads.is_picture(e.media_type) for e in view.entries.values()) else ()
+        worn = leads.worn(view, mine) if view and reads and any((e.media_type or "").startswith("image/") for e in view.entries.values()) else ()
         for path, entry in view.entries.items() if view else ():
             cover, (change, before) = covers.get((ident, path), ("", "", False)), changes.pop(path, ("", ""))
-            rows.append(File(source.id, path, _state(view, path, entry, cover[1], reads, cover[2], worn), entry, cover[0], "", change, before, numbers[ident, path], open_[ident, path], tuple(sorted(mine.shows.get(path, ()))), decides))
+            rows.append(File(source.id, path, _state(view, path, entry, cover[1], reads, cover[2], worn), entry, cover[0], "", change, before, numbers[ident, path], open_[ident, path], mine.showing(path), decides))
         fresh = disk.by_path() if disk and changes else {}
         for path, (change, before) in changes.items():  # On the disk and in no capture yet.
             entry = fresh[path]
@@ -279,12 +279,12 @@ def unseen(store: Store, views: Mapping[str, View], deciding: Collection[str]) -
         if ident not in reading and store.get(ident).role not in extracting.ROLES:
             continue
         mine, decides = led.get(ident, leads.Leads()), name in deciding
-        worn = leads.worn(view, mine) if any(leads.is_picture(e.media_type) for e in view.entries.values()) else ()
+        worn = leads.worn(view, mine) if any((e.media_type or "").startswith("image/") for e in view.entries.values()) else ()
         for path, entry in view.entries.items():
             cover, bare = covers.get((ident, path), ("", False))
             state = _state(view, path, entry, cover, True, bare, worn)
             if state in UNSEEN or decides and state in ("refused", "partly", "unknown"):
-                result.append(File(name, path, state, entry, pages=tuple(sorted(mine.shows.get(path, ()))), decides=decides))
+                result.append(File(name, path, state, entry, pages=mine.showing(path), decides=decides))
         result += [File(name, path, "missing", pages=tuple(pages), decides=decides) for path, pages in leads.lost(view, mine).items()]
     return sorted(result, key=lambda x: (x.source, x.path))
 
