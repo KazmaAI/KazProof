@@ -214,6 +214,25 @@ class ChangedTests(AgainCase):
         self.cli("review", "classify", self.config, claim, "--as", "narrative", "--reason", "x", "--actor", "rana")
         self.assertGreater(self.audit()["statements"], 0)
 
+    def test_a_sentence_with_evidence_that_its_page_lost(self):
+        """Somebody confirmed that it differs, so only the evaluation finds out that it is gone. Until then the comparison takes it for one that stands there, and does not tell that the page says nothing about the rule any more."""
+        rules = ["Gloves must be worn at the kiln.", "The kiln reaches 1200 °C.", "Food must stay outside of the kiln room."]
+        self.write("rules/kiln.md", "# Kiln\n\n" + "\n\n".join(rules) + "\n")
+        self.write("docs/en/kiln.md", "# Kiln\n\n" + "\n\n".join(rules).replace("1200", "1100") + "\n")
+        self.ready()
+        wrong = next(x["comparison"] for x in self.result("compare", self.config, "--relation", "conflict", code=None)["comparisons"] if "1200" in x["governing"]["text"])
+        self.cli("review", "accept", self.config, wrong, "--reason", "x", "--actor", "rana")
+        self.audit()
+        self.write("docs/en/kiln.md", "# Kiln\n\n" + "\n\n".join(rules[::2]) + "\n")
+        self.audit()
+        self.audit()
+        self.assertEqual(self.audit(), NOTHING)
+        self.assertEqual([x["other"] for c in self.result("compare", self.config, "--relation", "missing", code=None)["comparisons"] for x in c["differences"]], ["not on docs/en/kiln.md"])
+        before = self.stored()
+        with patch.object(comparing, "VERSION", "other"):
+            self.assertGreater(self.audit()["statements"], 0)
+        self.assertEqual(self.stored(), before)
+
     def test_everything_can_be_compared_anew(self):
         with self.counted() as found:
             self.cli("watch", self.config, "--full", code=None)

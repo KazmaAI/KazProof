@@ -221,6 +221,11 @@ def _measured(store: Store) -> set[str]:
     return {claim for _, claim, selector in store.values("binding", "claim", "selector", role="decisive") if selector in receipts} if receipts else set()
 
 
+def _gone(store: Store) -> list[str]:
+    """Statements that `_passages` leaves out because the evaluation did not find them on their page. It writes that down after the comparison, and changes no statement with it."""
+    return [ident for ident, method, status, state in store.values("occurrence", "method", "status", "state") if state != "removed" and status != "resolved" and (status != "missing" or method == extracting.METHOD)]
+
+
 def _alone(pages: Collection, result: Compared, moment: str, governed_: list[tuple[Rule, set[str]]], paired: set[frozenset[str]]) -> tuple[list[Relation], str | None]:
     """What published pages show by themselves: contradictions that no rule covers, figures without a basis, and dates that have passed."""
     store, project, names = pages.store, pages.project, published(pages.project)
@@ -243,7 +248,7 @@ def _captures(store: Store, names: Iterable[str]) -> dict[str, str | None]:
 def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compared:
     """Compare again if a statement, a rule, a name or a date changed anything. Otherwise nothing is compared, and only an answer that somebody gave since is carried over to an equal pair."""
     result, glossary = Compared(), Glossary(project.terms)
-    basis = {"engine": f"{VERSION}.{figures.VERSION}", "policy": policy_digest(project), "terms": digest(glossary.wire), "statements": store.last_change(STATED, ignoring=(*affected.EVALUATION, pairing.OPERATION)), "measured": digest(sorted(_measured(store))), "withheld": store.mark}
+    basis = {"engine": f"{VERSION}.{figures.VERSION}", "policy": policy_digest(project), "terms": digest(glossary.wire), "statements": store.last_change(STATED, ignoring=(*affected.EVALUATION, pairing.OPERATION)), "measured": digest(sorted(_measured(store))), "gone": digest(_gone(store)), "withheld": store.mark}
     last = compared(store)
     if last is not None and all(plain(last.stats.get(k)) == v for k, v in basis.items()) and _captures(store, plain(last.stats.get("captures") or {})) == plain(last.stats.get("captures")) and last.stats["moment"] <= moment and (last.stats["until"] is None or moment < last.stats["until"]):
         for name in SAVED:
