@@ -94,9 +94,11 @@ def _backup(context: Context, given: Given) -> Mapping[str, Any]:
 
 def _exchange(context: Context, given: Given) -> Mapping[str, Any]:
     """The history as one file for another KazProof or another program. The command itself refuses a file that is there already."""
-    target = fresh({**given, "name": f"{given['name'].strip().removesuffix('.zip')}.zip"})
-    if target.name == ".zip":
-        raise InvalidInput("this cannot be the name of a file")
+    try:
+        target = fresh({**given, "name": given["name"].strip().removesuffix(".zip")})
+    except InvalidInput as problem:
+        raise InvalidInput(str(problem).replace("name of a folder", "name of a file")) from None
+    target = target.with_name(f"{target.name}.zip")
     return {"file": str(target), "exported": context.run("export", PROJECT, name(str(target))).result}
 
 

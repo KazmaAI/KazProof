@@ -3,7 +3,7 @@ import { button, card, code, confirm, el, facts as pairs, field, head, input, li
 
 // What the program says in a refusal, and the name of the text that explains it. The first one that fits counts.
 const SAID = [
-  ["already exists, choose a new", "exists"], ["is a file, name a folder", "exists"], ["choose the folder with its whole path", "path"], ["there is no such folder", "nofolder"], ["cannot be the name of a", "name"], ["nothing can be written there, the folder overlaps", "inside"],
+  ["already exists, choose a new", "exists"], ["is a file, name a folder", "exists"], ["choose the folder with its whole path", "path"], ["there is no such folder", "nofolder"], ["cannot be the name of a file", "filename"], ["cannot be the name of a folder", "name"], ["nothing can be written there, the folder overlaps", "inside"],
   ["state override requires", "path"], ["overlaps", "inside"], ["backup.json is missing", "nobackup"], ["belongs to project", "foreign"], ["another person has to approve", "self"], ["needs --until", "until"], ["expects a UTC time in the future", "future"],
   ["the label cannot last longer", "longer"], ["needs --reason", "reason"], ["needs a reason", "reason"], ["no accepted finding that still counts", "noexception"], ["the baseline cannot be verified", "altered"], ["nothing was checked yet", "nothing"],
   ["nothing was evaluated", "nothing"], ["stopped", "stopped"], ["another program is using", "busy"], ["another process is", "busy"], ["is already running", "busy"], ["needs kazproof workspace upgrade", "older"], ["is newer than this release", "newer"],
@@ -341,7 +341,7 @@ function exchange(root, app, about) {
   const box = answer(), folder = folderField(app, app.t("approve.backup.folder"), app.t("approve.backup.folder.hint")), name = input(`${about.project}-${date(new Date())}`, { dir: "ltr", spellcheck: false, maxlength: 116 });
   const make = primary(app.t("approve.exchange.do"), act(app, box, async () => {
     const done = await run(app, "care.exchange", { folder: folder.value(), name: name.value }, "approve.exchange.busy");
-    box.replaceChildren(card(state("ok", app.t("approve.exchange.done")), el("p", {}, code(done.file)), facts([app.t("approve.exchange.events"), app.number(done.exported.events)], [app.t("approve.exchange.files"), app.number(done.exported.content)]), head(app.t("approve.exchange.there")), el("ol", {}, [1, 2, 3].map((n) => el("li", {}, app.t(`approve.exchange.there.${n}`))))));
+    box.replaceChildren(card(state("ok", app.t("approve.exchange.done")), el("p", {}, code(done.file)), facts([app.t("approve.exchange.events"), app.number(done.exported.events)], [app.t("approve.exchange.files"), app.number(done.exported.content)]), head(app.t("approve.exchange.there")), el("ol", {}, [1, 2, 3, 4].map((n) => el("li", {}, app.t(`approve.exchange.there.${n}`))))));
     make.remove();
   }));
   put(root, title(app.t("approve.exchange")), text(app.t("approve.exchange.which")));

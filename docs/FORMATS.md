@@ -515,7 +515,7 @@ The flat ledger from the [preview](PREVIEW.md) is accepted too. It does not say 
 
 ## Portable export, schema 1
 
-`kazproof export` writes one ZIP file with every revision in the order it was written, the event log, finished runs, all needed content and `export.json` with sizes and digests. Equal states give identical bytes. `kazproof import` loads it into a fresh workspace of the same project and keeps every ID and revision. The original event log is stored as content, and the new workspace records its own import event. Use `workspace backup` to keep the event chain itself. The file is refused in a folder that is read as a source, because its text would become a document. In the window, **Make an exchange file** in the care of the project writes it.
+`kazproof export` writes one ZIP file with every revision in the order it was written, the event log, finished runs, all needed content and `export.json` with sizes and digests. Equal states give identical bytes. `kazproof import` loads it into a fresh workspace of the same project and keeps every ID and revision. The original event log is stored as content, and the new workspace records its own import event. Use `workspace backup` to keep the event chain itself. The file is refused in a folder that is read as a source, because its text would become a document. Only the permission file says where a folder outside of the project lies, so name it with `--permissions`. The same holds for `workspace backup`. An export only goes into a project with the same history or with none, and `--dry-run` says so too. In the window, **Make an exchange file** in the care of the project writes it.
 
 ## Statements read from pages
 

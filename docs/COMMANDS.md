@@ -246,13 +246,14 @@ kazproof workspace upgrade CONFIG [--state-dir PATH] [--json]
 Write a verified copy to a new directory
 
 ```sh
-kazproof workspace backup CONFIG TARGET [--state-dir PATH] [--json]
+kazproof workspace backup CONFIG TARGET [--state-dir PATH] [--json] [--permissions FILE]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `TARGET` | New directory for the copy | required |
+| `--permissions` | Says where folders outside of the project lie, so that nothing is written among their documents. The file lies outside of the project | none |
 
 ## kazproof workspace restore
 
@@ -1529,13 +1530,14 @@ kazproof import CONFIG ARCHIVE [--state-dir PATH] [--json] [--map NAMESPACE=SOUR
 Write all history and content to one portable ZIP file
 
 ```sh
-kazproof export CONFIG TARGET [--state-dir PATH] [--json]
+kazproof export CONFIG TARGET [--state-dir PATH] [--json] [--permissions FILE]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `TARGET` | New ZIP file | required |
+| `--permissions` | Says where folders outside of the project lie, so that nothing is written among their documents. The file lies outside of the project | none |
 
 ## kazproof settings show
 

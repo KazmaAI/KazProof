@@ -11,7 +11,7 @@ import zipfile
 
 from .. import __version__
 from ..domain import records as r
-from ..domain.errors import Cancelled, InvalidInput, NotPermitted, UnsupportedSchema
+from ..domain.errors import Cancelled, Conflict, InvalidInput, NotPermitted, UnsupportedSchema
 from ..domain.wire import canonical, digest, digest_bytes, loads, plain
 from ..project import Project, load_project
 from ..sources import audit as a
@@ -333,9 +333,9 @@ def run_import(config: Path, source: Path, *, mapping: Mapping[str, str] | None 
 # Portable export ---------------------------------------------------------------------------
 
 
-def export(config: Path, target: Path, *, state_dir: Path | None = None) -> Outcome:
+def export(config: Path, target: Path, *, state_dir: Path | None = None, permissions: Path | None = None) -> Outcome:
     """Write every revision and all needed content to one ZIP file with reproducible bytes."""
-    project = load_project(config, state_dir=state_dir)
+    project = load_project(config, state_dir=state_dir, permissions=permissions)
     if target.exists():
         raise InvalidInput(f"{target.name} already exists, choose a new file")
     outside(project, target)  # A file with the text of all documents must not become a document.
@@ -411,11 +411,14 @@ def _import_export(store: Store, archive: Archive, *, dry_run: bool, actor: str)
         counts[record.kind] = counts.get(record.kind, 0) + 1
     if counts != meta.get("records"):
         raise InvalidInput("the export does not contain the declared number of records")
+    done = store.completed_run("import", key)
+    if done is None and any((stored := store.body(x.id, x.rev)) and stored[0] != r.dump(x) for x in records()):  # A preview has to say it too, or it promises what the import refuses.
+        raise Conflict("this project holds other data than the export, which only goes on from the same history. Put the project file into a new folder, start it there and import the export into that one")
     report = {"archive": "export", "format": EXPORT_FORMAT, "unique": counts, "events": meta.get("events"),
               "last_event": meta.get("last_event"), "activated": False}
     if dry_run:
         return _finished(report, "")
-    if done := store.completed_run("import", key):
+    if done:
         return _finished(done.stats, done.id, repeated=True)
     for name, data in content.items():
         if name.startswith("blobs/") or name == "events.jsonl":

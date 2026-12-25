@@ -208,6 +208,8 @@ REFUSALS = {
     "backup is incomplete: {said}": "النسخة الاحتياطية غير مكتملة: {0}", "backup is incomplete: {x} is missing": "النسخة الاحتياطية غير مكتملة. ينقصها «{0}».", "backup manifest is damaged": "قائمة النسخة الاحتياطية تالفة.", "backup uses an unsupported schema": "كتب إصدار آخر من KazProof هذه النسخة الاحتياطية.",
     "stopped, so nothing was written": "أُوقف العمل، ولم يُكتب شيء.", "the copy belongs to project {x}": "تخص النسخة المشروع «{0}».", "the copy is not sound, nothing was saved: {said}": "النسخة غير سليمة، ولم يُحفظ شيء: {0}", "this backup belongs to project {x}": "تخص هذه النسخة الاحتياطية المشروع «{0}».",
     "{x} already exists, choose a new directory": "يوجد «{0}» من قبل. اختر مجلدًا جديدًا.", "found no archive.json, export.json or claims.jsonl in the archive": "لا يوجد في هذا المكان تدقيق سابق يستطيع KazProof قراءته.",
+    "this project holds other data than the export, which only goes on from the same history. Put the project file into a new folder, start it there and import the export into that one":
+        "في هذا المشروع بيانات أخرى غير التي في ملف التبادل، ولا يُستورد الملف إلا إذا كان يكمل السجل نفسه. انسخ ملف المشروع إلى مجلد جديد، وابدأ المشروع هناك، ثم استورد الملف فيه.",
     "the export belongs to project {x}, this workspace is {x}": "تخص هذه الملفات المشروع «{0}»، وهذا المشروع هو «{1}».", "some documents may not be read any more since this began, so its results are not kept. Start it again": "لم تعد قراءة بعض المستندات مسموحة منذ بدأ العمل، فلم تُحفظ نتائجه. ابدأ من جديد.",
     "cannot open the workspace database: {said}": "تعذّر فتح بيانات هذا المشروع: {0}", "history is damaged, restore a backup: {said}": "سجل المشروع تالف. استعد نسخة احتياطية. السبب: {0}",
     # The window itself

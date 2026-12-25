@@ -212,11 +212,58 @@ class Backups(ApproveCase):
         self.assertEqual((self.saves / "monday.zip").read_bytes(), (self.saves / "console.zip").read_bytes())
         self.assertEqual(done["exported"]["events"], len(self.events()))
         self.refused("care.exchange", "already exists", folder=str(self.saves), name="monday.zip")
-        for folder, name, words in ((str(self.base / "help"), "x", "overlaps with the source help"), (str(self.state), "x", "overlaps with the state"), ("saves", "x", "whole path"), (str(self.saves), "../x", "cannot be the name"), (str(self.saves), "", "cannot be the name"), (str(self.saves), ".zip", "cannot be the name")):
+        for folder, name, words in ((str(self.base / "help"), "x", "overlaps with the source help"), (str(self.state), "x", "overlaps with the state"), ("saves", "x", "whole path"), (str(self.saves), "../x", "cannot be the name"), (str(self.saves), "", "cannot be the name"), (str(self.saves), ".zip", "cannot be the name of a file")):
             with self.subTest(folder=folder, name=name):
                 self.refused("care.exchange", words, folder=folder, name=name)
         self.cli("export", self.config, self.base / "help/x.zip", code=2)  # The console may not turn the text of all documents into a document either.
         self.assertEqual({p.name for p in self.saves.iterdir()}, {"monday.zip", "console.zip"})
+
+    def test_nothing_is_written_among_documents_outside_of_the_project(self):
+        """Every check that somebody begins in the window has such folders, and only the permission file says where they lie. The file with the text of all documents was written among them."""
+        docs, rules = self.saves / "Company/Help", self.saves / "Company/Rules"
+        for folder, days in ((docs, 30), (rules, 21)):
+            folder.mkdir(parents=True)
+            (folder / "loans.md").write_text(f"# Loans\n\nReturn a book within {days} days.\n", encoding="utf-8")
+        given = {"place": str(self.saves), "name": "Library check", "documents": [{"path": str(docs)}], "deciding": [{"path": str(rules)}], "languages": ["en"]}
+        self.job("projects.new", **given)
+        config = self.saves / "Library check/project.toml"
+        self.project = self.known(config)
+        self.job("projects.first", project=self.project)
+        before = content(self.saves / "Company")
+        for action, name in (("care.exchange", "x"), ("care.backup", "x")):
+            for folder in (docs, rules):
+                with self.subTest(action, folder=folder.name):
+                    self.refused(action, "overlaps with the source", folder=str(folder), name=name)
+        allowed = self.home.permissions(config)
+        self.cli("export", config, docs / "x.zip", "--permissions", allowed, code=2)
+        self.cli("workspace", "backup", config, docs / "x", "--permissions", allowed, code=2)
+        self.assertEqual(content(self.saves / "Company"), before)
+        self.assertTrue(Path(self.told("care.exchange", folder=str(self.saves / "Company"), name="beside")["file"]).is_file())
+        allowed.write_text("damaged", encoding="utf-8")  # A backup is what somebody needs then.
+        self.assertEqual(self.told("care.backup", folder=str(self.saves), name="saved")["looked"]["problems"], [])
+        self.assertIn("Nobody looked whether the copy lies among documents", self.cli("workspace", "backup", config, self.saves / "again", "--permissions", allowed))
+
+    def test_an_exchange_file_for_another_history_is_refused_before_the_import(self):
+        """Somebody checked on the other computer before the import. The preview promised numbers, and the import then failed with the IDs of records."""
+        self.audit(code=0)
+        there = self.saves / "there"
+        shutil.copytree(self.base, there, ignore=shutil.ignore_patterns("home", ".kazproof"))
+        self.cli("compare", self.config, code=None)
+        self.audit()
+        file = self.told("care.exchange", folder=str(self.saves), name="monday")["file"]
+        config = there / "project.toml"
+        self.cli("init", config)
+        self.write("help/en/another.md", "# Another\n\nRecords are kept for 9 days.\n")
+        shutil.copytree(self.base / "help", there / "help", dirs_exist_ok=True)
+        self.cli("compare", config, code=None)
+        before = content(there)
+        for more in (("--dry-run",), ()):
+            self.cli("import", config, file, *more, code=2)
+            self.assertIn("holds other data than the export", self.stderr)
+        self.assertEqual(content(there), before)
+        self.project = self.known(config)
+        self.refused("import.try", "holds other data than the export", archive=file)
+        self.assertFalse(self.result("import", self.config, file, "--dry-run")["activated"])  # The same history fits, also if it went on.
 
     def test_hostile_places_are_refused(self):
         def refused(folder: str, name: str = "copy", words: str = "") -> None:
@@ -658,7 +705,7 @@ class Words(unittest.TestCase):
         known |= {f"needless.{x}{y}" for x in ("former", "database", "copies", "unfinished") for y in ("", ".cost")} | {f"needless.{x}.needed" for x in keeping.PAST} | {f"label.{x}{y}" for x in approve.LABELS for y in ("", ".about")} | {f"approve.refused.{x}" for x in approve.LABELS}
         known |= {f"since.{x}" for x in (*VALUES["since"], "none")} | {f"standing.{x}" for x in VALUES["kept standing"]} | {f"severity.{x}" for x in VALUES["severity"]} | {f"gate.{x}" for x in ("passed", "failed", "undecided")}
         known |= {f"run.{x}" for x in ("completed", "running", "staged", "failed", "cancelled", "abandoned")} | {f"compare.{x}" for x in ("new", "changed", "settled", "questions")} | {f"step.{x}{y}" for x in ("freeze", "approve", "compare") for y in ("", ".about")}
-        known |= {f"{x}{y}" for x in ("backup", "exchange", "restore", "check", "clean", "history") for y in ("", ".about")} | {f"exchange.there.{x}" for x in (1, 2, 3)} | {f"{x}.{y}" for x in ("history", "runs") for y in ("title", "tab", "none", "open")} | {"said.stopped", "said.defect", "said.other"}
+        known |= {f"{x}{y}" for x in ("backup", "exchange", "restore", "check", "clean", "history") for y in ("", ".about")} | {f"exchange.there.{x}" for x in (1, 2, 3, 4)} | {f"{x}.{y}" for x in ("history", "runs") for y in ("title", "tab", "none", "open")} | {"said.stopped", "said.defect", "said.other"}
         for language in ("en", "ar"):
             self.assertEqual(sorted(x for x in known if f"approve.{x}" not in texts(language)), [], language)
         known |= {f"said.{x}" for x in re.findall(r'", "(\w+)"\]', re.search(r"^const SAID = \[(.*?)^\];$", PAGE, re.S | re.M)[1])}
@@ -759,7 +806,7 @@ class InTheBrowser(ApproveCase):
             page.fill(".content .field input", str(self.saves))
             page.click("button.primary", self.t("exchange.do"))
             page.wait(f"document.body.innerText.includes({json.dumps(self.t('exchange.done'))})", 60)
-            for n in (1, 2, 3):
+            for n in (1, 2, 3, 4):
                 self.assertIn(self.t(f"exchange.there.{n}"), page.text())
             self.fine(page)
             file = next(self.saves.glob("*.zip"))
