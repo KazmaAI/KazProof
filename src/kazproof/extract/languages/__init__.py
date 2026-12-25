@@ -393,14 +393,14 @@ def naming(text: str, tag: str, label: bool = False) -> Mapping[str, bool | None
     offered = {plain[a:b] for m in re.finditer(pack.offers, plain) for a, b in (m.span("name"),)}
     named = {w for x in offered for w in re.split(r"[^\w'-]+", x)} - pack.stop - pack.imperatives
     long = [w[0] for w in words if len(w[0]) > 3]
-    loud = len(long) > 2 and sum(w[0].isupper() for w in long) * 3 > len(long) * 2  # `Our Prices And Plans`
+    loud = len(long) > 2 and not text.rstrip().endswith((".", "!", "?")) and sum(w[0].isupper() for w in long) * 3 > len(long) * 2  # `Our Prices And Plans`
     for word in words:
         form = folded(word[0])[0]
         begins = re.search(r"(?:^|[.!?:;\u061f\u203a\u2013\u2014|\n\"\u201c\u00ab(\[])\s*$", text[:word.start()]) is not None
         if not pack.capital:
             state = True if label or form in named or any(form.startswith(p) and form[len(p):] in named for p in pack.prefixes) else None
         elif not word[0][0].isupper():
-            state = False
+            state = None if form in offered else False  # `the gold plan` can be a plan with this name
         elif label and len(words) < 4:
             state = True
         elif begins and form not in named or loud or form == "i" or form in pack.months or re.fullmatch(pack.weekday, form):

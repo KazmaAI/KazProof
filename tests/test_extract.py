@@ -492,7 +492,7 @@ class QuantityTests(unittest.TestCase):
     def test_a_word_that_stands_as_a_name(self):
         for text, tag, label, wanted in (("On Start you can add 1 branch.", "en", False, {"start": True, "branch": False}), ("A move that has not started can start.", "en", False, {"start": False}), ("The Business plan has 20 branches.", "en", False, {"business": True}), ("It is not our business.", "en", False, {"business": False}),
                                          ("Business customers pay later.", "en", False, {"business": None, "customers": False}), ("Team", "en", True, {"team": True}), ("Today we are a team of 14 people.", "en", False, {"team": False}), ("Team and Business go back 12 months.", "en", False, {"business": True, "team": None}),
-                                         ("Our Prices And Plans For Every Team", "en", False, {"team": None}), ("Closed on Monday in March.", "en", False, {"monday": None, "march": None}), ("Business plans include support.", "en", False, {"business": True}),
+                                         ("Our Prices And Plans For Every Team", "en", False, {"team": None}), ("Closed on Monday in March.", "en", False, {"monday": None, "march": None}), ("Business plans include support.", "en", False, {"business": True}), ("Upgrade from Basic to Gold.", "en", False, {"basic": True, "gold": True, "from": False}), ("The gold plan has 3 halls.", "en", False, {"gold": None}), ("A gold ring was found.", "en", False, {"gold": False}),
                                          ("باقة الفريق تشمل 8 أشخاص", "ar", False, {key("الفريق"): True, key("أشخاص"): None}), ("الفريق", "ar", True, {key("الفريق"): True})):
             with self.subTest(text):
                 found = naming(text, tag, label)
