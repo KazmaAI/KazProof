@@ -654,8 +654,10 @@ class ModelTests(JudgeCase):
 
     def test_a_source_that_the_permission_does_not_name_is_not_shown(self):
         shown = self.cli("judge", "run", self.config, "--permissions", self.permit(sources='["guide", "product"]'), "--dry-run", "--json", code=None)
-        self.assertNotIn("within 14 days", shown)
-        self.assertNotIn("rules/rules.md", shown)
+        shown = json.loads(shown)["result"]
+        for words in ("within 14 days", "rules/rules.md"):
+            self.assertNotIn(words, json.dumps(shown["requests"], ensure_ascii=False))
+        self.assertEqual(shown["kept_back"], ["rules"])  # A person reads what the model did not get.
 
 
 class ServerTests(JudgeCase):

@@ -18,7 +18,8 @@ from .sources import local
 LIMIT = 256 * 1024
 # What a report for others can hold besides the statements of the listed sources and what is wrong with them.
 DETAILS = ("conclusions", "explanations", "evidence", "remarks", "people", "owners", "scopes", "revisions", "ids", "open", "settled")
-MODELS = ("stub", "command", "chat", "messages")  # how a model is asked: not at all, through a program, or with one of two web interfaces
+MODELS = ("stub", "command", "chat", "messages", "program")  # how a model is asked: not at all, through a program of the operator, with one of two web interfaces, or through a known program for AI
+PROGRAMS = ("claude", "grok")  # of the last kind. `assist.known` says how each one is asked
 PURPOSES = ("classify", "judge", "trial")  # sentences that the rules left open, statements with evidence, the cases of a trial
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 ISOLATIONS = ("docker", "bwrap")  # a container, or a sandbox of Linux
@@ -84,6 +85,7 @@ class Assistance:
     answer: int = 4096  # tokens of one answer
     effort: str = ""
     cap: str = CAPS[0]
+    program: str = ""  # one of PROGRAMS. `command` then holds where it lies
 
 
 @dataclass(frozen=True)
@@ -357,7 +359,8 @@ def _text(row: dict, key: str, where: str, pattern: str = r"[^\x00-\x1f]{1,500}"
 ASKED = ("name", "kind", "sources", "purposes", "until", "calls", "input_tokens", "output_tokens")
 PAID = ("model", "retention", "cost", "currency", "price_input", "price_output")  # what has to be known before anything is sent
 MORE = ("words", "seconds", "answer")
-OWN = {"stub": ((), ()), "command": (("command",), ("key", "simulated")), "chat": (("address",), ("key", "private", "simulated", "effort", "cap")), "messages": (("address",), ("key", "private", "simulated", "effort"))}
+FREE = ("model", "retention")  # the same for a program that works with the plan of this person, where a request has no price
+OWN = {"stub": ((), ()), "command": (("command",), ("key", "simulated")), "chat": (("address",), ("key", "private", "simulated", "effort", "cap")), "messages": (("address",), ("key", "private", "simulated", "effort")), "program": (("program", "path"), ("effort",))}
 
 
 def _assistance(rows: object) -> Iterable[Assistance]:
@@ -370,7 +373,7 @@ def _assistance(rows: object) -> Iterable[Assistance]:
         if kind not in MODELS:
             raise InvalidInput(f"permissions: {where}.kind expected one of {', '.join(MODELS)}")
         needed, allowed = OWN[kind]
-        _table(row, where, (*ASKED, *(PAID if kind != "stub" else ()), *needed), (*MORE, *allowed))
+        _table(row, where, (*ASKED, *({"stub": (), "program": FREE}.get(kind, PAID)), *needed), (*MORE, *allowed))
         name = _text(row, "name", where, r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
         if name in seen:
             raise InvalidInput(f"permissions: {where} repeats the name {name}")
@@ -396,13 +399,18 @@ def _assistance(rows: object) -> Iterable[Assistance]:
             if origin.startswith("http:") and not private:
                 raise InvalidInput(f"permissions: {where}.address needs https, except for a model on this computer or its network, which private = true allows")
         command = _command(row["command"], where) if "command" in row else ()
+        if kind == "program":
+            if row["program"] not in PROGRAMS:
+                raise InvalidInput(f"permissions: {where}.program expected one of {', '.join(PROGRAMS)}")
+            _text(row, "model", where, r"[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,199}")  # It stands among the options of the program.
+            command = (_whole(row["path"], f"{where}.path"),)
         prices = {k: _money(row[k], f"{where}.{k}") for k in ("cost", "price_input", "price_output") if k in row}
         yield Assistance(name, kind, _text(row, "model", where) if "model" in row else kind, _names(row["sources"], f"{where}.sources") if row["sources"] != [] or purposes != ("trial",) else (), purposes, _until(row["until"], where),
                          _count(row, "calls", where, 1, 1_000_000), _count(row, "input_tokens", where, 1, 10**12), _count(row, "output_tokens", where, 1, 10**12), **prices,
                          currency=_text(row, "currency", where, r"[A-Z]{3}") if "currency" in row else "", retention=_text(row, "retention", where) if "retention" in row else "Nothing leaves this computer.",
                          simulated=row.get("simulated", False) or kind == "stub", address=address, command=command, key=_text(row, "key", where, r"[A-Za-z_][A-Za-z0-9_]{0,99}") if "key" in row else "", private=private,
                          words=_names(row["words"], f"{where}.words") if row.get("words", []) != [] else (), seconds=_count(row, "seconds", where, 1, 540, 120), answer=_count(row, "answer", where, 64, 64_000, 4096),
-                         effort=row.get("effort", ""), cap=row.get("cap", CAPS[0]))
+                         effort=row.get("effort", ""), cap=row.get("cap", CAPS[0]), program=row.get("program", ""))
 
 
 def _command(given: object, where: str) -> tuple[str, ...]:
@@ -451,9 +459,9 @@ def _connections(rows: object) -> Iterable[Connection]:
                          _count(row, "requests", where, 1, 1_000_000, 1000), _count(row, "minutes", where, 1, 1440, 30), _count(row, "rate", where, 0, 6000, 0))
 
 
-def _program(value: object, where: str) -> str:
+def _whole(value: object, where: str) -> str:
     if not isinstance(value, str) or "\0" in value or not Path(value).is_absolute():
-        raise InvalidInput(f"permissions: {where}.program expected the whole path of a program")
+        raise InvalidInput(f"permissions: {where} expected the whole path of a program")
     return value
 
 
@@ -474,7 +482,7 @@ def _execution(rows: object) -> Iterable[Execution]:
         reviewed = _names(row["reviewed"], f"{where}.reviewed") if "reviewed" in row else ()
         if any(not re.fullmatch(r"[0-9a-f]{64}", x) for x in reviewed):
             raise InvalidInput(f"permissions: {where}.reviewed expected digests as kazproof example show tells them")
-        rule = Execution(name, kind, _program(row["program"], where), _names(row["examples"], f"{where}.examples"), _names(row["sources"], f"{where}.sources"), _until(row["until"], where),
+        rule = Execution(name, kind, _whole(row["program"], f"{where}.program"), _names(row["examples"], f"{where}.examples"), _names(row["sources"], f"{where}.sources"), _until(row["until"], where),
                          image=_text(row, "image", where, r"[A-Za-z0-9][A-Za-z0-9_./:@-]{0,254}") if kind == "docker" else "", reviewed=reviewed, seconds=_count(row, "seconds", where, 1, 480, 60),
                          memory=_count(row, "memory", where, 16, 65_536, 512), processes=_count(row, "processes", where, 4, 4096, 64), disk=_count(row, "disk", where, 1, 4096, 64), output=_count(row, "output", where, 1, 16_384, 256))
         if rule.disk > rule.memory:

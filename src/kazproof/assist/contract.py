@@ -49,6 +49,7 @@ class Question:
     abstention: Mapping[str, Any]
     items: tuple[str, ...] = ()  # records that it is about, which are not sent
     texts: tuple[str, ...] = ()  # each text of the project in the material alone, if that is one long text
+    apart: bool = False  # each member of the answer is checked by itself, so one mistake in the form costs nothing else
 
 
 class Provider(Protocol):

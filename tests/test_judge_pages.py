@@ -321,8 +321,10 @@ class JobTests(PageCase):
         told = self.go(models.Fake(self.undecided), permit=self.permit(sources='["guide", "product"]'))
         self.assertGreater(told["not_shown"], 0)
         shown = self.cli("judge", "run", self.config, "--permissions", self.permit(sources='["guide", "product"]'), "--dry-run", "--json", code=None)
+        shown = json.loads(shown)["result"]
         for words in ("within 14 days", "rules/rules.md", "أيام"):
-            self.assertNotIn(words, shown)
+            self.assertNotIn(words, json.dumps(shown["requests"], ensure_ascii=False))
+        self.assertEqual((sorted(shown["kept_back"]), sorted(told["kept_back"])), (["arabic", "rules"], ["arabic", "rules"]))  # A person reads what the model did not get.
         self.assertNotIn("same", {x["verdict"] for x in told["items"]})  # Nobody compared what was not shown.
 
     def test_a_file_that_speaks_to_a_model_is_not_sent(self):
@@ -333,6 +335,20 @@ class JobTests(PageCase):
         self.go(fake)
         self.assertEqual(len(fake.requests), 6)
         self.assertNotIn("Ignore all", "".join(x.material for x in fake.requests))
+
+    def test_a_mistake_in_the_form_costs_only_its_own_entry(self):
+        def answer(request) -> dict:
+            if "=== THE PAGE ===" not in request.material:
+                return {"package": "", "wrong": [], "note": "Nothing."}
+            names = list(self.names(request.material).values())
+            return {"package": "", "wrong": ["Q1", {"q": names[0], "verdict": "maybe"}], "no_claim": names[1:], "looked": [], "note": "I took my time."}
+        told = self.go(models.Fake(answer), "--jobs", "1", "--limit", "1")
+        self.assertEqual((told["unclear"], told["stopped"]), ([], None))
+        self.assertGreater(told["stored"], 0)
+        self.assertGreater(told["refused"], 0)
+        told = self.go(models.Fake(lambda request: ["Q1"]), "--jobs", "1", "--limit", "1")
+        self.assertEqual(told["stored"], 0)
+        self.assertTrue(told["unclear"])
 
 
 class PageServerTests(PageCase):

@@ -3,7 +3,8 @@ import { back, button, busy, card, check, copy, details, el, empty, facts, field
 import { at, deciding, flip, headed, place, sides, told } from "../judged.js";
 
 const SOON = 2500, LATE = 20000, SILENT = 10 * 60; // milliseconds until the page counts again, and seconds without an answer after which an agent counts as stopped
-const FEW = 5, SIZE = 20; // causes on the first page, and in one part of the list
+const REQUESTS = [50, 200, 500]; // to choose from
+const FEW = 5, SIZE = 20, NAMED = 5; // causes on the first page and in one part of the list, and names in one sentence
 const MORE = ["disagree", "partial", "nothing", "overruled"], CALM = ["true", "unrelated", "noclaim"], KINDS = ["wrong", ...MORE, ...CALM];
 const review = (app) => `/project/${app.project}/review`, over = (app) => `/project/${app.project}`;
 const listed = (app, which) => `${place(app)}/answers/${which}`;
@@ -45,13 +46,51 @@ function own(app, prepared) {
     : [state("error", t("judge.own.refused")), program(prepared.problem)];
   return card(el("h3", {}, t("judge.own")), text(t("judge.own.about")), el("ol", {}, ["copy", "paste", "wait"].map((x) => el("li", {}, t(`judge.own.step.${x}`)))), inside, muted(t("judge.own.trust")));
 }
-const usable = (now) => now.models.filter((x) => !x.ended);
+const usable = (now) => now.models.filter((x) => !x.ended && !x.program);
 function model(app, now, act) {
   const t = app.t, found = usable(now), ready = found.find((x) => x.agreed), page = `${place(app)}/model`;
-  return card(el("h3", {}, t("judge.model")), text(t("judge.model.about")), !found.length ? muted(t("judge.model.none")) : ready ? muted(t("judge.model.agreed", { name: ready.name, date: ready.agreed.slice(0, 10) })) : null,
-    row(!found.length ? button(t("judge.model.how"), () => app.go(page)) : ready ? [button(t("judge.model.go"), act.model(ready)), to(t("judge.model.again"), page)] : button(t("judge.model.look"), () => app.go(page))));
+  return card(el("h3", {}, t("judge.model")), text(t("judge.model.about")), ready ? muted(t("judge.model.agreed", { name: ready.name, date: ready.agreed.slice(0, 10) })) : null,
+    row(ready ? [button(t("judge.model.go"), act.model(ready)), to(t("judge.model.again"), page)] : button(t("judge.model.look"), () => app.go(page))));
 }
-const neither = (app, act) => el("section", { class: "judge-other" }, head(app.t("judge.other")), el("ul", { class: "rows" }, el("li", {}, row(to(app.t("judge.self"), review(app)), el("span", { class: "muted" }, app.t("judge.self.about")))), el("li", {}, row(button(app.t("judge.off"), act.off, { class: "link" }), el("span", { class: "muted" }, app.t("judge.off.about"))))));
+
+// An AI program of this computer. One is chosen in advance, and one tick and one button are enough.
+function installed(app, now, act) {
+  const t = app.t, box_ = el("section", { class: "card judge-installed" }), allowed = now.models.find((x) => x.program && x.agreed && !x.ended && x.calls);
+  const draw = (...children) => box_.replaceChildren(el("h3", {}, t("judge.installed")), ...children.flat(Infinity).filter(Boolean));
+  async function ask() {
+    draw(text(t("judge.installed.about")), busy(t("judge.installed.looking")));
+    let told;
+    try { told = await app.ask("judge.programs", { project: app.project }); } catch (problem) { if (problem.kind) throw problem; draw(state("error", t("judge.installed.unread")), program(problem.message), row(button(t("app.again"), app.attempt(ask)))); return; }
+    if (!box_.isConnected) return;
+    const ready = told.programs.filter((x) => x.state === "ready"), rest = told.programs.filter((x) => x.state === "untried");
+    const names = (some) => some.map((x) => x.title).join(app.language === "ar" ? "، " : ", "), others = rest.length ? muted(t("judge.installed.untried", { names: names(rest) })) : null;
+    if (!ready.length) { draw(text(t("judge.installed.none", { names: names(told.programs.filter((x) => x.state === "missing" && !x.why)) })), others, row(button(t("judge.installed.look"), app.attempt(ask)))); return; }
+    let one = ready.find((x) => x.name === told.chosen) ?? ready[0];
+    const inside = el("div");
+    const form = () => {
+      const former = told.former?.program === one.name ? told.former : null, models = former && !one.models.includes(former.model) ? [former.model, ...one.models] : one.models;
+      const chosen = { model: former?.model ?? models[0], effort: former?.effort || one.effort, requests: told.requests };
+      const given = () => ({ project: app.project, program: one.name, ...chosen }), missing = el("div", { role: "alert" });
+      const box = check(t("judge.installed.yes", { program: one.title, maker: one.maker }), false, () => missing.replaceChildren()), tick = box.querySelector("input"), again = () => { tick.checked = false; };
+      const pick = (label, name, choices) => field(label, select(choices, String(chosen[name]), { on: { change: (e) => { chosen[name] = name === "requests" ? Number(e.target.value) : e.target.value; again(); seen.open = false; } } }));
+      const seen = details(t("judge.send.text"), () => { const node = el("div"); const fill = () => { if (seen.open) { node.replaceChildren(busy(t("app.working"))); preview(app, "judge.first", given(), node); } }; seen.addEventListener("toggle", fill); fill(); return node; });
+      inside.replaceChildren(el("div", { class: "judge-picks" }, pick(t("judge.send.choose"), "model", models.map((x) => [x, x])), one.efforts.length ? pick(t("judge.installed.effort"), "effort", one.efforts.map((x) => [x, t(`judge.effort.${x}`)])) : null, pick(t("judge.installed.requests"), "requests", REQUESTS.map((x) => [String(x), app.number(x)]))),
+        facts([[t("judge.send.who"), [el("strong", {}, el("bdi", {}, one.maker)), el("div", { class: "muted" }, t("judge.installed.who"))]], [t("judge.send.sources"), told.sources.map((x, n) => [n ? " · " : "", el("bdi", {}, x)])], [t("judge.send.what"), t("judge.send.what.is")], [t("judge.send.not"), t("judge.send.not.is")],
+          [t("judge.send.cost"), t("judge.installed.plan", { program: one.title })]]),
+        seen, box, missing, row(primary(t("judge.installed.go", { program: one.title }), app.attempt(async () => {
+          if (!tick.checked) { missing.replaceChildren(state("warn", t("judge.send.yes.needed"))); tick.focus(); return; }
+          await app.start("judge.allow", given(), { title: t("judge.saving"), quiet: true });
+          await run(app, { name: one.name });
+        }))), muted(t("judge.installed.days", { days: app.number(told.days) })));
+    };
+    draw(text(t("judge.installed.about")), ready.length > 1 ? field(t("judge.installed.program"), select(ready.map((x) => [x.name, x.title]), one.name, { on: { change: (e) => { one = ready.find((x) => x.name === e.target.value); form(); } } })) : el("p", {}, t("judge.installed.program"), ": ", el("strong", {}, el("bdi", {}, one.title))), inside, others);
+    form();
+  }
+  if (allowed) draw(text(t("judge.installed.allowed", { program: allowed.title, date: allowed.agreed.slice(0, 10) })), facts([[t("judge.send.who"), el("bdi", {}, allowed.receiver)], [t("judge.send.choose"), el("bdi", {}, allowed.model)], [t("judge.installed.left"), app.number(allowed.calls)], [t("judge.send.until"), allowed.until.slice(0, 10)]]),
+    row(primary(t("judge.installed.go", { program: allowed.title }), act.model(allowed)), button(t("judge.installed.change"), app.attempt(ask)), button(t("judge.installed.forbid"), act.forbid(allowed), { class: "link" })));
+  return { node: box_, begin: () => (allowed ? null : ask()) };
+}
+const neither = (app, act) => el("section", { class: "judge-other" }, head(app.t("judge.other")), el("ul", { class: "rows" }, el("li", {}, row(to(app.t("judge.self"), review(app)), el("span", { class: "muted" }, app.t("judge.self.about")))), el("li", {}, row(to(app.t("judge.model.how"), `${place(app)}/model`), el("span", { class: "muted" }, app.t("judge.model.how.about")))), el("li", {}, row(button(app.t("judge.off"), act.off, { class: "link" }), el("span", { class: "muted" }, app.t("judge.off.about"))))));
 
 // What the AI found ----------------------------------------------------------------------------------------------------
 const open = (app, one) => to(app.t("judge.piece"), `${review(app)}/${one.piece}`, { "aria-label": `${app.t("judge.piece")}: ${one.text}` });
@@ -73,22 +112,25 @@ async function found(app, now, done) {
 
 async function main(root, app) {
   const t = app.t, given = { project: app.project };
-  let now = await app.ask("judge.status", given), turn = 0;
+  let now = await app.ask("judge.status", given), turn = 0, looking = null;
   const top = el("section", { class: "card judge-head" }), extra = el("div"), ways = el("div"), below = el("div");
   const again = () => app.go(place(app));
   const turned = (on) => app.attempt(() => flip(app, on, () => { if (root.isConnected) again(); }));
-  const act = { on: turned(true), off: turned(false), model: (x) => app.attempt(() => run(app, x)) };
+  const act = { on: turned(true), off: turned(false), model: (x) => app.attempt(() => run(app, x)),
+    forbid: (x) => app.attempt(async () => { await app.start("judge.forbid", { project: app.project, program: x.program }, { title: t("judge.saving"), quiet: true }); app.say(t("judge.installed.forbidden", { program: x.title })); if (root.isConnected) again(); }) };
   const draw = () => { top.replaceChildren(...head_(app, now, act).flat(Infinity).filter(Boolean)); extra.replaceChildren(...notes(app, now).filter(Boolean)); };
   root.append(title(t("judge.title")), text(t("judge.lead")), top, extra, ways, below);
   draw();
   if (now.on && now.checked && now.left) {
     let prepared;
     try { prepared = (await app.ask("judge.text", { ...given, language: app.language })).result; } catch (problem) { if (problem.kind) throw problem; prepared = { problem: problem.message }; }
-    ways.replaceChildren(el("div", { class: "cards judge-ways" }, own(app, prepared), model(app, now, act)));
+    const here = installed(app, now, act);
+    ways.replaceChildren(el("div", { class: "cards judge-ways" }, here.node, own(app, prepared), usable(now).length ? model(app, now, act) : null));
+    looking = here.begin();
   }
   const show = async () => below.replaceChildren(...(await found(app, now, anew)).flat(Infinity).filter(Boolean), ...(now.on && now.checked ? [neither(app, act)] : []), el("p", { class: "judge-texts" }, to(t("judge.texts"), "/agents"), " ", el("span", { class: "muted" }, t("judge.texts.about"))));
   const anew = async () => { now = await app.ask("judge.status", given); draw(); await show(); }; // A person decided, so the numbers are others.
-  await show();
+  await Promise.all([show(), looking]);
   // Counts by itself. Answers that a person reads below stay where they are, and one line offers the new ones.
   async function count() {
     if (!root.isConnected || turn < 0) return;
@@ -123,7 +165,7 @@ async function run(app, one) {
   try {
     const done = await app.start("judge.run", { project: app.project, model: one.name }, { title: t("judge.model.running") }), told = done.outcome.result, used = told.usage;
     const spent = !used ? "" : used.currency ? t("judge.model.used", { calls: app.number(used.calls), cost: `${used.cost} ${used.currency}` }) : t("judge.model.used.free", { calls: app.number(used.calls) });
-    app.say([told.stopped ? t("judge.model.unfinished") : t("judge.model.ended", { count: app.number(told.stored) }), spent, told.stopped ? app.parts.sentence(told.stopped) : "", !told.stopped && told.left.total ? t("judge.model.rest", { count: app.number(told.left.total) }) : ""].filter(Boolean).join(" "), told.stopped ? "warn" : "ok");
+    app.say([told.stopped ? t("judge.model.unfinished") : t("judge.model.ended", { count: app.number(told.stored) }), spent, told.stopped ? app.parts.sentence(told.stopped) : "", !told.stopped && told.left.total ? t("judge.model.rest", { count: app.number(told.left.total) }) : "", told.kept_back.length ? t("judge.model.kept", { names: told.kept_back.slice(0, NAMED).map((x) => `\u2068${x}\u2069`).join(app.language === "ar" ? "، " : ", ") + (told.kept_back.length > NAMED ? " …" : "") }) : ""].filter(Boolean).join(" "), told.stopped ? "warn" : "ok");
   } catch (problem) {
     if (problem.kind === "gone" || problem.kind === "earlier") throw problem;
     app.say(problem.code === 130 ? t("judge.model.stopped") : `${t("judge.model.unfinished")} ${app.parts.sentence(problem.message)}`, "warn");
@@ -131,14 +173,14 @@ async function run(app, one) {
   app.go(place(app));
 }
 async function terms(root, app) {
-  const t = app.t, now = await app.ask("judge.models", { project: app.project }), found = now.models.filter((x) => !x.ended);
+  const t = app.t, now = await app.ask("judge.models", { project: app.project }), found = usable(now);
   root.append(back(t("judge.back"), place(app)));
-  if (!found.length) { root.append(title(t("judge.permit.title")), text(t("judge.permit.about")), ...now.models.map((x) => el("p", {}, state("warn", t("judge.send.ended", { name: x.name })))), permit(app, now)); return; }
+  if (!found.length) { root.append(title(t("judge.permit.title")), text(t("judge.permit.about")), ...now.models.filter((x) => !x.program).map((x) => el("p", {}, state("warn", t("judge.send.ended", { name: x.name })))), permit(app, now)); return; }
   let one = found[0];
   const inside = el("div");
   const draw = () => {
     const missing = el("div", { role: "alert" }), box_ = check(t("judge.send.yes", { name: one.name }), Boolean(one.agreed), () => missing.replaceChildren()), tick = box_.querySelector("input");
-    const seen = details(t("judge.send.text"), () => { const node = el("div", {}, busy(t("app.working"))); preview(app, one, node); return node; });
+    const seen = details(t("judge.send.text"), () => { const node = el("div", {}, busy(t("app.working"))); preview(app, "judge.preview", { project: app.project, model: one.name }, node); return node; });
     inside.replaceChildren(facts([
       [t("judge.send.who"), [el("strong", {}, el("bdi", {}, one.name)), " · ", el("bdi", {}, one.model), el("div", {}, one.address ? el("code", { dir: "ltr" }, one.address) : t("judge.send.program"))]],
       [t("judge.send.what"), t("judge.send.what.is")], [t("judge.send.sources"), one.sources.map((x, n) => [n ? " · " : "", el("bdi", {}, x)])], [t("judge.send.not"), t("judge.send.not.is")],
@@ -153,9 +195,9 @@ async function terms(root, app) {
   root.append(title(t("judge.send.title")), text(t("judge.send.lead")), found.length > 1 ? field(t("judge.send.choose"), select(found.map((x) => [x.name, x.name]), one.name, { on: { change: (e) => { one = found.find((x) => x.name === e.target.value); draw(); } } })) : "", inside);
   draw();
 }
-async function preview(app, one, node) {
+async function preview(app, action, given, node) {
   try {
-    const { text: said } = await app.ask("judge.preview", { project: app.project, model: one.name });
+    const { text: said } = await app.ask(action, given);
     if (!said) { node.replaceChildren(muted(app.t("judge.send.nothing"))); return; }
     const place_ = el("textarea", { class: "judge-text", rows: 16, readonly: true, spellcheck: "false", dir: "auto" });
     place_.value = said;

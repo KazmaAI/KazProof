@@ -11,6 +11,12 @@ from kazproof.interfaces.window.server import Window
 NOW, EARLIER = "2099-01-01T10:00:00Z", "2099-01-01T09:00:00Z"
 AGENT = {"name": "Claude", "answers": 12, "last": "2099-01-01T09:59:30Z"}
 MODEL = {"name": "helper", "model": "invented-1", "address": "https://models.example", "sources": ["help", "policy"], "until": "2099-08-31", "ended": False, "cost": "5.00", "spent": "0.12", "currency": "USD", "calls": 90, "retention": "Nothing is kept.", "agreed": "", "terms": "a"}
+PROGRAMS = {"programs": [{"name": "claude", "title": "Claude Code", "maker": "Anthropic", "state": "ready", "version": "9.8.7", "models": ["claude-opus-5-6", "claude-haiku-5-5"], "efforts": ["low", "medium", "high"], "effort": "medium", "why": ""},
+                         {"name": "grok", "title": "Grok Build", "maker": "xAI", "state": "ready", "version": "9.8.7", "models": ["grok-4.7"], "efforts": ["low", "medium"], "effort": "medium", "why": ""},
+                         {"name": "codex", "title": "Codex", "maker": "OpenAI", "state": "untried", "version": "", "models": [], "efforts": [], "effort": "", "why": "it has no option that takes away all of its tools"}],
+            "chosen": "claude", "former": None, "sources": ["help", "policy"], "requests": 200, "days": 90}
+NO_PROGRAMS = {**PROGRAMS, "programs": [{**x, "state": "untried" if x["name"] == "codex" else "missing"} for x in PROGRAMS["programs"]], "chosen": None}
+ALLOWED = {**MODEL, "name": "claude", "program": "claude", "title": "Claude Code", "receiver": "Anthropic", "model": "claude-opus-5-6", "effort": "medium", "address": "", "currency": "", "agreed": "2099-01-01T08:00:00Z"}
 STATES: dict[str, dict[str, Any]] = {
     "never": {"checked": False, "left": 0},
     "off": {"on": False},
@@ -47,10 +53,10 @@ def groups(which: str) -> dict[str, Any]:
     return {"which": which, "causes": 2, "places": 9, "groups": [{"cause": answer()["cause"], "severity": "High", "places": 8, "shown": [answer(), answer(id="decision:3", piece="decision/3", place="help/en/faq.md:9", line=9)]}, {"cause": "", "severity": "Medium", "places": 1, "shown": [arabic]}]}
 
 
-def stand_in(window: Window, state: str, **more: Any) -> dict[str, Any]:
+def stand_in(window: Window, state: str, programs: Mapping[str, Any] = PROGRAMS, **more: Any) -> dict[str, Any]:
     """The page then sees this state. The returned object can be changed while the page is open."""
     told = status(state, **more)
-    said: dict[str, Any] = {"judge.status": lambda g: told, "judge.text": lambda g: Outcome("agent prompt", {"text": f"# Judge what KazProof found\n\n({g['language']})"}), "judge.answers": lambda g: groups(g["which"]), "judge.agreed": lambda g: {}, "judge.preview": lambda g: {"text": '{\n "statement": "Return a book within 30 days."\n}'},
+    said: dict[str, Any] = {"judge.status": lambda g: told, "judge.text": lambda g: Outcome("agent prompt", {"text": f"# Judge what KazProof found\n\n({g['language']})"}), "judge.answers": lambda g: groups(g["which"]), "judge.agreed": lambda g: {}, "judge.programs": lambda g: programs, "judge.first": lambda g: {"text": f"{g['program']} {g['model']}"}, "judge.preview": lambda g: {"text": '{\n "statement": "Return a book within 30 days."\n}'},
                             "judge.models": lambda g: {"models": told["models"], "place": "C:/Users/kim/permissions/1.toml", "lines": '[[assistance]]\nname = "helper"'}}
     for name, call in said.items():
         old = window.actions[name]

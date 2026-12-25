@@ -31,6 +31,7 @@ class Shown:
     rows: list[str] = field(default_factory=list)
     texts: list[str] = field(default_factory=list)
     hostile: list[File] = field(default_factory=list)
+    withheld: list[File] = field(default_factory=list)  # that speak to a model, if nobody may read such a text
 
 
 def weighed(columns: Iterable[Iterable[Mapping[str, Any]]]) -> tuple[Counter[File], dict[File, Counter[int]]]:
@@ -139,6 +140,7 @@ class Programs:
             words, size = [x for _, x in rows], sum(len(x) + 1 for _, x in rows)
             hostile = speaks(words)
             if hostile and guarded:
+                result.withheld.append(file)
                 continue
             whole = size <= min(large, room)
             told = words if whole else cut(rows, lines.get(file, {}), tables=PurePosixPath(file[1]).suffix.lower() in TABLES, room=min(BLOCKS, room)) if size > large else []

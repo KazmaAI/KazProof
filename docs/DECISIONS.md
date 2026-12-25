@@ -619,6 +619,21 @@ Applies to S05-04 and S13. Changes the point about a narrower group in D052, who
 
 An agent can lie about its name and about what it understood. The name in the history is what it says itself. Applies to S13. Replaces parts of D035 and D055, adds to D009, D011 and D057.
 
+## D071 · A person picks an AI program of this computer, and it judges · owner-directed
+
+25 December 2026. The judge is on in every project (D070), but whoever wanted KazProof to ask a model had to write a permission file and a program around the model. Most people have an AI program with a plan already. Now they choose it once.
+
+- **A known program, no free command.** A table in the library says for each program where it lies, how it is asked and how its answer is read. `claude` and `grok` are ready. A program is only offered after somebody tried it, and only if it works without tools. `codex` has no single option that takes away all of its tools. The free models of `opencode` gave no answer yet when they were tried. `gemini` was not installed where this was written. All three are named and not offered.
+- **The model gets one text and nothing else.** The program starts in an empty folder, with few environment variables and no key. The texts go in through a file or the standard input, because others can read a command line. `claude` leaves out the settings, instructions and memory of the person by its options. `grok` gets a home of its own and only the place of the sign-in.
+- **An option is no proof.** An empty list of tools left all of them in one program. So KazProof reads what the program itself reports about its tools before it uses an answer. If a tool is there, or if the report is missing, the answer is not used and the run ends. A new version of a program can stop the judge this way. That is better than a model with tools that nobody noticed.
+- **Requests and tokens are the limits.** A plan has no price for a request. KazProof cannot see how much of the plan is left, and it says so wherever somebody allows a program. A new permission counts from what was used before, so `--requests 200` means 200 more.
+- **The permission stays a file of the person.** `kazproof judge allow` writes it outside of the project, where the window keeps its permissions, and changes no other line in it. `judge run` takes this file if nobody names another one. A project file still permits nothing, and an agent cannot allow. The command asks for the name of the person, like every other decision. D009 holds: nothing is sent before a person allowed it.
+- **An answer of another model is not used.** The program can fall back to another model. Then the name in the history would be wrong.
+- **What no form can hold is left out.** Nothing makes these programs keep to the form of an answer. Text around the answer and members that the form does not have are dropped. Everything else passes the same checks as before, and what is missing or wrong is refused, each entry by itself. The same holds for every other provider that judges.
+- **What is sent is said as it is.** A request holds whole pages and mostly whole documents and files of code. The page, `judge allow` and the guide say so. Whatever may not be sent is left out, and the result names it for the person. The model does not read these names.
+
+What remains: the program adds a few lines of its own, such as the date, the system and the path of the empty folder, and KazProof cannot see what its maker keeps. Applies to S13. Adds to D009, D057 and D070.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

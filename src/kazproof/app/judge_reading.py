@@ -153,7 +153,7 @@ class Reader:
                     if place != "wrong" and body.pop("verdict", verdict) not in (verdict, place):
                         raise InvalidInput(f"an entry of {place} needs no verdict")
                 except InvalidInput as error:
-                    known = [] if plain_ or not isinstance(row, Mapping) else [row.get("q")] if isinstance(row.get("q"), str) else row.get("q") or []
+                    known = [] if plain_ or not isinstance(row, Mapping) else [row["q"]] if isinstance(row.get("q"), str) else row["q"] if isinstance(row.get("q"), list) else []
                     result.refused += [(x, str(error)) for x in known if isinstance(x, str) and x in named] or [(f"{place} {n}", str(error))]
                     continue
                 entry = Entry(said, verdict, body)

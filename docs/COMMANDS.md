@@ -16,7 +16,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 - `workspace`: [check](#kazproof-workspace-check), [status](#kazproof-workspace-status), [tidy](#kazproof-workspace-tidy), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore), [saved](#kazproof-workspace-saved), [repair](#kazproof-workspace-repair), [swap](#kazproof-workspace-swap)
 - `connector`: [status](#kazproof-connector-status), [check](#kazproof-connector-check)
 - `review`: [list](#kazproof-review-list), [search](#kazproof-review-search), [show](#kazproof-review-show), [earlier](#kazproof-review-earlier), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
-- `judge`: [next](#kazproof-judge-next), [record](#kazproof-judge-record), [status](#kazproof-judge-status), [answers](#kazproof-judge-answers), [run](#kazproof-judge-run), [on](#kazproof-judge-on), [off](#kazproof-judge-off)
+- `judge`: [next](#kazproof-judge-next), [record](#kazproof-judge-record), [status](#kazproof-judge-status), [answers](#kazproof-judge-answers), [programs](#kazproof-judge-programs), [allow](#kazproof-judge-allow), [forbid](#kazproof-judge-forbid), [run](#kazproof-judge-run), [on](#kazproof-judge-on), [off](#kazproof-judge-off)
 - `assist`: [check](#kazproof-assist-check), [show](#kazproof-assist-show), [run](#kazproof-assist-run), [list](#kazproof-assist-list), [accept](#kazproof-assist-accept), [dismiss](#kazproof-assist-dismiss), [usage](#kazproof-assist-usage)
 - `trial`: [lock](#kazproof-trial-lock), [run](#kazproof-trial-run), [score](#kazproof-trial-score)
 - `example`: [list](#kazproof-example-list), [show](#kazproof-example-show), [run](#kazproof-example-run)
@@ -870,6 +870,49 @@ kazproof judge answers CONFIG [--state-dir PATH] [--json] [--which VALUE] [--ski
 | `--skip` | Causes before this part of the list | `0` |
 | `--limit` | Causes in this part, at most 100. Default is 20 | `20` |
 
+## kazproof judge programs
+
+List the AI programs of this computer that can judge. Nothing is sent
+
+```sh
+kazproof judge programs [--json]
+```
+
+## kazproof judge allow
+
+Let an AI program of this computer judge this project, and say what it may see and how much it may use. Nothing is sent yet
+
+```sh
+kazproof judge allow CONFIG --program VALUE --actor NAME [--state-dir PATH] [--json] [--model NAME] [--effort VALUE] [--requests N] [--until DATE] [--source NAME…] [--hide WORD…] [--permissions FILE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--program` | The program, as kazproof judge programs names it. Allowed: `claude`, `grok`, `opencode`, `codex`, `gemini` | required |
+| `--model` | The model. Default is the first one that kazproof judge programs names |  |
+| `--effort` | How long the model thinks. More takes longer and uses more of your plan. Allowed: `low`, `medium`, `high`, `xhigh`, `max` | none |
+| `--requests` | Most requests from now on. Each one holds one page, and a page with code can need a second one. Default is 200 | `200` |
+| `--until` | The last day, such as 2027-08-31. Default is 90 days from now |  |
+| `--source` | A source that it may see, repeatable. Default is every source of the project |  |
+| `--hide` | A name that nobody outside may read, repeatable. It is taken out of every text | none |
+| `--permissions` | The permission file to write. Default is the one that the window uses for this project. Everything else in it stays. The file lies outside of the project |  |
+| `--actor` | The person who allows it | required |
+
+## kazproof judge forbid
+
+Take the permission of such a program back. What it judged is kept
+
+```sh
+kazproof judge forbid CONFIG --program VALUE [--state-dir PATH] [--json] [--permissions FILE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--program` | The program. Allowed: `claude`, `grok`, `opencode`, `codex`, `gemini` | required |
+| `--permissions` | The permission file to change. Default is the one that the window uses for this project. The file lies outside of the project |  |
+
 ## kazproof judge run
 
 Let a permitted model judge. It gets the same pages, and its answers pass the same checks
@@ -883,7 +926,7 @@ kazproof judge run CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--pr
 | `CONFIG` | Project configuration file | required |
 | `--permissions` | Names the models that may be asked, what they may see and what they may use. The file lies outside of the project | none |
 | `--provider` | Which of the permitted models, if there are several | none |
-| `--limit` | Most requests of this run. Each one holds one page. Default is 20 | `20` |
+| `--limit` | Most pages of this run. A page with code can need a second request, and one more at the end compares all pages. Default is 100 | `100` |
 | `--jobs` | Requests at the same time, at most 16. The limits of the permission hold for all of them together. Default is 4 | `4` |
 | `--kind` | Only this kind. Allowed: `contradiction`, `pair`, `open`, `unlinked`, `agreement`, `across` | none |
 | `--dry-run` | Show word by word what would be sent. Nothing is | off |

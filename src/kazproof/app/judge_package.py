@@ -46,6 +46,7 @@ class Package:
     less: list[str] = field(default_factory=list)  # what does not stand in it as a whole
     can_ask: bool = False  # the judge can ask for more files
     sources: Collection[str] | None = None  # what the reader may see
+    kept_back: list[str] = field(default_factory=list)  # pages, documents and sources that this reader does not get
     before: list[File] = field(default_factory=list)  # what an earlier package about these sentences showed
 
     @property
@@ -108,6 +109,7 @@ class Writer:
         hostile = {f for f in sheet.files if _speaks([x for _, x in sheet.texts[f]])}
         result.hostile = sorted(hostile)
         shown = [f for f in sheet.files if seen(f) and not (guarded and f in hostile)]
+        result.kept_back = ["/".join(f) if seen(f) else f[0] for f in sheet.files if f not in shown]
         hidden = len(shown) < len(sheet.files) or sources is not None and any(s not in sources for s in self.maker.roles)  # The words of a rule can quote what may not be shown.
         body = ["=== THE PAGE ===" if len(sheet.parts) == 1 else f"=== THE PAGE, part {part + 1} of {len(sheet.parts)} ==="]
         for file in shown:
@@ -167,17 +169,21 @@ class Writer:
         body: list[str] = []
         page = set(result.sheet.files)
         for file in files if small and asked is None else ():
-            if file in page or not seen(file):
+            if file in page:
+                continue
+            if not seen(file):
+                result.kept_back.append(file[0])
                 continue
             rows = lines_of(self.maker.view(file[0]), file[1])
             words = [x for _, x in rows]
             speaks = _speaks(words)
             if speaks and guarded:
+                result.kept_back.append("/".join(file))
                 result.complete = False
                 continue
             result.whole.append(file)
             result.texts += words
-            body += [f"--- {'/'.join(file)}", *([SPEAKS] if speaks else []), *words]
+            body += [f"--- {'/'.join(file)}", *([SPEAKS] if speaks else []), *(words or [judge_texts.UNREAD])]
         programs = self.programs()
         result.complete = result.complete and not programs.sources
         result.program = any(self.maker.roles.get(s) in PASSED and seen((s, "")) for s in programs.sources)
@@ -188,6 +194,7 @@ class Writer:
         room = {"room": judge_code.EVERY, "large": judge_code.WANTED} if asked is not None else {"room": max(judge_code.LEAST, judge_code.ROOM - sum(len(x) + 1 for x in (*body, *chosen))), "large": judge_code.LARGE}
         order = [f for f in asked if seen(f) and programs.has(f)] if asked is not None else [f for f, _ in sorted(weights.items(), key=lambda x: (-x[1], x[0]))]
         code = programs.show(order, lines_, speaks=_speaks, guarded=guarded, mark=SPEAKS, **room)
+        result.kept_back = list(dict.fromkeys([*result.kept_back, *(s for s in programs.sources if not seen((s, ""))), *("/".join(f) for f in code.withheld)]))
         result.whole += code.whole
         result.places += code.parts
         result.texts += code.texts

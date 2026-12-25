@@ -11,6 +11,7 @@ from typing import Any
 from ..assist.budget import Amount, priced, reserve, shortage, spent, written
 from ..assist.command import Command
 from ..assist.contract import Provider, Question, Reply, Request
+from ..assist.installed import Installed
 from ..assist.prose import addressed
 from ..assist.redact import Redactor, keyless, texts
 from ..assist.shape import read
@@ -51,6 +52,8 @@ def provider_for(rule: Assistance) -> Provider:
         return Stub()
     if rule.kind == "command":
         return Command(rule.command, rule.model, key=rule.key, seconds=rule.seconds)
+    if rule.kind == "program":
+        return Installed(rule.program, rule.command[0], rule.model, effort=rule.effort, seconds=rule.seconds)
     from ..assist.dialects import Chat, Messages
     from ..assist.remote import Remote  # The only import of the connection, reached with a permission alone.
     dialect = Messages(rule.model, effort=rule.effort) if rule.kind == "messages" else Chat(rule.model, effort=rule.effort, cap=rule.cap)
@@ -131,7 +134,7 @@ def begin(store: Store, run: RunHandle, rule: Assistance, permission: str, quest
 def finish(store: Store, rule: Assistance, sent: Sent, came: Reply, *, actor: str, last: bool, keep: Callable[[Change, Asked], None] = lambda change, asked: None) -> tuple[Asked, int | None]:
     """The receipt of an answer, and after how many seconds the same can be asked once more, if a busy provider wants that."""
     reply = _whole(keyless(os.environ.get(rule.key, "") if rule.key else "", came))
-    data, problem = read(reply.text, sent.question.schema) if reply.status == "answered" else (None, "")
+    data, problem = read(reply.text, sent.question.schema, apart=sent.question.apart) if reply.status == "answered" else (None, "")
     status, detail = ("invalid", problem) if problem else (reply.status, reply.detail)
     used, counted = _settled(rule, sent.need, reply)
     final, more = reply.final, status == "busy" and not last and reply.wait <= PATIENCE
