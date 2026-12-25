@@ -27,7 +27,7 @@ from kazproof.storage import database, store as stores
 from kazproof.storage.store import Store
 from support.browser import CHROME, Browser
 from support.project import GIT
-from support.window import WindowCase
+from support.window import WindowCase, judging
 
 EXAMPLE = ROOT / "examples" / "journey"
 HOSTILE = "<img src=x onerror=window.hurt=1>"
@@ -77,6 +77,7 @@ class ResultCase(WindowCase):
         for name in ("policy", "product", "help", "project.toml"):
             source = EXAMPLE / name
             shutil.copytree(source, self.base / name) if source.is_dir() else shutil.copy(source, self.base / name)
+        judging(self.base / "project.toml")
         self.id = self.known()
 
     def spoil(self) -> None:

@@ -28,7 +28,7 @@ from kazproof.storage.store import Store
 from support import archive
 from support.browser import CHROME, Browser
 from support.project import ProjectCase
-from support.window import WindowCase
+from support.window import ALONE, WindowCase
 
 RULES = "# Returns\n\nCustomers can return a parcel within 30 days.\n"
 PAGE = "# Returns\n\nCustomers can return a parcel within 14 days.\n"
@@ -184,7 +184,7 @@ class NewCheckTests(FolderCase):
         for name, text in sample.FILES.items():
             self.assertEqual((base / name).read_text(encoding="utf-8"), text, name)
         self.assertEqual({p.relative_to(base).as_posix() for part in ("help", "policy", "product") for p in (base / part).rglob("*") if p.is_file()}, set(sample.FILES))
-        self.assertEqual(sample.PROJECT.format(name='"sample-library"', moment='"2027-07-01T00:00:00Z"'), (base / "project.toml").read_text(encoding="utf-8"))
+        self.assertEqual(sample.PROJECT.format(name='"sample-library"', moment='"2027-07-01T00:00:00Z"'), (base / "project.toml").read_text(encoding="utf-8").partition(ALONE)[0])  # The guides show what the rules alone find. In the window an AI can judge the example as well.
         self.cli("new", self.check, "--example")
         self.assertEqual(tree(self.check)["help/en/loans.md"], (base / "help/en/loans.md").read_bytes().replace(b"\r\n", b"\n"))
         self.assertIn("1 agrees, 1 conflict, 1 qualifier", self.cli("compare", self.check / "project.toml", code=1))
