@@ -31,6 +31,8 @@ export function learn(told) { for (const [kind, all] of Object.entries(learnt)) 
 const arabic = () => document.documentElement.lang === "ar";
 // A sentence of the program in the language of the window, as far as it has words there.
 export const sentence = (value) => { const known = learnt.said.get(value); return (arabic() && known?.[1]) || known?.[0] || value; };
+// The direction of what is shown. A browser takes the first letter, also of a name or path that a sentence keeps apart, and an Arabic sentence that begins with one would run from the left.
+export const sense = (shown) => { const bare = String(shown ?? "").replace(/[\u2066-\u2068][^\u2069]*\u2069/g, ""); return bare !== shown && /[\u0600-\u06ff]/.test(bare) ? "rtl" : "auto"; };
 // The same with the English words below, for whoever has to help.
 export const program = (value, given = {}) => { const known = learnt.said.get(value); return el("div", { class: "k-program" }, arabic() && known?.[1] ? el("p", {}, known[1]) : null, el("p", { class: "muted", lang: "en", dir: "ltr", ...given }, known?.[0] ?? value)); };
 // A refusal in place of a part of the page, in the language of the window. In Arabic the English words stand below.

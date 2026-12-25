@@ -1,5 +1,5 @@
 // The area `review`: what waits for a person, one piece of it with both sides, and the decisions that are possible. The program says what is allowed, and this page only shows it.
-import { area, button, copy, details, el, empty, facts, field, foot, head, icon, input, known, link, muted, primary, program, prompt, quote, row, select, sentence, spot, state, tag, text, title, to } from "../parts.js";
+import { area, button, copy, details, el, empty, facts, field, foot, head, icon, input, known, link, muted, primary, program, prompt, quote, row, select, sentence, spot, state, tag, text, title, to, sense } from "../parts.js";
 import { LACKS, evidence, lacking, onward as further } from "./evidence.js";
 
 const FILTERS = ["text", "kind", "state", "severity", "owner", "language", "source", "document"], MORE = ["owner", "language", "source", "document"], SIZE = 25;
@@ -396,7 +396,7 @@ const single = () => localStorage.getItem("review.keys") === "yes";
 function explained(app, now) {
   const t = app.t, stated = now.stated, aside = now.sides.filter((x) => x.role === "aside"), more = [...stated.conditions, ...stated.exceptions];
   return details(t("review.explain"), text(t(`review.sure.${now.sure}`)), facts([now.rule ? [t("review.rule"), words(now.rule)] : null, now.kind === "comparison" || now.sides[0]?.form === "page" ? null : [t("review.sort"), t(`review.sort.${stated.disposition}`)], more.length ? [t("review.onlyif"), words(more.join(" · "))] : null,
-    now.cause ? [t("review.cause"), words(now.known(now.cause.title) || now.cause.title)] : null, now.suggested_fix ? [t("review.fix"), words(now.known(now.suggested_fix) || now.suggested_fix)] : null, now.impact ? [t("review.impact"), words(sentence(now.impact))] : null, now.evaluated ? [t("review.checkedon"), now.evaluated.slice(0, 10)] : null]),
+    now.cause ? [t("review.cause"), words(now.known(now.cause.title) || now.cause.title)] : null, now.suggested_fix ? [t("review.fix"), words(now.known(now.suggested_fix) || now.suggested_fix)] : null, now.impact ? [t("review.impact"), words(sentence(now.impact), { dir: sense(sentence(now.impact)) })] : null, now.evaluated ? [t("review.checkedon"), now.evaluated.slice(0, 10)] : null]),
   now.cause ? row(to(t("review.tocause"), `/project/${app.project}/correct`)) : null, now.reason && now.sure !== "person" ? (now.sure === "earlier" ? quote(now.reason) : [ours(app, now.reason) ? null : muted(t("review.words")), own(now.reason)]) : null, aside.length ? [head(t("review.aside")), text(t("review.aside.about")), aside.map((x) => el("div", {}, path(x.place), x.text ? quote(clip(x.text)) : null, x.set_aside ? own(x.set_aside) : null))] : null);
 }
 function past(app, now) {
