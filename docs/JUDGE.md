@@ -67,6 +67,19 @@ If something is wrong, the answer says in `change` which page has to be correcte
 
 Nobody is asked whether a whole page says the same as its version in another language. That follows from the answers about the sentences.
 
+### The last question
+
+A page alone cannot show that another page says something else, if no text decides it. So when no page waits any more, `judge next` gives all sentences that nothing decides, one line each, with one question: which of them contradict each other? The answer names them, and an empty list is a good answer:
+
+```json
+{
+  "package": "across@0ff2ab61d3c4",
+  "wrong": [{"q": ["Q1", "Q7"], "verdict": "conflict", "reason": "One page says one hour, and the other one says a day.", "severity": "High"}]
+}
+```
+
+Each of these sentences then shows the other one, as a finding for a person, because nothing says which page is right. Every other sentence keeps a remark with how many others it was compared with. If there are too many for one request, those that speak of the same thing stand together, and the package says how many do not stand there. After a change, only the new sentences are asked again, beside those that are closest to them.
+
 ### Several agents at the same time
 
 `--share 1/3`, `--share 2/3` and `--share 3/3` give three agents different pages. The parts stay the same while the others judge. `kazproof judge run` asks a permitted model about four pages at a time, or as many as `--jobs` says. The limits of the permission hold for all requests together. Every answer is stored as soon as it comes, so a stop loses nothing that was answered.

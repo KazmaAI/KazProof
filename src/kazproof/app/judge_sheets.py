@@ -16,7 +16,7 @@ from ..extract.text import squash
 from ..project import Project
 from ..storage.store import Store
 from . import comparing, judge_texts
-from .judge_queue import Maker, Wait, compared, page_of
+from .judge_queue import Maker, Wait, compared, joined, page_of
 
 TOGETHER = 40_000  # characters of all texts that decide, up to which each package shows them whole
 LONG, EACH = 50_000, 267  # characters of one part of a page, and for how many of them one sentence counts
@@ -119,14 +119,6 @@ class Sheet:
         return {q.name: q for q in self.asked}
 
 
-def _joined(pairs: Iterable[tuple[File, File]]) -> dict[File, set[File]]:
-    groups: dict[File, set[File]] = {}
-    for one, other in pairs:
-        whole = groups.get(one, {one}) | groups.get(other, {other})
-        groups.update(dict.fromkeys(whole, whole))
-    return groups
-
-
 def _words(text: str) -> set[str]:
     return set(re.findall(r"\w+", text.casefold()))
 
@@ -153,7 +145,7 @@ class Book:
                 if item.state != "removed" and (found := compared(store, item)) is not None:
                     self.compared[item.id] = found
                     pairs.append(found)
-        self.groups = _joined(pairs)
+        self.groups = joined(pairs)
         self._hung: dict[str, list[tuple[r.Record, Wait]]] | None = None
         self._sheets: dict[str, Sheet] = {}
         self._order: dict[str, int] | None = None

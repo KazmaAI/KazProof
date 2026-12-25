@@ -824,7 +824,7 @@ kazproof judge next CONFIG [--state-dir PATH] [--json] [--share K/N] [--brief] [
 | `--brief` | Without the instructions, for an agent that has read them | off |
 | `--items` | For programs: one object for each question with everything beside it, instead of the page as one text | off |
 | `--limit` | For programs: questions of one package, at most 50. Default is 15 |  |
-| `--kind` | Only this kind. contradiction: rules say it is wrong. pair: two texts differ. open: no rule could decide. unlinked: nothing was found that decides it. agreement: rules say it is right. Allowed: `contradiction`, `pair`, `open`, `unlinked`, `agreement` | none |
+| `--kind` | Only this kind. contradiction: rules say it is wrong. pair: two texts differ. open: no rule could decide. unlinked: nothing was found that decides it. agreement: rules say it is right. across: which undecided sentences contradict each other, after everything else. Allowed: `contradiction`, `pair`, `open`, `unlinked`, `agreement`, `across` | none |
 
 ## kazproof judge record
 
@@ -883,7 +883,7 @@ kazproof judge run CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--pr
 | `--provider` | Which of the permitted models, if there are several | none |
 | `--limit` | Most requests of this run. Each one holds one page. Default is 20 | `20` |
 | `--jobs` | Requests at the same time, at most 16. The limits of the permission hold for all of them together. Default is 4 | `4` |
-| `--kind` | Only this kind. Allowed: `contradiction`, `pair`, `open`, `unlinked`, `agreement` | none |
+| `--kind` | Only this kind. Allowed: `contradiction`, `pair`, `open`, `unlinked`, `agreement`, `across` | none |
 | `--dry-run` | Show word by word what would be sent. Nothing is | off |
 | `--actor` | Who runs this, for the history | `operator` |
 

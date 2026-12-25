@@ -809,6 +809,8 @@ The answer is one object. Any other field is refused.
 
 If a rule had called something a difference between two languages and no entry says `different` about its sentences, that finding is withdrawn. With two other values, `contradicted` and `conflict` confirm it as well.
 
+When no page waits any more, the package with the name `across@` and a digest holds the sentences that nothing decides, from all pages. `questions` is their number, `page` is empty, and `complete` is `false` if some do not stand in it. Its answer has only `package` and `wrong`, with at least two numbers in `q`, `reason`, `severity`, and `cause` if you like. The verdict is always `conflict`. A sentence that a refused entry names is asked again, and so is every sentence if an entry names none. A decision keeps in `extra.across` the `package`, and in `with` the statements that it contradicts.
+
 `--items` returns one object for each question instead, for programs. So does `--limit`.
 
 | Field | Meaning |
@@ -819,7 +821,7 @@ If a rule had called something a difference between two languages and no entry s
 | `look`, `not_searched` | The sources with their role and folder, as seen from the project file, and large files in which nobody looked for the closest places |
 | `items` | `id`, `revision`, `kind`, `statement`, `passages`, `question` and `hint`. For two texts also `other`, for a page that lacks something `page`, and for two whole pages `pages` |
 
-`kind` is `contradiction`, `pair`, `open`, `unlinked` or `agreement`, in this order. A side has `text`, `file` as `SOURCE/PATH`, `line` or, for a file without lines, `at`, `language`, `around` with the lines beside it, `under` with the headings, `holds_for`, `occurrence`, and `speaks_to_a_model` if words in it try to give orders. A passage also has `id`, `source`, `role`, `decides`, `chosen` if the rules compared it, and `why`. `hint` tells who said what before: `rules`, `earlier` or `ai`.
+`kind` is `contradiction`, `pair`, `open`, `unlinked` or `agreement`, in this order. `across` in the counts is the last question, which no item has. A side has `text`, `file` as `SOURCE/PATH`, `line` or, for a file without lines, `at`, `language`, `around` with the lines beside it, `under` with the headings, `holds_for`, `occurrence`, and `speaks_to_a_model` if words in it try to give orders. A passage also has `id`, `source`, `role`, `decides`, `chosen` if the rules compared it, and `why`. `hint` tells who said what before: `rules`, `earlier` or `ai`.
 
 An answer about a single question has these fields. Any other one is refused.
 

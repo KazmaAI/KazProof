@@ -34,7 +34,7 @@ In `text` you get one page with its versions in other languages, the texts that 
 kazproof judge record project.toml answer.json --agent "your name and model" --json
 ```
 
-Every quotation has to stand letter by letter in the named file. The output names each sentence that was refused or has no answer yet. Correct these, record again with the same `package`, and take the next page until nothing waits or the person stops you. This is the only thing that you store. You approve nothing, and you verify no correction.
+Every quotation has to stand letter by letter in the named file. The output names each sentence that was refused or has no answer yet. Correct these, record again with the same `package`, and take the next page until nothing waits or the person stops you. The last package asks which of the sentences that nothing decides contradict each other, on all pages. This is the only thing that you store. You approve nothing, and you verify no correction.
 
 ## Before you change a file
 

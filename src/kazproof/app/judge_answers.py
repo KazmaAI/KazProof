@@ -21,12 +21,12 @@ from ..evidence.view import View
 from ..extract.text import squash
 from ..project import Project
 from ..storage.store import Change, Store
-from . import comparing, judge_reading, judge_texts, suggesting
+from . import comparing, judge_across, judge_reading, judge_texts, suggesting
 from .auditing import assessor, evaluated, inputs, keep as keep_finding, waiting
 from .capture import current_view
 from .findings import WRONG, beside, findings_for
 from .judge_package import Package
-from .judge_queue import Maker, Wait, page_of, queue
+from .judge_queue import ACROSS, Maker, Wait, page_of, queue
 from .judge_reading import Given
 from .judge_sheets import Book, Sheet, displayed
 
@@ -80,6 +80,7 @@ class Answer:
     notes: list[str] = field(default_factory=list)
     versions: bool = False  # two versions of one page differ, and nothing decides which one is right
     lacks: tuple[str, ...] = ()  # pages that do not have the words
+    across: Mapping[str, Any] = field(default_factory=dict)  # the other undecided statements that it contradicts
 
 
 # Reading an answer ------------------------------------------------------------------------------------------------
@@ -362,7 +363,7 @@ def _names(row: Any, seen: Mapping[str, str]) -> list[tuple[str, str]]:
     return names
 
 
-def keep(store: Store, project: Project, rows: list[Any], agent: str, *, package: Package | None = None, joined: bool = False) -> list[dict[str, Any]]:
+def keep(store: Store, project: Project, rows: list[Any], agent: str, *, package: Package | judge_across.Together | None = None, joined: bool = False) -> list[dict[str, Any]]:
     """Every answer with what became of it. Nothing is stored of an answer that does not stand. `package` is what the judge saw, if that was not all of a page. `joined` if the caller stores it together with something else."""
     agent = " ".join(agent.split())
     if not person(agent) or len(agent) > NAMED:
@@ -385,7 +386,7 @@ def keep(store: Store, project: Project, rows: list[Any], agent: str, *, package
 class _Taker:
     """Takes the answers of one call one by one."""
 
-    def __init__(self, store: Store, project: Project, agent: str, moment: str, package: Package | None):
+    def __init__(self, store: Store, project: Project, agent: str, moment: str, package: Package | judge_across.Together | None):
         self.store, self.project, self.agent, self.moment, self.package = store, project, agent, moment, package
         self.waits, self.every = {w.id: w for w in queue(store)}, {w.id: w for w in queue(store, judged_too=True)}
         self.maker, self.files = Maker(store, project, assessor(store, project, moment)), Files(store, project)
@@ -398,7 +399,9 @@ class _Taker:
 
     def take(self, rows: list[Any]) -> list[dict[str, Any]]:
         for number, row in enumerate(rows, 1):
-            if judge_reading.is_page(row):
+            if judge_across.is_across(row):
+                self._across(row)
+            elif judge_reading.is_page(row):
                 self._page(row)
             else:
                 self._single(number, row)
@@ -407,6 +410,28 @@ class _Taker:
             if self.book is not None:
                 self._follow()
         return self.told
+
+    def _across(self, row: Mapping[str, Any]) -> None:
+        """Which undecided statements contradict each other. All others of the package are settled with it."""
+        seen, name = self.package if isinstance(self.package, judge_across.Together) else None, row["package"]
+        package = judge_across.build(self.store, sources=seen.sources if seen else None, guarded=seen.guarded if seen else False)
+        if (package is None or package.name != name) and judge_across.known(self.store, name):
+            self.told.append(_told(ACROSS, "unchanged", "", ""))
+            return
+        try:
+            conflicts, refused_ = judge_across.read(row, package)
+        except InvalidInput as error:
+            self.told.append(_told(ACROSS, "refused", "", str(error)))
+            return
+        named = package.numbered()
+        apart = {o.id for x in conflicts for o in x.places}
+        again = {named[x].id for x, _ in refused_ if x in named} | ({o.id for o in package.shown} if any(x.startswith(judge_across.EVERY) for x, _ in refused_) else set())  # Nothing is settled that a refused entry may have been about.
+        rest = [o.id for o in package.shown if o.id in package.asked - apart - again]
+        Writer(self.store, self.project, self.moment, self.agent).across(package, conflicts, rest, self.every)
+        if rest:
+            self.told.append(_told(ACROSS, "stored", "", f"{len(rest)} compared with {len(package.shown) - 1} others, and nothing speaks against them"))
+        self.told += [_told(o.id, "stored", "conflict", "", name=q, page=ACROSS) for x in conflicts for q, o in zip(x.named, x.places)]
+        self.told += [_told(ACROSS, "refused", "", why, name=q, page=ACROSS) for q, why in refused_]
 
     def _single(self, number: int, row: Any) -> None:
         try:
@@ -565,6 +590,35 @@ class Writer:
             for ident in sorted(self.pages):
                 self._page(change, worker, ident)
 
+    def across(self, package: judge_across.Together, conflicts: list[judge_across.Conflict], rest: list[str], every: Mapping[str, Wait]) -> None:
+        """Each statement of a contradiction shows the others, for a person, because nobody can say from a rule which one is right."""
+        store, answers = self.store, []
+        by: dict[str, list[judge_across.Conflict]] = {}
+        for x in conflicts:
+            for o in x.places:
+                by.setdefault(o.id, []).append(x)
+        for ident, found in by.items():
+            wait = every[ident]
+            mine = [d for d in wait.decisions if d.basis == judged.BASIS and d.verdict in ("insufficient", "conflict")]
+            old = next((d for d in mine if d.verdict == "conflict"), None)
+            others = list(dict.fromkeys([*(((old.extra or {}).get(ACROSS) or {}).get("with", ()) if old else ()), *(o.id for x in found for o in x.places if o.id != ident)]))
+            others = [i for i in others if (o := store.find(i)) is not None and o.state != "removed"]
+            severity = min((x.severity for x in found), key=r.SEVERITIES.index)
+            proofs = tuple(Proof((page := page_of(o))[0], page[1], text, Hit(0, 0, text, ""), o.locator.line, o.locator.inside, False, i) for i in others for o in [store.get(i)] for text in [store.get(o.claim).text])
+            answers.append(Answer(replace(wait, decisions=mine), "conflict", " ".join(dict.fromkeys([*([old.reason] if old else []), *(x.reason for x in found)]))[:4000], proofs, severity=severity, cause=found[0].cause, across={"with": others, "package": package.name}))
+        with store.change(OPERATION, actor=self.agent, reason=f"{len(package.shown)} undecided statements compared by {self.agent}") as change:
+            plans = [(a, place, question) for a in answers for place, question in self._verdicts(a)]
+            named = [self._evidence(change, a, place, question) for a, place, question in plans]
+            worker = assessor(store, self.project, self.moment)
+            for (a, place, question), selectors in zip(plans, named):
+                self._decide(change, worker, a, place, question, selectors, False)
+            told = f"Compared with {len(package.shown) - 1} other undecided statements. Nothing speaks against it"
+            for ident in rest:
+                for d in every[ident].decisions if ident in every else ():
+                    if d.basis == judged.BASIS and d.verdict == "insufficient":
+                        extra = plain(d.extra)
+                        change.put(replace(d, rev=d.rev + 1, extra={**extra, "notes": [*extra.get("notes", ()), told], ACROSS: {"with": [], "package": package.name, "by": self.agent, "at": self.now}}))
+
     # Which statements an answer is about -------------------------------------------------------------------------
 
     def _verdicts(self, a: Answer) -> list[tuple[str, str]]:
@@ -611,7 +665,7 @@ class Writer:
                 selectors.append(r.Selector(id=r.make_id("selector", judged.METHOD, source, p.path, squash(p.quote), p.at), form="quote", quote=p.quote, at=view.document(p.path).where(p.hit.start, p.hit.end), **common))
         if a.verdict == "insufficient":  # Another version of what was read can hold the answer.
             selectors += [r.Selector(id=r.make_id("selector", judged.METHOD, r.named_id("source", s), path, "file"), rev=1, project=store.project, source=r.named_id("source", s), path=path, form="file") for s, path in a.looked]
-        if a.versions and not mark:  # The sentence itself is the one side. A page that lacks it is the other one, as a whole.
+        if (a.versions or a.across) and not mark:  # The sentence itself is the one side. A page that lacks it is the other one, as a whole.
             own = store.get(place)
             selectors.append(r.Selector(id=r.make_id("selector", "statement", place), rev=1, project=store.project, source=own.source, path=own.locator.path or own.path, form="statement", statement=place))
             for source, _, path in (x.partition("/") for x in a.lacks):
@@ -647,7 +701,7 @@ class Writer:
             before = {"says": a.wait.comparisons[0].relation if a.wait.comparisons else "nothing", "by": judged.RULES}
         page = item.occurrence.source
         owner = OWNERS[a.change] if a.change != "page" or store.get(page).role != "translation" else "translation"
-        extra = {"rules": before, "change": a.change, "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, "comparisons": [c.id for c in a.wait.comparisons], **({"versions": True} if a.versions else {}), **({"lacks": list(a.lacks)} if a.lacks else {}), **({"severity": a.severity} if a.severity else {}), **({"cause": a.cause} if a.cause else {}), **({"alarm": True} if alarm and verdict not in WRONG else {})}
+        extra = {"rules": before, "change": a.change, "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, "comparisons": [c.id for c in a.wait.comparisons], **({"versions": True} if a.versions else {}), **({ACROSS: a.across} if a.across else {}), **({"lacks": list(a.lacks)} if a.lacks else {}), **({"severity": a.severity} if a.severity else {}), **({"cause": a.cause} if a.cause else {}), **({"alarm": True} if alarm and verdict not in WRONG else {})}
         decision = r.Decision(id=decision_id(place, question), rev=prior.rev + 1 if prior else 1, project=store.project, occurrence=item.occurrence.ref, question=question, verdict=verdict, reason=a.reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE,
                               actor=self.agent, decided_at=self.now, evidence=tuple(dict.fromkeys(own)), citations=tuple(p.cited for p in a.proofs), breakdown=a.parts, supersedes=item.decision.supersedes if item.decision else None, dependency_key=item.key,
                               expires_at=item.ruling.expires_at if item.ruling else None, decision_owner=owner if verdict in WRONG else None, extra=extra)

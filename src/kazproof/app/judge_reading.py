@@ -78,7 +78,7 @@ def opened(book: Book, name: Any) -> tuple[Sheet, int]:
     return sheet, part
 
 
-def _names(value: Any) -> tuple[str, ...]:
+def names(value: Any) -> tuple[str, ...]:
     """`Q3`, or a list of them."""
     found = [value] if isinstance(value, str) else list(value) if isinstance(value, (list, tuple)) else []
     if not found or len(found) > MOST or any(not isinstance(x, str) or not re.fullmatch(r"\s*\[?[Qq]\d{1,6}\]?\s*", x) for x in found):
@@ -126,7 +126,7 @@ class Reader:
                         raise InvalidInput(f'an entry of {place} is an object with "q", "reason" and "proof"')
                     if not plain_ and not isinstance(row, Mapping):
                         raise InvalidInput("an entry is the number of a sentence or an object")
-                    names = _names(row if plain_ else row.get("q"))
+                    said = names(row if plain_ else row.get("q"))
                     body = {} if plain_ else {k: v for k, v in row.items() if k != "q"}
                     verdict = body.pop("verdict", None) if place == "wrong" else SAID[place]
                     if place == "wrong" and verdict not in WRONG:
@@ -137,8 +137,8 @@ class Reader:
                     known = [] if plain_ or not isinstance(row, Mapping) else [row.get("q")] if isinstance(row.get("q"), str) else row.get("q") or []
                     result.refused += [(x, str(error)) for x in known if isinstance(x, str) and x in named] or [(f"{place} {n}", str(error))]
                     continue
-                entry = Entry(names, verdict, body)
-                for name in names:
+                entry = Entry(said, verdict, body)
+                for name in said:
                     if name not in named:
                         result.refused.append((name, "this package has no such sentence"))
                     else:

@@ -116,6 +116,7 @@
  "judge.evidence": "Evidence",
  "judge.reason": "Reason of the AI",
  "judge.looked": "Where the AI looked",
+ "judge.notes": "Remarks",
  "judge.parts": "Parts of the sentence",
  "judge.change": "What has to change",
  "judge.change.page": "This page",

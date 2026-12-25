@@ -15,10 +15,10 @@ from ..evidence import judged
 from ..evidence.links import decisions
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import judge_answers, judge_package, judge_queue, judge_sheets, judge_texts, settings, upcoming
+from . import judge_across, judge_answers, judge_package, judge_queue, judge_sheets, judge_texts, settings, upcoming
 from .auditing import assessor, evaluate, evaluated
 from .following import last_evaluation
-from .judge_queue import MOST, SHOWN, counts_line
+from .judge_queue import ACROSS, MOST, SHOWN, counts_line
 from .outcome import Outcome, count, quoted
 from .workspace import made, open_store
 
@@ -99,11 +99,16 @@ def page(config: Path, *, kind: str | None = None, share: str | None = None, bri
         waiting = writer.pages(w for w in found if kind in (None, w.kind))
         here = [x for x in waiting if book.belongs(x, mine, of)]
         package = next((writer.write(book.sheet(x), part) for x in here for part in writer.ready(x)), None)
+        every = judge_across.build(store) if mine == 1 and kind in (None, ACROSS) and any(w.id == ACROSS for w in found) else None
         diagnostics, cut = upcoming.outdated(store, project, basis), list(maker.near.cut)
     left = judge_queue.counted(found)
     record = f"kazproof judge record {named} FILE --agent NAME"
-    if package is None:
-        lines = [f"Nothing waits in part {mine} of {of}. {count(len(waiting), 'page')} wait{'s' if len(waiting) == 1 else ''} in other parts" if waiting else _nothing(left, kind)]
+    if every is not None:
+        text = judge_across.told(every, **({"instructions": ""} if brief else {}))
+        result = {"on": True, "left": left, "after": 0 if every.whole else left["total"], "package": {"name": every.name, "page": "", "part": 1, "parts": 1, "files": {}, "questions": len(every.shown), "pages_left": 0, "complete": not every.others}, "text": text, "not_searched": [], "record": record}
+        lines = [f"The last question: which of these {len(every.shown)} undecided sentences contradict each other?", f"Write your answer into a file and run {record}", "", *text.split("\n")]
+    elif package is None:
+        lines = [f"Nothing waits in part {mine} of {of}. {count(len(waiting), 'page')} wait{'s' if len(waiting) == 1 else ''} in other parts" if waiting else f"Only the question about all undecided sentences is left. It belongs to part 1 of {of}" if mine > 1 and left["across"] else _nothing(left, kind)]
         result = {"on": True, "left": left, "after": left["total"], "package": None, "text": ""}
     else:
         look = [f"  {x['source']}  {x['role']}  {x['folder'] or 'not in a folder'}" for x in _folders(project, config.parent)] + [f"  A Word file, a PDF and the like: kazproof read {named} SOURCE PATH --json"]

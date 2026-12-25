@@ -420,7 +420,7 @@ def register(commands) -> None:
     cmd.add_argument("--brief", action="store_true", help="without the instructions, for an agent that has read them")
     cmd.add_argument("--items", action="store_true", help="for programs: one object for each question with everything beside it, instead of the page as one text")
     cmd.add_argument("--limit", type=int, metavar="N", help=f"for programs: questions of one package, at most {judging.MOST}. Default is {judging.SHOWN}")
-    cmd.add_argument("--kind", choices=judge_queue.KINDS, help="only this kind. contradiction: rules say it is wrong. pair: two texts differ. open: no rule could decide. unlinked: nothing was found that decides it. agreement: rules say it is right")
+    cmd.add_argument("--kind", choices=judge_queue.KINDS, help="only this kind. contradiction: rules say it is wrong. pair: two texts differ. open: no rule could decide. unlinked: nothing was found that decides it. agreement: rules say it is right. across: which undecided sentences contradict each other, after everything else")
     cmd = _add(group, "record", "check the answers of an agent and keep those that stand up to it. Repeating a file changes nothing",
                lambda a: judging.record(a.config, a.file, answers=a.answers, agent=a.agent, state_dir=a.state_dir))
     rest = cmd.add_argument("file", type=Path, nargs="?", help="file with the answer about the page as JSON, or with one object for each question. - reads the standard input")

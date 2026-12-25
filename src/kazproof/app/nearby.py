@@ -55,13 +55,13 @@ def _code(line: str) -> dict[str, float]:
     return {s: 1.0 for w in _PARTS.findall(line) if len(w) > 1 or w.isdigit() if (s := _stem(w.lower()))}
 
 
-def _numbers(text: str) -> set[str]:
+def numbers(text: str) -> set[str]:
     return {str(int(x)) for x in re.findall(r"\d+", text) if len(x) < 12}
 
 
 def _words(claim: r.Claim) -> dict[str, float]:
     found = {w: HEADED for label in claim.context for w in concepts(label, claim.language)[0]}
-    return found | {w: 1.0 for w in concepts(claim.text, claim.language)[0]} | {n: 0.6 for n in _numbers(claim.text)}
+    return found | {w: 1.0 for w in concepts(claim.text, claim.language)[0]} | {n: 0.6 for n in numbers(claim.text)}
 
 
 @dataclass
@@ -171,13 +171,13 @@ class Nearby:
             return []
         mine = self.on_page(source, path)
         at = next((n for n, (o, _) in enumerate(mine) if o.id == occurrence.id), 0) / max(1, len(mine) - 1)
-        words, numbers, result = concepts(claim.text, claim.language)[0], _numbers(claim.text), []
+        words, figures, result = concepts(claim.text, claim.language)[0], numbers(claim.text), []
         for page in versions:
             theirs = self.on_page(*page)
             scored = []
             for n, (item, other) in enumerate(theirs):
-                known, said = concepts(other.text, other.language)[0], _numbers(other.text)
-                same = 2 * len(words & known) / max(1, len(words) + len(known)) + (0.5 * len(numbers & said) / len(numbers | said) if numbers | said else 0)
+                known, said = concepts(other.text, other.language)[0], numbers(other.text)
+                same = 2 * len(words & known) / max(1, len(words) + len(known)) + (0.5 * len(figures & said) / len(figures | said) if figures | said else 0)
                 scored.append((same - 0.8 * abs(at - n / max(1, len(theirs) - 1)), -n, item, other))
             if scored and (best := max(scored, key=lambda x: x[:2]))[0] > -0.05:
                 result.append((best[2], best[3]))
@@ -187,7 +187,7 @@ class Nearby:
         """The best places for words of two languages, each with its language."""
         words: dict[str, float] = {}
         for text, tag in texts:
-            words |= {w: 1.0 for w in concepts(text, tag)[0]} | {n: 0.6 for n in _numbers(text)}
+            words |= {w: 1.0 for w in concepts(text, tag)[0]} | {n: 0.6 for n in numbers(text)}
         return self._best(words, ("", ""), most, set())
 
     # Answers -------------------------------------------------------------------------------------------------------

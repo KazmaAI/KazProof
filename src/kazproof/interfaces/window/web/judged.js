@@ -44,7 +44,8 @@ export function told(app, one) {
   const t = app.t, person = one.person;
   return [person ? el("div", {}, el("p", {}, words(person.by), ": ", person.reason ? el("span", { dir: "auto" }, person.reason) : null), muted(t("judge.person.said", { said: t(`judge.verdict.${one.verdict}`) }))) : null,
     facts([one.reason ? [t("judge.reason"), el("span", { dir: "auto" }, one.reason)] : null, WRONG.includes(one.verdict) && one.change ? [t("judge.change"), t(`judge.change.${one.change}`)] : null,
-      one.parts?.length ? [t("judge.parts"), el("ul", {}, one.parts.map((x) => el("li", { dir: "auto" }, x.verdict ? [answer(app, x.verdict), " "] : null, x.text)))] : null, one.looked?.length ? [t("judge.looked"), el("ul", {}, one.looked.map((x) => el("li", { dir: "auto" }, x)))] : null]),
+      one.parts?.length ? [t("judge.parts"), el("ul", {}, one.parts.map((x) => el("li", { dir: "auto" }, x.verdict ? [answer(app, x.verdict), " "] : null, x.text)))] : null, one.looked?.length ? [t("judge.looked"), el("ul", {}, one.looked.map((x) => el("li", { dir: "auto" }, x)))] : null,
+      one.notes?.length ? [t("judge.notes"), el("ul", {}, one.notes.map((x) => el("li", { dir: "auto" }, x)))] : null]),
     el("p", { class: "muted judge-rules" }, said(app, one.rules))];
 }
 // Everything that the AI said about one place, and what a person can do with it. `done` is called after a decision.

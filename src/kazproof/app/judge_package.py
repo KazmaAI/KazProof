@@ -12,7 +12,7 @@ from ..domain.errors import InvalidInput
 from ..domain.wire import canonical
 from ..extract.text import squash
 from . import judge_texts
-from .judge_queue import Maker, Wait, page_of
+from .judge_queue import ACROSS, Maker, Wait, page_of
 from .judge_sheets import PASSED, Asked, Book, File, Hung, Sheet, lines_of
 
 HINT = 260  # characters of a hint
@@ -87,7 +87,7 @@ class Writer:
 
     def pages(self, waits: Iterable[Wait]) -> list[str]:
         """Pages on which one of these questions waits, the gravest first."""
-        return list(dict.fromkeys(self.book.name(page_of(self.book.store.get(w.occurrence))) for w in waits))
+        return list(dict.fromkeys(self.book.name(page_of(self.book.store.get(w.occurrence))) for w in waits if w.id != ACROSS))
 
     def ready(self, name: str) -> list[int]:
         """The parts of a page in which something waits."""

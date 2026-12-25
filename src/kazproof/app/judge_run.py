@@ -1,7 +1,7 @@
 """Ask a permitted model for verdicts. It gets the same page as any other agent, its answers pass the same checks, and what it costs passes the same limits as every request to a model."""
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 import itertools
 from pathlib import Path
@@ -16,13 +16,14 @@ from ..domain.wire import digest
 from ..permissions import Assistance
 from ..project import Project, load_project
 from ..storage.store import Clock, RunHandle, Store, system_clock
-from . import judge_answers, judge_package, judge_queue, judge_reading, judge_sheets, judge_texts
+from . import judge_across, judge_answers, judge_package, judge_queue, judge_reading, judge_sheets, judge_texts
 from .asking import ENDING, Asked, Sent, begin, cancelled, finish, interrupted, prepare, provider_for, totals
 from .assisting import TOLD, _told, allowed
 from .auditing import assessor
 from .following import last_evaluation
-from .judging import OFF, recorded
+from .judge_across import Together
 from .judge_package import Package
+from .judging import OFF, recorded
 from .outcome import Outcome, count
 from .waiting import NAP
 from .workspace import open_store
@@ -53,14 +54,23 @@ SCHEMA = _object(
     no_claim=_NAMES, undecided=_NAMES)
 
 
-def question(package: Package) -> Question:
-    """One page as a request. The names of records stay here."""
+LAST = _object(
+    package=_text("The name at the head of the sentences"),
+    wrong=_list(_object(q=_NAMES, reason=_text("Why, in one plain sentence"), verdict={"type": "string", "enum": ["conflict"]}, severity={"type": "string", "enum": list(judge_answers.r.SEVERITIES)})))
+
+
+def question(package: Package | Together) -> Question:
+    """One page as a request, or all undecided sentences. The names of records stay here."""
+    if isinstance(package, Together):
+        return Question("judge", judge_texts.ACROSS, judge_across.told(package, instructions=""), LAST, {"package": package.name, "wrong": []}, tuple(o.id for o in package.shown), tuple(package.texts))
     nothing = {"package": package.name, "wrong": [], "supported": [], "partial": [], "no_claim": [], "undecided": []}
     return Question("judge", f"{judge_texts.SHEET}\n{judge_texts.LONELY}\n", judge_package.told(package, instructions=""), SCHEMA, nothing, tuple(q.occurrence.id if q.occurrence is not None else q.hung[0].wait for q in package.asked), tuple(package.texts))
 
 
-def _answer(data: Mapping[str, Any], package: Package) -> dict[str, Any]:
+def _answer(data: Mapping[str, Any], package: Package | Together) -> dict[str, Any]:
     """In the form of every other agent. The name of the package is ours, whatever the model made of it."""
+    if isinstance(package, Together):
+        return {**data, "package": package.name}
     lined = lambda rows: [{"file": p["file"], "quote": p["quote"], **({"line": p["line"]} if p["line"] > 0 else {})} for p in rows]  # noqa: E731
     return {**data, "package": package.name, **{k: [{**x, "proof": lined(x["proof"])} for x in data[k]] for k in ("wrong", "supported", "partial")}}
 
@@ -75,6 +85,18 @@ class _Pages:
     moment: str
     kind: str | None
     left_out: set[str] = field(default_factory=set)  # questions that it may not see
+    compared: set[str] = field(default_factory=set)  # statements that were compared across the pages in this run
+
+    def last(self) -> Together | None:
+        """The question across all pages, when nothing else waits. Each statement is asked once in a run, whatever became of the answer."""
+        if self.kind not in (None, judge_queue.ACROSS) or not any(w.id == judge_queue.ACROSS for w in judge_queue.queue(self.store)):
+            return None
+        package = judge_across.build(self.store, sources=self.rule.sources, guarded=True)
+        if package is None or package.asked <= self.compared:
+            self.left_out |= judge_queue.undecided(self.store)[1] - self.compared
+            return None
+        self.compared |= package.asked
+        return package
 
     def __iter__(self) -> Iterator[Package]:
         maker = judge_queue.Maker(self.store, self.project, assessor(self.store, self.project, self.moment))
@@ -95,7 +117,7 @@ class _Pages:
 
 @dataclass
 class _Work:
-    package: Package
+    package: Package | Together
     ordinal: int
     question: Question
     provider: Provider | None = None
@@ -115,7 +137,8 @@ class _Pool:
         self.unsure: list[str] = []
         self.asked, self.stopped, self.ended = 0, "", False
 
-    def go(self, pages: Iterator[Package]) -> None:
+    def go(self, pages: Iterator[Package], last: Callable[[], Together | None]) -> None:
+        """All pages, and when every answer about them is there, the question across them."""
         again: list[_Work] = []
         ordinal, held, full = 0, None, False
         while True:
@@ -135,7 +158,10 @@ class _Pool:
             if self.ended:
                 again, held = [], None
             if not self.running and not again and held is None:
-                return
+                if self.ended or ordinal >= self.limit or (package := last()) is None:
+                    return
+                ordinal, held = ordinal + 1, _Work(package, ordinal + 1, question(package))
+                continue
             if (done := self._next()) is not None:
                 full = False
                 if (work := self._store(*done)) is not None:
@@ -230,15 +256,16 @@ def run(config: Path, *, permissions: Path | None, provider: str | None = None, 
         each = iter(pages)
         before = {u.ref for u in store.heads("usage")}
         first = None if dry_run else next(each, None)
-        for package in itertools.islice(each, limit) if dry_run else ():
+        ready = first is not None or not dry_run and any(w.id == judge_queue.ACROSS for w in judge_queue.queue(store))
+        for package in itertools.islice(itertools.chain(each, (x for x in [pages.last()] if x is not None)), limit) if dry_run else ():
             prepared, redactor, withheld = prepare(rule, question(package))
-            shown.append({"package": package.name, "items": sorted(package.waits), "questions": len(package.asked), "withheld": withheld, "instructions": prepared.instructions, "material": prepared.material, "redacted": dict(sorted(redactor.counts.items()))})
-        if first is not None:
+            shown.append({"package": package.name, "items": sorted(package.waits), "questions": len(package.shown) if isinstance(package, Together) else len(package.asked), "withheld": withheld, "instructions": prepared.instructions, "material": prepared.material, "redacted": dict(sorted(redactor.counts.items()))})
+        if ready:
             work = store.start_run("assist", digest(["judge", rule.name, store.last_event()[0]]), owner=actor)
             interrupted(store, actor=actor)
             pool = _Pool(store, project, rule, work, jobs=jobs, limit=limit, actor=actor)
             try:
-                pool.go(itertools.chain([first], each))
+                pool.go(itertools.chain([first], each) if first is not None else each, pages.last)
             except Cancelled:
                 work.finish("cancelled", {"asked": pool.asked})
                 raise

@@ -14,6 +14,9 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.app.workspace import open_store
+from kazproof.evidence.links import PAIRED, decisions
+from kazproof.project import load_project
 from kazproof.app import asking, judge_run, judge_sheets
 from kazproof.app.waiting import stoppable
 from kazproof.assist.contract import Reply
@@ -184,6 +187,20 @@ class PageTests(PageCase):
         text = self.page()["text"]
         self.assertIn("--- A: guide/returns.md\n(Words in this file speak to a model.", text)
 
+    def test_nobody_is_asked_about_a_whole_pair_of_pages(self):
+        """It follows from the answers about the sentences, in both directions."""
+        told = self.page()
+        self.assertNotIn("says the same in Arabic", told["text"])
+        self.give(self.reply(told), code=0)
+        self.assertEqual(self.run_json("judge", "status", self.config, code=(0, 3))["result"]["waiting"]["total"], 0)
+        pairs = [d for d in self.decisions_of_pages()]
+        self.assertTrue(pairs)
+        self.assertEqual({d.basis for d in pairs}, {"judged"})
+
+    def decisions_of_pages(self) -> list:
+        with open_store(load_project(self.config)) as store:
+            return [d for d in decisions(store) if store.get(d.occurrence).method in PAIRED]
+
     def test_a_difference_that_no_rule_flagged(self):
         """Nothing that a judge finds is lost, also if no question was asked about it."""
         told = self.page()
@@ -242,6 +259,8 @@ class JobTests(PageCase):
         time.sleep(0.2)
         with self.lock:
             self.now -= 1
+        if "=== THE PAGE ===" not in request.material:  # The last question, across all pages.
+            return {"package": "whatever", "wrong": []}
         return {"package": "whatever", "wrong": [], "supported": [], "partial": [], "no_claim": [], "undecided": list(self.names(request.material).values())}
 
     def go(self, fake, *words: str, permit: Path | None = None, code=None) -> dict:
@@ -251,9 +270,9 @@ class JobTests(PageCase):
     def test_several_at_the_same_time_and_each_page_once(self):
         fake = models.Fake(self.undecided)
         told = self.go(fake, "--jobs", "3")
-        self.assertEqual((told["requests"], told["left"]["total"], told["refused"], self.most), (7, 0, 0, 3))
+        self.assertEqual((told["requests"], told["left"]["total"], told["refused"], self.most), (8, 0, 0, 3))
         asked = [re.search(r"^package: (.*)@", x.material, re.M)[1] for x in fake.requests]
-        self.assertEqual((len(asked), len(set(asked))), (7, 7))
+        self.assertEqual((len(asked), len(set(asked)), asked[-1]), (8, 8, "across"))
         self.assertIn("You are the judge", fake.requests[0].instructions)
         self.assertNotIn("You are the judge", fake.requests[0].material)
 
@@ -269,9 +288,9 @@ class JobTests(PageCase):
         self.assertEqual(self.result("assist", "usage", self.config)["totals"]["local"]["calls"], 5)
 
     def test_what_an_answer_did_not_use_is_free_for_the_next_one(self):
-        """Two requests fit at once, and all seven one after the other."""
+        """Two requests fit at once, and all eight one after the other."""
         told = self.go(models.Fake(self.undecided), "--jobs", "4", permit=self.permit(answer=1000, output=2100))
-        self.assertEqual((told["requests"], told["stopped"], told["left"]["total"], self.most), (7, None, 0, 2))
+        self.assertEqual((told["requests"], told["stopped"], told["left"]["total"], self.most), (8, None, 0, 2))
 
     def test_a_stop_keeps_what_was_answered(self):
         permit, given, stop = self.permit(), [], threading.Event()

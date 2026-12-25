@@ -21,12 +21,13 @@ from . import comparing, judge_texts, nearby, suggesting
 from .auditing import evaluated, exemption, waiting
 from .findings import WRONG
 
-KINDS = ("contradiction", "pair", "open", "unlinked", "agreement")  # the order in which the judge gets them
+KINDS = ("contradiction", "pair", "open", "unlinked", "agreement", "across")  # the order in which the judge gets them
 SHOWN, MOST = 15, 50
+ACROSS = "across"  # the ID of the question which undecided statements contradict each other, and in `extra` of a decision that this was asked
 AROUND = 3  # lines before and after a sentence
 PASSAGES, CLOSEST, ALONE = 8, 3, 5  # of one item, the closest places beside those that rules chose, and if they chose none
 LONGEST = 1500  # characters of one passage
-TOLD = {"contradiction": "said to be wrong by rules", "pair": "two texts that differ", "open": "not decided", "unlinked": "without evidence", "agreement": "said to be right by rules"}
+TOLD = {"contradiction": "said to be wrong by rules", "pair": "two texts that differ", "open": "not decided", "unlinked": "without evidence", "agreement": "said to be right by rules", "across": "about all undecided sentences together"}
 SAYS = {**dict.fromkeys(("conflict", "outdated"), "contradiction"), **dict.fromkeys(comparing.AGREES, "agreement")}  # what rules think of two statements
 PAIRS = {"disagreement": "pair", "missing": "missing", "extra": "missing", "order": "missing", "basis": "figure", "stale": "figure"}  # the question about a comparison without a document that governs
 
@@ -69,17 +70,51 @@ def compared(store: Store, place: r.Occurrence) -> tuple[tuple[str, str], tuple[
     return None
 
 
+def joined(pairs: Iterable[tuple[tuple[str, str], tuple[str, str]]]) -> dict[tuple[str, str], set[tuple[str, str]]]:
+    """Each page with all of its versions."""
+    groups: dict[tuple[str, str], set[tuple[str, str]]] = {}
+    for one, other in pairs:
+        whole = groups.get(one, {one}) | groups.get(other, {other})
+        groups.update(dict.fromkeys(whole, whole))
+    return groups
+
+
+def _settled(store: Store, current: Iterable[r.Decision]) -> set[str]:
+    """Statements about which a person has spoken: with a decision, or by confirming what a rule had found. After a correction, the judge looks at the new words."""
+    return {r.split_ref(d.occurrence)[0] for d in current if d.basis == "reviewed" or d.basis != judged.BASIS and d.verdict in WRONG and (found := store.find(r.make_id("finding", d.id))) is not None and found.status not in ("open", "awaiting_verification", "closed", "withdrawn")}
+
+
+def undecided(store: Store) -> tuple[dict[str, r.Occurrence], set[str]]:
+    """Statements about which the judge found nothing that decides them, also those that contradict each other, and those of them that nobody has compared with the others yet. Both are empty if they all stand on one page."""
+    found, fresh, busy, current = {}, set(), {i.partition("@")[0] for x in waiting(store).values() for p in x for i in p.items}, decisions(store)
+    settled = _settled(store, current)
+    for d in current:
+        done = (d.extra or {}).get(ACROSS)
+        if d.basis != judged.BASIS or d.verdict != "insufficient" and not (d.verdict == "conflict" and done) or d.id in busy:
+            continue
+        place = store.get(r.split_ref(d.occurrence)[0])
+        if place.id in settled:
+            continue
+        if place.state == "removed" or place.status != "resolved" or place.method in PAIRED:
+            continue
+        found[place.id] = place
+        if not done:
+            fresh.add(place.id)
+    if fresh:
+        groups = joined(x for o in store.heads("occurrence") if o.method in PAIRED and o.state != "removed" and (x := compared(store, o)) is not None)
+        if len({min(groups.get(page_of(o), {page_of(o)})) for o in found.values()}) < 2:
+            return {}, set()
+    return found, fresh
+
+
 def queue(store: Store, *, judged_too: bool = False) -> list[Wait]:
     """Everything that nobody but a rule or an earlier audit has looked at. What a person decided is never handed out. `judged_too` adds what the judge answered already, so that it can correct itself."""
     result: dict[str, Wait] = {}
     places = {o.id: o for o in store.heads("occurrence") if o.state != "removed"}
-    settled: set[str] = set()  # statements about which a person has spoken
     known: dict[str, set[str]] = defaultdict(set)  # statements with an answer, by who gave it
     packets = {i.partition("@")[0]: p.reason for found in waiting(store).values() for p in found for i in p.items if i.startswith("decision:")}
     current = decisions(store)
-    for d in current:
-        if d.basis == "reviewed" or d.basis != judged.BASIS and d.verdict in WRONG and (found := store.find(r.make_id("finding", d.id))) is not None and found.status not in ("open", "awaiting_verification", "closed", "withdrawn"):
-            settled.add(r.split_ref(d.occurrence)[0])  # Somebody decided about the statement, or confirmed what a rule had found. After a correction, the judge looks at the new words.
+    settled = _settled(store, current)
     for d in current:
         ident = r.split_ref(d.occurrence)[0]
         place = places.get(ident)
@@ -143,6 +178,8 @@ def queue(store: Store, *, judged_too: bool = False) -> list[Wait]:
         for w in [w for w in result.values() if w.asks == "page"]:
             if busy & {*(compared(store, places[w.occurrence]) or ())}:
                 del result[w.id]
+        if not result and (fresh := undecided(store)[1]):  # The last question of all, because a page alone cannot show that another one says something else.
+            return [Wait(ACROSS, "across", "across", min(fresh))]
     return sorted(result.values(), key=lambda w: w.order(places[w.occurrence]))
 
 
@@ -180,7 +217,7 @@ def next_lines(state: Mapping[str, Any]) -> list[str]:
 
 def package(store: Store, found: list[Wait], kind: str | None, limit: int) -> tuple[list[Wait], int]:
     """The page with the gravest piece, and the other places of the same cause. Second is how many more wait on that page."""
-    chosen = [w for w in found if kind in (None, w.kind)]
+    chosen = [w for w in found if kind in (None, w.kind) and w.id != ACROSS]
     if not chosen:
         return [], 0
     page = page_of(store.get(chosen[0].occurrence))
