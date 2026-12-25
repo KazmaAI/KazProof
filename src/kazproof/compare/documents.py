@@ -533,7 +533,7 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
     measured = {measure(f) for f in governing.values if f.unit} & {measure(f) for f in other.values if f.unit}
     counted = all(d.aspect in ("value", "rate") for state, d in found if state == "conflict")
     alike = not counted or measured or not mine or not theirs or score >= 0.8  # `The depot accepts 40 boats` and `A member can borrow 30 boats of the depot` count the same things, and still say something else.
-    beyond = theirs if valued else theirs | _conditioned(other, governing)
+    beyond = theirs | _conditioned(other, governing, inherited=bool(valued))
     if equal or governing.tag != other.tag and (valued or turned) and len(beyond & other.named) <= len(mine & governing.named):  # Words without a translation can be those that the other side has left over.
         beyond = set()
     if score < SURE and kinds & {"conflict", "unclear"} and not _same_thing(governing, other, ()):
@@ -567,9 +567,9 @@ def _left(one: Passage, other: Passage) -> set[str]:
     return {w for w in one.alone(other) if not w.startswith("unit:") and w not in placed} - one.light - counted
 
 
-def _conditioned(one: Passage, other: Passage) -> set[str]:
-    """What the conditions of a statement name and the other one does not."""
-    words = {w for phrase in (*one.conditions, *one.exceptions) for w in concepts(unvalued(phrase, one.tag), one.tag)[0]}
+def _conditioned(one: Passage, other: Passage, *, inherited: bool = False) -> set[str]:
+    """What the conditions of a statement name and the other one does not. `inherited` counts only those of the sentence before it, as in `For a fasting test, adults eat nothing for 10 hours. For children, 6 hours are enough.`"""
+    words = {w for phrase in (*one.conditions, *one.exceptions) if not inherited or squash(phrase) not in squash(one.text) for w in concepts(unvalued(phrase, one.tag), one.tag)[0]}
     return {w for w in words - other.words.keys() - other.around - one.light if not any(w in concepts(x, other.tag)[0] for x in (*other.conditions, *other.exceptions))}
 
 

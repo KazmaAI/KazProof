@@ -477,6 +477,8 @@ class ChoiceTests(unittest.TestCase):
         data = [one("We keep the data of an account for 60 days.")]
         self.assertNotIn(getattr(self.relation(data, "We keep each of them for 35 days."), "kind", "none"), ("conflict", "agrees"))
         self.assertEqual(self.relation(data, "We keep the data of an account for 35 days.").kind, "conflict")
+        cancel = [one("For children, the fee for a blood test in the laboratory is due 12 hours before the appointment.")]
+        self.assertNotEqual(getattr(self.relation(cancel, "For children, 6 hours are enough."), "kind", "none"), "conflict", "nobody knows what the 6 hours are for")
 
     def test_an_amount_for_another_period_is_no_agreement(self):
         found = self.relation(cells("Team", Per_month="$24", Per_year="$240"), "Team is $240 a year or $20 a month.")
