@@ -133,6 +133,11 @@ class CliTests(unittest.TestCase):
                 names(*wrong)
             self.assertEqual(caught.exception.code, 2)
             self.assertIn("unrecognized arguments", told.getvalue())
+        self.assertEqual(names("history", "p.toml", "--json", "3").number, 3)
+        with redirect_stderr(io.StringIO()) as told, self.assertRaises(SystemExit) as caught:
+            names("history", "p.toml", "--json", "3.5")
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("invalid int value: '3.5'", told.getvalue())
 
     def test_page_comparison_is_advisory(self):
         result = self.run_cli("compare", DEMO / "guide.md", DEMO / "guide.ar.md", "--json")

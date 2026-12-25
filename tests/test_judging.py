@@ -18,7 +18,7 @@ from kazproof.app import judge_run
 from kazproof.interfaces import agent
 from kazproof.project import load_project
 from kazproof.storage.store import Store
-from support import models
+from support import models, typeface
 from support.project import ProjectCase, rule_toml, source_toml
 
 RULES = """# Rules of the shop
@@ -275,7 +275,7 @@ class VerdictTests(JudgeCase):
 
     def test_every_report_says_it(self):
         self.wrong()
-        self.cli("report", self.config, *(x for f in ("html", "markdown", "xlsx", "json", "jsonl", "csv", "sarif", "pdf") for x in ("--format", f)), "--in", "en", "--in", "ar", code=(0, 1, 3))
+        self.cli("report", self.config, *(x for f in ("html", "markdown", "xlsx", "json", "jsonl", "csv", "sarif", "pdf") for x in ("--format", f)), *(x for path in typeface.save(self.base) for x in ("--font", path)), "--in", "en", "--in", "ar", code=(0, 1, 3))
         folder = self.base / "reports"
         read = lambda name: (folder / name).read_text(encoding="utf-8")  # noqa: E731
         for name in ("report.en.html", "report.en.md", "brief.en.md"):

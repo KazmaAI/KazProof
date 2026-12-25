@@ -611,7 +611,10 @@ class FolderTests(PageCase):
         self.assertEqual({x["path"]: x["documents"] for x in found["old"]}, {"Old versions": 2, "x/archive-2019": 1, "مسودات": 1, "الأرشيف": 1, "نسخ قديمة": 1, "Archive policy": 1, "ReturnsDrafts": 1, "not-in-force": 1, "سياسات غير سارية": 1,
                                                                            "retired": 1, "Work in progress": 1, "no longer valid": 1, "سياسات منسوخة": 1, "قيد المراجعة": 1, "لم تعد سارية": 1, "لوائح غير نهائية": 1})
         self.assertEqual((found["foreign"], found["unreadable"], found["documents"]), (3, ["note.rtf", "terms.doc", "x/list.xls"], 27))
-        self.assertEqual([x["path"] for x in starting.counted(self.docs, most=1)["old"]][:1], ["Archive policy"], "a folder that nobody had time to look into is asked about too")
+        for name in ("Archive policy/a.md", "Drafts/b.md"):
+            self.write(f"Company/Two/{name}", "x")
+        found = starting.counted(self.docs.parent / "Two", most=1)["old"]  # Which of the two comes first is up to the system.
+        self.assertEqual(([x["path"] for x in found], sorted(x["documents"] for x in found)), (["Archive policy", "Drafts"], [0, 1]), "a folder that nobody had time to look into is asked about too")
 
     def test_which_languages_the_names_tell(self):
         """The same names that a new project reads by. A folder that only looks like one, or holds no document, tells nothing."""
