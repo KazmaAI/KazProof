@@ -252,6 +252,7 @@ class MeaningTests(unittest.TestCase):
         self.assertEqual(analyse("Everyone except trial users can export.", "en").exceptions, ("except trial users",))
         self.assertEqual(analyse("Exports are free except support plans.", "en").exceptions, ("except support plans",))
         self.assertEqual(analyse("Whoever travels without a valid ticket pays 60 dinars.", "en").conditions, ("without a valid ticket",))
+        self.assertEqual([analyse(x, "en").conditions for x in ("Whoever smokes where it is forbidden pays 25 dinars.", "If you smoke where it is forbidden, you pay 40 dinars.")], [("where it is forbidden",), ("If you smoke", "where it is forbidden")])
         for text in ("Tell us if you take medicines that thin the blood.", "2.4 If a patient is more than 15 minutes late, somebody else is called."):
             self.assertRegex(analyse(text, "en").conditions[0], "blood|late", text)
 

@@ -1,6 +1,7 @@
 """Numbers with units, prices, dates and versions as stated in prose. Values are exact, positions are kept."""
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
@@ -339,6 +340,15 @@ def ordinals(text: str, tag: str) -> tuple[Ordinal, ...]:
 _PLACED = re.compile(r"(?<![\w.,])(\d{1,3})(?:st|nd|rd|th)(?!\w)")
 
 
+def _years(text: str, plain: str, places: Sequence[int], fact: Fact, pack: Language) -> Fact:
+    """The 12 of `children under 12` counts years, unless another thing is counted behind it."""
+    if fact.kind != "number" or fact.unit is not None or fact.per or not re.search(pack.age, plain[:bisect_left(places, fact.start)][-60:]):
+        return fact
+    after = _FOLLOWED.match(text, fact.end)
+    word = key(after[1]) if after else ""
+    return fact if word and pack.capital and not (word in pack.stop or pack.has(pack.verbs, word) or word in pack.auxiliaries) else replace(fact, unit="year")
+
+
 _AMONG = re.compile(r"(?:\bbetween|(?:^|\s)بين)\s+$", re.I)
 
 
@@ -372,7 +382,7 @@ def _aged(text: str, plain: str, places: Sequence[int], pack: Language) -> Itera
         for item in ordinals(text, pack.tag):
             before = folded(text[max(0, item.start - 20):item.start])[0]
             if re.search(pack.aged, before) and (item.value != 2 or not pack.word(pack.units, folded(text[item.start:item.end])[0])  or re.search(r"\w*سن\s+$", before)):
-                yield Fact("number", Decimal(item.value), None, item.start, item.end)
+                yield Fact("number", Decimal(item.value), "year", item.start, item.end)
 
 
 def facts(text: str, tag: str) -> list[Fact]:
@@ -517,7 +527,7 @@ def _facts(text: str, pack: Language) -> tuple[Fact, ...]:
     if pack.degrees and re.search(pack.degrees[1], plain):
         found = [replace(f, unit=pack.degrees[2], end=f.end + m.end()) if f.kind == "number" and f.unit is None and (m := re.match(pack.degrees[0], text[f.end:f.end + 20])) else f for f in found]
         found += [replace(f, operator=_comparator(text, f, pack)) for f in _warm(text, pack) if not any(x.start < f.end and f.start < x.end for x in found)]
-    found = _spans(text, sorted(found, key=lambda f: f.start))
+    found = _spans(text, sorted((_years(text, plain, places, f, pack) for f in found), key=lambda f: f.start))
     if re.search(pack.ending_soon, plain):  # Nobody can calculate when this ends, so its amounts may hold no more.
         found = [replace(f, ambiguous=True) if f.kind == "number" else f for f in found]
     return tuple(sorted((replace(f, side=side) if (side := _side(text, f, pack)) != ("", "") else f for f in found), key=lambda f: f.start))

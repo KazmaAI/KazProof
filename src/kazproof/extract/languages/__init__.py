@@ -170,6 +170,7 @@ class Language:
     countable: Callable[[str, int, str], bool] | None = None  # whether a folded word behind this number names what is counted, with the text behind it
     paired: Callable[[str], bool] | None = None  # whether a folded word means two of a thing
     aged: str = r"(?!)"  # ends right before an ordinal that is an age
+    age: str = r"(?!)"  # ends right before a number that is an age in years without a word for them, as in `children under 12`
     prefixes: tuple[str, ...] = ()  # attached particles that may precede a listed word
     comparators: tuple[tuple[str, str], ...] = ()
     postfix: frozenset[str] = frozenset()  # comparators that may also follow the value
@@ -184,6 +185,7 @@ class Language:
     conditions: str = r"(?!)"
     exceptions: str = r"(?!)"
     answer: str = r"(?!)"  # starts the main clause behind a condition without a comma
+    subjects: frozenset[str] = frozenset()  # words that can only be the subject of a clause of their own behind a condition, as in `where it is forbidden`
     names_thing: str = r"(?!)"  # those of both that only a thing follows and no clause with a verb of its own, as `except` and `without`
     separator: str = r"(?!)"  # what may stand between two assertions of one sentence
     contrast: str = r"(?!)"  # starts a second assertion even if neither has a verb

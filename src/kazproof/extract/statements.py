@@ -234,11 +234,15 @@ def _qualifiers(clause: _Clause) -> tuple[list[tuple[int, int, str]], int]:
             words = [(m.start(), folded(m[0])[0]) for m in _TOKEN.finditer(text, end, stop)]
             plain = [w for _, w in words]
             thing = re.fullmatch(pack.names_thing, folded(text[start:end])[0]) is not None
-            stop = next((at for i, (at, word) in enumerate(words) if i and (word in pack.auxiliaries or thing and _finite(plain, i, pack) and not re.search(pack.noun, f"{plain[i - 1]} {word} {(plain[i + 1:] or [''])[0]}"))), stop)
+            own = next((i for i, w in enumerate(plain) if w in pack.auxiliaries), -1) if plain[:1] and plain[0] in pack.subjects else -1  # `Where it is forbidden` has a verb of its own, and only the next one is the main verb.
+            thing |= own >= 0
+            stop = next((at for i, (at, word) in enumerate(words) if i > (own + 1 if own >= 0 else 0) and (word in pack.auxiliaries or thing and _finite(plain, i, pack) and not re.search(pack.noun, f"{plain[i - 1]} {word} {(plain[i + 1:] or [''])[0]}"))), stop)
         answer, (plain, places) = None, folded(text[end:stop])
         if kind == "condition" and (answer := next((m for m in re.finditer(pack.answer, plain) if plain[:m.start()].strip()), None)):
             stop = end + places[answer.start()]
         body = text[start:stop].rstrip(" .!;؛،,")
+        if pack.joint and not pack.prefixes:  # The word before another phrase, as in `as long as we are open and without an appointment`.
+            body = body.removesuffix(f" {pack.joint}")
         if len(body.split()) < 2:
             continue
         families = [{f.family for f in facts(x, pack.tag) if f.unit} for x in (text[:start], body)]

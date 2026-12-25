@@ -295,6 +295,13 @@ class QuantityTests(unittest.TestCase):
         self.assertEqual((convert(Decimal(8), "celsius", "fahrenheit"), convert(Decimal(32), "fahrenheit", "celsius"), convert(Decimal(1), "foot", "inch")), (Decimal("46.4"), 0, 12))
         self.assertEqual(facts("8 °C", "en")[0].base, facts("46.4 °F", "en")[0].base)
 
+    def test_an_age_counts_years(self):
+        for text, tag, value in (("Children under 12 pay less.", "en", "lt 12 year"), ("Children under 12 months pay less.", "en", "lt 12 month"), ("For children under 12, it costs 5 dinars.", "en", "lt 12 year eq 5 dinar"), ("Patients can have an account from the age of 16.", "en", "eq 16 year"), ("Anyone aged 65 pays less.", "en", "eq 65 year"),
+                                 ("Students are not older than 30.", "en", "le 30 year"), ("People over 40 kilograms wait.", "en", "gt 40 kilogram"), ("Orders over 50 wait.", "en", "gt 50 None"), ("Rooms for guests over 40 beds.", "en", "gt 40 None"),
+                                 ("الأطفال دون سن 12", "ar", "lt 12 year"), ("الأطفال دون سن الثانية عشرة", "ar", "lt 12 year"), ("الأطفال دون ١٢ عامًا", "ar", "lt 12 year"), ("ابتداءً من سن 16 عامًا", "ar", "eq 16 year")):
+            with self.subTest(text):
+                self.assertEqual(" ".join(f"{f.operator} {f.value} {f.unit}" for f in facts(text, tag)), value)
+
     def test_degrees_in_arabic_words(self):
         said = lambda text: [(str(f.value), f.unit, f.operator) for f in facts(text, "ar")]  # noqa: E731
         self.assertEqual(said("تُحفظ اللقاحات في حرارة لا تقل عن درجتين مئويتين ولا تزيد على ثماني درجات."), [("2", "celsius", "ge"), ("8", "celsius", "le")])
