@@ -383,7 +383,7 @@ reason = "Only for the support team"
 
 A difference in `kazproof translations --json` has `settles` if a document that decides was compared with one of the two passages and speaks of what differs: a sentence that names the page to correct. `kazproof review show --json` has the same for a finding between two languages in `deciding`: `original` and `version` are `fits`, `differs` or empty, `right` is `original`, `version`, `neither` or empty, and `governing` names the places that decide. `right` is only filled if both pages state what differs: each its own value, or each the opposite of the other. If one page only seems to lack a value, or if a word tells the difference, `right` is empty and the sentence says to look at both pages. A governing row with several values of the same kind decides nothing.
 
-A point of `translations` with `open` is a question. `opposed` is true if both texts say something about it, each the opposite. A point of the kind `added` has no `text`, because nothing stands in the original, and `shown` has the words of the version. These questions have a fixed form:
+A point of `translations` with `open` is a question. `opposed` is true if both texts say something about it, each the opposite. `part` tells several differences of the same two sentences apart, so each one is its own finding. A point of the kind `added` has no `text`, because nothing stands in the original, and `shown` has the words of the version. These questions have a fixed form:
 
 | Kind | Question |
 | --- | --- |

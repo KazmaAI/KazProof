@@ -214,6 +214,7 @@ EN = register(Language(
     later=(r"(?<!not )(?<!never )after|following|(?<!no )(?<!not )later than|(?:not|never) before|(?:no|not) earlier than", r"from|since|as of|not (?:until|till)|(?:starting|beginning)(?: on| at| from)?|effective(?: from)?"),
     reckoned=(r"before|prior to|ahead of", r"after|from|following|since"), beside=r"(?:the|on|at) ",
     zone=r"\b(?P<zone>GMT|UTC|CET|CEST|EST|EDT|CST|CDT|PST|PDT|BST|AST)\b|(?<=\w )(?P<place>[A-Z][a-z]+(?: [A-Z][a-z]+)?)(?: standard| local)? time\b", ending=r"(?:end|last day) of(?: the)?", opening=r"(?:start|beginning|first(?: day)?) of(?: the)?", aside=r"under|over|below|above|beyond",
+    nonstop=r"\b(?:(?:24|twenty-four) hours (?:a|per|every|each) day|24 ?/ ?7|a?round the clock|day and night)\b(?:,? (?:and )?(?:7|seven) days a week\b)?",
     midnight=r"midnight", noon=r"noon|midday", ratio=r"scale|ratio|aspect|odds",
     compound=((r"\u00b0\s?c|\u2103|degrees? (?:celsius|centigrade)", "celsius"), (r"\u00b0\s?f|\u2109|degrees? fahrenheit", "fahrenheit")), duals={"fortnight": "week"},
     numbered={w: n for n in ("""room ward line bus tram train flight gate floor level building block hall house apartment suite office desk counter window table locker aisle bay dock platform track terminal station route road exit door zone area

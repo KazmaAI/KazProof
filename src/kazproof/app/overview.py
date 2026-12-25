@@ -156,7 +156,7 @@ def _lines(result: Mapping[str, Any]) -> list[str]:
     if halted:
         lines.append(f"{halted['operation']} is under way since {halted['began']}" if halted["under_way"] else f"{halted['operation']} was begun {halted['began']} and stopped before its end. What it stored until then is kept")
     if result["begun"]:
-        lines += table([("waiting for a person", counts_line(waiting["kinds"]) or 0), *([("open findings", counts_line(waiting["severity"]))] if waiting["severity"] else []), *([("corrected, not verified", waiting["corrected"])] if waiting["corrected"] else []),
+        lines += table([("waiting for a person", counts_line(waiting["kinds"]) or 0), *([("open findings", counts_line(waiting["severity"]))] if waiting["severity"] else []), *([("corrected, not verified", waiting["corrected"])] if waiting["corrected"] else []), *([("no longer compared", waiting["uncompared"])] if waiting["uncompared"] else []),
                         *([("points in documents", counts_line(waiting["relations"]))] if waiting["relations"] else []), ("statements", result["statements"])])
     lines += [f"The pages in {x} are not compared with the same pages in {result['languages']['pairs'][0]['original']}. kazproof settings pairs shows which ones belong together" for x in pairs.not_compared(result["languages"])]
     if result["outdated"]:

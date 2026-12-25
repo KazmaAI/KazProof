@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from ..compare.matching import measure
+from ..compare.translated import shared
 from ..domain import records as r
 from ..domain.wire import plain
 from ..evidence.links import PAIRED, TRANSLATED
@@ -18,6 +19,7 @@ from .findings import WAITS
 
 FITS, DIFFERS = ("same", "agrees"), ("conflict", "outdated")
 KINDS = ("value", "meaning", "scope")  # differences that a statement of another document can settle. It says nothing about the name of a button or a link
+WHOLE = 0.65  # share of the words of a sentence that a rule has to have before it contradicts the sentence for certain
 MARK = "deciding"  # in `extra` of a finding, what the evaluation found out
 
 
@@ -80,6 +82,12 @@ def _several(store: Store, governing: Iterable[str], mine: tuple[str, str]) -> b
     return any(ruling[k] > max(1, n) for k, n in own.items())
 
 
+def _about(store: Store, pair: r.Comparison) -> bool:
+    """Whether what governs speaks of the same thing as the whole sentence, and not only of one word in it. `Team, per month: $24` says nothing about what an additional person costs."""
+    one, rule = (store.get(store.get(i).claim) for i in (pair.other, pair.governing))
+    return shared(one.text, one.language, rule.text, rule.language) >= WHOLE
+
+
 def _stated(point: Point, mine: tuple[str, str], theirs: tuple[str, str]) -> bool:
     """Whether both sides say for certain what differs: each its own value, or each the opposite of the other. A word that only one of them has proves less."""
     if point.kind != "value":
@@ -93,7 +101,7 @@ def _one(store: Store, point: Point, mine: tuple[str, str], theirs: tuple[str, s
 
     A statement can agree with what governs and still differ from the other language in something of which nothing governs, such as a second amount in the same sentence."""
     if against := [x.governing for x in pairs if x.relation in DIFFERS]:
-        if point.kind == "value" and _several(store, against, mine):
+        if point.kind == "value" and _several(store, against, mine) or not any(x.relation in DIFFERS and _about(store, x) for x in pairs):
             return "", []
         return "differs", against
     known = {x.governing for x in others if x.relation != "unclear"}

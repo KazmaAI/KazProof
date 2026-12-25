@@ -151,6 +151,7 @@ class Language:
     zone: str = r"(?!)"  # unfolded words that name the time zone of the times beside them, as `zone`
     ending: str = r"(?!)"  # right before a month of which only the last day is meant, as in `the end of January`
     opening: str = r"(?!)"  # the same for its first day
+    nonstop: str = r"(?!)"  # at every hour, with or without its 24 hours and seven days
     aside: str = r"(?!)"  # a bound that describes a group, as in `children under 12`, so that a denial of the verb leaves it as it is
     unrated: str = r"(?!)"  # words behind such a unit that make it a date, as in `in the last month`
     per: str = r"(?!)"  # between a measure and what it refers to, as in `requests per minute`

@@ -399,6 +399,29 @@ class SaidTests(unittest.TestCase):
                    ("Children who are younger than 12 need an adult.", "لا يجوز للأطفال الذين تقل أعمارهم عن 12 سنة السفر إلا برفقة شخص بالغ.", ""),
                    ("Use at least 20 characters.", "استخدم 20 حرفًا على الأكثر.", "High value: says at least 20 characters, the Arabic version says at most 20 characters"), ("You may add a message.", "يجب أن تضيف رسالة.", "High meaning: a possibility became a duty"))
 
+    def test_a_denial_beside_a_bound(self):
+        """A group of which something is denied keeps its bound, and the same rule can be said the other way round."""
+        self.check(("Nobody under 18 may enter.", "لا يُسمح بالدخول لمن هم دون 18 عامًا.", ""), ("Nobody under 18 may enter.", "يجب أن يكون عمرك 18 عامًا على الأقل.", ""), ("Nobody under 18 may enter.", "يُسمح بالدخول لمن هم دون 18 عامًا.", "High meaning: the denial is missing"),
+                   ("Files larger than 10 MB cannot be sent.", "لا يمكن إرسال ملفات أكبر من 10 ميغابايت.", ""), ("Files larger than 10 MB cannot be sent.", "يمكنك إرسال ملفات حتى 10 ميغابايت.", ""),
+                   ("Files larger than 10 MB cannot be sent.", "لا يمكن إرسال ملفات أقل من 10 ميغابايت.", "High value: says more than 10 megabytes, the Arabic version says less than 10 megabytes"), ("Files with more than 100 rows cannot be sent.", "لا يمكن إرسال ملفات فيها أكثر من 100 صف.", ""),
+                   ("The file must not be larger than 10 MB.", "يجب ألا يكون الملف أكبر من 10 ميغابايت.", ""), ("The file must not be larger than 10 MB.", "يجب أن يكون الملف أكبر من 10 ميغابايت.", "High value: says at most 10 megabytes, the Arabic version says more than 10 megabytes"),
+                   ("Dogs over 25 kilograms are not allowed.", "لا يُسمح بالكلاب التي يزيد وزنها على 25 كيلوغرامًا.", ""), ("Dogs over 25 kilograms are not allowed.", "لا يُسمح بالكلاب التي يقل وزنها عن 25 كيلوغرامًا.", "High value: says more than 25 kilograms, the Arabic version says less than 25 kilograms"),
+                   ("We never keep files for more than 30 days.", "نحتفظ بالملفات 30 يومًا على الأكثر.", ""), ("A parcel must not weigh less than 2 kilograms.", "يجب ألا يكون وزن الطرد أكثر من 2 كيلوغرام.", "High value: says at least 2 kilograms, the Arabic version says more than 2 kilograms"))
+
+    def test_the_latest_time_before_something(self):
+        self.check(("Cancel no later than 3 days before arrival.", "ألغِ الحجز قبل الوصول بثلاثة أيام على الأقل.", ""), ("Cancel no later than 3 days before arrival.", "ألغِ الحجز قبل الوصول بثلاثة أيام على الأكثر.", "High value: says at least 3 days, the Arabic version says at most 3 days"),
+                   ("Cancel at most 3 days before arrival.", "ألغِ الحجز قبل الوصول بثلاثة أيام على الأكثر.", ""), ("You cannot cancel within 5 days before arrival.", "يمكنك الإلغاء قبل الوصول بخمسة أيام على الأقل.", ""))
+
+    def test_two_ordinals_that_differ(self):
+        self.check(("You find it on the fifth floor.", "تجده في الطابق الثالث.", "open Medium value: “fifth”, “الثالث”"), ("You find it on the fifth floor.", "تجده في الطابق الخامس.", ""), ("First, open the box.", "افتح الصندوق.", ""), ("The first and the last page are blue.", "الصفحة الأولى والأخيرة زرقاوان.", ""))
+
+    def test_every_hour_of_the_day(self):
+        self.check(("It is open 24 hours a day.", "مفتوح على مدار الساعة.", ""), ("Our phone is answered 24/7.", "نرد على الهاتف على مدار الساعة طوال الأسبوع.", ""), ("It is open 24 hours a day and costs 5 dollars.", "مفتوح على مدار الساعة ويكلف 6 دولارات.", "High value: says 5 USD"),
+                   ("The file stays for 24 hours.", "يبقى الملف 20 ساعة.", "High value: says 24 hours, the Arabic version says 20 hours"))
+
+    def test_for_six_is_no_denial(self):
+        self.check(("Up to 6 people fit into the lift.", "يتسع المصعد لستة أشخاص على الأكثر.", ""), ("The card is valid for six years.", "البطاقة صالحة لست سنوات.", ""), ("Up to 6 people fit into the lift.", "يتسع المصعد لسبعة أشخاص على الأكثر.", "High value: says 6"), ("I am satisfied.", "لست راضيًا.", "open Medium meaning: a denial was added"))
+
     def test_a_date_that_can_be_read_in_two_ways(self):
         self.check(("The rota applies from 03/04/2026.", "يسري الجدول من ٤ مارس ٢٠٢٦.", "open Medium value: 2026-03-04 or 2026-04-03: “03/04/2026”"), ("The rota applies from 03/04/2026.", "يسري الجدول من ٥ مارس ٢٠٢٦.", "High value: 2026-03-05"),
                    ("The rota applies from 25/12/2026.", "يسري الجدول من ٢٤ ديسمبر ٢٠٢٦.", "High value: 2026-12-24"), ("The rota applies from 05/05/2026.", "يسري الجدول من ٥ مايو ٢٠٢٦.", ""),
@@ -470,6 +493,23 @@ class PlacedTests(unittest.TestCase):
             with self.subTest(kept):
                 self.assertEqual([x for x in self.one(f"You can delete files. {kept} They are kept for 30 days.\n", f"{first} {kept} {last}\n") if "untranslated" in x], [])
         self.assertEqual([x for x in self.one("The sign says: “You can leave at any time.”\n", "تقول اللافتة: “You can leave at any time.” أي يمكنك المغادرة في أي وقت.\n") if "untranslated" in x], [])
+
+    def test_figures_that_changed_places(self):
+        """Both pages have the same figures, but not at the same things."""
+        for english, arabic, wrong in (("Adults pay 9 dollars.\n\nChildren pay 4 dollars.\n", "يدفع البالغون 4 دولارات.\n\nيدفع الأطفال 9 دولارات.\n", 2), ("Adults pay 9 dollars.\n\nPlease bring change.\n\nChildren pay 4 dollars.\n", "يدفع البالغون 4 دولارات.\n\nأحضر معك فكة من فضلك.\n\nيدفع الأطفال 9 دولارات.\n", 2),
+                                       ("Adults pay 9 dollars.\n\nChildren pay 4 dollars.\n", "يدفع الأطفال 4 دولارات.\n\nيدفع البالغون 9 دولارات.\n", 0), ("- Monday: 8:00\n- Friday: 9:00\n", "- الاثنين: 9:00\n- الجمعة: 8:00\n", 2), ("- Monday: 8:00\n- Friday: 9:00\n", "- الجمعة: 9:00\n- الاثنين: 8:00\n", 0)):
+            with self.subTest(arabic):
+                self.assertEqual([x.partition(":")[0] for x in self.one(english, arabic)], ["High value"] * wrong)
+
+    def test_a_warning_stands_for_no_ordinary_passage(self):
+        found = self.one("# Oven\n\nPut the bread in the oven.\n\n> [!WARNING]\n> The door gets hot. Do not touch it.\n\nWait 20 minutes.\n", "# الفرن\n\nضع الخبز في الفرن.\n\nانتظر 20 دقيقة.\n")
+        self.assertEqual(found, ["High missing: The passage “The door gets hot. Do not touch it.” is missing in the Arabic version"])
+
+    def test_commands_and_whole_sentences_in_english(self):
+        around = "# Rules\n\nYou can delete files.\n\n{}\n", "# القواعد\n\nيمكنك حذف الملفات.\n\n{}\n"
+        for text, kept in (("- `files list --all`\n- `open file`\n- `delete`", 0), ("- Blue Harbour Hotel\n- North Star Ferries Ltd", 0), ("Please wash your hands before you eat.", 1)):
+            with self.subTest(text):
+                self.assertEqual(len(self.one(around[0].format(text), around[1].format(text))), kept)
 
     def test_a_page_without_text_is_not_compared(self):
         for docs in ({"en/a.md": EN, "ar/a.md": "\n"}, {"en/a.md": "<!-- nothing -->\n", "ar/a.md": AR}):

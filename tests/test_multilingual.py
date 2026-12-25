@@ -187,6 +187,7 @@ class AuditTests(TranslationCase):
         self.assertIn("1 finding no longer compared", self.cli("watch", self.config, code=None))
         self.assertEqual(self.run_json("status", self.config, code=None)["result"]["waiting"]["uncompared"], 1)
         self.assertEqual(self.run_json("review", "search", self.config, "--state", "uncompared", code=None)["result"]["found"], 1)
+        self.assertRegex(self.cli("status", self.config, code=None), r"no longer compared +1\n")
         self.describe()
         self.cli("watch", self.config, code=1)
         self.assertEqual(self.findings()["translation/value"][0], "open")
@@ -246,6 +247,17 @@ class AuditTests(TranslationCase):
         self.swap("docs/ar/delete.md", "انقر على **حفظ**", "انقر على **إغلاق**")
         self.cli("watch", self.config, code=1)
         self.assertEqual((self.verdicts()["ar/delete.md"], self.findings()["translation/label"][0]), ("contradicted", "open"), "a new difference is told")
+
+    def test_two_differences_in_one_sentence_are_two_findings(self):
+        self.write("docs/en/camp.md", "# Camp\n\nBreakfast is at 7:00 and dinner is at 19:00.\n")
+        self.write("docs/ar/camp.md", "# المخيم\n\nالفطور في 7:30 والعشاء في 20:00.\n")
+        self.cli("audit", self.config, code=1)
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            found = {f.title.rpartition("“")[2]: f.id for f in store.heads("finding") if "Breakfast" in f.title}
+        self.assertEqual(sorted(found), ["07:30”", "20:00”"])
+        self.assertIn("1 difference left", self.cli("review", "decide", self.config, found["07:30”"], "--verdict", "supported", "--reason", "The kitchen says so", "--actor", "Rana"))
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            self.assertEqual([store.get(found[x]).status for x in ("07:30”", "20:00”")], ["awaiting_verification", "open"])
 
     def test_other_answers_about_one_difference(self):
         self.swap("docs/ar/delete.md", "30", "14")
@@ -363,7 +375,7 @@ class SettledTests(ProjectCase):
                 self.cli("audit", self.config, "--no-snapshot", code=None)
                 with Store.open(load_project(self.config).state, readonly=True) as store:
                     found = [f for f in store.heads("finding") if f.type.startswith("translation/") and f.status == "open"]
-                self.assertEqual([f.suggested_fix for f in found], [told], [f.title for f in found])
+                self.assertEqual([f.suggested_fix for f in found], [told] * (2 if name == "both amounts differ" else 1), [f.title for f in found])  # Each difference is its own finding.
                 self.assertEqual("which decides" in self.cli("translations", self.config, "--no-snapshot", code=1), bool(told))
 
     def test_a_page_is_only_blamed_for_what_both_pages_state(self):
@@ -374,6 +386,7 @@ class SettledTests(ProjectCase):
                 ("both state it", "Records are kept for 30 days.", "Records are kept for 30 days.", "تُحفظ السجلات لمدة 14 يومًا.", "Correct docs/ar/a.md. docs/en/a.md says the same as rules/r.md:3, which decides."),
                 ("a restriction", "Only administrators can delete records.", "Only administrators can delete records.", "يمكن للمسؤولين حذف السجلات.", look),
                 ("a rule with two prices", "Extra seats cost 24 EUR or 40 EUR.", "Extra seats cost 4 EUR.", "تكلف المقاعد الإضافية 3 يورو.", ""),
+                ("a rule about something else", "The Team plan costs 24 dollars per month.", "In the Team plan every additional person costs 4 dollars per month.", "في باقة الفريق يكلف كل شخص إضافي 3 دولارات شهريًا.", ""),
                 ("a number in words", "A group has at most two leaders.", "A group has at most three leaders.", "للمجموعة قائدان على الأكثر.", None)):
             with self.subTest(name):
                 self.write("docs/en/a.md", f"# Page\n\n{english}\n")

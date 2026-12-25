@@ -1,6 +1,7 @@
 """What a comparison of whole pages found, and what that says about the statement that they agree."""
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
@@ -71,7 +72,10 @@ class Examined:
 
     def settle(self, name: str, path: str) -> None:
         """The gravest first, each one once and not more than anybody reads."""
-        self.points = sorted(dict.fromkeys(self.points), key=lambda p: (p.open, ORDER.index(p.severity), bool(p.view), p.line or 0))
+        self.points = list(dict.fromkeys(self.points))
+        several = Counter(key(p) for p in self.points)
+        self.points = [replace(p, part=p.told) if several[key(p)] > 1 and not p.cause else p for p in self.points]
+        self.points = sorted(self.points, key=lambda p: (p.open, ORDER.index(p.severity), bool(p.view), p.line or 0))
         if len(self.points) > LIMIT:
             rest = self.points[LIMIT:]
             self.points[LIMIT:] = [Point("more", rest[0].severity, name, f"{path} has {len(rest)} more differences", open=all(p.open for p in rest))]
@@ -116,7 +120,7 @@ def file_at(view: View, path: str) -> str:
 def key(point: Point) -> str:
     """Identity of a difference while the page around it changes."""
     text = point.shown if point.kind == "added" else point.text  # Nothing stands on the other side.
-    return digest([point.kind, point.view, point.cause, "" if point.cause and point.kind != "hidden" else tidy(text), tidy(point.shown)])
+    return digest([point.kind, point.view, point.cause, "" if point.cause and point.kind != "hidden" else tidy(text), tidy(point.shown), *([point.part] if point.part else [])])
 
 
 def written(point: Point) -> str:
