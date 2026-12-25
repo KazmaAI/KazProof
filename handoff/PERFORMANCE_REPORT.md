@@ -21,6 +21,20 @@ What makes the numbers less certain:
 
 The collections are made up. Nine of ten documents are internal rules, one of ten is a published page, and every fifth page exists in Arabic as well. The largest is the one that the quality checks propose: 50,000 internal documents and 5,000 published pages. **They are small documents,** with six rules and about 400 letters each, and they resemble each other much more than real ones. This makes finding the right rule harder and reading easier.
 
+## The judge in a large collection
+
+Measured on 25 December 2026 with an invented transport company: 5,600 pages in two languages, 42 pages of rules and 40,213 places that wait for the judge. Other programs ran at the same time.
+
+| Step | Seconds |
+| --- | ---: |
+| `compare`, the first time | 246 |
+| `audit`, the first time and again | 70 and 22 |
+| `judge next`, one page for an agent | 5 |
+| `judge status` | 6 |
+| Own time of `judge run` for each page, without the answer of the model | 0.23 |
+
+200 requests to `claude-opus-5-6` took 2,088,074 tokens in and 98,097 out and answered 1,550 places. The other 38,663 were not asked. A person who wants all of them judged in a collection of this size needs many requests, and the gravest come first.
+
 ## Time
 
 In seconds, for one command.

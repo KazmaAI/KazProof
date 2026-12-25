@@ -154,6 +154,23 @@ class ContentTests(ReleaseCase):
                 with self.assertRaisesRegex(release.Failure, "an address"):
                     release.private(self.folder, self.about)
 
+    def test_a_module_is_no_computer(self):
+        said = lambda name, text: list(release.disclosures(name, text, set()))  # noqa: E731
+        line = "from ..sources.local import settled\n"
+        self.assertEqual(said("a.whl/kazproof/app/viewing.py", line), [])
+        for name, text in (("a.whl/kazproof/app/viewing.py", "open('//sources.local/files')\n"), ("a.whl/kazproof/app/viewing.py", "from ..files.local import settled\n"), ("guides/README.md", line)):
+            self.assertEqual(len(said(name, text)), 1, text)
+
+    def test_nothing_private_in_this_checkout(self):
+        """The same look as at a finished release, so that nobody learns it only there."""
+        found, names, read = [], release.people(), 0
+        for path in sorted([*(ROOT / "src/kazproof").rglob("*"), *(ROOT / "docs").glob("*.md"), *ROOT.glob("README*.md")]):
+            if path.suffix in (".py", ".js", ".css", ".html", ".json", ".md", ".toml", ".txt", ".svg"):
+                read += 1
+                found += release.disclosures("release/" + path.relative_to(ROOT / "src" if path.is_relative_to(ROOT / "src") else ROOT.parent).as_posix(), path.read_text(encoding="utf-8"), names)
+        self.assertGreater(read, 200)
+        self.assertEqual(found, [])
+
     def test_a_name_is_a_whole_word(self):
         self.guides["docs/MORE.md"] = b"Robin Doering\n"
         release.private(self.folder, self.make())

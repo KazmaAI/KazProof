@@ -20,14 +20,16 @@ The checklist stands in [QUALITY](../docs/QUALITY.md#release-checklist).
 
 | System | Python | Tests, none failed | Checks of the release |
 | --- | --- | --- | --- |
-| Windows 11 | 3.15.2 | 3,552, 6 left out | All passed |
-| Windows 11 | 3.14.10 | 3,552, 8 left out | All passed |
-| Windows 11 | 3.13.18 | 3,552, 8 left out | All passed |
-| Ubuntu in WSL | 3.14.4 | 3,552, 223 left out | Not tried, this system has no pip |
-| Debian container without Git, fonts, browser and network | 3.12.16 | 3,542, 328 left out | All passed |
-| Debian container without Git, fonts, browser and network | 3.11.18 | 3,542, 329 left out | All passed |
+| Windows 11 | 3.15.2 | 4,335, 7 left out | All passed |
+| Windows 11 | 3.14.10 | 4,335, 9 left out | All passed |
+| Windows 11 | 3.13.18 | 4,335, 9 left out | All passed |
+| Ubuntu in WSL | 3.14.4 | 4,335, 306 left out | Not tried, this system has no pip |
+| Debian container without Git, fonts, browser and network | 3.12.16 | 4,325, 413 left out | All passed |
+| Debian container without Git, fonts, browser and network | 3.11.18 | 4,325, 414 left out | All passed |
 
 Tests are left out where the system lacks something they need, such as Git, a browser, an isolated container or the right to make links, and where they test what only Windows has. Each names its reason.
+
+With Python 3.14 the first run beside two others had one failure: the browser did not answer in time. The test then passed 24 times in a row, and all tests passed in a run without the others. The table shows that run. A run of the commit before had one failure of the same kind with Python 3.13, when Windows had no buffer space left for connections.
 
 macOS was never tried. Older versions than Python 3.11 are refused by the installer.
 
@@ -37,9 +39,9 @@ macOS was never tried. Older versions than Python 3.11 are refused by the instal
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `kazproof-0.1.0rc2-py3-none-any.whl` | 4,737,819 | `9193219aedd4e36d91b79cd142080c88b37b115c10ee17af99e2ffc8ca4ca066` |
-| `kazproof-0.1.0rc2-guides.zip` | 643,299 | `6421b3c33781b74861d98ce0e8b1adc64b985867850039029ea06457b228256f` |
-| `KazProof-Setup-0.1.0rc2.cmd` | 4,869,193 | `3270adeb8d84b4d14727da9286c84c8901be269df44df780c8c96853eb6aa91b` |
+| `kazproof-0.1.0rc3-py3-none-any.whl` | 6,212,732 | `52d4d09755e65da1f0c082781c61c4d533be0421b7919bbb69d768b490186ebd` |
+| `kazproof-0.1.0rc3-guides.zip` | 1,589,169 | `276f8b32f2ab83ec89d8b5cf1cd1e4531802319b38d5a54ba7e2c45177487c8e` |
+| `KazProof-Setup-0.1.0rc3.cmd` | 6,346,902 | `523084189eb0e29a59af823b005e8c0addfac5867a63d18438f5e059567e8447` |
 
 The files are not signed. `SHA256SUMS` finds damage and no forgery, so the digests have to reach the reader on another way than the files.
 
@@ -51,12 +53,12 @@ Each has a default that harms nobody if it is never decided.
 | --- | --- | --- | --- |
 | P01 | Under which license, name and channel may others get it? | A permissive license lets everybody use and change it, also in closed products. A copyleft license asks for changes in return. A source-available or commercial license keeps control and needs more care. Without a license nobody may use it. The name was not cleared, and no domain or package name was reserved. This needs legal advice that the builder cannot give | No license, private, the package refuses public indexes |
 | P02 | May the real archive be used for a trial? | A read-only copy outside of Git, after the independent audit. The result stays with the owner, and only a receipt without names comes into the repository | Invented data only |
-| P03 | May a real model be tried, with which data and how much money? | Never. Or with the 60 invented cases, which contain nothing private. Or with labelled real cases, which need two independent people first | No model, no cost. Assistance is off |
+| P03 | May a real model be tried, with which data and how much money? | Never. Or with the 60 invented cases, which contain nothing private. Or with labelled real cases, which need two independent people first | The owner decided for invented cases: the judge was measured with the owner's own plans of `claude` and `grok`. Real documents are open. A model is asked only after a person permitted it for the project |
 | P04 | Where may checks of changes, agents and connectors be installed? | Nowhere. Or in one repository that only advises. Limits that stop a change come later, after false alarms were counted | Examples only, nothing installed |
 | P05 | Should there ever be a service for many people? | It needs identities, separated tenants, quotas and somebody who operates it. Nothing of that exists | One person on one computer |
 | P06 | Which revision becomes public, and who can take it back? | Name the commit, the digests, the public samples, the contact for security reports and the person who decides about a withdrawal | Nothing becomes public |
 
-**Wishes of the owner that became S13.** A window for every step, a setup for Windows that also finds missing programs, and texts with which an agent installs KazProof and checks documents. D054 and D055 say how they were built. The window is a page that a small server on this computer shows to the own browser. There is still no service for several people.
+**Wishes of the owner that became S13.** A window for every step, a setup for Windows that also finds missing programs, and texts with which an agent installs KazProof and checks documents. D054 and D055 say how they were built. On 25 December 2026 the owner also asked for an AI agent as the judge, on in every project with a switch (D070), and for a way to use any agent with one sentence and without a provider inside KazProof (D072). The window is a page that a small server on this computer shows to the own browser. There is still no service for several people.
 
 ## How to go back
 
