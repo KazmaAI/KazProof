@@ -16,6 +16,7 @@ from ....app.workspace import open_store
 from ....domain.errors import InvalidInput, KazProofError
 from ....permissions import Permissions, load_permissions
 from ....project import Project, load_project
+from ....sources import naming
 from ....storage import database
 from .. import clouds
 from . import IDENT, PROJECT, Action, Context, name, option, words
@@ -196,16 +197,24 @@ def _look(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     found = starting.reached(path) if path.is_absolute() else None
     if not isinstance(found, Path):
         return {"path": str(path), "problem": found.kind if found else "relative"}
-    return {"path": str(found), "problem": "", "link": found != path, **starting.counted(found)}
+    return {"path": str(found), "problem": "", "link": found != path, "language": naming.language_of_folder(found.parts), **starting.counted(found)}
 
 
 # A new check ---------------------------------------------------------------------------------
 
 
+def _pairs(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Which documents belong together in two languages by their names. The person answers on the page, and the answer goes into the command that makes the project."""
+    folders = [[starting.Place(Path(x["path"]), x.get("language") or None) for x in given.get(part, ())] for part in ("documents", "deciding")]
+    if any(not x.path.is_absolute() for part in folders for x in part):
+        raise InvalidInput("name each folder with its whole path")
+    return starting.paired(*folders, given["languages"])
+
+
 FOLDERS = {"type": "array", "description": "folders that are only read, in the order in which they were chosen", "items": {
     "type": "object", "properties": {"path": words("whole path"), "language": words("language of everything in it, or empty if names of folders and files tell it")}, "additionalProperties": False, "required": ["path"]}}
 NEW = {"place": words("whole path of the folder in which the new one is made"), "name": words("name of the new folder"), "documents": FOLDERS, "deciding": FOLDERS,
-       "languages": {"type": "array", "description": "languages of the documents, the main one first", "items": words("tag such as en")}, "example": {"type": "boolean", "description": "fill it with the invented library"}}
+       "languages": {"type": "array", "description": "languages of the documents, the main one first", "items": words("tag such as en")}, "pairs": {"type": "string", "enum": ["yes", "no"], "description": "whether documents in two languages that belong together by their names are compared"}, "example": {"type": "boolean", "description": "fill it with the invented library"}}
 
 
 def _folders(given: Mapping[str, Any]) -> list[Path]:
@@ -233,7 +242,7 @@ def _command(context: Context, given: Mapping[str, Any], folder: Path, permissio
         return [*told, "--example"]
     for flag, part in (("--documents", "documents"), ("--decided-by", "deciding")):
         told += [option(flag, f"{x['language']}={x['path']}" if x.get("language") else x["path"]) for x in given.get(part, ())]
-    return [*told, *(option("--language", x) for x in given.get("languages", ())), *([option("--permissions", permissions)] if _folders(given) else [])]
+    return [*told, *(option("--language", x) for x in given.get("languages", ())), *([option("--pairs", given["pairs"])] if given.get("pairs") else []), *([option("--permissions", permissions)] if _folders(given) else [])]
 
 
 def _planned(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -305,6 +314,7 @@ ACTIONS = (
     Action("folders.list", "The folders in a folder, and the files that can be chosen. Nothing is read in them", {"path": words("whole path, or nothing for the own folder"), "show": {"type": "string", "enum": list(ENDINGS)}, "near": {"type": "boolean", "description": "begin in the nearest folder that is there"}}, _listed),
     Action("folders.look", "How many documents a folder holds, by the names of its files", {"path": words("whole path of the folder")}, _look, ("path",)),
     Action("folders.results", "A place for the results of a check, and whether a cloud service copies the one that was chosen", {"folders": {"type": "array", "description": "whole paths of the folders with documents", "items": words("whole path")}, "place": words("whole path that somebody chose")}, _results),
+    Action("folders.pairs", "Which documents in several languages belong together, by the names of their files", {k: NEW[k] for k in ("documents", "deciding", "languages")}, _pairs, ("documents", "languages")),
     Action("folders.permit", "Say where the sources outside of a project lie", {**IDENT, "folders": {"type": "array", "description": "folders with their sources", "items": {
         "type": "object", "properties": {"source": words("ID of the source"), "path": words("whole path")}, "additionalProperties": False, "required": ["source", "path"]}}}, _permit, ("project", "folders"), long=True),
     Action("import.try", "What an earlier audit would bring. Nothing is written", EARLIER, lambda context, given: _import(context, given, "--dry-run"), ("project", "archive"), long=True),

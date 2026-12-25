@@ -854,7 +854,7 @@ class SettingsPageTests(SettingsCase, WindowCase):
         with Browser(width=400) as page:
             for number, language in enumerate(("en", "ar")):
                 self.home.set(language=language)
-                for part in ("", "/words", "/sources", "/rules", "/limits", "/permissions", "/text"):
+                for part in ("", "/pairs", "/words", "/sources", "/rules", "/limits", "/permissions", "/text"):
                     with self.subTest(part, language=language):
                         page.open("about:blank")
                         self.go(page, part, first=True)

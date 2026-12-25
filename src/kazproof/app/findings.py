@@ -294,7 +294,7 @@ def _joined(store: Store, found: r.Finding | None, item: Assessment, name: str, 
         shows = item.decision.id
         common.update(title=first.told[:300], actual=first.told)
     method = item.occurrence.method
-    extra = {method: name, "difference": first.kind, "cause": first.cause, "severity": derived, "shows": shows, "members": dict(sorted(members.items())), **_kept(found)}
+    extra = {method: name, "difference": first.kind, "cause": first.cause, "severity": derived, "shows": shows, "members": dict(sorted(members.items())), **({"deciding": plain(found.extra)["deciding"]} if found and "deciding" in (found.extra or {}) else {}), **_kept(found)}
     if found is None:
         return r.Finding(id=_ident(item, name, first), rev=1, project=store.project, type=f"{TYPE[method]}/{first.kind}", severity=derived, owner=item.decision.decision_owner or TYPE[method],
                          impact=IMPACT[method].get(first.kind, IMPACT[method][""]), status="open", extra=extra, **common)

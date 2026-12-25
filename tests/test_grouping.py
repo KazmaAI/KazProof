@@ -185,7 +185,7 @@ class ReleaseTests(ReleaseCase):
     def test_pages_of_a_site_and_of_a_translation(self):
         self.assertEqual(self.proposed("the warning is hidden on small screens"), [("publication", 1, "Correct the site so that readers get what was written, publish it and capture it.")])
         found = self.proposed("the Arabic version is corrected and the site is not built again")
-        self.assertEqual(sorted(found), [("publication", 1, "Publish the site again and capture it."), ("translation", 1, "Correct the version, or confirm that both say the same.")])
+        self.assertEqual(sorted(found), [("publication", 1, "Publish the site again and capture it."), ("translation", 1, "Correct the page that is wrong, or confirm that both say the same.")])
 
     def test_one_change_that_no_translation_follows(self):
         """Two versions lack the same change. Each has its own finding, the event is one."""

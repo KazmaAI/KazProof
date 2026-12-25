@@ -111,8 +111,8 @@ async function list(root, app, query) {
   function none(evaluated, waiting, counts, standing, over) {
     if (!evaluated) return empty(t("review.never"), t("review.never.about"), to(t("review.overview"), `/project/${app.project}`));
     if (waiting || FILTERS.some((x) => chosen[x])) return empty(t("review.nofit"), t("review.nofit.about"), button(t("review.clear"), () => clear.click()));
-    const later = counts.state?.confirmed ?? 0, open = [["unlinked", standing?.unlinked], ["unproven", (standing?.verdicts?.insufficient ?? 0) + (standing?.verdicts?.partial ?? 0) - (standing?.undecided ?? 0)], ["unread", (standing?.unread_pages ?? 0) + (standing?.partial_pages ?? 0)], ["confirmed", later]].filter(([, n]) => n);
-    const lead = { unlinked: "evidence", unproven: "proof" };
+    const later = counts.state?.confirmed ?? 0, open = [["agreeing", standing?.agreeing], ["unlinked", standing?.unlinked], ["unproven", (standing?.verdicts?.insufficient ?? 0) + (standing?.verdicts?.partial ?? 0) - (standing?.undecided ?? 0)], ["unread", (standing?.unread_pages ?? 0) + (standing?.partial_pages ?? 0)], ["confirmed", later]].filter(([, n]) => n);
+    const lead = { agreeing: "agrees", unlinked: "evidence", unproven: "proof" };
     return el("div", {}, over ? settled() : empty(t("review.none"), t("review.none.about"), to(t("review.overview"), `/project/${app.project}`), later ? to(t("review.tocorrect"), `/project/${app.project}/correct`) : null),
       open.length ? [head(t("review.open")), facts(open.map(([name, n]) => [lead[name] ? to(t(`review.open.${name}`), lackAt(app, { lack: lead[name] })) : t(`review.open.${name}`), app.number(n)]))] : null);
   }
@@ -166,7 +166,7 @@ async function piece(root, app, ident, chosen, kept = null) {
     now.owner ? el("span", { class: "muted" }, t("review.owner", { owner: t(`review.owner.${now.owner}`) })) : null, now.question ? el("span", { class: "muted" }, t("review.question", { question: t(`review.question.${now.question}`) })) : null);
 
   const { node: decide, ending, keys, take } = decision(root, app, now, { chosen, at, before, after, again, outdated: isOutdated(answer) });
-  root.replaceChildren(...[way, heading, tags, ...news(app, now, chosen, kept), ...stale(app, answer, again), text(why(app, now, whole)), sides(app, now, whole), differences(app, now, whole), ...places(app, now, chosen), stated ? evidence(app, now, { ...KIT, again, chosen, draft: kept?.draft ?? "" }) : beside(app, now), ...suggestions(app, now),
+  root.replaceChildren(...[way, heading, tags, ...news(app, now, chosen, kept), ...stale(app, answer, again), text(why(app, now, whole)), sides(app, now, whole), deciding(app, now), differences(app, now, whole), ...places(app, now, chosen), stated ? evidence(app, now, { ...KIT, again, chosen, draft: kept?.draft ?? "" }) : beside(app, now), ...suggestions(app, now),
     decide, explained(app, now), past(app, now), numbers(app, now, others), keys, ending].filter(Boolean));
   if (now.answers.includes(kept?.name)) take(kept.name, kept.values);
 }
@@ -207,7 +207,16 @@ function sides(app, now, whole) {
   const point = whole && now.points.length === 1 && !bare(now.points[0]) ? now.points[0] : null, shown = now.sides.filter((x) => x.role !== "aside");
   return el("div", { class: "review-sides" }, shown.map((x, n) => side(app, now, point && n < 2 ? { ...x, form: "statement", text: n ? point.written : point.shown, line: n ? point.line : point.shown_line, pieces: null } : x)), alone(now) ? before(app, now) : shown.length < 2 && now.kind !== "comparison" && now.kind !== "unclassified" ? el("p", { class: "muted" }, app.t("review.noevidence")) : null);
 }
+// Which of two languages is right. Only a document that decides can tell, and it is named.
+function deciding(app, now) {
+  const t = app.t, found = now.deciding;
+  if (!found || now.state === "closed") return null;
+  if (!found.governing.length) return found.asked ? muted(t("review.right.unknown")) : null; // Nobody asks which page is right if one of them is missing.
+  const right = { original: 1, version: 0 }[found.right], wrong = now.sides[right === undefined ? -1 : 1 - right];
+  return el("div", { class: "review-right" }, text([state(right === undefined ? "warn" : "ok", t(`review.right.${right === undefined ? found.right || "look" : "one"}`)), " ", path(found.governing[0])]), wrong ? text([t("review.right.correct"), " ", path(wrong.place)]) : null);
+}
 const exact = (place) => known(place) && / (?:page|slide) \d+ \S|\.xml|; /.test(place); // The words leave a part of it out.
+const fits = (now, one) => (now.deciding ? now.deciding[one.role === "statement" ? "version" : "original"] : "");
 const part = (now, role) => (now.sides[0].form !== "page" ? role : { statement: "page", evidence: "pair" }[role] ?? role); // A page is no statement.
 function side(app, now, one) {
   const t = app.t, much = one.strength, marks = (one.pieces ?? []).filter((x) => x.marked).map((x) => gaps(x.text));
@@ -215,8 +224,8 @@ function side(app, now, one) {
   const body = one.form === "page" ? null : one.text || one.value !== undefined && one.value !== null
     ? el("blockquote", one.language ? { lang: one.language } : {}, around(one.before), one.text ? el("p", { class: one.form === "value" ? "review-said review-code" : "review-said", dir: one.form === "value" ? "ltr" : "auto" }, one.pieces?.length ? one.pieces.map((x) => (x.marked ? el("mark", {}, gaps(x.text)) : gaps(x.text))) : gaps(one.text)) : null, around(one.after))
     : muted(t(one.read && !["resolved", "moved"].includes(one.read) ? "review.lost" : "review.notext"));
-  return el("figure", { class: "review-side", data: { role: one.role } }, el("figcaption", {}, el("strong", {}, t(`review.side.${part(now, one.role)}`)), " ", path(one.place, one.line ? t("review.line", { line: app.number(one.line) }) : null)),
-    row(much.approval === "unstated" ? null : tag(t(`review.approval.${much.approval}`), much.approval === "approved" ? "good" : "medium"), ["archived", "draft"].includes(one.state) ? tag(t(`review.paper.${one.state}`), "medium") : null, one.found === "missing" ? tag(t("review.notfound"), "high") : null, one.ended ? tag(t(one.ended > now.evaluated ? "review.ends" : "review.ended", { date: one.ended.slice(0, 10) }), "medium") : null),
+  return el("figure", { class: "review-side", data: { role: one.role } }, el("figcaption", {}, el("strong", {}, now.deciding && one.language ? t("review.side.in", { language: tongue(app, one.language) }) : t(`review.side.${part(now, one.role)}`)), " ", path(one.place, one.line ? t("review.line", { line: app.number(one.line) }) : null)),
+    row(["fits", "differs"].includes(fits(now, one)) ? tag(t(`review.right.${fits(now, one)}`), fits(now, one) === "fits" ? "good" : "high") : null, much.approval === "unstated" ? null : tag(t(`review.approval.${much.approval}`), much.approval === "approved" ? "good" : "medium"), ["archived", "draft"].includes(one.state) ? tag(t(`review.paper.${one.state}`), "medium") : null, one.found === "missing" ? tag(t("review.notfound"), "high") : null, one.ended ? tag(t(one.ended > now.evaluated ? "review.ends" : "review.ended", { date: one.ended.slice(0, 10) }), "medium") : null),
     body, one.complete === false ? muted(t("review.shortened")) : null, marks.length ? el("p", { class: "review-marked" }, t("review.marked"), " ", marks.slice(0, 8).map((x, n) => [n ? " · " : "", words(x)])) : null,
     facts([exact(one.place) ? [t("review.exact"), el("code", { dir: "ltr", class: "review-place" }, one.place)] : null, one.key ? [t("review.setting"), el("span", {}, el("code", { dir: "ltr" }, one.key), one.value === null || one.value === undefined ? null : [" = ", el("code", { dir: "ltr" }, one.value)])] : null, one.heading?.length ? [t("review.section"), words(one.heading.join(" › "))] : null, one.language ? [t("review.language"), tongue(app, one.language)] : null, much.owner ? [t("review.ownedby"), words(much.owner)] : null,
       much.from ? [t("review.from"), much.from.slice(0, 10)] : null, much.until ? [t("review.to"), much.until.slice(0, 10)] : null, Object.keys(much.holds_for ?? {}).length ? [t("review.holdsfor"), words(Object.entries(much.holds_for).map(([k, v]) => `${k}: ${[v].flat().join(", ")}`).join(" · "))] : null,

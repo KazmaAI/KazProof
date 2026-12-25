@@ -14,14 +14,14 @@ const SAID = [
 // Why a state cannot be called settled, as the program says it.
 const OPEN = {
   "findings that are not closed": "findings", "statements that are contradicted or in conflict": "wrong", "statements without a full decision": "partial", "imported decisions that were not verified here": "imported", "decisions that expired": "expired",
-  "statements without evidence": "unlinked", "statements that nobody classified": "unclassified", "statements without an exact place": "place", "evidence that could not be located": "evidence", "changes that wait for a review": "recheck",
+  "statements without evidence": "unlinked", "statements that agree with a document that decides, not confirmed": "agrees", "statements that nobody classified": "unclassified", "statements without an exact place": "place", "evidence that could not be located": "evidence", "changes that wait for a review": "recheck",
   "differences, figures or dates in documents that nobody reviewed": "differences", "pages with an incomplete review": "pages", "pages that nobody reviewed": "unread", "files of an unknown format that nobody looked at, save them in another one or leave them out with exclude": "format",
   "public names that no document describes": "names", "programs or registries that were not read completely": "programs", "sources without a snapshot": "uncaptured", "sources that could not be read when they were last asked for": "unreachable", "sources with gaps": "gaps",
   "published sites whose last capture is too old": "old", "no statement was decided": "nothing"
 };
 const DID = ["init", "sources", "snapshot", "extract", "inventory", "link", "pair", "compare", "claims", "audit", "anchor", "watch", "lapse", "review", "classify", "evidence", "accept", "dismiss", "triage", "withdraw", "remove", "group", "fix", "verify", "control", "example", "assist", "trial", "import", "baseline", "promote", "rollback"];
 const KINDS = ["source", "snapshot", "artifact", "region", "coverage", "claim", "occurrence", "selector", "binding", "evidence", "receipt", "decision", "finding", "comparison", "cause", "remediation", "baseline", "packet", "usage", "proposal"];
-const QUESTIONS = ["recheck", "undecided", "insufficient", "partial", "comparison", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty"];
+const QUESTIONS = ["recheck", "undecided", "insufficient", "partial", "comparison", "agrees", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty"];
 const RUNS = { completed: "ok", running: "warn", staged: "warn", failed: "error", cancelled: "off", abandoned: "off" };
 const PAGE = 20;
 

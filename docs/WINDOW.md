@@ -107,8 +107,10 @@ Now you have a state on which two people agreed. When a document has changed, ch
 ### Go on with your own documents
 
 - Text, web pages, PDF, Word, Excel and PowerPoint files can be read. [What KazProof reads in them](FILES.md) says more.
-- Two languages. Tick both at **Languages of the documents**. Put Arabic documents into a folder with the name `ar`, or give a file a name such as `page.ar.docx`. Then list your own names for things in **Settings** under **Words in several languages**. KazProof does not know them, and it finds more pairs with them.
-- The check stays incomplete. This is usual, and the page **Overview** names the reasons. One of them is **Statements without evidence**. Nobody has confirmed yet what these statements rest on, so KazProof does not count them as right. Choose this line, open a statement and choose **Name the evidence**. Then choose the file and the place that shows it. The page says what the next check makes of it.
+- Two languages. Tick both at **Languages of the documents**. KazProof knows the language by a folder such as `ar` or `Arabic`, or by a name such as `page.ar.docx`. The next step, **Documents in two languages**, shows which documents belong together by their names, how many have no counterpart, and some examples. Say whether that is right. Only after **Yes, compare each pair** each pair is compared, sentence by sentence. Without it a difference between two languages can stay unseen, and the page **Overview** says so. You can change the answer in **Settings** under **Documents in two languages**.
+- Two languages in two folders. Add both folders, and say at **Language of each folder** which language each one holds. A folder with a name such as `Arabic` is chosen already.
+- Your own names for things. List them in **Settings** under **Words in several languages**. KazProof does not know them, and it finds more sentences that belong together with them.
+- The check stays incomplete. This is usual, and the page **Overview** names the reasons. One of them is **Statements without evidence**. No document that decides speaks of them, and nobody named evidence. So KazProof does not count them as right. Choose this line, open a statement and choose **Name the evidence**. Then choose the file and the place that shows it. The page says what the next check makes of it. Another line counts what you can settle at once, under **Agree with a document that decides**. Read the list, and choose **Confirm all of them** if both sides speak of the same thing.
 - You want to approve although something is open. Choose **Approved provisionally**, a last day and a reason. The approval then says what was open.
 - Another day. Some rules begin or end on a date. KazProof judges for the day on which you made the project. On a later day, tick **Judge the documents for today** before you choose **Check now**.
 
@@ -122,7 +124,7 @@ The first three are always there. The next eight belong to the open project.
 
 ### New check
 
-**New check** leads through the five steps of [the first check](#choose-the-documents). It writes a new folder for the results and a permission to read your folders. Your documents stay as they are.
+**New check** leads through the steps of [the first check](#choose-the-documents). With two languages there is one more. It writes a new folder for the results and a permission to read your folders. Your documents stay as they are.
 
 ### Work with an agent
 
@@ -138,7 +140,7 @@ The first three are always there. The next eight belong to the open project.
 
 ### Review
 
-**Review** shows what waits for a decision, one piece after the other. You confirm a finding, choose **Postpone** or choose **Accept for a time**. **Other decisions** and **Not possible now** show the rest, with the reasons. Each decision needs a reason and stays in the history. After the last one, **Check and show corrections** begins the check that takes your decisions into account, and leads to what has to change. Under **Show or change the evidence** you see what a statement rests on, name more or remove it. Your documents stay as they are.
+**Review** shows what waits for a decision, one piece after the other. You confirm a finding, choose **Postpone** or choose **Accept for a time**. If two languages of one document differ, neither of them is wrong by itself. If a document that decides speaks of it, the page names that document and the page to correct. **Other decisions** and **Not possible now** show the rest, with the reasons. Each decision needs a reason and stays in the history. After the last one, **Check and show corrections** begins the check that takes your decisions into account, and leads to what has to change. Under **Show or change the evidence** you see what a statement rests on, name more or remove it. Your documents stay as they are.
 
 ### Corrections
 
@@ -158,7 +160,7 @@ The first three are always there. The next eight belong to the open project.
 
 ### Settings
 
-**Settings** says what is read, which documents decide, in which languages, and what the project may do. KazProof reads a changed file as a test before it saves it, and it keeps the version before under **Earlier versions**. [Formats](FORMATS.md#project-file-schema-1) explains every entry.
+**Settings** says what is read, which documents decide, in which languages, which documents belong together in two languages, and what the project may do. KazProof reads a changed file as a test before it saves it, and it keeps the version before under **Earlier versions**. [Formats](FORMATS.md#project-file-schema-1) explains every entry.
 
 ### Outside of a project
 

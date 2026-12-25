@@ -65,7 +65,7 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 | `revision` | Branch, tag or commit of a `git` source. Only committed content is read | `HEAD` |
 | `max_file_bytes` | Larger files become a gap | 20 MiB |
 | `address`, `start`, `max_pages`, `max_age_days` | Only for the kind `live`, see [below](#published-sites-and-permissions) | |
-| `language`, `locales` | Language of the source, and patterns per language, such as `{ ar = ["**/ar/**"] }`. If nothing names the language of a page and most of its letters belong to another script, the page has a gap `language` | first project language |
+| `language`, `locales` | Language of the source, and patterns per language, such as `{ ar = ["**/ar/**"] }`. If nothing names the language of a page and most of its letters belong to another script, the page has a gap `language`. For Arabic it needs at least 20 letters, because Latin names stand in Arabic texts too. A page without a single letter of its language or of the Latin script has it always, however short it is | first project language |
 | `scope`, `effective_from`, `effective_to` | Applicability inherited by everything in the source | unknown |
 | `approval`, `owner`, `readers` | Approval state, responsible person or team, and the people and groups who may read it, see [results for others](#results-for-others) | unstated, none, everybody |
 | `scopes`, `accept_hidden`, `relist_days`, `max_age_days` | Only for the kind `feed`, see [below](#connected-systems) | |
@@ -369,13 +369,19 @@ reason = "Only for the support team"
 | `versions` | The source with the versions | the same source |
 | `original` | Language of the originals | first project language |
 | `languages` | Languages that need a version | all others of the project |
-| `pages`, `catalogs` | Tables with `from` and `to`, at least one of both keys. `{lang}` is a language, `{page}` a path with any number of folders, every other name one part of a path. Both sides use the same names. The first line that fits decides. A catalog that holds the original texts itself, such as XLIFF or gettext, only needs `to` | required |
-| `names` | How paths write a language, such as `pt-BR = "br"` | the language itself |
+| `pages`, `catalogs` | Tables with `from` and `to`, at least one of both keys. `{lang}` is a language, `{page}` a path with any number of folders, every other name one part of a path. Both sides use the same names. They may be the same path if `versions` is a source of its own, such as `{page}.md` in a folder for each language. The first line that fits decides, unless only a later one leads to a file that exists. A page that is read in another language of the project is no original. A catalog that holds the original texts itself, such as XLIFF or gettext, only needs `to` | required |
+| `names` | How paths write a language, such as `pt-BR = "br"` or `ar = "Arabic"` | the language itself |
 | `fallback` | Language that readers get if a page or the texts of the program are missing, such as `fr = "en"` | none, so a missing page is a gap |
 | `labels` | Tables with `source` and `path`, the catalogs of the program that the pages describe. Names of folders from `from` can be used in the path, so that each edition is compared with its own release | none |
 | `variables` | Expressions and what the generator puts in their place | none |
 | `base`, `content` | The same as for [sites](#sites), for versions that are captured web pages | `/`, the main element |
 | `review` | `true` if no version counts as proven before a person has confirmed it | `false` |
+
+`translations = []` says that no page is the version of another one. Without the key nobody has said anything, and `audit` and `status` tell which languages are not compared.
+
+`kazproof settings pairs CONFIG --json` returns `now` (what the file covers), `found` (what the names tell besides, or null) and `first` (the language that would have to be the main one for the names to fit). `now` and `found` have `languages`, one row for each further language with `originals`, `pages`, `paired`, `without`, `alone`, and examples in `lacking` and `extra`, and `rows`, one for each entry and language with `examples`. `found` also has the entries in `translations`, and in `edits` the changes as `settings change --edit` takes them. With `--edit` a change is only measured: `tried` has the same fields, and its `edits` also hold the patterns that let a source read the versions in their language. `kazproof new --json` has the same under `pairs`.
+
+A difference in `kazproof translations --json` has `settles` if a document that decides was compared with one of the two passages and speaks of what differs: a sentence that names the page to correct. `kazproof review show --json` has the same for a finding between two languages in `deciding`: `original` and `version` are `fits`, `differs` or empty, `right` is `original`, `version`, `neither` or empty, and `governing` names the places that decide.
 
 `[[translations.exceptions]]` has an `id`, a `reason` and at least one of `headings`, `texts` and `kinds`. `pages` and `languages` limit it further. The kinds are the last part of the type of a finding, such as `section` in `translation/section`. An exception that covers nothing is reported.
 
@@ -445,6 +451,7 @@ Results that rest on an earlier capture of a site have `not_read` with its sourc
 | `since` | Files and points that came, changed or went between the two checks |
 | `files`, `unread`, `listed` | Files by state, how many were not read or only in part, and the first of them with the reason |
 | `never_read` | Sources from which no statement was taken |
+| `languages` | Whether pages in several languages are compared with each other: `declared`, `apart` for `translations = []`, and in `pairs` one row for each further language with `originals`, `pages`, `paired`, `without` and `alone`. `null` if the pages are in one language |
 | `outdated` | What was decided or changed since the last check |
 | `now` | With `--now`: files that differ from the last capture, and sources that were not asked |
 | `next` | The next step: `add`, `check`, `continue`, `wait`, `review`, `correct`, `documents` or `report` |
@@ -549,6 +556,8 @@ A claim is identified by its text, context and scope. The same sentence under an
 A page with a `document_id`, `doc_id` or `policy_id` is a controlled document. So is one with an `id` and a date or `supersedes`. Its `version` then counts its editions and says nothing about a version of the product. A later edition in the same source ends the earlier one on its effective date, or at once if neither names a date. Statements of the earlier edition carry that date in `ended`.
 
 Statements of a source with the role `obligation` are evidence for others. They are listed and compared. Those that name a command or option are also checked against the product, as [duties](AUDIT.md#duties-of-the-product). The others need no evidence. Neither do statements on archived pages, drafts and earlier editions. `standing.set_aside` counts those.
+
+The others without an answer are counted by what is known of them. `standing.unlinked` counts statements that nobody named evidence for and that no document that decides was found to speak of. `agreeing` counts those that say the same as a document that decides. They wait for somebody who confirms that both speak of the same thing, with `kazproof review accept --relation same --relation agrees`. `differing` counts those that differ from it, and each of them is one of the `comparisons` too. All three keep a check incomplete. `kazproof statements --lacking evidence` and `--lacking agrees` list the first two, the second one with the statement that decides in `agrees_with`. If somebody confirmed it after the last check, `agrees_with.confirmed` is true, and `confirmed` counts those in the whole list. One answer for many leaves out a statement from which another document that decides differs.
 
 ## Commands and options in code
 
@@ -1000,7 +1009,8 @@ The workspace keeps the content of a correction as one file, `kazproof-fix` sche
 | `recheck` | Evidence of a reviewed or imported answer changed |
 | `undecided`, `insufficient`, `partial` | No rule can decide it, evidence is missing, or only a part was compared |
 | `comparison` | A difference between documents waits for an answer |
-| `unlinked`, `unclassified` | Nobody named evidence for a statement, or said what it is |
+| `agrees` | A document that decides says the same as a statement, and nobody confirmed that both speak of the same thing |
+| `unlinked`, `unclassified` | Nobody named evidence for a statement and no document that decides was found to speak of it, or nobody said what it is |
 | `place`, `evidence` | A statement or a piece of evidence cannot be located |
 | `undocumented`, `unread` | A public name without a statement, or a part of a source that could not be examined. With the `detail` `never_read` no statement of the whole source is known. This is only told if nothing was examined at all, because the report would be empty and incomplete without a reason |
 | `gap` | A source or file that was not captured, or a capture that is too old |

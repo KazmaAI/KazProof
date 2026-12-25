@@ -19,11 +19,12 @@ from ..project import Project, load_project
 from ..sources.manifest import READ
 from ..sources.select import first
 from ..storage.store import Change, Clock, Store, system_clock
-from . import comparing, extracting, linking, pairing, surface
+from . import comparing, extracting, linking, pairing, settling, surface
 from .capture import completeness, current_view, dated, latest_snapshot, source_record, take, view_of
 from .findings import WAITS, findings_for, lapse, regressed
 from .following import Captures, evaluated, looked, silent
 from .outcome import GAPS, Outcome, count, table, unread_line
+from .pairs import captured, not_compared
 from .policy import moment_of, policy_digest, rule_wire
 from .tracing import title
 from .waiting import stopped
@@ -162,6 +163,10 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
             write(store, change, items, run.id, start + 1, pending)
             rows += [reporter.settle(row) for row in changed] if reporter else []
             run.advance(start + len(batch), {**basis, "assessed": total, "rows": rows})
+    if weighed := settling.changes(store):  # A document that decides can settle which of two languages is right, also if neither page changed.
+        with store.change(operation, actor=actor, reason="What decides between two languages") as change:
+            for finding in weighed:
+                keep(store, change, finding)
     # The inputs are kept with the result, so a later run can tell which of them changed. So is the place in the history, to tell what is new since.
     run.finish("completed", {**basis, "assessed": total, "rows": rows, "places": len(idents), "event": store.last_event()[0], **(noted or {})})
     return store.run(run.id)
@@ -242,6 +247,7 @@ def standing(store: Store, basis: Mapping[str, Any] | None = None) -> dict[str, 
         verdicts[decision.verdict] += 1
         rests[decision.basis] += 1
     needless = exemption(store, judged.get("moment"))
+    beside = comparing.beside(store)
     places: Counter[str] = Counter()
     linked: Counter[str] = Counter()
     ruling = {s.id for s in store.heads("source") if s.role == "obligation"}
@@ -250,7 +256,7 @@ def standing(store: Store, basis: Mapping[str, Any] | None = None) -> dict[str, 
     for occurrence in store.heads("occurrence"):
         if occurrence.state != "removed" and occurrence.id not in shown_:
             places[occurrence.status] += 1
-            linked["decided" if occurrence.id in decided else needless(occurrence) or "unlinked"] += 1
+            linked["decided" if occurrence.id in decided else needless(occurrence) or stands(beside, occurrence.id)] += 1
         duties += occurrence.state == "current" and occurrence.source in ruling and occurrence.id not in decided and r.split_ref(occurrence.claim)[0] in demands
     found = list(store.heads("finding"))
     findings = Counter(f.status for f in found)
@@ -262,7 +268,7 @@ def standing(store: Store, basis: Mapping[str, Any] | None = None) -> dict[str, 
     sort = lambda c: dict(sorted(c.items()))  # noqa: E731
     pairs = Counter(c.relation for c in comparing.work(store))
     shown = surface.recorded(store)
-    return {"verdicts": sort(verdicts), **{k: sort(v) for k, v in whole.items()}, "comparisons": sort(pairs), "basis": sort(rests), "occurrences": sort(places), "unlinked": linked["unlinked"], "set_aside": linked["set aside"],
+    return {"verdicts": sort(verdicts), **{k: sort(v) for k, v in whole.items()}, "comparisons": sort(pairs), "basis": sort(rests), "occurrences": sort(places), "unlinked": linked["unlinked"], "agreeing": linked["agrees"], "differing": linked["differs"], "set_aside": linked["set aside"],
             "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
             "undecided": undecided, "unclassified": len(unclassified(store, decided)), "duties": duties,
             "undocumented": sum(len((c.extra or {}).get(surface.GAP, ())) for c in shown), "unread": sum(bool(c.inaccessible) for c in shown),
@@ -283,24 +289,30 @@ def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]
     return why
 
 
-LACKING = ("evidence", "proof")
+def stands(beside: Mapping[str, r.Comparison], ident: str) -> str:
+    """How a statement without an answer stands to the documents that decide: agrees, differs, or unlinked if none of them was found to say something about it."""
+    return "unlinked" if (pair := beside.get(ident)) is None else "agrees" if pair.relation in comparing.AGREES else "differs"
+
+
+LACKING = ("evidence", "proof", "agrees")
 
 
 def lacks(store: Store, what: str) -> set[str]:
-    """The statements that keep a check incomplete, as `standing` counts them. Without `evidence`: they need some, and the last check had no answer for them.
-    Without `proof`: their evidence was compared and does not show enough, or a person said so."""
+    """The statements that keep a check incomplete, as `standing` counts them. Without `evidence`: they need some, and nobody named any and no document that decides was found to speak of them.
+    `agrees`: a document that decides says the same, and nobody confirmed it. Without `proof`: their evidence was compared and does not show enough, or a person said so."""
     current = [d for d in decisions(store) if store.get(r.split_ref(d.occurrence)[0]).method not in PAIRED]
     if what == "proof":
         return {r.split_ref(d.occurrence)[0] for d in current if d.verdict in ("insufficient", "partial") and d.method != "unjudged"}
     needless, decided = exemption(store, (evaluated(store) or {}).get("moment")), {r.split_ref(d.occurrence)[0] for d in current}
-    return {o.id for o in store.heads("occurrence") if o.state != "removed" and o.method not in PAIRED and o.id not in decided and not needless(o)}
+    beside, wanted = comparing.beside(store), "agrees" if what == "agrees" else "unlinked"
+    return {o.id for o in store.heads("occurrence") if o.state != "removed" and o.method not in PAIRED and o.id not in decided and not needless(o) and stands(beside, o.id) == wanted}
 
 
 def reach(state: dict[str, Any], captures: str) -> Literal["complete", "waiting", "partial"]:
     """How far a check came. This is the only place that decides it, for every command, page, report and format. `captures` is what `completeness` says about the sources.
     `partial`: something required is unknown, unresolved or waits for a reviewer, or there was nothing that could have been examined. `waiting`: every question in the scope has an answer, but there are documents that nobody has read, so nobody may call it complete.
     A command ends without a gap then, because only the statements that somebody named and the documents that were read are its scope. `watch` and the check of a change ask something else in `Seen`: whether what they compare was there."""
-    open_ = bool(not examined(state) or any(state[k].get(v) for k in ("verdicts", *WHOLE) for v in ("insufficient", "partial")) or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"] or state["unread_pages"] or state["partial_pages"]
+    open_ = bool(not examined(state) or any(state[k].get(v) for k in ("verdicts", *WHOLE) for v in ("insufficient", "partial")) or state["unlinked"] or state["agreeing"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"] or state["unread_pages"] or state["partial_pages"]
                 or any(n for k, n in state["occurrences"].items() if k != "resolved")
                 or any(n for k, n in state["evidence"].items() if k not in ("resolved", "moved")))
     return "partial" if open_ or captures != "complete" else "waiting" if state["waiting_pages"] else "complete"
@@ -333,7 +345,7 @@ READING = {"unread_pages": "that could not be read", "partial_pages": "read in p
 
 def summary_line(state: dict[str, Any]) -> str:
     verdicts = {k: n - (state["undecided"] if k == "insufficient" else 0) for k, n in state["verdicts"].items()}
-    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + [f"{count(n, noun)} {told[k]}" for name, (noun, told) in WHOLE.items() for k, n in state[name].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else [])
+    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + [f"{count(n, noun)} {told[k]}" for name, (noun, told) in WHOLE.items() for k, n in state[name].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else []) + ([f"{state['agreeing']} agreeing with a document that decides"] if state["agreeing"] else [])
     return ", ".join([*parts, f"{count(state['review'] + state['undecided'], 'statement')} waiting for a person", count(open_findings(state), "open finding") + (f" ({_owners(state)})" if open_findings(state) else ""),
                       *([count(sum(state["comparisons"].values()), "point") + " to review in documents"] if state["comparisons"] else []),
                       *([count(state["undocumented"], "public name") + " in no document"] if state["undocumented"] else []),
@@ -370,10 +382,11 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         read, links, public, shown, pairs, run = reevaluate(store, project, moment, actor=actor)
         state, never = standing(store), never_read(store, [s.id for s in project.sources])
         silent = extracting.unread(store, read, extracting.extracted(store))
+        views = {s.id: view for s in project.sources if (view := current_view(store, r.named_id("source", s.id))) is not None}
     gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + silent + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
     partial = reach(state, completeness(reports)) == "partial"
     opened = open_findings(state)
-    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" if opened else 0), ("not linked", state["unlinked"]),
+    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" if opened else 0), ("not linked", state["unlinked"]), *([("agree, not confirmed", state["agreeing"])] if state["agreeing"] else []),
                                                ("statements waiting for a person", state["review"] + state["undecided"]),
                                                *([("points to review in documents", f"{sum(state['comparisons'].values())}  ({', '.join(f'{k} {n}' for k, n in state['comparisons'].items())})")] if state["comparisons"] else []),
                                                *([("statements that nobody classified", state["unclassified"])] if state["unclassified"] else []),
@@ -384,10 +397,14 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     if links.new:
         lines.append(f"Linked {count(links.new, 'statement')} to command lines in the code")
+    if state["agreeing"]:
+        lines.append("Statements that agree with a document that decides wait for somebody who confirms it. Use kazproof review accept with --relation same --relation agrees")
     if state["undocumented"]:
         lines.append("Use kazproof inventory to see the public names that no document describes")
     told = list(dict.fromkeys(unread_line(g, "Incomplete" if partial else "Note") for g in gaps))
     lines += told[:GAPS] + ([f"{len(told) - GAPS} more gaps in --json"] if len(told) > GAPS else [])
+    if apart := not_compared(captured(project, views)):
+        lines.append(f"The pages in {' and '.join(apart)} are not compared with the same pages in {project.languages[0]}. kazproof settings pairs shows which ones belong together")
     if partial:
         lines.append("Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim." if examined(state) else "Incomplete.")
     return dated(Outcome("audit", {"moment": moment, "state": state, "never_read": never, "gaps": gaps}, lines, "findings" if opened else "ok",

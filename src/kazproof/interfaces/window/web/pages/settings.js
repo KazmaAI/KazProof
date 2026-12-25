@@ -1,5 +1,6 @@
 // The settings of a project, for people who do not know the form of its file. The program checks every change before it is written, and nothing here knows its rules.
-const TABS = ["words", "sources", "rules", "limits", "permissions", "text"];
+import { layouts, told as pairsOf } from "../pairs.js";
+const TABS = ["pairs", "words", "sources", "rules", "limits", "permissions", "text"];
 const ROLES = ["publication", "obligation", "behavior", "translation", "measurement"], SEVERITIES = ["Critical", "High", "Medium", "Low"];
 const MEGA = 1024 * 1024;
 const drafts = new Map(), saved = new Map(); // what was typed and not saved, and what the last saving said, by project and part
@@ -89,6 +90,51 @@ const words = {
   },
 };
 
+// Documents in two languages. What the names tell comes from the program, and so do all numbers.
+const SEVERAL = ["publication", "translation", "behavior"]; // roles that can have versions
+const pairRow = (x) => ({ old: x.id, id: x.id, source: x.source, versions: x.versions && x.versions !== x.source ? x.versions : "", pages: (x.pages ?? []).map((w) => ({ ...w })), names: { ...(x.names ?? {}) }, absent: Boolean(x.fallback), fallback: x.fallback ?? null, more: ["catalogs", "labels", "exceptions", "variables", "original", "languages", "review", "base", "content"].some((k) => k in x) });
+const named_ = (x) => Object.fromEntries(Object.entries(x.names).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
+const ways = (x) => x.pages.map((w) => ({ from: w.from.trim(), to: w.to.trim() }));
+const readers = (data, x) => (x.absent ? x.fallback ?? Object.fromEntries(data.languages.slice(1).map((l) => [l, data.languages[0]])) : null); // Without a version, people read the main language.
+const some = (value) => (value && Object.keys(value).length ? value : null);
+const pairs = {
+  read: (data) => (data.translations ?? []).map(pairRow),
+  changes: (data, first, rows) => [...(data.translations && !data.translations.length && rows.length ? [{ at: "translations", remove: true }] : []), ...rowChanges("translations", first, rows, (at, was, now) => [
+    ...set(`${at}.source`, was.source, now.source), ...set(`${at}.versions`, was.versions || null, now.versions || null), ...(same(ways(was), ways(now)) ? [] : [now.pages.length ? { at: `${at}.pages`, to: ways(now) } : { at: `${at}.pages`, remove: true }]),
+    ...set(`${at}.names`, some(named_(was)), some(named_(now))), ...set(`${at}.fallback`, some(readers(data, was)), some(readers(data, now)))],
+  (x) => ({ source: x.source, ...(x.versions ? { versions: x.versions } : {}), pages: ways(x), ...(some(named_(x)) ? { names: named_(x) } : {}), ...(some(readers(data, x)) ? { fallback: readers(data, x) } : {}) }))],
+  // The program adds what a source needs to read these documents in their language. What it refuses is told by the saving itself.
+  whole: async (app, edits) => { try { return (await app.ask("settings.pairs", { project: app.project, edits: JSON.stringify(edits) })).tried.edits; } catch { return edits; } },
+  missing: (app, rows) => rows.some((x) => !x.pages.length && !x.more || x.pages.some((w) => !w.from.trim() || !w.to.trim())) ? app.t("reports.set.pairs.empty") : "",
+  draw(app, data, rows, touched, draw, file, act) {
+    const { el, button, card, link, muted, primary, state } = app.parts, says = (name, values) => app.t(`reports.set.pairs.${name}`, values);
+    if (data.languages.length < 2) return [el("p", {}, says("why")), el("p", {}, state("warn", says("alone"))), el("div", { class: "row" }, button(app.t("reports.set.tab.limits"), () => app.go(place(app, "limits"))))];
+    const choices = data.sources.filter((x) => SEVERAL.includes(x.role)).map((x) => [x.id, x.id]), seen = el("div", { "aria-live": "polite" }, app.parts.busy(says("looking")));
+    app.ask("settings.pairs", { project: app.project }).then((found) => {
+      const { now, found: more } = found, open = rows.some((x) => !x.old);
+      seen.replaceChildren(...[
+        now.declared ? (now.rows.length ? null : el("p", {}, state("off", says("apart")))) : el("p", {}, state("warn", says("none"))),
+        ...(now.rows.length ? pairsOf(app, now) : []),
+        more ? card(el("h2", {}, says(now.rows.length ? "more" : "found")), ...pairsOf(app, more), el("div", { class: "row" }, (open ? button : primary)(says("take"), app.attempt(() => act({ edits: JSON.stringify(more.edits) }))), now.declared ? null : button(says("no"), app.attempt(() => act(null))))) : null,
+        !more && found.first ? el("p", {}, state("warn", says("first", { first: tongue(app, found.first), main: tongue(app, data.languages[0]) })), " ", link(app.t("reports.set.tab.limits"), () => app.go(place(app, "limits")))) : null,
+        !more && !now.rows.length && !found.first ? muted(says("nothing")) : null, now.rows.length || more ? null : layouts(app)].flat().filter(Boolean));
+    }).catch((problem) => seen.replaceChildren(el("p", {}, state("error", says("unseen"))), program(app, problem.message)));
+    const way = (x, w) => el("div", { class: "row k-way" }, app.parts.field(says("from"), line(app, w, "from", touched, { dir: "ltr", spellcheck: "false" })), app.parts.field(says("to"), line(app, w, "to", touched, { dir: "ltr", spellcheck: "false" })), link(app.t("reports.set.remove"), () => { x.pages.splice(x.pages.indexOf(w), 1); draw(true); }, { "aria-label": `${app.t("reports.set.remove")}: ${w.from}` }));
+    const result = el("div", { "aria-live": "polite" }), look = button(says("look"), app.attempt(async () => {
+      const missing = pairs.missing(app, rows), edits = pairs.changes(data, pairs.read(data), rows);
+      if (missing) { result.replaceChildren(el("p", {}, state("error", missing))); return; }
+      try { const found = await app.ask("settings.pairs", { project: app.project, ...(edits.length ? { edits: JSON.stringify(edits) } : {}) }); result.replaceChildren(...pairsOf(app, found.tried ?? found.now)); }
+      catch (problem) { result.replaceChildren(el("p", {}, state("error", app.t("reports.set.refused"))), program(app, problem.message)); }
+    }));
+    const box = (x) => rowBox(app, rows, x, x.id || says("new"), draw, el("div", { class: "columns" }, field(app, "pairs.source", choice(app, x, "source", touched, choices)), field(app, "pairs.versions", choice(app, x, "versions", touched, [["", says("same")], ...choices.filter(([id]) => id !== x.source)]))),
+      x === rows[0] || !x.old ? muted(says("signs")) : null, x.pages.map((w) => way(x, w)), el("div", { class: "row" }, button(says("way"), () => { x.pages.push({ from: "", to: "" }); draw(true); })),
+      el("div", { class: "columns" }, data.languages.map((l) => app.parts.field(says("name", { language: tongue(app, l) }), line(app, x.names, l, touched, { placeholder: l, dir: "auto" })))), x === rows[0] || !x.old ? muted(says("names")) : null,
+      app.parts.check(says("absent"), x.absent, (on) => { x.absent = on; touched(); }), x.more ? muted(app.t("reports.set.words.more")) : null);
+    return [el("p", {}, says("why")), seen, app.parts.head(says("rows")), rows.length ? null : muted(says("rows.none")), rows.map(box),
+      el("div", { class: "row" }, button(says("add"), () => { rows.push({ old: "", id: "", source: choices[0]?.[0] ?? "", versions: "", pages: [{ from: "{lang}/{page}.docx", to: "{lang}/{page}.docx" }], names: {}, absent: false, fallback: null }); draw(true, "fieldset.entry:last-of-type select"); }), rows.length ? look : null), result];
+  },
+};
+
 const NUMBERS = ["max_pages", "max_age_days"], LISTS = ["include", "exclude", "readers"];
 const sourceRow = (x) => ({ old: x.id, id: x.id, kind: x.kind, address: x.address ?? "", elsewhere: x.elsewhere === true, root: x.root ?? "", role: x.role, approval: x.approval ?? "unstated", owner: x.owner ?? "", language: x.language ?? "",
   locales: Object.fromEntries(Object.entries(x.locales ?? {}).map(([k, v]) => [k, v.join("\n")])), size: x.max_file_bytes ? String(Math.round(x.max_file_bytes / MEGA * 1000) / 1000) : "",
@@ -166,7 +212,7 @@ const limits = {
       el("div", { class: "columns" }, SEVERITIES.map((x) => app.parts.field(app.t(`reports.severity.${x}`), number(app, now, x, touched))), ["questions", "tables"].map((x) => field(app, x, number(app, now, x, touched))))];
   },
 };
-const FORMS = { words, sources, rules, limits };
+const FORMS = { pairs, words, sources, rules, limits };
 
 // The page ----------------------------------------------------------------------------------
 
@@ -185,9 +231,9 @@ function told(app, part) { // what the last saving did, until another part is op
 }
 
 // Writes a change if the file is still the one that this page shows. Otherwise the page is shown again, and what was typed stays.
-async function save(app, part, file, given, refused) {
+async function save(app, part, file, given, refused, action = "settings.save") {
   try {
-    const { outcome } = await app.start("settings.save", { project: app.project, was: file.digest, ...given }, { title: app.t("reports.set.saving") });
+    const { outcome } = await app.start(action, { project: app.project, was: file.digest, ...given }, { title: app.t("reports.set.saving") });
     drafts.delete(`${app.project}/${part}`);
     if (outcome.result.written) { own.set(outcome.result.was, outcome.result.digest); own.delete(outcome.result.digest); } // The newest leads nowhere, also after a way back.
     saved.set(app.project, { part, ...outcome.result });
@@ -228,11 +274,12 @@ function form(root, app, part, file) {
     const missing = kind.missing(app, draft.values);
     if (missing) { box.replaceChildren(app.parts.state("error", missing)); box.focus(); return; }
     const edits = kind.changes(file.data, draft.first, draft.values);
-    if (edits.length) await save(app, part, file, { edits: JSON.stringify(edits) }, refused); else touched();
+    if (edits.length) await save(app, part, file, { edits: JSON.stringify(kind.whole ? await kind.whole(app, edits) : edits) }, refused); else touched();
   }));
   const undo = button(app.t("reports.set.undo"), () => { drafts.delete(draft.key); app.go(location.hash.slice(1)); });
   const touched = () => { const changed = !same(draft.first, draft.values); keep.hidden = draft.digest !== file.digest; undo.hidden = !changed; note.textContent = app.t(changed ? "reports.set.open" : "reports.set.asfile"); };
-  const draw = (changed, focus) => { inside.replaceChildren(...kind.draw(app, file.data, draft.values, touched, draw, file).flat(Infinity).filter(Boolean)); if (changed) touched(); if (focus) [...inside.querySelectorAll(focus.split(" ")[0])].pop()?.querySelector(focus.split(" ")[1])?.focus(); };
+  const act = (given) => save(app, part, file, given ?? {}, refused, given ? "settings.save" : "settings.apart"); // an answer to what the program found, apart from what was typed
+  const draw = (changed, focus) => { inside.replaceChildren(...kind.draw(app, file.data, draft.values, touched, draw, file, act).flat(Infinity).filter(Boolean)); if (changed) touched(); if (focus) [...inside.querySelectorAll(focus.split(" ")[0])].pop()?.querySelector(focus.split(" ")[1])?.focus(); };
   draw(); touched();
   root.append(inside, box, el("div", { class: "foot bar-foot" }, note, undo, keep));
 }
@@ -303,7 +350,7 @@ function permissions(root, app, file) {
 
 function overview(root, app, file) {
   const { el, code, muted } = app.parts, data = file.data;
-  const count = { words: data.terms?.length ?? 0, sources: data.sources.length, rules: data.rules?.length ?? 0 };
+  const count = { pairs: data.translations?.length ?? 0, words: data.terms?.length ?? 0, sources: data.sources.length, rules: data.rules?.length ?? 0 };
   root.append(el("p", {}, app.t("reports.set.about")), el("p", { class: "muted" }, app.t("reports.set.file"), " ", code(file.path)),
     el("div", { class: "cards" }, TABS.map((x) => el("a", { class: "card part", href: `#${place(app, x)}` }, el("strong", {}, app.t(`reports.set.tab.${x}`)), el("span", { class: "muted" }, app.t(`reports.set.for.${x}`)), x in count ? el("span", {}, app.t("reports.set.count", { n: app.number(count[x]) })) : null))),
     muted(app.t("reports.set.safe")));

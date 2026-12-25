@@ -60,6 +60,16 @@ def _lacking(context: Context, given: Mapping[str, Any]) -> Outcome:
     return context.run("statements", PROJECT, option("--lacking", given["what"]), *(option(f"--{key}", value) for key, value in {"limit": PAGE, **given}.items() if key in ("find", "limit", "skip") and value not in (None, "")))
 
 
+def _agree(context: Context, given: Mapping[str, Any]) -> Outcome:
+    """One answer for every statement of the list, and for nothing that does not stand in it. What differs from another document that decides is never among them."""
+    if not context.home.person:
+        raise InvalidInput("say who you are first, the history keeps the name with every answer")
+    listed = [x for x in context.run("statements", PROJECT, option("--lacking", "agrees")).result["statements"] if not x["agrees_with"]["confirmed"]]
+    if not listed:
+        raise InvalidInput("no agreement waits for a person")
+    return context.run("review", "accept", PROJECT, *dict.fromkeys(name(x["agrees_with"]["comparison"]) for x in listed), option("--reason", given["reason"]), option("--actor", context.actor))
+
+
 def _files(context: Context, given: Mapping[str, Any]) -> Outcome:
     """Every file that was read, also those that are no document, because the evidence often stands in one of them."""
     return context.run("documents", PROJECT, *(option("--state", x) for x in ("read", "partly", "other")), *(option(f"--{key}", given[key]) for key in ("source", "find", "limit", "skip") if given.get(key) not in (None, "")))
@@ -114,7 +124,8 @@ ACTIONS: tuple[Action, ...] = (
            "impact": words("What the mistake does to readers"), "until": words("Day on which it opens again")}, _triage, NEEDS, long=True),
     Action("review.withdraw", "The finding was wrong, as another person said before", WHY, lambda c, g: _answer(c, g, "withdraw"), NEEDS, long=True),
     Action("review.remove", "A statement that is no longer found was removed on purpose", WHY, lambda c, g: _answer(c, g, "remove"), NEEDS, long=True),
-    Action("review.lacking", "Statements that kept the last check incomplete: without evidence, or with evidence that does not show enough", {**IDENT, **PAGED, "what": {"type": "string", "enum": list(auditing.LACKING)}}, _lacking, ("project", "what")),
+    Action("review.lacking", "Statements that kept the last check incomplete: without evidence, with evidence that does not show enough, or in agreement with a document that decides and not confirmed", {**IDENT, **PAGED, "what": {"type": "string", "enum": list(auditing.LACKING)}}, _lacking, ("project", "what")),
+    Action("review.agree", "Confirm all statements at once that agree with a document that decides", {**IDENT, "reason": WHY["reason"]}, _agree, ("project", "reason"), long=True),
     Action("review.files", "Files in which the evidence can stand, and the sources that hold them", {**IDENT, **PAGED, "source": words("Only this source")}, _files, ("project",)),
     Action("review.parts", "What was read from one file, part by part", {**IDENT, "source": words("Its source"), "path": words("Its path in the source"), "find": PAGED["find"], "skip": PAGED["skip"]}, _parts, ("project", "source", "path")),
     Action("review.link", "Say which evidence answers a question about a statement", {**WHY, "source": words("Source that holds the evidence"), "path": words("File in that source"), "way": {"type": "string", "enum": list(WAYS)}, "what": words("The key, the exact words, the lines or the name"),

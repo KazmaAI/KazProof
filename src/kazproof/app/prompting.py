@@ -176,7 +176,7 @@ def work(project: Path | None = None, *, task: str = "first", documents: Sequenc
     lines += [say("work.permit.none" if permissions is None else "work.permit.new" if making else "work.permit.old"), *([say("work.permit.more", more=("، " if language == "ar" else ", ").join(say(f"permit.{x}") for x in more))] if more else [])]
     lines += [*map(say, ("work.nothing", "work.gaps", "work.codes", "work.other")), "", say("steps"), "", *([say("work.shell")] if windows else []), say("work.program"), "", *_numbered(say, _work(run, task, named(config), making, named(archive) if archive else "", f" --permissions {named(permissions)}" if permissions else "", len(documents) == 1, len(deciding) == 1))]
     lines += ["", say("work.more"), "", *_fenced([f"{run} --help"])]
-    lines += ["", say("hand"), "", *([say("hand.old")] if archive else []), *map(say, ("hand.findings", "hand.gaps")), *([] if known and known.translations else [say("hand.versions")]), say("hand.decisions")]
+    lines += ["", say("hand"), "", *([say("hand.old")] if archive else []), *map(say, ("hand.findings", "hand.gaps")), *([] if known and (known.translations or known.apart) else [say("hand.versions")]), say("hand.decisions")]
     lines += ["", say("hand.window"), "", *_fenced([f"{run} app --window {named(config)}"]), "", say("hand.address")]
     return _told("work", language, lines, {"task": task, "permissions": permissions is not None, "more": list(more)})
 

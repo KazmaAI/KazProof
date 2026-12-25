@@ -175,13 +175,14 @@ def workspace_compare(args: argparse.Namespace) -> Outcome:
 
 def register(commands) -> None:
     cmd = _add(commands, "new", "make a folder with a project file for a first check",
-               lambda a: starting.prepare(a.folder, name=a.name, languages=tuple(a.language), governing=a.governing, documents=a.documents, deciding=a.decided_by, permissions=a.permissions, example=a.example, dry_run=a.dry_run, actor=a.actor), config=False)
+               lambda a: starting.prepare(a.folder, name=a.name, languages=tuple(a.language), governing=a.governing, documents=a.documents, deciding=a.decided_by, permissions=a.permissions, pair=None if a.pairs is None else a.pairs == "yes", example=a.example, dry_run=a.dry_run, actor=a.actor), config=False)
     cmd.add_argument("folder", type=Path, help="a folder that does not exist yet")
     cmd.add_argument("--governing", action="store_true", help="also a folder for documents that decide what is right, such as a policy")
     cmd.add_argument("--documents", action="append", default=[], type=starting.placed, metavar="PATH", help="a folder with documents to check that stays where it is, repeatable. Write ar=PATH if everything in it is in this language")
     cmd.add_argument("--decided-by", action="append", default=[], type=starting.placed, metavar="PATH", help="the same for a folder with documents that decide what is right, such as a policy, repeatable")
     cmd.add_argument("--permissions", type=Path, metavar="FILE", help="a new permission file outside of the project, which says where --documents and --decided-by lie. Later commands need it")
     cmd.add_argument("--language", action="append", default=[], metavar="TAG", help="language of the documents such as en or ar, the main one first, repeatable")
+    cmd.add_argument("--pairs", choices=("yes", "no"), help="yes compares pages in two languages that belong together by their names, no says that none do. Without it --dry-run shows which ones they are, and nothing pairs them")
     cmd.add_argument("--name", help="name of the project, otherwise made from the name of the folder")
     cmd.add_argument("--example", action="store_true", help="fill the folder with an invented library, to try everything without documents of your own")
     cmd.add_argument("--dry-run", action="store_true", help="check everything and say what would be made, without writing")
@@ -268,7 +269,7 @@ def register(commands) -> None:
     cmd.add_argument("--source", metavar="ID", help="only statements in this source")
     cmd.add_argument("--path", metavar="PAGE", help="only statements on this page")
     cmd.add_argument("--disposition", choices=["checkable", "procedure", "narrative", "example", "unclassified"], help="only statements of this kind")
-    cmd.add_argument("--lacking", choices=auditing.LACKING, help="only statements that kept the last check incomplete. evidence: they need some and had none. proof: their evidence does not show enough")
+    cmd.add_argument("--lacking", choices=auditing.LACKING, help="only statements that kept the last check incomplete. evidence: they need some, and nothing was found that speaks of them. agrees: a document that decides says the same, and nobody confirmed it. proof: their evidence does not show enough")
     _paged(cmd, "only statements with these words", None)
     cmd = _add(commands, "claims", "record hand-written claims, evidence selectors and their locations",
                lambda a: authoring.record_claims(a.config, a.claims, name=a.name, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
@@ -669,6 +670,14 @@ def register(commands) -> None:
     cmd.add_argument("--edit", metavar="JSON", help="single changes as a list, such as [{\"at\": \"terms[0]\", \"remove\": true}]. The others have \"to\" with a new value or \"add\" with a new row")
     cmd.add_argument("--was", metavar="DIGEST", help="only if the file still has this digest, which settings show tells with --json")
     cmd.add_argument("--dry-run", action="store_true", help="check the change and say what it means, without writing")
+
+    cmd = _add(group, "pairs", "show which pages are compared with their version in another language, and which ones belong together by the names of their files", lambda a: settings.pair(a.config, permissions=a.permissions, state_dir=a.state_dir, take=a.take, apart=a.none, edits=a.edit, was=a.was, dry_run=a.dry_run))
+    _permissions(cmd, "says where the folders outside of the project lie")
+    cmd.add_argument("--take", action="store_true", help="compare the pages with each other that belong together by their names. This changes the project file")
+    cmd.add_argument("--none", action="store_true", help="say that no page is the version of another one. This changes the project file too")
+    cmd.add_argument("--edit", metavar="JSON", help="show what a change would cover, without writing. The form is the one of settings change")
+    cmd.add_argument("--was", metavar="DIGEST", help="only if the project file still has this digest")
+    cmd.add_argument("--dry-run", action="store_true", help="with --take or --none, check everything without writing")
 
     group = commands.add_parser("agent", help="let an agent read the same results, without any right to change something",
                                 description="Connect agents that work beside this workspace.").add_subparsers(dest="action", required=True)

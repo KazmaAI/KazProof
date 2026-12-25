@@ -496,7 +496,7 @@ class WordTests(unittest.TestCase):
             self.assertIn(said, page)
 
     def test_every_button_that_a_sentence_names_is_there(self):
-        folder, own = ROOT / "src/kazproof/interfaces/window/web/texts", {"check": "results", "review": "review", "correct": "correct", "approve": "approve", "care": "approve", "reports": "reports", "new": "start"}
+        folder, own = ROOT / "src/kazproof/interfaces/window/web/texts", {"check": "results", "review": "review", "correct": "correct", "approve": "approve", "care": "approve", "reports": "reports", "new": "start", "settings": "reports"}
         for command, (page, button) in advice.COMMANDS.items():
             with self.subTest(command):
                 self.assertIn(page, texts.VALUES["window"])

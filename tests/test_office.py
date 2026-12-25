@@ -139,7 +139,7 @@ class JourneyTests(OfficeCase):
 
     def test_documents_are_compared_with_each_other(self):
         self.cli("snapshot", self.config)
-        self.cli("extract", self.config)
+        self.assertIn("guide-ar.docx page (language)", self.cli("extract", self.config, code=3), "nothing in the project says that it is in Arabic")
         found = self.cli("compare", self.config, code=None)
         self.assertIn("value: 14 days, first: 30 days", found)
         self.assertIn("intro.pptx page 2", found)

@@ -31,7 +31,8 @@ from .workspace import open_store
 BATCH = 1000
 SHOWN = 10
 WORK = ("conflict", "outdated", "disagreement", "stale", "upcoming", "unclear", "qualifier", "basis", "missing", "extra", "order")  # What a person has to look at, most urgent first.
-PAIRED = ("same", "agrees", "conflict", "outdated", "upcoming", "unclear", "qualifier")
+AGREES = ("same", "agrees")
+PAIRED = (*AGREES, "conflict", "outdated", "upcoming", "unclear", "qualifier")
 FIGURES = ("basis", "stale")  # About one statement alone.
 SAVED = ("totals", "pages", "skipped", "unmatched", "uncovered", "duplicates", "notes", "foreign")
 
@@ -348,6 +349,18 @@ def work(store: Store) -> list[r.Comparison]:
     return list(store.heads("comparison", status="open", relation=WORK))
 
 
+def beside(store: Store) -> dict[str, r.Comparison]:
+    """Statements that were compared with one that governs, with the pair that tells most. They are not without evidence: one side of the pair is it, and what is missing is a person who confirms that both speak of the same thing."""
+    found: dict[str, r.Comparison] = {}
+    for item in store.heads("comparison"):
+        if not item.rule or not item.governing or not item.other or item.relation not in PAIRED or not (item.status == "open" or item.status == "accepted" and item.relation in AGREES):
+            continue
+        known = found.get(item.other)
+        if known is None or known.relation in AGREES and item.relation not in AGREES:  # One difference counts more than any agreement.
+            found[item.other] = item
+    return found
+
+
 def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rule: str | None = None, relations: Iterable[str] = (), state_dir: Path | None = None,
             actor: str = "operator", clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:
     project = load_project(config, state_dir=state_dir, permissions=permissions)
@@ -450,11 +463,16 @@ def answer(config: Path, idents: Iterable[str], *, accept: bool, reason: str, ac
         raise InvalidInput(f"to {name} a comparison needs a reason")
     if bool(idents) == bool(relations):
         raise InvalidInput("name comparisons, or choose them with --relation")
+    apart = 0
     with open_store(project, readonly=False, clock=clock) as store, untouched(store, seen):
         if idents:
             items = [store.get(i) for i in dict.fromkeys(idents)]
         else:
             items = [c for c in store.heads("comparison") if c.status == "open" and c.relation in relations and rule in (None, c.rule)]
+            if accept:  # Where another document that decides says something else, one answer for many would hide that.
+                known = beside(store)
+                chosen = [c for c in items if c.relation not in AGREES or c.other not in known or known[c.other].relation in AGREES]
+                items, apart = chosen, len(items) - len(chosen)
         for item in items:
             if item.kind != "comparison":
                 raise InvalidInput(f"{item.id} is no comparison")
@@ -474,4 +492,6 @@ def answer(config: Path, idents: Iterable[str], *, accept: bool, reason: str, ac
         lines.append(f"{len(rows)} in total")
     if accept and rows:
         lines.append("Run kazproof watch to decide them.")
+    if apart:
+        lines.append(f"Left out, because another document that decides says something else: {apart}. Decide each of them by its ID")
     return Outcome(f"review {name}", {"comparisons": rows}, lines or ["Nothing matches."], suppressed=max(0, len(rows) - 20))

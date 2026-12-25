@@ -18,7 +18,7 @@ from .view import DECISIONS, HARMLESS, LIVE, NONE, OPEN_KINDS, PARTS, SINCE, Ans
 
 URGENT, FEW_SOURCES, FEW = 5, 6, 12  # problems and sources that a page of paper has room for, and lines that a card repeats from its evidence
 VERDICTS = ("contradicted", "conflict", "partial", "insufficient", "out_of_scope", "supported")
-STANDINGS = ("unlinked", "unclassified", "set aside", "governs", "asserts nothing")
+STANDINGS = ("agrees", "differs", "unlinked", "unclassified", "set aside", "governs", "asserts nothing")
 APPROVED = {"clean": "approved clean", "exceptions": "approved exceptions", "provisional": "approved provisional"}
 STEPS = {"dispute": ("decide owner", "kazproof group assign", "correct"), "approve": ("decide words", "kazproof fix approve", "correct"), "verify": ("decide closing", "kazproof fix verify", "correct"),
          "triage": ("decide finding", "kazproof group confirm", "review")}  # what to do, the command, and the page of the window

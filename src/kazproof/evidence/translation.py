@@ -21,7 +21,7 @@ from ..domain.wire import build, digest
 from ..extract import css
 from ..extract.catalogs import Message, Messages, bare
 from ..sources.address import split
-from ..sources.translations import Place, Translation, alone, exempts, origin, places
+from ..sources.translations import Place, Translation, alone, exempts, origin, origins, places
 from .links import TRANSLATED
 from .past import Earlier, Past
 from .points import Examined, Pair, file_at
@@ -43,9 +43,9 @@ IMPACT = {
     "section": "Readers of this language do not get this section.",
     "untranslated": "Readers get text in a language that they did not choose.",
     "added": "Readers of this language are told something that the original does not say.",
-    "value": "Readers of this language act on another value.",
-    "meaning": "Readers of this language understand another duty, condition or the opposite.",
-    "scope": "Readers of this language take the statement for valid for other people or cases.",
+    "value": "Readers of the two languages act on different values.",
+    "meaning": "Readers of the two languages understand different duties or conditions, or the opposite.",
+    "scope": "Readers of the two languages take the statement for valid for different people or cases.",
     "term": "Readers meet two names for one thing.",
     "label": "Readers look for a button or menu that the program calls differently.",
     "code": "Readers copy a command or name that does not work.",
@@ -84,7 +84,7 @@ class Translated:
     def pages(self) -> dict[str, Place]:
         """Every version that should exist, by its path."""
         found: dict[str, Place] = {}
-        for place in places(self.spec, self.spec.pages, (p for p in self.source.entries if self.source.is_document(p))):
+        for place in places(self.spec, self.spec.pages, (p for p in self.source.entries if self.source.is_document(p)), self.versions.entries, lambda p: self.source.entries[p].language):
             found.setdefault(place.path, place)
         return found
 
@@ -101,7 +101,7 @@ class Translated:
         found = {}
         for path in self.versions.entries:
             for ways, known in ((self.spec.pages, self.pages), (self.spec.catalogs, self.catalogs)):
-                if path not in known and (ways is self.spec.catalogs or self.versions.is_document(path)) and (place := origin(self.spec, ways, path)) is not None and place.original not in self.source.entries:
+                if path not in known and (ways is self.spec.catalogs or self.versions.is_document(path)) and (place := origin(self.spec, ways, path)) is not None and not any(x.original in self.source.entries for x in origins(self.spec, ways, path)):
                     found.setdefault(path, place)
         return found
 
@@ -122,7 +122,8 @@ class Translated:
         place = origin(self.spec, self.spec.pages if kind == PAGE else self.spec.catalogs, path)
         if place is None or path in (self.pages if kind == PAGE else self.catalogs):
             return ""
-        return (self.versions if place.original == path else self.source).unread(place.original)
+        holds = kind == CATALOG and next(alone(self.spec, self.spec.catalogs, (path,)), None) is not None  # Two folders of their own can use the same names.
+        return (self.versions if holds and place.original == path else self.source).unread(place.original)
 
     def _unknown(self, kind: str, path: str) -> Examined:
         """A known pair whose original cannot be seen any more."""

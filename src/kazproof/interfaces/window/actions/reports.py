@@ -168,6 +168,15 @@ def _try(context: Context, given: Mapping[str, Any]) -> Outcome:
     return _change(context, given, "--dry-run")
 
 
+def _pairs(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Which documents are compared in two languages, and what the names tell besides. With `edits`, what these changes would cover. Nothing is written."""
+    return context.run("settings", "pairs", PROJECT, *([option("--edit", given["edits"])] if given.get("edits") else [])).result
+
+
+def _apart(context: Context, given: Mapping[str, Any]) -> Outcome:
+    return context.run("settings", "pairs", PROJECT, "--none", option("--was", given["was"]))
+
+
 def _some(values: tuple[str, ...] | None, about: str) -> dict[str, Any]:
     return {"type": "array", "description": about, "items": {"type": "string", **({"enum": list(values)} if values else {})}}
 
@@ -183,5 +192,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("settings.look", "The project file, what it says and what this person allowed", IDENT, _look, ("project",)),
     Action("settings.earlier", "The text of an earlier version", {**IDENT, "name": words("its name")}, _earlier, ("project", "name")),
     Action("settings.try", "Check a change of the project file without writing it", CHANGED, _try, ("project", "was")),
+    Action("settings.pairs", "Which documents are compared with each other in two languages, and which ones belong together by their names", {**IDENT, "edits": CHANGED["edits"]}, _pairs, ("project",)),
+    Action("settings.apart", "Say that no document is the version of another one", {**IDENT, "was": CHANGED["was"]}, _apart, ("project", "was"), long=True),
     Action("settings.save", "Change the project file and keep the version before", CHANGED, _change, ("project", "was"), long=True),
 )

@@ -19,7 +19,7 @@ COMMANDS: dict[str, tuple[str, str]] = {
     "baseline freeze": (APPROVE, "Freeze this state"), "baseline promote": (APPROVE, "Approve this state"), "baseline rollback": (APPROVE, "Take back the approval"), "baseline verify": (APPROVE, "Show what is open"), "baseline list": (APPROVE, ""),
     "workspace status": (CARE, ""), "workspace swap": (CARE, "Use it again"), "workspace restore --aside": (CARE, "Restore a backup"), "workspace restore": (CARE, "Restore a backup"), "workspace upgrade": (CARE, "Convert the data"), "workspace check": (CARE, "Check the stored data"),
     "workspace rebuild": (CARE, "Write the lists again"), "workspace repair": (CARE, "Take the files"), "workspace backup": (CARE, "Make a backup"), "init --aside": (CARE, "Start again"), "init": CHECK,
-    "report": (REPORTS, ""), "dashboard": (REPORTS, ""), "new folder": ("new", ""),
+    "report": (REPORTS, ""), "dashboard": (REPORTS, ""), "new folder": ("new", ""), "settings pairs": ("settings", "Documents in two languages"),
 }
 # What to do on a page without a button of its own that could be named.
 DO = {"review decide": "decide on {page}", "review classify": "classify it on {page}", "group assign": "decide on {page}", "review triage": "decide on {page}"}

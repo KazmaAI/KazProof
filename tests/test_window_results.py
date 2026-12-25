@@ -148,18 +148,36 @@ class OverviewTests(ResultCase):
         self.assertEqual((told["waiting"]["severity"], told["waiting"]["relations"]), (audit["severity"], audit["comparisons"]))
 
     def test_a_statement_that_agrees_and_that_nobody_confirmed(self):
-        """It has no evidence yet, but it was compared. The page may not say that nothing fits it."""
+        """It is not without evidence, because a document that decides says the same. What is missing is a person who says that both mean the same thing."""
         for name in ("product/settings.toml", "help/en/account.md", "help/ar/account.md", "help/ar/loans.md"):
             (self.base / name).unlink()
         self.write("policy/lending.md", "# Lending\n\nA member can borrow at most 5 books at a time.\n")
         self.write("help/en/loans.md", "# Loans\n\nYou can borrow at most 5 books at a time.\n")
         self.check()
         self.assertEqual(self.check("compare")["result"]["numbers"]["agrees"], 1)
-        self.assertEqual(self.status()["standing"]["unlinked"], 1)
+        standing = self.status()["standing"]
+        self.assertEqual((standing["unlinked"], standing["agreeing"], standing["differing"], self.status()["complete"]), (0, 1, 0, False))
         for language in ("en", "ar"):
             texts = json.loads((WEB / f"texts/results.{language}.json").read_text(encoding="utf-8"))
-            for name in ("results.incomplete.unlinked", "results.waits.scope"):
+            for name in ("results.incomplete.unlinked", "results.incomplete.agreeing", "results.waits.scope"):
                 self.assertNotRegex(texts[name], "could be compared|ما تُقارن به")
+
+    def test_languages_that_nobody_paired_are_told(self):
+        """Until somebody says which documents belong together, or that none do."""
+        text = self.config.read_text(encoding="utf-8")
+        self.write("help/ar/more.md", "# المزيد\n\nافتح القائمة.\n")
+        self.write("project.toml", text.partition("[[translations]]")[0])
+        self.assertIsNone(self.status()["languages"], "nothing was read yet")
+        self.check()
+        self.assertIn("The pages in ar are not compared", self.cli("audit", self.config, code=None))
+        told = self.status()["languages"]
+        self.assertEqual((told["declared"], told["apart"], [(x["language"], x["originals"], x["paired"], x["alone"]) for x in told["pairs"]]), (False, False, [("ar", 2, 0, 3)]))
+        self.assertIn("kazproof settings pairs", self.cli("status", self.config, code=None))
+        self.write("project.toml", "translations = []\n" + text.partition("[[translations]]")[0])
+        self.assertTrue(self.status()["languages"]["apart"])
+        self.assertNotIn("not compared", self.cli("audit", self.config, code=None))
+        self.write("project.toml", text)
+        self.assertEqual([(x["paired"], x["alone"]) for x in self.status()["languages"]["pairs"]], [(2, 1)])
 
     def test_what_was_not_read_is_named_with_its_reason(self):
         self.spoil()
@@ -704,6 +722,21 @@ class PageTests(ResultCase):
             time.sleep(seconds)
         stores.LISTENERS.insert(0, wait)
         self.addCleanup(stores.LISTENERS.remove, wait)
+
+    def test_languages_that_nobody_paired_lead_to_the_form(self):
+        self.write("project.toml", self.config.read_text(encoding="utf-8").partition("[[translations]]")[0])
+        self.check()
+        for language in ("en", "ar"):
+            texts = json.loads((WEB / f"texts/results.{language}.json").read_text(encoding="utf-8"))
+            self.home.set(language=language)
+            with Browser() as page:
+                page.open(self.address(f"/project/{self.id}"))
+                page.wait("!!document.querySelector('.results-pairs button')")
+                self.assertIn(texts["results.pairs.none.about"], page.text(".results-pairs"))
+                page.click(".results-pairs button")
+                page.wait(f"location.hash === '#/project/{self.id}/settings/pairs'")
+                page.wait("!!document.querySelector('main table')")
+                self.assertEqual(page.errors, [])
 
     def test_what_is_better_than_before(self):
         """Somebody corrected a page. The overview names what no longer waits, and it does not count the corrected finding like one that is still wrong."""

@@ -1,0 +1,15 @@
+{
+ "pairs.title": "{first} و{second}",
+ "pairs.all": "المستندات ({language})",
+ "pairs.both": "لها مستند مقابل ({language})",
+ "pairs.without": "ليس لها مستند مقابل ({language})",
+ "pairs.alone": "مستندات متبقية ({language})",
+ "pairs.examples": "أمثلة",
+ "pairs.without.show": "المستندات التي ليس لها مقابل ({language})",
+ "pairs.alone.show": "المستندات المتبقية ({language})",
+ "pairs.more": "غير مذكور هنا: {count}",
+ "pairs.large": "أحد المجلدات كبير جدًا، لذلك لم تُقرأ كل الأسماء. قد توجد مستندات أخرى متقابلة.",
+ "pairs.unknown": "الأسماء في هذه المجلدات غير معروفة: {names}. اسمح بقراءتها، أو افحص المشروع أولًا.",
+ "pairs.layouts": "الأسماء التي يتعرف عليها KazProof",
+ "pairs.layouts.folders": "ويتعرف أيضًا على مجلدين فيهما الأسماء نفسها، مجلد لكل لغة."
+}

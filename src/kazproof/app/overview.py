@@ -12,7 +12,7 @@ from ..domain.wire import utc_text
 from ..project import Project, load_project
 from ..sources.manifest import Manifest
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, extracting, linking, listing, observing, upcoming
+from . import comparing, extracting, linking, listing, observing, pairs, upcoming
 from .auditing import never_read, reach, standing
 from .capture import completeness, manifest_of, take
 from .following import last_evaluation
@@ -124,7 +124,7 @@ def _seen(store: Store | None, project: Project, at: datetime | None) -> dict[st
     rows = listing.every(store, project, views, now, waits.points)
     unread, changed = sorted((x for x in rows if x.state in TROUBLE), key=lambda x: STATES.index(x.state)), [x for x in rows if x.change]
     told |= {"workspace": store is not None, "files": {k: n for k in STATES if (n := sum(x.state == k for x in rows))}, "statements": sum(x.statements for x in rows), "sources": listing.sources(store, project, views, rows, now),
-             "unread": len(unread), "listed": [listing.wire(store, x) for x in unread[:SHOWN]], "now": None if now is None else _disk(now, changed)}
+             "unread": len(unread), "listed": [listing.wire(store, x) for x in unread[:SHOWN]], "now": None if now is None else _disk(now, changed), "languages": pairs.captured(project, views)}
     return told
 
 
@@ -156,6 +156,7 @@ def _lines(result: Mapping[str, Any]) -> list[str]:
     if result["begun"]:
         lines += table([("waiting for a person", counts_line(waiting["kinds"]) or 0), *([("open findings", counts_line(waiting["severity"]))] if waiting["severity"] else []), *([("corrected, not verified", waiting["corrected"])] if waiting["corrected"] else []),
                         *([("points in documents", counts_line(waiting["relations"]))] if waiting["relations"] else []), ("statements", result["statements"])])
+    lines += [f"The pages in {x} are not compared with the same pages in {result['languages']['pairs'][0]['original']}. kazproof settings pairs shows which ones belong together" for x in pairs.not_compared(result["languages"])]
     if result["outdated"]:
         lines.append(f"Changed since the check: {', '.join(result['outdated'])}")
     if now and now["files"]:
