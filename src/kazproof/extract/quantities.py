@@ -339,6 +339,33 @@ def ordinals(text: str, tag: str) -> tuple[Ordinal, ...]:
 _PLACED = re.compile(r"(?<![\w.,])(\d{1,3})(?:st|nd|rd|th)(?!\w)")
 
 
+_AMONG = re.compile(r"(?:\bbetween|(?:^|\s)بين)\s+$", re.I)
+
+
+def _spans(text: str, found: list[Fact]) -> list[Fact]:
+    """`Between two and eight days` as one range, also if a number is a word."""
+    result: list[Fact] = []
+    for fact in found:
+        last = result[-1] if result else None
+        if (last and last.kind == fact.kind == "number" and last.high is fact.high is None and last.unit == fact.unit and last.operator == fact.operator == "eq" and Decimal(last.value) < Decimal(fact.value)
+                and re.fullmatch(r"\s*(?:and|و)?\s*", text[last.end:fact.start], re.I) and _AMONG.search(text[:last.start])):
+            result[-1] = replace(last, high=Decimal(fact.value), end=fact.end, per=fact.per)
+        else:
+            result.append(fact)
+    return result
+
+
+def _warm(text: str, pack: Language) -> Iterator[Fact]:
+    """`درجتين مئويتين` and `ثماني درجات`, where the sentence speaks of warmth."""
+    assert pack.degrees is not None
+    for word in re.finditer(WORD, text):
+        if re.fullmatch(r"درجت(?:ين|ان)", key(word[0])):
+            scale = re.match(r"\s+مئويت(?:ين|ان)(?!\w)", text[word.end():])
+            yield Fact("number", Decimal(2), pack.degrees[2], word.start(), word.end() + (scale.end() if scale else 0))
+        elif (spoken := _numeral(text, word.start(), pack)) and (m := re.match(pack.degrees[0], text[spoken[1]:spoken[1] + 20])):
+            yield Fact("number", spoken[0], pack.degrees[2], word.start(), spoken[1] + m.end())
+
+
 def _aged(text: str, plain: str, places: Sequence[int], pack: Language) -> Iterator[Fact]:
     """`دون سن الثانية عشرة` says the same as `under 12`."""
     if pack.aged and re.search(pack.aged.removesuffix(r"\s+$"), plain):
@@ -487,6 +514,10 @@ def _facts(text: str, pack: Language) -> tuple[Fact, ...]:
     found += [Fact("unlimited", "unlimited", None, places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.unlimited, plain)]
     found += [replace(f, operator=_comparator(text, f, pack)) for f in (Fact("number", Decimal(pack.often[m[0]]), "time", places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.tally, plain))]
     found += [f for f in _ones(text, plain, places, pack) if not any(x.start < f.end and f.start < x.end for x in found)]
+    if pack.degrees and re.search(pack.degrees[1], plain):
+        found = [replace(f, unit=pack.degrees[2], end=f.end + m.end()) if f.kind == "number" and f.unit is None and (m := re.match(pack.degrees[0], text[f.end:f.end + 20])) else f for f in found]
+        found += [replace(f, operator=_comparator(text, f, pack)) for f in _warm(text, pack) if not any(x.start < f.end and f.start < x.end for x in found)]
+    found = _spans(text, sorted(found, key=lambda f: f.start))
     if re.search(pack.ending_soon, plain):  # Nobody can calculate when this ends, so its amounts may hold no more.
         found = [replace(f, ambiguous=True) if f.kind == "number" else f for f in found]
     return tuple(sorted((replace(f, side=side) if (side := _side(text, f, pack)) != ("", "") else f for f in found), key=lambda f: f.start))

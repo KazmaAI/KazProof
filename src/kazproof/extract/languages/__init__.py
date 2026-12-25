@@ -190,6 +190,7 @@ class Language:
     sequence: str = r"(?!)"
     fronted: str = r"(?!)"  # `Measured in May, ` describes the assertion behind it
     compound: tuple[tuple[str, str], ...] = ()  # units of two words
+    degrees: tuple[str, str, str] | None = None  # degrees without a scale behind a number, what shows that they measure warmth, and the scale that is meant then
     numbered: Mapping[str, str] = field(default_factory=dict)  # what is told apart by a number, as in `room 12`, with its English name, and `+` if the word can have several numbers
     numbering: str = r"(?!)"  # what can stand before that number
     since: str = r"(?!)"  # ends right before the first day on which a statement applies
@@ -209,6 +210,7 @@ class Language:
     plans: str = r"(?!)"  # somebody thinks about it
     repeats: str = r"(?!)"  # ends right before the words of somebody else or of an old document
     ending_soon: str = r"(?!)"  # an end without a year, as in `until the end of September`, which nobody can calculate
+    abstains: str = r"(?!)"  # verbs that deny what follows, as in `go without food`
     neutral: str = r"(?!)"  # phrases with a negative word that state something positive
     relatives: Callable[[str], Iterable[tuple[int, int]]] | None = None  # parts of a folded sentence whose denial belongs to a clause that describes a thing, as in `a device that nobody uses is signed out`
     notices: str = r"(?!)"  # titles that a site puts above a notice

@@ -295,6 +295,17 @@ class QuantityTests(unittest.TestCase):
         self.assertEqual((convert(Decimal(8), "celsius", "fahrenheit"), convert(Decimal(32), "fahrenheit", "celsius"), convert(Decimal(1), "foot", "inch")), (Decimal("46.4"), 0, 12))
         self.assertEqual(facts("8 °C", "en")[0].base, facts("46.4 °F", "en")[0].base)
 
+    def test_degrees_in_arabic_words(self):
+        said = lambda text: [(str(f.value), f.unit, f.operator) for f in facts(text, "ar")]  # noqa: E731
+        self.assertEqual(said("تُحفظ اللقاحات في حرارة لا تقل عن درجتين مئويتين ولا تزيد على ثماني درجات."), [("2", "celsius", "ge"), ("8", "celsius", "le")])
+        self.assertEqual((said("الحرارة 8 درجات."), said("حرارة الغرفة 21 درجة مئوية.")), ([("8", "celsius", "eq")], [("21", "celsius", "eq")]))
+        for text, tag in (("بين درجتين و٨ درجات مئوية", "ar"), ("between 2 °C and 8 °C", "en")):
+            fact, = facts(text, tag)
+            self.assertEqual((int(fact.value), int(fact.high), fact.unit), (2, 8, "celsius"))
+        self.assertEqual([(int(f.value), f.high) for f in facts("between two days and five days", "en")], [(2, 5)])
+        self.assertEqual([(int(f.value), f.high) for f in facts("2 days and 5 days", "en")], [(2, None), (5, None)])
+        self.assertEqual((said("حصل على 8 درجات في الامتحان."), said("اصعد درجتين.")), ([("8", None, "eq")], []))
+
     def test_a_number_that_is_a_name(self):
         said = lambda text, tag="en": [(x.kind, sorted(x.names)) for x in numbered(text, tag)]  # noqa: E731
         self.assertEqual(said("Room 12 and gates A holds 40 people."), [("room", ["12"]), ("gate", ["a"])])

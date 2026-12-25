@@ -268,7 +268,7 @@ def _signals(clause: _Clause) -> tuple[str, str, str | None]:
     modality = next((name for pattern, name in pack.modality if re.search(pattern, plain)), "is")
     if modality == "is" and re.search(pack.prohibition, plain.strip()):
         modality = "must_not"
-    negative = modality == "must_not" or re.search(pack.negation, plain) is not None
+    negative = modality == "must_not" or re.search(pack.negation, plain) is not None or re.search(pack.abstains, plain) is not None
     quantifier = next((name for pattern, name in pack.quantifiers if re.search(pattern, plain)), None)
     return modality, "negative" if negative else "positive", quantifier
 

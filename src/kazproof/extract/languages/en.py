@@ -200,7 +200,7 @@ EN = register(Language(
               (r"\b(?:should|recommended|ought to|we recommend)\b", "should"),
               (rf"{_MAY}|\b(?:optional|optionally|voluntary|voluntarily|might|(?:is|are) (?:allowed|permitted) to)\b", "may"),
               (r"\b(?:can|able to|lets you|allows you)\b", "can"), (r"\b(?:will|won't|going to)\b", "will")),
-    negation=r"\b(?:not|no|never|none|nobody|nothing(?! but\b)|neither|nor|cannot|nowhere|unavailable|unsupported)\b|n't\b|\b(?:go|goes|going|gone|went|do|stay|stays|remain|remains) without\b|\b(?:refrain|abstain)(?:s|ed|ing)? from\b|\bfasts?(?= (?:for|before|at least|from)\b)", relatives=_relatives,
+    negation=r"\b(?:not|no|never|none|nobody|nothing(?! but\b)|neither|nor|cannot|nowhere|unavailable|unsupported)\b|n't\b", abstains=r"\b(?:go|goes|going|gone|went|do|stay|stays|remain|remains) without\b|\b(?:refrain|abstain)(?:s|ed|ing)? from\b|\bfasts?(?= (?:for|before|at least|from)\b)", relatives=_relatives,
     former=_FORMER, was=_WAS, shows=r"^\W*(?:an? )?(?:example|sample|for example|for instance)\s?(?:[:\u2013\u2014]| - )", plans=r"^(?:(?:at the moment|currently|now|still),? )?(?:we|the (?:\w+ )?[a-z]+) (?:(?:is|are) (?:(?:currently|also|now|still) )?(?:considering|planning|thinking (?:about|of)|discussing)|(?:is|are)? ?plann?(?:s|ing)? to)\b",
     repeats=r"\b(?:old|older|earlier|former|outdated|previous) (?:\w+ ){0,2}?(?:leaflets?|pages?|versions?|brochures?|posters?|signs?|editions?|flyers?|documents?|guides?|notices?|copies|copy|lists?)\b[^.]{0,40}? (?:say|says|said|state|states|stated|show|shows|read|reads|claim|claims|promise|promises)\s?:?\s*$",
     ending_soon=rf"(?:^|(?<=[ (]))(?:until|till|through) (?:(?:the )?(?:end|middle|beginning|last day) of |\d{{1,2}} |mid-)?{_MONTH}\b(?!\.?,? \d)",
