@@ -88,7 +88,7 @@ def waiting_rows(store: Store, worker: Callable[[], Assessor]) -> list[dict[str,
         about = said.get((row["occurrence"], row["question"]), ()) if row["kind"] != "comparison" else ()
         row["suggestions"] = suggested(about)
         row["disputed"] = suggesting.disputed(about)
-    urgent = lambda x: comparing.WORK.index(x["comparison"]["relation"]) if x["kind"] == "comparison" else 0  # noqa: E731
+    urgent = lambda x: comparing.urgency(x["comparison"]["relation"], x["comparison"]["differences"]) if x["kind"] == "comparison" else 0  # noqa: E731
     rows.sort(key=lambda x: (KINDS.index(x["kind"]), not x["disputed"], urgent(x), x["place"], x["question"] or ""))
     return rows
 

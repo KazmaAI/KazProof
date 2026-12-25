@@ -38,7 +38,7 @@ def _urgent(item: Any) -> tuple[int, int, str]:
     """Findings first and the gravest of them, then what documents say differently."""
     if item.kind == "finding":
         return 0, r.SEVERITIES.index(item.severity), item.id
-    return (1, comparing.WORK.index(item.relation), item.id) if item.kind == "comparison" and item.relation in comparing.WORK else (2, 0, item.id)
+    return (1, comparing.urgency(item.relation, item.differences), item.id) if item.kind == "comparison" and item.relation in comparing.WORK else (2, 0, item.id)
 
 
 def _described(store: Store, today: present.Today, item: Any, change: str) -> dict[str, Any]:

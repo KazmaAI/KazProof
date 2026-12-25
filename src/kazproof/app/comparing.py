@@ -222,7 +222,7 @@ def _together(*lists: Iterable[Relation]) -> list[Relation]:
     return list({(x.governing.id, x.other.id): x for found in reversed(lists) for x in found}.values())
 
 
-def _alone(pages: Collection, result: Compared, moment: str, governed_: list[tuple[Rule, set[str]]], paired: set[frozenset[str]]) -> tuple[list[Relation], str | None]:
+def _alone(pages: Collection, result: Compared, moment: str, governed_: list[tuple[Rule, set[str]]], paired: set[frozenset[str]], decided: Iterable[str] = ()) -> tuple[list[Relation], str | None]:
     """What published pages show by themselves: contradictions that no rule covers, figures without a basis, and dates that have passed."""
     store, project, names = pages.store, pages.project, published(pages.project)
     ruling = {n for rule, _ in governed_ for n in rule.authority}
@@ -230,7 +230,7 @@ def _alone(pages: Collection, result: Compared, moment: str, governed_: list[tup
     relations = [replace(x, kind="disagreement") for x in peers(loose, moment, [p for n in names for p in (*pages.of([n]), *pages.asides[n])]) if frozenset((x.governing.id, x.other.id)) not in paired]
     measured = {b.claim for b in store.heads("binding") if b.role == "decisive" and store.get(b.selector).form == "receipt"}
     everything = [*pages.of(names), *(p for n in names for p in pages.asides[n])]
-    doubts, until = figures.inspect(everything, moment, max_age=project.max_age_days, replaced=frozenset(pages.replaced),
+    doubts, until = figures.inspect(everything, moment, max_age=project.max_age_days, replaced=frozenset(pages.replaced), decided=frozenset(decided),
                                     proven=frozenset(p.id for p in everything if pages.claims[p.id].id in measured))
     result.pages = dict(sorted(Counter(x.kind for x in (*relations, *doubts)).items()))
     return [*relations, *doubts], until
@@ -285,7 +285,7 @@ def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compa
     carried: list[r.Comparison] = []
     applied = [(rule, *_apply(rule, pages, result, moment)) for rule in governed(store, project)]
     paired = {frozenset(p.id for p in (x.governing, x.other) if p) for _, found, _ in applied for x in found}
-    alone, passing = _alone(pages, result, moment, [(rule, open_) for rule, _, open_ in applied], paired)
+    alone, passing = _alone(pages, result, moment, [(rule, open_) for rule, _, open_ in applied], paired, {x.other.id for _, found, _ in applied for x in found if x.other and x.governing and x.kind in PAIRED})
     for rule, found in (*((rule, found) for rule, found, _ in applied), (None, alone)):
         for relation in found:
             name = _name(rule, relation)
@@ -348,6 +348,8 @@ def told(item: dict[str, Any]) -> list[str]:
         return [f"does not say {', '.join(figures.LACKS[d['aspect']] for d in found)}"]
     if item["relation"] == "stale":
         aspect, limit, last = found[0]["aspect"], found[0]["governing"], found[0]["other"]
+        if aspect == "over":
+            return [f"this period is over, it lasted from {limit} to {last}"]
         return [f"rests on {last}, allowed is {limit}" if aspect == "age" else f"{'the page' if aspect == 'page' else 'it'} ended on {last} and reads as current"]
     side = "first" if item["relation"] == "disagreement" else "governing"
     return [f"{d['aspect']}: {d['other'] or 'not stated'}, {side}: {d['governing'] or 'not stated'}" for d in found[:4]]
@@ -359,7 +361,7 @@ def grouped(rows: list[dict[str, Any]], shown: int | None = SHOWN) -> tuple[list
     for item in rows:
         anchor = item["governing"] or item["other"]
         groups.setdefault((item["relation"], anchor["occurrence"]), []).append(item)
-    order = sorted(groups.items(), key=lambda x: (WORK.index(x[0][0]) if x[0][0] in WORK else len(WORK), -len(x[1]), at(x[1][0]["governing"] or x[1][0]["other"])))
+    order = sorted(groups.items(), key=lambda x: (urgency(x[0][0], x[1][0]["differences"]), -len(x[1]), at(x[1][0]["governing"] or x[1][0]["other"])))
     lines = []
     for (relation, _), members in order[:shown]:
         first = members[0]
@@ -378,6 +380,12 @@ def grouped(rows: list[dict[str, Any]], shown: int | None = SHOWN) -> tuple[list
         if len(members) > 5:
             lines.append(f"  and {len(members) - 5} more places")
     return lines, max(0, len(order) - (shown if shown is not None else len(order)))
+
+
+def urgency(relation: str, differences: Iterable[Any]) -> int:
+    """The place of a comparison in the list, the most urgent first. A notice whose own period is over misleads nobody."""
+    over = relation == "stale" and any((d["aspect"] if isinstance(d, dict) else d.aspect) == "over" for d in differences)
+    return len(WORK) if over or relation not in WORK else WORK.index(relation)
 
 
 def work(store: Store) -> list[r.Comparison]:
@@ -436,7 +444,7 @@ def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rul
         done = refresh(store, project, moment, actor=actor)
         empty = extracting.bare(store, pages)
         rows = [row(store, c) for c in store.heads("comparison") if c.status != "closed" and rule in (None, c.rule) and (c.relation in wanted and (relations or c.status == "open"))]
-        rows.sort(key=lambda x: (WORK.index(x["relation"]) if x["relation"] in WORK else len(WORK), at(x["other"] or x["governing"]), x["comparison"]))
+        rows.sort(key=lambda x: (urgency(x["relation"], x["differences"]), at(x["other"] or x["governing"]), x["comparison"]))
         same = [[place(store, i) for i in group] for group in done.duplicates]
         lost = {name: {k: [place(store, i) for i in v] for k, v in getattr(done, name).items() if rule in (None, k)} for name in ("unmatched", "uncovered")}
     known = {(g["source"], g["detail"]) for g in done.notes}

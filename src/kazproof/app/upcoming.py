@@ -275,5 +275,9 @@ def upcoming(config: Path, *, limit: int = SHOWN, after: str | None = None, kind
     result = {"items": shown, "waiting": len(pieces), "left": left, "after": shown[-1]["id"] if shown and left else None, "kinds": {k: n for k in KINDS if (n := sum(x.kind == k for x in every))}, "moment": basis["moment"], "standing": state}
     lines = [f"{count(len(pieces), 'piece')} of work" + (f", {count(len(shown), 'piece')} shown, {left} after them" if shown else ""), *(y for x in shown for y in _told(x))]
     lines += ["", f"Go on with --after {result['after']}"] if left else []
+    if state["agreeing"]:
+        lines.append(f"{count(state['agreeing'], 'statement')} more agree with a document that decides and wait for somebody who confirms it. kazproof statements --lacking agrees lists them")
+    if state["stated"]:
+        lines.append(f"{count(state['stated'], 'statement')} without evidence give a value, deny something or name a duty. kazproof statements --lacking evidence shows them first, with the nearest one that decides")
     lines += [*(f"Incomplete: {x['detail']}" for x in diagnostics), f"Standing: {summary_line(state)}"]
     return Outcome("next", result, lines, completeness="partial" if diagnostics else "complete", diagnostics=diagnostics, suppressed=left)
