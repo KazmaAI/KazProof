@@ -118,6 +118,18 @@ class PageTests(PageCase):
         self.assertIn("Add to arabic/returns.md what guide/returns.md says.", lacking["fix"])
         self.assertNotIn("languages", self.status()["waiting"])  # That both pages say the same follows from the answers.
 
+    def test_the_same_mistake_on_both_pages_and_one_letter(self):
+        self.write("arabic/returns.md", self.arabic.replace("14", "20"))
+        self.cli("watch", self.config, code=None)
+        told = self.page()
+        old, other = self.number("30 days", told["text"]), self.number("20 يوم", told["text"])
+        wrong = {"q": other, "verdict": "contradicted", "reason": "The rules allow 14 days.", "proof": [{"file": "rules/rules.md", "quote": "within 14 days"}], "change": "A", "severity": "High", "cause": "old period"}
+        after = self.give({"package": told["package"]["name"], "wrong": [wrong]}, code=3)
+        self.assertEqual(after["stored"], 0)  # Nothing says that the Arabic page is wrong, if only the English one has to change.
+        self.assertIn("this sentence is supported", next(x["reason"] for x in after["items"] if x["q"] == other and x["state"] == "refused"))
+        after = self.give(self.reply(told, wrong=[{**wrong, "q": [old, other]}]))
+        self.assertEqual((after["refused"], {x["q"]: x["verdict"] for x in after["items"] if x["id"].startswith("occ:") and x["q"] in (old, other)}), (0, dict.fromkeys((old, other), "contradicted")))
+
     def test_a_difference_that_nobody_calls_one_is_none(self):
         told = self.page()
         after = self.give(self.reply(told))

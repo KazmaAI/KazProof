@@ -372,7 +372,8 @@ class _One:
             return self._differs(q, entry, row)
         if "change" in row:
             file, word = self.change(entry, q)
-            row["change"] = word if file is None else "page" if file == q.file else "other"
+            both = entry.verdict == "contradicted" and any(self.named[n].file == file for n in entry.names if n in self.named)  # The same mistake on several pages, of which one letter was named. Each of them has to change.
+            row["change"] = word if file is None else "page" if file == q.file or both else "other"
         row.setdefault("reason", judge_texts.REASONS.get(entry.verdict, ""))
         if entry.verdict == "insufficient":
             row["looked"] = self._looked(q)
