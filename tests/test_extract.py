@@ -20,7 +20,7 @@ from kazproof.extract.documents import read
 from kazproof.extract.languages import Language, key, language, naming, register, supported
 from kazproof.extract.python import Module
 from kazproof.extract.quantities import convert, counted, facts, label_unit, named, numbered, numerals, rhythms
-from kazproof.extract.statements import extract
+from kazproof.extract.statements import analyse, extract
 from kazproof.extract.structured import Malformed, lookup, parse
 from kazproof.extract.text import Text
 from kazproof.extract.xml import parse_xml
@@ -223,7 +223,7 @@ class QuantityTests(unittest.TestCase):
 
     def test_how_many_times(self):
         for text, value in (("It can be changed once.", "eq 1"), ("It works only once.", "eq 1"), ("It can be changed twice.", "eq 2"), ("at most twice", "le 2"), ("The rooms are cleaned twice, once in the morning.", "eq 2 eq 1"), ("once a year", ""), ("twice per day", ""), ("Call at once.", ""), ("twice as fast", ""), ("twice the price", ""), ("once more", ""), ("once you have paid", ""),
-                            ("It was once a factory.", "")):
+                            ("It was once a factory.", ""), ("It is serviced once a season.", "eq 1"), ("It works twice per customer.", "eq 2"), ("once every six months", ""), ("once a school year", "eq 1"), ("Once inside, close the door.", "")):
             with self.subTest(text):
                 self.assertEqual(" ".join(f"{f.operator} {f.value}" for f in facts(text, "en") if f.unit == "time"), value)
 
@@ -326,7 +326,7 @@ class QuantityTests(unittest.TestCase):
     def test_the_number_of_a_paragraph_is_no_value(self):
         for tag, table in {
                 "en": {"8.2 A medical certificate is needed from the third day.": "", "8. Changes of these terms": "", "8.2.1 Certificates": "", "(3) Guests pay 5 dinars.": "5", "12) Guests pay.": "", "\u00a7 8.2 Guests pay.": "", "4.1 Invoices are due within 30 days.": "30", "8-2 Certificates are needed.": "", "8. 14 days are enough.": "14",
-                       "2.5 litres of water are enough.": "2.5", "3 working days": "3", "3-5 days": "3", "3-5 people": "3", "8.2 certificates": "8.2", "2.5 Million rows": "2500000", "3 people": "3", "At 8.2 A": "8.2", "5": "5", "99.5% of the time": "99.5", "9-5 Monday to Friday": "9 5"},
+                       "2.5 litres of water are enough.": "2.5", "3 working days": "3", "3-5 days": "3", "3-5 people": "3", "8.2 certificates": "8.2", "2.4 GHz networks work best.": "2.4", "2.5 Mbps are enough.": "2.5", "8.2 VAT is included.": "", "8.2 FEES": "", "2.5 Million rows": "2500000", "3 people": "3", "At 8.2 A": "8.2", "5": "5", "99.5% of the time": "99.5", "9-5 Monday to Friday": "9 5"},
                 "ar": {"٨-٢ تلزم شهادة طبية من اليوم الثالث.": "", "٢-٥ يدفع البالغ ١٠ دنانير.": "10", "٨-٢ شهادة طبية": "", "8.2 الشهادة الطبية": "", "٨. تغيير الشروط": "", "٣-١ يرافق الطفل شخص بالغ.": "",
                        "٢٫٥ لتر من الماء": "2.5", "٣-٥ أيام": "3", "٣-٥ أشخاص": "3", "٣ أيام عمل": "3"}}.items():
             for text, values in table.items():
@@ -345,6 +345,7 @@ class QuantityTests(unittest.TestCase):
         for text, value in (("تضم باقة الفريق 8 أشخاص", (8, None)), ("أجرة الحافلة 4 دنانير", (4, "dinar")), ("تتسع القاعة 40 شخصًا", (40, None)), ("تتسع الحافلة 45 راكبًا", (45, None)), ("تتسع القاعة 100 شخص", (100, None)), ("يستخدم الفريق 5 مستودعات", (5, None)), ("المجموعة 12 حقيبة", (12, None))):
             with self.subTest(text):
                 self.assertEqual(said(text), ([], [value]))
+        self.assertEqual((said("البوابتان 3 و4 مغلقتان.")[0], said("المصعد 6 معطل.")[0], said("المصعد 6 ركاب")), ([("gate", ["3", "4"])], [("lift", ["6"])], ([], [(6, None)])))
         self.assertEqual((said("Team 8 people", "en"), said("Bus 4 dinars", "en")), (([], [(8, None)]), ([], [(4, "dinar")])))
         for text, tag, names in (("الغرفة 12", "ar", ("room", "12")), ("الحافلة 4 تغادر الساعة 9:00", "ar", ("bus", "4")), ("الغرفة 12 في الطابق الثاني", "ar", ("room", "12")), ("البوابة 5 مفتوحة", "ar", ("gate", "5")), ("الغرفة 40 مغلقة", "ar", ("room", "40")), ("الحافلة 12 مجانًا", "ar", ("bus", "12")), ("الحافلة 4 لا تعمل", "ar", ("bus", "4")),
                                  ("Bus 4 leaves at 9:00", "en", ("bus", "4")), ("Gate 5 opens", "en", ("gate", "5")), ("Room 12 guests pay here", "en", ("room", "12")), ("Room 12 on floor 2", "en", ("room", "12"))):
@@ -383,6 +384,22 @@ class QuantityTests(unittest.TestCase):
         said = lambda text: ", ".join(map(str, rhythms(text, "ar")))  # noqa: E731
         self.assertEqual((said("خلال يومي عمل"), said("يومي السبت والأحد"), said("شهري يناير وفبراير"), said("تقرير يومي"), said("نسخ شهري")), ("", "", "", "every day", "every month"))
 
+    def test_a_half_on_top_of_a_number_in_words(self):
+        """`عشرون دينارًا ونصف` was read as one dinar and a half, because the unit seemed to stand alone."""
+        for text, value in {"عشرون دينارًا ونصف": "20.5", "خمسة وعشرون دينارًا ونصف": "25.5", "خمسة عشر دينارًا وربع": "15.25", "20 دينارًا ونصف": "20.5", "مئة دينار ونصف": "100.5", "دينار ونصف": "1.5", "ثلاثة دنانير ونصف": "3.5"}.items():
+            with self.subTest(text):
+                self.assertEqual(self.read(text, "ar"), [(value, "dinar", "eq")])
+        self.assertEqual(self.read("twenty dollars and a half"), [("20.5", "USD", "eq")])
+
+    def test_a_bound_behind_a_denied_verb(self):
+        """`Do not drive faster than 40 km/h` contradicted `drive at most 40 km/h`."""
+        for text, tag, operator in (("Do not drive faster than 40 km/h.", "en", "le"), ("Never pay more than 40 dinars in cash.", "en", "le"), ("Members cannot stay longer than 40 minutes.", "en", "le"), ("Files are not kept longer than 40 days.", "en", "le"), ("It won't take less than 40 minutes.", "en", "ge"),
+                                    ("We do not refund tickets older than 40 days.", "en", "gt"), ("Tickets older than 40 days are not refunded.", "en", "gt"), ("We do not take bags heavier than 40 kg.", "en", "gt"), ("No bags heavier than 40 kg are taken.", "en", "gt"),
+                                    ("لا يبقى الأعضاء أكثر من 40 دقيقة.", "ar", "le"), ("لا تقد أسرع من 40 كيلومترًا في الساعة.", "ar", "le"), ("لا نقبل حقائب أثقل من 40 كيلوغرامًا.", "ar", "gt"), ("الأبواب الأعرض من 40 سنتيمترًا تلقائية.", "ar", "gt"), ("الغرف الأكثر دفئًا من 40 درجة مئوية تُغلق.", "ar", "gt")):
+            with self.subTest(text):
+                fact, = facts(text, tag)
+                self.assertEqual((fact.operator, analyse(text, tag).polarity), (operator, "negative" if operator == "gt" and any(x in text for x in ("not", "No ", "لا ")) else "positive"))
+
     def test_several_without_a_number_is_no_amount(self):
         for text in ("خلال أيام قليلة", "خلال أيام", "بعد ساعات", "لمدة أيام عمل"):
             self.assertEqual(self.read(text, "ar"), [], text)
@@ -406,10 +423,10 @@ class QuantityTests(unittest.TestCase):
     def test_what_costs_nothing_half_or_all(self):
         for tag, table in {
                 "en": {"Bicycles travel free of charge.": "0", "Each passenger can bring 2 suitcases at no cost.": "0", "We charge nothing for children under 12.": "0", "You pay nothing for the first three hours.": "0", "Parking is free for the first 2 hours.": "0", "A second visit is free within 14 days.": "0", "It is included without extra charge.": "0",
-                       "Children under 12 travel free.": "0", "Free": "0", "There is no charge for returns.": "0", "Dogs travel at half price.": "0.5", "State schools pay half the price.": "0.5", "Adults pay the full price.": "1", "Parking is not free of charge.": "0",
-                       "The free trial lasts 14 days.": "", "Feel free to call us.": "", "until enough space is free": "", "Free space is shown.": "", "sugar-free drinks": "", "You are free to choose.": "", "as soon as a colleague is free": "", "Keep the exit free.": "", "a table is free": "", "free from sugar": "", "The full price is $24.": "",
+                       "Children under 12 travel free.": "0", "Free": "0", "There is no charge for returns.": "0", "Dogs travel at half price.": "0.5", "State schools pay half the price.": "0.5", "Adults pay the full price.": "1", "Parking is not free of charge.": "0", "No fee applies to transfers.": "0", "We do not charge for water.": "0", "No fees for pupils.": "0",
+                       "The free trial lasts 14 days.": "", "Feel free to call us.": "", "until enough space is free": "", "Free space is shown.": "", "sugar-free drinks": "", "You are free to choose.": "", "as soon as a colleague is free": "", "Keep the exit free.": "", "a table is free": "", "free from sugar": "", "The full price is $24.": "", "Dr. Haddad is free on Monday.": "", "The court is free after 20:00.": "", "The app is free in 5 minutes.": "", "It costs nothing but time.": "", "There is no fee code.": "",
                        "There is no cost limit.": "", "half the users": ""},
-                "ar": {"تسافر الدراجات مجانًا.": "0", "الوقوف مجاني خلال أول 20 دقيقة.": "0", "النسخة الأولى مجانية.": "0", "الدخول ليس مجانيًا.": "0", "الخدمة غير مجانية.": "0", "لا تدفعون شيئًا عن أول ساعتين.": "0", "التوصيل بدون رسوم إضافية.": "0", "نرد نصف الثمن.": "0.5", "يسافر المرافق بنصف الثمن.": "0.5", "تدفع المدارس نصف السعر.": "0.5", "يدفع البالغون السعر الكامل.": "1",
+                "ar": {"تسافر الدراجات مجانًا.": "0", "الوقوف مجاني خلال أول 20 دقيقة.": "0", "النسخة الأولى مجانية.": "0", "الدخول ليس مجانيًا.": "0", "الخدمة غير مجانية.": "0", "لا تدفعون شيئًا عن أول ساعتين.": "0", "التوصيل بدون رسوم إضافية.": "0", "نرد نصف الثمن.": "0.5", "يسافر المرافق بنصف الثمن.": "0.5", "تدفع المدارس نصف السعر.": "0.5", "يدفع البالغون السعر الكامل.": "1", "لا رسوم على التحويل.": "0", "لا تُفرض رسوم على التحويل.": "0", "السعر الكامل 40 دينارًا.": "",
                        "مدة التجربة المجانية ثلاثة أسابيع.": "", "الإنترنت المجاني": "", "جلستان مجانيتان": "", "نسخة مجانية": "", "نصف المستخدمين": "", "بدون إنترنت": ""}}.items():
             for text, value in table.items():
                 with self.subTest(text):
@@ -432,8 +449,9 @@ class QuantityTests(unittest.TestCase):
     def test_two_of_a_thing_in_one_word(self):
         said = lambda text: [(str(f.value), text[f.start:f.end]) for _, f in counted(text, "ar")]  # noqa: E731
         self.assertEqual((said("تتسع باقة البداية لشخصين."), said("لك حقيبتان."), said("خذ حقيبتين معك.")), ([("2", "لشخصين")], [("2", "حقيبتان")], [("2", "حقيبتين")]))
+        self.assertEqual((said("يكفي طبيبان في المناوبة."), said("مديران يوقعان.")), ([("2", "طبيبان")], [("2", "مديران")]))
         self.assertEqual(said("شخصين اثنين"), [("2", "اثنين")])
-        for text in ("يحق للموظفين الدخول.", "عنوان المكتب في لبنان", "ستين يومًا", "يوم الاثنين", "بين المدينتين حافلة", "تمرين اليوم", "الطيران فوق البحر", "بعد حين", "بساتين المدينة"):
+        for text in ("يحق للموظفين الدخول.", "عنوان المكتب في لبنان", "ستين يومًا", "يوم الاثنين", "بين المدينتين حافلة", "تمرين اليوم", "الطيران فوق البحر", "لبنان وعمان", "يستخدمان الباب", "بعد حين", "بساتين المدينة"):
             self.assertEqual([x for x in said(text) if x[0] == "2"], [("2", "المدينتين")] if "المدينتين" in text else [], text)
 
     def test_ordinals_in_words(self):

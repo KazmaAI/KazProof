@@ -119,7 +119,7 @@ class MeaningTests(unittest.TestCase):
     def test_a_second_value_keeps_what_it_measures(self):
         for text, tag, wanted in (
                 ("Files are kept for 14 days on Basic and 90 days on Team.", "en", [("", "is", "positive"), ("Files are kept for", "is", "positive")]),
-                ("Files are not kept longer than 14 days on Basic, 30 days on Pro and 90 days on Team.", "en", [("", "is", "negative")] + [("Files are not kept longer than", "is", "negative")] * 2),
+                ("Files are not kept longer than 14 days on Basic, 30 days on Pro and 90 days on Team.", "en", [("", "is", "positive")] + [("Files are not kept longer than", "is", "positive")] * 2),
                 ("Files must be kept for 14 days and reports must be kept for 90 days.", "en", [("", "must", "positive"), ("", "must", "positive")])):
             with self.subTest(text):
                 self.assertEqual([(p.subject, p.modality, p.polarity) for p in analyse(text, tag).parts], wanted)
@@ -178,9 +178,21 @@ class MeaningTests(unittest.TestCase):
                     item = analyse(text, tag)
                     self.assertEqual((item.polarity, item.modality == "must_not" and polarity == "positive"), (polarity, False))
 
+    def test_only_the_denial_of_the_clause_is_left_out(self):
+        """`الضيف الذي لا يملك تذكرة لا يدخل` was read as if he may enter, and `the app is not free` as if it were."""
+        for tag, positive, negative in (
+                ("en", ("We keep cards that nobody collected.", "The order that was not paid is deleted.", "A report that nobody read is deleted.", "Old cards that nobody used are deleted.", "Items you do not need can be returned.", "Meals that contain no meat are marked green.", "Whoever has not paid by Friday is told by mail.", "What is not used is thrown away.", "The no-show fee is 20 dollars."),
+                 ("We do not keep cards that nobody collected.", "Items you do not need cannot be returned.", "The author claims that nobody came.", "The council regrets that no money is left.", "The house rules state that nobody may smoke.", "The council decided that no dog may enter.", "This year you do not pay for what is included.", "What is not used is not thrown away.", "The app is not free.", "The app isn't free.", "Parking is not always free.", "This is a no-smoking area.",
+                  "The first month you do not need a card that is valid.", "Meals that contain no meat are not marked.")),
+                ("ar", ("الضيف الذي لا يملك تذكرة يدفع عند المكتب.", "كل ما لا يُستخدم يُرمى.", "الضيف الذي يملك تذكرة لم تُستخدم يدخل مرة أخرى.", "لا يزال المكتب مفتوحًا."),
+                 ("الضيف الذي لا يملك تذكرة لا يدخل.", "الضيف الذي لا يملك بطاقة لا يستلم تذكرة.", "العضو الذي لا يحضر الدرس لا يستطيع أن يسترد المبلغ.", "من يحمل بطاقة لا يدفع.", "كل ضيف يحمل بطاقة لا يدفع.", "يُسمح لمن يحمل بطاقة ولا يدفع.", "كل ما لا يُستخدم لا يُرمى.", "الدراجة التي لا تُستخدم 30 يومًا لا تُزال."))):
+            for text, polarity in (*((x, "positive") for x in positive), *((x, "negative") for x in negative)):
+                with self.subTest(text):
+                    self.assertEqual(analyse(text, tag).polarity, polarity)
+
     def test_once_a_year_is_no_condition(self):
         for text, condition in (("We practise the evacuation once a year.", None), ("Read it once a day and write it down.", None), ("Rooms are cleaned once per shift.", None), ("It can be changed once.", None), ("It works only once.", None), ("Count the shelf once more.", None), ("Call at once, at any time.", None),
-                                ("The link works once and only for an hour.", None), ("Tax is rounded once on the total.", None), ("Once a week we meet.", None), ("Once every hour it saves.", None),
+                                ("The link works once and only for an hour.", None), ("Tax is rounded once on the total.", None), ("Once a week we meet.", None), ("The museum was once a prison.", None), ("It is serviced once a season.", None), ("Once inside, take off your shoes.", "Once inside"), ("Once again, press the key.", None), ("Once every hour it saves.", None),
                                 ("Once you have paid, we send it.", "Once you have paid"), ("We send it once the order is sent.", "once the order is sent"), ("We send it once a request is approved.", "once a request is approved"), ("Once payment is received, we ship.", "Once payment is received"),
                                 ("Once opened, the milk keeps for 3 days.", "Once opened"), ("It starts once every member has agreed.", "once every member has agreed")):
             with self.subTest(text):
@@ -201,7 +213,7 @@ class MeaningTests(unittest.TestCase):
     def test_the_answer_behind_an_arabic_condition(self):
         item = analyse("إذا وصلت حافلتك متأخرة 60 دقيقة على الأقل فإننا نرد إليك نصف الثمن.", "ar")
         self.assertEqual(item.conditions, ("إذا وصلت حافلتك متأخرة 60 دقيقة على الأقل",))
-        for text, condition in (("إذا طلبت المساعدة فاحضر إلى نقطة اللقاء.", "إذا طلبت المساعدة"), ("إن لم تزورونا من قبل فابدؤوا بهذه الصفحة.", "إن لم تزورونا من قبل")):
+        for text, condition in (("إذا طلبت المساعدة فاحضر إلى نقطة اللقاء.", "إذا طلبت المساعدة"), ("إن لم تزورونا من قبل فابدؤوا بهذه الصفحة.", "إن لم تزورونا من قبل"), ("إذا كانت الخزانة مكسورة فأبلغنا خلال 24 ساعة.", "إذا كانت الخزانة مكسورة")):
             self.assertEqual(analyse(text, "ar").conditions, (condition,))
         self.assertEqual(analyse("عند الدفع في فرع المدينة يُطلب فحص البطاقة.", "ar").conditions, ("عند الدفع في فرع المدينة يُطلب فحص البطاقة",))
 

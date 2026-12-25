@@ -181,7 +181,7 @@ def _comparator(text: str, fact: Fact, pack: Language) -> str:
         if re.search(rf"(?:^|[^\w])(?:{pattern})(?: (?:a|the))?$", before):
             return operator
     for phrase, operator in pack.comparators:
-        if re.search(rf"(?:^|[^\w])(?:[وفبل])?{re.escape(phrase)}(?: (?:a|the|of))?$", before):
+        if re.search(rf"(?:^|[^\w])(?:[وفبل]|[وفبك]?ال|لل)?{re.escape(phrase)}(?: (?:a|the|of))?$", before):
             return operator
         if phrase in pack.postfix and re.match(rf"{re.escape(phrase)}(?!\w| \d)", after):
             return operator
@@ -235,6 +235,16 @@ def _halved(text: str, fact: Fact, pack: Language) -> Fact:
     return fact
 
 
+def _paced(plain: str, at: int, pack: Language) -> bool:
+    """Whether `once` goes on as a rhythm, as in `once a year`. In `once a season` nobody knows how long that is, so the number has to stay."""
+    behind = re.compile(rf"\s+(?:{pack.briefly}|{pack.rated}|{pack.repeated})\s+(?P<first>{WORD}|\d+)(?:\s+(?P<next>{WORD}))?").match(plain, at)
+    if behind is None:
+        return False
+    first, after = behind.group("first", "next")
+    unit = after if after and (first.isdigit() or pack.word(pack.numbers, first) is not None or re.fullmatch(pack.alternate, first)) else first  # `once every six months`, and not `once a school year`
+    return unit in pack.moments or unit in pack.parts or UNITS.get(str(pack.word(pack.units, unit)), ("",))[0] in _TIMES
+
+
 def _measures(unit: str | None) -> bool:
     return unit in UNITS and UNITS[unit][0] not in ("ratio", "temperature")
 
@@ -264,6 +274,8 @@ def label(text: str, tag: str) -> int:
     word = key(after[1]) if after else ""
     if word and (pack.word(pack.scales, word) or pack.word(pack.months, word) or re.match(pack.weekday, folded(text[after.start(1):after.end()])[0])):
         return 0
+    if after and re.fullmatch(r"(?!.*[aeiouy])\w{2,4}", after[1], re.I) and pack.capital:
+        return 0  # `2.4 GHz` and `2.5 Mbps`: letters without a vowel can be a unit that nobody listed.
     numbers = [_digits(x) for x in re.split(r"[.\u2013-]", found["parts"])]
     down = "." not in found["parts"] and numbers != sorted(numbers)  # No range runs from 8 to 2.
     if pack.capital:
@@ -290,6 +302,8 @@ def _portion(text: str, plain: str, places: Sequence[int], pack: Language) -> It
             yield Fact("number", tidy(4 * share * size) if size else share, smaller or str(unit), places[match.start()], end)
     for match in sole.finditer(plain):
         word, unit = match["unit"], pack.word(pack.units, match["unit"])
+        if (many := re.search(rf"(?:\d|(?<!\w)({WORD}))\s+$", plain[max(0, match.start() - 40):match.start()])) and (not many[1] or pack.word(pack.numbers, many[1]) is not None or pack.word(pack.scales, many[1])):
+            continue  # `عشرون دينارا ونصف` has a number of its own, and the half comes on top of all of it.
         if unit and (_measures(str(unit)) or unit in _MONEY) and word not in pack.plural and not (pack.article and word.startswith(pack.article)) and not repeated.search(plain[:match.start()]) and (more := _more(plain, match.end(), str(unit), pack)):
             yield Fact("number", 1 + more[0], str(unit), places[match.start()], places[more[1] - 1] + 1)
 
@@ -305,7 +319,8 @@ def _priced(plain: str, places: Sequence[int], pack: Language) -> Iterator[Fact]
     for pattern, value in patterns:
         for match in pattern.finditer(plain):
             if not (match.groupdict().get("said") and vacant.search(plain[:match.start()])):
-                yield Fact("number", value, PRICE, places[match.start("said") if match.groupdict().get("said") else match.start()], places[match.end() - 1] + 1)
+                named = next((x for x in ("worth", "said") if match.groupdict().get(x)), 0)  # Without the `not` of `is not free`, which still has to deny.
+                yield Fact("number", value, PRICE, places[match.start(named)], places[match.end(named) - 1] + 1)
 
 
 @dataclass(frozen=True)
@@ -520,7 +535,7 @@ def _facts(text: str, pack: Language) -> tuple[Fact, ...]:
               if not any(start < f.end and f.start < end for start, end in taken)]
     found += [f for f in (*prices, *said) if not any(c.start < f.end and f.start < c.end for c in clocks)]
     found += [Fact("unlimited", "unlimited", None, places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.unlimited, plain)]
-    found += [replace(f, operator=_comparator(text, f, pack)) for f in (Fact("number", Decimal(pack.often[m[0]]), "time", places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.tally, plain))]
+    found += [replace(f, operator=_comparator(text, f, pack)) for f in (Fact("number", Decimal(pack.often[m[0]]), "time", places[m.start()], places[m.end() - 1] + 1) for m in re.finditer(pack.tally, plain) if not _paced(plain, m.end(), pack))]
     found += [f for f in _ones(text, plain, places, pack) if not any(x.start < f.end and f.start < x.end for x in found)]
     if pack.degrees and re.search(pack.degrees[1], plain):
         found = [replace(f, unit=pack.degrees[2], end=f.end + m.end()) if f.kind == "number" and f.unit is None and (m := re.match(pack.degrees[0], text[f.end:f.end + 20])) else f for f in found]

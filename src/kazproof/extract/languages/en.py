@@ -60,29 +60,32 @@ _MOVED = "reduces?|reduced|cuts?|increases?|increased|improves?|improved|raises?
 _MAY = r"(?<!\d )(?<!\bin )(?<!\bof )(?<!\bby )(?<!\bsince )(?<!\buntil )(?<!\bfrom )(?<!\bto )(?<!\bearly )(?<!\blate )\bmay\b(?! \d)"  # not the month
 # `Once` as a word for `as soon as`, before a clause or a participle. `Once a year` says how often, and `once.` how many times.
 _SPAN = r"(?:(?:business|working|school|calendar) )?(?:second|minute|hour|day|night|morning|evening|week|weekend|fortnight|month|quarter|season|term|semester|shift|year|decade|lifetime)s?"
-_ONCE = (rf"(?<!\bat )(?<!\bonly )(?<!\bjust )(?<!\bleast )(?<!\bmost )(?<!\beven )once(?! (?:an?|every|each|per) (?:(?:\w+|\d+) )?{_SPAN}\b)(?= (?:you|we|they|he|she|it|i|the|this|that|these|those|your|our|their|its|his|her|all|an?|every|each|both|any|one)\b"
-         rf"| (?:\w+ed|{'|'.join(_PAST)})\b| (?!(?:in|on|for|at|to|and|or|more|again|only|during|within|with|by|too|before|after|from|per)\b)\w+ (?:\w+ )?{_AUXILIARY}\b)")
+_ONCE = (rf"(?<!\bwas )(?<!\bwere )(?<!\bat )(?<!\bonly )(?<!\bjust )(?<!\bleast )(?<!\bmost )(?<!\beven )once(?! (?:an?|every|each|per) (?:(?:\w+|\d+) )?{_SPAN}\b)(?= (?:you|we|they|he|she|it|i|the|this|that|these|those|your|our|their|its|his|her|all|an?|every|each|both|any|one)\b"
+         rf"| (?:\w+ed|{'|'.join(_PAST)})\b| (?!(?:in|on|for|at|to|and|or|more|again|only|during|within|with|by|too|before|after|from|per)\b)\w+ (?:\w+ )?{_AUXILIARY}\b)|(?:^|(?<=[.;:] ))once(?= (?!(?:again|more|only|daily|weekly|monthly|yearly|annually)\b)\w+,)")  # `Once inside, take off your shoes.`
 _VAGUE = r"(?:before|ever|usual|normal|others?|other \w+|competitors|the competition|any)\b"
 
 # Whatever is more of something than another thing, except words that only look like it. `Newer` is less for an age and more for a version, so nobody can tell.
 _LESSER = "short|small|low|earli|young|thin|light|narrow|cold|cool|slow|cheap|clos|near|soon|quiet|weak|dark|few|poor|dri".replace("|", "er|") + "er|less \\w+"
 _GREATER = r"(?!(?:oth|rath|eith|neith|wheth|toge\w+|new|bett|ev|nev|furth|ov|und|aft|numb|ord|us|own|memb|custom)er\b)[a-z]{2,}er|more \w+"
+# `Never drive faster than 40` and `cannot stay longer than 3 hours` give a bound. What stands between has to be a verb: `We do not take bags heavier than 10 kg` tells of bags.
+_NOR = r"(?:(?:do|does|did|is|are|was|were|has|have|had|can|ca|will|wo|would) ?)?(?:not|n't|never)(?: be)? (?!(?:an?|the|any|every|all|only|be|for|if|to|in|on|at|with|by|as|so|much|[a-z]+er|[a-z]+s)\b)[a-z]+(?<!ss)"
 _ORDINALS = {w: n for n, w in enumerate("""first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth
     nineteenth twentieth""".split(), 1)} | {t[:-1] + "ieth": n for t, n in _TENS.items()}
 _ORDINALS |= {f"{t}-{w}": n + _ORDINALS[w] for t, n in _TENS.items() for w in list(_ORDINALS)[:9]}
 
 _FEE = r"(?:charges?|costs?|fees?)"
 _EXTRA = r"(?:extra |additional |further |added )?"
-_IDLE = (r"(?:spaces?|seats?|rooms?|places?|tables?|beds?|slots?|lines?|hands?|colleagues?|doctors?|nurses?|staff|agents?|advis[eo]rs?|exits?|doors?|paths?|lanes?|ways?|memory|disks?|storage|spots?|times?|appointments?|people|person"
+_IDLE = (r"(?:spaces?|seats?|rooms?|places?|tables?|beds?|slots?|lines?|hands?|colleagues?|doctors?|nurses?|staff|agents?|advis[eo]rs?|exits?|doors?|paths?|lanes?|ways?|memory|disks?|storage|spots?|times?|appointments?|people|person|courts?|pitch(?:es)?|machines?|desks?|computers?|(?:dr|mr|mrs|ms|prof)\.? [\w'-]+"
          r"|one|he|she|they|you|we|i|somebody|someone|nobody|anybody|everybody|everyone)")  # what is free because nobody uses it
 _WAIT = r"(?:until|till|as soon as|when|whenever|once|if|while|in case|whether)"
 _VACANT = rf"\b{_WAIT}\b[^.;:!?,]*$|\b{_IDLE} (?:(?:will|can|may|must|should|has|have) )?$"
-_BEHIND = r"(?=\s*(?:[.,;:!?)]|$)|\s(?:for|within|during|in|on|up to|after|before|with|and|or|but|to (?:all|every\w*|any\w*|members|customers|children|students|visitors))\b)"
+_BEHIND = r"(?=\s*(?:[.,;:!?)]|$)|\s(?:for|within|during|in(?! (?:an?|\d+|a few|one|two|three|five|ten) )|on|up to|after|before|with|and|or|but|to (?:all|every\w*|any\w*|members|customers|children|students|visitors))\b)"
 # These words deny a cost, and the sentence denies nothing.
-_COSTLESS = (rf"\b(?:at|with|for|is|are|has|have|charges?) no {_EXTRA}{_FEE}\b(?! \w*(?:limit|cent|type|code|item))|\bwithout (?:any )?{_EXTRA}(?:charge|cost|fees?)\b"
-             r"|\b(?:costs?|charges?|charged|pays?|paid) (?:(?:you|them|us|him|her|absolutely) )*nothing\b|\bnothing to pay\b")
+_COSTLESS = (rf"(?:^|(?<=[.,;:] )|\band )no {_EXTRA}{_FEE}(?= (?:appl(?:y|ies)|for|on|to|(?:is|are|will be) (?:charged|due|taken|added|payable|required))\b|\W*$)|\bdo(?:es)? not charge (?:for|extra|anything|(?:a|any) {_EXTRA}{_FEE})\b|\b(?:charges|fees) do not apply\b"
+             rf"|\b(?:at|with|for|is|are|has|have|charges?) no {_EXTRA}{_FEE}\b(?! \w*(?:limit|cent|type|code|item))|\bwithout (?:any )?{_EXTRA}(?:charge|cost|fees?)\b"
+             r"|\b(?:costs?|charges?|charged|pays?|paid) (?:(?:you|them|us|him|her|absolutely) )*nothing\b(?! but\b)|\bnothing to pay\b")
 _PRICED = ((rf"{_COSTLESS}|\bfree of (?:any |all )?{_EXTRA}{_FEE}\b|\bfor free\b(?! \w+(?:s|ing)\b)"
-            rf"|\b(?P<said>(?:is|are|was|were|be|been|remains?) (?:(?:always|also|entirely|completely|totally|still|not) )*free){_BEHIND}"
+            rf"|\b(?P<said>(?:is|are|was|were|be|been|remains?|(?:is|are|was|were)n't) (?:(?:always|also|entirely|completely|totally|still|not|never) )*(?P<worth>free)){_BEHIND}"
             rf"|\b(?:travels?|rides?|enters?|goes?|visits?|eats?|parks?|ships?|shipped|delivered|admitted|admission|entry|entrance|delivery|shipping|parking) free{_BEHIND}|(?:^|(?<=: ))free(?:\W*$|(?= (?:over|above|under|up to|for|with|within)\b))", "0"),
            (r"\b(?:at )?half(?:[ -]price|(?: of)? (?:the|its|their|your|this|that) (?:(?:full|normal|regular|usual|ticket) )?(?:price|fare|fee|cost))\b", "0.5"),
            (r"\b(?:at )?(?:the )?(?:full|whole|entire) (?:price|fare|fee)\b(?! (?:is|was|of)\b|\s*:)", "1"))
@@ -101,16 +104,31 @@ _ABOUT = r"(?:an?|the|any|every|each|all|some|this|these|those|your|our|their|it
 # `that` tells of the thing before it if this is a thing, and not of what somebody says, knows or makes sure of.
 _THING = re.compile(rf"(?:\b{_ABOUT} (?:(?!(?:i|we|you|they|he|she|it|not|to)\b)[\w'-]+ ){{0,2}}(?!(?:fact|sure|certain|clear|true|way|{_ABOUT}|{_AUXILIARY})\b)[\w'-]+|^\W*(?!(?:remember|notice|this|means)\b)[\w'-]*(?:[^su]s|people|children|staff)|\b(?:those|people|persons?|things?|anything|something|everything|items?|ones?|children|staff))\s+$")
 _OWNER = r"(?:(?:you|we|they|he|she|it|i|somebody|someone|people|(?:the|your|our|their|an?) [a-z]+) )?"
-_FIRST = re.compile(rf"(?:that|which|who|whom|whose \w+)\s+{_OWNER}(?:(?:{_AUXILIARY}|be|been|being|yet|still|also|ever|\w+ly)\s+)*{_DENIED}(?!\w)(?: ever| yet)?")
+_FIRST = re.compile(rf"(?:that|which|who|whom|whose \w+)\s+{_OWNER}(?:(?:{_AUXILIARY}|be|been|being|yet|still|also|ever|\w+ly)\s+)*(?:{_DENIED}(?!\w)(?: ever| yet)?|(?!{_AUXILIARY}\b)[a-z]+ (?:no|nothing|nobody)\b(?! (?:longer|later|more|less|fewer)\b)(?=.* {_AUXILIARY} ))")
 _WHO = re.compile(r"(?<!, )(?<!\w)(?:that|which|who|whom|whose)(?!\w)")
 _BARE = re.compile(rf"(?:^|[,;:] )\W*(?!(?:on|in|at|for|from|with|to|by|after|before|during|of|here|there|today|often|then|so|and|or|but|if|when)\b)(?:(?:an?|the|any|every|each|all) )?(?:[\w'-]+ )?(?!(?:{_AUXILIARY}|be|been|and|or|but|that|if|when|so)\b)[\w'-]+ (?P<deny>(?:nobody|no one|(?:the|your|our|their) [a-z]+ (?:did|does|do|has|have) not) (?!{_AUXILIARY}\b)[a-z]+)(?=.* {_AUXILIARY} )")
+# `Items you do not need can be returned`, and not `This year you do not pay for what is included`.
+_YOURS = re.compile(rf"^\W*(?:(?:any|all|the|every|each) )?(?!(?:{_SPAN}|{_AUXILIARY}|if|when|what|here|there|today|often|so|and|or|but|on|in|at|for|from|with|by|as|because|although|remember|please)\b)[\w'-]+ (?P<deny>(?:you|we|they|i|he|she) (?:do|does|did|have|has) not [a-z]+)(?=(?: \w+){{0,4}} {_AUXILIARY} )")
+_FREELY = re.compile(rf"^\W*(?:what|whatever|whoever|whichever [\w'-]+) {_OWNER}(?:(?:{_AUXILIARY}|be|been|yet|\w+ly) )*(?P<deny>{_DENIED})(?!\w)(?=.*\w \w)(?!(?: \w+)*\?)")
 _LEFT = re.compile(rf"(?<!\w)(?!(?:{_AUXILIARY}|be|been|being|and|or|but|if|when|it|they|you|we|he|she|i|to|also|still|always|\w+ly)\b)[a-z'-]+ (?P<deny>not)(?= (?:yet )?(?!allowed|permitted|included|supported|required|needed)(?:\w+ed|{'|'.join(_PAST)})\b.* {_AUXILIARY} )")
+
+
+# What somebody says is no thing with a clause of its own: `the rule says that you may not smoke`. Where such a word can be both, as `reports`, the denial counts.
+_SAY = ("(?:say|state|claim|regret|mean|show|think|believe|hope|know|note|explain|confirm|promise|argue|complain|decide|agree|insist|find|see|assume|expect|feel|fear|learn|hear|report|write|read|add|warn|suggest|demand|require|ensure|guarantee"
+        "|mention|remind|remember|stress|declare|announce|stipulate|provide|accept|admit|answer|repeat|reply|tell|recommend|notice|understand|worry|rule|decree|order|prescribe)")
+_SAYS = re.compile(rf"\b(?:{_SAY}(?:s|es)|(?:[\w'-]*[^\Ws]s|people|we|you|they|i) {_SAY}|[a-z]{{2,}}ed|said|told|wrote|found|knew|thought|meant|felt|understood|heard|saw)\s+$")
+
+
+def _object(before: str) -> bool:
+    """`We keep cards that nobody collected`: several things behind a verb or at the beginning. In `the author claims that nobody came` the word before is no verb."""
+    words = re.findall(r"[\w'-]+", before)
+    return len(words) > 1 and (words[-2] in _EVERY_VERB or len(words) < 4) and words[-1] not in _EVERY_VERB and re.fullmatch(r"[\w'-]*[^su]s|people|children|staff", words[-1]) is not None
 
 
 def _relatives(plain: str) -> Iterator[tuple[int, int]]:
     """`That has not been used`, `nobody uses` and `not paid` behind the thing that they describe. Only the first verb of such a clause is certain to belong to it, unless the main verb stands before it and none follows."""
     for match in _WHO.finditer(plain):
-        if match[0] == "that" and not _THING.search(plain[:match.start()]):
+        if match[0] == "that" and (_SAYS.search(plain[:match.start()]) or not _THING.search(plain[:match.start()]) and not _object(plain[:match.start()])):
             continue
         first = _FIRST.match(plain, match.start())
         if first:
@@ -118,7 +136,7 @@ def _relatives(plain: str) -> Iterator[tuple[int, int]]:
         rest = re.compile(r"[^.,;:!?\u2013\u2014()\0]*?(?=\bbut\b|[.,;:!?\u2013\u2014()\0]|$)").match(plain, first.end() if first else match.end())
         if re.search(rf"\b(?:{_AUXILIARY}|(?:we|you|they|i|he|she) [a-z]+|(?<=[a-z] )[a-z]+(?:[^s]s|ed))\b(?= .*\w)", plain[:match.start()]) and not re.search(rf"(?<!\band )(?<!\bor )\b{_AUXILIARY}\b", rest[0]):
             yield match.start(), rest.end()
-    for pattern in (_BARE, _LEFT):
+    for pattern in (_BARE, _LEFT, _YOURS, _FREELY):
         for match in pattern.finditer(plain):
             yield match.span("deny")
 
@@ -161,7 +179,7 @@ EN = register(Language(
     }.items() for w in words.split()}},
     per=r"\bper\b|/|\beach\b", rated=r"per|for each|for every", repeated=r"each|every", briefly=r"an?",
     recurring={"hourly": "hour", "daily": "day", "nightly": "day", "weekly": "week", "monthly": "month", "quarterly": "quarter", "yearly": "year", "annually": "year", "annual": "year"},
-    often={"once": 1, "twice": 2}, tally=rf"(?<!\bat )(?<!\bfor )(?<!\ball )(?!{_ONCE})\b(?:once|twice)\b(?! (?:more|again|too|upon|or twice|as|the|that|this|your|our|its|their|an?|every|each|per|in an?|daily|weekly|monthly)\b)", moments={"night": "day", "morning": "day", "evening": "day", "weekday": "workday", "weekend": "week", "quarter": "quarter"}, alternate="other|second(?= (?:day|week|month|year))",
+    often={"once": 1, "twice": 2}, tally=rf"(?<!\bat )(?<!\bfor )(?<!\ball )(?<!\bwas )(?<!\bwere )(?!{_ONCE})\b(?:once|twice)\b(?! (?:more|again|too|upon|or twice|as|the|that|this|your|our|its|their|daily|weekly|monthly)\b)", moments={"night": "day", "morning": "day", "evening": "day", "weekday": "workday", "weekend": "week", "quarter": "quarter"}, alternate="other|second(?= (?:day|week|month|year))",
     parts={"half": 2, "quarter": 4}, partitive=r"(?:of )?an? ",
     weekdays={w: n for n, w in enumerate(_WEEKDAYS)}, weekday=rf"\b(?P<day>{'|'.join(_WEEKDAYS)})s?\b", capital=True,
     morning=r"a\.?\s?m\b\.?|in the morning", evening=r"p\.?\s?m\b\.?|in the (?:afternoon|evening)", night=r"at night", clock=r"(?P<hour>\w+)(?P<more>(?!))?(?P<part>(?!))? o'?clock",
@@ -191,7 +209,8 @@ EN = register(Language(
     bounds=((r"(?:not|never|cannot|n't|no)(?: be| become| get)? (?:more|longer|larger|greater|higher|later|bigger) than", "le"),
             (r"(?:not|never|cannot|n't|no)(?: be| become| get)? (?:less|shorter|smaller|lower|fewer|earlier) than", "ge"),
             (r"(?:not|never|cannot|n't) (?:exceed|(?:be )?(?:raised|set|increased|go|grow|pushed) (?:above|over|beyond|past|higher than))", "le"),
-            (r"(?:not|never|cannot|n't) (?:be )?(?:lowered|set|reduced|go|fall|drop) (?:below|under|lower than)", "ge"), (rf"(?:not|never|no)(?: be| become| get)? (?:{_LESSER}) than", "ge"), (rf"(?:not|never|no)(?: be| become| get)? (?:{_GREATER}) than", "le"), (rf"(?:{_LESSER}) than", "lt"), (rf"(?:{_GREATER}) than", "gt"),
+            (r"(?:not|never|cannot|n't) (?:be )?(?:lowered|set|reduced|go|fall|drop) (?:below|under|lower than)", "ge"), (rf"(?:not|never|no)(?: be| become| get)? (?:{_LESSER}) than", "ge"), (rf"(?:not|never|no)(?: be| become| get)? (?:{_GREATER}) than", "le"),
+            (rf"{_NOR} (?:less|fewer|{_LESSER}) than", "ge"), (rf"{_NOR} (?:more|{_GREATER}) than", "le"), (rf"(?:{_LESSER}) than", "lt"), (rf"(?:{_GREATER}) than", "gt"),
             (r"(?:limited to|limit (?:is|of)|limits? are|capped at|maximum (?:is|of)|max(?:\.| is)?)", "le"), (r"(?:minimum (?:is|of)|min(?:\.| is)?|starting (?:at|from)|starts at)", "ge")),
     unlimited=r"\bunlimited\b|\bwithout (?:a |any )?limits?\b|\bno limits?\b|\bforever\b|\bindefinitely\b",
     months={m: i for i, names in enumerate(("january jan", "february feb", "march mar", "april apr", "may", "june jun", "july jul",
@@ -203,10 +222,10 @@ EN = register(Language(
               (rf"{_MAY}|\b(?:optional|optionally|voluntary|voluntarily|might|(?:is|are) (?:allowed|permitted) to)\b", "may"),
               (r"\b(?:can|able to|lets you|allows you)\b", "can"), (r"\b(?:will|won't|going to)\b", "will")),
     negation=r"\b(?:not|no|never|none|nobody|nothing(?! but\b)|neither|nor|cannot|nowhere|unavailable|unsupported)\b|n't\b|\b(?:refrain|abstain)(?:s|ed|ing)? from\b", abstains=r"\b(?:go|goes|going|gone|went|do|stay|stays|remain|remains) without\b|\bfasts?(?= (?:for|before|at least|from)\b)", relatives=_relatives,
-    former=_FORMER, was=_WAS, shows=r"^\W*(?:an? )?(?:example|sample|for example|for instance)\s?(?:[:\u2013\u2014]| - )", plans=r"^(?:(?:at the moment|currently|now|still),? )?(?:we|the (?:\w+ )?[a-z]+) (?:(?:is|are) (?:(?:currently|also|now|still) )?(?:considering|planning|thinking (?:about|of)|discussing)|(?:is|are)? ?plann?(?:s|ing)? to)\b",
+    former=_FORMER, was=_WAS, shows=r"^\W*(?:an? )?(?:examples?|samples?|for example|for instance)(?: \d{1,2})?\s?(?:[:\u2013\u2014]| - )", plans=r"^(?:(?:at the moment|currently|now|still),? )?(?:we|the (?:\w+ )?[a-z]+) (?:(?:is|are) (?:(?:currently|also|now|still) )?(?:considering|planning|thinking (?:about|of)|discussing)|(?:is|are)? ?plann?(?:s|ing)? to)\b",
     repeats=r"\b(?:old|older|earlier|former|outdated|previous) (?:\w+ ){0,2}?(?:leaflets?|pages?|versions?|brochures?|posters?|signs?|editions?|flyers?|documents?|guides?|notices?|copies|copy|lists?)\b[^.]{0,40}? (?:say|says|said|state|states|stated|show|shows|read|reads|claim|claims|promise|promises)\s?:?\s*$",
     ending_soon=rf"(?:^|(?<=[ (]))(?:until|till|through) (?:(?:the )?(?:end|middle|beginning|last day) of |\d{{1,2}} |mid-)?{_MONTH}\b(?!\.?,? \d)",
-    neutral=_COSTLESS + r"|\bnot (?:only|just|merely|simply)\b|\bbut also\b|\bno matter\b|\bwhether or not\b|\bno later than\b|\bno more than\b|\bnot more than\b|\bno less than\b|\bnot less than\b|\bno fewer than\b|\bno limits?\b|^\s*no(?=,)|\bnot (?:prohibited|forbidden|banned|disallowed)\b|\bno\.(?=\s*(?:\d|[a-z]{1,5}-?\d))|\b[a-z]{3,} (?<!\bare )(?<!\bwas )(?<!\bhas )(?<!\bwith )(?<!\bwere )(?<!\bhave )(?<!there )no(?= (?:\d{3,}|0\d*)\b(?!-?[a-z]))",
+    neutral=_COSTLESS + r"|\bno-(?!smok|park|entr|go\b|access)\w+|\bnot (?:only|just|merely|simply)\b|\bbut also\b|\bno matter\b|\bwhether or not\b|\bno later than\b|\bno more than\b|\bnot more than\b|\bno less than\b|\bnot less than\b|\bno fewer than\b|\bno limits?\b|^\s*no(?=,)|\bnot (?:prohibited|forbidden|banned|disallowed)\b|\bno\.(?=\s*(?:\d|[a-z]{1,5}-?\d))|\b[a-z]{3,} (?<!\bare )(?<!\bwas )(?<!\bhas )(?<!\bwith )(?<!\bwere )(?<!\bhave )(?<!there )no(?= (?:\d{3,}|0\d*)\b(?!-?[a-z]))",
     quantifiers=((r"(?<!-)\bonly\b|\bexclusively\b|\bsolely\b", "only"), (r"\b(?:all|every|each|any|always|everyone|anyone|everybody)\b", "all"),
                  (r"\b(?:some|several|certain|sometimes|many|most|multiple|various|occasionally)\b", "some"), (r"\b(?:none|nobody|no one)\b", "none")),
     conditions=rf"\b(?:(?<!check )(?<!checks )(?<!see )(?<!know )(?<!ask )(?<!asks )(?<!sure )(?<!decide )(?<!determine )(?<!verify )(?<!verifies )(?<!wonder )(?<!as )(?<!even )if|when|whenever|while|provided(?: that)?(?! (?:by|in|for|with|to)\b)|as long as(?! (?:\d+|an?|one|two|three|several) (?:\w+ )?(?:second|minute|hour|day|week|month|year)s?\b)|{_ONCE}|after|before|until|(?<!\bgo )(?<!\bgoes )(?<!\bgoing )(?<!\bdo )(?<!\bstay )(?<!\bstays )(?<!\bremain )(?<!\bremains )without|in case|where)\b",
@@ -338,7 +357,8 @@ EN = register(Language(
     filler=frozenset("""about others again like because out off across one but what how some while too where still same another already way now then there here it's that's you're you've you'll we've we're they've they're can't won't isn't aren't don't
         doesn't didn't couldn't haven't hasn't wasn't weren't let lets let's also just please sure able yet even ever ago instead own both between through due per via such thus etc whether although though however therefore else away around whose which who
         make made does doing being been get got go goes went come coming takes based able upon within under over against along among toward towards much more most less least few several very quite rather really actually usually currently""".split()),
-    bounding=r"(?:\b(?:not|cannot|never|no)|n't)(?: \w+){0,4} (?:exceed\w*|(?:more|less|fewer|longer|larger|later|earlier|bigger|smaller|higher|lower|older) than|over|under|above|below)\b",
+    bounding=r"(?:\b(?:not|cannot|never|no)|n't)(?: \w+){0,4} (?:exceed\w*|(?:more|less|fewer|longer|larger|later|earlier|bigger|smaller|higher|lower|older) than|over|under|above|below)\b"
+             rf"|{_NOR} (?:{_LESSER}|{_GREATER}) than\b",
     exclusive=r"(?:\b(?:not|cannot|never|no|nobody|none|nothing)\b|n't\b).*\b(?:except|but|unless|other than|until)\b",
     ordinals=_ORDINALS,
     undoes=r"\bun(?P<word>available|supported)\b",
